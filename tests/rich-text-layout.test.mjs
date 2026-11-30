@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fontDeclarationSize,richTextFont,resolveRichTextStyle,richTextSpans,retainRichTextSizeBase,usesRichTextLayout,supportsHorizontalTextLayout,createRichTextLayoutEngine} from '../src/render/rich-text-layout.mjs';
+import {paragraphListLimits,paragraphListMinimums} from '../src/model/paragraph-style.mjs';
 
 const base={text:'А😀 Б',fontSize:20,fontWeight:'500',fontStyle:'oblique',textColor:'#123456',letterSpacing:2};
 test('explicit keys win within a scope, run aliases override the base, missing keys inherit',()=>{
@@ -623,4 +624,112 @@ test('auto-fit searches beyond a height failure when taller words regroup on a s
  for(let tick=10;tick<=260;tick++)if(layout(tick/10).fits)maximum=tick/10;
  assert.equal(maximum,17.8);
  assert.equal(engine.fitFontSize(layer),maximum);
+});
+
+const tallMarker = '🧑‍💻';
+const markerMetricContext = {
+ measureText(text) {
+  const size = parseFloat(this.font.match(/([\d.]+)px/)[1]);
+  const serif = this.font.includes('Georgia');
+  const [ascent, descent] = text === '•' ? [.35, -.15] : text === tallMarker ? [.88, .12] :
+   text === 'H' ? [serif ? .8 : .7, 0] : text === 'x' ? [serif ? .4 : .5, 0] :
+    text === 'Overshoot' ? [.98, .95] : [.7, .16];
+  return {width:text === tallMarker ? size : text.length * size / 2,
+   fontBoundingBoxAscent:size * .8, fontBoundingBoxDescent:size * .2,
+   actualBoundingBoxAscent:size * ascent, actualBoundingBoxDescent:size * descent};
+ },
+};
+const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-7, `${actual} ≈ ${expected}`);
+const markerLayer = {fontSize:40,w:260,h:300,lineHeight:1.15};
+const listRun = (start, style = {}) => ({start,style:{listKind:'bullet',...style}});
+
+test('bullet ink stays on the same typographic axis across case, script and legacy/Auto/manual sizing', () => {
+ const engine = createRichTextLayoutEngine(markerMetricContext);
+ for (const text of ['HILL', 'xenon', 'Xenon', 'КОНЦЕРТ', 'концерт', 'Концерт', 'Ё!', '.,?', '', '   ']) {
+  for (const scale of [undefined, 'auto', 30, 75, 100, 200]) {
+   const style = scale === undefined ? {} : {listMarkerScale:scale};
+   const row = engine.layout({...markerLayer,text,paragraphRuns:[listRun(0,style)]}).rows[0];
+   assert.equal(row.marker.style.fontSize, 40 * (typeof scale === 'number' ? scale / 100 : 1));
+   close(row.marker.y - row.baseline - row.marker.style.fontSize / 4, -12);
+   assert.equal(row.marker.x + row.marker.width + 8, row.x);
+  }
+ }
+ const text = 'item one that wraps\n\nitem two', e = {...markerLayer,text,w:120};
+ const starts = [0,text.indexOf('\n') + 1,text.lastIndexOf('\n') + 1];
+ const rows = engine.layout({...e,paragraphRuns:starts.map(start => listRun(start))}).rows;
+ const autoRows = engine.layout({...e,paragraphRuns:starts.map(start => listRun(start,{listMarkerScale:'auto'}))}).rows;
+ const geometry = rows => rows.map(({paragraph,...row}) => row);
+ assert.deepEqual(geometry(rows), geometry(autoRows));
+ assert.ok(rows.some(row => row.softWrap));
+ assert.deepEqual(rows.filter(row => row.marker).map(row => row.start), starts);
+ const plain = engine.layout({...markerLayer,text:'Test\n\nTest'}).rows;
+ const listed = engine.layout({...markerLayer,text:'Test\n\nTest',paragraphRuns:[0,5,6].map(start => listRun(start))}).rows;
+ assert.deepEqual(listed.map(r => [r.y,r.height,r.baseline]),plain.map(r => [r.y,r.height,r.baseline]));
+});
+
+test('first line uses the visible unshifted font band and handles shifted-only and empty rows', () => {
+ const engine = createRichTextLayoutEngine(markerMetricContext);
+ const firstLine = textRuns => engine.layout({...markerLayer,text:' ABC\nLater',textRuns,paragraphRuns:[listRun(0)]}).rows[0];
+ const textRuns = [
+  {start:0,end:1,style:{fontSize:100}},
+  {start:1,end:2,style:{fontSize:64,baselineShift:'super'}},
+  {start:2,end:3,style:{fontFamily:'Georgia',fontSize:50}},
+  {start:3,end:4,style:{baselineShift:'sub'}},
+  {start:5,end:10,style:{fontSize:120}},
+ ];
+ const anchor = row => row.marker.y - row.baseline - 10;
+ close(anchor(firstLine(textRuns)), -15);
+ const [sup, regular] = textRuns.slice(1,3);
+ close(anchor(firstLine([{...regular,start:1,end:2},{...sup,start:2,end:3},textRuns[3]])), -15);
+ close(anchor(firstLine([regular])), -15);
+ close(anchor(firstLine([{...regular,start:1,end:2}])), -15);
+ close(anchor(firstLine([{start:1,end:4,style:{baselineShift:'super'}}])), -14 - 7.8);
+ close(anchor(firstLine([{start:1,end:4,style:{baselineShift:'sub'}}])), 7.2 - 7.8);
+ close(anchor(firstLine([{start:1,end:2,style:{baselineShift:'super'}},{start:2,end:4,style:{baselineShift:'sub'}}])), -11.2);
+ close(anchor(engine.layout({...markerLayer,text:'\n',textRuns:[{start:0,end:1,style:{baselineShift:'super'}}],
+  paragraphRuns:[listRun(0)]}).rows[0]), -12);
+});
+
+test('full bullet and counter size ranges reserve ink without collisions, and large emoji participate in autofit', () => {
+ const engine = createRichTextLayoutEngine(markerMetricContext);
+ const text = 'Before\nLarge marker\nAfter';
+ const min = paragraphListMinimums.listMarkerScale, max = paragraphListLimits.listMarkerScale;
+ for (const scale of ['auto', 37.5, 125.25, 199.95, ...Array.from({length:max-min+1}, (_,i) => min+i)]) {
+  for (const {style,ascent,descent} of [
+   {style:{listMarker:tallMarker},ascent:.88,descent:.12},
+   {style:{listKind:'ordered',listStart:27,listCounterStyle:'latin-lower-dot'},ascent:.7,descent:.16},
+  ]) {
+   const layout = engine.layout({...markerLayer,text,w:440,paragraphRuns:[listRun(7,{...style,listMarkerScale:scale})]});
+   const [before,row,after] = layout.rows, {marker} = row;
+   const size = marker.style.fontSize, top = marker.y - size * ascent, bottom = marker.y + size * descent;
+   assert.ok(top >= before.baseline + 40 * .16 - 1e-7);
+   assert.ok(top >= row.y - 1e-7 && bottom <= row.y + row.height + 1e-7);
+   assert.ok(bottom <= after.baseline - 40 * .7 + 1e-7);
+   close(layout.inkOverflow, 0);
+   if (style.listKind === 'ordered') {
+    assert.equal(marker.text, 'aa.');
+    assert.equal(marker.y, row.baseline);
+   } else {
+    assert.equal(marker.text, tallMarker);
+    close((top + bottom) / 2 - row.baseline, -12);
+   }
+  }
+ }
+ const paragraphRuns = [listRun(7,{listMarker:tallMarker,listMarkerScale:max})];
+ const layer = {...markerLayer,text,h:100,paragraphRuns,autoFontSize:true};
+ const fitted = engine.fitFontSize(layer);
+ assert.ok(fitted < engine.fitFontSize({...layer,paragraphRuns:[listRun(7,{listMarker:tallMarker,listMarkerScale:'auto'})]}));
+ const layout = engine.layout({...layer,fontSize:fitted});
+ assert.equal(layout.fits,true);
+ close(layout.inkOverflow,0);
+ assert.equal(engine.layout({...layer,fontSize:fitted + .1}).fits,false);
+});
+
+test('a large marker clears adjacent glyph ink that exceeds the nominal font box', () => {
+ const engine = createRichTextLayoutEngine(markerMetricContext);
+ const [before,row,after] = engine.layout({...markerLayer,text:'Overshoot\nCenter\nOvershoot',
+  lineHeight:.5,verticalAlign:'middle',paragraphRuns:[listRun(10,{listMarker:tallMarker,listMarkerScale:200})]}).rows;
+ const top = row.marker.y - 80 * .88, bottom = row.marker.y + 80 * .12;
+ close(top, before.baseline + 40 * .95);
+ close(bottom, after.baseline - 40 * .98);
 });

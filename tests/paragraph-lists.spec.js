@@ -70,6 +70,21 @@ async function markerDraws(page,pattern){
  const draws=await page.evaluate(()=>listDraws.overlay);
  return draws.filter(part=>pattern.test(part.text));
 }
+async function listInk(page,target){
+ return page.evaluate(key=>{
+  const ctx=document.createElement('canvas').getContext('2d');
+  return listDraws[key].map(part=>{
+   ctx.font=part.font;
+   const bounds=text=>{
+    const {actualBoundingBoxAscent,actualBoundingBoxDescent}=ctx.measureText(text);
+    return {top:part.y-actualBoundingBoxAscent,bottom:part.y+actualBoundingBoxDescent};
+   };
+   const center=({top,bottom})=>(top+bottom)/2;
+   const ink=bounds(part.text);
+   return {...part,...ink,center:center(ink),axis:(center(bounds('H'))+center(bounds('x')))/2};
+  });
+ },target);
+}
 async function markerPoint(page,marker){
  const {x,y}=await host(page).evaluate(el=>el.getBoundingClientRect().toJSON());
  return {x:x+marker.x+marker.width/2,y:y+marker.y-10};
@@ -817,6 +832,36 @@ test('capture ordinary, smaller and recolored bullets on the canvas',async({page
  await info.attach('list-marker-examples',{path,contentType:'image/png'});
 });
 
+test('desktop list ink centers consistently across case and marker sizes, with baseline-aligned counters',async({page})=>{
+ const lines=['КОНЦЕРТ','концерт','Концерт','Large marker','Small counter','Large counter'];
+ const text=lines.join('\n'), emoji='🧑‍💻', h=375;
+ const paragraphRuns=[
+  {listKind:'bullet'},
+  {listKind:'bullet',listMarkerScale:'auto'},
+  {listKind:'bullet',listMarker:'➤',listMarkerScale:30},
+  {listKind:'bullet',listMarker:emoji,listMarkerScale:200},
+  {listKind:'ordered',listCounterStyle:'latin-lower-dot',listStart:7,listMarkerScale:30},
+  {listKind:'ordered',listCounterStyle:'roman-upper-dot',listStart:9,listMarkerScale:200},
+ ].map((style,i)=>run(text.indexOf(lines[i]),style));
+ await seed(page,{text,paragraphRuns,fontSize:34,h});
+ const canvas=await listInk(page,'canvas');
+ expect(canvas.map(p=>p.text)).toEqual(['•',lines[0],'•',lines[1],'➤',lines[2],emoji,lines[3],'g.',lines[4],'IX.',lines[5]]);
+ for(let i=0;i<canvas.length;i+=2){
+  const [marker,body]=canvas.slice(i,i+2);
+  if(i<8) expect(marker.center).toBeCloseTo(body.axis,5);
+  else expect(marker.y).toBe(body.y);
+  expect(marker.top).toBeGreaterThanOrEqual(0);
+  expect(marker.bottom).toBeLessThanOrEqual(h);
+  if(i) expect(marker.top).toBeGreaterThanOrEqual(Math.max(canvas[i-2].bottom,canvas[i-1].bottom));
+ }
+ await edit(page);
+ expect(await listInk(page,'overlay')).toEqual(canvas);
+ await done(page);
+ await page.evaluate(()=>{listDraws.export=[];});
+ await exportPNG(page,width,height);
+ expect(await listInk(page,'export')).toEqual(canvas);
+});
+
 test('whole-layer list participates in auto-fit and document undo',async({page})=>{
  const text='Straße one two three four';
  await seed(page,{text,w:140,h:48,autoFontSize:true});
@@ -862,6 +907,9 @@ test.describe('mobile native bridge',()=>{
   expect(canvas.map(p=>p.text)).toEqual([family,flag]);
   expect(canvas.every(p=>p.width>0)).toBe(true);
   expect(canvas[0].alpha).toBeCloseTo(.45,2);
+  const ink=await listInk(page,'canvas');
+  expect(ink.find(p=>p.text===family).center).toBeCloseTo(ink.find(p=>p.text==='First item').axis,5);
+  expect(ink.find(p=>p.text===flag).center).toBeCloseTo(ink.find(p=>p.text==='Second item').axis,5);
   await page.evaluate(()=>{listDraws.export=[];});
   await exportPNG(page,width,height);
   expect(await markerDrawsFor('export')).toEqual(canvas);

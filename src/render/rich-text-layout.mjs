@@ -149,6 +149,23 @@ export function createRichTextLayoutEngine(context, fontSet) {
       inkDescent: m.actualBoundingBoxDescent ?? m.fontBoundingBoxDescent ?? glyphFontSize(style) * .2,
     }, 4096);
   }
+  function bulletAnchor(fragments, blankStyle) {
+    // Fragments already contain the projected text of the first visual row.
+    const probe = fragments.some(part => /[\p{Lu}\p{Lt}]/u.test(part.text)) ? 'H' : 'x';
+    const visible = fragments.filter(part => /\S/u.test(part.text) && part.metrics.inkAscent + part.metrics.inkDescent > 0);
+    // Inline indices contribute only when the line has no unshifted ink.
+    const unshifted = visible.filter(part => part.style.baselineShift === 'normal');
+    const body = (unshifted.length ? unshifted : visible).filter(part => /\p{L}/u.test(part.text));
+    // Without a contributing letter style, use the layer font.
+    let top = Infinity, bottom = -Infinity;
+    for (const {style} of body.length ? body : [{style:blankStyle}]) {
+      const band = measure(probe, {...style, letterSpacing:0});
+      const offset = baselineOffset(style);
+      top = Math.min(top, offset - band.inkAscent);
+      bottom = Math.max(bottom, offset + band.inkDescent);
+    }
+    return (top + bottom) / 2;
+  }
   function layout(e, measuring = false, prepared) {
     if (fontCount !== fontSet?.size) { invalidate(); fontCount = fontSet?.size; }
     const spans = richTextSpans(e), base = resolveRichTextStyle(e);
@@ -195,6 +212,7 @@ export function createRichTextLayoutEngine(context, fontSet) {
     const underlineSpans = advancedUnderline ? collectDecorationSpans(true) : [];
     const rows = []; let fragments = [], rowWidth = 0, rowStart = 0, emptyStyle = base;
     let previousDescent = 0, edgeLeading = 0, textOverflow = false;
+    let previousTextInkDescent = -Infinity, previousMarkerDescent = -Infinity;
     const baseMarker = {...base, baselineShift:'normal', underline:false, strikethrough:false};
     const paragraphs = paragraphRuns.length ? projectParagraphLists(text, paragraphRuns) : [];
     const columns = new Map();
@@ -268,41 +286,44 @@ export function createRichTextLayoutEngine(context, fontSet) {
       const samples = fragments.length ? [...fragments] : [{ style: blankStyle, metrics: measure('Mg', blankStyle) }];
       const paragraph = paragraphForRow();
       let ascent = -Infinity, descent = -Infinity;
+      let textInkAscent = -Infinity, textInkDescent = -Infinity;
+      const measureRowInk = wholeWords || (paragraphs.length && fragments.length);
       for (const part of samples) {
         const offset = baselineOffset(part.style);
         const nominal = offset ? measure(part.text, {...part.style, baselineShift:'normal'}) : part.metrics;
         ascent = Math.max(ascent, nominal.ascent, part.metrics.ascent - offset);
         descent = Math.max(descent, nominal.descent, part.metrics.descent + offset);
-        if (wholeWords) {
-          ascent = Math.max(ascent, part.metrics.inkAscent - offset);
-          descent = Math.max(descent, part.metrics.inkDescent + offset);
+        if (measureRowInk) {
+          textInkAscent = Math.max(textInkAscent, part.metrics.inkAscent - offset);
+          textInkDescent = Math.max(textInkDescent, part.metrics.inkDescent + offset);
         }
+      }
+      if (wholeWords) {
+        ascent = Math.max(ascent, textInkAscent);
+        descent = Math.max(descent, textInkDescent);
       }
       // Leading belongs to source fragments, independently of glyph coalescing.
       // Max font metrics keep one baseline safe for mixed families and sizes.
       let leading = samples.reduce((max, part) => Math.max(max, requiredHeight(part)), 0);
+      let markerAscent = -Infinity, markerDescent = -Infinity;
       if (paragraph?.marker && rowStart === paragraph.start) {
         const {markerStyle, markerMetrics:ink, style} = paragraph;
-        paragraph.markerOffset = 0;
+        // Counters share the text baseline at every size. A bullet aligns its
+        // own ink center, including for a fallback font or emoji grapheme.
+        const offset = style.listKind === 'bullet'
+          ? bulletAnchor(fragments, blankStyle) - (ink.inkDescent - ink.inkAscent) / 2
+          : 0;
+        paragraph.markerOffset = offset;
         if (style.listMarkerScale === null) {
-          // Documents saved before marker customization retain the original baseline and line box.
+          // Keep the nominal contribution of markers saved before sizing.
           ascent = Math.max(ascent, ink.ascent);
           descent = Math.max(descent, ink.descent);
           leading = Math.max(leading, markerStyle.fontSize * markerStyle.lineHeight);
-          if (wholeWords) {
-            ascent = Math.max(ascent, ink.inkAscent);
-            descent = Math.max(descent, ink.inkDescent);
-          }
-        } else {
-          const bullet = style.listKind === 'bullet';
-          if (bullet || markerStyle.fontSize !== baseMarker.fontSize) {
-            const first = {...samples[0].style, baselineShift:'normal'};
-            const reference = measure(bullet ? 'x' : '0', first);
-            paragraph.markerOffset = ((reference.inkDescent - reference.inkAscent) - (ink.inkDescent - ink.inkAscent)) / 2;
-          }
-          ascent = Math.max(ascent, ink.inkAscent - paragraph.markerOffset);
-          descent = Math.max(descent, ink.inkDescent + paragraph.markerOffset);
         }
+        markerAscent = ink.inkAscent - offset;
+        markerDescent = ink.inkDescent + offset;
+        ascent = Math.max(ascent, markerAscent);
+        descent = Math.max(descent, markerDescent);
       }
       const rowHeight = Math.max(leading, ascent + descent);
       const previous = rows.at(-1);
@@ -313,7 +334,11 @@ export function createRichTextLayoutEngine(context, fontSet) {
       if (!previous) edgeLeading = (rowHeight - ascent - descent) / 2;
       const spacingBefore = rowStart === paragraph?.start ? paragraph.spacingBefore ?? 0 : 0;
       const y = previous ? previous.y + previous.height + spacingBefore : 0;
-      const baseline = previous ? previous.baseline + Math.max(rowHeight, previousDescent + ascent) + spacingBefore : ascent + edgeLeading;
+      // In fixed-size text a glyph can exceed its nominal font box. Give a
+      // neighboring marker clearance from that ink as well as from the box.
+      const clearance = Math.max(previousDescent + ascent,
+        previousTextInkDescent + markerAscent, previousMarkerDescent + textInkAscent);
+      const baseline = previous ? previous.baseline + Math.max(rowHeight, clearance) + spacingBefore : ascent + edgeLeading;
       if (wholeWords) {
         const {left, right} = horizontalBounds(fragments, rowWidth);
         textOverflow ||= right - left > availableWidth() + fitEpsilon ||
@@ -333,6 +358,8 @@ export function createRichTextLayoutEngine(context, fontSet) {
         ...(hiddenSeparator ? {hiddenSeparator} : {}),
         ...(spacingBefore ? {spacingBefore} : {}) });
       previousDescent = descent;
+      previousTextInkDescent = textInkDescent;
+      previousMarkerDescent = markerDescent;
       if (breakCluster) { emptyStyle = breakCluster.style; paragraphIndex++; }
       rowStart = nextStart;
       fragments = []; rowWidth = 0;

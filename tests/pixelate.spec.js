@@ -190,7 +190,7 @@ for (const region of [false, true]) test(`mobile first tap opens paired controls
   await range.fill('18'); await range.dispatchEvent('change'); await expect(number).toHaveValue('18');
   const model = await exportedDocument(page); expect(model.elements.at(-1).effects[0]).toMatchObject({ type: 'pixelate', blockSize: 18 });
   expect(model.elements.filter(e => e.isFxRegion)).toHaveLength(region ? 1 : 0);
-  await expect(page.locator('[data-mp-effect-color="pixelate"]')).toHaveCount(0);
+  await expect(page.locator('[data-mp-fx-pick="pixelate"]')).toHaveCount(0);
   await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
   expect((await records(page, 'docs')).find(d => d.id === model.id).elements).toEqual(model.elements);
 });

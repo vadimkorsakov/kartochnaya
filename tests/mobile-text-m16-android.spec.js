@@ -133,6 +133,19 @@ for(const viewport of [{width:360,height:640},{width:390,height:844}]) {
       const before=await layer(page);
       await tool(page,'spacing');
       const reset=key=>properties(page).locator(`[data-mp-spacing-reset=${key}]`);
+      for(const key of ['letterSpacing','lineHeight']){
+        const geometry=await reset(key).evaluate(button=>{
+          const field=button.previousElementSibling,slider=field.previousElementSibling;
+          const r=button.getBoundingClientRect(),n=field.getBoundingClientRect();
+          return {
+            button:[r.top,r.bottom,getComputedStyle(button).borderRadius,getComputedStyle(button).padding],
+            field:[n.top,n.bottom,getComputedStyle(field).borderRadius,getComputedStyle(field).padding],
+            buttonGap:r.left-n.right, fieldGap:n.left-slider.getBoundingClientRect().right,
+          };
+        });
+        expect(geometry.button).toEqual(geometry.field);
+        expect(geometry.buttonGap).toBeCloseTo(geometry.fieldGap,1);
+      }
       await expect(prop(page,'letterSpacing')).toHaveAttribute('placeholder','Разные');
       await expect(prop(page,'lineHeight')).toHaveAttribute('placeholder','Разные');
       await reset('letterSpacing').tap();
@@ -181,6 +194,48 @@ for(const viewport of [{width:360,height:640},{width:390,height:844}]) {
       expect(await caret(page)).toEqual([3,3,'forward']);
       await history(page,'undo');
       await expect(prop(page,'lineHeight')).toHaveValue('1.6');
+    });
+
+    test('custom text and effect color fields keep the eyedropper round and the canvas visible',async({page})=>{
+      await seed(page);
+      const assertPicker=async()=>{
+        const picker=properties(page).getByRole('dialog',{name:'Свой цвет'});
+        const eyedropper=picker.getByRole('button',{name:'Пипетка'});
+        await expect(eyedropper).toBeInViewport();
+        const geometry=await eyedropper.evaluate(button=>{
+          const measure=el=>{const {y,height,width}=el.getBoundingClientRect();return {center:y+height/2,height,width}};
+          const hex=measure(button.previousElementSibling);
+          return {hex,pipette:measure(button),swatch:measure(button.parentElement.firstElementChild),
+            radius:getComputedStyle(button).borderTopLeftRadius};
+        });
+        expect(geometry.pipette.width).toBe(geometry.pipette.height);
+        expect(geometry.pipette.height).toBe(geometry.hex.height);
+        expect(geometry.pipette.center).toBe(geometry.hex.center);
+        expect(geometry.pipette.center).toBe(geometry.swatch.center);
+        expect(geometry.radius).toBe('50%');
+        await expect(eyedropper.locator('svg path')).toBeVisible();
+        return picker;
+      };
+      await tool(page,'color');
+      await action(page,'colorEdit').tap();
+      await assertPicker();
+      await action(page,'done').tap();
+      await tool(page,'effects');
+      await properties(page).locator('[data-mp-effect=dropShadow]').tap();
+      await properties(page).locator('[data-mp-fx-pick]').tap();
+      const picker=await assertPicker();
+      const canvas=page.locator('#canvas');
+      const before=await canvas.screenshot();
+      await picker.getByRole('textbox',{name:'HEX цвет'}).fill('#2BD67B');
+      await expect.poll(async()=>Buffer.compare(await canvas.screenshot(),before)).not.toBe(0);
+      const canvasBox=await canvas.boundingBox(),sheetBox=await picker.boundingBox();
+      expect(Math.min(canvasBox.y+canvasBox.height,sheetBox.y)-canvasBox.y).toBeGreaterThan(60);
+      await picker.getByRole('textbox',{name:'HEX цвет'}).press('Enter');
+      await picker.getByRole('button',{name:'Пипетка'}).tap();
+      await expect(picker).toBeHidden();
+      await canvas.tap({position:{x:12,y:12}});
+      await expect(picker).toBeVisible();
+      await expect(picker.getByRole('textbox',{name:'HEX цвет'})).not.toHaveValue('#2BD67B');
     });
 
     test('color capsule fits the hit areas and selected swatch before and after horizontal scroll',async({page})=>{
@@ -278,18 +333,28 @@ test.describe('Android companion controls',()=>{
     const control=(row,key)=>row.locator(`[data-layeract=${key}]`);
     await expect(parent).toHaveClass(/selected/);
     const icon=button=>button.locator('path').getAttribute('d');
-    const contrast=async button=>button.evaluate(el=>{
-      function light(rgb){
-        const values=rgb.match(/\d+/g).slice(0,3).map(n=>Number(n)/255)
-          .map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
-        return values[0]*.2126+values[1]*.7152+values[2]*.0722;
-      }
-      const s=getComputedStyle(el),a=light(s.color),b=light(s.backgroundColor);
-      return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
-    });
+    const expectIconStyle=async (button,reference)=>{
+      const result=await button.evaluate((el,other)=>{
+        function light(rgb){
+          const values=rgb.match(/\d+/g).slice(0,3).map(n=>Number(n)/255)
+            .map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
+          return values[0]*.2126+values[1]*.7152+values[2]*.0722;
+        }
+        const stroke=getComputedStyle(el.querySelector('path')).stroke;
+        const background=getComputedStyle(el).backgroundColor;
+        const ratio=(light(stroke)+.05)/(light(background)+.05);
+        return {stroke,background,reference:getComputedStyle(other).backgroundColor,ratio};
+      },await reference.elementHandle());
+      expect(result.stroke).toBe('rgb(255, 255, 255)');
+      expect(result.background).toBe(result.reference);
+      expect(result.ratio).toBeGreaterThan(4.5);
+    };
     const eye=control(parent,'visibility'),lock=control(parent,'lock');
-    expect(await contrast(eye)).toBeGreaterThan(4.5);
-    expect(await contrast(control(member,'lock'))).toBeGreaterThan(4.5);
+    const more=row=>row.locator('.mobile-layer-more');
+    for(const name of ['visibility','lock']){
+      await expectIconStyle(control(parent,name),more(parent));
+      await expectIconStyle(control(member,name),more(member));
+    }
     const openLock=await icon(lock),visibleEye=await icon(eye);
     await eye.tap();
     await expect(eye).toHaveAttribute('aria-pressed','false');
@@ -300,7 +365,7 @@ test.describe('Android companion controls',()=>{
     expect(await icon(lock)).not.toBe(openLock);
     await expect(control(member,'lock')).toBeDisabled();
     await expect(control(member,'lock')).toHaveAccessibleName('Заблокировано родительской группой');
-    expect(await contrast(control(member,'lock'))).toBeGreaterThan(4.5);
+    for(const name of ['visibility','lock'])await expectIconStyle(control(member,name),more(member));
   });
 
   test('effect opens settings on one tap and reopening plus Back leaves history and paint independent',async({page})=>{
@@ -327,15 +392,22 @@ test.describe('Android companion controls',()=>{
     await effect.tap();
     await expect(radius).toHaveValue('23');
     expect(await layer(page)).toEqual(configured);
-    await panel.locator('[data-unified-color]').tap();
-    await expect(page.locator('#fillPopover')).toBeVisible();
-    await page.goBack();
-    await expect(page.locator('#fillPopover')).toBeHidden();
-    await expect(panel).toBeVisible();
     await panel.locator('[data-mp-fx-pick]').tap();
-    await expect(properties(page).getByRole('dialog',{name:'Цвет эффекта'})).toBeVisible();
+    const picker=properties(page).getByRole('dialog',{name:'Свой цвет'});
+    await expect(picker).toBeVisible();
+    await expect(page.locator('#fillPopover')).toBeHidden();
+    await expect(picker.getByRole('group',{name:'Цвета проекта'})).toBeVisible();
+    await picker.getByRole('group',{name:'Сохранённые цвета'}).getByRole('button',{name:'#008161'}).tap();
+    const opacity=picker.getByRole('slider',{name:/непрозрачность/i});
+    await opacity.fill('67');
+    await history(page,'undo');
+    await expect(opacity).toHaveValue(String(configured.effects.at(-1).opacity));
+    await history(page,'redo');
+    await expect(opacity).toHaveValue('67');
     await page.goBack();
     await expect(panel).toBeVisible();
+    await expect(radius).toHaveValue('23');
+    await expect(panel.locator('[data-mp-fx-pick]')).toContainText('#008161');
     await action(page,'done').tap();
     await expect(panel).toBeHidden();
     expect(configured.stroke).toBe(before.stroke);
@@ -351,7 +423,20 @@ test('landscape keeps compact color and both effect levels available after chang
   await tool(page,'effects');
   await properties(page).locator('[data-mp-effect=dropShadow]').tap();
   await page.setViewportSize({width:844,height:390});
-  await expect(properties(page).getByRole('dialog',{name:'Падающая тень'})).toBeVisible();
+  const panel=properties(page).getByRole('dialog',{name:'Падающая тень'});
+  await expect(panel).toBeVisible();
+  await panel.locator('[data-mp-fx-pick]').tap();
+  const picker=properties(page).getByRole('dialog',{name:'Свой цвет'});
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole('textbox',{name:'HEX цвет'})).toBeInViewport();
+  await expect(picker.getByRole('button',{name:'Пипетка'})).toBeInViewport();
+  const canvas=page.locator('#canvas');
+  await expect.poll(async()=>{
+    const box=await canvas.boundingBox(),sheet=await picker.boundingBox();
+    return box.x+box.width<=sheet.x&&box.height>100;
+  }).toBe(true);
+  await action(page,'back').tap();
+  await expect(panel).toBeVisible();
   await action(page,'back').tap();
   await expect(properties(page).locator('[data-mp-effect=textGlitch]')).toBeVisible();
   await tool(page,'color');

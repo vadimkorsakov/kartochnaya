@@ -227,7 +227,10 @@ test('changed display projection rejects native IME but maps controlled edits to
  expect(await wip(page)).toMatchObject({element:{text:'aяc'},dom:'AЯC',caret:{anchor:2,focus:2}});
 });
 
-test('CDP reproduces horizontal scrolling during IME at a soft-wrap boundary',async({page},info)=>{
+for(const viewport of [{width:360,height:640},{width:390,height:844}])test.describe('M2.0.1 '+viewport.width,()=>{
+ test.use({viewport});
+ test('CDP reproduces horizontal scrolling during IME at a soft-wrap boundary (frozen control)',async({page},info)=>{
+ test.setTimeout(90_000);
  const e=fixture();
  await install(page,e);
  const points=await page.evaluate(()=>m20.geometry().points);
@@ -258,6 +261,160 @@ test('CDP reproduces horizontal scrolling during IME at a soft-wrap boundary',as
  expect(composing.scrollLeft).toBeGreaterThan(2);
  expect(composing.firstFragmentX).toBeLessThan(-2);
  expect(afterCommit.scrollLeft).toBe(0);
+ });
+
+ for(const mode of ['positioned','flow'])for(const textAlign of ['left','justify']){
+  test('CDP active draft '+mode+' '+textAlign,async({page},info)=>{
+   test.setTimeout(90_000);
+   const e=fixture({textAlign}), options={compositionLayout:mode}, reports=[];
+   const cdp=await page.context().newCDPSession(page);
+   await install(page,e,options);
+   const setComposition=text=>cdp.send('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
+   const current=()=>page.evaluate(()=>m20.compositionGeometry());
+   const counts=()=>page.evaluate(()=>m20.compositionCounts());
+   async function settled(label,zoom=1){
+    const data=await page.locator('#editor').evaluate(host=>{
+     const r=host.getBoundingClientRect(), selection=getSelection(),range=document.createRange();
+     range.setStart(selection.focusNode,selection.focusOffset);range.collapse(true);
+     const c=range.getBoundingClientRect(), p=host.querySelector('[data-wysiwyg-fragment]').getBoundingClientRect();
+     return {scroll:[host.scrollLeft,host.scrollTop],caret:{x:c.x-r.x,y:c.y-r.y},
+      firstFragmentX:p.x-r.x,scale:r.width/parseFloat(host.style.width)};
+    });
+    reports.push({label,...data});
+    if(mode==='flow'&&label.endsWith('/after'))expect(data.scroll).toEqual([0,0]);
+    expect(data.scale).toBeCloseTo(zoom,3);
+   }
+   const sample=async(label,range,input)=>{
+    const data=await current();
+    expect(await wip(page)).toMatchObject({element:e,history:{index:0,states:[{element:e}]},phase:'composing',
+     dom:e.text.slice(0,range.start)+input+e.text.slice(range.end)});
+    expect(data).toMatchObject({utf16:input.length,startCount:1,endCount:0,phase:'composing'});
+    expect(data.caret.offset).toBe(range.start+input.length);
+    reports.push({label,...data});
+    return data;
+   };
+   const trace=[];
+   async function captureTrace(label){
+    trace.push({label,events:await page.evaluate(()=>m20.trace())});
+   }
+   async function finish(label,range,input,commit){
+    if(commit){
+     const next=await expected(page,range.start,range.end,input);
+     await cdp.send('Input.insertText',{text:input});await waitClean(page);
+     expect(await wip(page)).toMatchObject({element:next,history:{index:1,states:[{element:e},{element:next}]}});
+     await settled(label+'/after');
+     await page.keyboard.insertText('я');
+     expect((await wip(page)).history.index).toBe(2);
+     await page.keyboard.press('Control+z');
+     expect((await wip(page)).element).toEqual(next);
+     await page.keyboard.press('Control+z');
+     expect(await wip(page)).toMatchObject({element:e,history:{index:0}});
+     await page.keyboard.press('Control+y');
+     expect((await wip(page)).element).toEqual(next);
+    }else{
+     await setComposition('');await waitClean(page);
+     expect(await wip(page)).toMatchObject({element:e,history:{index:0,states:[{element:e}]}});
+     await settled(label+'/after',.8);
+    }
+    expect(await counts()).toEqual({startCount:1,endCount:1});
+   }
+
+   await at(page,16);await settled('middle/before');
+   const middle={start:16,end:16};
+   await setComposition('ё');await sample('middle/start',middle,'ё');
+   const long='композиция с длинной строкой и emoji 👩‍💻 '.repeat(3)+'е\u0301';
+   await setComposition(long);
+   const expanded=await sample('middle/grow',middle,long);
+   expect(expanded.composing.expectedRows).toBeGreaterThanOrEqual(3);
+   expect(expanded.composing.nativeBaselines).not.toBe(expanded.composing.expectedRows);
+   expect(expanded.caret.error[1]).toBeGreaterThan(2);
+   const short='ёс👩‍💻е\u0301';
+   await setComposition(short);await sample('middle/shrink',middle,short);
+   await finish('middle',middle,short,true);await captureTrace('middle');
+
+   await page.reload();
+   await page.evaluate(([value,settings])=>m20.open(value,settings),[e,options]);
+   const edge=await page.evaluate(()=>{
+    const points=m20.geometry().points;
+    return points.find(p=>p.kind==='soft-end'&&p.x>220)||
+     points.filter(p=>p.kind==='inside'&&p.softWrap&&p.row===0).sort((a,b)=>b.x-a.x)[0];
+   });
+   expect(edge).toBeDefined();
+   await page.touchscreen.tap(edge.x,edge.y);
+   expect((await wip(page)).caret).toEqual({anchor:edge.offset,focus:edge.offset});
+   await settled('edge/before');
+   const range={start:edge.offset,end:edge.offset};
+   const nearEdge='композиция';
+   await setComposition(nearEdge);await sample('edge/start',range,nearEdge);
+   await page.setViewportSize({...viewport,height:viewport.height-140});
+   await page.evaluate(()=>m20.resize(.8));
+   await sample('edge/resize',range,nearEdge);
+   await setComposition(nearEdge+' и ё');await sample('edge/update',range,nearEdge+' и ё');
+   await finish('edge',range,nearEdge+' и ё',false);await captureTrace('edge');
+
+   await page.setViewportSize(viewport);
+   await page.reload();
+   await page.evaluate(([value,settings])=>m20.open(value,settings),[e,options]);
+   const selection={start:start+1,end:end-1};
+   await at(page,selection.end,selection.start);await settled('selected/before');
+   await setComposition('ёж');await sample('selected/start',selection,'ёж');
+   await setComposition(short);await sample('selected/update',selection,short);
+   await finish('selected',selection,short,true);await captureTrace('selected');
+   await info.attach('active-draft-'+mode+'-'+textAlign,{body:JSON.stringify({reports,trace},null,2),contentType:'application/json'});
+   const grow=reports.find(r=>r.label==='middle/grow');
+   console.log('active-draft',JSON.stringify({mode,textAlign,width:viewport.width,grow:{
+    scroll:grow.scroll,rows:[grow.composing.expectedRows,grow.composing.nativeBaselines],
+    visible:[grow.composing.shown,grow.composing.points],caretError:grow.caret.error,
+   }}));
+  });
+ }
+
+ test('CDP detects stale native composition after moving an isolated span to a draft row',async({page},info)=>{
+  test.setTimeout(90_000);
+  const prefix='Ш'.repeat(15)+' ', text=prefix+'ёж\nСледом неизменный абзац.';
+  const e=fixture({text,textRuns:[{start:prefix.length,end:prefix.length+2,style:{textColor:'#ff0000'}}]});
+  await install(page,e,{compositionLayout:'positioned'});
+  const start=prefix.length;
+  await at(page,start+2,start);
+  const next=await expected(page,start,start+2,'композиция');
+  const cdp=await page.context().newCDPSession(page);
+  const reports=[];
+  for(const text of ['ёж','композиция','композиция']){
+   await cdp.send('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
+   reports.push(await page.evaluate(()=>m20.compositionGeometry()));
+   expect(await wip(page)).toMatchObject({element:e,history:{index:0},phase:'composing'});
+  }
+  await cdp.send('Input.insertText',{text:'композиция'});await waitRecovery(page);
+  const rejected=await wip(page);
+  expect(rejected).toMatchObject({element:e,history:{index:0,states:[{element:e}]},phase:'recovery-required'});
+  const terminal={actualLength:rejected.dom.length,expectedLength:next.text.length,phase:rejected.phase};
+  await info.attach('isolated-move-'+viewport.width,{body:JSON.stringify({reports,terminal,events:await page.evaluate(()=>m20.trace())},null,2),contentType:'application/json'});
+  console.log('isolated-move',JSON.stringify({width:viewport.width,reports,terminal}));
+  expect(reports[1]).toMatchObject({moves:1,nodeConnected:true,sameRow:false,sameRange:false,endCount:0,caret:{visible:false}});
+  expect(rejected.dom).not.toBe(next.text);
+  await page.locator('#recover').tap();await waitClean(page);
+  expect(await wip(page)).toMatchObject({element:e,dom:e.text,history:{index:0}});
+ });
+});
+
+test('closing active draft leaves the confirmed raster and history intact',async({page})=>{
+ const e=fixture();
+ await install(page,e,{compositionLayout:'flow'});
+ await at(page,16);
+ const raster=()=>page.locator('#ink').evaluate(canvas=>canvas.toDataURL());
+ const originalRaster=await raster();
+ const cdp=await page.context().newCDPSession(page);
+ await cdp.send('Input.imeSetComposition',{text:'врем',selectionStart:4,selectionEnd:4});
+ expect(await wip(page)).toMatchObject({element:e,history:{index:0},phase:'composing'});
+ expect((await wip(page)).dom).not.toBe(e.text);
+ await page.evaluate(()=>document.querySelector('#finish').click());
+ await cdp.send('Input.insertText',{text:'врем'});
+ expect(await wip(page)).toMatchObject({element:e,history:{index:0,states:[{element:e}]}});
+ expect(await raster()).toBe(originalRaster);
+ expect(await page.evaluate(async()=>indexedDB.databases())).toEqual([]);
+ await page.evaluate(value=>m20.open(value,{compositionLayout:'flow'}),e);await at(page,16);
+ await page.keyboard.insertText('я');
+ expect(await wip(page)).toMatchObject({element:{text:e.text.slice(0,16)+'я'+e.text.slice(16)},history:{index:1}});
 });
 
 for(const viewport of [{width:360,height:640},{width:390,height:844}]){
@@ -292,6 +449,7 @@ for(const viewport of [{width:360,height:640},{width:390,height:844}]){
    expect(hits.length).toBeGreaterThan(15);
    expect((await wip(page)).element.text).toBe(original);
    await evidence(info,'geometry-'+viewport.width+'-'+name,report);
+   expect({offset:report.wrongOffset,row:report.wrongRow,range:report.notCollapsed}).toEqual({offset:0,row:0,range:0});
   });
  });
 }

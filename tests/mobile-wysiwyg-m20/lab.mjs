@@ -5,6 +5,7 @@ import {replaceText} from '../../src/model/rich-text.mjs';
 import {sourceToDisplay, textGraphemes} from '../../src/model/text-case.mjs';
 import {createRichTextLayoutEngine, richTextFont} from '../../src/render/rich-text-layout.mjs';
 import {paintHorizontalTextPass} from '../../src/render/text-stroke.mjs';
+import {observeComposition} from './composition-layout.mjs';
 
 const $=id=>document.getElementById(id);
 const host=$('editor'), canvas=$('ink'), plain=$('plain'), stage=$('stage');
@@ -13,7 +14,7 @@ const metrics=document.createElement('canvas').getContext('2d');
 const nativeContext=document.createElement('canvas').getContext('2d');
 const engine=createRichTextLayoutEngine(metrics,document.fonts);
 const trace=[], frames=[], longAnimationFrames=[];
-let element, history, session, scale, measurements, previousLayout, lastInputAt, lastConfirmed, openedAt;
+let element, history, session, scale, measurements, previousLayout, lastInputAt, lastConfirmed, openedAt, compositionProbe;
 
 if(PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')){
  new PerformanceObserver(list=>{
@@ -65,15 +66,19 @@ function paint(){
  paintHorizontalTextPass(painter,element,projection,'fill');
  paintHorizontalTextPass(painter,element,projection,'stroke');
 }
-function open(value,{zoom=1,nativeTransactions=true}={}){
+function resize(zoom){
+ scale=zoom;
+ stage.style.width=element.w*zoom+'px';stage.style.height=element.h*zoom+'px';
+ for(const node of [host,canvas])Object.assign(node.style,{width:element.w+'px',height:element.h+'px',transform:'scale('+zoom+')'});
+}
+function open(value,{zoom=1,nativeTransactions=true,compositionLayout}={}){
+ compositionProbe?.dispose();
  session?.dispose();
- element=structuredClone(value);history=createInlineHistory(element);scale=zoom;
+ element=structuredClone(value);history=createInlineHistory(element);resize(zoom);
  trace.length=0;frames.length=0;longAnimationFrames.length=0;previousLayout=null;lastInputAt=null;
  openedAt=performance.now();lastConfirmed=confirmed();
  measurements={projections:0,layoutCalls:0,sameLayout:0,layoutMs:0,paints:0,inputToProjectionMs:[]};
  canvas.width=value.w;canvas.height=value.h;
- stage.style.width=value.w*zoom+'px';stage.style.height=value.h*zoom+'px';
- for(const node of [host,canvas])Object.assign(node.style,{width:value.w+'px',height:value.h+'px',transform:'scale('+zoom+')'});
  canvas.hidden=true;plain.hidden=true;host.hidden=false;$('recover').hidden=true;$('status').textContent='';
  session=createWysiwygSession({host,element,history,layout,nativeTransactions,compatible:e=>{
   return e.type==='text'&&(!e.textMode||e.textMode==='horizontal')&&!e.rotation&&!e.autoFontSize&&
@@ -91,6 +96,7 @@ function open(value,{zoom=1,nativeTransactions=true}={}){
    }));
   }
  },onFallback(selection){
+  compositionProbe?.dispose();
   session.dispose();host.hidden=true;plain.hidden=false;plain.value=element.text;
   plain.focus();plain.setSelectionRange(Math.min(selection.anchor,selection.focus),Math.max(selection.anchor,selection.focus),
    selection.anchor>selection.focus?'backward':'forward');
@@ -99,6 +105,8 @@ function open(value,{zoom=1,nativeTransactions=true}={}){
   $('recover').hidden=false;
   $('status').textContent='Восстановите подтверждённый текст';
  }});
+ compositionProbe=compositionLayout&&observeComposition({host,mode:compositionLayout,session,element,layout,
+  record:addTrace});
  paint();viewport();
 }
 for(const type of ['compositionstart','compositionupdate','compositionend','beforeinput','input']){
@@ -128,6 +136,7 @@ $('recover').onclick=()=>{
  if(session.recover()){$('recover').hidden=true;$('status').textContent='';}
 };
 $('finish').onclick=()=>{
+ compositionProbe?.dispose();
  session.dispose();host.hidden=true;plain.hidden=true;$('recover').hidden=true;canvas.hidden=false;
  paint();
 };
@@ -182,7 +191,9 @@ function geometry(){
   &&p.y>=rect.top&&p.y<Math.min(rect.bottom,innerHeight)),mapped:!!display};
 }
 
-window.m20={open,geometry,
+window.m20={open,geometry,resize,
+ compositionGeometry:()=>compositionProbe?.sample(),
+ compositionCounts:()=>compositionProbe?.counts(),
  select(anchor,focus=anchor){session.focus();session.setSelection(anchor,focus);},
  state(){
   let caret=null;

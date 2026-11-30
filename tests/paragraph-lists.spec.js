@@ -81,7 +81,7 @@ async function listInk(page,target){
    };
    const center=({top,bottom})=>(top+bottom)/2;
    const ink=bounds(part.text);
-   return {...part,...ink,center:center(ink),axis:(center(bounds('H'))+center(bounds('x')))/2};
+   return {...part,...ink,center:center(ink),capAxis:center(bounds('H')),lowerAxis:center(bounds('x'))};
   });
  },target);
 }
@@ -832,7 +832,7 @@ test('capture ordinary, smaller and recolored bullets on the canvas',async({page
  await info.attach('list-marker-examples',{path,contentType:'image/png'});
 });
 
-test('desktop list ink centers consistently across case and marker sizes, with baseline-aligned counters',async({page})=>{
+test('desktop list ink centers consistently across case and marker sizes, with baseline-aligned counters',async({page,browserName})=>{
  const lines=['КОНЦЕРТ','концерт','Концерт','Large marker','Small counter','Large counter'];
  const text=lines.join('\n'), emoji='🧑‍💻', h=375;
  const paragraphRuns=[
@@ -848,18 +848,67 @@ test('desktop list ink centers consistently across case and marker sizes, with b
  expect(canvas.map(p=>p.text)).toEqual(['•',lines[0],'•',lines[1],'➤',lines[2],emoji,lines[3],'g.',lines[4],'IX.',lines[5]]);
  for(let i=0;i<canvas.length;i+=2){
   const [marker,body]=canvas.slice(i,i+2);
-  if(i<8) expect(marker.center).toBeCloseTo(body.axis,5);
+  if(i<8) expect(marker.center).toBeCloseTo(i===2?body.lowerAxis:body.capAxis,5);
   else expect(marker.y).toBe(body.y);
   expect(marker.top).toBeGreaterThanOrEqual(0);
   expect(marker.bottom).toBeLessThanOrEqual(h);
   if(i) expect(marker.top).toBeGreaterThanOrEqual(Math.max(canvas[i-2].bottom,canvas[i-1].bottom));
  }
  await edit(page);
- expect(await listInk(page,'overlay')).toEqual(canvas);
+ const overlay=await listInk(page,'overlay');
+ // Gecko rounds this color emoji advance at 1:1 (85 px versus 84.85 px
+ // on the scaled Canvas). WYSIWYG and PNG both draw at 1:1 here.
+ expect(overlay).toEqual(canvas.map(part=>
+  browserName==='firefox'&&part.text===emoji?{...part,width:expect.closeTo(part.width,0)}:part));
  await done(page);
  await page.evaluate(()=>{listDraws.export=[];});
  await exportPNG(page,width,height);
- expect(await listInk(page,'export')).toEqual(canvas);
+ expect(await listInk(page,'export')).toEqual(overlay);
+});
+
+for(const fontFamily of ['Arial','Arial Black'])test(`${fontFamily} bullets follow the first visual row after case and typography projection`,async({page})=>{
+ const paragraphs=[
+  {source:'Первая буква заглавная',display:'Первая буква заглавная',marker:'■',axis:'capAxis'},
+  {source:'все буквы маленькие',display:'все буквы маленькие',marker:'●',axis:'lowerAxis'},
+  {source:'ВСЕ БУКВЫ ЗАГЛАВНЫЕ',display:'ВСЕ БУКВЫ ЗАГЛАВНЫЕ',marker:'◆',axis:'capAxis'},
+  {source:'строка с Заглавной внутри',display:'строка с Заглавной внутри',marker:'✓',axis:'capAxis'},
+  {source:'straße',display:'STRASSE',textCase:'upper',marker:'➤',axis:'capAxis'},
+  {source:'UPPERCASE',display:'uppercase',textCase:'lower',marker:'★',axis:'lowerAxis'},
+  {source:'малые слова ABCDEFGHIJKLMNOPQRS',
+   display:'малые слова ',continuation:'ABCDEFGHIJKLMNOPQRS',marker:'▶',axis:'lowerAxis'},
+  {source:'1 X 2',display:'1 × 2',marker:'•',axis:'lowerAxis'},
+ ];
+ const text=paragraphs.map(p=>p.source).join('\n'),paragraphRuns=[],textRuns=[];
+ let start=0;
+ for(const {source,marker,textCase} of paragraphs){
+  paragraphRuns.push(autoRun(start,{listKind:'bullet',listMarker:marker}));
+  if(textCase)textRuns.push({start,end:start+source.length,style:{textCase}});
+  start+=source.length+1;
+ }
+ await seed(page,{text,paragraphRuns,textRuns,w:560,h:415,fontFamily,fontSize:32,
+  typography:{enabled:true,rules:{multiply:true,nbsp:false}}});
+ const verify=async target=>{
+  const draws=await listInk(page,target);
+  expect(draws.map(p=>p.text)).toEqual(paragraphs.flatMap(({marker,display,continuation})=>
+   continuation?[marker,display,continuation]:[marker,display]));
+  for(const {marker,axis} of paragraphs){
+   const index=draws.findIndex(part=>part.text===marker);
+   const bullet=draws[index],body=draws[index+1];
+   expect(body.font).toContain(fontFamily);
+   expect(bullet.center).toBeCloseTo(body[axis],5);
+  }
+ };
+ await verify('canvas');
+ // Arial is built into the WYSIWYG font list. Arial Black requires a custom
+ // font import for WYSIWYG, so cover its Canvas and PNG paths here.
+ if(fontFamily==='Arial'){
+  await edit(page);
+  await verify('overlay');
+  await done(page);
+ }
+ await page.evaluate(()=>{listDraws.export=[];});
+ await exportPNG(page,width,height);
+ await verify('export');
 });
 
 test('whole-layer list participates in auto-fit and document undo',async({page})=>{
@@ -908,8 +957,8 @@ test.describe('mobile native bridge',()=>{
   expect(canvas.every(p=>p.width>0)).toBe(true);
   expect(canvas[0].alpha).toBeCloseTo(.45,2);
   const ink=await listInk(page,'canvas');
-  expect(ink.find(p=>p.text===family).center).toBeCloseTo(ink.find(p=>p.text==='First item').axis,5);
-  expect(ink.find(p=>p.text===flag).center).toBeCloseTo(ink.find(p=>p.text==='Second item').axis,5);
+  expect(ink.find(p=>p.text===family).center).toBeCloseTo(ink.find(p=>p.text==='First item').capAxis,5);
+  expect(ink.find(p=>p.text===flag).center).toBeCloseTo(ink.find(p=>p.text==='Second item').capAxis,5);
   await page.evaluate(()=>{listDraws.export=[];});
   await exportPNG(page,width,height);
   expect(await markerDrawsFor('export')).toEqual(canvas);

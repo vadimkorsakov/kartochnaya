@@ -150,19 +150,19 @@ export function createRichTextLayoutEngine(context, fontSet) {
     }, 4096);
   }
   function bulletAnchor(fragments, blankStyle) {
+    // Fragments already contain the projected text of the first visual row.
+    const probe = fragments.some(part => /[\p{Lu}\p{Lt}]/u.test(part.text)) ? 'H' : 'x';
     const visible = fragments.filter(part => /\S/u.test(part.text) && part.metrics.inkAscent + part.metrics.inkDescent > 0);
     // Inline indices contribute only when the line has no unshifted ink.
     const unshifted = visible.filter(part => part.style.baselineShift === 'normal');
-    const body = unshifted.length ? unshifted : visible;
+    const body = (unshifted.length ? unshifted : visible).filter(part => /\p{L}/u.test(part.text));
+    // Without a contributing letter style, use the layer font.
     let top = Infinity, bottom = -Infinity;
     for (const {style} of body.length ? body : [{style:blankStyle}]) {
-      // Use a band halfway between cap height and x-height. Stable font
-      // samples keep punctuation, case and individual glyphs from moving it.
-      const probeStyle = {...style, letterSpacing:0};
-      const cap = measure('H', probeStyle), lower = measure('x', probeStyle);
+      const band = measure(probe, {...style, letterSpacing:0});
       const offset = baselineOffset(style);
-      top = Math.min(top, offset - (cap.inkAscent + lower.inkAscent) / 2);
-      bottom = Math.max(bottom, offset + (cap.inkDescent + lower.inkDescent) / 2);
+      top = Math.min(top, offset - band.inkAscent);
+      bottom = Math.max(bottom, offset + band.inkDescent);
     }
     return (top + bottom) / 2;
   }

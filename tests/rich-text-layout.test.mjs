@@ -643,14 +643,19 @@ const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-7
 const markerLayer = {fontSize:40,w:260,h:300,lineHeight:1.15};
 const listRun = (start, style = {}) => ({start,style:{listKind:'bullet',...style}});
 
-test('bullet ink stays on the same typographic axis across case, script and legacy/Auto/manual sizing', () => {
+test('bullet ink follows the displayed letter case at legacy, Auto and manual sizes', () => {
  const engine = createRichTextLayoutEngine(markerMetricContext);
- for (const text of ['HILL', 'xenon', 'Xenon', 'КОНЦЕРТ', 'концерт', 'Концерт', 'Ё!', '.,?', '', '   ']) {
+ const cases = [
+  ['HILL', -14], ['xenon', -10], ['Xenon', -14], ['xÉnon', -14], ['xǅ', -14],
+  ['КОНЦЕРТ', -14], ['концерт', -10], ['Концерт', -14], ['слово Внутри', -14], ['е\u0308!', -10],
+  ['.,?', -10], ['123', -10], [tallMarker, -10], ['', -10], ['   ', -10],
+ ];
+ for (const [text, axis] of cases) {
   for (const scale of [undefined, 'auto', 30, 75, 100, 200]) {
    const style = scale === undefined ? {} : {listMarkerScale:scale};
-   const row = engine.layout({...markerLayer,text,paragraphRuns:[listRun(0,style)]}).rows[0];
+   const row = engine.layout({...markerLayer,text,w:330,paragraphRuns:[listRun(0,style)]}).rows[0];
    assert.equal(row.marker.style.fontSize, 40 * (typeof scale === 'number' ? scale / 100 : 1));
-   close(row.marker.y - row.baseline - row.marker.style.fontSize / 4, -12);
+   close(row.marker.y - row.baseline - row.marker.style.fontSize / 4, axis);
    assert.equal(row.marker.x + row.marker.width + 8, row.x);
   }
  }
@@ -667,7 +672,25 @@ test('bullet ink stays on the same typographic axis across case, script and lega
  assert.deepEqual(listed.map(r => [r.y,r.height,r.baseline]),plain.map(r => [r.y,r.height,r.baseline]));
 });
 
-test('first line uses the visible unshifted font band and handles shifted-only and empty rows', () => {
+test('case and typography are projected before choosing the first visual row’s bullet axis', () => {
+ const engine = createRichTextLayoutEngine(markerMetricContext);
+ const layout = patch => engine.layout({...markerLayer,paragraphRuns:[listRun(0)],...patch});
+ const axis = row => row.marker.y - row.baseline - 10;
+ for (const [patch, rows, expected] of [
+  [{text:'straße',textCase:'upper'}, ['STRASSE'], -14],
+  [{text:'АБВ',textCase:'lower'}, ['абв'], -10],
+  [{text:'1 X 2',typography:{enabled:true,rules:{multiply:true}}}, ['1 × 2'], -10],
+  [{text:'abcd EFG',w:138}, ['abcd ', 'EFG'], -10],
+  [{text:'abcd\nEFG'}, ['abcd', 'EFG'], -10],
+ ]) {
+  const result = layout(patch).rows;
+  assert.deepEqual(result.map(row => row.fragments.map(part => part.text).join('')), rows);
+  close(axis(result[0]), expected);
+  assert.ok(result.slice(1).every(row => !row.marker));
+ }
+});
+
+test('bullet bands use effective unshifted letter styles and handle shifted-only and empty rows', () => {
  const engine = createRichTextLayoutEngine(markerMetricContext);
  const firstLine = textRuns => engine.layout({...markerLayer,text:' ABC\nLater',textRuns,paragraphRuns:[listRun(0)]}).rows[0];
  const textRuns = [
@@ -678,16 +701,22 @@ test('first line uses the visible unshifted font band and handles shifted-only a
   {start:5,end:10,style:{fontSize:120}},
  ];
  const anchor = row => row.marker.y - row.baseline - 10;
- close(anchor(firstLine(textRuns)), -15);
+ close(anchor(firstLine(textRuns)), -20);
  const [sup, regular] = textRuns.slice(1,3);
- close(anchor(firstLine([{...regular,start:1,end:2},{...sup,start:2,end:3},textRuns[3]])), -15);
- close(anchor(firstLine([regular])), -15);
- close(anchor(firstLine([{...regular,start:1,end:2}])), -15);
- close(anchor(firstLine([{start:1,end:4,style:{baselineShift:'super'}}])), -14 - 7.8);
- close(anchor(firstLine([{start:1,end:4,style:{baselineShift:'sub'}}])), 7.2 - 7.8);
- close(anchor(firstLine([{start:1,end:2,style:{baselineShift:'super'}},{start:2,end:4,style:{baselineShift:'sub'}}])), -11.2);
+ close(anchor(firstLine([{...regular,start:1,end:2},{...sup,start:2,end:3},textRuns[3]])), -20);
+ close(anchor(firstLine([regular])), -20);
+ close(anchor(firstLine([{...regular,start:1,end:2}])), -20);
+ close(anchor(firstLine([{start:1,end:4,style:{baselineShift:'super'}}])), -14 - 9.1);
+ close(anchor(firstLine([{start:1,end:4,style:{baselineShift:'sub'}}])), 7.2 - 9.1);
+ close(anchor(firstLine([{start:1,end:2,style:{baselineShift:'super'}},{start:2,end:4,style:{baselineShift:'sub'}}])), -12.5);
  close(anchor(engine.layout({...markerLayer,text:'\n',textRuns:[{start:0,end:1,style:{baselineShift:'super'}}],
-  paragraphRuns:[listRun(0)]}).rows[0]), -12);
+  paragraphRuns:[listRun(0)]}).rows[0]), -10);
+ const mixed = (text, textRuns) => engine.layout({...markerLayer,text,textRuns,paragraphRuns:[listRun(0)]}).rows[0];
+ const large = {fontFamily:'Georgia',fontSize:60,bold:true,italic:true};
+ close(anchor(mixed('ab!', [{start:1,end:2,style:large},{start:2,end:3,style:{fontSize:160}}])), -12);
+ close(anchor(mixed('abC', [{start:1,end:2,style:large},{start:2,end:3,style:{fontSize:160,baselineShift:'super'}}])), -24);
+ close(anchor(mixed('1C', [{start:1,end:2,style:{...large,baselineShift:'super'}}])), -14);
+ close(anchor(mixed('123', [{start:0,end:3,style:large}])), -10);
 });
 
 test('full bullet and counter size ranges reserve ink without collisions, and large emoji participate in autofit', () => {
@@ -711,7 +740,7 @@ test('full bullet and counter size ranges reserve ink without collisions, and la
     assert.equal(marker.y, row.baseline);
    } else {
     assert.equal(marker.text, tallMarker);
-    close((top + bottom) / 2 - row.baseline, -12);
+    close((top + bottom) / 2 - row.baseline, -14);
    }
   }
  }

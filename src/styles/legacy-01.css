@@ -2345,6 +2345,17 @@ html,body{background:#1e1f27!important;}
 }
 @media (max-height:460px) and (orientation:landscape) and (pointer:coarse) and (max-width:900px){
  #mobilePropertyUI .mp-color-editor .mp-hex-row .mp-eyedropper{--mp-eyedropper-size:32px}
+ #mobilePropertyUI .mp-color-editor .mp-body{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:4px 12px!important;
+ }
+ #mobilePropertyUI .mp-color-editor .mp-color-plane{
+  grid-column:1;grid-row:1/span 2;height:50px!important;min-height:50px!important;
+ }
+ #mobilePropertyUI .mp-color-editor :is(.mp-color-gap,.mp-color-gap-small){display:none}
+ #mobilePropertyUI .mp-color-editor .mp-hue{grid-column:2;grid-row:1;align-self:center}
+ #mobilePropertyUI .mp-color-editor .mp-hex-row{grid-column:2;grid-row:2}
+ #mobilePropertyUI .mp-color-editor .mp-tabs{grid-row:3}
+ #mobilePropertyUI .mp-color-editor .mp-body>:not(.mp-color-plane,.mp-hue,.mp-hex-row){grid-column:1/-1}
  #mobilePropertyUI .mp-effect-color-editor .mp-text-color-fields .mp-color-plane{height:76px}
 }
 @media (max-height:460px) and (orientation:landscape) and (pointer:coarse) and (min-width:600px) and (max-width:900px){

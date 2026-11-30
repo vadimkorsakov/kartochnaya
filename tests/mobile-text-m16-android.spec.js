@@ -442,3 +442,22 @@ test('landscape keeps compact color and both effect levels available after chang
   await tool(page,'color');
   await expect(properties(page).locator('.mp-color-pill')).toBeVisible();
 });
+
+
+test('landscape shape color keeps HEX and the round eyedropper visible in both tabs',async({page})=>{
+  await page.setViewportSize({width:844,height:390});
+  await seed(page,{group:true});
+  await select(page,'Низ');
+  await tool(page,'color');
+  await action(page,'colorEdit').tap();
+  const eyedropper=properties(page).getByRole('button',{name:'Пипетка'});
+  for(const tab of ['solid','gradient']){
+    await properties(page).locator(`[data-mp-tab=${tab}]`).tap();
+    await expect(eyedropper).toBeInViewport();
+    const geometry=await eyedropper.evaluate(button=>{
+      const box=button.getBoundingClientRect(),hex=button.previousElementSibling.getBoundingClientRect();
+      return [box.width,box.height,hex.height,box.top-hex.top,getComputedStyle(button).borderTopLeftRadius];
+    });
+    expect(geometry).toEqual([32,32,32,0,'50%']);
+  }
+});

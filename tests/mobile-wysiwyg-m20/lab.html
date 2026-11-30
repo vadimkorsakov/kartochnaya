@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>M2.0 · Исследование WYSIWYG</title>
+<style>
+ body { margin: 12px; color: #242332; background: #f5f3fc; font: 15px system-ui; }
+ h1 { font-size: 19px; margin: 0 0 8px; }
+ p { margin: 6px 0; }
+ nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+ button, input { font: inherit; min-height: 36px; }
+ #numeric { width: 58px; }
+ #stage { position: relative; background: white; outline: 1px solid #8062f7; }
+ #editor, #ink { position: absolute; inset: 0; transform-origin: 0 0; }
+ #editor { z-index: 8; caret-color: #7857de; }
+ .hidden { display: none; }
+ textarea { box-sizing: border-box; width: 100%; }
+ #plain { height: 190px; }
+ #trace { height: 130px; }
+ /* The Playwright fixture injects the production WYSIWYG surface and selection CSS. */
+</style>
+<h1>M2.0 · Эксперимент WYSIWYG</h1>
+<p>Временная тестовая карточка</p>
+<nav aria-label="Диагностика">
+ <button id="bold" type="button">Жирность</button>
+ <input id="numeric" type="number" aria-label="Проверка фокуса поля">
+ <button id="finish" type="button">Готово</button>
+ <button id="report" type="button">Копировать трассу</button>
+ <button id="recover" type="button" hidden>Восстановить</button>
+</nav>
+<output id="status" role="status"></output>
+<textarea id="trace" aria-label="Трасса" readonly hidden></textarea>
+<textarea id="plain" aria-label="Обычное текстовое поле" hidden></textarea>
+<div id="stage">
+ <canvas id="ink" hidden></canvas>
+ <div id="editor" class="inline-wysiwyg" aria-label="Форматированный текст"></div>
+</div>
+<script src="/__m20/lab.js"></script>
+</html>

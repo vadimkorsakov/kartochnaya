@@ -26,39 +26,31 @@ async function openLayer(page,text=false){
 async function openEffect(page,type){
  const tile=page.locator('#mobilePropertyUI [data-mp-effect="'+type+'"]');
  await expect(tile).toBeVisible();
- await tile.tap(); await tile.tap();
- await expect(page.locator('#mobilePropertyUI [data-mp-effect-color="'+type+'"]')).toHaveCount(1);
- await expect(page.locator('#mobilePropertyUI [data-unified-color]')).toBeVisible();
+ await tile.tap();
+ await expect(page.locator('#mobilePropertyUI [data-mp-fx-pick="'+type+'"]')).toHaveCount(1);
 }
 async function layer(page,text=false){
  const id=text?'title':'independent';
  return (await exportedDocument(page)).elements.find(e=>e.id===id);
 }
 async function pickBySharedColorEditor(page,type,expectedProperty,text=false){
- const trigger=page.locator('#mobilePropertyUI [data-mp-effect-color="'+type+'"] + [data-unified-color]');
+ const trigger=page.locator('#mobilePropertyUI [data-mp-fx-pick="'+type+'"]');
  await trigger.tap();
- const popup=page.locator('#fillPopover');
- await expect(popup).toBeVisible();
- await expect(popup).toHaveAttribute('data-key','_effect');
- await expect(popup).toHaveAttribute('data-effect-type',type);
- const old=await layer(page,text);
- const previous=expectedProperty==='fx'?old.effects.find(f=>f.type===type).color:old[expectedProperty];
- await page.locator('#cpSquare').tap({position:{x:30,y:135}});
- await expect.poll(async()=>{
-  const current=await layer(page,text);
-  return expectedProperty==='fx'?current.effects.find(f=>f.type===type).color:current[expectedProperty];
- }).not.toBe(previous);
- const sample=page.locator('#mobilePropertyUI [data-mp-effect-color="'+type+'"] + [data-unified-color]');
- const sampleColor=await sample.evaluate(el=>getComputedStyle(el).backgroundColor);
- expect(sampleColor).not.toBe('');
- // Typing a HEX value must commit it to the SAME effect, not to the layer fill.
- const field=popup.locator('[data-cp-part="0"]');
- await field.fill('#22BB88');await field.press('Tab');
+ const editor=page.getByRole('dialog',{name:'Свой цвет',exact:true});
+ await expect(editor).toBeVisible();
+ await expect(page.locator('#fillPopover')).toBeHidden();
+ await expect(editor.getByRole('button',{name:/градиент/i})).toHaveCount(0);
  const value=()=>layer(page,text).then(e=>expectedProperty==='fx'?e.effects.find(f=>f.type===type).color:e[expectedProperty]);
+ const previous=await value();
+ await editor.locator('[data-mp-plane]').tap({position:{x:30,y:35}});
+ await expect.poll(value).not.toBe(previous);
+ const field=editor.getByRole('textbox',{name:'HEX цвет'});
+ await field.fill('#22BB88');await field.press('Enter');
  await expect.poll(async()=>(await value()).toLowerCase()).toBe('#22bb88');
  await expect(field).toHaveValue(/22BB88/i);
- await popup.locator('[data-fill-close]').tap();
- await expect(popup).toBeHidden();
+ await editor.getByRole('button',{name:'Назад'}).tap();
+ await expect(editor).toBeHidden();
+ await expect(trigger).toContainText('#22BB88');
  return value();
 }
 for(const [type,property] of [['glow','mobileGlowColor'],['outline','stroke'],['background','mobileBackgroundColor']]){
@@ -70,9 +62,9 @@ for(const [type,property] of [['glow','mobileGlowColor'],['outline','stroke'],['
   const after=await layer(page);
   expect(after[property].toLowerCase()).toBe('#22bb88');
   if(type!=='outline')expect(after.fill).toBe(before.fill);
-  await page.locator('#mobilePropertyUI [data-unified-color]').tap();
-  await expect(page.locator('#fillPopover [data-cp-part="0"]')).toHaveValue(/22BB88/i);
-  await page.locator('#fillPopover [data-fill-close]').tap();
+  await page.locator('#mobilePropertyUI [data-mp-fx-pick]').tap();
+  await expect(page.locator('[data-mp-hex]')).toHaveValue(/22BB88/i);
+  await page.getByRole('dialog',{name:'Свой цвет'}).getByRole('button',{name:'Готово'}).tap();
  });
 }
 
@@ -86,19 +78,29 @@ test('mobile textGlow with effect ID edits its own color instead of layer fill',
  expect(after.fill).toBe(before.fill);
 });
 
-test('mobile effect HEX editor uses the same legacy glow color as the shared picker',async({page})=>{
- await openLayer(page,false);
- await openEffect(page,'glow');
- const hex=page.locator('#mobilePropertyUI [data-mp-fx-pick="glow"]');
- await hex.tap();
- const editor=page.locator('#mobilePropertyUI [data-mp-plane]');
- await expect(editor).toBeVisible();
- // On short mobile viewports the color plane is clipped to its visible area.
- // Tap inside that visible area instead of at a fixed 125px offset below it.
- await editor.tap({position:{x:25,y:25}});
- await expect.poll(async()=> (await layer(page)).mobileGlowColor.toLowerCase()).not.toBe('#7857de');
- const setHex=page.locator('#mobilePropertyUI [data-mp-hex]');
- await setHex.fill('#14AABB');
- await setHex.press('Tab');
- await expect.poll(async()=> (await layer(page)).mobileGlowColor.toLowerCase()).toBe('#14aabb');
+test('mobile secondary effect color edits only the second color and shares effect opacity',async({page})=>{
+ await openLayer(page,true);
+ await page.locator('[data-mp-effect="textGlitch"]').tap();
+ const trigger=page.locator('[data-mp-fx-pick="textGlitch"][data-mp-color-key="color2"]');
+ const getEffect=async()=>(await layer(page,true)).effects.find(f=>f.type==='textGlitch');
+ const before=await getEffect();
+ await trigger.tap();
+ const editor=page.getByRole('dialog',{name:'Свой цвет'});
+ const field=editor.getByRole('textbox',{name:'HEX цвет'});
+ await field.fill('#14AABB');
+ await field.press('Enter');
+ const alpha=editor.locator('[data-mp-effect-alpha]');
+ await alpha.fill('62');
+ await expect.poll(getEffect).toMatchObject({color:before.color,color2:'#14aabb',opacity:62});
+ await page.locator('#undoBtn').tap();
+ await expect(alpha).toHaveValue('100');
+ await expect(field).toHaveValue('#14AABB');
+ await page.locator('#redoBtn').tap();
+ await expect(alpha).toHaveValue('62');
+ await field.fill('#556677');
+ await editor.getByRole('button',{name:'Готово'}).tap();
+ await expect(editor).toBeHidden();
+ await expect.poll(getEffect).toMatchObject({color2:'#556677',opacity:62});
+ await page.locator('#undoBtn').tap();
+ await expect.poll(getEffect).toMatchObject({color2:'#14aabb',opacity:62});
 });

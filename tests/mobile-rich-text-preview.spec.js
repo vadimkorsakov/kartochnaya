@@ -158,8 +158,21 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    await mode(page, 'full');
    expect(await page.evaluate(() => window.handoff)).toEqual(['pointerdown', 'pointerup', 'click', 'blur']);
    await expect(page.locator('#back')).toBeFocused();
-   await page.evaluate(() => { delete window.visualViewport.height; });
-   expect((await card(page).boundingBox()).height).toBeGreaterThan(compact.height * 2);
+   await page.evaluate(() => {
+    delete window.visualViewport.height;
+    window.visualViewport.dispatchEvent(new Event('resize'));
+   });
+   // The restored viewport updates the camera via ResizeObserver. Keep the
+   // original size requirement and verify the full-card fit after it settles.
+   await expect.poll(async () => (await card(page).boundingBox()).height).toBeGreaterThan(compact.height * 2);
+   await expect.poll(() => card(page).evaluate(canvas => {
+    const viewport = document.getElementById('preview-viewport').getBoundingClientRect();
+    const actual = canvas.getBoundingClientRect();
+    const scale = Math.min(Math.max(1, viewport.width - 12) / canvas.width, Math.max(1, viewport.height - 12) / canvas.height);
+    return Math.max(Math.abs(actual.width - canvas.width * scale), Math.abs(actual.height - canvas.height * scale),
+     Math.abs(actual.left + actual.width / 2 - viewport.left - viewport.width / 2),
+     Math.abs(actual.top + actual.height / 2 - viewport.top - viewport.height / 2));
+   })).toBeLessThan(1);
    await info.attach('full-card', { body: await page.screenshot(), contentType: 'image/png' });
 
    await page.evaluate(() => history.back());

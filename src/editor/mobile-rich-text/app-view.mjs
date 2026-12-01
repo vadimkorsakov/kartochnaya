@@ -199,6 +199,25 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
   else confirmExit(() => finish(false));
  }
  function bind(id, listener) { listen(find(id), 'click', listener); }
+ function bindHistory(id, direction) {
+  const button = find(id);
+  bind(id, () => session.travel(direction));
+  // Chromium can deliver a touch release without a click after a picker drag.
+  // Activate on release and consume the native click to travel exactly once.
+  let released = false;
+  listen(button, 'touchstart', () => { released = false; });
+  listen(button, 'pointerup', event => { released = event.isPrimary && event.pointerType === 'touch'; });
+  listen(button, 'touchend', event => {
+   if (!released) return;
+   released = false;
+   if (!event.cancelable || event.defaultPrevented || button.disabled ||
+       event.touches.length || event.changedTouches.length !== 1) return;
+   const { clientX, clientY } = event.changedTouches[0];
+   if (!button.contains(document.elementFromPoint(clientX, clientY))) return;
+   event.preventDefault();
+   button.click();
+  });
+ }
  for (const [name, id] of Object.entries(panels)) bind(id, () => {
   if (session.busy) return;
   if (name === 'clipboard') clipboard.message();
@@ -224,8 +243,8 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
   });
   find('text-layers').append(button);
  }
- bind('undo', () => session.travel(-1));
- bind('redo', () => session.travel(1));
+ bindHistory('undo', -1);
+ bindHistory('redo', 1);
  bind('done', () => confirmExit(() => finish(false)));
  bind('full', () => {
   session.remember();

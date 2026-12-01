@@ -624,6 +624,7 @@ test.describe('Android session ownership', () => {
   await control(page, 'undo').tap();
   await expect(hex).toHaveValue('#e9b045');
   await hex.tap();
+  await expect(hex).toBeFocused();
   await page.evaluate(() => {
    const viewport = window.visualViewport, height = viewport.height;
    let currentHeight = 382;
@@ -633,6 +634,10 @@ test.describe('Android session ownership', () => {
     currentHeight = height;
     viewport.dispatchEvent(new Event('resize'));
    }, { once: true });
+   // Chromium can deliver the whole touch to Undo without synthesizing a click.
+   document.querySelector('#mobileRichText #undo').addEventListener('click', event => {
+    if (event.isTrusted && event.pointerType === 'touch') event.stopImmediatePropagation();
+   }, { capture: true, once: true });
   });
   const compactPlane = await plane.boundingBox();
   const client = await context.newCDPSession(page);
@@ -650,6 +655,9 @@ test.describe('Android session ownership', () => {
   await expect(hex).not.toHaveValue('#e9b045');
   await control(page, 'undo').tap();
   await expect(hex).toHaveValue('#e9b045');
+  await expect(source(page).locator(':scope > div').first()).toHaveCSS('color', 'rgb(233, 176, 69)');
+  await expect(control(page, 'redo')).toBeEnabled();
+  await expect(hex).not.toBeFocused();
   await expect(source(page)).not.toBeFocused();
   await panel.getByRole('button', { name: 'Пипетка' }).tap();
   await expect(rich(page)).toHaveAttribute('data-picking', '');
@@ -670,6 +678,10 @@ test.describe('Android session ownership', () => {
   await panel.locator('[data-mp-format=bold]').tap();
   await panel.locator('[data-mp-format=center]').tap();
   expect(findLayer(await memory(page, template))).toEqual(findLayer(before));
+  const history = (await trace(page)).filter(entry => ['commit', 'undo', 'redo'].includes(entry.event));
+  expect(history.slice(0, 6).map(entry => [entry.event, entry.history])).toEqual([
+   ['commit', 1], ['commit', 2], ['undo', 1], ['commit', 2], ['undo', 1], ['commit', 2],
+  ]);
   await control(page, 'layer-button').tap();
   await control(page, 'text-layers').getByRole('button', { name: 'Подпись', exact: true }).tap();
   await expect(source(page)).toBeFocused();

@@ -1,5 +1,6 @@
 import { mobileTextStyle } from '../../editor/mobile-text-style.mjs';
 import { createCard, createPreview } from './card.mjs';
+import { createPreviewCamera } from './preview-camera.mjs';
 import { createSession } from './session.mjs';
 
 const $ = id => document.getElementById(id);
@@ -8,11 +9,15 @@ const card = createCard();
 const editable = card.layers.filter(layer => layer.history);
 const paint = createPreview($('card'), card);
 const traceLog = [];
-const panels = { layers: $('layer-button'), colors: $('color-button'), about: $('about-button'), trace: $('trace-button') };
+const panels = { layers: $('layer-button'), colors: $('color-button'), about: $('about-button'), more: $('more-button'), trace: $('trace-button') };
 let selected = editable.find(layer => layer.value.id === 'body');
 let session, panel, queuedFrame = 0, queuedAt = 0, previewReturn = 'combined';
 let popExpected = false;
 const mode = () => lab.dataset.mode;
+const camera = createPreviewCamera({
+ viewport: $('preview-viewport'), artboard: $('artboard'), card,
+ zoomIn: $('zoom-in'), zoomOut: $('zoom-out'), mode,
+});
 const editingMode = () => mode() === 'combined' || mode() === 'text';
 const round = value => Math.round(value * 100) / 100;
 
@@ -28,7 +33,9 @@ function updateTrace() {
  $('trace-data').value = traceLog.map(entry => JSON.stringify(entry)).join('\n');
 }
 function updateViewport() {
- lab.style.setProperty('--view-height', (window.visualViewport?.height ?? innerHeight) + 'px');
+ const height = window.visualViewport?.height ?? innerHeight;
+ lab.style.setProperty('--view-height', height + 'px');
+ lab.toggleAttribute('data-short', height < 460);
  trace('viewport');
 }
 function schedulePreview() {
@@ -87,9 +94,9 @@ function setMode(next) {
  $('tools').hidden = !editingMode();
  $('return-bar').hidden = next !== 'full' && next !== 'done';
  $('back').textContent = next === 'done' ? 'Редактировать текст' : 'К редактированию';
- $('toggle').setAttribute('aria-label', next === 'text' ? 'Показать карточку' : 'Свернуть карточку');
- $('toggle').setAttribute('aria-pressed', String(next === 'text'));
- $('toggle').querySelector('use').setAttribute('href', next === 'text' ? '#expand-icon' : '#collapse-icon');
+ $('restore-preview').hidden = next !== 'text';
+ $('preview-controls').hidden = next !== 'combined';
+ camera.update();
  editing.inert = next === 'done' || next === 'intro';
  syncControls();
  trace('mode');
@@ -107,6 +114,7 @@ function openSession() {
   syncControls();
  }, trace);
  markLayer();
+ camera.focus(selected.value);
 }
 function closeSession() {
  session?.dispose();
@@ -212,7 +220,8 @@ $('bold').addEventListener('click', () => session.format('bold'));
 $('done').addEventListener('click', () => done());
 $('full').addEventListener('click', full);
 $('back').addEventListener('click', returnToEdit);
-$('toggle').addEventListener('click', () => setMode(mode() === 'text' ? 'combined' : 'text'));
+$('toggle').addEventListener('click', () => setMode('text'));
+$('restore-preview').addEventListener('click', () => setMode('combined'));
 $('copy').addEventListener('click', () => {
  updateTrace();
  const field = $('trace-data');

@@ -14,22 +14,36 @@
  <symbol id="redo-icon" viewBox="0 0 24 24"><path d="M15 10h5V5m0 5-3-3a7 7 0 1 0 0 10"/></symbol>
  <symbol id="view-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m6 16 4-4 3 3 2-2 3 3m-2-7h.01"/></symbol>
  <symbol id="collapse-icon" viewBox="0 0 24 24"><path d="m7 14 5-5 5 5"/></symbol>
+ <symbol id="zoom-plus-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6m-3-3v6"/></symbol>
+ <symbol id="zoom-minus-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6"/></symbol>
+ <symbol id="done-icon" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+ <symbol id="more-icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
  <symbol id="expand-icon" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
 </svg>
 <main id="lab" data-mode="intro">
  <header class="top">
   <div><span class="brand">КАРТОЧНАЯ</span><h1>Текст на карточке</h1></div>
-  <button type="button" class="quiet" id="trace-button" aria-expanded="false">Трасса</button>
+  <div class="top-actions">
+   <button type="button" id="restore-preview" aria-label="Показать предпросмотр" hidden><svg aria-hidden="true"><use href="#expand-icon"/></svg></button>
+   <button type="button" class="quiet" id="more-button" aria-label="Дополнительно" aria-expanded="false"><svg aria-hidden="true"><use href="#more-icon"/></svg></button>
+  </div>
  </header>
  <section class="intro" id="intro">
-  <h2>Редактор M2.1</h2>
+  <h2>Редактор M2.1.1</h2>
   <p>Пробная афиша для проверки ввода и форматирования с клавиатурой телефона. Изменения хранятся до перезагрузки страницы.</p>
   <button type="button" class="primary" id="start">Попробовать</button>
  </section>
  <div class="workspace" id="workspace" hidden>
   <section class="preview" id="preview" aria-label="Предпросмотр всей карточки">
-   <div class="artboard"><canvas id="card" role="img" aria-label="Афиша с подтверждённым текстом"></canvas><div id="outline" aria-hidden="true"></div></div>
-   <div class="preview-info"><strong>Вся карточка</strong><small>Подтверждённый текст</small></div>
+   <div class="preview-viewport" id="preview-viewport">
+    <div class="artboard" id="artboard"><canvas id="card" role="img" aria-label="Афиша с подтверждённым текстом"></canvas><div id="outline" aria-hidden="true"></div></div>
+   </div>
+   <div class="preview-controls" id="preview-controls" role="group" aria-label="Управление предпросмотром">
+    <button type="button" id="zoom-in" aria-label="Увеличить масштаб"><svg aria-hidden="true"><use href="#zoom-plus-icon"/></svg></button>
+    <button type="button" id="zoom-out" aria-label="Уменьшить масштаб"><svg aria-hidden="true"><use href="#zoom-minus-icon"/></svg></button>
+    <button type="button" id="full" aria-label="Вся карточка"><svg aria-hidden="true"><use href="#view-icon"/></svg></button>
+    <button type="button" id="toggle" aria-label="Свернуть предпросмотр"><svg aria-hidden="true"><use href="#collapse-icon"/></svg></button>
+   </div>
   </section>
   <section class="editing" id="editing" aria-label="Редактирование слоя">
    <div class="editor-heading">
@@ -45,9 +59,7 @@
   <button type="button" id="redo" aria-label="Повторить"><svg><use href="#redo-icon"/></svg></button>
   <button type="button" id="bold" aria-label="Жирность" aria-pressed="false"><b>Ж</b></button>
   <button type="button" id="color-button" aria-label="Сплошной цвет" aria-expanded="false"><span class="color-icon"></span></button>
-  <button type="button" id="toggle" aria-label="Свернуть карточку" aria-pressed="false"><svg><use href="#collapse-icon"/></svg></button>
-  <button type="button" id="full" aria-label="Вся карточка" title="Вся карточка"><svg><use href="#view-icon"/></svg><span>Вся</span></button>
-  <button type="button" class="primary" id="done">Готово</button>
+  <button type="button" class="primary" id="done" aria-label="Готово"><svg aria-hidden="true"><use href="#done-icon"/></svg></button>
  </div>
  <div class="tools return" id="return-bar" hidden>
   <button type="button" class="primary" id="back">К редактированию</button>
@@ -66,6 +78,10 @@
  <section class="panel" id="about" aria-label="Оформление в прототипе" hidden>
   <div class="panel-head"><strong>Оформление</strong><button type="button" class="quiet" data-close>Закрыть</button></div>
   <p>В тексте видны цвет, размеры, шрифты, обычное подчёркивание и зачёркивание. Списки, расширенное подчёркивание, индексы, регистр и типографика отображаются на карточке.</p>
+ </section>
+ <section class="panel" id="more" aria-label="Дополнительно" hidden>
+  <div class="panel-head"><button type="button" id="trace-button" aria-expanded="false">Диагностика ввода</button><button type="button" class="quiet" data-close>Закрыть</button></div>
+  <p>Показывает события ввода и клавиатуры для проверки редактора. Трассу можно скопировать.</p>
  </section>
  <section class="panel" id="trace" aria-label="Диагностическая трасса" hidden>
   <div class="panel-head"><strong>Трасса событий</strong><button type="button" class="quiet" data-close>Закрыть</button></div>

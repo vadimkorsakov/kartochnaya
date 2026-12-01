@@ -77,7 +77,8 @@ async function paste(page, text, html = '') {
 }
 
 async function trace(page) {
- await page.locator('#trace-button').click();
+ await page.locator('#more-button').click();
+ await page.getByRole('button', { name: 'Диагностика ввода' }).click();
  const events = (await page.locator('#trace-data').inputValue()).split('\n').map(line => JSON.parse(line));
  await page.locator('#trace [data-close]').click();
  return events;
@@ -89,8 +90,8 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
 
   test('first tap, three modes, backward selection, formatting and resized viewport', async ({ page, context }, info) => {
    await open(page);
-   const compact = await card(page).boundingBox();
-   expect(compact.height).toBeLessThan(150);
+   const compact = await page.locator('#preview').boundingBox();
+   expect(compact.height).toBeLessThan(180);
    await expect(page.locator('#outline')).toBeVisible();
    expect(await body(page).locator('span').evaluateAll(nodes => nodes.map(n => [
     getComputedStyle(n).fontFamily, getComputedStyle(n).fontSize, n.style.textDecorationLine,
@@ -145,11 +146,14 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
     }
    }, keyboardHeight);
    expect((await body(page).boundingBox()).height).toBeGreaterThan(220);
+   await page.locator('#restore-preview').tap();
+   await mode(page, 'combined');
+   await expect(body(page)).toBeFocused();
    const full = await page.locator('#full').boundingBox();
    const touchPoints = [{ x: full.x + full.width / 2, y: full.y + full.height / 2 }];
    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
    await expect(body(page)).toBeFocused();
-   await mode(page, 'text');
+   await mode(page, 'combined');
    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
    await mode(page, 'full');
    expect(await page.evaluate(() => window.handoff)).toEqual(['pointerdown', 'pointerup', 'click', 'blur']);
@@ -159,14 +163,12 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    await info.attach('full-card', { body: await page.screenshot(), contentType: 'image/png' });
 
    await page.evaluate(() => history.back());
-   await mode(page, 'text');
+   await mode(page, 'combined');
    expect(await selection(page)).toEqual([7, 0]);
    await expect(body(page)).toBeFocused();
    await page.keyboard.insertText('Кириллица');
    expect(await value(page)).toMatch(/^Кириллица/);
    await expect(body(page).locator('span').first()).toHaveCSS('color', 'rgb(165, 40, 66)');
-   await page.locator('#toggle').tap();
-   await mode(page, 'combined');
    await select(page, 0, 7);
    await page.locator('#full').tap();
    await page.locator('#back').tap();
@@ -174,11 +176,107 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    await page.setViewportSize({ width: viewport.width, height: keyboardHeight });
    const editorHeight = (await body(page).boundingBox()).height;
    expect(editorHeight).toBeGreaterThan(145);
+   const preview = await page.locator('#preview').boundingBox();
+   expect(preview.height).toBeLessThan(keyboardHeight * .4);
+   const buttons = await page.locator('#preview-controls button').evaluateAll(nodes => nodes.map(node => {
+    const { top, bottom, width, height } = node.getBoundingClientRect();
+    return { top, bottom, width, height };
+   }));
+   for (const [index, button] of buttons.entries()) {
+    expect(button.width).toBeGreaterThanOrEqual(36);
+    expect(button.height).toBeGreaterThanOrEqual(31);
+    expect(button.bottom).toBeLessThanOrEqual(preview.y + preview.height);
+    if (index) expect(button.top).toBeGreaterThanOrEqual(buttons[index - 1].bottom);
+   }
+   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+   await info.attach('combined-keyboard-viewport', { body: await page.screenshot(), contentType: 'image/png' });
    await expect(body(page)).toBeFocused();
    console.log('M2.1 viewport', viewport.width, 'compact preview', compact.height, 'editor at keyboard-sized viewport', editorHeight);
   });
  });
 }
+
+test('preview camera fits layers, anchors pinch, pans and survives edits and view changes', async ({ browser }) => {
+ const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+ try {
+  const page = await context.newPage();
+  await open(page);
+  const clip = page.locator('#preview-viewport');
+  const camera = () => page.locator('#artboard').evaluate(el => {
+   const { a, e, f } = new DOMMatrix(getComputedStyle(el).transform);
+   return [a, e, f];
+  });
+  const selectedInView = async () => {
+   const box = await clip.boundingBox(), outline = await page.locator('#outline').boundingBox();
+   expect(outline.x).toBeGreaterThanOrEqual(box.x);
+   expect(outline.x + outline.width).toBeLessThanOrEqual(box.x + box.width);
+   expect(outline.y).toBeGreaterThanOrEqual(box.y);
+   expect(outline.y + outline.height).toBeLessThanOrEqual(box.y + box.height);
+  };
+  await selectedInView();
+  const fitted = await camera();
+  await page.locator('#zoom-in').tap();
+  expect((await camera())[0]).toBeGreaterThan(fitted[0]);
+  await page.locator('#zoom-out').tap();
+  expect((await camera())[0]).toBeCloseTo(fitted[0], 4);
+  await expect(body(page)).toBeFocused();
+  const box = await clip.boundingBox();
+  const cdp = await context.newCDPSession(page);
+  const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+  const gesture = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const touch = (id, x, y) => ({ id, x, y });
+  const before = await camera();
+  await gesture('touchStart', [touch(1, x - 27, y), touch(2, x + 27, y)]);
+  await gesture('touchMove', [touch(1, x - 54, y), touch(2, x + 54, y)]);
+  await gesture('touchEnd', []);
+  const pinched = await camera();
+  expect(pinched[0]).toBeCloseTo(before[0] * 2, 4);
+  const imageX = ([scale, dx]) => (x - box.x - dx) / scale;
+  expect(imageX(pinched)).toBeCloseTo(imageX(before), 2);
+  const imageY = ([scale, , dy]) => (y - box.y - dy) / scale;
+  expect(imageY(pinched)).toBeCloseTo(imageY(before), 2);
+  await gesture('touchStart', [touch(1, x, y)]);
+  await gesture('touchMove', [touch(1, x + 27, y + 24)]);
+  await gesture('touchEnd', []);
+  const moved = await camera();
+  expect(moved[0]).toBe(pinched[0]);
+  expect(moved[2] - pinched[2]).toBeCloseTo(24, 2);
+  await expect(body(page)).toBeFocused();
+
+  await select(page, 7, 0);
+  await page.locator('#bold').click();
+  await expect(body(page).locator('span').first()).toHaveCSS('font-weight', '400');
+  await page.keyboard.insertText('Кириллица');
+  await idle(page);
+  await page.locator('#undo').click();
+  await page.locator('#redo').click();
+  expect(await camera()).toEqual(moved);
+  await page.locator('#toggle').click();
+  await expect(card(page)).toBeHidden();
+  await page.locator('#restore-preview').click();
+  expect(await camera()).toEqual(moved);
+  await select(page, 7, 0);
+  await page.locator('#full').click();
+  expect((await camera())[0]).toBeLessThan(moved[0]);
+  await page.locator('#back').click();
+  expect(await selection(page)).toEqual([7, 0]);
+  expect(await camera()).toEqual(moved);
+  await page.setViewportSize({ width: 360, height: 390 });
+  await idle(page);
+  expect((await camera())[0]).toBe(moved[0]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await idle(page);
+  expect(await camera()).toEqual(moved);
+
+  await layer(page, 'Пустые абзацы');
+  expect((await camera())[0]).toBeGreaterThan(moved[0]);
+  await selectedInView();
+  await layer(page, 'Основной текст');
+  expect(await camera()).toEqual(fitted);
+ } finally {
+  await context.close();
+ }
+});
 
 test('structural LF, CDP IME in empty and trailing paragraphs, Enter, Backspace, selection and paste', async ({ page, context }) => {
  await open(page);
@@ -247,6 +345,10 @@ test('native commit, cancel, preview during IME and Done with a pending draft', 
  await cdp.send('Input.imeSetComposition', { text: composing, selectionStart: composing.length, selectionEnd: composing.length });
  await phase(page, 'composing');
  await page.evaluate(() => { window.composingNode = getSelection().anchorNode; });
+ await page.locator('#zoom-in').click();
+ await phase(page, 'composing');
+ await expect(body(page)).toBeFocused();
+ expect(await page.evaluate(() => getSelection().anchorNode === window.composingNode)).toBe(true);
  await page.locator('#full').click();
  await mode(page, 'full');
  await expect(body(page)).toBeFocused();
@@ -372,15 +474,12 @@ test('long text, soft wrap, saved scroll and resize-safe history', async ({ page
  });
  expect(native.rows).toBeGreaterThan(20);
  expect(native.height).toBeGreaterThan(native.client);
- await page.locator('#toggle').click();
  await select(page, 5030, 5000);
  const scroll = await body(page).evaluate(host => { host.scrollTop = 800; return host.scrollTop; });
  await page.locator('#full').click();
  await page.locator('#back').click();
  expect(await selection(page)).toEqual([5030, 5000]);
  expect(await body(page).evaluate(host => host.scrollTop)).toBe(scroll);
- await page.locator('#toggle').click();
- await expect(card(page)).toBeVisible();
 
  // One frame per confirmed change, with timing recorded once the painter returns.
  const samples = [];
@@ -429,7 +528,8 @@ test('published response isolates origin, network, clipboard trace and service w
  })).toEqual({ origin: 'null', idb: 'blocked', local: 'blocked', cache: 'blocked', worker: 'blocked', app: 'blocked' });
  await page.locator('#start').click();
  await page.keyboard.insertText('СЕКРЕТНЫЙ-МАРКЕР');
- await page.locator('#trace-button').click();
+ await page.locator('#more-button').click();
+ await page.getByRole('button', { name: 'Диагностика ввода' }).click();
  await page.locator('#copy').click();
  await expect(page.locator('#copy-status')).toHaveText('Скопировано');
  await expect(page.locator('#trace-data')).not.toHaveValue(/СЕКРЕТНЫЙ-МАРКЕР/);

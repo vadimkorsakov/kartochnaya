@@ -91,3 +91,28 @@ test('hook request: one POST, missing secret, HTTP/transport errors, no secret i
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('production and branch builds omit the M2.1 diagnostic and its headers', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'kartochnaya-netlify-context-'));
+  const build = "import {build} from './scripts/distribution.mjs'; await build('netlify', {outputDirectory: process.argv[1]});";
+  try {
+    for (const context of ['deploy-preview', 'production', 'branch-deploy']) {
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e', build, directory], {
+        cwd: root, env: { ...process.env, CONTEXT: context }, encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const site = join(directory, 'netlify');
+      const headers = readFileSync(join(site, '_headers'), 'utf8');
+      const precache = readFileSync(join(site, 'sw.js'), 'utf8');
+      const route = join(site, 'diagnostics/mobile-rich-text/index.html');
+      assert.doesNotMatch(precache, /mobile-rich-text/);
+      if (context === 'deploy-preview') {
+        assert.match(headers, /sandbox allow-scripts/);
+        assert.match(readFileSync(route, 'utf8'), /Текст на карточке/);
+      } else {
+        assert.doesNotMatch(headers, /mobile-rich-text/);
+        assert.throws(() => readFileSync(route), { code: 'ENOENT' });
+      }
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});

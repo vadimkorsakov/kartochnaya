@@ -61,12 +61,12 @@ function line(style) {
 const switches = [['true','Вкл.'],['false','Выкл.']];
 const shortcut = (key,value,label,text) => choice(key,value,label,text,'mp-list-shortcut');
 const inherit = key => shortcut(key,'inherit',`${key === 'underlineColor' ? 'Цвет' : 'Прозрачность'} · Как у текста`,'↳');
-const colorRow = (key, linked = false) => `<div class="mp-list-row mp-list-range-row" data-mp-paint-row="${key}">
+const colorRow = (key, linked = false, strokeAction = false) => `<div class="mp-list-row mp-list-range-row" data-mp-paint-row="${key}">
   <span>Цвет<small data-mp-paint-note="${key}"></small></span>
-  <button type="button" class="mp-list-opener" data-mp-paint-color aria-label="Выбрать цвет"><span class="mp-list-swatch"></span> <span aria-hidden="true">›</span></button>
+  <button type="button" class="mp-list-opener" data-mp-paint-color ${strokeAction?'data-mp-action="strokeColor"':''} aria-label="Выбрать цвет"><span class="mp-list-swatch"></span> <span aria-hidden="true">›</span></button>
   ${linked ? inherit(key) : ''}</div>`;
 
-export function mobileTextPaintContent(tool) {
+export function mobileTextPaintContent(tool, richStroke = false) {
   const colorKey = colorKeys[tool];
   const underline = tool === 'underlineSettings';
   const form = underline ? [
@@ -79,12 +79,12 @@ export function mobileTextPaintContent(tool) {
   ] : tool === 'strokeSettings' ? [
     segments('strokeEnabled','Обводка',switches),
     segments('strokeStyle','Вид',[['solid','Сплошная'],['dashed','Пунктирная'],['dotted','Точечная']],true),
-    numeric('strokeWidth'),colorRow(colorKey),numeric('strokeOpacity'),
+    numeric('strokeWidth'),colorRow(colorKey,false,richStroke),numeric('strokeOpacity'),
   ] : [numeric('fillOpacity')];
   return `<div class="mp-list-meta"><p data-mp-paint-target role="status"></p></div>
     <p class="mp-paint-hint" data-mp-paint-hint hidden></p>
     <fieldset class="mp-list-controls" data-mp-paint-settings>${form.join('')}</fieldset>
-    ${colorKey ? `<fieldset class="mp-list-controls mp-paint-picker" data-mp-paint-picker hidden>${mobileColorFields({
+    ${colorKey && !richStroke ? `<fieldset class="mp-list-controls mp-paint-picker" data-mp-paint-picker hidden>${mobileColorFields({
       plane:'data-mp-paint-plane', hue:`data-mp-paint-field="${colorKey}"`, hex:`data-mp-paint-field="${colorKey}"`, preview:'data-mp-paint-preview',
     },[0,0,0],'')}</fieldset>` : ''}`;
 }
@@ -164,7 +164,7 @@ export function createMobileTextPaint(root, {readTarget, apply, previewSliderEve
     const effective = state[colorKey()+'Effective'];
     const different = state[colorKey()] === 'mixed' || effective === 'mixed';
     query('[data-mp-paint-color] .mp-list-swatch').style.background = different ? '' : effective;
-    if (draft?.key === colorKey()) return;
+    if (draft?.key === colorKey() || !query('[data-mp-paint-picker]')) return;
     const color = different ? '#7857de' : effective;
     const hex = query('.mp-hex-row input');
     hex.value = different ? '' : color;
@@ -295,7 +295,7 @@ export function createMobileTextPaint(root, {readTarget, apply, previewSliderEve
     if (!panel?.contains(button)) return;
     const target = read();
     if (!target?.state || target.reason) return;
-    if (button.hasAttribute('data-mp-paint-color')) { changeView(true); return; }
+    if (button.hasAttribute('data-mp-paint-color')) { if (!button.dataset.mpAction) changeView(true); return; }
     const {mpPaintKey:key,mpPaintValue:value} = button.dataset;
     apply(target,key,value === 'true' ? true : value === 'false' ? false : value,true);
     sync();

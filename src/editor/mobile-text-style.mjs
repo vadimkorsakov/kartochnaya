@@ -1,6 +1,6 @@
 import {richTextSpans, resolveRichTextStyle} from '../render/rich-text-layout.mjs';
 
-export const mobileWholeLayerRunKeys = new Set(['underline', 'strikethrough', 'fillOpacity']);
+export const mobileWholeLayerRunKeys = new Set(['underline', 'strikethrough', 'fillOpacity', 'stroke', 'strokeOpacity']);
 
 // Read effective document units, including inherited gaps and LF. This is a
 // mobile adapter; desktop retains its own Mixed and caret-affinity contracts.

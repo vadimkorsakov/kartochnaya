@@ -2,7 +2,7 @@ import { applyTextStyle } from '../../model/rich-text.mjs';
 import { resolveRichTextStyle, retainRichTextSizeBase } from '../../render/rich-text-layout.mjs';
 import { mobileTextStyle, mobileWholeLayerRunKeys } from '../mobile-text-style.mjs';
 
-const limits = { fontSize: [1, 100000], letterSpacing: [-Infinity, Infinity], lineHeight: [.05, Infinity], fillOpacity: [0, 100], opacity: [0, 100] };
+const limits = { fontSize: [1, 100000], letterSpacing: [-Infinity, Infinity], lineHeight: [.05, Infinity], fillOpacity: [0, 100], strokeOpacity: [0, 100], opacity: [0, 100] };
 const toggles = new Set(['bold', 'italic', 'underline', 'strikethrough']);
 const alignments = new Set(['left', 'center', 'right', 'justify']);
 
@@ -30,12 +30,12 @@ export function applyMobileRichFormatting(element, target, key, value, fonts) {
    patch = { fontWeight, fontStyle, bold: null, italic: null };
    if (key === 'fontFamily') patch.fontFamily = family;
   }
- } else if (key === 'textColor') {
+ } else if (key === 'textColor' || key === 'stroke') {
   if (!/^#[\da-f]{6}$/i.test(value)) return element;
   value = value.toLowerCase();
  } else if (key !== 'textAlign' || !alignments.has(value)) return element;
 
- // M1's solid alpha and quick decoration buttons act across all runs at a caret.
+ // Solid alpha, stroke paint and quick decorations act across all runs at a caret.
  const wholeLayer = !range && mobileWholeLayerRunKeys.has(key) && !(key === 'fillOpacity' && element.fillType === 'gradient');
  if (current.value === value && !(key === 'fontSize' && element.autoFontSize) &&
      (!wholeLayer || resolveRichTextStyle(element)[key] === value)) return element;

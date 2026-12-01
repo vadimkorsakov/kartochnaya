@@ -158,57 +158,93 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 }
 #mobileRichText #mobilePropertyUI .mp-format-styles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #mobileRichText #mobilePropertyUI .mp-stepper button { min-width: 32px; min-height: 36px; }
-#mobileRichText #tools { flex-wrap: wrap; }
-#mobileRichText #tools > button {
+#mobileRichText #tools { min-width: 0; }
+#mobileRichText .rich-tool-strip {
+ display: flex; flex: 1; min-width: 0; gap: 5px;
+ overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+ touch-action: pan-x;
+}
+#mobileRichText #tools button {
  flex: none; width: 44px; height: 44px; min-width: 0; padding: 0;
 }
-#mobileRichText #tools > button > svg { width: 22px; height: 22px; }
+#mobileRichText #tools button > svg { width: 22px; height: 22px; }
 #mobileRichText #tools [aria-expanded=true] {
  background: #d3baff; color: #241a33;
  box-shadow: inset 0 -3px #8f6ccb;
 }
-#mobileRichText #mobilePropertyUI .mp-text-color-editor .mp-body { display: block; }
-#mobileRichText #mobilePropertyUI .mp-text-color-fields {
+#mobileRichText #mobilePropertyUI .mp-rich-color-fields {
+ display: grid; align-items: center;
  grid-template-columns: minmax(0, 53fr) minmax(0, 47fr);
  grid-template-rows: repeat(2, 1fr);
- gap: 4px 10px;
+ gap: 4px 10px; padding-block: 3px;
 }
-#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-color-plane {
- grid-row: span 2; height: 112px;
+#mobileRichText #mobilePropertyUI .mp-rich-color-fields :is(.mp-color-gap,.mp-color-gap-small) { display: none; }
+#mobileRichText #mobilePropertyUI .mp-rich-color-fields .mp-color-plane {
+ grid-row: span 2; height: 112px; overflow: visible;
 }
+#mobileRichText #mobilePropertyUI .mp-rich-color-fields .mp-color-plane:before,
+#mobileRichText #mobilePropertyUI .mp-rich-color-fields .mp-color-plane:after { border-radius: inherit; }
 #mobileRichText #mobilePropertyUI .mp-color-hue-row {
  display: flex; align-items: center; gap: 5px; min-width: 0;
 }
-#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-hue {
+#mobileRichText #mobilePropertyUI .mp-rich-color-fields .mp-hue {
  flex: 1 1 0 !important;
  height: 44px !important; min-height: 44px !important; max-height: 44px !important;
  margin: 0; min-width: 0; background: transparent !important; touch-action: none;
 }
-#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-hex-row {
- gap: 5px; min-height: 44px;
+#mobileRichText #mobilePropertyUI .mp-rich-color-fields .mp-hex-row {
+ gap: 5px; min-height: 44px; margin: 0;
 }
-#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-hex-row input {
+#mobileRichText #mobilePropertyUI .mp-rich-color-fields .mp-hex-row input {
  height: 36px; min-height: 36px; padding-inline: 5px; font-size: 16px;
 }
-#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-color-preview {
+#mobileRichText #mobilePropertyUI .mp-rich-color-fields .mp-color-preview {
  flex-basis: 21px; width: 21px; height: 21px;
 }
-#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-eyedropper {
+#mobileRichText #mobilePropertyUI .mp-rich-color-fields .mp-eyedropper {
  --mp-eyedropper-size: 44px;
  border-radius: 9px;
 }
-#mobileRichText #mobilePropertyUI .mp-text-color-editor .mp-text-number {
- grid-template-columns: max-content minmax(0, 1fr) 58px; margin-top: 4px;
+#mobileRichText #mobilePropertyUI .mp-rich-color-editor .mp-text-number {
+ grid-template-columns: max-content minmax(0, 1fr) 58px; margin-top: 0;
 }
-#mobileRichText #mobilePropertyUI .mp-text-color-editor .mp-head strong {
+#mobileRichText #mobilePropertyUI .mp-rich-color-editor .mp-head strong {
  font-size: 13px !important;
 }
-#mobileRichText:not([data-short])[data-mode=combined]:has(.mp-text-color-editor) .preview {
+#mobileRichText #mobilePropertyUI .mp-rich-color-editor {
+ --rich-sheet-height: min(335px, calc(var(--view-height) * .48));
+}
+#mobileRichText #mobilePropertyUI .mp-rich-color-palettes section { min-width: 0; }
+#mobileRichText #mobilePropertyUI .mp-rich-color-palettes .mp-subtitle { margin: 4px 0 0; }
+#mobileRichText #mobilePropertyUI .mp-rich-color-palettes .mp-swatches {
+ width: 100%; gap: 2px; padding: 0 3px; flex-wrap: nowrap;
+ overflow: auto hidden; overscroll-behavior-x: contain; touch-action: pan-x pan-y;
+}
+#mobileRichText #mobilePropertyUI .mp-rich-color-palettes .mp-swatch {
+ display: grid; place-items: center;
+ flex: 0 0 40px; width: 40px; height: 40px; min-height: 40px;
+ padding: 0; border: 0; background: transparent; box-shadow: none;
+}
+#mobileRichText #mobilePropertyUI .mp-rich-color-palettes .mp-color-glyph {
+ width: 28px; height: 28px; border-radius: 50%;
+ background: var(--mp-swatch-color); border: 1px solid #b5aabd;
+ box-shadow: 0 0 0 1px #17131f; pointer-events: none;
+}
+#mobileRichText #mobilePropertyUI .mp-rich-color-palettes .mp-swatch.active .mp-color-glyph {
+ box-shadow: 0 0 0 2px #25252a, 0 0 0 4px #d1bbff;
+}
+#mobileRichText #mobilePropertyUI .mp-opacity-panel .mp-text-number {
+ grid-template-columns: minmax(112px, 1fr) minmax(0, 1.15fr) 58px;
+}
+#mobileRichText #mobilePropertyUI .mp-opacity-panel .mp-text-status:not(:first-child) { margin-top: 8px; }
+#mobileRichText #mobilePropertyUI .mp-text-number input[data-style-state=mixed]::placeholder { font-size: 12px; }
+#mobileRichText:not([data-short])[data-mode=combined]:has(.mp-rich-color-editor) .preview {
  height: clamp(112px, calc(var(--view-height) * .2), 178px);
 }
 #mobileRichText #source::highlight(mobile-rich-text-range) { background: #cfb8f5; }
 #mobileRichText #source[data-background=dark]::highlight(mobile-rich-text-range) { background: #664a94; }
-#mobileRichText[data-short] #mobilePropertyUI {
+#mobileRichText[data-short] #mobilePropertyUI,
+#mobileRichText[data-short] #mobilePropertyUI .mp-rich-color-editor {
  --rich-sheet-height: clamp(112px, calc(var(--view-height) - 240px), 173px);
 }
 #mobileRichText[data-short]:has(#mobilePropertyUI.mp-open) .preview { height: 66px; }
@@ -220,7 +256,7 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 #mobileRichText[data-short] #mobilePropertyUI .mp-head button { min-height: 34px !important; height: 34px !important; }
 #mobileRichText[data-short] #mobilePropertyUI .mp-format-layout { gap: 4px; }
 #mobileRichText[data-short] #mobilePropertyUI .mp-format-btn { min-height: 37px; height: 37px; }
-#mobileRichText[data-short] #mobilePropertyUI .mp-text-color-editor .mp-text-selection {
+#mobileRichText[data-short] #mobilePropertyUI .mp-rich-color-editor .mp-text-selection {
  position: absolute; width: 1px; height: 1px; clip-path: inset(50%);
 }
 #mobileRichText #mobilePropertyUI [data-mp-preview][data-style-state=mixed] {
@@ -231,9 +267,9 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 /* Give search results room and keep color fields accessible above a tall keyboard. */
 #mobileRichText[data-short]:has(.mp-font-sheet input[type=search]:focus) .preview { height: 54px; }
 #mobileRichText[data-very-short]:has(.mp-font-sheet input[type=search]:focus) .preview,
-#mobileRichText[data-very-short]:not([data-picking]):has(.mp-text-color-editor) .preview { display: none; }
+#mobileRichText[data-very-short]:not([data-picking]):has(.mp-rich-color-editor) .preview { display: none; }
 #mobileRichText[data-short] #mobilePropertyUI:has(.mp-font-sheet input[type=search]:focus),
-#mobileRichText[data-very-short] #mobilePropertyUI:has(.mp-text-color-editor) {
+#mobileRichText[data-very-short] #mobilePropertyUI .mp-rich-color-editor {
  --rich-sheet-height: min(174px, calc(var(--view-height) * .55));
 }
 
@@ -276,9 +312,6 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 }
 #mobileRichText #mobilePropertyUI [data-mp-gradient-controls] summary { padding: 8px 0; font-size: 13px; }
 #mobileRichText #mobilePropertyUI .mp-gradient-settings .mp-text-number { grid-template-columns: minmax(0, 130px) minmax(0, 1fr) 58px; }
-#mobileRichText #mobilePropertyUI .mp-paint-entries { grid-template-columns: repeat(2, 1fr); }
-#mobileRichText #mobilePropertyUI :is(.mp-paint-entries,.mp-fx-actions,.mp-gradient-actions) button svg { width: 18px; height: 18px; vertical-align: middle; }
+#mobileRichText #mobilePropertyUI :is(.mp-fx-actions,.mp-gradient-actions) button svg { width: 18px; height: 18px; vertical-align: middle; }
 #mobileRichText #mobilePropertyUI .mp-effect-stack { overflow-x: auto; padding-block: 4px; }
 #mobileRichText #mobilePropertyUI .mp-effect-stack button { flex: 0 0 auto; padding-inline: 8px; }
-#mobileRichText #mobilePropertyUI .mp-paint-picker .mp-color-plane { height: 112px; }
-#mobileRichText #mobilePropertyUI :is(.mp-effect-color-editor,.mp-paint-settings) input[type=text] { font-size: 16px; }

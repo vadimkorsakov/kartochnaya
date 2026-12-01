@@ -11,7 +11,10 @@ export function keepTextFocus(root, host, getSession, { signal, suspendOnClick =
   if (!button || (current !== host && !panelField) || event.button !== 0 || !event.isPrimary) return;
   getSession()?.remember();
   event.preventDefault();
-  if (event.pointerType === 'touch' && event.isTrusted) button.setPointerCapture(event.pointerId);
+  // The scroller must keep native horizontal panning and pointer cancellation.
+  if (event.pointerType === 'touch' && event.isTrusted && !button.closest('[data-rich-scroll]')) {
+   button.setPointerCapture(event.pointerId);
+  }
  }, { capture: true, signal });
  root.addEventListener('click', event => {
   const button = event.target.closest('button,label.mp-auto-font');

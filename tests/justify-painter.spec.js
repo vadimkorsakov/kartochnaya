@@ -8,7 +8,7 @@ async function seed(page,patch={},url='/'){
  await page.setViewportSize({width:1600,height:1100});
  await page.route('**/__shipping/**',async route=>{
   const name=new URL(route.request().url()).pathname.slice('/__shipping/'.length);
-  if(!['render/rich-text-layout.mjs','render/text-baseline-shift.mjs','render/text-decorations.mjs','model/rich-text.mjs','model/text-case.mjs','model/text-projection.mjs','model/text-typography.mjs','model/paragraph-style.mjs','model/list-presets.mjs'].includes(name))return route.abort();
+  if(!['render/rich-text-layout.mjs','render/text-baseline-shift.mjs','render/text-decorations.mjs','model/rich-text.mjs','model/text-case.mjs','model/text-projection.mjs','model/text-typography.mjs','model/paragraph-style.mjs','model/list-presets.mjs','render/card-paint.mjs','render/text-stroke.mjs','core/primitives.mjs','core/gradient-model.mjs','core/colors.mjs'].includes(name))return route.abort();
   await route.fulfill({body:await fs.readFile(path.join(__dirname,'../src',name)),contentType:'text/javascript'});
  });
  await page.addInitScript(()=>{
@@ -239,11 +239,12 @@ test('text backdrop measures justified visible fragments instead of hanging sour
  const backdrop=source.slice(source.indexOf('function tf43Backdrop('),source.indexOf('function tf43Under('));
  const result=await page.evaluate(async({mixed,backdrop,e})=>{
   const {createRichTextLayoutEngine,supportsHorizontalTextLayout,richTextFont}=await import('/__shipping/render/rich-text-layout.mjs');
+  const {layoutHorizontalText}=await import('/__shipping/render/card-paint.mjs');
   const engine=createRichTextLayoutEngine(document.createElement('canvas').getContext('2d'),document.fonts),rows=[];
   const canvas=d=>Object.assign(document.createElement('canvas'),{width:d.width,height:d.height});
-  const run=new Function('richTextEngine','supportsHorizontalTextLayout','richTextFont','fxCanvas','tf45UnionPath',`
+  const run=new Function('richTextEngine','supportsHorizontalTextLayout','richTextFont','layoutHorizontalText','fxCanvas','tf45UnionPath',`
    const app={},pngRendering=false,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),normalizeHex=x=>x,fxLimitMask=()=>{};
-   ${mixed}\n${backdrop}\nreturn tf43Backdrop;`)(engine,supportsHorizontalTextLayout,richTextFont,canvas,(c,r)=>{rows.push(...r);c.beginPath();for(const p of r)c.rect(p.l,p.t,p.r-p.l,p.b-p.t)});
+   ${mixed}\n${backdrop}\nreturn tf43Backdrop;`)(engine,supportsHorizontalTextLayout,richTextFont,layoutHorizontalText,canvas,(c,r)=>{rows.push(...r);c.beginPath();for(const p of r)c.rect(p.l,p.t,p.r-p.l,p.b-p.t)});
   run(e,{spread:3,roundness:0},{width:320,height:240});
   return {rows,layout:engine.layoutJustified(e)};
  },{mixed,backdrop,e});

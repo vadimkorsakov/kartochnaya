@@ -1,19 +1,24 @@
-// The fallback is a trusted browser copy command on the current native
-// selection. The session's copy handler supplies the canonical plain text.
 export async function writeSelectedText(host, text) {
  if (typeof navigator.clipboard?.writeText === 'function') {
   await navigator.clipboard.writeText(text);
   return;
  }
+ const focused = document.activeElement === host;
+ const target = focused ? host : document;
  let accepted = false;
  const confirm = event => {
+  // With the editor blurred the copy event has no session handler. Supply
+  // the captured plain text without bringing a text input back into focus.
+  if (!focused && event.isTrusted && event.clipboardData) {
+   event.clipboardData.setData('text/plain', text);
+   event.preventDefault();
+  }
   accepted = event.isTrusted && event.defaultPrevented && event.clipboardData?.getData('text/plain') === text;
  };
- // Run after the host's session listener, while the event data is readable.
- host.addEventListener('copy', confirm);
+ target.addEventListener('copy', confirm);
  try {
   if (!document.execCommand('copy') || !accepted) throw new Error('Clipboard unavailable');
  } finally {
-  host.removeEventListener('copy', confirm);
+  target.removeEventListener('copy', confirm);
  }
 }

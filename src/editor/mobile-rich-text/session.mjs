@@ -51,8 +51,8 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   return map?.text === value.text ? map : null;
  }
  function remember() {
-  if (!busy() && !recovery && document.activeElement === host) {
-   selection = readSelection(clean()) ?? selection;
+  if (!busy() && !recovery) {
+   if (document.activeElement === host) selection = readSelection(clean()) ?? selection;
    scroll = host.scrollTop;
   }
   return selection;
@@ -63,6 +63,11 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   setSelection(clean(), selection);
   host.scrollTop = scroll;
   showSelection();
+ }
+ function suspendInput() {
+  if (!owns() || busy() || document.activeElement !== host) return;
+  remember();
+  host.blur();
  }
  function clearPending() {
   clearTimeout(timer);
@@ -177,18 +182,20 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
  }
 
  function clipboardTarget() {
-  if (abort.signal.aborted || !owns() || phase() !== 'confirmed' || document.activeElement !== host) return null;
-  const live = readSelection(clean());
-  if (!live) return null;
-  const range = bounds(live);
+  if (abort.signal.aborted || !owns() || phase() !== 'confirmed') return null;
+  const map = clean();
+  if (!map) return null;
+  const confirmed = document.activeElement === host ? readSelection(map) : selection;
+  if (!confirmed) return null;
+  const range = bounds(confirmed);
   if (!validRange(value.text, range.start, range.end)) return null;
-  return { revision, selection: live, range, text: value.text.slice(range.start, range.end) };
+  return { revision, selection: confirmed, range, text: value.text.slice(range.start, range.end) };
  }
  function applyClipboard(edit, inserted) {
   const current = clipboardTarget();
   if (!current || edit.revision !== current.revision || !plainText(inserted) ||
    edit.selection.anchor !== current.selection.anchor || edit.selection.focus !== current.selection.focus) return false;
-  scroll = host.scrollTop;
+  remember();
   replace(edit.range, normalizeLF(inserted), edit.selection);
   return true;
  }
@@ -196,9 +203,10 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   if (!owns() || phase() !== 'confirmed') return;
   const map = clean();
   if (!map) return;
-  if (document.activeElement !== host) focus();
+  remember();
   selection = { anchor: 0, focus: value.text.length };
-  setSelection(map, selection);
+  if (document.activeElement === host) setSelection(map, selection);
+  showSelection();
   trace('select-all');
   onChange();
  }
@@ -426,7 +434,7 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   recoveryText() {
    return compositionText || dom.read()?.text || host.innerText || host.textContent;
   },
-  remember, focus, format, formatTarget, beginFormat, endFormat, displayValue, travel, restoreConfirmed, clipboardTarget, applyClipboard, selectAll,
+  remember, focus, suspendInput, format, formatTarget, beginFormat, endFormat, displayValue, travel, restoreConfirmed, clipboardTarget, applyClipboard, selectAll,
   dispose() {
    remember();
    // Detach before the browser can deliver a terminal event to this owner.

@@ -2,7 +2,7 @@ import { mobileTextStyle } from '../mobile-text-style.mjs';
 import { writeSelectedText } from './clipboard.mjs';
 import { chooseSourceBackground, sourceBackgrounds } from './source-background.mjs';
 
-export function keepTextFocus(root, host, getSession, signal) {
+export function keepTextFocus(root, host, getSession, { signal, suspendOnClick = false } = {}) {
  // Keep the keyboard and target in place until the first tap's click.
  root.addEventListener('pointerdown', event => {
   const button = event.target.closest('button');
@@ -14,8 +14,11 @@ export function keepTextFocus(root, host, getSession, signal) {
   if (event.pointerType === 'touch' && event.isTrusted) button.setPointerCapture(event.pointerId);
  }, { capture: true, signal });
  root.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button || button.disabled) return;
+  if (suspendOnClick) getSession()?.suspendInput();
   const field = document.activeElement;
-  if (event.target.closest('button') && field?.matches('#mobilePropertyUI input:is([type=number],[type=text])')) field.blur();
+  if (field?.matches('#mobilePropertyUI input:is([type=number],[type=text],[type=search])')) field.blur();
  }, { capture: true, signal });
 }
 
@@ -77,7 +80,6 @@ export function createClipboardControls(host, feedback, getSession, closePanel) 
   const token = ++request;
   closePanel();
   message();
-  if (document.activeElement !== host) owner.focus();
   if (action === 'select-all') return owner.selectAll();
   const edit = owner.clipboardTarget();
   if (!edit || (action !== 'paste' && !edit.text)) return;

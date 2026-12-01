@@ -1937,12 +1937,33 @@ function tf43Backdrop(e,f,d,raw){
  const rows=[];
  if(supportsHorizontalTextLayout(e)){
   c.textBaseline='alphabetic';c.fontKerning='normal';
+  const visibleRows=[];
   for(const row of mixedTextLayout(e).rows){
    if(row.y>=e.h)break;
-   const parts=row.fragments.filter(p=>p.text.trim());if(row.marker)parts.unshift(row.marker);if(!parts.length)continue;
-   let top=Infinity,bottom=-Infinity;
-   for(const part of parts){c.font=richTextFont(part.style);c.letterSpacing=part.style.letterSpacing+'px';const m=c.measureText(part.text);top=Math.min(top,part.y-m.actualBoundingBoxAscent);bottom=Math.max(bottom,part.y+m.actualBoundingBoxDescent)}
-   rows.push({l:parts[0].x-pad,r:parts.at(-1).x+parts.at(-1).width+pad,t:top-pad,b:Math.min(e.h,bottom)+pad});
+   const parts=[];
+   for(const part of row.marker ? [row.marker,...row.fragments] : row.fragments){
+    if(!part.text.trim())continue;
+    c.font=richTextFont(part.style);c.letterSpacing=part.style.letterSpacing+'px';
+    const ink=c.measureText(part.text);
+    const top=part.y-ink.actualBoundingBoxAscent,bottom=part.y+ink.actualBoundingBoxDescent;
+    if(bottom<=0||top>=e.h||bottom<=top)continue;
+    parts.push({part,top,bottom});
+   }
+   if(!parts.length)continue;
+   const first=parts[0].part,last=parts.at(-1).part;
+   const top=Math.min(...parts.map(p=>p.top)),bottom=Math.min(e.h,Math.max(...parts.map(p=>p.bottom)));
+   rows.push({l:first.x-pad,r:last.x+last.width+pad,t:top-pad,b:bottom+pad});
+   visibleRows.push({parts,marker:row.marker,top,bottom});
+  }
+  if(rows.length){
+   // The outer edges share one allowance for ascenders, descenders and marks.
+   // Inner rows retain their measured bands and the original staircase joins.
+   const first=visibleRows[0],last=visibleRows.at(-1),metrics=new Map();
+   const top=tf43BackdropBody(c,first,metrics).top;
+   const bottom=tf43BackdropBody(c,last,metrics).bottom;
+   const allowance=Math.max(0,top-first.top,last.bottom-bottom);
+   rows[0].t=Math.min(rows[0].t,top-allowance-pad);
+   rows.at(-1).b=Math.max(rows.at(-1).b,Math.min(e.h,bottom+allowance)+pad);
   }
  }else{
  c.font=fontString(e);c.textBaseline='top';const lh=(e.lineHeight||1.15)*(e.fontSize||24),lines=wrapLines(c,e),blockH=lines.length*lh;
@@ -1965,6 +1986,33 @@ function tf43Backdrop(e,f,d,raw){
   tf45UnionPath(c,rows,radius);c.globalAlpha=alpha;c.fillStyle=normalizeHex(f.color)||'#25104e';c.fill('nonzero');
  }
  c.restore();if(e.layerMaskSrc){const mask=maskAlphaCanvas(e,d);if(mask){c.globalCompositeOperation='destination-in';c.drawImage(mask,0,0);c.globalCompositeOperation='source-over'}}fxLimitMask(c,out,f,d);return out;
+}
+// Canvas has no cap-height or x-height fields. Flat, unaccented reference
+// glyphs give both edges of the letter body for the fragment's font.
+function tf43BackdropBody(c,row,cache){
+ let top=Infinity,bottom=-Infinity;
+ for(const {part,top:inkTop,bottom:inkBottom} of row.parts){
+  if(part===row.marker)continue;
+  const caps=/[\p{Lu}\p{Lt}]/u.test(part.text);
+  const probe=/\p{Script=Cyrillic}/u.test(part.text)?(caps?'Н':'х'):
+   /\p{Script=Latin}/u.test(part.text)?(caps?'H':'x'):
+   /\p{Script=Greek}/u.test(part.text)?(caps?'Η':'ν'):'';
+  let bodyTop=inkTop,bodyBottom=Math.min(row.bottom,inkBottom);
+  if(probe){
+   const font=richTextFont(part.style),key=font+'\n'+probe;
+   let m=cache.get(key);
+   if(!m){
+    c.font=font;c.letterSpacing='0px';
+    m=c.measureText(probe);cache.set(key,m);
+   }
+   if(m.actualBoundingBoxAscent+m.actualBoundingBoxDescent>0){
+    bodyTop=part.y-m.actualBoundingBoxAscent;
+    bodyBottom=part.y+m.actualBoundingBoxDescent;
+   }
+  }
+  top=Math.min(top,bodyTop);bottom=Math.max(bottom,bodyBottom);
+ }
+ return Number.isFinite(top)?{top,bottom}:{top:row.top,bottom:row.bottom};
 }
 function tf43Under(raw,e,f,d){
  if(f.type==='textBackdrop')return tf43Backdrop(e,f,d,raw);

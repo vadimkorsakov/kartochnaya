@@ -19,10 +19,11 @@ async function observe(page){
   }
  });
 }
-async function seed(page,patch={}){
+async function seed(page,patch={},extraLayers=[]){
  await observe(page);await openHome(page);
  const payload=structuredClone(fixture),e=payload.document.elements[0];
  Object.assign(e,{id:'mixed',name:'Mixed',x:16,y:16,w:288,h:208,fontFamily:'Arial',fontSize:20,lineHeight:1.25,text:'Красный Синий',textColor:'#ff0000',autoFontSize:false,textRuns:[{start:8,end:13,style:{textColor:'#0000ff'}}]},patch);
+ payload.document.elements.push(...extraLayers.map((extra,i)=>({...e,...extra,id:e.id+"-"+i})));
  await importPayload(page,payload);
  let doc;await expect.poll(async()=>{doc=(await records(page,'docs')).find(d=>d.title==='Visual fixed font (импорт)');return doc?.id}).toBeTruthy();
  await openLibraryDocument(page,doc.id);await expect.poll(()=>page.evaluate(()=>window.richDraws.some(d=>d.baseline==='alphabetic'))).toBe(true);
@@ -172,8 +173,7 @@ test('long text with forty ranges renders within budget and avoids repeated full
  expect((await frame(page)).length).toBeGreaterThan(5);
 });
 
-test('at document scale the real display Canvas and PNG are pixel-identical',async({page})=>{
- await seed(page,{text:'Цвет 😀 размер\nВторая строка',fillOpacity:50,textColor:'#f00',textRuns:[{start:5,end:7,style:{fontSize:32,textColor:'#0000ff'}},{start:8,end:14,style:{fontFamily:'monospace',italic:true}}]});
+async function fitDocumentPixels(page){
  // The Fit command now uses the height above the floating tool dock, not
  // the entire scroller minus a constant gutter. Size the viewport so this
  // clear working region is precisely 240px: zoom must then be EXACTLY 1:1
@@ -194,9 +194,32 @@ test('at document scale the real display Canvas and PNG are pixel-identical',asy
  await page.locator('#fitBtn').click();
  await expect(page.locator('#zoomLabel')).toHaveText('100%');
  await expect.poll(()=>page.locator('#canvas').evaluate(el=>[el.width,el.height])).toEqual([320,240]);
+}
+
+test('at document scale the real display Canvas and PNG are pixel-identical',async({page})=>{
+ await seed(page,{text:'Цвет 😀 размер\nВторая строка',fillOpacity:50,textColor:'#f00',textRuns:[{start:5,end:7,style:{fontSize:32,textColor:'#0000ff'}},{start:8,end:14,style:{fontFamily:'monospace',italic:true}}]});
+ await fitDocumentPixels(page);
  const screen=await canvasImage(page);expect([screen.width,screen.height]).toEqual([320,240]);
  const png=(await exportPNG(page)).image;expect(png.data.equals(screen.data)).toBe(true);
  let fadedRed=0;for(let i=0;i<png.data.length;i+=4)if(png.data[i]>=248&&png.data[i+1]>=120&&png.data[i+1]<=123&&png.data[i+2]>=117&&png.data[i+2]<=120)fadedRed++;expect(fadedRed).toBeGreaterThan(10);
+});
+
+test('one-line and stepped backdrop match the canonical display Canvas and PNG',async({page},info)=>{
+ const effect={id:'backdrop-parity',type:'textBackdrop',enabled:true,color:'#574280',spread:9,roundness:52,opacity:100};
+ await seed(page,{
+  text:'КОНЦЕРТ ГРУППЫ',fontFamily:'DejaVu Sans',fontSize:27,fontWeight:'700',textColor:'#ffffff',textRuns:[],
+  textAlign:'center',x:10,y:22,w:300,h:70,effects:[effect],
+ },[{
+  text:'КОНТУР\nКОНЦЕРТ ГРУППЫ',x:10,y:108,w:300,h:120,
+  effects:[{...effect,spread:10,roundness:64}],
+ }]);
+ await fitDocumentPixels(page);
+ const screen=await canvasImage(page),png=await exportPNG(page);
+ expect(colored(screen,87,66,128)).toBeGreaterThan(10000);
+ expect(png.image.data.equals(screen.data)).toBe(true);
+ const path=info.outputPath('backdrop-comparison.png');
+ require('node:fs').writeFileSync(path,png.bytes);
+ await info.attach('backdrop-comparison',{path,contentType:'image/png'});
 });
 
 test('loading a font used only by a run invalidates cached geometry for Canvas and PNG',async({page})=>{

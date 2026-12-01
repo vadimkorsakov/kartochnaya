@@ -91,9 +91,10 @@ export function mobileTextPaintContent(tool) {
 
 const sameTarget = (a,b) => !!a && !!b && a.owner === b.owner && a.element === b.element &&
   a.range?.start === b.range?.start && a.range?.end === b.range?.end && a.range?.direction === b.range?.direction &&
+  a.range?.selection?.anchor === b.range?.selection?.anchor && a.range?.selection?.focus === b.range?.selection?.focus &&
   a.revision === b.revision;
 
-export function createMobileTextPaint(root, {readTarget, apply, previewSliderEvents, colorToHSV, hsvToColor, repaint, resizeStage}) {
+export function createMobileTextPaint(root, {readTarget, apply, previewSliderEvents, colorToHSV, hsvToColor, repaint, resizeStage, beginEdit, endEdit}) {
   let panel, tool, draft, picker, hsv, composing;
   const query = selector => panel.querySelector(selector);
   const read = () => readTarget(tool);
@@ -121,12 +122,13 @@ export function createMobileTextPaint(root, {readTarget, apply, previewSliderEve
     query('[data-mp-paint-preview]').style.background = color;
   }
 
-  function clear() {
+  function clear(cancel = true) {
     if (!draft) return false;
-    const {field,pointer,cancelSlider,next} = draft;
+    const {field,pointer,cancelSlider,next,ticket} = draft;
     draft = null;
     cancelSlider?.();
     if (pointer != null && field.hasPointerCapture(pointer)) field.releasePointerCapture(pointer);
+    if (ticket) endEdit(ticket, cancel);
     return !!next;
   }
 
@@ -180,13 +182,16 @@ export function createMobileTextPaint(root, {readTarget, apply, previewSliderEve
     if (draft?.field === node) return;
     cancel();
     const target = read();
-    if (target?.state && !target.reason) draft = {field:node,key,target};
+    if (!target?.state || target.reason) return;
+    const ticket = beginEdit?.();
+    if (ticket !== null) draft = {field:node,key,target,ticket};
   }
 
   function update(value) {
     if (!draft || !valid(draft.target)) { cancel(); return; }
     draft.value = value;
-    draft.next = value === undefined ? null : apply(draft.target,draft.key,value);
+    if (draft.ticket) apply(draft.target,draft.key,value,false,draft.ticket);
+    else draft.next = value === undefined ? null : apply(draft.target,draft.key,value);
     repaint();
   }
 
@@ -194,8 +199,9 @@ export function createMobileTextPaint(root, {readTarget, apply, previewSliderEve
     if (draft?.field !== node || composing === node) return;
     const {target,key,value} = draft;
     const canCommit = valid(target) && value !== undefined;
-    clear();
-    if (canCommit) apply(target,key,value,true);
+    const {ticket} = draft;
+    clear(!canCommit);
+    if (canCommit && !ticket) apply(target,key,value,true);
     sync();
     repaint();
   }
@@ -226,9 +232,11 @@ export function createMobileTextPaint(root, {readTarget, apply, previewSliderEve
     query(picker ? '.mp-head strong' : '[data-mp-paint-color]').focus({preventScroll:true});
   }
 
+  const confirmingField = () => draft?.ticket && draft.field.type !== 'range' &&
+    draft.pointer == null && document.activeElement === draft.field;
   root.addEventListener('pointerdown',ev => {
     if (!panel?.contains(ev.target) || ev.button !== 0) return;
-    if (ev.target.closest('button')) { cancel(); return; }
+    if (ev.target.closest('button')) { if (!confirmingField()) cancel(); return; }
     const plane = ev.target.closest('[data-mp-paint-plane]');
     if (plane) {
       if (draft?.pointer != null) return;
@@ -292,7 +300,7 @@ export function createMobileTextPaint(root, {readTarget, apply, previewSliderEve
     apply(target,key,value === 'true' ? true : value === 'false' ? false : value,true);
     sync();
   });
-  document.addEventListener('pointerdown',ev => { if (panel && !panel.contains(ev.target)) cancel(); },true);
+  document.addEventListener('pointerdown',ev => { if (panel && !panel.contains(ev.target) && !confirmingField()) cancel(); },true);
   window.addEventListener('blur',cancel);
   document.addEventListener('visibilitychange',() => { if (document.hidden) cancel(); });
 
@@ -311,6 +319,7 @@ export function createMobileTextPaint(root, {readTarget, apply, previewSliderEve
     },
     preview() { return draft?.next && valid(draft.target) ? draft.next : null; },
     sync,cancel,
+    hasPointer: () => draft?.pointer != null || !!draft?.cancelSlider,
     back() {
       cancel();
       if (!panel?.isConnected || !picker) return false;

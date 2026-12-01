@@ -236,3 +236,49 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 #mobileRichText[data-very-short] #mobilePropertyUI:has(.mp-text-color-editor) {
  --rich-sheet-height: min(174px, calc(var(--view-height) * .55));
 }
+
+#mobileRichText #source { --source-ink: #1b1624; }
+#mobileRichText #source[data-background=dark] { --source-ink: #f5f1fb; }
+#mobileRichText #source [data-gradient-ink]::selection { color: #201332; }
+#mobileRichText #source[data-background=dark] [data-gradient-ink]::selection { color: #fff; }
+#mobileRichText #source [data-gradient-ink]::highlight(mobile-rich-text-range) { color: #201332; }
+#mobileRichText #source[data-background=dark] [data-gradient-ink]::highlight(mobile-rich-text-range) { color: #fff; }
+
+#mobileRichText #mobilePropertyUI [data-mp-gradient-controls] {
+ border: 0; min-width: 0; padding: 0; margin: 0;
+}
+#mobileRichText #mobilePropertyUI .mp-gradient-directions {
+ display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px;
+}
+#mobileRichText #mobilePropertyUI .mp-gradient-directions .mp-choice { min-height: 36px; height: 36px; }
+#mobileRichText #mobilePropertyUI .mp-gradient-actions select { max-width: 104px; min-height: 36px; padding-inline: 5px; }
+#mobileRichText #mobilePropertyUI .mp-gradient-actions button { min-height: 36px; padding: 0 7px; }
+#mobileRichText #mobilePropertyUI .mp-gradient-directions [aria-pressed=true],
+#mobileRichText #mobilePropertyUI [data-mp-fill-mode][aria-pressed=true] {
+ background: #d3baff; color: #251731;
+}
+#mobileRichText #mobilePropertyUI .mp-gradient-track {
+ position: relative; margin-inline: 20px; height: 40px;
+}
+#mobileRichText #mobilePropertyUI .mp-gradient-track-paint {
+ position: absolute; inset: 9px 0; border-radius: 6px; border: 1px solid #827491;
+}
+#mobileRichText #mobilePropertyUI .mp-gradient-track .cp-gstop {
+ top: 0; width: 30px; min-width: 30px; height: 40px; min-height: 40px;
+ transform: translateX(-50%); touch-action: none;
+ background: var(--stop); border: 2px solid #fff; border-radius: 8px; padding: 0;
+}
+#mobileRichText #mobilePropertyUI .mp-gradient-track .cp-gstop[aria-pressed=true] {
+ z-index: 1; border-color: #cfb3ff; box-shadow: 0 0 0 2px #302047;
+}
+#mobileRichText #mobilePropertyUI [data-mp-gradient-controls] :is(.mp-tabs,.mp-gradient-directions,.mp-gradient-actions,.mp-text-number) {
+ margin-block: 4px;
+}
+#mobileRichText #mobilePropertyUI [data-mp-gradient-controls] summary { padding: 8px 0; font-size: 13px; }
+#mobileRichText #mobilePropertyUI .mp-gradient-settings .mp-text-number { grid-template-columns: minmax(0, 130px) minmax(0, 1fr) 58px; }
+#mobileRichText #mobilePropertyUI .mp-paint-entries { grid-template-columns: repeat(2, 1fr); }
+#mobileRichText #mobilePropertyUI :is(.mp-paint-entries,.mp-fx-actions,.mp-gradient-actions) button svg { width: 18px; height: 18px; vertical-align: middle; }
+#mobileRichText #mobilePropertyUI .mp-effect-stack { overflow-x: auto; padding-block: 4px; }
+#mobileRichText #mobilePropertyUI .mp-effect-stack button { flex: 0 0 auto; padding-inline: 8px; }
+#mobileRichText #mobilePropertyUI .mp-paint-picker .mp-color-plane { height: 112px; }
+#mobileRichText #mobilePropertyUI :is(.mp-effect-color-editor,.mp-paint-settings) input[type=text] { font-size: 16px; }

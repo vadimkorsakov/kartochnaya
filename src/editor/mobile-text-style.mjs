@@ -6,6 +6,12 @@ export const mobileWholeLayerRunKeys = new Set(['underline', 'strikethrough', 'f
 // mobile adapter; desktop retains its own Mixed and caret-affinity contracts.
 export function mobileTextStyle(element, target, key) {
  if (!element || target.kind === 'unsupported') return {kind:'unsupported',reason:target.reason};
+ if (key === 'opacity') return {kind:'value',value:element.opacity ?? 100};
+ if (target.rich && element.fillType === 'gradient') {
+  if (key === 'textColor' || key === 'fillOpacity' && target.kind === 'range')
+   return {kind:'unsupported',reason:'Градиент · Весь слой. Снимите выделение для настройки заливки.'};
+  if (key === 'fillOpacity') return {kind:'value',value:element.fillOpacity ?? 100};
+ }
  if (key === 'textAlign') return {kind:'value',value:element.textAlign || 'left'};
  const read = style => {
   if (key === 'fontVariant') return `${style.fontWeight}:${style.fontStyle}`;

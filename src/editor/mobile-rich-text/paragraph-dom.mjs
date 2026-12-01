@@ -1,10 +1,10 @@
 import { richTextFont, richTextSpans, resolveRichTextStyle } from '../../render/rich-text-layout.mjs';
 
 function setStyle(node, style, scale) {
- const fontSize = Math.max(12, Math.min(42, style.fontSize * scale));
+ const fontSize = Math.max(1, style.fontSize * scale);
  Object.assign(node.style, {
   font: richTextFont({ ...style, fontSize, baselineShift: 'normal' }),
-  color: style.textColor,
+  color: style.fillOpacity === 100 ? style.textColor : `color-mix(in srgb, ${style.textColor} ${style.fillOpacity}%, transparent)`,
   lineHeight: String(style.lineHeight),
   letterSpacing: style.letterSpacing * scale + 'px',
   textDecorationLine: [style.underline && 'underline', style.strikethrough && 'line-through'].filter(Boolean).join(' '),
@@ -13,18 +13,21 @@ function setStyle(node, style, scale) {
 
 // A boundary between two direct blocks is one LF. A sole/trailing BR is a
 // native caret placeholder inside its block and represents zero characters.
-export function createParagraphDOM(host) {
+export function createParagraphDOM(host, initial) {
+ const scale = Math.min(1, 17 / resolveRichTextStyle(initial).fontSize);
  const spans = new WeakSet();
  let paragraphs = [];
 
  function render(value) {
   const base = resolveRichTextStyle(value);
-  const scale = 17 / base.fontSize;
   const styles = richTextSpans(value);
   let start = 0, index = 0;
   paragraphs = value.text.split('\n').map(text => {
    const paragraph = document.createElement('div');
    setStyle(paragraph, base, scale);
+   paragraph.style.textAlign = value.textAlign || 'left';
+   paragraph.style.textDecorationLine = 'none';
+   if (text.length) paragraph.style.lineHeight = '0';
    const end = start + text.length;
    while (text.length && index < styles.length && styles[index].start < end) {
     const run = styles[index];
@@ -101,7 +104,23 @@ export function createParagraphDOM(host) {
   return { text, offset, point };
  }
 
- return { render, read };
+ function highlight(selection) {
+  if (!globalThis.CSS?.highlights) return;
+  const name = 'mobile-rich-text-range';
+  if (!selection || selection.anchor === selection.focus) {
+   CSS.highlights.delete(name);
+   return;
+  }
+  const map = read();
+  const start = map?.point(Math.min(selection.anchor, selection.focus));
+  const end = map?.point(Math.max(selection.anchor, selection.focus));
+  if (!start || !end) return;
+  const range = new Range();
+  range.setStart(...start);
+  range.setEnd(...end);
+  CSS.highlights.set(name, new Highlight(range));
+ }
+ return { render, read, highlight };
 }
 
 export function readSelection(map) {

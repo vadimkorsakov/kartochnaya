@@ -18,7 +18,7 @@ export function mobileRichTextFallback(layer, fontAvailable) {
  return '';
 }
 
-export function openMobileRichTextView({ layer, card, title, owns, prepare, paint, layers, selectLayer, finish, viewportChanged }) {
+export function openMobileRichTextView({ layer, card, title, owns, prepare, paint, layers, selectLayer, finish, viewportChanged, mountFormatting, fonts }) {
  const abort = new AbortController();
  const root = document.createElement('dialog');
  root.id = 'mobileRichText';
@@ -26,14 +26,14 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
  root.setAttribute('aria-labelledby', 'mobileRichTextTitle');
  root.innerHTML = viewMarkup;
  const find = id => root.querySelector('#' + id);
- const listen = (target, type, listener) => target.addEventListener(type, listener, { signal: abort.signal });
+ const listen = (target, type, listener, capture = false) => target.addEventListener(type, listener, { signal: abort.signal, capture });
  const host = find('source'), editing = find('editing'), canvas = find('card'), notice = find('notice');
- const panels = { clipboard: 'clipboard-button', 'text-layers': 'layer-button', colors: 'color-button', more: 'more-button', trace: 'trace-button' };
+ const panels = { clipboard: 'clipboard-button', 'text-layers': 'layer-button', more: 'more-button', trace: 'trace-button' };
  const traceLog = [];
  const mode = () => root.dataset.mode;
  const background = createSourceBackground(host);
  let panel, frame = 0, queuedAt, needsPaint = true, exitRequested = false;
- let session;
+ let session, formatting;
  const clipboard = createClipboardControls(host, find('clipboard-feedback'), () => owns() ? session : null, () => setPanel(null));
  const camera = createPreviewCamera({
   viewport: find('preview-viewport'), artboard: find('artboard'), card,
@@ -107,7 +107,7 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
    context.scale(canvas.width / card.width, canvas.height / card.height);
    try {
     context.save();
-    try { paint(context, layer.value); }
+    try { paint(context, session.displayValue()); }
     finally { context.restore(); }
     needsPaint = false;
     trace('preview', { paintMs: round(performance.now() - start), queuedToPaintMs: round(performance.now() - queuedAt) });
@@ -119,6 +119,7 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
  }
  function syncControls() {
   syncTextControls(find, session, layer);
+  formatting?.sync();
   root.dataset.phase = session.phase;
   const invalid = !owns();
   const recovering = session.phase === 'recovery';
@@ -152,6 +153,7 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
   trace('mode');
  }
  function setPanel(next, resume = false) {
+  if (next) formatting?.close();
   if (panel) {
    find(panel).hidden = true;
    find(panels[panel]).setAttribute('aria-expanded', 'false');
@@ -183,11 +185,13 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
   root.style.setProperty('--view-top', (viewport?.offsetTop ?? 0) + 'px');
   root.toggleAttribute('data-short', height < 460);
   root.toggleAttribute('data-very-short', height < 340);
+  formatting?.resize();
   trace('viewport');
  }
  function back(imeVisible) {
   trace('back');
   if (panel) setPanel(null, true);
+  else if (formatting?.back()) return;
   else if (imeVisible && document.activeElement === host && !session.busy) {
    session.remember();
    host.blur();
@@ -209,13 +213,6 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
   for (const choice of root.querySelectorAll('[data-source-background]')) choice.setAttribute('aria-pressed', String(choice === button));
   setPanel(null, true);
  });
- for (const button of root.querySelectorAll('[data-color]')) {
-  button.style.setProperty('--swatch', button.dataset.color);
-  listen(button, 'click', () => {
-   session.format('color', button.dataset.color);
-   setPanel(null, true);
-  });
- }
  for (const item of layers) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -231,10 +228,10 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
  }
  bind('undo', () => session.travel(-1));
  bind('redo', () => session.travel(1));
- bind('bold', () => session.format('bold'));
  bind('done', () => confirmExit(() => finish(false)));
  bind('full', () => {
   session.remember();
+  formatting?.close();
   setPanel(null);
   setMode('full');
  });
@@ -286,13 +283,16 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
  });
  for (const target of [window, window.visualViewport].filter(Boolean)) listen(target, 'resize', updateViewport);
  if (window.visualViewport) listen(window.visualViewport, 'scroll', updateViewport);
- listen(host, 'focusin', viewportChanged);
- listen(host, 'focusout', viewportChanged);
- for (const type of ['loadingdone', 'loadingerror']) listen(document.fonts, type, () => schedulePreview());
+ listen(root, 'focusin', viewportChanged);
+ listen(root, 'focusout', viewportChanged);
+ for (const type of ['loadingdone', 'loadingerror']) listen(document.fonts, type, () => {
+  schedulePreview();
+  formatting?.sync();
+ });
  keepTextFocus(root, host, () => session, abort.signal);
  session = createSession(host, layer, changed => {
   if (changed) {
-   background.update(layer.value);
+   background.update(session.displayValue());
    schedulePreview();
   }
   if (session.phase === 'confirmed' && exitRequested) {
@@ -300,7 +300,15 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
    notify('');
   }
   syncControls();
- }, trace, { prepare, owns });
+ }, trace, { prepare, owns, fonts });
+ find('bold').remove();
+ find('color-button').remove();
+ find('colors').remove();
+ formatting = mountFormatting({
+  root, toolbar: find('tools'), canvas, session, listen, owns, notify,
+  open() { setPanel(null); },
+  showPreview() { if (mode() === 'text') setMode('combined'); },
+ });
  document.body.append(root);
  root.showModal();
  updateViewport();
@@ -316,6 +324,7 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
   hasDraft: () => layer.history.index > 0 || session.phase !== 'confirmed' || !session.check(),
   dispose() {
    clipboard.invalidate();
+   formatting.dispose();
    session.dispose();
    abort.abort();
    cancelAnimationFrame(frame);

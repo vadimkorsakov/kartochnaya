@@ -212,7 +212,7 @@ for (const layer of editable) {
 for (const button of document.querySelectorAll('[data-color]')) {
  button.style.setProperty('--swatch', button.dataset.color);
  button.addEventListener('click', () => {
-  session?.format('color', button.dataset.color);
+  session?.format('textColor', button.dataset.color);
   setPanel(null, true);
  });
 }

@@ -6,10 +6,16 @@ export function keepTextFocus(root, host, getSession, signal) {
  // Keep the keyboard and target in place until the first tap's click.
  root.addEventListener('pointerdown', event => {
   const button = event.target.closest('button');
-  if (!button || document.activeElement !== host || event.button !== 0 || !event.isPrimary) return;
+  const current = document.activeElement;
+  const panelField = current?.closest('#mobilePropertyUI') && current.matches('input:not([type=range])');
+  if (!button || (current !== host && !panelField) || event.button !== 0 || !event.isPrimary) return;
   getSession()?.remember();
   event.preventDefault();
-  if (event.pointerType === 'touch') button.setPointerCapture(event.pointerId);
+  if (event.pointerType === 'touch' && event.isTrusted) button.setPointerCapture(event.pointerId);
+ }, { capture: true, signal });
+ root.addEventListener('click', event => {
+  const field = document.activeElement;
+  if (event.target.closest('button') && field?.matches('#mobilePropertyUI input:is([type=number],[type=text])')) field.blur();
  }, { capture: true, signal });
 }
 
@@ -17,11 +23,12 @@ export function syncTextControls(find, session, { history, value }) {
  const { anchor, focus } = session?.traceState() ?? {};
  const range = anchor !== focus;
  const busy = session && session.phase !== 'confirmed';
- const bold = range && mobileTextStyle(value, {
-  kind: 'range', start: Math.min(anchor, focus), end: Math.max(anchor, focus),
- }, 'bold').value === true;
- find('bold').setAttribute('aria-pressed', String(bold));
- find('bold').disabled = find('color-button').disabled = !!busy || !range;
+ const bold = find('bold');
+ if (bold) {
+  const target = session?.formatTarget();
+  bold.setAttribute('aria-pressed', String(range && mobileTextStyle(value, target, 'bold').value === true));
+  bold.disabled = find('color-button').disabled = !!busy || !range;
+ }
  find('undo').disabled = !!busy || history.index === 0;
  find('redo').disabled = !!busy || history.index === history.states.length - 1;
  find('clipboard-button').disabled = !!busy;

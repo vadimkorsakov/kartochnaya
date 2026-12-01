@@ -21,7 +21,7 @@ export async function buildMobileRichTextPreview(sourceDirectory) {
  ]);
  // Only diagnostics, the pure model/renderer, and the M1 range-style adapter
  // are allowed in the bundle. CSP also gives the page an opaque origin.
- const allowed = /^(diagnostics\/m21\/|core\/|model\/|render\/|editor\/(?:mobile-text-style|mobile-rich-text\/(?:clipboard|paragraph-dom|preview-camera|session|source-background|controls|view))\.mjs$)/u;
+ const allowed = /^(diagnostics\/m21\/|core\/|model\/|render\/|editor\/(?:mobile-text-style|mobile-rich-text\/(?:clipboard|formatting|paragraph-dom|preview-camera|session|source-background|controls|view))\.mjs$)/u;
  if (Object.keys(bundle.metafile.inputs).some(path => !allowed.test(path))) throw Error('Unexpected M2.1 dependency');
  const style = shellStyle + viewStyle;
  const script = bundle.outputFiles[0].text;

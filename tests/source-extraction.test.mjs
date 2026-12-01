@@ -247,7 +247,9 @@ test('missing, malformed, repeated and moved HTML markers and all stale JS marke
   await temporarySources(async sources => {
     const file = resolve(sources, 'index.template.html'), template = await readFile(file, 'utf8');
     const [first, second] = slots.map(s => s.marker);
-    for (const invalid of [template.replace(first, ''), template + first, template + '{{KARTOCHNAYA:UNKNOWN}}',
+    const mobileRichText = slots.find(s => s.file === 'editor/mobile-rich-text/view.css').marker;
+    await assert.rejects(compileHTML(sources, { historicalProfile: true }), /Unexpected source marker/);
+    for (const invalid of [template.replace(mobileRichText, ''), template.replace(first, ''), template + first, template + '{{KARTOCHNAYA:UNKNOWN}}',
       template + '{{KARTOCHNAYA:UNCLOSED', template.replace(first, ' ' + first),
       template.replace(first, 'SWAP').replace(second, first).replace('SWAP', second)]) {
       await writeFile(file, invalid);

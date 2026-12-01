@@ -54,8 +54,10 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 #source:focus { border-color: #ae8eed }
 #source[data-background=dark] { color: #f5f1fb; border-color: #756985; caret-color: #dac2ff }
 #source[data-background=dark]:focus { border-color: #c3a9ed }
-#source::selection, #source *::selection { background: #cfb8f5; color: #201332 }
-#source[data-background=dark]::selection, #source[data-background=dark] *::selection { background: #664a94; color: #fff }
+#source::selection, #source *::selection { background: #cfb8f5 }
+&#lab :is(#source, #source *)::selection { color: #201332 }
+#source[data-background=dark]::selection, #source[data-background=dark] *::selection { background: #664a94 }
+&#lab :is(#source[data-background=dark], #source[data-background=dark] *)::selection { color: #fff }
 .tools { margin-top: 6px; justify-content: flex-start; flex: none }
 .tools button { display: flex; align-items: center; justify-content: center; gap: 2px }
 .return button { width: 100% }
@@ -139,3 +141,98 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 .compact-text-settings input { flex: 0 0 auto; }
 .compact-text-settings small, .compact-text-settings p { color: #d9cce6; }
 .compact-text-settings p { margin: 8px 0 0; }
+
+#mobileRichText #mobilePropertyUI {
+ position: static; flex: none;
+ --rich-sheet-height: min(250px, calc(var(--view-height) * .44));
+}
+#mobileRichText #mobilePropertyUI .mp-pill { margin: 0 !important; }
+#mobileRichText #mobilePropertyUI .mp-sheet {
+ max-height: var(--rich-sheet-height) !important; box-shadow: 0 -4px 12px #14121b4d;
+}
+#mobileRichText #mobilePropertyUI .mp-font-sheet:not(.mp-font-tall) {
+ height: min(230px, var(--rich-sheet-height)) !important;
+}
+#mobileRichText #mobilePropertyUI .mp-font-sheet.mp-font-tall {
+ max-height: var(--font-height) !important;
+}
+#mobileRichText #mobilePropertyUI .mp-format-styles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#mobileRichText #mobilePropertyUI .mp-stepper button { min-width: 32px; min-height: 36px; }
+#mobileRichText #tools { flex-wrap: wrap; }
+#mobileRichText #tools > button {
+ flex: none; width: 44px; height: 44px; min-width: 0; padding: 0;
+}
+#mobileRichText #tools > button > svg { width: 22px; height: 22px; }
+#mobileRichText #tools [aria-expanded=true] {
+ background: #d3baff; color: #241a33;
+ box-shadow: inset 0 -3px #8f6ccb;
+}
+#mobileRichText #mobilePropertyUI .mp-text-color-editor .mp-body { display: block; }
+#mobileRichText #mobilePropertyUI .mp-text-color-fields {
+ grid-template-columns: minmax(0, 53fr) minmax(0, 47fr);
+ grid-template-rows: repeat(2, 1fr);
+ gap: 4px 10px;
+}
+#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-color-plane {
+ grid-row: span 2; height: 112px;
+}
+#mobileRichText #mobilePropertyUI .mp-color-hue-row {
+ display: flex; align-items: center; gap: 5px; min-width: 0;
+}
+#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-hue {
+ flex: 1 1 0 !important;
+ height: 44px !important; min-height: 44px !important; max-height: 44px !important;
+ margin: 0; min-width: 0; background: transparent !important; touch-action: none;
+}
+#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-hex-row {
+ gap: 5px; min-height: 44px;
+}
+#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-hex-row input {
+ height: 36px; min-height: 36px; padding-inline: 5px; font-size: 16px;
+}
+#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-color-preview {
+ flex-basis: 21px; width: 21px; height: 21px;
+}
+#mobileRichText #mobilePropertyUI .mp-text-color-fields .mp-eyedropper {
+ --mp-eyedropper-size: 44px;
+ border-radius: 9px;
+}
+#mobileRichText #mobilePropertyUI .mp-text-color-editor .mp-text-number {
+ grid-template-columns: max-content minmax(0, 1fr) 58px; margin-top: 4px;
+}
+#mobileRichText #mobilePropertyUI .mp-text-color-editor .mp-head strong {
+ font-size: 13px !important;
+}
+#mobileRichText:not([data-short])[data-mode=combined]:has(.mp-text-color-editor) .preview {
+ height: clamp(112px, calc(var(--view-height) * .2), 178px);
+}
+#mobileRichText #source::highlight(mobile-rich-text-range) { background: #cfb8f5; }
+#mobileRichText #source[data-background=dark]::highlight(mobile-rich-text-range) { background: #664a94; }
+#mobileRichText[data-short] #mobilePropertyUI {
+ --rich-sheet-height: clamp(112px, calc(var(--view-height) - 240px), 173px);
+}
+#mobileRichText[data-short]:has(#mobilePropertyUI.mp-open) .preview { height: 66px; }
+#mobileRichText[data-short]:has(#mobilePropertyUI.mp-open) .preview-controls {
+ width: 78px; display: grid; align-content: center; grid-template-columns: repeat(2, 36px);
+}
+#mobileRichText[data-short] #mobilePropertyUI .mp-grab { margin-block: 4px 2px; }
+#mobileRichText[data-short] #mobilePropertyUI .mp-head { min-height: 34px !important; height: 34px !important; padding-block: 0; }
+#mobileRichText[data-short] #mobilePropertyUI .mp-head button { min-height: 34px !important; height: 34px !important; }
+#mobileRichText[data-short] #mobilePropertyUI .mp-format-layout { gap: 4px; }
+#mobileRichText[data-short] #mobilePropertyUI .mp-format-btn { min-height: 37px; height: 37px; }
+#mobileRichText[data-short] #mobilePropertyUI .mp-text-color-editor .mp-text-selection {
+ position: absolute; width: 1px; height: 1px; clip-path: inset(50%);
+}
+#mobileRichText #mobilePropertyUI [data-mp-preview][data-style-state=mixed] {
+ background: repeating-linear-gradient(45deg, #5c536c 0 4px, #2d2936 4px 8px) !important;
+}
+#mobileRichText #mobilePropertyUI input[data-mp-hex] { font-size: 16px; }
+#mobileRichText[data-picking] #preview-viewport { cursor: crosshair; }
+/* Give search results room and keep color fields accessible above a tall keyboard. */
+#mobileRichText[data-short]:has(.mp-font-sheet input[type=search]:focus) .preview { height: 54px; }
+#mobileRichText[data-very-short]:has(.mp-font-sheet input[type=search]:focus) .preview,
+#mobileRichText[data-very-short]:not([data-picking]):has(.mp-text-color-editor) .preview { display: none; }
+#mobileRichText[data-short] #mobilePropertyUI:has(.mp-font-sheet input[type=search]:focus),
+#mobileRichText[data-very-short] #mobilePropertyUI:has(.mp-text-color-editor) {
+ --rich-sheet-height: min(174px, calc(var(--view-height) * .55));
+}

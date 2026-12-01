@@ -21,7 +21,7 @@ const findLayer = (doc, name = 'Заголовок') => doc.elements.find(layer 
 const tab = (page, doc) => page.locator(`[data-mobile-tab-id="${doc.id}"]`);
 const memory = (page, doc) => records(page, 'docs').then(items => items.find(d => d.id === doc.id));
 
-async function setup(page, open = 'template', extra = '') {
+async function setup(page, open = 'template', extra = '', formatting = false) {
  const title = templateTitle + (extra ? ' · длинный текст' : '');
  await openHome(page);
  const payload = structuredClone(graph);
@@ -38,6 +38,16 @@ async function setup(page, open = 'template', extra = '') {
   textRuns: [{ start: 0, end: 2, style: { textColor: '#5233a8' } }, { start: 6, end: 10, style: { fontStyle: 'italic' } }],
   paragraphRuns: [{ start: 0, style: { listKind: 'bullet' } }],
  };
+ if (formatting) {
+  text.textRuns = [
+   { start: 0, end: 2, style: { fontFamily: 'Arial', fontSize: 13, fontWeight: '700', fontStyle: 'italic',
+    textColor: '#5233a8', fillOpacity: 70, lineHeight: 1.7, letterSpacing: 4, underline: true, strikethrough: true } },
+   { start: 6, end: 10, style: { fontStyle: 'italic', baselineShift: 'super', textCase: 'upper',
+    underlineDetails: { style: 'wavy' } } },
+  ];
+  text.typography = { enabled: true };
+  payload.documents[0].palette = ['#e9b045'];
+ }
  const shape = { id: 'shape', name: 'Фон', type: 'rect', x: 5, y: 10, w: 310, h: 170, fillType: 'solid', fill: '#d8d1ef', opacity: 85 };
  const image = {
   id: 'image', name: 'Фото', type: 'image', x: 170, y: 105, w: 145, h: 105, imageSrc: raster,
@@ -134,6 +144,8 @@ function selection(page) {
 }
 const phase = (page, state) => expect(rich(page)).toHaveAttribute('data-phase', state);
 const mode = (page, state) => expect(rich(page)).toHaveAttribute('data-mode', state);
+const highlighted = page => expect.poll(() => page.evaluate(() =>
+ [...(CSS.highlights.get('mobile-rich-text-range') ?? [])].map(range => range.toString())));
 
 async function clipboard(page, action) {
  await control(page, 'clipboard-button').tap();
@@ -183,6 +195,228 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    expect((await exportedDocument(page)).elements).toEqual(template.elements);
   });
 
+  test('M1.6 panels keep a directed range, Mixed, exact inputs and one Undo per gesture', async ({ page, context }, info) => {
+   const { template } = await setup(page, 'template', '', true);
+   const original = findLayer(await exportedDocument(page));
+   await preference(page, 'rich');
+   await edit(page);
+   const panel = rich(page).locator('#mobilePropertyUI');
+   const toolbar = name => rich(page).locator(`[data-rich-tool=${name}]`);
+   const action = name => panel.locator(`[data-mp-action=${name}]`);
+   const button = name => panel.locator(`[data-mp-format=${name}]`);
+   const field = key => panel.locator(`input[type=number][data-mp-key=${key}]`);
+   const reset = key => panel.locator(`[data-mp-spacing-reset=${key}]`);
+   const undo = control(page, 'undo'), redo = control(page, 'redo');
+   async function exact(input, entry) {
+    await input.tap();
+    await expect(input).toBeFocused();
+    await input.fill(entry);
+    await input.press('Enter');
+    await expect(source(page)).not.toBeFocused();
+   }
+
+   const tools = rich(page).locator('#tools > button');
+   await expect(tools).toHaveCount(6);
+   const geometry = await tools.evaluateAll(buttons => buttons.map(button => {
+    const box = button.getBoundingClientRect();
+    return { top: box.top, width: box.width, height: box.height,
+     label: button.getAttribute('aria-label'), title: button.title, icon: button.querySelector('svg')?.innerHTML };
+   }));
+   for (const button of geometry) {
+    expect(button).toMatchObject({ top: geometry[0].top, width: 44, height: 44, title: button.label });
+    expect(button.label).toBeTruthy();
+    expect(button.icon).toBeTruthy();
+   }
+   expect(new Set(geometry.map(button => button.icon)).size).toBe(6);
+   await attach(page, info, 'toolbar');
+   await select(page, 0, 4);
+   await page.setViewportSize({ width: viewport.width, height: viewport.width === 360 ? 382 : 445 });
+   await toolbar('format').tap();
+   await expect(panel).toBeVisible();
+   await expect(toolbar('format')).toHaveAttribute('aria-expanded', 'true');
+   await expect(source(page)).not.toBeFocused();
+   await highlighted(page).toEqual(['АБВГ']);
+   expect((await source(page).boundingBox()).height).toBeGreaterThan(48);
+   await expect(undo).toBeDisabled();
+   await button('bold').tap();
+   await undo.tap();
+   await highlighted(page).toEqual(['АБВГ']);
+   await expect(source(page)).not.toBeFocused();
+   await source(page).tap();
+   await source(page).evaluate(host => {
+    window.sourceFocusCount = 0;
+    host.addEventListener('focusin', () => window.sourceFocusCount++);
+   });
+   await select(page, 13, 17);
+   await expect(button('bold')).toBeDisabled();
+   await expect(undo).toBeDisabled();
+   await select(page, 4, 0);
+   for (const key of ['bold', 'italic', 'underline', 'strike']) {
+    await expect(button(key)).toHaveAttribute('aria-pressed', 'mixed');
+    await button(key).tap();
+    await expect(button(key)).toHaveAttribute('aria-pressed', 'true');
+    await expect(source(page)).not.toBeFocused();
+    await highlighted(page).toEqual(['АБВГ']);
+   }
+   for (const key of ['center', 'right', 'justify', 'left', 'justify']) {
+    await button(key).tap();
+    await expect(button(key)).toHaveAttribute('aria-pressed', 'true');
+   }
+   await attach(page, info, 'format-keyboard');
+
+   await toolbar('font').tap();
+   await action('expand').tap();
+   await expect(panel.locator('[data-mp-font-state]')).toHaveText('Разные');
+   await action('fontSearch').tap();
+   const search = panel.getByRole('searchbox');
+   await expect(search).toBeFocused();
+   await expect(source(page)).not.toBeFocused();
+   await search.fill('M221 Test Sans');
+   const customFont = panel.locator('[data-mp-font="M221 Test Sans"]');
+   if (viewport.width === 360) {
+    await page.setViewportSize({ width: 360, height: 320 });
+    await expect(search).toBeFocused();
+    await expect(customFont).toBeInViewport();
+    await page.setViewportSize({ width: 360, height: 382 });
+   }
+   await customFont.tap();
+   await expect(search).not.toBeFocused();
+   await expect(source(page)).not.toBeFocused();
+   await expect(panel.locator('[data-mp-variant]')).toHaveCount(2);
+   await expect(panel.locator('[data-mp-variant="400:normal"]')).toBeEnabled();
+   await panel.locator('[data-mp-variant="400:normal"]').tap();
+   await undo.tap();
+   await expect(panel.locator('[data-mp-variant="700:normal"]')).toBeEnabled();
+   await redo.tap();
+   await expect(panel.locator('[data-mp-variant="400:normal"]')).toHaveAttribute('aria-pressed', 'true');
+   await page.setViewportSize(viewport);
+   await attach(page, info, 'fonts');
+
+   await toolbar('size').tap();
+   await expect(field('fontSize')).toHaveAttribute('placeholder', 'Разные');
+   await field('fontSize').tap();
+   await expect(field('fontSize')).toBeFocused();
+   await highlighted(page).toEqual(['АБВГ']);
+   await field('fontSize').fill('540.5');
+   await toolbar('spacing').tap();
+   await expect(field('letterSpacing')).toHaveAttribute('placeholder', 'Разные');
+   await expect(field('lineHeight')).toHaveAttribute('placeholder', 'Разные');
+   await exact(field('letterSpacing'), '112.25');
+   await exact(field('lineHeight'), '6.25');
+   await expect(field('letterSpacing')).toHaveValue('112.25');
+   await expect(field('lineHeight')).toHaveValue('6.25');
+   await reset('letterSpacing').tap();
+   await reset('lineHeight').tap();
+   await expect(field('letterSpacing')).toHaveValue('0');
+   await expect(field('lineHeight')).toHaveValue('1.15');
+   await undo.tap();
+   await expect(field('lineHeight')).toHaveValue('6.25');
+   await redo.tap();
+   await expect(field('lineHeight')).toHaveValue('1.15');
+
+   const slider = panel.locator('input[type=range][data-mp-key=letterSpacing]');
+   const client = await context.newCDPSession(page);
+   const box = await slider.boundingBox();
+   const touch = (type, fraction) => client.send('Input.dispatchTouchEvent', {
+    type, touchPoints: fraction === undefined ? [] : [{ x: Math.round(box.x + box.width * fraction), y: Math.round(box.y + box.height / 2) }],
+   });
+   await touch('touchStart', .50);
+   await touch('touchMove', .72);
+   await expect(field('letterSpacing')).not.toHaveValue('0');
+   await touch('touchCancel');
+   await expect(field('letterSpacing')).toHaveValue('0');
+   await touch('touchStart', .48);
+   await touch('touchMove', .63);
+   await touch('touchMove', .77);
+   await touch('touchEnd');
+   await expect(field('letterSpacing')).not.toHaveValue('0');
+   await undo.tap();
+   await expect(field('letterSpacing')).toHaveValue('0');
+   await expect(field('lineHeight')).toHaveValue('1.15');
+
+   await toolbar('size').tap();
+   await expect(field('fontSize')).toHaveValue('540.5');
+   await exact(field('fontSize'), '36.5');
+   await toolbar('spacing').tap();
+   await attach(page, info, 'spacing');
+   await toolbar('color').tap();
+   await action('expand').tap();
+   await expect(panel.getByRole('group', { name: 'Сохранённые цвета' }).locator('[data-mp-swatch="#e9b045"]')).toBeVisible();
+   await action('colorEdit').tap();
+   const hex = panel.locator('[data-mp-hex]');
+   await expect(hex).toHaveAttribute('placeholder', 'Разные');
+   await expect(field('fillOpacity')).toHaveAttribute('placeholder', 'Разные');
+   await exact(hex, '#3964ac');
+   await exact(field('fillOpacity'), '42');
+   await expect(hex).toHaveValue('#3964ac');
+   await expect(field('fillOpacity')).toHaveValue('42');
+   const geometryColor = await panel.locator('.mp-text-color-editor').evaluate(sheet => {
+    const body = sheet.querySelector('.mp-body'), fields = body.querySelector('.mp-text-color-fields');
+    const box = selector => fields.querySelector(selector).getBoundingClientRect();
+    const plane = box('.mp-color-plane'), hue = box('.mp-hue'), hex = box('[data-mp-hex]');
+    const opacity = body.querySelector('.mp-text-number').getBoundingClientRect();
+    const root = sheet.closest('#mobileRichText');
+    return {
+     colorShare: plane.width / (plane.width + box('.mp-color-hue-row').width), planeHeight: plane.height,
+     hueHit: hue.height, hexHeight: hex.height, hexWidth: hex.width, pipetteHit: box('.mp-eyedropper').height,
+     opacityBelow: opacity.top >= plane.bottom && opacity.top >= hex.bottom,
+     horizontalOverflow: [root, root.querySelector('#tools'), sheet, body, fields]
+      .filter(node => node.scrollWidth > node.clientWidth)
+      .map(node => [node.id || node.className, node.scrollWidth, node.clientWidth]),
+     verticalOverflow: body.scrollHeight > body.clientHeight,
+     textHeight: root.querySelector('#source').getBoundingClientRect().height,
+     previewHeight: root.querySelector('#preview').getBoundingClientRect().height,
+    };
+   });
+   expect(geometryColor).toMatchObject({
+    planeHeight: 112, hueHit: 44, hexHeight: 36, pipetteHit: 44,
+    opacityBelow: true, horizontalOverflow: [], verticalOverflow: false,
+   });
+   expect(geometryColor.colorShare).toBeCloseTo(.53);
+   expect(geometryColor.hexWidth).toBeGreaterThan(82);
+   expect(geometryColor.textHeight).toBeGreaterThan(100);
+   expect(geometryColor.previewHeight).toBeGreaterThan(100);
+   await attach(page, info, 'color-picker');
+   await page.setViewportSize({ width: viewport.width, height: viewport.width === 360 ? 382 : 445 });
+   await hex.tap();
+   await expect(hex).toBeFocused();
+   await expect(hex).toBeInViewport();
+   expect((await source(page).boundingBox()).height).toBeGreaterThan(34);
+   await attach(page, info, 'color-keyboard');
+   await page.setViewportSize({ width: viewport.width, height: 320 });
+   await expect(hex).toBeFocused();
+   await expect(hex).toBeInViewport();
+   await expect(control(page, 'preview')).toBeHidden();
+   await page.setViewportSize({ width: viewport.width, height: viewport.width === 360 ? 382 : 445 });
+   await action('done').tap();
+   await expect(source(page)).not.toBeFocused();
+   await highlighted(page).toEqual(['АБВГ']);
+   const commits = (await trace(page)).filter(event => event.event === 'commit');
+   expect(commits[0]).toMatchObject({ anchor: 0, focus: 4, direction: 'forward' });
+   expect(commits.at(-1)).toMatchObject({ anchor: 4, focus: 0, direction: 'backward' });
+   expect(await page.evaluate(() => window.sourceFocusCount)).toBe(0);
+   const sizes = await source(page).evaluate(host => [...host.querySelectorAll('span')].map(span => parseFloat(getComputedStyle(span).fontSize)));
+   expect(sizes[0]).toBeGreaterThan(sizes.at(-1));
+
+   await page.setViewportSize(viewport);
+   await expect.poll(() => preview(page)).not.toBe('');
+   const confirmedPreview = await preview(page);
+   expect(findLayer(await memory(page, template))).toEqual(original);
+   await control(page, 'done').tap();
+   const updated = findLayer(await exportedDocument(page));
+   const { image: png } = await exportPNG(page);
+   expect(updated.textAlign).toBe('justify');
+   expect(updated).toMatchObject({ fontSize: original.fontSize, textColor: original.textColor });
+   expect(updated.paragraphRuns).toEqual(original.paragraphRuns);
+   expect(updated.typography).toEqual(original.typography);
+   expect(updated.textRuns).toEqual([
+    { start: 0, end: 4, style: expect.objectContaining({ fontFamily: 'M221 Test Sans', fontSize: 36.5, fontWeight: '400',
+     fontStyle: 'normal', textColor: '#3964ac', fillOpacity: 42, underline: true, strikethrough: true, letterSpacing: 0, lineHeight: 1.15 }) },
+    original.textRuns.at(-1),
+   ]);
+   expect(PNG.sync.read(Buffer.from(confirmedPreview.split(',')[1], 'base64')).data.equals(png.data)).toBe(true);
+  });
+
   test('confirmed formatting, PNG parity, viewport and document history', async ({ page, context }, info) => {
    const { template } = await setup(page);
    await preference(page, 'rich');
@@ -195,11 +429,16 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    await expect.poll(async () => PNG.sync.read(Buffer.from((await preview(page)).split(',')[1], 'base64')).data.equals(png.data)).toBe(true);
    await attach(page, info, 'combined');
    await select(page, 4, 0);
-   await control(page, 'bold').tap();
-   expect(await selection(page)).toEqual([4, 0]);
-   await control(page, 'color-button').tap();
-   await rich(page).locator('[data-color="#a52842"]').tap();
-   expect(await selection(page)).toEqual([4, 0]);
+   await rich(page).locator('[data-rich-tool=format]').tap();
+   await rich(page).locator('[data-mp-format=bold]').tap();
+   await highlighted(page).toEqual(['АБВГ']);
+   await rich(page).locator('[data-rich-tool=color]').tap();
+   await rich(page).locator('[data-mp-action=colorEdit]').tap();
+   const hex = rich(page).locator('[data-mp-hex]');
+   await hex.fill('#a52842');
+   await hex.press('Enter');
+   await rich(page).locator('[data-rich-tool=color]').tap();
+   await highlighted(page).toEqual(['АБВГ']);
    await control(page, 'undo').tap();
    await control(page, 'redo').tap();
    const artboard = control(page, 'artboard');
@@ -225,10 +464,13 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    await attach(page, info, 'full-card');
    await page.evaluate(() => history.back());
    await mode(page, 'combined');
-   await expect(source(page)).toBeFocused();
-   expect(await selection(page)).toEqual([4, 0]);
+   await expect(source(page)).not.toBeFocused();
+   await highlighted(page).toEqual(['АБВГ']);
    expect(await artboard.evaluate(node => node.style.transform)).toBe(pinched);
 
+   await source(page).tap();
+   await expect(source(page)).toBeFocused();
+   await highlighted(page).toEqual([]);
    await select(page, 5);
    await page.keyboard.insertText('ё');
    await page.keyboard.press('Enter');
@@ -296,8 +538,10 @@ test.describe('Android session ownership', () => {
   await select(page, 5);
   await cdp.send('Input.imeSetComposition', { text: 'ё', selectionStart: 1, selectionEnd: 1 });
   await phase(page, 'composing');
+  await expect(rich(page).locator('[data-rich-tool=format]')).toBeDisabled();
   await control(page, 'done').tap();
   await phase(page, 'composing');
+  await expect(source(page)).toBeFocused();
   expect(findLayer(await memory(page, card)).text).toBe(initial);
   await cdp.send('Input.insertText', { text: 'ё' });
   await phase(page, 'confirmed');
@@ -324,7 +568,7 @@ test.describe('Android session ownership', () => {
   await rich(page).getByRole('button', { name: 'Копировать неподтверждённый текст' }).tap();
   expect(await page.evaluate(() => window.recoveryClipboard)).toBe('Неоднозначная замена');
   await rich(page).getByRole('button', { name: 'Восстановить подтверждённое' }).tap();
-  await expect(source(page)).toBeFocused();
+  await expect(source(page)).not.toBeFocused();
   expect(await value(page)).toBe('АБВГ\nё\nТекст 👩‍💻\n');
   await control(page, 'done').tap();
   await expect(rich(page)).toHaveCount(0);
@@ -348,11 +592,145 @@ test.describe('Android session ownership', () => {
   expect(findLayer(saved.slides[0]).text).toBe('АБВГ\nё\nТекст 👩‍💻\n');
  });
 
+ test('caret formatting keeps base/run scope, supports the eyedropper and publishes only through Done', async ({ page, context }) => {
+  const { template } = await setup(page, 'template', '', true);
+  await preference(page, 'rich');
+  const before = await exportedDocument(page);
+  await edit(page);
+  const panel = rich(page).locator('#mobilePropertyUI');
+  const tool = key => rich(page).locator(`[data-rich-tool=${key}]`);
+  const action = key => panel.locator(`[data-mp-action=${key}]`);
+  const field = key => panel.locator(`input[type=number][data-mp-key=${key}]`);
+  async function number(key, entry) {
+   await field(key).fill(entry);
+   await field(key).press('Enter');
+  }
+
+  await select(page, 2);
+  await tool('color').tap();
+  await action('expand').tap();
+  await panel.locator('[data-mp-swatch="#e9b045"]').tap();
+  await action('colorEdit').tap();
+  const hex = panel.locator('[data-mp-hex]');
+  await expect(hex).toHaveValue('#e9b045');
+  await expect(field('fillOpacity')).toHaveAttribute('placeholder', 'Разные');
+  const plane = panel.locator('[data-mp-plane]');
+  const rect = await plane.boundingBox();
+  await page.mouse.move(rect.x + rect.width * .2, rect.y + rect.height * .25);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + rect.width * .7, rect.y + rect.height * .7, { steps: 4 });
+  await page.mouse.up();
+  await expect(hex).not.toHaveValue('#e9b045');
+  await control(page, 'undo').tap();
+  await expect(hex).toHaveValue('#e9b045');
+  await hex.tap();
+  await expect(hex).toBeFocused();
+  await page.evaluate(() => {
+   const viewport = window.visualViewport, height = viewport.height;
+   let currentHeight = 382;
+   Object.defineProperty(viewport, 'height', { configurable: true, get: () => currentHeight });
+   viewport.dispatchEvent(new Event('resize'));
+   document.querySelector('#mobileRichText [data-mp-hex]').addEventListener('blur', () => {
+    currentHeight = height;
+    viewport.dispatchEvent(new Event('resize'));
+   }, { once: true });
+   // Chromium can deliver the whole touch to Undo without synthesizing a click.
+   document.querySelector('#mobileRichText #undo').addEventListener('click', event => {
+    if (event.isTrusted && event.pointerType === 'touch') event.stopImmediatePropagation();
+   }, { capture: true, once: true });
+  });
+  const compactPlane = await plane.boundingBox();
+  const client = await context.newCDPSession(page);
+  const touch = (type, fraction) => client.send('Input.dispatchTouchEvent', {
+   type, touchPoints: fraction === undefined ? [] : [
+    { x: Math.round(compactPlane.x + compactPlane.width * fraction), y: Math.round(compactPlane.y + compactPlane.height * .45) },
+   ],
+  });
+  await touch('touchStart', .25);
+  await expect(hex).not.toBeFocused();
+  expect((await rich(page).boundingBox()).height).toBe(382);
+  await touch('touchMove', .6);
+  await touch('touchEnd');
+  expect((await rich(page).boundingBox()).height).toBe(844);
+  await expect(hex).not.toHaveValue('#e9b045');
+  await control(page, 'undo').tap();
+  await expect(hex).toHaveValue('#e9b045');
+  await expect(source(page).locator(':scope > div').first()).toHaveCSS('color', 'rgb(233, 176, 69)');
+  await expect(control(page, 'redo')).toBeEnabled();
+  await expect(hex).not.toBeFocused();
+  await expect(source(page)).not.toBeFocused();
+  await panel.getByRole('button', { name: 'Пипетка' }).tap();
+  await expect(rich(page)).toHaveAttribute('data-picking', '');
+  const viewport = await control(page, 'preview-viewport').boundingBox();
+  const point = [Math.round(viewport.x + viewport.width * .52), Math.round(viewport.y + viewport.height * .48)];
+  const sampled = await control(page, 'card').evaluate((canvas, [px, py]) => {
+   const box = canvas.getBoundingClientRect();
+   const x = Math.floor((px - box.left) * canvas.width / box.width);
+   const y = Math.floor((py - box.top) * canvas.height / box.height);
+   const rgb = canvas.getContext('2d').getImageData(x, y, 1, 1).data;
+   return '#' + [...rgb.slice(0, 3)].map(n => n.toString(16).padStart(2, '0')).join('');
+  }, point);
+  await page.touchscreen.tap(...point);
+  await expect(hex).toHaveValue(sampled);
+  await number('fillOpacity', '64');
+  const stale = await field('fillOpacity').elementHandle();
+  await tool('format').tap();
+  await panel.locator('[data-mp-format=bold]').tap();
+  await panel.locator('[data-mp-format=center]').tap();
+  expect(findLayer(await memory(page, template))).toEqual(findLayer(before));
+  const history = (await trace(page)).filter(entry => ['commit', 'undo', 'redo'].includes(entry.event));
+  expect(history.slice(0, 6).map(entry => [entry.event, entry.history])).toEqual([
+   ['commit', 1], ['commit', 2], ['undo', 1], ['commit', 2], ['undo', 1], ['commit', 2],
+  ]);
+  await control(page, 'layer-button').tap();
+  await control(page, 'text-layers').getByRole('button', { name: 'Подпись', exact: true }).tap();
+  await expect(source(page)).toBeFocused();
+  await expect.poll(() => value(page)).toBe('Мастерская');
+  await tool('size').tap();
+  await number('fontSize', '31.25');
+
+  // Events from a first layer's discarded controls cannot update the second.
+  await stale.evaluate(input => {
+   input.value = 80;
+   input.dispatchEvent(new Event('input', { bubbles: true }));
+   input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await control(page, 'done').tap();
+  const result = await exportedDocument(page);
+  const first = findLayer(result), second = findLayer(result, 'Подпись');
+  expect(first).toMatchObject({ textAlign: 'center', textColor: sampled, fillOpacity: 64, fontWeight: '700' });
+  const expectedRuns = structuredClone(findLayer(before).textRuns);
+  delete expectedRuns[0].style.fillOpacity;
+  expect(first.textRuns).toEqual(expectedRuns);
+  expect(second).toMatchObject({ fontSize: 31.25, autoFontSize: false });
+  await page.locator('#undoBtn').tap();
+  expect(findLayer(await exportedDocument(page), 'Подпись').autoFontSize).toBe(true);
+  await page.locator('#redoBtn').tap();
+  expect(findLayer(await exportedDocument(page), 'Подпись').fontSize).toBe(31.25);
+  await edit(page);
+  await tool('size').tap();
+  await number('fontSize', '72');
+  await control(page, 'more-button').tap();
+  await rich(page).getByRole('button', { name: 'Отменить правку', exact: true }).tap();
+  expect(findLayer(await exportedDocument(page))).toEqual(first);
+ });
+
  test('clipboard scope, stale reads, Back and first touch after viewport shrink', async ({ page, context }) => {
   await setup(page);
   await preference(page, 'rich');
   await edit(page);
   await expect(source(page)).toBeFocused();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => {
+   window.readClipboard = navigator.clipboard.readText.bind(navigator.clipboard);
+   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+  });
+  await select(page, 4, 0);
+  await clipboard(page, 'copy');
+  await expect(control(page, 'clipboard-feedback')).toHaveText('Скопировано');
+  expect(await page.evaluate(() => window.readClipboard())).toBe('АБВГ');
+  await expect(source(page)).not.toBeFocused();
+  await highlighted(page).toEqual(['АБВГ']);
   await page.evaluate(() => {
    const result = 'первая\n👩‍💻';
    window.clipboardMock = { writes: [], defer: false };
@@ -361,7 +739,6 @@ test.describe('Android session ownership', () => {
     writeText: async text => { clipboardMock.writes.push(text); },
    } });
   });
-  await select(page, 4, 0);
   await clipboard(page, 'copy');
   expect(await value(page)).toBe(initial);
   await clipboard(page, 'cut');
@@ -373,9 +750,29 @@ test.describe('Android session ownership', () => {
   await control(page, 'undo').tap();
   expect(await value(page)).toBe(initial);
   await clipboard(page, 'select-all');
-  expect(await selection(page)).toEqual([0, initial.length]);
+  await highlighted(page).toEqual([initial.replaceAll('\n', '')]);
+  await expect(source(page)).not.toBeFocused();
+
+  await page.evaluate(() => {
+   const clipboard = navigator.clipboard;
+   window.workingClipboard = clipboard;
+   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    ...clipboard,
+    writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); },
+   } });
+  });
+  await clipboard(page, 'cut');
+  await expect(control(page, 'clipboard-feedback')).toContainText('Буфер недоступен');
+  expect(await value(page)).toBe(initial);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: window.workingClipboard }));
 
   await page.evaluate(() => { clipboardMock.defer = true; });
+  await clipboard(page, 'paste');
+  await source(page).tap();
+  await select(page, 1);
+  await page.evaluate(() => clipboardMock.release('ЧУЖАЯ ПОЗИЦИЯ'));
+  await expect(control(page, 'clipboard-feedback')).toContainText('Позиция ввода изменилась');
+  expect(await value(page)).toBe(initial);
   await clipboard(page, 'paste');
   await control(page, 'layer-button').tap();
   await rich(page).getByRole('button', { name: 'Подпись', exact: true }).tap();
@@ -397,15 +794,38 @@ test.describe('Android session ownership', () => {
     viewport.dispatchEvent(new Event('resize'));
    }, { once: true });
   });
-  const button = control(page, 'full');
+  await select(page, 6, 0);
+  const button = rich(page).locator('[data-rich-tool=format]');
   const box = await button.boundingBox();
   const touch = await context.newCDPSession(page);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
   await expect(source(page)).toBeFocused();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(source(page)).not.toBeFocused();
+  expect((await rich(page).boundingBox()).height).toBe(844);
+  await highlighted(page).toEqual(['Мастер']);
+  await rich(page).locator('[data-mp-format=bold]').tap();
+  await control(page, 'undo').tap();
+  await control(page, 'redo').tap();
+  await page.evaluate(() => history.back());
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await expect(source(page)).not.toBeFocused();
+
+  await control(page, 'full').tap();
   await mode(page, 'full');
   await page.evaluate(() => history.back());
   await mode(page, 'combined');
+  await expect(source(page)).not.toBeFocused();
+  await highlighted(page).toEqual(['Мастер']);
+  await control(page, 'more-button').tap();
+  await rich(page).locator('[data-source-background=dark]').tap();
+  await expect(source(page)).not.toBeFocused();
+  await highlighted(page).toEqual(['Мастер']);
+  await source(page).tap();
+  await expect(source(page)).toBeFocused();
+  expect(await selection(page)).toEqual([10, 10]);
   await control(page, 'more-button').tap();
   await page.evaluate(() => history.back());
   await expect(control(page, 'more')).toBeHidden();
@@ -425,18 +845,30 @@ test.describe('Android session ownership', () => {
    const idle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
    await idle();
    const initialFrames = (await trace(page)).filter(event => event.event === 'preview').length;
+   await source(page).tap();
+   await select(page, length);
    for (let i = 0; i < 12; i++) {
     await page.keyboard.insertText('я');
     await idle();
    }
-   await control(page, 'zoom-in').tap();
    await select(page, 4, 0);
+   await control(page, 'zoom-in').tap();
    await control(page, 'more-button').tap();
    await rich(page).locator('[data-source-background=dark]').tap();
    await idle();
    const events = await trace(page);
    const frames = events.filter(event => event.event === 'preview').slice(initialFrames);
    expect(frames).toHaveLength(12);
+   if (extra) {
+    const scroll = await source(page).evaluate(host => { host.scrollTop = 500; return host.scrollTop; });
+    expect(scroll).toBe(500);
+    await rich(page).locator('[data-rich-tool=format]').tap();
+    await rich(page).locator('[data-mp-format=bold]').tap();
+    await control(page, 'undo').tap();
+    await control(page, 'redo').tap();
+    expect(await source(page).evaluate(host => host.scrollTop)).toBe(scroll);
+    await highlighted(page).toEqual(['АБВГ']);
+   }
    const percentile = (values, p) => values.toSorted((a, b) => a - b)[Math.ceil(values.length * p) - 1];
    const stats = key => [percentile(frames.map(frame => frame[key]), .5), percentile(frames.map(frame => frame[key]), .95)];
    console.log('M2.2.1', JSON.stringify({ length, paintMs: stats('paintMs'), queuedToPaintMs: stats('queuedToPaintMs') }));

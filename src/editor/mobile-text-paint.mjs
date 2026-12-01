@@ -21,11 +21,13 @@ const limits = {
 const fieldSelector = '[data-mp-paint-field]';
 const mixed = 'Разные';
 
-export function mobileColorFields({plane, hue, hex, preview}, hsv, color, placeholder = '#RRGGBB', extra = '') {
+export function mobileColorFields({plane, hue, hex, preview, sampleByHue}, hsv, color, placeholder = '#RRGGBB', extra = '') {
   const [h,s,v] = hsv;
+  const hueSlider = `<input type="range" class="mp-hue" ${hue} min="0" max="359" value="${Math.min(359,Math.round(h))}" aria-label="Оттенок">`;
+  const sample = `<span class="mp-color-preview" ${preview} style="background:${color}"></span>`;
   return `<div class="mp-color-plane" ${plane} style="background:hsl(${h} 100% 50%)"><div class="mp-color-cursor" style="left:${s*100}%;top:${(1-v)*100}%"></div></div>
-    <div class="mp-color-gap"></div><input type="range" class="mp-hue" ${hue} min="0" max="359" value="${Math.min(359,Math.round(h))}" aria-label="Оттенок">
-    <div class="mp-color-gap-small"></div><div class="mp-line mp-hex-row"><span class="mp-color-preview" ${preview} style="background:${color}"></span><input type="text" ${hex} placeholder="${placeholder}" value="${color}" maxlength="7" inputmode="text" aria-label="HEX цвет" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">${extra}</div>`;
+    <div class="mp-color-gap"></div>${sampleByHue ? `<div class="mp-color-hue-row">${hueSlider}${sample}</div>` : hueSlider}
+    <div class="mp-color-gap-small"></div><div class="mp-line mp-hex-row">${sampleByHue ? '' : sample}<input type="text" ${hex} placeholder="${placeholder}" value="${color}" maxlength="7" inputmode="text" aria-label="HEX цвет" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">${extra}</div>`;
 }
 
 function choice(key, value, label, content = html(label), className = '') {

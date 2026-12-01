@@ -11,7 +11,8 @@ const server = createServer(async (request, response) => {
   try {
     if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405).end(); return; }
     const url = new URL(request.url, 'http://localhost');
-    const filename = resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+    const pathname = decodeURIComponent(url.pathname);
+    const filename = resolve(root, '.' + (pathname.endsWith('/') ? pathname + 'index.html' : pathname));
     if (!filename.startsWith(root + sep) || ['_headers'].includes(filename.slice(root.length + 1))) throw Error('Not public');
     const bytes = await readFile(filename);
     const headers = { 'Content-Type': mime[extname(filename)] || 'application/octet-stream', 'Cache-Control': 'no-cache' };

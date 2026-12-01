@@ -29,6 +29,14 @@ export async function buildNetlify({ sourceDirectory, outputDirectory }) {
   const cspHash = Buffer.from(hash(callbackScript), 'hex').toString('base64');
   const headers = entries.find(e => e.name === '_headers');
   headers.data = Buffer.from(headers.data.toString('utf8').replace('__CALLBACK_HASH__', cspHash));
+  // Ship the opt-in lab on PR previews and local/CI builds. It stays outside
+  // the service worker precache and every published production distribution.
+  if (!process.env.CONTEXT || process.env.CONTEXT === 'deploy-preview') {
+    const { buildMobileRichTextPreview } = await import('./mobile-rich-text-preview.mjs');
+    const diagnostic = await buildMobileRichTextPreview(sourceDirectory);
+    entries.push(diagnostic.entry);
+    headers.data = Buffer.concat([headers.data, Buffer.from(diagnostic.headers)]);
+  }
   entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   const sums = Object.fromEntries(entries.map(({ name, data }) => [name, hash(data)]));
   entries.push({ name: 'SHA256SUMS.json', data: Buffer.from(JSON.stringify(sums, null, 2) + '\n') });

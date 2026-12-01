@@ -1,3 +1,4 @@
+import {pathFor, hexAlpha, fillPaint, layoutHorizontalText, paintSolidHorizontalText, paintShape, paintCardBackground, transformLayer} from './render/card-paint.mjs';
 import {mobileTextStyle} from './editor/mobile-text-style.mjs';
 import {createMobileTextPaint, mobileTextPaintTitles, mobileTextPaintContent, mobileColorFields} from './editor/mobile-text-paint.mjs';
 import {createMobileListSettings, mobileListSettingsContent} from './editor/mobile-list-settings.mjs';
@@ -1098,18 +1099,6 @@ function imageSettled(){
 }
 function imageResource(src){return readImageResource(imgCache,src,()=>new Image(),imageSettled)}
 function getImage(src){return imageResource(src).image}
-function pathFor(c,e,begin=true){const {w,h}=e;if(begin)c.beginPath();switch(e.type){case'path':{const nodes=e.pathNodes||[];if(nodes.length){const xy=n=>({x:n.x*w,y:n.y*h});const first=xy(nodes[0]);c.moveTo(first.x,first.y);for(let i=1;i<nodes.length;i++){const prev=nodes[i-1],cur=nodes[i];c.bezierCurveTo((prev.outX??prev.x)*w,(prev.outY??prev.y)*h,(cur.inX??cur.x)*w,(cur.inY??cur.y)*h,cur.x*w,cur.y*h)}if(e.pathClosed&&nodes.length>2){const last=nodes[nodes.length-1],cur=nodes[0];c.bezierCurveTo((last.outX??last.x)*w,(last.outY??last.y)*h,(cur.inX??cur.x)*w,(cur.inY??cur.y)*h,cur.x*w,cur.y*h);c.closePath()}}break}case'circle':c.ellipse(w/2,h/2,Math.max(1,w/2),Math.max(1,h/2),0,0,2*Math.PI);break;case'triangle':c.moveTo(w/2,0);c.lineTo(w,h);c.lineTo(0,h);c.closePath();break;case'star':{const cx=w/2,cy=h/2;for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?0.40:1,px=cx+Math.cos(a)*w*.5*r,py=cy+Math.sin(a)*h*.5*r;if(i===0)c.moveTo(px,py);else c.lineTo(px,py)}c.closePath();break}case'hexagon':{const pts=[[.25,0],[.75,0],[1,.5],[.75,1],[.25,1],[0,.5]];pts.forEach(([x,y],i)=>i?c.lineTo(x*w,y*h):c.moveTo(x*w,y*h));c.closePath();break}case'diamond':c.moveTo(w/2,0);c.lineTo(w,h/2);c.lineTo(w/2,h);c.lineTo(0,h/2);c.closePath();break;
-case'pentagon':case'octagon':{const sides=e.type==='pentagon'?5:8;for(let i=0;i<sides;i++){const a=-Math.PI/2+i*Math.PI*2/sides,x=w/2+Math.cos(a)*w/2,y=h/2+Math.sin(a)*h/2;if(i)c.lineTo(x,y);else c.moveTo(x,y)}c.closePath();break}
-case'chevron':c.moveTo(0,0);c.lineTo(w*.6,0);c.lineTo(w,h/2);c.lineTo(w*.6,h);c.lineTo(0,h);c.lineTo(w*.4,h/2);c.closePath();break;
-case'arrow':c.moveTo(0,h*.26);c.lineTo(w*.59,h*.26);c.lineTo(w*.59,0);c.lineTo(w,h*.5);c.lineTo(w*.59,h);c.lineTo(w*.59,h*.74);c.lineTo(0,h*.74);c.closePath();break;
-case'cross':c.moveTo(w*.35,0);c.lineTo(w*.65,0);c.lineTo(w*.65,h*.35);c.lineTo(w,h*.35);c.lineTo(w,h*.65);c.lineTo(w*.65,h*.65);c.lineTo(w*.65,h);c.lineTo(w*.35,h);c.lineTo(w*.35,h*.65);c.lineTo(0,h*.65);c.lineTo(0,h*.35);c.lineTo(w*.35,h*.35);c.closePath();break;
-case'trapezoid':c.moveTo(w*.25,0);c.lineTo(w*.75,0);c.lineTo(w,h);c.lineTo(0,h);c.closePath();break;
-case'heart':c.moveTo(w*.5,h*.95);c.bezierCurveTo(w*.22,h*.76,-w*.11,h*.38,w*.13,h*.14);c.bezierCurveTo(w*.27,-h*.05,w*.47,h*.06,w*.5,h*.24);c.bezierCurveTo(w*.61,-h*.03,w*.87,-h*.01,w*.96,h*.2);c.bezierCurveTo(w*1.12,h*.46,w*.72,h*.82,w*.5,h*.95);c.closePath();break;
-case'speech':{const r=Math.min(w,h)*.12;c.roundRect(0,0,w,h*.78,r);c.moveTo(w*.23,h*.76);c.lineTo(w*.18,h);c.lineTo(w*.47,h*.76);c.closePath();break}
-case'semicircle':c.moveTo(0,h);c.ellipse(w/2,h,w/2,h,0,Math.PI,0);c.closePath();break;
-case'parallelogram':c.moveTo(w*.22,0);c.lineTo(w,0);c.lineTo(w*.78,h);c.lineTo(0,h);c.closePath();break;default:{const r=clamp(e.corner||0,0,Math.min(w,h)/2);if(typeof c.roundRect==='function')c.roundRect(0,0,w,h,r);else c.rect(0,0,w,h)}}}
-function hexAlpha(hex,alpha){const v=String(hex||'#ffffff').replace('#','');const r=parseInt(v.slice(0,2),16)||0,g=parseInt(v.slice(2,4),16)||0,b=parseInt(v.slice(4,6),16)||0;return `rgba(${r},${g},${b},${clamp(Number(alpha??100),0,100)/100})`}
-
 function getGradientStop(){const p=$('#fillPopover'),e=active();if(!e)return null;const stops=gradientStops(e);return stops.find(x=>x.id===p.dataset.stopId)||stops[0]}
 function gradientCSS(e){
  const stops=readGradientStops(e).map(s=>`${hexAlpha(s.color,s.alpha)} ${s.pos}%`).join(',');
@@ -1144,16 +1133,6 @@ function gradientHit(e,p){
 function gradientPositionOnLine(e,p){const pt=gradientLocalPoint(e,p),g=readGradientGeometry(e),vx=g.b.x-g.a.x,vy=g.b.y-g.a.y;return clamp(((pt.x-g.a.x)*vx+(pt.y-g.a.y)*vy)/Math.max(1,vx*vx+vy*vy)*100,0,100)}
 function gradientLineHit(e,p){const pt=gradientLocalPoint(e,p),g=readGradientGeometry(e),vx=g.b.x-g.a.x,vy=g.b.y-g.a.y,t=clamp(((pt.x-g.a.x)*vx+(pt.y-g.a.y)*vy)/Math.max(1,vx*vx+vy*vy),0,1);return Math.hypot(pt.x-(g.a.x+vx*t),pt.y-(g.a.y+vy*t))<9/app.zoom}
 
-function fillPaint(c,e){
- if(e.fillType==='gradient'){
-  const g=readGradientGeometry(e),mode=e.gradientMode||'linear';let gradient;
-  if(mode==='radial'){const r=Math.max(.01,Math.hypot(g.b.x-g.a.x,g.b.y-g.a.y));gradient=c.createRadialGradient(g.a.x,g.a.y,0,g.a.x,g.a.y,r)}
-  else gradient=c.createLinearGradient(g.a.x,g.a.y,g.b.x,g.b.y);
-  for(const stop of readGradientStops(e))gradient.addColorStop(clamp(stop.pos/100,0,1),hexAlpha(stop.color,stop.alpha));
-  return gradient;
- }
- return e.fill||'#eeeeee';
-}
 function imageGeometry(e){
  const im=getImage(e.imageSrc);if(!im)return null;
  const cover=Math.max(e.w/im.naturalWidth,e.h/im.naturalHeight);
@@ -1215,8 +1194,7 @@ const textFitContext=document.createElement('canvas').getContext('2d');
 const richTextEngine=createRichTextLayoutEngine(document.createElement('canvas').getContext('2d'),document.fonts);
 function mixedTextLayout(e){
  const preview=!pngRendering&&app.fontPreview?.ids?.includes(e.id)?app.fontPreview:null;
- const sample=richTextEngine.displaySample(preview?{...e,fontFamily:preview.family,fontWeight:preview.weight,fontStyle:preview.style}:e);
- return sample.textAlign==='justify'?richTextEngine.layoutJustified(sample):richTextEngine.layout(sample);
+ return layoutHorizontalText(richTextEngine,preview?{...e,fontFamily:preview.family,fontWeight:preview.weight,fontStyle:preview.style}:e);
 }
 // The editable surface projects the same positioned rows as Canvas/PNG.
 // Eligibility describes supported paint semantics, never a guessed CSS wrap.
@@ -1379,6 +1357,10 @@ function drawMixedTextGlyphs(c,e,method){paintHorizontalTextPass(c,e,mixedTextLa
 
 function paintText(c,e){
  const kind=e.fillType||'solid';
+ if(kind==='solid'&&supportsHorizontalTextLayout(e)){
+  paintSolidHorizontalText(c,e,mixedTextLayout(e));
+  return;
+ }
  if(kind!=='none'){
   if(kind==='solid'){c.fillStyle=hexAlpha(e.textColor||e.fill||'#000000',e.fillOpacity??100);drawTextGlyphs(c,e)}
   else{
@@ -1397,7 +1379,7 @@ function paintText(c,e){
   drawTextGlyphs(c,e,'stroke');c.restore();
  }
 }
-function paintElement(c,e){if(!e.visible)return;c.save();c.globalAlpha=clamp((e.opacity??100)/100,0,1);c.translate(e.x+e.w/2,e.y+e.h/2);c.rotate((e.rotation||0)*Math.PI/180);c.scale(e.flipX?-1:1,e.flipY?-1:1);c.translate(-e.w/2,-e.h/2);if(e.type==='text'){paintText(c,e)}else if(e.type==='raster'){const raster=rasterCache.get(e.rasterSrc)||getImage(e.rasterSrc);if(raster)c.drawImage(raster,0,0,e.w,e.h)}else if(e.inkTool==='brush'&&e.inkPoints?.length&&drawInkPath(c,e)){/* variable width vector brush */}else if(e.type==='vector'){paintVectorElement(c,e)}else{pathFor(c,e);if(e.type==='path'&&!e.pathClosed){/* Open paths have strokes only */}else if(e.fillType==='image'){c.save();c.clip();c.globalAlpha*=clamp((e.fillOpacity??100)/100,0,1);imageInside(c,e);c.restore()}else if(e.fillType!=='none'){c.fillStyle=fillPaint(c,e);c.globalAlpha*=clamp((e.fillOpacity??100)/100,0,1);c.fill();c.globalAlpha=clamp((e.opacity??100)/100,0,1)}if(e.strokeWidth>0){pathFor(c,e);c.lineCap=e.inkTool?'round':'butt';c.lineJoin=e.inkTool?'round':'miter';c.lineWidth=e.strokeWidth;c.strokeStyle=hexAlpha(e.stroke,e.strokeOpacity??100);if(e.strokeStyle==='dashed')c.setLineDash([e.strokeWidth*4,e.strokeWidth*2]);else if(e.strokeStyle==='dotted'){c.setLineDash([Math.max(1,e.strokeWidth*.1),e.strokeWidth*2]);c.lineCap='round'}c.stroke()}}c.restore()}
+function paintElement(c,e){if(!e.visible)return;c.save();transformLayer(c,e);if(e.type==='text'){paintText(c,e)}else if(e.type==='raster'){const raster=rasterCache.get(e.rasterSrc)||getImage(e.rasterSrc);if(raster)c.drawImage(raster,0,0,e.w,e.h)}else if(e.inkTool==='brush'&&e.inkPoints?.length&&drawInkPath(c,e)){/* variable width vector brush */}else if(e.type==='vector'){paintVectorElement(c,e)}else paintShape(c,e,imageInside);c.restore()}
 
 const BOUNDS_KEYS=['nw','n','ne','e','se','s','sw','w'];
 function selectionBounds(es=picked()){if(!es.length)return null;const bs=es.map(boundsOf);return{x:Math.min(...bs.map(b=>b.x)),y:Math.min(...bs.map(b=>b.y)),right:Math.max(...bs.map(b=>b.right)),bottom:Math.max(...bs.map(b=>b.bottom))}}
@@ -2193,7 +2175,7 @@ function paintDocument(c,d,withSelection=false){const model=d;d=boundaryRenderDo
  // Regional pixelation must sample native document pixels, even in a scaled preview.
  const t=c.getTransform(),nativeRegion=(t.a!==1||t.d!==1||t.b!==0||t.c!==0)&&stack.elements.some(e=>e.isFxRegion&&isLayerVisible(e,stack)&&(e.effects||[]).some(f=>f.type==='pixelate'&&f.enabled!==false));
  if(nativeRegion){const native=fxCanvas(d);paintDocument(native.getContext('2d'),stack);c.drawImage(native,0,0)}
- else{c.fillStyle=hexAlpha(d.background||'#ffffff',d.backgroundAlpha??100);c.fillRect(0,0,d.width,d.height);paintStack(c,stack)}if(withSelection){drawSavedGuides(c);drawGuideEdgeMeasurements(c);drawGuides(c);drawPixelSelectionOverlay(c);
+ else{paintCardBackground(c,d);paintStack(c,stack)}if(withSelection){drawSavedGuides(c);drawGuideEdgeMeasurements(c);drawGuides(c);drawPixelSelectionOverlay(c);
 const chosen=app.marqueeTool?[]:picked().map(e=>d.elements.find(x=>x.id===e.id)||e).filter(e=>!e.isFxRegion&&isLayerVisible(e));if(chosen.length===1){const e=chosen[0],z=1/app.zoom;c.save();c.translate(e.x+e.w/2,e.y+e.h/2);c.rotate((e.rotation||0)*Math.PI/180);c.translate(-e.w/2,-e.h/2);c.lineWidth=2*z;c.strokeStyle=app.cropMode?'#f5934c':'#785cf3';c.strokeRect(0,0,e.w,e.h);if(!isLayerLocked(e)&&!app.cropMode&&app.penEditId!==e.id){for(const [key,x,y] of handleCoords(e))drawHandle(c,x,y,key.length===2?9:7);for(const [hx,hy,ex,ey] of rotateHandles(e)){c.beginPath();c.moveTo(hx,hy);c.lineTo(ex,ey);c.stroke();c.beginPath();c.arc(ex,ey,6*z,0,Math.PI*2);c.fillStyle='white';c.fill();c.stroke()}}c.restore();drawGradientOverlay(c,e);if(e.type==='text'&&e.textMode==='path')drawTextPathControls(c,e)}else if(chosen.length>1){const b=selectionBounds(chosen),z=1/app.zoom;c.save();c.strokeStyle='#785cf3';c.lineWidth=2*z;c.strokeRect(b.x,b.y,b.right-b.x,b.bottom-b.y);if(chosen.some(e=>!isLayerLocked(e)))for(const [x,y] of [[b.x,b.y],[b.right,b.y],[b.right,b.bottom],[b.x,b.bottom]])drawHandle(c,x,y);c.restore()}drawMeasurements(c);drawMobileNudgeMeasurements(c);penOverlay(c);drawTextPathDraft(c)}c.restore()}
 function paint(){if(!app.doc)return;if(app.inkTool)inkMoveCursor(lastInkPointer);ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);const ratio=app.renderScale||1;ctx.setTransform(app.zoom*ratio,0,0,app.zoom*ratio,0,0);paintDocument(ctx,app.doc,true);if(app.drag?.type==='newText'){const a=app.drag.start,b=app.drag.current||a;ctx.save();ctx.lineWidth=1/app.zoom;ctx.setLineDash([5/app.zoom,3/app.zoom]);ctx.strokeStyle='#ab8aff';ctx.fillStyle='#9a73ee22';ctx.fillRect(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(a.x-b.x),Math.abs(a.y-b.y));ctx.strokeRect(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(a.x-b.x),Math.abs(a.y-b.y));ctx.restore()}scheduleInkPreview();ctx.restore();paintCropPreview();updateQuickBubble()}
 // Keep the edge-to-edge nudge strip anchored to the mobile dock. If it would

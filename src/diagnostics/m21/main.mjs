@@ -1,0 +1,250 @@
+import { mobileTextStyle } from '../../editor/mobile-text-style.mjs';
+import { createCard, createPreview } from './card.mjs';
+import { createSession } from './session.mjs';
+
+const $ = id => document.getElementById(id);
+const lab = $('lab'), host = $('source'), editing = $('editing');
+const card = createCard();
+const editable = card.layers.filter(layer => layer.history);
+const paint = createPreview($('card'), card);
+const traceLog = [];
+const panels = { layers: $('layer-button'), colors: $('color-button'), about: $('about-button'), trace: $('trace-button') };
+let selected = editable.find(layer => layer.value.id === 'body');
+let session, panel, queuedFrame = 0, queuedAt = 0, previewReturn = 'combined';
+let popExpected = false;
+const mode = () => lab.dataset.mode;
+const editingMode = () => mode() === 'combined' || mode() === 'text';
+const round = value => Math.round(value * 100) / 100;
+
+function trace(event, detail = {}) {
+ const view = window.visualViewport;
+ traceLog.push({
+  ms: round(performance.now()), event, mode: mode(), ...session?.traceState(),
+  viewport: [innerWidth, innerHeight, Math.round(view?.width ?? innerWidth), Math.round(view?.height ?? innerHeight)], ...detail,
+ });
+ if (traceLog.length > 240) traceLog.shift();
+}
+function updateTrace() {
+ $('trace-data').value = traceLog.map(entry => JSON.stringify(entry)).join('\n');
+}
+function updateViewport() {
+ lab.style.setProperty('--view-height', (window.visualViewport?.height ?? innerHeight) + 'px');
+ trace('viewport');
+}
+function schedulePreview() {
+ if (queuedFrame) return;
+ queuedAt = performance.now();
+ queuedFrame = requestAnimationFrame(() => {
+  queuedFrame = 0;
+  const start = performance.now();
+  paint();
+  trace('preview', { paintMs: round(performance.now() - start), queuedToPaintMs: round(performance.now() - queuedAt) });
+ });
+}
+
+function syncControls() {
+ const state = session?.traceState();
+ const history = selected.history;
+ const busy = session?.busy || session?.phase === 'recovery';
+ const range = state && state.anchor !== state.focus;
+ const bold = range && mobileTextStyle(selected.value, { kind: 'range', start: Math.min(state.anchor, state.focus),
+  end: Math.max(state.anchor, state.focus) }, 'bold').value === true;
+ $('bold').setAttribute('aria-pressed', String(!!bold));
+ $('bold').disabled = $('color-button').disabled = !!busy || !range;
+ $('undo').disabled = !!busy || history.index === 0;
+ $('redo').disabled = !!busy || history.index === history.states.length - 1;
+ $('layer-button').textContent = selected.value.name + ' ▾';
+ lab.dataset.phase = session?.phase ?? 'confirmed';
+ const notice = $('notice');
+ const recovery = session?.phase === 'recovery';
+ const waiting = mode() === 'full' && session?.busy;
+ const showNotice = recovery || waiting;
+ if (notice.hidden !== !showNotice || notice.dataset.recovery !== String(recovery)) {
+  notice.hidden = !showNotice;
+  notice.dataset.recovery = String(recovery);
+  notice.replaceChildren();
+  if (recovery) {
+   const restore = document.createElement('button');
+   restore.type = 'button';
+   restore.textContent = 'Восстановить';
+   restore.addEventListener('click', () => {
+    session?.restoreConfirmed();
+    if (editingMode()) session?.focus();
+   });
+   notice.append('Ввод не подтверждён.', restore);
+  } else if (waiting) notice.textContent = 'Завершите ввод на клавиатуре для обновления карточки.';
+ }
+ if (mode() === 'full' && !session?.busy && !editing.inert) {
+  host.blur();
+  editing.inert = true;
+  $('back').focus({ preventScroll: true });
+ }
+}
+function setMode(next) {
+ lab.dataset.mode = next;
+ $('intro').hidden = next !== 'intro';
+ $('workspace').hidden = next === 'intro';
+ $('tools').hidden = !editingMode();
+ $('return-bar').hidden = next !== 'full' && next !== 'done';
+ $('back').textContent = next === 'done' ? 'Редактировать текст' : 'К редактированию';
+ $('toggle').setAttribute('aria-label', next === 'text' ? 'Показать карточку' : 'Свернуть карточку');
+ $('toggle').setAttribute('aria-pressed', String(next === 'text'));
+ $('toggle').querySelector('use').setAttribute('href', next === 'text' ? '#expand-icon' : '#collapse-icon');
+ editing.inert = next === 'done' || next === 'intro';
+ syncControls();
+ trace('mode');
+}
+function markLayer() {
+ const { x, y, w, h } = selected.value;
+ Object.assign($('outline').style, {
+  left: x / card.width * 100 + '%', top: y / card.height * 100 + '%',
+  width: w / card.width * 100 + '%', height: h / card.height * 100 + '%',
+ });
+}
+function openSession() {
+ session = createSession(host, selected, changed => {
+  if (changed) schedulePreview();
+  syncControls();
+ }, trace);
+ markLayer();
+}
+function closeSession() {
+ session?.dispose();
+ session = null;
+ host.blur();
+ host.replaceChildren();
+}
+function begin() {
+ openSession();
+ setMode('combined');
+ schedulePreview();
+ if (!history.state?.m21Editing) history.pushState({ m21Editing: true }, '');
+ session.focus();
+}
+function done(fromBack = false) {
+ if (panel) setPanel(null);
+ trace('done');
+ closeSession();
+ setMode('done');
+ $('back').focus({ preventScroll: true });
+ if (!fromBack && history.state?.m21Editing) {
+  popExpected = true;
+  history.back();
+ }
+}
+function full() {
+ session.remember();
+ previewReturn = mode();
+ if (panel) setPanel(null);
+ setMode('full');
+}
+function returnToEdit() {
+ if (mode() === 'done') return begin();
+ setMode(previewReturn);
+ session.focus();
+}
+
+function setPanel(next, resume = false) {
+ if (panel) {
+  $(panel).hidden = true;
+  panels[panel].setAttribute('aria-expanded', 'false');
+ }
+ panel = next;
+ if (next) {
+  session?.remember();
+  $(next).hidden = false;
+  panels[next].setAttribute('aria-expanded', 'true');
+  if (next === 'trace') {
+   $('copy-status').textContent = '';
+   updateTrace();
+  }
+  if (!session?.busy) $(next).querySelector('button').focus({ preventScroll: true });
+ } else if (resume && editingMode()) session?.focus();
+ trace('panel', { panel });
+}
+function togglePanel(next) {
+ if (session?.busy) return;
+ setPanel(panel === next ? null : next, panel === next);
+}
+for (const [name, button] of Object.entries(panels)) button.addEventListener('click', () => togglePanel(name));
+for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => setPanel(null, true));
+
+for (const layer of editable) {
+ const button = document.createElement('button');
+ button.type = 'button';
+ button.textContent = layer.value.name;
+ button.addEventListener('click', () => {
+  if (session.busy) return;
+  setPanel(null);
+  if (selected !== layer) {
+   closeSession();
+   selected = layer;
+   openSession();
+   syncControls();
+   trace('layer', { layer: selected.value.id });
+  }
+  session.focus();
+ });
+ $('layers').append(button);
+}
+for (const button of document.querySelectorAll('[data-color]')) {
+ button.style.setProperty('--swatch', button.dataset.color);
+ button.addEventListener('click', () => {
+  session?.format('color', button.dataset.color);
+  setPanel(null, true);
+ });
+}
+
+// M1.6 handoff: keep the editor and viewport in place until the target's
+// click. Touch capture stabilizes the target if the viewport moves mid-tap.
+lab.addEventListener('pointerdown', event => {
+ const button = event.target.closest('button');
+ if (!button || document.activeElement !== host || event.button !== 0 || !event.isPrimary) return;
+ session?.remember();
+ event.preventDefault();
+ if (event.pointerType === 'touch') button.setPointerCapture(event.pointerId);
+}, true);
+
+$('start').addEventListener('click', begin);
+$('undo').addEventListener('click', () => session.travel(-1));
+$('redo').addEventListener('click', () => session.travel(1));
+$('bold').addEventListener('click', () => session.format('bold'));
+$('done').addEventListener('click', () => done());
+$('full').addEventListener('click', full);
+$('back').addEventListener('click', returnToEdit);
+$('toggle').addEventListener('click', () => setMode(mode() === 'text' ? 'combined' : 'text'));
+$('copy').addEventListener('click', () => {
+ updateTrace();
+ const field = $('trace-data');
+ field.focus();
+ field.select();
+ $('copy-status').textContent = document.execCommand('copy') ? 'Скопировано' : 'Трасса выделена. Используйте «Копировать».';
+});
+
+function onBack() {
+ trace('back');
+ if (panel) setPanel(null, true);
+ else if (mode() === 'full') returnToEdit();
+ else if (session) done(true);
+}
+window.addEventListener('popstate', () => {
+ if (popExpected) {
+  popExpected = false;
+  return;
+ }
+ if (session && (panel || mode() === 'full')) history.pushState({ m21Editing: true }, '');
+ onBack();
+});
+window.addEventListener('keydown', event => {
+ if (event.key !== 'Escape' || event.isComposing || session?.busy) return;
+ if (panel || mode() === 'full') onBack();
+ else if (session) done();
+});
+window.addEventListener('pagehide', () => {
+ if (!session) return;
+ closeSession();
+ setMode('done');
+});
+window.addEventListener('resize', updateViewport);
+window.visualViewport?.addEventListener('resize', updateViewport);
+updateViewport();

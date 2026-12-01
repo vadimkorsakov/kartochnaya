@@ -13,6 +13,10 @@
  #stage { position: relative; background: white; outline: 1px solid #8062f7; }
  #editor, #ink { position: absolute; inset: 0; transform-origin: 0 0; }
  #editor { z-index: 8; caret-color: #7857de; }
+ #editor[data-native-flow] { overflow: visible; }
+ [data-native-paragraph] { display: block; overflow-wrap: anywhere; tab-size: 8; }
+ [data-native-flow="pre-wrap"] [data-native-paragraph] { white-space: pre-wrap; }
+ [data-native-flow="break-spaces"] [data-native-paragraph] { white-space: break-spaces; }
  .hidden { display: none; }
  textarea { box-sizing: border-box; width: 100%; }
  #plain { height: 190px; }

@@ -6,6 +6,7 @@ import {sourceToDisplay, textGraphemes} from '../../src/model/text-case.mjs';
 import {createRichTextLayoutEngine, richTextFont} from '../../src/render/rich-text-layout.mjs';
 import {paintHorizontalTextPass} from '../../src/render/text-stroke.mjs';
 import {observeComposition} from './composition-layout.mjs';
+import {measureNativeFlow, nativeParagraphs, paintOnWhite} from './native-paragraphs.mjs';
 
 const $=id=>document.getElementById(id);
 const host=$('editor'), canvas=$('ink'), plain=$('plain'), stage=$('stage');
@@ -14,7 +15,7 @@ const metrics=document.createElement('canvas').getContext('2d');
 const nativeContext=document.createElement('canvas').getContext('2d');
 const engine=createRichTextLayoutEngine(metrics,document.fonts);
 const trace=[], frames=[], longAnimationFrames=[];
-let element, history, session, scale, measurements, previousLayout, lastInputAt, lastConfirmed, openedAt, compositionProbe;
+let element, history, session, scale, measurements, previousLayout, lastInputAt, lastConfirmed, openedAt, compositionProbe, flow;
 
 if(PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')){
  new PerformanceObserver(list=>{
@@ -71,16 +72,19 @@ function resize(zoom){
  stage.style.width=element.w*zoom+'px';stage.style.height=element.h*zoom+'px';
  for(const node of [host,canvas])Object.assign(node.style,{width:element.w+'px',height:element.h+'px',transform:'scale('+zoom+')'});
 }
-function open(value,{zoom=1,nativeTransactions=true,compositionLayout}={}){
+function open(value,{zoom=1,nativeTransactions=true,compositionLayout,nativeFlow}={}){
  compositionProbe?.dispose();
  session?.dispose();
+ delete host.dataset.nativeFlow;
+ flow=nativeFlow?{startCount:0,endCount:0,updates:[]}:null;
  element=structuredClone(value);history=createInlineHistory(element);resize(zoom);
  trace.length=0;frames.length=0;longAnimationFrames.length=0;previousLayout=null;lastInputAt=null;
  openedAt=performance.now();lastConfirmed=confirmed();
  measurements={projections:0,layoutCalls:0,sameLayout:0,layoutMs:0,paints:0,inputToProjectionMs:[]};
  canvas.width=value.w;canvas.height=value.h;
  canvas.hidden=true;plain.hidden=true;host.hidden=false;$('recover').hidden=true;$('status').textContent='';
- session=createWysiwygSession({host,element,history,layout,nativeTransactions,compatible:e=>{
+ session=createWysiwygSession({host,element,history,layout,nativeTransactions,
+  nativeParagraphs:flow&&nativeParagraphs(host,nativeFlow),compatible:e=>{
   return e.type==='text'&&(!e.textMode||e.textMode==='horizontal')&&!e.rotation&&!e.autoFontSize&&
    (e.fillType||'solid')==='solid'&&layout(e).rows.every(row=>Number.isFinite(row.baseline)&&row.height>0);
  },onChange(){
@@ -116,6 +120,47 @@ for(const type of ['compositionstart','compositionupdate','compositionend','befo
   const entry={inputType:event.inputType,isComposing:event.isComposing,cancelable:event.cancelable,trusted:event.isTrusted};
   queueMicrotask(()=>addTrace(type,{...entry,changed:before!==confirmed()}));
  },true);
+}
+host.addEventListener('compositionstart',()=>{
+ if(!flow||!session.clean())return;
+ const {anchor,focus}=session.rememberSelection();
+ flow.startCount++;
+ flow.lastRange=null;
+ flow.active={start:Math.min(anchor,focus),end:Math.max(anchor,focus),paragraphs:[...host.children]};
+});
+host.addEventListener('input',event=>{
+ if(!flow?.active||!event.isTrusted||!event.isComposing||event.inputType!=='insertCompositionText')return;
+ const selection=getSelection();
+ if(!flow.active.node)flow.active.node=selection.focusNode;
+ flow.active.data=event.data;
+ flow.lastRange=selection.rangeCount?selection.getRangeAt(0):null;
+ flow.updates.push({data:event.data,sameNode:selection.focusNode===flow.active.node&&flow.active.node.isConnected,
+  nodeText:flow.active.node.textContent,trusted:event.isTrusted});
+});
+host.addEventListener('compositionend',()=>{
+ if(!flow)return;
+ flow.endCount++;
+ flow.active=null;
+});
+
+function nativeGeometry(images){
+ const active=flow.active;
+ const value=active?.data?replaceText(element,active.start,active.end,active.data):element;
+ const composition=active?.data?{start:active.start,end:active.start+active.data.length}:null;
+ const canonical=layout(value);
+ const {projection,leaves,summary}=measureNativeFlow(host,value,canonical,composition);
+ const selection=getSelection();
+ const leaf=leaves.find(p=>p.node===active?.node);
+ const selectionRange=selection.rangeCount?selection.getRangeAt(0):null;
+ const t=performance.now();
+ const measuredPNG=images?paintOnWhite(document.createElement('canvas'),value,projection):null;
+ const canonicalPNG=images?paintOnWhite(document.createElement('canvas'),value,canonical):null;
+ const {startCount,endCount,updates}=flow;
+ return {...summary,startCount,endCount,updates,composition,phase:session.phase,domMatches:host.textContent===value.text,
+  composingNode:!!leaf&&leaf.start<=composition.start&&leaf.end>=composition.end,
+  sameParagraphs:!!active&&host.children.length===active.paragraphs.length&&active.paragraphs.every((p,i)=>host.children[i]===p),
+  sameSelectionRange:!!selectionRange&&selectionRange===flow.lastRange,
+  paintAndEncodeMs:images?round(performance.now()-t):null,measuredPNG,canonicalPNG};
 }
 host.addEventListener('keydown',event=>{
  if(!(event.ctrlKey||event.metaKey)||event.isComposing||!['KeyZ','KeyY'].includes(event.code))return;
@@ -192,6 +237,7 @@ function geometry(){
 }
 
 window.m20={open,geometry,resize,
+ nativeGeometry,
  compositionGeometry:()=>compositionProbe?.sample(),
  compositionCounts:()=>compositionProbe?.counts(),
  select(anchor,focus=anchor){session.focus();session.setSelection(anchor,focus);},

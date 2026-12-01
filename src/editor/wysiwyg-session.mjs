@@ -54,7 +54,7 @@ export function eligibleWysiwyg(e, locked=false, available=()=>true, compatible=
 
 // Canonical layer + the editor's existing session history own all confirmed data.
 // Unknown DOM remains on screen until explicit recovery; it is never persisted.
-export function createWysiwygSession({host, element, history, onChange, onFallback, onRecovery, available=()=>true, compatible=()=>false, layout=()=>null, fit=()=>false, viewport=()=>({width:Infinity,height:Infinity}), nativeTransactions=false}) {
+export function createWysiwygSession({host, element, history, onChange, onFallback, onRecovery, available=()=>true, compatible=()=>false, layout=()=>null, fit=()=>false, viewport=()=>({width:Infinity,height:Infinity}), nativeTransactions=false, nativeParagraphs}) {
  let layer=element, composing=false, fallback=null, pasteText=null, confirmedHTML, confirmedSource, caseProjection=null, inactive=false;
  const safe={phase:'confirmed', deferred:false};
  let nativeEdit=null, nativeTimer, recoverySelection=null;
@@ -87,6 +87,7 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
  function releaseOverlay(){overlay.remove();overlay.width=overlay.height=1;host.classList.remove('wysiwyg-canvas-ink');}
  function syncOverlay(nextDensity=density){
   density=nextDensity;
+  if(nativeParagraphs)return;
   if(inactive||fallback||composing){overlay.style.display='none';host.classList.remove('wysiwyg-canvas-ink');return;}
   const inkLayer=preview?.draft||layer;
   const projection=decorationProjection?.value===inkLayer?decorationProjection.layout:layout(inkLayer),active=needsCanvasInk(projection);
@@ -109,6 +110,20 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
  }
  function selectionInside(){const s=getSelection();return host.contains(s.anchorNode)&&host.contains(s.focusNode);}
  function stop(reason){clearPointerGesture();clearTimeout(nativeTimer);recoverySelection=nativeEdit?.selection??recoverySelection;nativeEdit=null;pasteText=null;fallback=reason;safe.phase='recovery-required';syncOverlay();if(!inactive)onRecovery(reason);}
+ function installProjection(value,selection,affinity,draft,hadFocus,display){
+  if(!draft){
+   const next=structuredClone(value);
+   for(const key of Object.keys(element))delete element[key];Object.assign(element,next);layer=element;
+  }
+  confirmedSource=layer.text;caseProjection=display||null;confirmedHTML=host.innerHTML;
+  syncOverlay();
+  // setBaseAndExtent can focus contenteditable and blur a panel input.
+  savedSelection={...selection};savedAffinity=affinity;
+  if(hadFocus){
+   if(document.activeElement!==host)host.focus({preventScroll:true});
+   restoreSavedSelection();
+  }
+ }
  function project(value,selection,affinity=null,{draft=false}={}){pointerEpoch++;clearPointerGesture();selectingWithPointer=false;
   verticalX=null;
   // Probe measurements also attach temporary DOM nodes. Capture the owner
@@ -126,6 +141,17 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
   // them. Soft wraps add no characters. A hard LF lives in its preceding row.
   const projection=layout(value);
   if(!projection?.rows?.length)throw Error('Text layout unavailable');
+  // The isolated native-transaction lab can supply a source-only paragraph
+  // projection. Model, validation, history and recovery stay in this session.
+  if(nativeParagraphs){
+   if(!nativeTransactions||(projection.caseProjection&&projection.caseProjection.text!==value.text))throw Error('Native paragraphs require a source projection');
+   const nodes=nativeParagraphs(value,base,spans);
+   if(nodes.map(node=>node.textContent).join('')!==value.text)throw Error('Incomplete native paragraph projection');
+   if(nodes.length!==host.childNodes.length||nodes.some((node,i)=>!node.isEqualNode(host.childNodes[i])))host.replaceChildren(...nodes);
+   projectedRows=projection.rows;
+   installProjection(value,selection,null,draft,hadFocus,null);
+   return;
+  }
   const canvasInk=needsCanvasInk(projection);
   const nodes=[],boundaries=new WeakMap();
   const display=projection.caseProjection;
@@ -192,15 +218,11 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
   // its current Range, particularly when a trailing LF gains a caret sentinel.
   // Capture ownership BEFORE the DOM change and restore it only for a session
   // that already owned focus. Inspector/color fields must keep their focus.
-  if(!draft){
-   const next=structuredClone(value);
-   for(const key of Object.keys(element))delete element[key];Object.assign(element,next);layer=element;
-  }
   Object.assign(host.style,{font:richTextFont(base),fontKerning:'normal',lineHeight:heights[0],letterSpacing:base.letterSpacing+'px'});
   projectedRows=projection.rows;nativeBoundaries=boundaries;
   host.replaceChildren(...nodes);
   if(!host.childNodes.length)host.append(document.createTextNode(''));
-  if(!layer.text||layer.text.endsWith('\n')){const br=document.createElement('br');br.dataset.caretSentinel='';nodes.at(-1).lastChild.append(br);}
+  if(!value.text||value.text.endsWith('\n')){const br=document.createElement('br');br.dataset.caretSentinel='';nodes.at(-1).lastChild.append(br);}
   if(display||projection.paragraphs||value.autoFontSize){
    // Inline boxes preserve native caret affinity. Correct subpixel
    // accumulation across the independently rounded margins of long rows.
@@ -219,16 +241,7 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
     if(Math.abs(correction)>=1/64)span.style.left=correction+'px';
    }
   }
-  confirmedSource=layer.text;caseProjection=display||null;confirmedHTML=host.innerHTML;
-  syncOverlay();
-  // setBaseAndExtent focuses contenteditable in Chromium and would blur a
-  // numeric/HEX input (emitting change in the middle of its input callback).
-  // Keep the range in UTF-16 while a panel owns focus; restore on host focus.
-  savedSelection={...selection};savedAffinity=affinity;
-  if(hadFocus){
-   if(document.activeElement!==host)host.focus({preventScroll:true});
-   restoreSavedSelection();
-  }
+  installProjection(value,selection,affinity,draft,hadFocus,display);
  }
  function matchesProjection(){return layer.text===confirmedSource&&host.innerHTML===confirmedHTML&&readText()===(caseProjection?.text??confirmedSource);}
  function clean(){try{return !composing&&!fallback&&!safe.deferred&&matchesProjection();}catch{return false;}}
@@ -481,7 +494,8 @@ const clearPointerGesture=()=>{const p=pointerGesture;pointerGesture=null;listDr
   // A real click chooses a NEW caret. In Firefox the host can gain focus
   // after hit-testing; restoring the previously saved range would undo it.
   // Programmatic and keyboard focus still restore the saved selection.
-  pointerRefocus=event.isTrusted&&event.pointerType==='mouse'&&event.isPrimary&&event.button===0;
+  pointerRefocus=event.isTrusted&&(nativeParagraphs||event.pointerType==='mouse')&&event.isPrimary&&event.button===0;
+  if(nativeParagraphs)return;
   if(!event.isTrusted||event.pointerType!=='mouse'||!event.isPrimary||event.button!==0||event.altKey||event.ctrlKey||event.metaKey)return;
   const list=layer.paragraphRuns?.length&&clean()&&listHit(event.clientX,event.clientY);
   if(list){
@@ -578,7 +592,7 @@ const clearPointerGesture=()=>{const p=pointerGesture;pointerGesture=null;listDr
 
 listen('pointerdown',()=>{verticalX=null;});
 listen('keydown',event=>{
- if(composing||event.isComposing||event.altKey||!clean())return;
+ if(nativeParagraphs||composing||event.isComposing||event.altKey||!clean())return;
  const key=event.key,modified=event.ctrlKey||event.metaKey,vertical=['ArrowUp','ArrowDown'].includes(key);
  if(!['ArrowLeft','ArrowRight','Home','End','ArrowUp','ArrowDown'].includes(key)||(modified&&key.startsWith('Arrow')))return;
  finishPreview();let c;try{c=readSelection();}catch{return;}
@@ -713,6 +727,7 @@ function readSelection(normalize=false){
 }
 function saveNativeSelection(normalize=!selectingWithPointer&&!pointerGesture){
  savedSelection=readSelection(normalize);
+ if(nativeParagraphs){savedAffinity=null;return;}
  const selection=getSelection(),nodes=[...host.children];
  const upstream=(node,offset)=>{
   const index=nodes.indexOf(node.parentElement.closest('[data-wysiwyg-row]'));

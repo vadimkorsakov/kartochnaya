@@ -40,7 +40,8 @@ function pointGeometry(host,leaves,projection,start,end,paragraphStart,paragraph
    r.top>=Math.max(box.top,0)-.5&&r.bottom<=Math.min(box.bottom,innerHeight)+.5;
  };
  const errors={active:[0,0],samePrefix:[0,0],otherParagraphs:[0,0]};
- const activeRows=new Set(), nativeRows=new Set();
+ // Historical M2.0.1 proxy. Distinct estimates can belong to one line.
+ const activeRows=new Set(), nativeBaselines=new Set();
  const activeBounds=[];
  let leafIndex=0, focusExpected=null, shown=0, activePoints=0, measurable=0;
  const focus=leaves.find(p=>p.node===selection.focusNode);
@@ -66,7 +67,7 @@ function pointGeometry(host,leaves,projection,start,end,paragraphStart,paragraph
     }
     if(inComposition){
      activeRows.add(rowIndex);
-     nativeRows.add(Math.round(baseline));
+     nativeBaselines.add(Math.round(baseline));
      activePoints++;
      if(visible(rect))shown++;
      activeBounds.push(actual);
@@ -90,7 +91,7 @@ function pointGeometry(host,leaves,projection,start,end,paragraphStart,paragraph
   caret:caret&&{x:round(caret.x),y:round(caret.y),offset:focusOffset,visible:visible(r),
    error:focusExpected&&[round(Math.abs(caret.x-focusExpected.x)),round(Math.abs(caret.bottom-focusExpected.descent-focusExpected.baseline))]},
   composing:bounds&&{bounds:Object.fromEntries(Object.entries(bounds).map(([k,v])=>[k,round(v)])),
-   expectedRows:activeRows.size,nativeBaselines:nativeRows.size,shown,points:activePoints},
+   expectedRows:activeRows.size,nativeBaselines:nativeBaselines.size,shown,points:activePoints},
   errors:Object.fromEntries(Object.entries(errors).map(([k,value])=>[k,value.map(round)])),measurable,
  };
 }

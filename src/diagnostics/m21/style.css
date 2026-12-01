@@ -47,15 +47,32 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 .preview-controls { width: 40px; flex: none; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding-right: 4px }
 .preview-controls button { display: grid; place-items: center; flex: none; width: 36px; min-width: 0; min-height: 31px; padding: 0 }
 .editing { display: flex; flex-direction: column; flex: 1; min-height: 0 }
-.editor-heading { justify-content: space-between; margin-bottom: 4px }
-.editor-heading button { min-height: 34px }
+.editor-heading { position: relative; justify-content: space-between; margin-bottom: 4px }
+.editor-heading > button, .editor-actions button { min-height: 34px }
+.editor-heading > button { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.editor-actions { display: flex; flex: none; gap: 4px }
+.editor-actions button { display: grid; place-items: center }
+.clipboard-panel, #clipboard-feedback:not(:empty) {
+ position: absolute; z-index: 2; top: calc(100% + 4px); right: 0;
+ padding: 5px; border: 1px solid var(--border); border-radius: 10px;
+ background: var(--surface); box-shadow: 0 8px 20px #0f0d1666;
+}
+.clipboard-panel { display: flex; gap: 4px }
+.clipboard-panel button { display: grid; place-items: center; width: 44px; height: 44px }
+#clipboard-feedback { position: absolute }
+#clipboard-feedback:not(:empty) { max-width: 100%; padding: 7px 10px; pointer-events: none }
+.source-background-settings { display: grid; gap: 5px; margin-top: 12px }
+.background-choices { display: flex; flex-wrap: wrap; gap: 4px }
 #source {
  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 11px;
- border: 1px solid #d9cbe8; border-radius: 10px; outline: 0; background: #faf7f0; color: #1b1624;
+ border: 1px solid #d9cbe8; border-radius: 10px; outline: 0; background: var(--source-bg, #faf7f0); color: #1b1624;
  white-space: pre-wrap; overflow-wrap: anywhere; caret-color: #5b2ab9; font: 17px/1.15 Arial, sans-serif;
 }
 #source:focus { border-color: #ae8eed }
+#source[data-background=dark] { color: #f5f1fb; border-color: #756985; caret-color: #dac2ff }
+#source[data-background=dark]:focus { border-color: #c3a9ed }
 #source::selection, #source *::selection { background: #cfb8f5; color: #201332 }
+#source[data-background=dark]::selection, #source[data-background=dark] *::selection { background: #664a94; color: #fff }
 .tools { margin-top: 6px; justify-content: flex-start; flex: none }
 .tools button { display: flex; align-items: center; justify-content: center; gap: 2px }
 .return button { width: 100% }
@@ -93,7 +110,7 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 [data-short] .top-actions button { min-height: 30px }
 [data-short] .workspace { gap: 4px }
 [data-short] .editor-heading { margin-bottom: 2px }
-[data-short] .editor-heading button { min-height: 29px }
+[data-short] .editor-heading > button, [data-short] .editor-actions button { min-height: 29px }
 [data-short] .tools { margin-top: 4px }
 [data-short] .tools button { min-height: 34px }
 [data-short] #more { top: 35px }

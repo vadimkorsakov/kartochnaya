@@ -26,7 +26,7 @@ export function createSession(host, layer, onChange, trace) {
  let selection = history.states[history.index].caret ?? caret(0);
  let scroll = layer.scroll ?? 0;
  let composing = false, pending = null, recovery = false, timer;
- let value = layer.value;
+ let value = layer.value, revision = 0;
 
  const phase = () => recovery ? 'recovery' : composing ? 'composing' : pending ? 'pending' : 'confirmed';
  const busy = () => composing || !!pending;
@@ -73,6 +73,7 @@ export function createSession(host, layer, onChange, trace) {
  function commit(next, before, after) {
   recordInlineHistory(history, value, before);
   const changed = next !== value;
+  if (changed) revision++;
   value = layer.value = next;
   selection = after;
   recordInlineHistory(history, value, selection);
@@ -96,6 +97,7 @@ export function createSession(host, layer, onChange, trace) {
   recordInlineHistory(history, value, selection);
   const state = moveInlineHistory(history, direction);
   if (!state) return;
+  revision++;
   value = layer.value = state.element;
   selection = state.caret ?? caret(0);
   project();
@@ -111,6 +113,33 @@ export function createSession(host, layer, onChange, trace) {
   const patch = command === 'bold' ? { fontWeight: bold ? '400' : '700', bold: null } : { textColor: color };
   const next = applyTextStyle(value, start, end, patch, { preserveOverrides: true });
   if (JSON.stringify(value) !== JSON.stringify(next)) commit(next, before, before);
+ }
+
+ function clipboardTarget() {
+  if (abort.signal.aborted || phase() !== 'confirmed' || document.activeElement !== host) return null;
+  const live = readSelection(clean());
+  if (!live) return null;
+  const range = bounds(live);
+  if (!validRange(value.text, range.start, range.end)) return null;
+  return { revision, selection: live, range, text: value.text.slice(range.start, range.end) };
+ }
+ function applyClipboard(edit, inserted) {
+  const current = clipboardTarget();
+  if (!current || edit.revision !== current.revision || !plainText(inserted) ||
+   edit.selection.anchor !== current.selection.anchor || edit.selection.focus !== current.selection.focus) return false;
+  scroll = host.scrollTop;
+  replace(edit.range, normalizeLF(inserted), edit.selection);
+  return true;
+ }
+ function selectAll() {
+  if (phase() !== 'confirmed') return;
+  const map = clean();
+  if (!map) return;
+  if (document.activeElement !== host) focus();
+  selection = { anchor: 0, focus: value.text.length };
+  setSelection(map, selection);
+  trace('select-all');
+  onChange();
  }
 
  function target(event, map) {
@@ -159,6 +188,7 @@ export function createSession(host, layer, onChange, trace) {
  }
 
  listen(host, 'compositionstart', event => {
+  revision++;
   if (recovery || busy()) {
    if (pending) pending.invalid = true;
   } else {
@@ -289,23 +319,19 @@ export function createSession(host, layer, onChange, trace) {
  listen(host, 'paste', event => {
   event.preventDefault();
   if (busy() || recovery || document.activeElement !== host) return;
-  const live = readSelection(clean());
-  if (!live) return requireRecovery();
-  scroll = host.scrollTop;
-  if (event.clipboardData?.types.includes('text/plain')) replace(bounds(live), normalizeLF(event.clipboardData.getData('text/plain')), live);
+  const edit = clipboardTarget();
+  const text = event.clipboardData?.getData('text/plain');
+  if (edit && text) applyClipboard(edit, text);
  });
  for (const type of ['copy', 'cut']) listen(host, type, event => {
   event.preventDefault();
   if (busy() || recovery || document.activeElement !== host || !event.clipboardData) return;
-  const live = readSelection(clean());
-  if (!live) return requireRecovery();
-  const ordered = bounds(live);
-  if (ordered.start === ordered.end) return;
-  event.clipboardData.setData('text/plain', value.text.slice(ordered.start, ordered.end));
-  if (type === 'cut') {
-   scroll = host.scrollTop;
-   replace(ordered, '', live);
-  }
+  const edit = clipboardTarget();
+  if (!edit?.text) return;
+  event.clipboardData.setData('text/plain', edit.text);
+  // Only the browser's native cut may edit through this event. Toolbar cut
+  // writes through the system clipboard and waits for success independently.
+  if (type === 'cut' && event.isTrusted) applyClipboard(edit, '');
  });
  for (const type of ['drop', 'dragover', 'dragstart']) listen(host, type, event => event.preventDefault());
 
@@ -317,7 +343,7 @@ export function createSession(host, layer, onChange, trace) {
    return { phase: phase(), anchor, focus, direction: anchor === focus ? 'none' : anchor < focus ? 'forward' : 'backward', history: history.index };
   },
   get phase() { return phase(); }, get busy() { return busy(); },
-  remember, focus, format, travel, restoreConfirmed,
+  remember, focus, format, travel, restoreConfirmed, clipboardTarget, applyClipboard, selectAll,
   dispose() {
    remember();
    // Detach before the browser can deliver a terminal event to this owner.

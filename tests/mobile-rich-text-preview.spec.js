@@ -190,6 +190,25 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    }
    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
    await info.attach('combined-keyboard-viewport', { body: await page.screenshot(), contentType: 'image/png' });
+   await select(page, 7, 0);
+   for (const activeMode of ['combined', 'text']) {
+    await mode(page, activeMode);
+    await page.locator('#clipboard-button').tap();
+    await expect(page.locator('#clipboard')).toBeVisible();
+    await expect(body(page)).toBeFocused();
+    expect(await selection(page)).toEqual([7, 0]);
+    for (const button of await page.locator('#clipboard button').all()) {
+     const hit = await button.boundingBox();
+     expect(hit.width).toBeGreaterThanOrEqual(44);
+     expect(hit.height).toBeGreaterThanOrEqual(44);
+     expect(hit.x + hit.width).toBeLessThanOrEqual(viewport.width);
+    }
+    await page.locator('#clipboard-button').tap();
+    await expect(page.locator('#clipboard')).toBeHidden();
+    if (activeMode === 'combined') await page.locator('#toggle').tap();
+   }
+   await page.locator('#restore-preview').tap();
+   await expect(body(page)).toBeFocused();
    await expect(body(page)).toBeFocused();
    console.log('M2.1 viewport', viewport.width, 'compact preview', compact.height, 'editor at keyboard-sized viewport', editorHeight);
   });
@@ -276,6 +295,218 @@ test('preview camera fits layers, anchors pinch, pans and survives edits and vie
  } finally {
   await context.close();
  }
+});
+
+async function clipboard(page, action) {
+ await page.locator('#clipboard-button').click();
+ await page.locator(`[data-clipboard="${action}"]`).click();
+}
+async function setBackground(page, background) {
+ await page.locator('#more-button').click();
+ await page.locator(`[data-source-background="${background}"]`).click();
+}
+
+test('copy and cut use the real system clipboard and canonical LF, with one Undo for cut', async ({ page }) => {
+ await open(page);
+ await layer(page, 'Пустые абзацы');
+ const original = 'А\n\nБ\n', before = await pixels(page);
+ await clipboard(page, 'select-all');
+ expect(await selection(page)).toEqual([0, original.length]);
+ await select(page, original.length, 0);
+ await clipboard(page, 'copy');
+ await expect(page.locator('#clipboard-feedback')).toHaveText('Скопировано');
+ expect(await selection(page)).toEqual([original.length, 0]);
+ expect(await value(page)).toBe(original);
+ expect(await pixels(page)).toBe(before);
+ await expect(page.locator('#undo')).toBeDisabled();
+ await select(page, original.length);
+ await page.keyboard.press('Control+v');
+ expect(await value(page)).toBe(original + original);
+ await page.keyboard.press('Control+z');
+
+ await select(page, 4, 1);
+ await clipboard(page, 'cut');
+ await expect(page.locator('#clipboard-feedback')).toHaveText('Вырезано');
+ expect(await value(page)).toBe('А\n');
+ await page.keyboard.press('Control+z');
+ expect(await value(page)).toBe(original);
+ expect(await selection(page)).toEqual([4, 1]);
+ await page.keyboard.press('Control+Shift+z');
+ expect(await value(page)).toBe('А\n');
+ await page.keyboard.press('Control+v');
+ expect(await value(page)).toBe(original);
+ // A browser exposing no Clipboard API can still service a trusted copy.
+ await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
+ await select(page, 1, 0);
+ await clipboard(page, 'copy');
+ await expect(page.locator('#clipboard-feedback')).toHaveText('Скопировано');
+ await select(page, original.length);
+ await page.keyboard.press('Control+v');
+ expect(await value(page)).toBe(original + 'А');
+});
+
+test('clipboard reads paste plain text at caret and over a range with inherited runs', async ({ page }) => {
+ await open(page);
+ const original = await value(page);
+ await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+  configurable: true, value: { readText: async () => '👩‍💻\r\n\r\né' },
+ }));
+ const text = '👩‍💻\n\né';
+ await select(page, 7, 0);
+ await clipboard(page, 'paste');
+ await expect.poll(() => value(page)).toBe(text + original.slice(7));
+ await expect(body(page).locator('span').first()).toHaveCSS('font-family', 'Georgia');
+ expect(await selection(page)).toEqual([text.length, text.length]);
+ await page.keyboard.press('Control+z');
+ expect(await value(page)).toBe(original);
+ expect(await selection(page)).toEqual([7, 0]);
+ await select(page, 1);
+ await clipboard(page, 'paste');
+ await expect.poll(() => value(page)).toBe(original.slice(0, 1) + text + original.slice(1));
+ await page.keyboard.press('Control+z');
+ expect(await value(page)).toBe(original);
+});
+
+test('denied and stale clipboard commands retain confirmed text', async ({ page }) => {
+ await open(page);
+ const original = await value(page);
+ await page.evaluate(() => {
+  const denied = () => Promise.reject(new DOMException('Denied', 'NotAllowedError'));
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: denied, writeText: denied } });
+ });
+ await select(page, 7, 0);
+ await clipboard(page, 'cut');
+ await expect(page.locator('#clipboard-feedback')).toContainText('Буфер недоступен');
+ expect(await value(page)).toBe(original);
+ expect(await selection(page)).toEqual([7, 0]);
+ await clipboard(page, 'paste');
+ await expect(page.locator('#clipboard-feedback')).toContainText('Вставьте через системное меню');
+ expect(await value(page)).toBe(original);
+ await expect(page.locator('#undo')).toBeDisabled();
+
+ await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+  configurable: true, value: {
+   readText: () => new Promise(resolve => { window.finishRead = resolve; }),
+   writeText: () => new Promise(resolve => { window.finishWrite = resolve; }),
+  },
+ }));
+ await clipboard(page, 'cut');
+ await expect.poll(() => page.evaluate(() => typeof window.finishWrite)).toBe('function');
+ // Change and undo restore the same text and range, with a different revision.
+ await select(page, 0);
+ await page.keyboard.insertText('Ввод');
+ await page.keyboard.press('Control+z');
+ await select(page, 7, 0);
+ await page.evaluate(() => window.finishWrite());
+ await expect(page.locator('#clipboard-feedback')).toContainText('Диапазон изменился');
+ expect(await value(page)).toBe(original);
+
+ await clipboard(page, 'paste');
+ await expect.poll(() => page.evaluate(() => typeof window.finishRead)).toBe('function');
+ await select(page, 12);
+ await page.evaluate(() => { window.finishRead('Чужая позиция'); delete window.finishRead; });
+ await expect(page.locator('#clipboard-feedback')).toContainText('Позиция ввода изменилась');
+ expect(await value(page)).toBe(original);
+
+ await clipboard(page, 'paste');
+ await expect.poll(() => page.evaluate(() => typeof window.finishRead)).toBe('function');
+ await layer(page, 'Пустые абзацы');
+ await page.evaluate(() => window.finishRead('Чужой слой'));
+ await idle(page);
+ expect(await value(page)).toBe('А\n\nБ\n');
+ await layer(page, 'Основной текст');
+ expect(await value(page)).toBe(original);
+});
+
+test('native menu DOM event stays intact and a local cancellation preserves the range', async ({ page }) => {
+ await open(page);
+ await select(page, 7, 0);
+ const [normal, cancelled] = await body(page).evaluate(host => {
+  const dispatch = () => host.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const normal = dispatch();
+  host.addEventListener('contextmenu', event => event.preventDefault(), { once: true });
+  return [normal, dispatch()];
+ });
+ expect([normal, cancelled]).toEqual([true, false]);
+ expect(await selection(page)).toEqual([7, 0]);
+ await expect(body(page)).toBeFocused();
+});
+
+test('background scores effective black, white and colored ink with mixed runs', async () => {
+ const { chooseSourceBackground } = await import('../src/diagnostics/m21/source-background.mjs');
+ for (const [textColor, theme] of [['#fff', 'dark'], ['#000000', 'light'], ['#f4d45a', 'dark'], ['#442283', 'light']]) {
+  expect(chooseSourceBackground({ text: 'Текст', textColor })).toBe(theme);
+ }
+ const blackOnWhite = { text: 'ABC DEF', textColor: '#ffffff', textRuns: [{ start: 0, end: 3, style: { textColor: '#000000' } }] };
+ expect(chooseSourceBackground(blackOnWhite, 'dark')).toBe('dark');
+ expect(chooseSourceBackground(blackOnWhite, 'light')).toBe('light');
+ expect(chooseSourceBackground({ ...blackOnWhite, text: 'ABC D текст' })).toBe('dark');
+ expect(chooseSourceBackground({ ...blackOnWhite, text: '' })).toBe('dark');
+});
+
+test('auto and manual backgrounds preserve native nodes, selection, history and pixels', async ({ page, context }, info) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ await open(page);
+ await expect(body(page)).toHaveAttribute('data-background', 'light');
+ await expect(body(page)).toHaveCSS('background-color', 'rgb(250, 247, 240)');
+ const lightCaret = await body(page).evaluate(host => getComputedStyle(host).caretColor);
+ await info.attach('dark-ink', { body: await page.screenshot(), contentType: 'image/png' });
+ await layer(page, 'Заголовок');
+ await expect(body(page)).toHaveAttribute('data-background', 'dark');
+ await expect(body(page).locator('span').first()).toHaveCSS('color', 'rgb(255, 255, 255)');
+ await expect(body(page)).toHaveCSS('background-color', 'rgb(32, 29, 38)');
+ expect(await body(page).evaluate(host => getComputedStyle(host).caretColor)).not.toBe(lightCaret);
+ await info.attach('light-ink', { body: await page.screenshot(), contentType: 'image/png' });
+
+ const before = await pixels(page);
+ await select(page, 5, 0);
+ await page.evaluate(() => { window.beforeBackground = getSelection().anchorNode; });
+ await setBackground(page, 'light');
+ await expect(body(page)).toHaveAttribute('data-background', 'light');
+ expect(await selection(page)).toEqual([5, 0]);
+ expect(await page.evaluate(() => getSelection().anchorNode === window.beforeBackground)).toBe(true);
+ expect(await pixels(page)).toBe(before);
+ await expect(page.locator('#undo')).toBeDisabled();
+ await page.locator('#full').click();
+ await page.locator('#back').click();
+ await expect(body(page)).toHaveAttribute('data-background', 'light');
+ await setBackground(page, 'auto');
+ await expect(body(page)).toHaveAttribute('data-background', 'dark');
+ await clipboard(page, 'select-all');
+ await page.locator('#color-button').click();
+ await page.locator('[data-color="#1b1624"]').click();
+ await expect(body(page)).toHaveAttribute('data-background', 'light');
+
+ await setBackground(page, 'dark');
+ await page.locator('#more-button').click();
+ await select(page, 2);
+ const cdp = await context.newCDPSession(page);
+ await cdp.send('Input.imeSetComposition', { text: 'я', selectionStart: 1, selectionEnd: 1 });
+ await phase(page, 'composing');
+ await expect(page.locator('#clipboard-button')).toBeDisabled();
+ await page.evaluate(() => { window.beforeBackground = getSelection().anchorNode; });
+ await page.locator('[data-source-background="light"]').click();
+ await phase(page, 'composing');
+ await expect(body(page)).toHaveAttribute('data-background', 'light');
+ expect(await page.evaluate(() => getSelection().anchorNode === window.beforeBackground)).toBe(true);
+ await cdp.send('Input.insertText', { text: 'я' });
+ await phase(page, 'confirmed');
+ await expect(body(page)).toHaveAttribute('data-background', 'light');
+ await layer(page, 'Пустые абзацы');
+ await expect(body(page)).toHaveAttribute('data-background', 'light');
+ await setBackground(page, 'dark');
+ const darkSelection = await body(page).evaluate(host => getComputedStyle(host, '::selection').backgroundColor);
+ await clipboard(page, 'select-all');
+ await page.keyboard.press('Backspace');
+ expect(await value(page)).toBe('');
+ await expect(body(page).locator('br')).toHaveCount(1);
+ await expect(body(page)).toBeFocused();
+ await expect(body(page)).toHaveAttribute('data-background', 'dark');
+ expect(darkSelection).toBe('rgb(102, 74, 148)');
+ await page.keyboard.insertText('Текст');
+ await expect(body(page)).toHaveAttribute('data-background', 'dark');
+ await setBackground(page, 'auto');
+ await expect(body(page)).toHaveAttribute('data-background', 'light');
 });
 
 test('structural LF, CDP IME in empty and trailing paragraphs, Enter, Backspace, selection and paste', async ({ page, context }) => {

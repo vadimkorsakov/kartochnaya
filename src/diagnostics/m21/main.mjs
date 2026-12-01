@@ -1,22 +1,23 @@
-import { mobileTextStyle } from '../../editor/mobile-text-style.mjs';
 import { createCard, createPreview } from './card.mjs';
-import { createPreviewCamera } from './preview-camera.mjs';
-import { createSession } from './session.mjs';
-import { writeSelectedText } from './clipboard.mjs';
-import { chooseSourceBackground, sourceBackgrounds } from './source-background.mjs';
+import { createPreviewCamera } from '../../editor/mobile-rich-text/preview-camera.mjs';
+import { createSession } from '../../editor/mobile-rich-text/session.mjs';
+import { keepTextFocus, syncTextControls, createSourceBackground, createClipboardControls } from '../../editor/mobile-rich-text/controls.mjs';
 
+import { viewMarkup } from '../../editor/mobile-rich-text/view.mjs';
+
+document.getElementById('lab').insertAdjacentHTML('beforeend', viewMarkup);
 const $ = id => document.getElementById(id);
 const lab = $('lab'), host = $('source'), editing = $('editing');
 const card = createCard();
 const editable = card.layers.filter(layer => layer.history);
 const paint = createPreview($('card'), card);
 const traceLog = [];
-const panels = { clipboard: $('clipboard-button'), layers: $('layer-button'), colors: $('color-button'), about: $('about-button'), more: $('more-button'), trace: $('trace-button') };
+const panels = { clipboard: $('clipboard-button'), 'text-layers': $('layer-button'), colors: $('color-button'), about: $('about-button'), more: $('more-button'), trace: $('trace-button') };
 let selected = editable.find(layer => layer.value.id === 'body');
 let session, panel, queuedFrame = 0, queuedAt = 0, previewReturn = 'combined';
 let popExpected = false;
-let backgroundMode = 'auto', autoBackground;
-let clipboardRequest = 0, clipboardTimer;
+const background = createSourceBackground(host);
+const clipboard = createClipboardControls(host, $('clipboard-feedback'), () => session, () => setPanel(null));
 const mode = () => lab.dataset.mode;
 const camera = createPreviewCamera({
  viewport: $('preview-viewport'), artboard: $('artboard'), card,
@@ -53,72 +54,8 @@ function schedulePreview() {
  });
 }
 
-function updateSourceBackground(previous = autoBackground) {
- autoBackground = chooseSourceBackground(selected.value, previous);
- showSourceBackground();
-}
-function showSourceBackground() {
- const background = backgroundMode === 'auto' ? autoBackground : backgroundMode;
- if (host.dataset.background === background) return;
- host.dataset.background = background;
- host.style.setProperty('--source-bg', sourceBackgrounds[background]);
-}
-
-function clipboardFeedback(message = '') {
- clearTimeout(clipboardTimer);
- $('clipboard-feedback').textContent = message;
- if (message) clipboardTimer = setTimeout(clipboardFeedback, 3200);
-}
-async function clipboardAction(action) {
- const owner = session;
- if (!owner || owner.phase !== 'confirmed') return;
- const request = ++clipboardRequest;
- setPanel(null);
- clipboardFeedback();
- if (document.activeElement !== host) owner.focus();
- if (action === 'select-all') return owner.selectAll();
- const edit = owner.clipboardTarget();
- if (!edit || (action !== 'paste' && !edit.text)) return;
- const stillActive = () => session === owner && clipboardRequest === request;
- try {
-  if (action === 'paste') {
-   const text = await navigator.clipboard.readText();
-   if (!stillActive()) return;
-   if (!text) return clipboardFeedback('В буфере нет текста.');
-   if (!owner.applyClipboard(edit, text)) clipboardFeedback('Позиция ввода изменилась. Повторите вставку.');
-  } else {
-   await writeSelectedText(host, edit.text);
-   if (!stillActive()) return;
-   if (action === 'cut' && !owner.applyClipboard(edit, '')) {
-    clipboardFeedback('Текст скопирован. Диапазон изменился.');
-    return;
-   }
-   clipboardFeedback(action === 'cut' ? 'Вырезано' : 'Скопировано');
-  }
- } catch {
-  if (!stillActive()) return;
-  clipboardFeedback(action === 'paste' ? 'Вставьте через системное меню или клавиатуру.' : 'Буфер недоступен. Используйте системное меню.');
- }
-}
-
 function syncControls() {
- const state = session?.traceState();
- const history = selected.history;
- const busy = session?.busy || session?.phase === 'recovery';
- const range = state && state.anchor !== state.focus;
- const bold = range && mobileTextStyle(selected.value, { kind: 'range', start: Math.min(state.anchor, state.focus),
-  end: Math.max(state.anchor, state.focus) }, 'bold').value === true;
- $('bold').setAttribute('aria-pressed', String(!!bold));
- $('bold').disabled = $('color-button').disabled = !!busy || !range;
- $('undo').disabled = !!busy || history.index === 0;
- $('redo').disabled = !!busy || history.index === history.states.length - 1;
- $('clipboard-button').disabled = !!busy;
- for (const button of $('clipboard').querySelectorAll('[data-clipboard]')) {
-  const action = button.dataset.clipboard;
-  button.disabled = !!busy || ((action === 'copy' || action === 'cut') && !range) ||
-   (action === 'select-all' && !selected.value.text.length);
- }
- $('layer-button').textContent = selected.value.name + ' ▾';
+ syncTextControls($, session, selected);
  lab.dataset.phase = session?.phase ?? 'confirmed';
  const notice = $('notice');
  const recovery = session?.phase === 'recovery';
@@ -169,17 +106,17 @@ function markLayer() {
 function openSession() {
  session = createSession(host, selected, changed => {
   if (changed) {
-   updateSourceBackground();
+   background.update(selected.value);
    schedulePreview();
   }
   syncControls();
  }, trace);
- updateSourceBackground(null);
+ background.update(selected.value, true);
  markLayer();
  camera.focus(selected.value);
 }
 function closeSession() {
- clipboardFeedback();
+ clipboard.invalidate();
  session?.dispose();
  session = null;
  host.blur();
@@ -236,20 +173,19 @@ function setPanel(next, resume = false) {
 }
 function togglePanel(next) {
  if (session?.busy) return;
- if (next === 'clipboard') clipboardFeedback();
+ if (next === 'clipboard') clipboard.message();
  setPanel(panel === next ? null : next, panel === next);
 }
 for (const [name, button] of Object.entries(panels)) button.addEventListener('click', () => togglePanel(name));
 for (const button of document.querySelectorAll('[data-clipboard]')) {
- button.addEventListener('click', () => clipboardAction(button.dataset.clipboard));
+ button.addEventListener('click', () => clipboard.run(button.dataset.clipboard));
 }
 for (const button of document.querySelectorAll('[data-source-background]')) {
  button.addEventListener('click', () => {
-  backgroundMode = button.dataset.sourceBackground;
+  background.select(button.dataset.sourceBackground);
   for (const choice of $('more').querySelectorAll('[data-source-background]')) {
    choice.setAttribute('aria-pressed', String(choice === button));
   }
-  if (session) showSourceBackground();
   setPanel(null, true);
  });
 }
@@ -271,7 +207,7 @@ for (const layer of editable) {
   }
   session.focus();
  });
- $('layers').append(button);
+ $('text-layers').append(button);
 }
 for (const button of document.querySelectorAll('[data-color]')) {
  button.style.setProperty('--swatch', button.dataset.color);
@@ -281,15 +217,7 @@ for (const button of document.querySelectorAll('[data-color]')) {
  });
 }
 
-// M1.6 handoff: keep the editor and viewport in place until the target's
-// click. Touch capture stabilizes the target if the viewport moves mid-tap.
-lab.addEventListener('pointerdown', event => {
- const button = event.target.closest('button');
- if (!button || document.activeElement !== host || event.button !== 0 || !event.isPrimary) return;
- session?.remember();
- event.preventDefault();
- if (event.pointerType === 'touch') button.setPointerCapture(event.pointerId);
-}, true);
+keepTextFocus(lab, host, () => session);
 
 $('start').addEventListener('click', begin);
 $('undo').addEventListener('click', () => session.travel(-1));

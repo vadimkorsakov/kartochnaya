@@ -13,11 +13,11 @@ async function applicationHTML(ref='current',instrument=false){
    execFileSync('tar',['-x','-C',dir],{input:execFileSync('git',['archive',references[ref],'src'],{maxBuffer:16*1024*1024})});root=path.join(dir,'src');
   }
   const {compileHTML}=await import('../scripts/compile-html.mjs');
-  let html=(await compileHTML(root,instrument?{transformEditor:s=>{
+  let html=(await compileHTML(root,{historicalProfile:ref!=='current',...(instrument?{transformEditor:s=>{
    const i=s.lastIndexOf('})();');if(i<0)throw Error('Editor instrumentation insertion missing');
    const wrappers=['paint','mixedTextLayout','refreshPickerVisual','updatePickerColor','cpLiveColor','positionInlineText','supportsWysiwygProjection'];
    return s.slice(0,i)+wrappers.map(n=>`${n}=window.__measure('${n}',${n});`).join('\n')+'\n'+s.slice(i);
-  }}:{})).toString();
+  }}:{})})).toString();
   if(instrument){
    const replace=(from,to)=>{if(!html.includes(from))throw Error('Missing profile hook '+from);html=html.replace(from,to)};
    replace('function createWysiwygSession(', 'paintHorizontalTextPass=window.__measure("inkPass",paintHorizontalTextPass);\n function createWysiwygSession(');

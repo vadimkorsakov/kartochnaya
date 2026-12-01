@@ -9,6 +9,7 @@ export { compileJavaScript, sourceRoot } from './compile-javascript.mjs';
 export const slots = [
   { marker: '{{KARTOCHNAYA:LEGACY_01_CSS}}', file: 'styles/legacy-01.css', opening: '<style>', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:LEGACY_02_CSS}}', file: 'styles/legacy-02.css', opening: '<style id="v044-fixes">', closing: '</style>' },
+  { marker: '{{KARTOCHNAYA:MOBILE_RICH_TEXT_CSS}}', file: 'editor/mobile-rich-text/view.css', opening: '<style id="mobile-rich-text-style">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:EDITOR_JS}}', file: 'editor.js', opening: '<script>', closing: '</script>' },
 ];
 
@@ -66,7 +67,11 @@ export async function compileHTML(directory = sourceRoot, options = {}) {
   const template = await embedIcons(await readFile(resolve(directory, 'index.template.html')), directory);
   const chunks = [];
   let cursor = 0;
-  for (const { marker, file, opening, closing } of slots) {
+  // The pinned pre-M2.2.1 profiling snapshots predate the mobile editor CSS slot.
+  // Normal builds always require every current slot; unexpected legacy markers still fail closed.
+  const templateSlots = options.historicalProfile === true
+    ? slots.filter(slot => slot.file !== 'editor/mobile-rich-text/view.css') : slots;
+  for (const { marker, file, opening, closing } of templateSlots) {
     const token = Buffer.from(marker);
     const offset = template.indexOf(token);
     if (offset < cursor || template.indexOf(token, offset + token.length) !== -1) {

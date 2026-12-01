@@ -1,7 +1,7 @@
 import { applyTextStyle, replaceText } from '../../model/rich-text.mjs';
 import { textGraphemes } from '../../model/text-case.mjs';
 import { recordInlineHistory, moveInlineHistory } from '../../model/inline-text-history.mjs';
-import { mobileTextStyle } from '../../editor/mobile-text-style.mjs';
+import { mobileTextStyle } from '../mobile-text-style.mjs';
 import { createParagraphDOM, readSelection, setSelection } from './paragraph-dom.mjs';
 
 const compositionTypes = new Set(['insertCompositionText', 'deleteCompositionText', 'deleteByComposition', 'insertFromComposition']);
@@ -18,15 +18,19 @@ const validRange = (text, start, end) => start <= end && boundary(text, start) &
 const plainText = text => typeof text === 'string' && text.isWellFormed();
 const normalizeLF = text => text.replace(/\r\n?/gu, '\n');
 
-export function createSession(host, layer, onChange, trace) {
+export function createSession(host, layer, onChange, trace, { prepare = () => {}, owns = () => true } = {}) {
  const { history } = layer;
  const dom = createParagraphDOM(host);
  const abort = new AbortController();
- const listen = (target, type, listener) => target.addEventListener(type, listener, { signal: abort.signal });
+ const listen = (target, type, listener) => target.addEventListener(type, event => {
+  if (owns()) listener(event);
+  else if (target === host) event.preventDefault();
+ }, { signal: abort.signal });
  let selection = history.states[history.index].caret ?? caret(0);
  let scroll = layer.scroll ?? 0;
  let composing = false, pending = null, recovery = false, timer;
  let value = layer.value, revision = 0;
+ let compositionText = '';
 
  const phase = () => recovery ? 'recovery' : composing ? 'composing' : pending ? 'pending' : 'confirmed';
  const busy = () => composing || !!pending;
@@ -47,7 +51,7 @@ export function createSession(host, layer, onChange, trace) {
   return selection;
  }
  function focus() {
-  if (busy() || recovery) return;
+  if (!owns() || busy() || recovery) return;
   host.focus({ preventScroll: true });
   setSelection(clean(), selection);
   host.scrollTop = scroll;
@@ -64,19 +68,24 @@ export function createSession(host, layer, onChange, trace) {
   onChange();
  }
  function restoreConfirmed() {
-  if (busy() || !recovery) return;
+  if (!owns() || busy() || !recovery) return;
   recovery = false;
+  compositionText = '';
   project();
   trace('restore');
   onChange();
  }
- function commit(next, before, after) {
+ function commit(next, before, after, action) {
   recordInlineHistory(history, value, before);
   const changed = next !== value;
-  if (changed) revision++;
+  if (changed) {
+   prepare(next, action);
+   revision++;
+  }
   value = layer.value = next;
   selection = after;
-  recordInlineHistory(history, value, selection);
+  recordInlineHistory(history, value, selection, action);
+  compositionText = '';
   project();
   trace('commit');
   onChange(changed);
@@ -88,10 +97,10 @@ export function createSession(host, layer, onChange, trace) {
   const offset = start + inserted.length;
   const cluster = textGraphemes.segment(next.text).containing(offset);
   const after = boundary(next.text, offset) ? offset : cluster.index + cluster.segment.length;
-  commit(next, before, caret(after));
+  commit(next, before, caret(after), 'input');
  }
  function travel(direction) {
-  if (busy() || recovery) return;
+  if (!owns() || busy() || recovery) return;
   remember();
   if (!clean()) return requireRecovery();
   recordInlineHistory(history, value, selection);
@@ -105,18 +114,18 @@ export function createSession(host, layer, onChange, trace) {
   onChange(true);
  }
  function format(command, color) {
-  if (busy() || recovery) return;
+  if (!owns() || busy() || recovery) return;
   const before = remember(), { start, end } = bounds(before);
   if (!clean()) return requireRecovery();
   if (start === end || !validRange(value.text, start, end)) return;
   const bold = command === 'bold' && mobileTextStyle(value, { kind: 'range', start, end }, 'bold').value === true;
   const patch = command === 'bold' ? { fontWeight: bold ? '400' : '700', bold: null } : { textColor: color };
   const next = applyTextStyle(value, start, end, patch, { preserveOverrides: true });
-  if (JSON.stringify(value) !== JSON.stringify(next)) commit(next, before, before);
+  if (JSON.stringify(value) !== JSON.stringify(next)) commit(next, before, before, command === 'bold' ? 'style' : 'color');
  }
 
  function clipboardTarget() {
-  if (abort.signal.aborted || phase() !== 'confirmed' || document.activeElement !== host) return null;
+  if (abort.signal.aborted || !owns() || phase() !== 'confirmed' || document.activeElement !== host) return null;
   const live = readSelection(clean());
   if (!live) return null;
   const range = bounds(live);
@@ -132,7 +141,7 @@ export function createSession(host, layer, onChange, trace) {
   return true;
  }
  function selectAll() {
-  if (phase() !== 'confirmed') return;
+  if (!owns() || phase() !== 'confirmed') return;
   const map = clean();
   if (!map) return;
   if (document.activeElement !== host) focus();
@@ -155,13 +164,14 @@ export function createSession(host, layer, onChange, trace) {
    { ...ordered, data, selection, owner: value, type: event?.inputType } : null;
  }
  function finishNative() {
-  if (!pending || composing) return;
+  if (!owns() || !pending || composing) return;
   const edit = pending;
   if (edit.invalid || value !== edit.owner || document.activeElement !== host || (edit.type && !edit.input)) return requireRecovery();
   const map = dom.read();
   if (!edit.type && edit.data === '') {
    if (map?.text !== value.text) return requireRecovery();
    clearPending();
+   compositionText = '';
    project();
    trace('cancel');
    onChange();
@@ -189,6 +199,7 @@ export function createSession(host, layer, onChange, trace) {
 
  listen(host, 'compositionstart', event => {
   revision++;
+  compositionText = '';
   if (recovery || busy()) {
    if (pending) pending.invalid = true;
   } else {
@@ -203,8 +214,12 @@ export function createSession(host, layer, onChange, trace) {
   report(event);
   onChange();
  });
- listen(host, 'compositionupdate', report);
+ listen(host, 'compositionupdate', event => {
+  compositionText = event.data;
+  report(event);
+ });
  listen(host, 'compositionend', event => {
+  compositionText = event.data || compositionText;
   const wasComposing = composing;
   composing = false;
   if (!pending) {
@@ -343,6 +358,14 @@ export function createSession(host, layer, onChange, trace) {
    return { phase: phase(), anchor, focus, direction: anchor === focus ? 'none' : anchor < focus ? 'forward' : 'backward', history: history.index };
   },
   get phase() { return phase(); }, get busy() { return busy(); },
+  check() {
+   if (busy() || !owns()) return false;
+   if (!recovery && !clean()) requireRecovery();
+   return !recovery;
+  },
+  recoveryText() {
+   return compositionText || dom.read()?.text || host.innerText || host.textContent;
+  },
   remember, focus, format, travel, restoreConfirmed, clipboardTarget, applyClipboard, selectAll,
   dispose() {
    remember();

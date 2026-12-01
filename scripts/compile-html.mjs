@@ -9,6 +9,7 @@ export { compileJavaScript, sourceRoot } from './compile-javascript.mjs';
 export const slots = [
   { marker: '{{KARTOCHNAYA:LEGACY_01_CSS}}', file: 'styles/legacy-01.css', opening: '<style>', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:LEGACY_02_CSS}}', file: 'styles/legacy-02.css', opening: '<style id="v044-fixes">', closing: '</style>' },
+  { marker: '{{KARTOCHNAYA:MOBILE_RICH_TEXT_CSS}}', file: 'editor/mobile-rich-text/view.css', opening: '<style id="mobile-rich-text-style">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:EDITOR_JS}}', file: 'editor.js', opening: '<script>', closing: '</script>' },
 ];
 

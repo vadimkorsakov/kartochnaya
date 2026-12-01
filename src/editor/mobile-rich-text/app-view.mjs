@@ -1,0 +1,327 @@
+import { viewMarkup } from './view.mjs';
+import { createSession } from './session.mjs';
+import { createPreviewCamera } from './preview-camera.mjs';
+import { keepTextFocus, syncTextControls, createSourceBackground, createClipboardControls } from './controls.mjs';
+
+export const mobileRichTextPreference = 'kartochnaya-mobile-text-editor';
+
+export function mobileRichTextFallback(layer, fontAvailable) {
+ if (layer.textMode && layer.textMode !== 'horizontal' || layer.textPathId || layer.mobileArcRadius) return 'режим текста';
+ if (layer.rotation || layer.flipX || layer.flipY) return 'поворот или отражение';
+ if (layer.fillType && layer.fillType !== 'solid') return 'заливка';
+ if (layer.strokeWidth > 0 || layer.textRuns?.some(run => run.style?.strokeWidth > 0)) return 'обводка';
+ if (layer.mask || layer.maskSrc || layer.layerMaskSrc || layer.clipped) return 'маска или отсечение';
+ if (layer.effects?.some(effect => effect.enabled !== false) || layer.mobileGlow || layer.mobileBackground ||
+     layer.blendMode && !['normal', 'source-over'].includes(layer.blendMode)) return 'эффекты слоя';
+ if (typeof layer.text !== 'string' || !layer.text.isWellFormed() || layer.text.includes('\r')) return 'формат исходного текста';
+ if (!fontAvailable(layer)) return 'шрифт недоступен или ещё загружается';
+ return '';
+}
+
+export function openMobileRichTextView({ layer, card, title, owns, prepare, paint, layers, selectLayer, finish, viewportChanged }) {
+ const abort = new AbortController();
+ const root = document.createElement('dialog');
+ root.id = 'mobileRichText';
+ root.dataset.mode = 'combined';
+ root.setAttribute('aria-labelledby', 'mobileRichTextTitle');
+ root.innerHTML = viewMarkup;
+ const find = id => root.querySelector('#' + id);
+ const listen = (target, type, listener) => target.addEventListener(type, listener, { signal: abort.signal });
+ const host = find('source'), editing = find('editing'), canvas = find('card'), notice = find('notice');
+ const panels = { clipboard: 'clipboard-button', 'text-layers': 'layer-button', colors: 'color-button', more: 'more-button', trace: 'trace-button' };
+ const traceLog = [];
+ const mode = () => root.dataset.mode;
+ const background = createSourceBackground(host);
+ let panel, frame = 0, queuedAt, needsPaint = true, exitRequested = false;
+ let session;
+ const clipboard = createClipboardControls(host, find('clipboard-feedback'), () => owns() ? session : null, () => setPanel(null));
+ const camera = createPreviewCamera({
+  viewport: find('preview-viewport'), artboard: find('artboard'), card,
+  zoomIn: find('zoom-in'), zoomOut: find('zoom-out'), mode, signal: abort.signal,
+ });
+ const pixelsPerUnit = Math.min(1, 8192 / card.width, 8192 / card.height, Math.sqrt(8000000 / (card.width * card.height)));
+ canvas.width = Math.max(1, Math.round(card.width * pixelsPerUnit));
+ canvas.height = Math.max(1, Math.round(card.height * pixelsPerUnit));
+ Object.assign(canvas.style, { width: card.width + 'px', height: card.height + 'px' });
+ const { x, y, w, h } = layer.value;
+ Object.assign(find('outline').style, {
+  left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px',
+ });
+ const heading = root.querySelector('h1');
+ heading.id = 'mobileRichTextTitle';
+ root.querySelector('.brand').textContent = title;
+ heading.textContent = 'Форматированный текст';
+ find('workspace').hidden = false;
+ find('tools').hidden = false;
+ host.setAttribute('autofocus', '');
+ find('about-button').hidden = true;
+ find('about').remove();
+ const cancel = document.createElement('button');
+ cancel.type = 'button';
+ cancel.textContent = 'Отменить правку';
+ find('more').append(cancel);
+ const message = document.createElement('p');
+ message.className = 'rich-message';
+ const recovery = document.createElement('div');
+ recovery.className = 'rich-recovery';
+ recovery.hidden = true;
+ const copy = document.createElement('button');
+ copy.type = 'button';
+ copy.textContent = 'Копировать неподтверждённый текст';
+ const restore = document.createElement('button');
+ restore.type = 'button';
+ restore.textContent = 'Восстановить подтверждённое';
+ const discard = document.createElement('button');
+ discard.type = 'button';
+ discard.textContent = 'Отменить правку';
+ const recoveryField = document.createElement('textarea');
+ recoveryField.setAttribute('aria-label', 'Неподтверждённый текст для копирования');
+ recoveryField.readOnly = true;
+ recoveryField.hidden = true;
+ recovery.append(copy, restore, discard, recoveryField);
+ notice.replaceChildren(message, recovery);
+ const notify = value => {
+  message.textContent = value;
+  notice.hidden = !value && recovery.hidden;
+ };
+ const round = value => Math.round(value * 100) / 100;
+ function trace(event, detail = {}) {
+  const view = window.visualViewport;
+  traceLog.push({
+   ms: round(performance.now()), event, mode: mode(), ...session?.traceState(),
+   viewport: [innerWidth, innerHeight, Math.round(view?.width ?? innerWidth), Math.round(view?.height ?? innerHeight)], ...detail,
+  });
+  if (traceLog.length > 240) traceLog.shift();
+ }
+ function schedulePreview(invalidate = true) {
+  if (invalidate) needsPaint = true;
+  if (!needsPaint || frame || mode() === 'text' || !owns()) return;
+  queuedAt = performance.now();
+  frame = requestAnimationFrame(() => {
+   frame = 0;
+   if (!owns() || mode() === 'text') return;
+   const start = performance.now(), context = canvas.getContext('2d');
+   if (!context) return notify('Предпросмотр недоступен.');
+   context.resetTransform();
+   context.clearRect(0, 0, canvas.width, canvas.height);
+   context.scale(canvas.width / card.width, canvas.height / card.height);
+   try {
+    context.save();
+    try { paint(context, layer.value); }
+    finally { context.restore(); }
+    needsPaint = false;
+    trace('preview', { paintMs: round(performance.now() - start), queuedToPaintMs: round(performance.now() - queuedAt) });
+   } catch (error) {
+    console.error(error);
+    notify('Не удалось обновить предпросмотр.');
+   }
+  });
+ }
+ function syncControls() {
+  syncTextControls(find, session, layer);
+  root.dataset.phase = session.phase;
+  const invalid = !owns();
+  const recovering = session.phase === 'recovery';
+  recovery.hidden = !(recovering || invalid || exitRequested && session.busy);
+  restore.hidden = invalid || !recovering;
+  discard.hidden = session.busy && !invalid;
+  if (invalid) notify('Слой изменился. Скопируйте текст и отмените правку.');
+  else if (recovering) notify('Ввод не подтверждён. Скопируйте его, восстановите текст или отмените правку.');
+  else if (exitRequested && session.busy) notify('Завершите ввод на клавиатуре, затем повторите действие.');
+  if (recovery.hidden && !recoveryField.hidden) {
+   recoveryField.hidden = true;
+   recoveryField.value = '';
+  }
+  notice.hidden = !message.textContent && recovery.hidden;
+  if (mode() === 'full' && !session.busy && !editing.inert) {
+   host.blur();
+   editing.inert = true;
+   find('back').focus({ preventScroll: true });
+  }
+ }
+ function setMode(next) {
+  root.dataset.mode = next;
+  find('tools').hidden = next === 'full';
+  find('return-bar').hidden = next !== 'full';
+  find('restore-preview').hidden = next !== 'text';
+  find('preview-controls').hidden = next !== 'combined';
+  editing.inert = false;
+  camera.update();
+  syncControls();
+  schedulePreview(false);
+  trace('mode');
+ }
+ function setPanel(next, resume = false) {
+  if (panel) {
+   find(panel).hidden = true;
+   find(panels[panel]).setAttribute('aria-expanded', 'false');
+  }
+  panel = next;
+  if (next) {
+   session.remember();
+   find(next).hidden = false;
+   find(panels[next]).setAttribute('aria-expanded', 'true');
+   if (next === 'trace') {
+    find('trace-data').value = traceLog.map(entry => JSON.stringify(entry)).join('\n');
+    find('copy-status').textContent = '';
+   }
+  } else if (resume && mode() !== 'full' && document.activeElement !== host) session.focus();
+  trace('panel', { panel });
+ }
+ function confirmExit(callback) {
+  if (!session.check()) {
+   setPanel(null);
+   exitRequested = true;
+   syncControls();
+   return;
+  }
+  callback();
+ }
+ function updateViewport() {
+  const viewport = window.visualViewport, height = viewport?.height ?? innerHeight;
+  root.style.setProperty('--view-height', height + 'px');
+  root.style.setProperty('--view-top', (viewport?.offsetTop ?? 0) + 'px');
+  root.toggleAttribute('data-short', height < 460);
+  root.toggleAttribute('data-very-short', height < 340);
+  trace('viewport');
+ }
+ function back(imeVisible) {
+  trace('back');
+  if (panel) setPanel(null, true);
+  else if (imeVisible && document.activeElement === host && !session.busy) {
+   session.remember();
+   host.blur();
+  } else if (mode() === 'full') {
+   setMode('combined');
+   session.focus();
+  } else confirmExit(() => finish(false));
+ }
+ function bind(id, listener) { listen(find(id), 'click', listener); }
+ for (const [name, id] of Object.entries(panels)) bind(id, () => {
+  if (session.busy) return;
+  if (name === 'clipboard') clipboard.message();
+  setPanel(panel === name ? null : name, panel === name);
+ });
+ for (const button of root.querySelectorAll('[data-close]')) listen(button, 'click', () => setPanel(null, true));
+ for (const button of root.querySelectorAll('[data-clipboard]')) listen(button, 'click', () => clipboard.run(button.dataset.clipboard));
+ for (const button of root.querySelectorAll('[data-source-background]')) listen(button, 'click', () => {
+  background.select(button.dataset.sourceBackground);
+  for (const choice of root.querySelectorAll('[data-source-background]')) choice.setAttribute('aria-pressed', String(choice === button));
+  setPanel(null, true);
+ });
+ for (const button of root.querySelectorAll('[data-color]')) {
+  button.style.setProperty('--swatch', button.dataset.color);
+  listen(button, 'click', () => {
+   session.format('color', button.dataset.color);
+   setPanel(null, true);
+  });
+ }
+ for (const item of layers) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = item.name;
+  if (item.current) button.setAttribute('aria-current', 'true');
+  button.disabled = item.locked;
+  if (item.fallback) button.textContent += ' · классический';
+  listen(button, 'click', () => {
+   if (item.current) setPanel(null, true);
+   else confirmExit(() => selectLayer(item.id));
+  });
+  find('text-layers').append(button);
+ }
+ bind('undo', () => session.travel(-1));
+ bind('redo', () => session.travel(1));
+ bind('bold', () => session.format('bold'));
+ bind('done', () => confirmExit(() => finish(false)));
+ bind('full', () => {
+  session.remember();
+  setPanel(null);
+  setMode('full');
+ });
+ bind('back', () => back(false));
+ bind('toggle', () => setMode('text'));
+ bind('restore-preview', () => setMode('combined'));
+ function copyField(field) {
+  if (document.execCommand('copy')) return true;
+  field.focus();
+  field.select();
+  return false;
+ }
+ bind('copy', () => {
+  const field = find('trace-data');
+  field.focus();
+  field.select();
+  find('copy-status').textContent = copyField(field) ? 'Скопировано' : 'Трасса выделена. Используйте «Копировать».';
+ });
+ listen(copy, 'click', async () => {
+  const value = owns() ? session.recoveryText() : layer.value.text;
+  try {
+   await navigator.clipboard.writeText(value);
+   if (!abort.signal.aborted) notify('Текст скопирован.');
+  } catch {
+   if (abort.signal.aborted) return;
+   if (session.busy) return notify('Завершите ввод на клавиатуре, чтобы выделить текст для копирования.');
+   recoveryField.value = value;
+   recoveryField.hidden = false;
+   recoveryField.focus();
+   recoveryField.select();
+   notify(copyField(recoveryField) ? 'Текст скопирован.' : 'Текст выделен. Используйте «Копировать».');
+  }
+ });
+ listen(restore, 'click', () => {
+  exitRequested = false;
+  notify('');
+  session.restoreConfirmed();
+  session.focus();
+ });
+ listen(discard, 'click', () => finish(true));
+ listen(cancel, 'click', () => confirmExit(() => finish(true)));
+ listen(root, 'cancel', event => { event.preventDefault(); back(false); });
+ listen(root, 'keydown', event => {
+  event.stopPropagation();
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.isComposing) {
+   event.preventDefault();
+   confirmExit(() => finish(false));
+  }
+ });
+ for (const target of [window, window.visualViewport].filter(Boolean)) listen(target, 'resize', updateViewport);
+ if (window.visualViewport) listen(window.visualViewport, 'scroll', updateViewport);
+ listen(host, 'focusin', viewportChanged);
+ listen(host, 'focusout', viewportChanged);
+ for (const type of ['loadingdone', 'loadingerror']) listen(document.fonts, type, () => schedulePreview());
+ keepTextFocus(root, host, () => session, abort.signal);
+ session = createSession(host, layer, changed => {
+  if (changed) {
+   background.update(layer.value);
+   schedulePreview();
+  }
+  if (session.phase === 'confirmed' && exitRequested) {
+   exitRequested = false;
+   notify('');
+  }
+  syncControls();
+ }, trace, { prepare, owns });
+ document.body.append(root);
+ root.showModal();
+ updateViewport();
+ background.update(layer.value, true);
+ camera.focus(layer.value);
+ syncControls();
+ session.focus();
+ schedulePreview();
+ trace('open');
+ return {
+  back, focus: session.focus, notify, schedulePreview, travel: session.travel,
+  check: session.check, invalidate: syncControls,
+  hasDraft: () => layer.history.index > 0 || session.phase !== 'confirmed' || !session.check(),
+  dispose() {
+   clipboard.invalidate();
+   session.dispose();
+   abort.abort();
+   cancelAnimationFrame(frame);
+   root.close();
+   root.remove();
+   canvas.width = canvas.height = 0;
+  },
+ };
+}

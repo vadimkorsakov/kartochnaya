@@ -433,7 +433,7 @@ test('native menu DOM event stays intact and a local cancellation preserves the 
 });
 
 test('background scores effective black, white and colored ink with mixed runs', async () => {
- const { chooseSourceBackground } = await import('../src/diagnostics/m21/source-background.mjs');
+ const { chooseSourceBackground } = await import('../src/editor/mobile-rich-text/source-background.mjs');
  for (const [textColor, theme] of [['#fff', 'dark'], ['#000000', 'light'], ['#f4d45a', 'dark'], ['#442283', 'light']]) {
   expect(chooseSourceBackground({ text: 'Текст', textColor })).toBe(theme);
  }

@@ -1,6 +1,6 @@
 import { clamp } from '../../core/primitives.mjs';
 
-export function createPreviewCamera({ viewport, artboard, card, zoomIn, zoomOut, mode }) {
+export function createPreviewCamera({ viewport, artboard, card, zoomIn, zoomOut, mode, signal }) {
  const { width, height } = card;
  let layer, manual;
  const pointers = new Map();
@@ -52,7 +52,7 @@ export function createPreviewCamera({ viewport, artboard, card, zoomIn, zoomOut,
    if (!g || mode() !== 'combined') return;
    const point = { x: g.box.left + g.box.width / 2, y: g.box.top + g.box.height / 2 };
    move(g, point, point, factor);
-  });
+  }, { signal });
  }
  // As on the main Canvas, track pointer positions and anchor relative zoom to
  // the current two-finger midpoint. Capture belongs only to the preview.
@@ -63,7 +63,7 @@ export function createPreviewCamera({ viewport, artboard, card, zoomIn, zoomOut,
   if (mode() !== 'combined' || pointers.size === 2) return;
   pointers.set(event.pointerId, position(event));
   viewport.setPointerCapture(event.pointerId);
- });
+ }, { signal });
  viewport.addEventListener('pointermove', event => {
   if (!pointers.has(event.pointerId) || mode() !== 'combined') return;
   const g = geometry();
@@ -75,11 +75,13 @@ export function createPreviewCamera({ viewport, artboard, card, zoomIn, zoomOut,
    const spread = distance(...before);
    if (spread > 0) move(g, midpoint(...before), midpoint(...after), distance(...after) / spread);
   } else move(g, before[0], after[0], 1);
- });
+ }, { signal });
  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  viewport.addEventListener(type, event => pointers.delete(event.pointerId));
+  viewport.addEventListener(type, event => pointers.delete(event.pointerId), { signal });
  }
- new ResizeObserver(render).observe(viewport);
+ const observer = new ResizeObserver(render);
+ observer.observe(viewport);
+ signal?.addEventListener('abort', () => observer.disconnect(), { once: true });
  return {
   focus(value) {
    layer = value;

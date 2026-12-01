@@ -41,7 +41,9 @@ export function createParagraphDOM(host) {
    while (index < styles.length && styles[index].end <= start) index++;
    return paragraph;
   });
-  host.replaceChildren(...paragraphs);
+  const fragment = document.createDocumentFragment();
+  for (const paragraph of paragraphs) fragment.append(paragraph);
+  host.replaceChildren(fragment);
  }
 
  function read() {

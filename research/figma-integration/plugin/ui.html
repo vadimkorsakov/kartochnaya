@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>КАРТОЧНАЯ ↔ Figma · F0</title>
+<style>
+  body { margin: 16px; color: var(--figma-color-text, #1d1d1d); background: var(--figma-color-bg, #fff); font: 13px/1.45 system-ui, sans-serif; }
+  section, details { margin-bottom: 14px; }
+  input, button { box-sizing: border-box; max-width: 100%; color: inherit; font: inherit; }
+  button, input:not([type=file]) { border: 1px solid var(--figma-color-border, #aaa); border-radius: 5px; background: var(--figma-color-bg, #fff); padding: 5px 8px; }
+  label { display: block; margin-top: 6px; }
+  input:not([type=file]) { width: 100%; }
+  output { display: block; margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  ul { max-height: 120px; overflow: auto; padding-left: 20px; }
+  a { color: var(--figma-color-text-brand, #2671d8); }
+</style>
+<section aria-label="Импорт">
+  <label for="package">Пакет из КАРТОЧНОЙ</label>
+  <input id="package" type="file" accept=".json,application/json">
+  <details>
+    <summary>Явная замена отсутствующих шрифтов</summary>
+    <label>Семейство <input id="family" placeholder="Inter" maxlength="200"></label>
+    <label>Начертание <input id="style" placeholder="Regular" maxlength="200"></label>
+  </details>
+  <button id="import">Импортировать</button>
+</section>
+<section aria-label="Экспорт">
+  <button id="export">Экспортировать выбранные фреймы</button>
+</section>
+<details>
+  <summary>Ручная проверка</summary>
+  <button id="probe">Создать графический тест</button>
+  <button id="png">Экспортировать PNG</button>
+</details>
+<a id="download" hidden>Скачать</a>
+<output id="status" role="status" aria-live="polite"></output>
+<ul id="warnings" aria-label="Предупреждения"></ul>
+<script>
+  const byId = id => document.getElementById(id);
+  const buttons = [...document.querySelectorAll('button')];
+  let downloadUrl;
+  function setBusy(busy) { buttons.forEach(button => { button.disabled = busy; }); }
+  function send(message) {
+    setBusy(true);
+    byId('status').textContent = 'Обработка…';
+    byId('warnings').replaceChildren();
+    byId('download').hidden = true;
+    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+    parent.postMessage({ pluginMessage: message }, '*');
+  }
+  byId('import').onclick = async () => {
+    const file = byId('package').files[0];
+    if (!file || file.size > 32 * 1024 * 1024) {
+      byId('status').textContent = 'Выберите файл JSON до 32 МиБ.';
+      return;
+    }
+    setBusy(true);
+    try {
+      send({ action: 'import', json: await file.text(), family: byId('family').value, style: byId('style').value });
+    } catch (error) {
+      setBusy(false);
+      byId('status').textContent = String(error);
+    }
+  };
+  for (const action of ['export', 'probe', 'png']) byId(action).onclick = () => send({ action });
+  window.addEventListener('message', event => {
+    if (event.source !== parent || !event.data?.pluginMessage) return;
+    const { status, diagnostics, json, png } = event.data.pluginMessage;
+    setBusy(false);
+    byId('status').textContent = status;
+    for (const item of (diagnostics ?? []).slice(0, 100)) {
+      const li = document.createElement('li');
+      li.textContent = [item.code, item.node, item.detail].filter(Boolean).join(' · ');
+      byId('warnings').append(li);
+    }
+    if (diagnostics?.length > 100) {
+      const li = document.createElement('li');
+      li.textContent = 'Всего предупреждений: ' + diagnostics.length;
+      byId('warnings').append(li);
+    }
+    if (json || png) {
+      const link = byId('download');
+      downloadUrl = URL.createObjectURL(new Blob([json ?? png], { type: json ? 'application/json' : 'image/png' }));
+      link.href = downloadUrl;
+      link.download = json ? 'kartochnaya-figma-f0.json' : 'figma-f0.png';
+      link.hidden = false;
+    }
+  });
+</script>
+</html>

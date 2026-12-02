@@ -1,0 +1,21 @@
+{
+  "name": "kartochnaya-figma-f0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "npm run typecheck && node build.mjs",
+    "test": "node --test *.test.ts",
+    "bench": "node --expose-gc bench.ts"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "1.143.0",
+    "@types/node": "24.10.1",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.0.1",
+    "fflate": "0.8.2"
+  }
+}

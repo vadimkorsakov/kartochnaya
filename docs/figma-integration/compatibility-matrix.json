@@ -1,0 +1,3444 @@
+{
+  "version": "0.1",
+  "base": "bbf79f448f2b4df817270e3b72cb918a6dd6710e",
+  "total": 127,
+  "evidence": {
+    "model": "[01 · исходная модель](01-current-model-audit.md)",
+    "api": "[02 · Plugin API](02-figma-api-feasibility.md)",
+    "types": "[02 · TypeScript 1.143.0](02-figma-api-feasibility.md)",
+    "local": "[10 · локальный прототип](10-spike-results.md)",
+    "mcp": "[10 · нативный сценарий MCP](10-spike-results.md)",
+    "hyp": "[12 · физическая проверка](12-manual-acceptance.md)"
+  },
+  "features": [
+    {
+      "key": "position",
+      "section": "Структура",
+      "feature": "Координаты дробные и отрицательные",
+      "kartochnaya": "x,y",
+      "figma": "relativeTransform",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Перевести локальную матрицу в систему холста",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "size",
+      "section": "Структура",
+      "feature": "Размер и bounds",
+      "kartochnaya": "w,h; контур painter",
+      "figma": "width,height, absoluteBoundingBox, absoluteRenderBounds",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Сравнивать локальные размеры и render bounds отдельно",
+      "priority": 1,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "pivot",
+      "section": "Структура",
+      "feature": "Точка привязки и центр вращения",
+      "kartochnaya": "центр w/h",
+      "figma": "аффинная матрица",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Учитывать смещение центра в обе стороны",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "rotation",
+      "section": "Структура",
+      "feature": "Вращение",
+      "kartochnaya": "rotation, Canvas y вниз",
+      "figma": "relativeTransform",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Матрица, а не присвоение угла из UI",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "flip",
+      "section": "Структура",
+      "feature": "Отражение и отрицательный масштаб",
+      "kartochnaya": "flipX/Y",
+      "figma": "отрицательный детерминант",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Сохранить ось как метку только при неизменной матрице",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "scale",
+      "section": "Структура",
+      "feature": "Масштаб",
+      "kartochnaya": "w/h и размеры paint",
+      "figma": "resize, scale",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Разложить масштабы осей; отдельно text/stroke",
+      "priority": 1,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "shear",
+      "section": "Структура",
+      "feature": "Shear",
+      "kartochnaya": "геометрия без shear",
+      "figma": "общая affine",
+      "toFigma": "F",
+      "toKartochnaya": "D",
+      "conversionAndLimits": "Контур/растр слоя либо предупреждение",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      }
+    },
+    {
+      "key": "nest-transform",
+      "section": "Структура",
+      "feature": "Вложенные матрицы",
+      "kartochnaya": "геометрия листьев в холсте",
+      "figma": "absoluteTransform",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "inv(root) × absolute; исключить размещение самого фрейма",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "group",
+      "section": "Структура",
+      "feature": "Группы и вложенность",
+      "kartochnaya": "groups, groupId, parentId",
+      "figma": "GroupNode",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Вложить непрерывные интервалы; группы Figma через рассчитанные матрицы",
+      "priority": 1,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "group-interleaved",
+      "section": "Структура",
+      "feature": "Перемежающиеся группы",
+      "kartochnaya": "плоский стек",
+      "figma": "поддерево рисуется целиком",
+      "toFigma": "C",
+      "toKartochnaya": "F",
+      "conversionAndLimits": "Развернуть группу с флагами наследования в прежнем z-порядке",
+      "priority": 2,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      }
+    },
+    {
+      "key": "group-empty",
+      "section": "Структура",
+      "feature": "Пустые группы",
+      "kartochnaya": "группа без потомков",
+      "figma": "Frame без fill или omit",
+      "toFigma": "C",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Пустой прозрачный контейнер с меткой либо пропуск",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "stack",
+      "section": "Структура",
+      "feature": "Наложение и очередность",
+      "kartochnaya": "elements снизу вверх",
+      "figma": "children снизу вверх",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Соблюдать порядок; проверить Auto Layout counter-axis stroke/z-order отдельно",
+      "priority": 1,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "name",
+      "section": "Структура",
+      "feature": "Имена",
+      "kartochnaya": "name/title/label",
+      "figma": "name",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Сохранить строки, дубликаты разрешены",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "visible",
+      "section": "Структура",
+      "feature": "Видимость",
+      "kartochnaya": "visible и предки",
+      "figma": "visible и предки",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Скрытые узлы входят в пакет",
+      "priority": 1,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "locked",
+      "section": "Структура",
+      "feature": "Блокировка",
+      "kartochnaya": "locked и предки",
+      "figma": "locked и предки",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Флаг слоя и флаг контейнера",
+      "priority": 1,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "opacity",
+      "section": "Структура",
+      "feature": "Прозрачность слоя",
+      "kartochnaya": "0..100",
+      "figma": "0..1",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Нормировать; не умножать paint opacity дважды",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "group-opacity",
+      "section": "Структура",
+      "feature": "Прозрачность группы",
+      "kartochnaya": "нет группового буфера модели",
+      "figma": "group.opacity",
+      "toFigma": "F",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Точное схлопывание требует буфера на пересечениях; допускается локальный растр",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "background",
+      "section": "Структура",
+      "feature": "Фон, альфа и весь холст",
+      "kartochnaya": "background, backgroundAlpha",
+      "figma": "Frame fills",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Однотонный paint фона; сложный фон отдельным нижним слоем",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "canvas-clip",
+      "section": "Структура",
+      "feature": "Обрезка за границей",
+      "kartochnaya": "полотно конечного размера",
+      "figma": "clipsContent",
+      "toFigma": "A",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Сохранять слой за границей; помечать добавленную обрезку",
+      "priority": 1,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "nested-frame",
+      "section": "Структура",
+      "feature": "Вложенные фреймы",
+      "kartochnaya": "группы и плоский холст",
+      "figma": "FrameNode",
+      "toFigma": "C",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Группа + подложка; clipping/opacity отдельными операциями",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "project",
+      "section": "Структура",
+      "feature": "Проект и папки ресурсов",
+      "kartochnaya": "projects + docs + resources",
+      "figma": "Page/section + manifest",
+      "toFigma": "E",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Связь проекта ограничить меткой, никаких соседних записей",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "series",
+      "section": "Структура",
+      "feature": "Серия слайдов",
+      "kartochnaya": "card.slides + activeSlideIndex",
+      "figma": "несколько FrameNode",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Серия/порядок в package; вкладка и root mirror локальны",
+      "priority": 2,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "template",
+      "section": "Структура",
+      "feature": "Шаблон",
+      "kartochnaya": "doc type template",
+      "figma": "FrameNode + role",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Копия шаблона, тип — происхождение",
+      "priority": 2,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "editor-hints",
+      "section": "Структура",
+      "feature": "Палитра, направляющие, title layer, collapsed",
+      "kartochnaya": "palette/rulers/isTitleLayer/collapsed",
+      "figma": "нет единой семантики",
+      "toFigma": "E",
+      "toKartochnaya": "F",
+      "conversionAndLimits": "Переносить только необходимое для восстановления своей модели",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      },
+      "toKartochnayaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      }
+    },
+    {
+      "key": "rect",
+      "section": "Фигуры",
+      "feature": "Прямоугольник",
+      "kartochnaya": "rect, corner",
+      "figma": "RectangleNode",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Прямоугольник остаётся параметрическим",
+      "priority": 1,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "ellipse",
+      "section": "Фигуры",
+      "feature": "Круг и эллипс",
+      "kartochnaya": "circle/ellipse с независимыми w/h",
+      "figma": "EllipseNode",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Только полный эллипс",
+      "priority": 1,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "triangle",
+      "section": "Фигуры",
+      "feature": "Треугольник",
+      "kartochnaya": "triangle с фиксированными вершинами",
+      "figma": "Polygon 3 / Vector",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Проверить геометрию вершин для заданных w/h",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "hexagon",
+      "section": "Фигуры",
+      "feature": "Шестиугольник",
+      "kartochnaya": "hexagon, точки четвертей на грани",
+      "figma": "Polygon 6 / Vector",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Совпадение формы проверяется по контуру",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "pentagon",
+      "section": "Фигуры",
+      "feature": "Пятиугольник",
+      "kartochnaya": "pentagon",
+      "figma": "Polygon 5 / Vector",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Проверить конструкцию bounds и положение вершин",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "octagon",
+      "section": "Фигуры",
+      "feature": "Восьмиугольник",
+      "kartochnaya": "octagon",
+      "figma": "Polygon 8 / Vector",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Явная ориентация и контур",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "star",
+      "section": "Фигуры",
+      "feature": "Звезда",
+      "kartochnaya": "star 5 лучей, ratio 0.4",
+      "figma": "StarNode",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Custom ratio при импорте переходит в vector",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "diamond",
+      "section": "Фигуры",
+      "feature": "Ромб",
+      "kartochnaya": "diamond",
+      "figma": "VectorNode",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Четыре нормализованные вершины; исходный режим в метке",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "parallelogram",
+      "section": "Фигуры",
+      "feature": "Параллелограмм",
+      "kartochnaya": "parallelogram",
+      "figma": "VectorNode",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Явный path; фиксированный наклон при возврате только по совпадению",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "trapezoid",
+      "section": "Фигуры",
+      "feature": "Трапеция",
+      "kartochnaya": "trapezoid",
+      "figma": "VectorNode",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Явный path из painter",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "chevron",
+      "section": "Фигуры",
+      "feature": "Шеврон",
+      "kartochnaya": "chevron",
+      "figma": "VectorNode",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Шесть вершин; открыть редактирование контура",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "arrow",
+      "section": "Фигуры",
+      "feature": "Стрелка",
+      "kartochnaya": "arrow заполненная",
+      "figma": "VectorNode",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Отличать от штрихового наконечника",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "cross",
+      "section": "Фигуры",
+      "feature": "Крест",
+      "kartochnaya": "cross",
+      "figma": "VectorNode",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Замкнутый path из вершин",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "heart",
+      "section": "Фигуры",
+      "feature": "Сердце",
+      "kartochnaya": "heart Bézier",
+      "figma": "VectorNode",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Сохранить ручки и видимый контур",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "speech",
+      "section": "Фигуры",
+      "feature": "Облачко",
+      "kartochnaya": "speech два подконтура",
+      "figma": "VectorNode / Group",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Проверить winding и прозрачность в перекрытии",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "semicircle",
+      "section": "Фигуры",
+      "feature": "Полуэллипс",
+      "kartochnaya": "semicircle",
+      "figma": "Ellipse arc / Vector",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Проверить угол, центр и алгоритм эллипса",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "bezier",
+      "section": "Фигуры",
+      "feature": "Контур пера",
+      "kartochnaya": "pathNodes, pathClosed",
+      "figma": "vectorPaths/vectorNetwork",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Сохранить ручки и открытость; для сложной сети сохранить vector",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "catalog",
+      "section": "Фигуры",
+      "feature": "Вектор и пользовательский каталог",
+      "kartochnaya": "vectorD/Parts/ViewBox/Line/Id",
+      "figma": "VectorNode/group",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Нормализовать viewBox и локальные матрицы; привязка к каталогу опциональна",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "ink-vector",
+      "section": "Фигуры",
+      "feature": "Кисть, перо и штриховые профили",
+      "kartochnaya": "inkTool/inkPoints/inkProfile",
+      "figma": "VectorNode/outline",
+      "toFigma": "B",
+      "toKartochnaya": "D",
+      "conversionAndLimits": "Контур round; текстурные профили запечь по одному слою",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      }
+    },
+    {
+      "key": "boolean",
+      "section": "Фигуры",
+      "feature": "Булевы операции",
+      "kartochnaya": "контур/части",
+      "figma": "BooleanOperationNode",
+      "toFigma": "F",
+      "toKartochnaya": "D",
+      "conversionAndLimits": "Прочитать итоговую геометрию без изменения исходника",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      }
+    },
+    {
+      "key": "rounding",
+      "section": "Фигуры",
+      "feature": "Единое скругление",
+      "kartochnaya": "corner",
+      "figma": "cornerRadius",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Ограничить половиной меньшей стороны",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "separate-corners",
+      "section": "Фигуры",
+      "feature": "Раздельные углы и smoothing",
+      "kartochnaya": "только один corner",
+      "figma": "индивидуальные радиусы и smoothing",
+      "toFigma": "F",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Контур с Bézier; потеря параметрических ручек",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "arcs",
+      "section": "Фигуры",
+      "feature": "Дуги и кольца",
+      "kartochnaya": "некоторые примитивы/вектор",
+      "figma": "Ellipse.arcData",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Неподдерживаемую дугу выразить вектором",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "solid",
+      "section": "Заливки",
+      "feature": "Цвет и alpha",
+      "kartochnaya": "hex, fillOpacity",
+      "figma": "SolidPaint, opacity",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "RGB и проценты; векторный цвет не смешивать с общей alpha слоя",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "gradient-linear",
+      "section": "Заливки",
+      "feature": "Линейный градиент",
+      "kartochnaya": "gradientStart/End/Stops + legacy angle",
+      "figma": "GRADIENT_LINEAR",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Преобразовать вектор и нормализованную матрицу; тест не квадратный",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "gradient-radial",
+      "section": "Заливки",
+      "feature": "Радиальный градиент",
+      "kartochnaya": "центр A, радиус distance(A,B)",
+      "figma": "GRADIENT_RADIAL",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Круг в px превращается в эллипс в нормализованных единицах",
+      "priority": 2,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "gradient-extended",
+      "section": "Заливки",
+      "feature": "Ромбический и угловой",
+      "kartochnaya": "аналог отсутствует",
+      "figma": "GRADIENT_DIAMOND/ANGULAR",
+      "toFigma": "F",
+      "toKartochnaya": "D",
+      "conversionAndLimits": "Локальный растр paint или пропуск с предупреждением",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      }
+    },
+    {
+      "key": "gradient-stops",
+      "section": "Заливки",
+      "feature": "Stops, порядок и прозрачность",
+      "kartochnaya": "pos 0..100, color, alpha",
+      "figma": "position 0..1, RGBA",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Стабильная сортировка; проверить совпадающие позиции и premultiplied RGBA",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "color-space",
+      "section": "Заливки",
+      "feature": "Цветовой профиль и интерполяция",
+      "kartochnaya": "CSS/Canvas hex",
+      "figma": "RGB Figma и настройки профиля файла",
+      "toFigma": "U",
+      "toKartochnaya": "U",
+      "conversionAndLimits": "Сравнить sRGB / P3, градиент и полупрозрачную композицию",
+      "priority": 2,
+      "evidence": "hyp",
+      "source": "12-manual-acceptance.md",
+      "toFigmaDetails": {
+        "visual": "измерений недостаточно",
+        "editability": "не определена",
+        "roundTrip": "не определена",
+        "metadata": "определить после проверки",
+        "fallback": "приёмка до допуска в релиз"
+      },
+      "toKartochnayaDetails": {
+        "visual": "измерений недостаточно",
+        "editability": "не определена",
+        "roundTrip": "не определена",
+        "metadata": "определить после проверки",
+        "fallback": "приёмка до допуска в релиз"
+      }
+    },
+    {
+      "key": "multiple-paints",
+      "section": "Заливки",
+      "feature": "Несколько paints и strokes",
+      "kartochnaya": "одна заливка/обводка",
+      "figma": "массивы Paint",
+      "toFigma": "F",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Дублировать геометрию на paint; связь редактирования теряется",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "stroke",
+      "section": "Заливки",
+      "feature": "Толщина и центр",
+      "kartochnaya": "strokeWidth, canvas center",
+      "figma": "strokeWeight, CENTER",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Равномерная толщина и самостоятельная alpha",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "stroke-align",
+      "section": "Заливки",
+      "feature": "Inside / outside",
+      "kartochnaya": "Canvas center",
+      "figma": "strokeAlign",
+      "toFigma": "F",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Перестроить путь/контур; простой stroke совпадает только в центре",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "stroke-dash",
+      "section": "Заливки",
+      "feature": "Пунктир и точки",
+      "kartochnaya": "strokeStyle, длины от толщины",
+      "figma": "dashPattern, strokeCap",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Обратно классифицировать только известные паттерны",
+      "priority": 2,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "stroke-cap",
+      "section": "Заливки",
+      "feature": "Концы, miter и join",
+      "kartochnaya": "butt/miter или round по контексту",
+      "figma": "strokeCap, strokeJoin, miterLimit",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Сохранить простые значения; контур произвольного штриха",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "blend",
+      "section": "Заливки",
+      "feature": "Режимы смешивания",
+      "kartochnaya": "blendMode Canvas",
+      "figma": "BlendMode Figma",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Whitelist равнозначных режимов; проверить порядок и группу",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "image",
+      "section": "Ресурсы",
+      "feature": "Встроенное изображение",
+      "kartochnaya": "imageSrc data URL",
+      "figma": "ImagePaint и imageHash",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Обрабатывать байты, separate asset; валидировать размеры",
+      "priority": 1,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "project-resource",
+      "section": "Ресурсы",
+      "feature": "Ресурс проекта",
+      "kartochnaya": "resource src копируется в imageSrc",
+      "figma": "ImagePaint",
+      "toFigma": "B",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Ограничить выбранными слоями; исходный каталог по согласию",
+      "priority": 2,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "raster",
+      "section": "Ресурсы",
+      "feature": "Растровый слой",
+      "kartochnaya": "rasterSrc",
+      "figma": "ImagePaint",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Сохранить исходный доступный растр и редактируемую рамку",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "repeat",
+      "section": "Ресурсы",
+      "feature": "Дедупликация и переиспользование",
+      "kartochnaya": "несколько одинаковых src",
+      "figma": "imageHash",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "SHA-256 байтов, одно изображение на пакет, лимит разворачивания",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "image-codec",
+      "section": "Ресурсы",
+      "feature": "WebP, PNG, JPEG, GIF",
+      "kartochnaya": "обычный импорт после WebP-компрессии",
+      "figma": "createImage PNG/JPEG/GIF",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Нужен транскод WebP; оригинал и производную различать; анимацию оговорить",
+      "priority": 1,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "image-crop",
+      "section": "Ресурсы",
+      "feature": "Fit/fill, zoom, crop offset",
+      "kartochnaya": "imageFit/cropX/Y/Zoom",
+      "figma": "FIT/FILL/CROP + imageTransform",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Вывести нормализованное image-to-node отображение, протестировать zoom ниже cover",
+      "priority": 2,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "image-rotate",
+      "section": "Ресурсы",
+      "feature": "Внутренний поворот изображения",
+      "kartochnaya": "cropRotation, центр изображения",
+      "figma": "imageTransform/rotation",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Композиция вокруг центра в системе изображения",
+      "priority": 2,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "image-alpha",
+      "section": "Ресурсы",
+      "feature": "Прозрачность и отражения",
+      "kartochnaya": "fillOpacity, flip слоя",
+      "figma": "paint opacity + transform",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Разделить прозрачность слоя и ресурса",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "image-filters",
+      "section": "Ресурсы",
+      "feature": "Фильтры и цветокоррекция",
+      "kartochnaya": "эффекты/растр",
+      "figma": "image filters",
+      "toFigma": "D",
+      "toKartochnaya": "D",
+      "conversionAndLimits": "Запечь производную с ссылкой на доступный исходник",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      },
+      "toKartochnayaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      }
+    },
+    {
+      "key": "image-tiles",
+      "section": "Ресурсы",
+      "feature": "Тайлинг",
+      "kartochnaya": "аналог отсутствует",
+      "figma": "TILE",
+      "toFigma": "F",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Повтор внутри рамки; лимит узлов, иначе растр paint",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "fx-drop",
+      "section": "Эффекты",
+      "feature": "Внешняя тень",
+      "kartochnaya": "dropShadow",
+      "figma": "DROP_SHADOW",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Калибровать radius, spread и alpha, помнить порядок эффектов",
+      "priority": 2,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "fx-inner",
+      "section": "Эффекты",
+      "feature": "Внутренняя тень",
+      "kartochnaya": "innerShadow",
+      "figma": "INNER_SHADOW",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Проверять маску и premultiplied alpha",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "fx-layerblur",
+      "section": "Эффекты",
+      "feature": "Размытие слоя",
+      "kartochnaya": "layerBlur",
+      "figma": "LAYER_BLUR",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Оценить границы и режимы progressive blur",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "fx-backblur",
+      "section": "Эффекты",
+      "feature": "Размытие фона",
+      "kartochnaya": "backgroundBlur читает backdrop",
+      "figma": "BACKGROUND_BLUR",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Только одинаковый порядок и контекст композиции",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "fx-gauss",
+      "section": "Эффекты",
+      "feature": "Гауссово размытие",
+      "kartochnaya": "gaussianBlur",
+      "figma": "LAYER_BLUR / группа",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Профиль blur и отступ тестировать; область — отдельный случай",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "fx-pixelate",
+      "section": "Эффекты",
+      "feature": "Пикселизация",
+      "kartochnaya": "pixelate blockSize",
+      "figma": "визуальная декорация",
+      "toFigma": "D",
+      "toKartochnaya": "F",
+      "conversionAndLimits": "Запечь только слой или область при разрешении",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      },
+      "toKartochnayaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      }
+    },
+    {
+      "key": "fx-noise",
+      "section": "Эффекты",
+      "feature": "Шум",
+      "kartochnaya": "noise, seed/density/amount",
+      "figma": "NOISE",
+      "toFigma": "C",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Сохранить поля; различается генератор и форма шума",
+      "priority": 3,
+      "evidence": "types",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "fx-texture",
+      "section": "Эффекты",
+      "feature": "Текстура",
+      "kartochnaya": "texture",
+      "figma": "TEXTURE",
+      "toFigma": "C",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Оценить геометрию края и плотность; предлагать fallback",
+      "priority": 3,
+      "evidence": "types",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "fx-glass",
+      "section": "Эффекты",
+      "feature": "Стекло",
+      "kartochnaya": "glass с backdrop",
+      "figma": "GLASS",
+      "toFigma": "C",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Проверить размер, глубину, дисперсию и соседние слои",
+      "priority": 3,
+      "evidence": "types",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "fx-tglow",
+      "section": "Эффекты",
+      "feature": "Подсветка",
+      "kartochnaya": "textGlow",
+      "figma": "DROP_SHADOW или несколько",
+      "toFigma": "C",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Ограничить spread и выбрать локальное приближение",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "fx-techo",
+      "section": "Эффекты",
+      "feature": "Эхо",
+      "kartochnaya": "textEcho",
+      "figma": "слои текста/векторы",
+      "toFigma": "C",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Производные от текста требуют пересборки после редактирования",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "fx-tback",
+      "section": "Эффекты",
+      "feature": "Фон текста",
+      "kartochnaya": "textBackdrop",
+      "figma": "плашки по строкам",
+      "toFigma": "C",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Сохранять TextNode, обновление плашек по явной команде",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "fx-tcombine",
+      "section": "Эффекты",
+      "feature": "Совмещение",
+      "kartochnaya": "textCombine",
+      "figma": "несколько слоёв",
+      "toFigma": "C",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Разделить нативный текст и декоративные копии",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "fx-tglitch",
+      "section": "Эффекты",
+      "feature": "Искажение",
+      "kartochnaya": "textGlitch",
+      "figma": "вектор/растр",
+      "toFigma": "D",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Растеризовать только эффект/слой по выбору",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "fx-legacyglow",
+      "section": "Эффекты",
+      "feature": "Свечение mobile",
+      "kartochnaya": "mobileGlow, mobileGlowColor",
+      "figma": "тень без смещения",
+      "toFigma": "C",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Калибровать radius, сохранять legacy flag только по метаданным",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "fx-legacyback",
+      "section": "Эффекты",
+      "feature": "Плашка mobile",
+      "kartochnaya": "mobileBackground + отступ/цвет",
+      "figma": "плашка и TextNode",
+      "toFigma": "C",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Предупреждать при изменении длины текста",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "fx-outline",
+      "section": "Эффекты",
+      "feature": "Контур mobile",
+      "kartochnaya": "strokeWidth",
+      "figma": "TextNode.strokes",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Общий штрих текста; диапазоны отдельно",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "fx-region",
+      "section": "Эффекты",
+      "feature": "Эффекты области и коррекция",
+      "kartochnaya": "isFxRegion, canvas mask",
+      "figma": "композиция нижних слоёв",
+      "toFigma": "D",
+      "toKartochnaya": "F",
+      "conversionAndLimits": "Локальный компенсирующий растр/пропуск, без полной растеризации",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      },
+      "toKartochnayaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      }
+    },
+    {
+      "key": "fx-stack",
+      "section": "Эффекты",
+      "feature": "Порядок/маска/opacity эффекта",
+      "kartochnaya": "effects, maskSrc, enabled",
+      "figma": "effects массив, mask sibling",
+      "toFigma": "C",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Проверка порядка буферов; эффекты группы сохранить отдельно",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "mask-alpha",
+      "section": "Маски",
+      "feature": "Пиксельная маска слоя",
+      "kartochnaya": "layerMaskSrc модели в координатах холста",
+      "figma": "ALPHA/LUMINANCE image mask",
+      "toFigma": "C",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Перегнать серый в alpha; wrapper и точные трансформации",
+      "priority": 2,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "mask-vector",
+      "section": "Маски",
+      "feature": "Векторная маска",
+      "kartochnaya": "контур выделения в PNG",
+      "figma": "VECTOR mask",
+      "toFigma": "D",
+      "toKartochnaya": "D",
+      "conversionAndLimits": "Сохранить фигуру отдельно или дискретизировать PNG",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      },
+      "toKartochnayaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      }
+    },
+    {
+      "key": "mask-invert",
+      "section": "Маски",
+      "feature": "Инверсия",
+      "kartochnaya": "инвертированные пиксели",
+      "figma": "отрицание через геометрию/PNG",
+      "toFigma": "C",
+      "toKartochnaya": "D",
+      "conversionAndLimits": "Инверсия в пределах целевого холста",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "визуальная копия отдельного объекта",
+        "editability": "положение/контур; потеря исходных параметров",
+        "roundTrip": "только с достоверной исходной семантикой",
+        "metadata": "описание fallback, источник при согласии",
+        "fallback": "локальный вектор или растр"
+      }
+    },
+    {
+      "key": "mask-links",
+      "section": "Маски",
+      "feature": "Обтравка и маски изображения/текста",
+      "kartochnaya": "clipped/clipBaseId",
+      "figma": "группа с mask sibling",
+      "toFigma": "C",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Изолировать siblings и сохранить видимую базу отдельно",
+      "priority": 2,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "mask-nested",
+      "section": "Маски",
+      "feature": "Маски групп и вложенные маски",
+      "kartochnaya": "маски листьев; group link",
+      "figma": "группы, vector/alpha mask",
+      "toFigma": "C",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Перевести каждый контекст в local space; сплющивание только по выбору",
+      "priority": 3,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "text-plain",
+      "section": "Текст",
+      "feature": "Источник и UTF-16",
+      "kartochnaya": "text",
+      "figma": "characters",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "Без вставки переносов; сохранить пустые строки и ZWJ",
+      "priority": 1,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "text-family",
+      "section": "Текст",
+      "feature": "Семейство и начертание",
+      "kartochnaya": "fontFamily, weight/style",
+      "figma": "FontName и доступные faces",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Точное совпадение или явная замена; отсутствующий font preflight",
+      "priority": 1,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-size",
+      "section": "Текст",
+      "feature": "Кегль",
+      "kartochnaya": "fontSize / runs unit px",
+      "figma": "fontSize",
+      "toFigma": "A",
+      "toKartochnaya": "A",
+      "conversionAndLimits": "При fit взять effective style size, исходную базу хранить отдельно",
+      "priority": 1,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      },
+      "toKartochnayaDetails": {
+        "visual": "близкое при штатном рендере",
+        "editability": "полная",
+        "roundTrip": "нативные поля",
+        "metadata": "обычно без метаданных",
+        "fallback": "сообщить об ошибке"
+      }
+    },
+    {
+      "key": "text-axis",
+      "section": "Текст",
+      "feature": "Оси вариативных шрифтов",
+      "kartochnaya": "семейство/вес/курсив",
+      "figma": "variationSettings",
+      "toFigma": "U",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Непроверенные оси пакетировать отдельно; обратный статический face",
+      "priority": 3,
+      "evidence": "types",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "измерений недостаточно",
+        "editability": "не определена",
+        "roundTrip": "не определена",
+        "metadata": "определить после проверки",
+        "fallback": "приёмка до допуска в релиз"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "text-ranges",
+      "section": "Текст",
+      "feature": "Смешанные размеры, шрифты, цвет и прозрачность",
+      "kartochnaya": "textRuns, fillOpacity",
+      "figma": "setRange*, getStyledTextSegments",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Свернуть sparse overrides в эффективные сегменты",
+      "priority": 1,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-track",
+      "section": "Текст",
+      "feature": "Трекинг",
+      "kartochnaya": "letterSpacing px",
+      "figma": "PIXELS/PERCENT",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Проценты переводить по effective fontSize",
+      "priority": 1,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-leading",
+      "section": "Текст",
+      "feature": "Межстрочный интервал",
+      "kartochnaya": "lineHeight множитель",
+      "figma": "PERCENT/PIXELS/AUTO",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "AUTO приблизить при reverse; сверить реальный line box",
+      "priority": 1,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-align",
+      "section": "Текст",
+      "feature": "Выравнивание горизонтальное, vertical и justify",
+      "kartochnaya": "textAlign/verticalAlign",
+      "figma": "оба textAlign*",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Сравнить оправку, строки и baseline",
+      "priority": 1,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-box",
+      "section": "Текст",
+      "feature": "Фиксированный блок и авторазмер",
+      "kartochnaya": "w/h, fixed",
+      "figma": "textAutoResize",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Передавать вычисленные размеры; обратный авторазмер запечь",
+      "priority": 1,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-autofit",
+      "section": "Текст",
+      "feature": "Автоподбор кегля",
+      "kartochnaya": "autoFontSize, textRunsBaseFontSize",
+      "figma": "фиксированный кегль/размер фрейма",
+      "toFigma": "B",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Показать эффективный размер; метаданные условны",
+      "priority": 2,
+      "evidence": "local",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "text-unicode-layout",
+      "section": "Текст",
+      "feature": "Перенос, пробелы, shaping, bidi",
+      "kartochnaya": "layout Canvas, редакторская проекция",
+      "figma": "движок Figma",
+      "toFigma": "U",
+      "toKartochnaya": "U",
+      "conversionAndLimits": "Проверять строки, глиф-метрики, grapheme и видимый overflow",
+      "priority": 1,
+      "evidence": "hyp",
+      "source": "12-manual-acceptance.md",
+      "toFigmaDetails": {
+        "visual": "измерений недостаточно",
+        "editability": "не определена",
+        "roundTrip": "не определена",
+        "metadata": "определить после проверки",
+        "fallback": "приёмка до допуска в релиз"
+      },
+      "toKartochnayaDetails": {
+        "visual": "измерений недостаточно",
+        "editability": "не определена",
+        "roundTrip": "не определена",
+        "metadata": "определить после проверки",
+        "fallback": "приёмка до допуска в релиз"
+      }
+    },
+    {
+      "key": "text-decoration",
+      "section": "Текст",
+      "feature": "Подчёркивание и зачёркивание",
+      "kartochnaya": "underline, strikethrough",
+      "figma": "TextDecoration",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Совмещённые декорации выбрать явно/декорировать отдельно",
+      "priority": 1,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-underline",
+      "section": "Текст",
+      "feature": "Волнистое/точки/цвет/толщина/отступ",
+      "kartochnaya": "underlineDetails",
+      "figma": "setRangeTextDecoration*",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Проверять единицы px/%, skip ink и форму волн",
+      "priority": 2,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-index",
+      "section": "Текст",
+      "feature": "Верхние/нижние индексы",
+      "kartochnaya": "baselineShift: super/sub",
+      "figma": "OpenType features или отдельный слой",
+      "toFigma": "C",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Шрифтовые glyphs не гарантированы; проверять вертикальные метрики",
+      "priority": 3,
+      "evidence": "types",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "text-case",
+      "section": "Текст",
+      "feature": "Пять режимов регистра",
+      "kartochnaya": "original/upper/lower/title/sentence",
+      "figma": "ORIGINAL/UPPER/LOWER/TITLE/SMALL_CAPS…",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Согласовать локали; sentence/small caps требуют компромисса",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-lists",
+      "section": "Текст",
+      "feature": "Базовые списки",
+      "kartochnaya": "paragraphRuns",
+      "figma": "setRangeListOptions",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Тип абзаца и допустимые уровни отступа; текст без маркеров",
+      "priority": 2,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-markers",
+      "section": "Текст",
+      "feature": "Пресеты, номера, Unicode и независимые paint/размер",
+      "kartochnaya": "listMarker/listCounterStyle/listStart/listMarker*",
+      "figma": "нет эквивалента параметров",
+      "toFigma": "E",
+      "toKartochnaya": "F",
+      "conversionAndLimits": "Редактируемый текст; составные маркеры только по выбору",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      },
+      "toKartochnayaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      }
+    },
+    {
+      "key": "text-indent",
+      "section": "Текст",
+      "feature": "Висячие отступы и интервалы",
+      "kartochnaya": "listIndent/listGap/listItemSpacing",
+      "figma": "indentation/listSpacing",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Дискретные уровни 0..5 против пикселей; предупреждать",
+      "priority": 2,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-typography",
+      "section": "Текст",
+      "feature": "Автотипографика, дроби, время",
+      "kartochnaya": "typography, projection",
+      "figma": "OpenType subset / Unicode",
+      "toFigma": "E",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Сохранить исходный текст и флаги, не применять декоративный текст поверх",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "text-gradient",
+      "section": "Текст",
+      "feature": "Градиент и изображение в тексте",
+      "kartochnaya": "fillType gradient/image",
+      "figma": "TextNode fills / диапазоны",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Сравнить размер поля paint; групповой проход Canvas отличается",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-stroke",
+      "section": "Текст",
+      "feature": "Обводка текста и диапазонов",
+      "kartochnaya": "stroke*, textRuns",
+      "figma": "TextNode strokes",
+      "toFigma": "C",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Слой нативно, диапазоны требуют контура/декорации и меток",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-vertical",
+      "section": "Текст",
+      "feature": "Вертикальный режим",
+      "kartochnaya": "textMode vertical",
+      "figma": "композиция TextNodes",
+      "toFigma": "C",
+      "toKartochnaya": "F",
+      "conversionAndLimits": "Спецрежим или один горизонтальный редактируемый fallback",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      }
+    },
+    {
+      "key": "text-path",
+      "section": "Текст",
+      "feature": "Текст по кривой и дуге",
+      "kartochnaya": "textPathPoints, mobileArcRadius",
+      "figma": "TextPathNode",
+      "toFigma": "B",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Сопоставить segment/position, glyph placement и размер",
+      "priority": 3,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "text-boundary",
+      "section": "Текст",
+      "feature": "Текст по границе фигуры",
+      "kartochnaya": "pathBoundary.sourceId/fallback",
+      "figma": "TextPathNode со снимком контура",
+      "toFigma": "C",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Два объекта, связь K только provenance, fallback геометрия",
+      "priority": 3,
+      "evidence": "mcp",
+      "source": "10-spike-results.md",
+      "toFigmaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "text-inside",
+      "section": "Текст",
+      "feature": "Текст внутри произвольной фигуры",
+      "kartochnaya": "нет отдельного режима заполнения области",
+      "figma": "текст в контейнере; прямоугольная рамка",
+      "toFigma": "F",
+      "toKartochnaya": "F",
+      "conversionAndLimits": "Компоновать отдельный визуальный слой при согласии",
+      "priority": 3,
+      "evidence": "model",
+      "source": "01-current-model-audit.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      }
+    },
+    {
+      "key": "text-extras",
+      "section": "Текст",
+      "feature": "Ссылки, paragraph spacing, cap height, truncation, OpenType",
+      "kartochnaya": "часть layout без этих моделей",
+      "figma": "hyperlink, leadingTrim, truncation, features",
+      "toFigma": "F",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "Предупреждать; допустимые метаданные и статическая геометрия",
+      "priority": 3,
+      "evidence": "types",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "auto-layout",
+      "section": "Только Figma",
+      "feature": "Auto Layout и constraints",
+      "kartochnaya": "ручная геометрия",
+      "figma": "layoutMode, constraints",
+      "toFigma": "F",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Импортировать вычисленные позиции, не менять источник",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "instances",
+      "section": "Только Figma",
+      "feature": "Компоненты, variants, instances, sets",
+      "kartochnaya": "шаблоны и копии",
+      "figma": "Component/Set/Instance + properties",
+      "toFigma": "F",
+      "toKartochnaya": "C",
+      "conversionAndLimits": "Читаемый инстанс материализовать как группу без detach",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от стека и композиции",
+        "editability": "частичная; составные слои",
+        "roundTrip": "условно при нетронутых производных",
+        "metadata": "ID владельца и признаки производных",
+        "fallback": "изолировать или пропустить несовместимую часть"
+      }
+    },
+    {
+      "key": "variables",
+      "section": "Только Figma",
+      "feature": "Переменные и режимы",
+      "kartochnaya": "локальные палитры",
+      "figma": "boundVariables, collections/modes",
+      "toFigma": "F",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Взять resolved values и предупреждать о потерянной привязке",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "styles",
+      "section": "Только Figma",
+      "feature": "Стили и библиотеки",
+      "kartochnaya": "локальные поля",
+      "figma": "Paint, Text, Effect style IDs",
+      "toFigma": "F",
+      "toKartochnaya": "B",
+      "conversionAndLimits": "Обратно взять текущие значения значимых полей",
+      "priority": 2,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "зависит от перевода единиц/движка",
+        "editability": "основная сохраняется",
+        "roundTrip": "для согласованного подмножества",
+        "metadata": "метка для неоднозначных исходных параметров",
+        "fallback": "нативное приближение и предупреждение"
+      }
+    },
+    {
+      "key": "prototypes",
+      "section": "Только Figma",
+      "feature": "Prototype connections",
+      "kartochnaya": "нет",
+      "figma": "reactions, interactions",
+      "toFigma": "F",
+      "toKartochnaya": "F",
+      "conversionAndLimits": "Пропуск, без исполнения ссылок",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      }
+    },
+    {
+      "key": "grids",
+      "section": "Только Figma",
+      "feature": "Layout grids и guides",
+      "kartochnaya": "rulers",
+      "figma": "layoutGrids, guides",
+      "toFigma": "E",
+      "toKartochnaya": "E",
+      "conversionAndLimits": "В первой версии пропуск или метаданные, без влияния на PNG",
+      "priority": 3,
+      "evidence": "api",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      },
+      "toKartochnayaDetails": {
+        "visual": "свойство визуально отсутствует",
+        "editability": "исходное свойство не редактируется",
+        "roundTrip": "условно с метаданными",
+        "metadata": "обязательны, применять по зависимостям",
+        "fallback": "предупреждение и перенос базового объекта"
+      }
+    },
+    {
+      "key": "other-nodes",
+      "section": "Только Figma",
+      "feature": "Секции, слайсы, embed, media, widget, таблицы",
+      "kartochnaya": "нет аналога редактора",
+      "figma": "Section/Slice/Embed/Media/Widget/Table",
+      "toFigma": "F",
+      "toKartochnaya": "U",
+      "conversionAndLimits": "Секции могут работать как входной контейнер позднее; остальные явно пропускать",
+      "priority": 3,
+      "evidence": "types",
+      "source": "02-figma-api-feasibility.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "измерений недостаточно",
+        "editability": "не определена",
+        "roundTrip": "не определена",
+        "metadata": "определить после проверки",
+        "fallback": "приёмка до допуска в релиз"
+      }
+    },
+    {
+      "key": "blend-pass",
+      "section": "Только Figma",
+      "feature": "PASS_THROUGH и изоляция",
+      "kartochnaya": "плоский Canvas стек",
+      "figma": "композит группы",
+      "toFigma": "F",
+      "toKartochnaya": "U",
+      "conversionAndLimits": "Отдельная проверка потомков и фона, иначе локальный fallback",
+      "priority": 3,
+      "evidence": "hyp",
+      "source": "12-manual-acceptance.md",
+      "toFigmaDetails": {
+        "visual": "эквивалент отсутствует",
+        "editability": "нет",
+        "roundTrip": "нет",
+        "metadata": "адресное предупреждение",
+        "fallback": "пропуск возможности"
+      },
+      "toKartochnayaDetails": {
+        "visual": "измерений недостаточно",
+        "editability": "не определена",
+        "roundTrip": "не определена",
+        "metadata": "определить после проверки",
+        "fallback": "приёмка до допуска в релиз"
+      }
+    }
+  ]
+}

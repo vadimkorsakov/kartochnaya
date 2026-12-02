@@ -1041,6 +1041,53 @@ test.describe('M3 editor switching', () => {
  });
 });
 
+const androidFirefox = 'Mozilla/5.0 (Android 14; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0';
+test.describe('M3 Android Firefox admission (UA emulation)', () => {
+ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: androidFirefox });
+
+ test('admitted Firefox profile follows the default and preserves explicit classic', async ({ page }) => {
+  const releaseDefault = await expectedDefault();
+  const { template } = await setup(page);
+  const settings = await openEditorSettings(page);
+  await expect(settings.locator('[value=rich]')).toBeEnabled();
+  await expect(settings.locator(`[value=${releaseDefault}]`)).toBeChecked();
+  await page.locator('#compactMenuClose').tap();
+  await edit(page);
+  if (releaseDefault === 'rich') {
+   await expect(source(page)).toBeFocused();
+   await control(page, 'done').tap();
+  } else {
+   await expect(page.locator('#inlineText')).toBeFocused();
+   await page.locator('#mobileConfirm').tap();
+  }
+  expect(await storedPreference(page)).toBeNull();
+  await preference(page, 'classic');
+  await openHome(page);
+  await openLibraryDocument(page, template.id);
+  await edit(page);
+  await expect(page.locator('#inlineText')).toBeFocused();
+  await expect(rich(page)).toHaveCount(0);
+  await page.locator('#mobileConfirm').tap();
+  await preference(page, 'rich');
+  await edit(page);
+  await expect(source(page)).toBeFocused();
+  await control(page, 'done').tap();
+  expect((await exportedDocument(page)).elements).toEqual(template.elements);
+ });
+
+ test('Firefox profile without required input API stays on classic', async ({ page }) => {
+  await page.addInitScript(() => { delete InputEvent.prototype.getTargetRanges; });
+  await setup(page);
+  const settings = await openEditorSettings(page);
+  await expect(settings.locator('[value=rich]')).toBeDisabled();
+  await page.locator('#compactMenuClose').tap();
+  await page.evaluate(key => localStorage.setItem(key, 'rich'), preferenceKey);
+  await edit(page);
+  await expect(page.locator('#inlineText')).toBeFocused();
+  await expect(rich(page)).toHaveCount(0);
+ });
+});
+
 for (const [family, options] of [
  ['Edge', { userAgent: android + ' EdgA/141.0.0.0' }],
  ['Android WebView', { userAgent: android.replace('Pixel 7)', 'Pixel 7; wv)').replace('Chrome/', 'Version/4.0 Chrome/') }],

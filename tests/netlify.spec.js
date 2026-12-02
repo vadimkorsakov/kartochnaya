@@ -163,6 +163,8 @@ test.describe('Android editor preference through a PWA update', () => {
 
   for (const mode of ['classic', 'rich']) test(`explicit ${mode} survives activation of a build with rich default and offline reopen`, async ({ page, context }) => {
     const name = 'PWA editor ' + mode;
+    // Keep exercising a classic-to-rich default update after the release flips.
+    await deploy('editor-preference-classic', 'classic');
     const old = await ready(page);
     await createDocument(page, name);
     const beforeSettings = await settings(page);

@@ -1,5 +1,5 @@
 export const mobileRichTextPreference = 'kartochnaya-mobile-text-editor';
-export const mobileTextEditorDefault = 'classic';
+export const mobileTextEditorDefault = 'rich';
 
 export function resolveMobileTextEditorMode(stored, defaultMode = mobileTextEditorDefault) {
  if (stored === 'rich' || stored === 'classic') return stored;

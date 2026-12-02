@@ -44,7 +44,10 @@ function mobileRichTextSupported(){
  const androidChrome=/\bAndroid\b/i.test(userAgent)&&/\bChrome\/[\d.]+ (?:Mobile )?Safari\/[\d.]+$/.test(userAgent)&&
   !/;\s*wv\b|\bVersion\//i.test(userAgent);
  const brands=userAgentData?.brands;
- return androidChrome&&(!brands?.length||brands.some(({brand})=>brand==='Google Chrome'||brand==='Brave'))&&
+ const chromiumSupported=androidChrome&&(!brands?.length||brands.some(({brand})=>brand==='Google Chrome'||brand==='Brave'));
+ // Firefox for Android uses Gecko. Keep the same API and layer admission gates.
+ const androidFirefox=/\bAndroid\b/i.test(userAgent)&&/\bGecko\/[\d.]+\s+Firefox\/[\d.]+$/.test(userAgent);
+ return (chromiumSupported||androidFirefox)&&
   typeof globalThis.HTMLDialogElement?.prototype.showModal==='function'&&typeof ''.isWellFormed==='function'&&
   typeof globalThis.InputEvent?.prototype.getTargetRanges==='function';
 }

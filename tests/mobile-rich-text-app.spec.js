@@ -2174,6 +2174,26 @@ for (const viewport of [{width:360,height:640},{width:390,height:844}]) {
    const number=key=>field('data-mp-paint-field',key);
    const range=key=>panel.locator('input[type=range][data-mp-paint-field='+key+']');
    const note=key=>panel.locator('[data-mp-paint-note='+key+']');
+   // Check the actual control boxes, not merely the gap between row containers.
+   // Separators are at the bottom of each row; keep symmetric inner padding.
+   async function checkRowSpacing(sheet, selector) {
+    await expect.poll(()=>sheet.evaluate((node,selector)=>{
+     const visible=el=>el.getClientRects().length>0;
+     const rect=el=>el.getBoundingClientRect();
+     const rows=[...node.querySelectorAll(selector)].filter(visible);
+     if(!rows.length)return false;
+     return rows.every(row=>{
+      const bounds=rect(row);
+      const controls=[...row.querySelectorAll(':scope > input, :scope > button, :scope > .mp-paint-segments > button')].filter(visible).map(rect);
+      return controls.length>0 && controls.every(box=>
+       box.top-bounds.top>=4.5 && bounds.bottom-box.bottom>=4.5 &&
+       box.left>=bounds.left-.5 && box.right<=bounds.right+.5) &&
+       controls.every((box,i)=>controls.slice(i+1).every(other=>
+        other.left-box.right>=4 || box.left-other.right>=4 ||
+        other.top-box.bottom>=4 || box.top-other.bottom>=4));
+     });
+    },selector)).toBe(true);
+   }
    await select(page,3,0);
    await toolbar('format').tap();
    await expect(command('underline')).toHaveAttribute('aria-pressed','mixed');
@@ -2181,6 +2201,12 @@ for (const viewport of [{width:360,height:640},{width:390,height:844}]) {
    await expect(choose('underline','true')).toHaveAttribute('aria-pressed','mixed');
    await expect(note('underlineStyle')).toHaveText('Разные');
    await expect(undo).toBeDisabled();
+   const underlineSheet=panel.locator('.mp-paint-settings');
+   const underlineRows='[data-mp-paint-row^=underline]';
+   await checkRowSpacing(underlineSheet,underlineRows);
+   await page.setViewportSize({width:viewport.width,height:viewport.width===360?382:445});
+   await checkRowSpacing(underlineSheet,underlineRows);
+   await page.setViewportSize(viewport);
    const decorations=()=>source(page).locator('span').evaluateAll(nodes=>nodes.flatMap(node=>{
     const decor=getComputedStyle(node), strike=getComputedStyle(node.parentElement);
     if(!decor.textDecorationLine.includes('underline'))return [];
@@ -2314,17 +2340,13 @@ for (const viewport of [{width:360,height:640},{width:390,height:844}]) {
    await command('listSettings').tap();
    const list=listPanel(page);
    const checkSpacing=async()=>{
+    await checkRowSpacing(list,'[data-mp-list-tabpanel=appearance] .mp-list-row');
     expect(await list.evaluate(node=>{
      const shown=selector=>[...node.querySelectorAll(selector)].filter(el=>el.getClientRects().length);
      const rect=el=>el.getBoundingClientRect();
-     const rows=shown('[data-mp-list-tabpanel=appearance] .mp-list-row');
      const tabs=shown('[data-mp-list-view=settings] [role=tab]');
      const body=rect(node.querySelector('.mp-body'));
-     return rows.slice(1).every((row,i)=>rect(row).top-rect(rows[i]).bottom>=4) &&
-      rows.every(row=>{
-       const number=row.querySelector('input[type=number]'),button=row.querySelector('.mp-list-shortcut');
-       return !number||!button||rect(button).left-rect(number).right>=4;
-      }) && tabs.every(tab=>rect(tab).left>=body.left&&rect(tab).right<=body.right) &&
+     return tabs.length===2 && tabs.every(tab=>rect(tab).left>=body.left&&rect(tab).right<=body.right) &&
       rect(tabs[1]).left-rect(tabs[0]).right>=4;
     })).toBe(true);
    };
@@ -2341,6 +2363,7 @@ for (const viewport of [{width:360,height:640},{width:390,height:844}]) {
     await checkSpacing();
     await attach(page,info,'list-'+kind+'-short');
     await list.locator('[data-mp-list-tab=spacing]').tap();
+    await checkRowSpacing(list,'[data-mp-list-tabpanel=spacing] .mp-list-row');
     const last=list.locator('input[type=number][data-mp-list-field=listItemSpacing]');
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport();

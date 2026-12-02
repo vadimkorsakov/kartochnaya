@@ -358,12 +358,19 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
  margin-block: 5px;
 }
 #mobileRichText #mobilePropertyUI .mp-list-settings :is([data-mp-list-tabpanel=appearance],[data-mp-list-tabpanel=spacing]) {
- display: grid; gap: 5px;
+ display: grid; gap: 0;
 }
-#mobileRichText #mobilePropertyUI .mp-list-settings .mp-list-row {
- column-gap: 5px; padding-block: 2px; box-shadow: inset 0 -1px var(--border);
+/* Keep separators midway between controls, not immediately below a button.
+   Internal padding also lets the inherited 40px touch targets size the row. */
+#mobileRichText #mobilePropertyUI :is(.mp-list-settings .mp-list-row,.mp-paint-settings [data-mp-paint-row^=underline]) {
+ column-gap: 5px; padding-block: 5px; box-shadow: inset 0 -1px var(--border);
 }
-#mobileRichText #mobilePropertyUI .mp-list-settings [data-mp-list-tabpanel] > :last-child { box-shadow: none; }
+#mobileRichText #mobilePropertyUI :is(.mp-list-settings [data-mp-list-tabpanel],.mp-paint-settings [data-mp-paint-settings]) > .mp-list-row:last-child {
+ box-shadow: none;
+}
+#mobileRichText #mobilePropertyUI .mp-paint-settings [data-mp-paint-row^=underline] .mp-paint-segments {
+ gap: 5px;
+}
 #mobileRichText:has(#source-projection-note:not([hidden])) { --rich-note-height: 19px; }
 #mobileRichText[data-short] #mobilePropertyUI :is(.mp-format-sheet,.mp-rich-color-editor) {
  max-height: calc(var(--rich-sheet-height) - var(--rich-note-height, 0px)) !important;

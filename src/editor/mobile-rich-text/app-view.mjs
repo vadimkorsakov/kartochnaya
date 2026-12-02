@@ -7,7 +7,6 @@ export const mobileRichTextPreference = 'kartochnaya-mobile-text-editor';
 
 export function mobileRichTextFallback(layer, fontAvailable, supportedEffect) {
  if (layer.textMode && layer.textMode !== 'horizontal' || layer.textPathId || layer.mobileArcRadius) return 'режим текста';
- if (layer.rotation || layer.flipX || layer.flipY) return 'поворот или отражение';
  if (layer.fillType && !['solid', 'gradient'].includes(layer.fillType)) return 'заливка';
  if (layer.mask || layer.maskSrc || layer.layerMaskSrc || layer.clipped) return 'маска или отсечение';
  if (layer.blendMode && !['normal', 'source-over'].includes(layer.blendMode)) return 'режим наложения';
@@ -52,9 +51,10 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
  canvas.width = Math.max(1, Math.round(card.width * pixelsPerUnit));
  canvas.height = Math.max(1, Math.round(card.height * pixelsPerUnit));
  Object.assign(canvas.style, { width: card.width + 'px', height: card.height + 'px' });
- const { x, y, w, h } = layer.value;
+ const { x, y, w, h, rotation } = layer.value;
  Object.assign(find('outline').style, {
   left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px',
+  transform: rotation ? `rotate(${rotation}deg)` : '',
  });
  const heading = root.querySelector('h1');
  heading.id = 'mobileRichTextTitle';

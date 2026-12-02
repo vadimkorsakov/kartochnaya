@@ -5,12 +5,15 @@ import { mobileTextStyle, mobileWholeLayerRunKeys } from '../mobile-text-style.m
 const limits = { fontSize: [1, 100000], letterSpacing: [-Infinity, Infinity], lineHeight: [.05, Infinity], fillOpacity: [0, 100], strokeOpacity: [0, 100], opacity: [0, 100] };
 const toggles = new Set(['bold', 'italic', 'underline', 'strikethrough']);
 const alignments = new Set(['left', 'center', 'right', 'justify']);
+const verticalAlignments = new Set(['top', 'middle', 'bottom']);
 
 export function applyMobileRichFormatting(element, target, key, value, fonts) {
  const range = target.kind === 'range';
  if (key === 'baselineShift') return applyBaselineShift(element, value, range ? target : null);
  if (key === 'textCase') return applyTextCase(element, value, range ? target : null);
  if (key === 'autoFontSize') return typeof value === 'boolean' && value !== !!element.autoFontSize ? { ...element, autoFontSize: value } : element;
+ if (key === 'verticalAlign') return verticalAlignments.has(value) && value !== (element.verticalAlign || 'top') ?
+  { ...element, verticalAlign: value } : element;
  if ((key === 'textColor' || key === 'fillOpacity' && range) && element.fillType === 'gradient') return element;
  const current = mobileTextStyle(element, target, key);
  let patch;

@@ -61,7 +61,7 @@ function underlineNode(span, spans, style, scale, gradient, advanced) {
 function createListMarkers(host, canMeasure) {
  const context = document.createElement('canvas').getContext('2d');
  const range = document.createRange(), cache = new Map();
- let items = [], frame = 0, width;
+ let items = [], frame = 0, width, measureAll = true;
 
  function measure(font, sample, spacing = 0) {
   const key = font + '\n' + spacing + '\n' + sample;
@@ -128,11 +128,13 @@ function createListMarkers(host, canMeasure) {
  function position() {
   frame = 0;
   if (!host.isConnected || !canMeasure()) return;
+  const pending = measureAll ? items : items.filter(item => item.dirty);
+  measureAll = false;
   // Measure the natural wrapping, then move centered/right-aligned lists as
   // blocks so every continuation and every item in a sequence shares an origin.
   const extents = new Map();
-  for (const {node, align} of items) if (align) node.style.removeProperty('--list-align');
-  const positions = items.map(item => {
+  for (const {node, align} of pending) if (align) node.style.removeProperty('--list-align');
+  const positions = pending.map(item => {
    const {box, baseline, left, styles, caps, extent} = firstRow(item);
    const { metrics: ink, kind, font, gap, sequenceStart, node, align } = item;
    const sequence = sequenceStart ?? node;
@@ -155,13 +157,14 @@ function createListMarkers(host, canMeasure) {
     x: Math.max(-ink.actualBoundingBoxLeft, left - gap - Math.max(ink.width, ink.actualBoundingBoxRight)),
     y: y + top - (ink.fontBoundingBoxAscent - ink.fontBoundingBoxDescent) / 2};
   });
-  items.forEach((item, index) => {
+  pending.forEach((item, index) => {
    const {top, bottom, x, y, available, sequence} = positions[index];
    const offset = item.align ? Math.floor(Math.max(0, available - extents.get(sequence)) / (item.align === 'center' ? 2 : 1)) : 0;
    if (offset) item.node.style.setProperty('--list-align', offset + 'px');
    Object.assign(item.node.style, {paddingTop: top + 'px', paddingBottom: bottom + 'px'});
    item.top = top;
    item.bottom = bottom;
+   item.dirty = false;
    item.node.style.setProperty('--marker-x', x + offset + 'px');
    item.node.style.setProperty('--marker-y', y + 'px');
   });
@@ -172,10 +175,11 @@ function createListMarkers(host, canMeasure) {
  const observer = new ResizeObserver(([entry]) => {
   if (entry.contentRect.width === width) return;
   width = entry.contentRect.width;
+  measureAll = true;
   schedule();
  });
  observer.observe(host);
- function fontsChanged() { cache.clear(); schedule(); }
+ function fontsChanged() { cache.clear(); measureAll = true; schedule(); }
  document.fonts.addEventListener('loadingdone', fontsChanged);
  return {
   measure,
@@ -194,9 +198,9 @@ export function createParagraphDOM(host, initial, advanced = false, canMeasure =
  const scale = Math.min(1, 17 / resolveRichTextStyle(initial).fontSize);
  const spans = new WeakSet();
  const markers = advanced ? createListMarkers(host, canMeasure) : null;
- let paragraphs = [], projection;
+ let paragraphs = [], projection, appearance;
 
- function render(value, formatting = false) {
+ function render(value, formatting = false, incremental = false) {
   const stops = advanced && value.fillType === 'gradient' ? readGradientStops(value) : null;
   const gradient = stops && (value.gradientMode === 'radial' ? 'radial-gradient(circle,' : `linear-gradient(${180 - (value.gradientAngle ?? 90)}deg,`) +
    stops.map(stop => `color-mix(in srgb, ${stop.color} ${Math.min(54, stop.alpha * (value.fillOpacity ?? 100) / 100)}%, var(--source-ink)) ${stop.pos}%`).join(',') + ')';
@@ -205,35 +209,17 @@ export function createParagraphDOM(host, initial, advanced = false, canMeasure =
   const next = JSON.stringify([value.text, value.textAlign, base, styles, gradient, markers && value.paragraphRuns]);
   if (formatting && next === projection) return false;
   projection = next;
-  let start = 0, index = 0;
-  paragraphs = value.text.split('\n').map(text => {
-   const paragraph = document.createElement('div');
-   setStyle(paragraph, { ...base, baselineShift: 'normal' }, scale, null, advanced);
-   paragraph.style.textAlign = value.textAlign || 'left';
-   paragraph.style.textDecorationLine = 'none';
-   if (text.length) paragraph.style.lineHeight = '0';
-   const end = start + text.length;
-   while (text.length && index < styles.length && styles[index].start < end) {
-    const run = styles[index];
-    const span = document.createElement('span');
-    spans.add(span);
-    setStyle(span, run.style, scale, gradient, advanced);
-    const ink = underlineNode(span, spans, run.style, scale, gradient, advanced);
-    ink.textContent = value.text.slice(Math.max(start, run.start), Math.min(end, run.end));
-    paragraph.append(span);
-    if (run.end > end) break;
-    index++;
-   }
-   if (!text.length) paragraph.append(document.createElement('br'));
-   start = end + 1;
-   while (index < styles.length && styles[index].end <= start) index++;
-   return paragraph;
-  });
-  const fragment = document.createDocumentFragment();
-  const items = [], columns = new Map();
+  const lines = value.text.split('\n');
+  const nextAppearance = JSON.stringify([value.textAlign, base, gradient]);
+  const align = ['center', 'right'].includes(value.textAlign) ? value.textAlign : null;
+  // Centered/right list geometry depends on the widest wrapped sibling in
+  // the sequence. Keep measuring those sequences as a group.
+  const reuse = advanced && incremental && !align && lines.length === paragraphs.length && appearance === nextAppearance;
+  appearance = nextAppearance;
+  const listItems = [], columns = new Map();
   if (markers && value.paragraphRuns?.length) {
    const font = richTextFont({...base, baselineShift: 'normal', fontSize: Math.max(1, base.fontSize * scale)});
-   const solid = !gradient, align = ['center', 'right'].includes(value.textAlign) ? value.textAlign : null;
+   const solid = !gradient;
    for (const [index, list] of projectParagraphLists(value.text, value.paragraphRuns).entries()) {
     if (!list.marker) continue;
     const {style, marker, sequenceStart} = list;
@@ -242,32 +228,75 @@ export function createParagraphDOM(host, initial, advanced = false, canMeasure =
     const metrics = markers.measure(markerFont, marker, base.letterSpacing * scale);
     const width = Math.max(metrics.width, metrics.actualBoundingBoxRight) + Math.max(0, metrics.actualBoundingBoxLeft);
     if (sequenceStart !== undefined) columns.set(sequenceStart, Math.max(width, columns.get(sequenceStart) ?? 0));
-    const node = paragraphs[index];
-    if (align) node.style.textAlign = 'left';
-    node.dataset.listMarker = marker;
-    node.style.marginTop = (list.spacingBefore ?? 0) * scale + 'px';
     const color = solid && !isEmojiListMarker(marker) && style.listMarkerColor !== 'inherit' ? style.listMarkerColor :
      solid && base.fillOpacity >= 45 ? base.textColor : 'var(--source-ink)';
-    node.style.setProperty('--marker-color', color);
-    node.style.setProperty('--marker-opacity', (solid && style.listMarkerOpacity !== 'inherit' ? style.listMarkerOpacity : base.fillOpacity) / 100);
-    node.style.setProperty('--marker-font', markerFont);
-    node.style.setProperty('--marker-letter-spacing', base.letterSpacing * scale + 'px');
-    items.push({node, font, align, lineHeight: Math.max(1, base.fontSize * scale) * base.lineHeight, metrics, width,
-     kind: style.listKind, sequenceStart, indent: style.listIndent * scale, gap: style.listGap * scale, top: 0, bottom: 0});
-   }
-   for (const {node, indent, gap, width, sequenceStart} of items) {
-    node.style.setProperty('--list-indent', indent + gap + (columns.get(sequenceStart) ?? width) + 'px');
+    const opacity = (solid && style.listMarkerOpacity !== 'inherit' ? style.listMarkerOpacity : base.fillOpacity) / 100;
+    listItems[index] = {font, align, lineHeight: Math.max(1, base.fontSize * scale) * base.lineHeight, metrics, width,
+     kind: style.listKind, sequenceStart, indent: style.listIndent * scale, gap: style.listGap * scale,
+     marker, markerFont, color, opacity, margin: (list.spacingBefore ?? 0) * scale, top: 0, bottom: 0, dirty: true};
    }
   }
-  for (const paragraph of paragraphs) fragment.append(paragraph);
-  host.replaceChildren(fragment);
+  let start = 0, index = 0;
+  const styleKeys = styles.map(run => JSON.stringify(run.style));
+  const previous = paragraphs;
+  paragraphs = lines.map((text, line) => {
+   const end = start + text.length, runs = [];
+   while (text.length && index < styles.length && styles[index].start < end) {
+    const run = styles[index];
+    runs.push({from: Math.max(0, run.start - start), to: Math.min(text.length, run.end - start), index});
+    if (run.end > end) break;
+    index++;
+   }
+   start = end + 1;
+   while (index < styles.length && styles[index].end <= start) index++;
+   const item = listItems[line];
+   const inset = item && item.indent + item.gap + (columns.get(item.sequenceStart) ?? item.width);
+   const key = JSON.stringify([text, runs.map(({from, to, index}) => [from, to, styleKeys[index]]),
+    item && [item.kind, item.marker, item.markerFont, item.gap, inset, item.color, item.opacity, item.margin]]);
+   const old = reuse && previous[line];
+   if (old && old.key === key && old.item?.metrics === item?.metrics) return old;
+
+   const node = document.createElement('div');
+   setStyle(node, { ...base, baselineShift: 'normal' }, scale, null, advanced);
+   node.style.textAlign = item?.align ? 'left' : value.textAlign || 'left';
+   node.style.textDecorationLine = 'none';
+   if (text.length) node.style.lineHeight = '0';
+   else node.append(document.createElement('br'));
+   for (const {from, to, index} of runs) {
+    const {style} = styles[index];
+    const span = document.createElement('span');
+    spans.add(span);
+    setStyle(span, style, scale, gradient, advanced);
+    const ink = underlineNode(span, spans, style, scale, gradient, advanced);
+    ink.textContent = text.slice(from, to);
+    node.append(span);
+   }
+   if (item) {
+    item.node = node;
+    node.dataset.listMarker = item.marker;
+    node.style.marginTop = item.margin + 'px';
+    node.style.setProperty('--marker-color', item.color);
+    node.style.setProperty('--marker-opacity', item.opacity);
+    node.style.setProperty('--marker-font', item.markerFont);
+    node.style.setProperty('--marker-letter-spacing', base.letterSpacing * scale + 'px');
+    node.style.setProperty('--list-indent', inset + 'px');
+   }
+   if (old) old.node.replaceWith(node);
+   return {node, key, item};
+  });
+  if (!reuse) {
+   const fragment = document.createDocumentFragment();
+   for (const {node} of paragraphs) fragment.append(node);
+   host.replaceChildren(fragment);
+  }
+  const items = paragraphs.flatMap(({item}) => item ? [item] : []);
   markers?.update(items);
   return true;
  }
 
  function read() {
   const nodes = [...host.childNodes];
-  if (nodes.length !== paragraphs.length || nodes.some((node, i) => node !== paragraphs[i])) return null;
+  if (nodes.length !== paragraphs.length || nodes.some((node, i) => node !== paragraphs[i].node)) return null;
   let text = '';
   const offsets = new WeakMap(), blocks = [];
   function scan(node, block, allowBreak = false) {

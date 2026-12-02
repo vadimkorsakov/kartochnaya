@@ -1,8 +1,9 @@
 import { clamp } from '../../core/primitives.mjs';
+import { boundsOf } from '../../core/geometry.mjs';
 
 export function createPreviewCamera({ viewport, artboard, card, zoomIn, zoomOut, mode, signal }) {
  const { width, height } = card;
- let layer, manual;
+ let bounds, manual;
  const pointers = new Map();
  const center = { x: width / 2, y: height / 2 };
  const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -20,8 +21,8 @@ export function createPreviewCamera({ viewport, artboard, card, zoomIn, zoomOut,
   return { scale, x: clamp(camera.x, x, width - x), y: clamp(camera.y, y, height - y) };
  }
  function current(g) {
-  if (mode() !== 'combined' || !layer) return { ...center, scale: g.min };
-  const { x, y, w, h } = layer;
+  if (mode() !== 'combined' || !bounds) return { ...center, scale: g.min };
+  const { x, y, w, h } = bounds;
   const auto = {
    x: x + w / 2, y: y + h / 2,
    scale: Math.min((g.box.width - 20) / w, (g.box.height - 20) / h),
@@ -84,7 +85,8 @@ export function createPreviewCamera({ viewport, artboard, card, zoomIn, zoomOut,
  signal?.addEventListener('abort', () => observer.disconnect(), { once: true });
  return {
   focus(value) {
-   layer = value;
+   const { x, y, right, bottom } = boundsOf(value);
+   bounds = { x, y, w: right - x, h: bottom - y };
    manual = null;
    render();
   },

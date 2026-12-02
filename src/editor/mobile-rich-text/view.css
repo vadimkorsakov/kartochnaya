@@ -268,8 +268,11 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 #mobileRichText[data-short] #mobilePropertyUI .mp-head button { min-height: 34px !important; height: 34px !important; }
 #mobileRichText[data-short] #mobilePropertyUI .mp-format-layout { gap: 4px; }
 #mobileRichText[data-short] #mobilePropertyUI .mp-format-btn { min-height: 37px; height: 37px; }
-#mobileRichText[data-short] #mobilePropertyUI .mp-rich-color-editor .mp-text-selection {
+#mobileRichText[data-short] #mobilePropertyUI :is(.mp-rich-color-editor,.mp-font-sheet) .mp-text-selection {
  position: absolute; width: 1px; height: 1px; clip-path: inset(50%);
+}
+#mobileRichText[data-short] #mobilePropertyUI .mp-font-sheet:not(.mp-font-tall) {
+ --rich-sheet-height: clamp(154px, calc(var(--view-height) - 214px), 198px);
 }
 #mobileRichText #mobilePropertyUI [data-mp-preview][data-style-state=mixed] {
  background: repeating-linear-gradient(45deg, #5c536c 0 4px, #2d2936 4px 8px) !important;
@@ -362,13 +365,13 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 }
 /* Keep separators midway between controls, not immediately below a button.
    Internal padding also lets the inherited 40px touch targets size the row. */
-#mobileRichText #mobilePropertyUI :is(.mp-list-settings .mp-list-row,.mp-paint-settings [data-mp-paint-row^=underline]) {
+#mobileRichText #mobilePropertyUI :is(.mp-list-settings,.mp-paint-settings) .mp-list-row {
  column-gap: 5px; padding-block: 5px; box-shadow: inset 0 -1px var(--border);
 }
 #mobileRichText #mobilePropertyUI :is(.mp-list-settings [data-mp-list-tabpanel],.mp-paint-settings [data-mp-paint-settings]) > .mp-list-row:last-child {
  box-shadow: none;
 }
-#mobileRichText #mobilePropertyUI .mp-paint-settings [data-mp-paint-row^=underline] .mp-paint-segments {
+#mobileRichText #mobilePropertyUI .mp-paint-settings .mp-paint-segments {
  gap: 5px;
 }
 #mobileRichText:has(#source-projection-note:not([hidden])) { --rich-note-height: 19px; }

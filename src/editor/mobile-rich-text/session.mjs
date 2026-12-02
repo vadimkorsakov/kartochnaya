@@ -40,8 +40,8 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
  function showSelection() {
   dom.highlight(phase() === 'confirmed' && document.activeElement !== host ? selection : null);
  }
- function project(focused = document.activeElement === host, formatting = false) {
-  if (!dom.render(displayValue(), formatting)) return;
+ function project(focused = document.activeElement === host, formatting = false, incremental = false) {
+  if (!dom.render(displayValue(), formatting, incremental)) return;
   if (focused) setSelection(dom.read(), selection);
   host.scrollTop = scroll;
   showSelection();
@@ -91,7 +91,7 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   trace('restore');
   onChange();
  }
- function commit(next, before, after, action) {
+ function commit(next, before, after, action, incremental = false) {
   recordInlineHistory(history, value, before);
   const changed = next !== value;
   const wasPreviewing = !!gesture && gesture.next !== value;
@@ -101,11 +101,11 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   selection = after;
   recordInlineHistory(history, value, selection, action);
   compositionText = '';
-  project(undefined, action !== 'input');
+  project(undefined, action !== 'input', incremental);
   trace('commit');
   onChange(changed || wasPreviewing);
  }
- function replace(ordered, inserted, before = selection) {
+ function replace(ordered, inserted, before = selection, incremental = false) {
   const { start, end } = ordered;
   if (!plainText(inserted) || !validRange(value.text, start, end)) return requireRecovery();
   const next = value.text.slice(start, end) === inserted ? value : replaceText(value, start, end, inserted);
@@ -113,7 +113,7 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   const cluster = textGraphemes.segment(next.text).containing(offset);
   const after = boundary(next.text, offset) ? offset : cluster.index + cluster.segment.length;
   if (next !== value) prepare(next, 'input');
-  commit(next, before, caret(after), 'input');
+  commit(next, before, caret(after), 'input', incremental);
  }
  function travel(direction) {
   if (!owns() || busy() || recovery) return;
@@ -359,7 +359,9 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   }
 
   if (!plainText(data)) return requireRecovery();
-  if (event.cancelable) replace(range, normalizeLF(data), live);
+  // The cancelable path has just validated the existing DOM and prevents the
+  // native mutation. IME and noncancelable edits still rebuild on confirmation.
+  if (event.cancelable) replace(range, normalizeLF(data), live, true);
   else {
    pending = capture(event, range, data);
    if (!pending || /[\r\n]/u.test(data)) return requireRecovery();

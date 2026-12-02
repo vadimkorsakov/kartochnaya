@@ -7246,9 +7246,9 @@ function mobileV36SpacingPanel(){
  return mobileV36Sheet('Интервалы',`
  ${mobileV36NumericRow('Трекинг, px','letterSpacing',mobileV36StyleValue('letterSpacing'),[-20,100,.5],[-Infinity,Infinity],'Сбросить трекинг')}
  ${mobileV36NumericRow('Интерлиньяж','lineHeight',mobileV36StyleValue('lineHeight'),[.5,4,.05],[.05,Infinity],'Сбросить интерлиньяж')}
- ${mobileRichFormatting?'':`<div class="mp-text-number mp-vertical-align"><span>По высоте<small>Весь слой</small></span><div class="mp-format-align" role="group" aria-label="Выравнивание по высоте · Весь слой">
+ <div class="mp-text-number mp-vertical-align"><span>По высоте<small>Весь слой</small></span><div class="mp-format-align" role="group" aria-label="Выравнивание по высоте · Весь слой">
  ${[['top','По верху'],['middle','По центру'],['bottom','По низу']].map(([id,label])=>`<button class="mp-choice mp-format-btn" data-mp-valign="${id}" title="${label}" aria-label="${label}" aria-pressed="${(e.verticalAlign||'top')===id}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1" stroke-opacity=".4"/><path d="${id==='top'?'M7 7h10M7 10h10':id==='middle'?'M7 10h10M7 13h10':'M7 14h10M7 17h10'}"/></svg></button>`).join('')}
- </div></div>`}`,{className:'mp-spacing-sheet mp-text-compact'});
+ </div></div>`,{className:'mp-spacing-sheet mp-text-compact'});
 }
 function mobileV36StrokePanel(){const e=active(),color=e.type==='text'?mobileV36StyleValue('stroke'):e.stroke||'#7857de';return mobileV36Sheet('Обводка',`<div class="mp-field">Толщина обводки<div class="mp-line">${mobileV36Slider('strokeWidth',mobileV36StyleValue('strokeWidth'),0,120,1)}<input type="number" data-mp-key="strokeWidth" value="${mobileV36StyleValue('strokeWidth')}" ${mobileV36StyleAttributes('strokeWidth')} min="0" max="120"></div></div><div class="mp-subtitle">Цвет обводки</div><div class="mp-swatches" style="flex-wrap:wrap;overflow:visible">${[color,...mobileV36Colors()].filter((v,i,a)=>v&&a.indexOf(v)===i).slice(0,18).map(c=>`<button class="mp-swatch ${c===color?'active':''}" data-mp-stroke-color="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div>`)}
 const mobileEffectOptions=[
@@ -7536,6 +7536,7 @@ function mobileV36Render(){
  if(app.editingId){positionInlineText();requestAnimationFrame(revealInlineText)}
 }
 function mobileV36AlignText(key,value){
+ if(mobileRichFormatting){mobileV36Property(key,value,true);return}
  if(rejectMobileTextTarget(key))return;
  const e=active(),current=e[key]||(key==='textAlign'?'left':'top');
  if(current===value)return;
@@ -7955,7 +7956,7 @@ mobileV36.addEventListener('click',ev=>{
  const b=ev.target.closest('button');if(!b||b.dataset.mpNudge)return;
  if(b.closest(':is(.mp-list-settings,.mp-paint-settings) .mp-body')&&!['strokeColor','underlineColor'].includes(b.dataset.mpAction))return;
  if(mobileRichFormatting&&(!mobileV36.contains(b)||!mobileV36State.tool||![
-  'mpAction','mpFont','mpVariant','mpSwatch','mpFormat','mpSpacingReset','mpStep','mpGradient','mpFillMode',
+  'mpAction','mpFont','mpVariant','mpSwatch','mpFormat','mpValign','mpSpacingReset','mpStep','mpGradient','mpFillMode',
   'mpGradientStyle','mpGradientStop','mpEffect','mpEffectInstance','mpFxCommand','mpFxPick',
   'mpBaselineShift','mpTextCase','typographyReset',
  ].some(key=>key in b.dataset)))return;

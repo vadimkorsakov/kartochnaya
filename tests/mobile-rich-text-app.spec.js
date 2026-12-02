@@ -1,5 +1,5 @@
 const { test, expect, openHome, importPayload, records, openLibraryDocument, exportedDocument, exportPNG, canvasPoint } = require('./helpers');
-const { readFile } = require('node:fs/promises');
+const { readFile, writeFile } = require('node:fs/promises');
 const { join } = require('node:path');
 const { PNG } = require('pngjs');
 const graph = require('./fixtures/canvas-graph.json');
@@ -172,13 +172,33 @@ async function attach(page, info, name) {
  return path;
 }
 
+// Use the control boxes to verify clearances on each side of the dividers.
+async function checkRowSpacing(sheet, selector) {
+ await expect.poll(()=>sheet.evaluate((node,selector)=>{
+   const visible=el=>el.getClientRects().length>0;
+   const rect=el=>el.getBoundingClientRect();
+   const rows=[...node.querySelectorAll(selector)].filter(visible);
+   if(!rows.length)return false;
+   return rows.every(row=>{
+    const bounds=rect(row);
+    const controls=[...row.querySelectorAll(':scope > input, :scope > button, :scope > .mp-paint-segments > button')].filter(visible).map(rect);
+    return controls.length>0 && controls.every(box=>
+     box.top-bounds.top>=4.5 && bounds.bottom-box.bottom>=4.5 &&
+     box.left>=bounds.left-.5 && box.right<=bounds.right+.5) &&
+     controls.every((box,i)=>controls.slice(i+1).every(other=>
+      other.left-box.right>=4 || box.left-other.right>=4 ||
+      other.top-box.bottom>=4 || box.top-other.bottom>=4));
+   });
+ },selector)).toBe(true);
+}
+
 for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }]) {
  test.describe('Android ' + viewport.width, () => {
   test.use({ viewport, hasTouch: true, isMobile: true, userAgent: android });
   test.setTimeout(60_000);
 
   test('default, preference persistence, inherited lock and classic fallback', async ({ page }) => {
-   const { template } = await setup(page);
+   const { template } = await setup(page, 'template', '', false, { fallbacks: [['Вертикальный', { textMode:'vertical' }]] });
    await edit(page);
    await expect(page.locator('#inlineText')).toBeFocused();
    await expect(rich(page)).toHaveCount(0);
@@ -192,9 +212,9 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    await expect(page.locator('#inlineText, #inlineWysiwyg').filter({ visible: true })).toHaveCount(0);
    await control(page, 'layer-button').tap();
    await expect(rich(page).getByRole('button', { name: 'Закрытый текст' })).toBeDisabled();
-   await rich(page).getByRole('button', { name: 'Поворот · классический' }).tap();
+   await rich(page).getByRole('button', { name: 'Вертикальный · классический' }).tap();
    await expect(page.locator('#inlineText')).toBeFocused();
-   await expect(page.locator('#toast')).toContainText('Классический редактор: поворот');
+   await expect(page.locator('#toast')).toContainText('Классический редактор: режим текста');
    await page.locator('#mobileConfirm').tap();
    await preference(page, 'classic');
    await edit(page);
@@ -1281,7 +1301,7 @@ test.describe('M2.2.3 existing combinations and supported effects', () => {
  test('instance identity, legacy stops, cancellation, fallback and render cost', async ({ page, context }, info) => {
   const fallbacks = [
    ['Вертикальный',{textMode:'vertical'}], ['Дуга',{mobileArcRadius:65}], ['Кривая',{textMode:'path'}],
-   ['Отражение',{flipX:true}], ['Маска',{layerMaskSrc:'data:image/png;base64,AA=='}], ['Наложение',{blendMode:'multiply'}],
+   ['Маска',{layerMaskSrc:'data:image/png;base64,AA=='}], ['Наложение',{blendMode:'multiply'}],
    ['Нет заливки',{fillType:'none'}], ['Растровая заливка',{fillType:'image'}], ['Шрифт отсутствует',{fontFamily:'M223 Missing Font'}],
    ['Другой эффект',{effects:[{id:'m223-unknown',type:'unknown'}]}],
   ];
@@ -2174,26 +2194,6 @@ for (const viewport of [{width:360,height:640},{width:390,height:844}]) {
    const number=key=>field('data-mp-paint-field',key);
    const range=key=>panel.locator('input[type=range][data-mp-paint-field='+key+']');
    const note=key=>panel.locator('[data-mp-paint-note='+key+']');
-   // Check the actual control boxes, not merely the gap between row containers.
-   // Separators are at the bottom of each row; keep symmetric inner padding.
-   async function checkRowSpacing(sheet, selector) {
-    await expect.poll(()=>sheet.evaluate((node,selector)=>{
-     const visible=el=>el.getClientRects().length>0;
-     const rect=el=>el.getBoundingClientRect();
-     const rows=[...node.querySelectorAll(selector)].filter(visible);
-     if(!rows.length)return false;
-     return rows.every(row=>{
-      const bounds=rect(row);
-      const controls=[...row.querySelectorAll(':scope > input, :scope > button, :scope > .mp-paint-segments > button')].filter(visible).map(rect);
-      return controls.length>0 && controls.every(box=>
-       box.top-bounds.top>=4.5 && bounds.bottom-box.bottom>=4.5 &&
-       box.left>=bounds.left-.5 && box.right<=bounds.right+.5) &&
-       controls.every((box,i)=>controls.slice(i+1).every(other=>
-        other.left-box.right>=4 || box.left-other.right>=4 ||
-        other.top-box.bottom>=4 || box.top-other.bottom>=4));
-     });
-    },selector)).toBe(true);
-   }
    await select(page,3,0);
    await toolbar('format').tap();
    await expect(command('underline')).toHaveAttribute('aria-pressed','mixed');
@@ -2420,3 +2420,416 @@ for (const viewport of [{width:360,height:640},{width:390,height:844}]) {
   });
  });
 }
+
+for (const viewport of [{width:360,height:640},{width:390,height:844}]) {
+ test.describe('M2.4 Android ' + viewport.width, () => {
+  test.use({ viewport, hasTouch:true, isMobile:true, userAgent:android, actionTimeout:7000 });
+  test.setTimeout(120_000);
+
+  test('stroke controls and panel geometry after viewport resize', async ({page},info) => {
+   await setup(page, 'template', '', true, { layer:{ effects:[{id:'m24-shadow',type:'dropShadow',color:'#122348'}] } });
+   await preference(page, 'rich');
+   await edit(page);
+   const {panel,toolbar,action,exact,choose,field,reopen} = appearanceTools(page);
+   const short = {width:viewport.width,height:viewport.width===360?382:445};
+   async function resize(size) {
+    await page.setViewportSize(size);
+    await expect.poll(() => rich(page).evaluate(node => ({
+     height:node.getBoundingClientRect().height, visual:visualViewport.height, short:node.hasAttribute('data-short'),
+    }))).toEqual({height:size.height,visual:size.height,short:size.height<460});
+   }
+   const number = key => field('data-mp-paint-field',key);
+   const command = key => panel.locator('[data-mp-format='+key+']');
+   const strokeRows = panel.locator('.mp-paint-settings');
+   const strokeSelector = '[data-mp-paint-row^=stroke]';
+   const lastStroke = number('strokeOpacity');
+   async function reachable(locator) {
+    await expect(locator).toBeVisible();
+    await locator.scrollIntoViewIfNeeded({timeout:4000});
+    await expect(locator).toBeInViewport({ratio:.95});
+    expect(await locator.evaluate(el => {
+     const box=el.getBoundingClientRect();
+     const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+     return hit===el || el.contains(hit);
+    })).toBe(true);
+   }
+   async function fits(selector = '.mp-body') {
+    await expect.poll(() => panel.locator(selector).evaluate(node => ({
+     widthOverflow:node.scrollWidth-node.clientWidth,
+     clippedTabs:[...node.querySelectorAll('.mp-tabs button,[role=tab]')].filter(tab => {
+      const box=tab.getBoundingClientRect();
+      return box.width && (box.left<node.getBoundingClientRect().left-.5 || box.right>node.getBoundingClientRect().right+.5);
+     }).length,
+    }))).toMatchObject({widthOverflow:0,clippedTabs:0});
+    await expect(control(page,'done')).toBeInViewport();
+   }
+
+   await select(page,4,0);
+   await toolbar('stroke').tap();
+   await expect(strokeRows.locator(strokeSelector)).toHaveCount(5);
+   await choose('strokeEnabled','true').tap();
+   await choose('strokeStyle','dashed').tap();
+   await expect(choose('strokeStyle','dashed')).toHaveAttribute('aria-pressed','true');
+   await checkRowSpacing(strokeRows,strokeSelector);
+   expect(await strokeRows.locator(strokeSelector).evaluateAll(rows => rows.map(row => {
+    const styles = getComputedStyle(row);
+    return [styles.columnGap, styles.paddingTop, styles.paddingBottom, styles.boxShadow !== 'none'];
+   }))).toEqual(Array.from({length:5},(_,i)=>['5px','5px','5px',i<4]));
+   await expect(choose('strokeStyle','dashed')).toHaveCSS('min-width','44px');
+   await fits();
+   await attach(page,info,'stroke');
+   await resize(short);
+   await checkRowSpacing(strokeRows,strokeSelector);
+   await reachable(lastStroke);
+   await exact(lastStroke,'63');
+   await exact(number('strokeWidth'),'4.5');
+   await expect(number('strokeWidth')).toHaveValue('4.5');
+   await reachable(lastStroke);
+   await attach(page,info,'stroke-short');
+   await strokeRows.locator('[data-mp-paint-color]').tap();
+   await expect(panel.locator('.mp-rich-color-editor')).toBeVisible();
+   await fits();
+   await reachable(panel.locator('[data-mp-hex]'));
+   await attach(page,info,'stroke-picker-short');
+
+   for (const size of [short,viewport]) {
+    await resize(size);
+    await toolbar('font').tap();
+    await action('expand').tap();
+    await fits();
+    await reachable(panel.locator('.mp-font-scroll button').last());
+    if(size===short)await attach(page,info,'font-short');
+    await toolbar('size').tap();
+    await fits('.mp-pill');
+    await reachable(panel.locator('.mp-auto-font input'));
+    await toolbar('color').tap();
+    await action('expand').tap();
+    await fits();
+    await reopen(0);
+    await action('gradientSettings').tap();
+    await panel.locator('[data-mp-fill-mode=gradient]').tap();
+    await fits();
+    await reachable(panel.locator('summary'));
+    await panel.locator('[data-mp-fill-mode=solid]').tap();
+    await reopen(4,0);
+    await toolbar('format').tap();
+    await fits();
+    await command('underlineSettings').tap();
+    await checkRowSpacing(strokeRows,'[data-mp-paint-row^=underline]');
+    await reachable(panel.locator('[data-mp-paint-key=underlineOpacity]'));
+    await action('back').tap();
+    await command('listSettings').tap();
+    await fits();
+    await action('back').tap();
+    await command('case').tap();
+    await fits();
+    await reachable(panel.locator('[data-mp-text-case]').last());
+    await action('back').tap();
+    await command('typography').tap();
+    await fits();
+    await reachable(panel.locator('[data-typography-reset]'));
+    await toolbar('spacing').tap();
+    await fits();
+    await reachable(panel.locator('[data-mp-valign=bottom]'));
+    await attach(page,info,size===short?'spacing-short':'spacing');
+    await toolbar('opacity').tap();
+    await fits();
+    await reachable(field('data-mp-key','opacity'));
+    await toolbar('effects').tap();
+    await fits();
+    await reachable(panel.locator('[data-mp-effect]').last());
+    await panel.locator('[data-mp-effect-instance=m24-shadow]').tap();
+    await fits();
+    await reachable(panel.locator('[data-mp-fx-pick]').last());
+   }
+  });
+ });
+}
+
+test.describe('M2.4 source and document integrity', () => {
+ test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true,userAgent:android,actionTimeout:7000});
+ test.setTimeout(120_000);
+
+ test('confirmed input keeps unaffected paragraphs and list measurements',async ({page,context})=>{
+  const lines=Array.from({length:12},(_,i)=>'Текст 👩‍💻 номер '+(i+1)+' и продолжение строки');
+  lines.splice(3,0,'');
+  const text=lines.join('\n');
+  const offsets=[0,...[...text.matchAll(/\n/g)].map(match=>match.index+1)];
+  await setup(page,'template','',false,{layer:{
+   text,textAlign:'left',
+   paragraphRuns: offsets.map((start,i)=>({start,style:i===4?{listKind:'bullet',listMarker:'◆'}:{
+    listKind:'ordered',...(i===0?{listStart:90}:{}),listMarkerSize:i%2?100:115,
+   }})),
+   textRuns:[{start:offsets[7],end:offsets[7]+4,style:{fontFamily:'Arial',fontSize:19,underline:true}}],
+  }});
+  await preference(page,'rich');
+  await edit(page);
+  await expect(source(page).locator('[data-list-marker]').last()).toHaveCSS('--marker-y',/px/);
+  const markerLayout=()=>source(page).evaluate(host=>[...host.children].map(node=>[
+   node.dataset.listMarker,node.style.getPropertyValue('--list-indent'),
+   node.style.getPropertyValue('--marker-x'),node.style.getPropertyValue('--marker-y'),
+  ]));
+  await source(page).evaluate(host=>{
+   const rects=Range.prototype.getClientRects;
+   window.m24Nodes=[...host.children];
+   window.m24Measured=[];
+   Range.prototype.getClientRects=function(){
+    const paragraph=this.startContainer.parentElement?.closest('#source > [data-list-marker]');
+    if(paragraph)window.m24Measured.push([...host.children].indexOf(paragraph));
+    return rects.call(this);
+   };
+  });
+  const point=offsets[4]+lines[4].length;
+  await select(page,point);
+  await page.keyboard.insertText('я');
+  const edited=text.slice(0,point)+'я'+text.slice(point);
+  expect(await value(page)).toBe(edited);
+  expect(await selection(page)).toEqual([point+1,point+1]);
+  await expect.poll(()=>page.evaluate(()=>[...new Set(window.m24Measured)])).toEqual([4]);
+  expect(await source(page).evaluate(host=>[...host.children].flatMap((node,i)=>node===window.m24Nodes[i]?[]:[i]))).toEqual([4]);
+  const incremental=await markerLayout();
+  await control(page,'undo').tap();
+  expect(await value(page)).toBe(text);
+  await control(page,'redo').tap();
+  expect(await value(page)).toBe(edited);
+  await expect.poll(markerLayout).toEqual(incremental);
+
+  await page.evaluate(()=>{window.m24Measured.length=0;});
+  await page.setViewportSize({width:360,height:382});
+  await expect(rich(page)).toHaveAttribute('data-short','');
+  await expect.poll(()=>page.evaluate(()=>new Set(window.m24Measured).size)).toBe(lines.filter(Boolean).length);
+  const resized=await markerLayout();
+  await control(page,'undo').tap();
+  await control(page,'redo').tap();
+  await expect.poll(markerLayout).toEqual(resized);
+  await source(page).focus();
+  await select(page,offsets[6]+1,offsets[3]);
+  const cdp=await context.newCDPSession(page);
+  await cdp.send('Input.imeSetComposition',{text:'ё',selectionStart:1,selectionEnd:1});
+  await phase(page,'composing');
+  await cdp.send('Input.insertText',{text:'ё'});
+  await phase(page,'recovery');
+  await rich(page).getByRole('button',{name:'Восстановить подтверждённое'}).tap();
+  expect(await value(page)).toBe(edited);
+ });
+
+ test('transformed layer retains compound styling, history and offline PNG',async ({page,context})=>{
+  const text='H2O x2 "тест"\nstraße -- пункт\n\nещё один 👩‍💻';
+  const next=text.indexOf('\n')+1;
+  const {template}=await setup(page,'template','',false,{layer:{
+   text,w:250,h:145,rotation:12,flipX:true,autoFontSize:true,
+   stroke:'#241536',strokeWidth:1,
+   textRuns:[
+    {start:0,end:1,style:{fontFamily:'Arial',fontSize:13,textColor:'#963052',strikethrough:true}},
+    {start:1,end:2,style:{baselineShift:'sub',fontSize:20,underline:true,underlineDetails:{style:'dotted',color:'#3851a5'}}},
+   ],
+   paragraphRuns:[{start:0,style:{listKind:'bullet',listMarker:'◆'}},{start:next,style:{listKind:'ordered',listStart:9}}],
+   effects:[{id:'m24-shadow-a',type:'dropShadow',x:3,y:4,opacity:70,radius:8,color:'#050505'},
+    {id:'m24-shadow-b',type:'dropShadow',x:7,y:8,opacity:55,radius:11,color:'#583c8f'},
+    {id:'m24-noise',type:'noise',size:2,density:64,amount:30,seed:42,opacity:47}],
+  },fallbacks:[
+   ['Маска и поворот',{rotation:13,layerMaskSrc:'data:image/png;base64,AA=='}],
+   ['Отражение Y',{flipY:true}],
+  ]});
+  const original=findLayer(await exportedDocument(page));
+  const baselinePNG=(await exportPNG(page)).image.data;
+  await preference(page,'rich');
+  await edit(page);
+  await expect.poll(async()=>PNG.sync.read(Buffer.from((await preview(page)).split(',')[1],'base64')).data.equals(baselinePNG)).toBe(true);
+  expect(await control(page,'outline').evaluate(node=>node.style.transform)).toBe('rotate(12deg)');
+  const previewGeometry=await control(page,'preview-viewport').evaluate(node=>{
+   const viewport=node.getBoundingClientRect(), outline=node.querySelector('#outline').getBoundingClientRect();
+   return {viewport:[viewport.width,viewport.height],outline:[outline.width,outline.height]};
+  });
+  expect(previewGeometry.outline.every((dimension,i)=>dimension<=previewGeometry.viewport[i])).toBe(true);
+  await control(page,'layer-button').tap();
+  await expect(control(page,'text-layers').getByRole('button',{name:'Маска и поворот · классический'})).toBeVisible();
+  await control(page,'text-layers').getByRole('button',{name:'Отражение Y',exact:true}).tap();
+  await expect(source(page)).toBeFocused();
+  expect(await value(page)).toBe('Отражение Y');
+  await control(page,'layer-button').tap();
+  await control(page,'text-layers').getByRole('button',{name:'Заголовок',exact:true}).tap();
+  const {panel,toolbar,action,exact,field,undo,redo,reopen}=appearanceTools(page);
+  await reopen(2,1);
+  await toolbar('spacing').tap();
+  const bottom=panel.locator('[data-mp-valign=bottom]');
+  await bottom.tap();
+  await expect(bottom).toHaveAttribute('aria-pressed','true');
+  await highlighted(page).toEqual(['2']);
+  await undo.tap();
+  await expect(bottom).toHaveAttribute('aria-pressed','false');
+  await redo.tap();
+  await expect(bottom).toHaveAttribute('aria-pressed','true');
+  await toolbar('format').tap();
+  await panel.locator('[data-mp-format=underlineSettings]').tap();
+  await exact(field('data-mp-paint-field','underlineThickness'),'3');
+  await action('back').tap();
+  await reopen(next+6,next);
+  await panel.locator('[data-mp-format=case]').tap();
+  await panel.locator('[data-mp-text-case=upper]').tap();
+  await action('back').tap();
+  await panel.locator('[data-mp-format=typography]').tap();
+  await panel.locator('[data-typography-master]').tap();
+  await reopen(text.length);
+  await toolbar('color').tap();
+  await action('expand').tap();
+  await action('gradientSettings').tap();
+  await panel.locator('[data-mp-fill-mode=gradient]').tap();
+  await panel.locator('[data-mp-gradient-style="45"]').tap();
+  await toolbar('effects').tap();
+  await panel.locator('[data-mp-effect-instance=m24-shadow-b]').tap();
+  await exact(field('data-mp-effect-key','x'),'21.5');
+  const rendered=await preview(page);
+  expect(await value(page)).toBe(text);
+  expect(findLayer(await memory(page,template))).toEqual(original);
+  await control(page,'done').tap();
+  const updated=findLayer(await exportedDocument(page));
+  expect(updated).toMatchObject({
+   text, x:original.x,y:original.y,w:original.w,h:original.h,rotation:12,flipX:true,
+   verticalAlign:'bottom',autoFontSize:true,fillType:'gradient',gradientAngle:45,typography:{enabled:true},
+   stroke:original.stroke,strokeWidth:original.strokeWidth,paragraphRuns:original.paragraphRuns,
+   effects:original.effects.map(fx=>fx.id==='m24-shadow-b'?{...fx,x:21.5}:fx),
+  });
+  expect(updated.textRuns).toEqual([
+   original.textRuns[0],
+   {start:1,end:2,style:{...original.textRuns[1].style,underlineDetails:{...original.textRuns[1].style.underlineDetails,thickness:3}}},
+   {start:next,end:next+6,style:{textCase:'upper'}},
+  ]);
+  const expectedPNG=PNG.sync.read(Buffer.from(rendered.split(',')[1],'base64')).data;
+  expect((await exportPNG(page)).image.data.equals(expectedPNG)).toBe(true);
+  await page.locator('#undoBtn').tap();
+  expect(findLayer(await exportedDocument(page)).effects).toEqual(original.effects);
+  await page.locator('#redoBtn').tap();
+  await expect.poll(async()=>findLayer(await memory(page,template))).toEqual(updated);
+
+  await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>undefined));
+  await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+  await openLibraryDocument(page,template.id);
+  await preference(page,'classic');
+  await edit(page);
+  await expect(page.locator('#inlineText')).toHaveValue(text);
+  await page.locator('#mobileConfirm').tap();
+  await preference(page,'rich');
+  await edit(page);
+  await expect.poll(()=>preview(page)).toBe(rendered);
+  await reopen(text.length);
+  await page.keyboard.insertText('я');
+  await control(page,'more-button').tap();
+  await control(page,'more').getByRole('button',{name:'Отменить правку'}).tap();
+  expect(findLayer(await exportedDocument(page))).toEqual(updated);
+  expect((await exportPNG(page)).image.data.equals(expectedPNG)).toBe(true);
+ });
+});
+
+// Opt-in profiling on a built distribution. Keep timed operations serial and
+// leave CPU sampling off for latency runs.
+if (process.env.KARTOCHNAYA_M24_PROFILE) test.describe('M2.4 profile', () => {
+ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: android });
+ test.setTimeout(180_000);
+
+ for (const [label, count] of [['ordinary', 5], ['long', 64], ['list100', 100], ['list400', 400], ['complex', 6]]) {
+  test(label, async ({ page, context }, info) => {
+   const lines = Array.from({ length: count }, (_, i) =>
+    ('Пункт ' + (i + 1) + ' · запись 👩‍💻 "образец" ').repeat(label === 'long' ? 4 : i % 4 === 0 ? 2 : 1).trimEnd()
+      .slice(0, label === 'long' ? 99 : undefined));
+   const text = lines.join('\n');
+   let start = 0;
+   const paragraphRuns = [], textRuns = [];
+   for (const [i, line] of lines.entries()) {
+    if (label !== 'long') paragraphRuns.push({ start, style: i % 10 === 9 ?
+     { listKind:'bullet', listMarker: i % 20 === 9 ? '◆' : '🌿', listMarkerSize: 85 } :
+     { listKind:'ordered', ...(i % 10 === 0 ? { listStart: 90 } : {}), listMarkerSize: i % 4 ? 100 : 115 } });
+    if (i % 3 === 0) textRuns.push({ start, end:start + 5, style:{ fontFamily:'Arial', fontSize:18, textColor:'#5233a8', underline:true } });
+    start += line.length + 1;
+   }
+   const layer = { text, textRuns, paragraphRuns, textAlign: 'left' };
+   if (label === 'complex') Object.assign(layer, {
+    fillType:'gradient', fill:'#3f6185', fill2:'#d98155', fillAlpha1:20, fillAlpha2:80, autoFontSize:true,
+    strokeWidth:3, strokeStyle:'dotted', strokeOpacity:65, stroke:'#201537',
+    effects:[{id:'m24-shadow-a',type:'dropShadow',x:3,y:4,opacity:70,radius:8,color:'#050505'},
+     {id:'m24-shadow-b',type:'dropShadow',x:7,y:8,opacity:55,radius:11,color:'#583c8f'},
+     {id:'m24-noise',type:'noise',size:2,density:64,amount:30,seed:42,opacity:47}],
+   });
+   await setup(page,'template','',false,{layer});
+   await preference(page,'rich');
+   await edit(page);
+   const cdp = await context.newCDPSession(page);
+   const settled = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+   const summarize = values => {
+    const sorted = values.toSorted((a,b) => a-b);
+    return [.5,.95,1].map(p => Math.round(sorted[Math.ceil(sorted.length*p)-1]*10)/10);
+   };
+   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+   await settled();
+   await source(page).evaluate(host => {
+    const stats = window.m24Timing = { latency:[], tasks:[] };
+    new PerformanceObserver(entries => stats.tasks.push(...entries.getEntries().map(entry => entry.duration)))
+     .observe({type:'longtask'});
+    host.addEventListener('beforeinput', event => {
+     if (!event.isComposing && event.inputType === 'insertText') record();
+    }, true);
+    host.addEventListener('compositionend', record, true);
+    for (const id of ['undo','redo']) document.querySelector('#mobileRichText #' + id).addEventListener('click', record, true);
+    function record() {
+     const start = performance.now();
+     requestAnimationFrame(() => requestAnimationFrame(() => stats.latency.push(performance.now()-start)));
+    }
+   });
+   await cdp.send('Performance.enable');
+   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(({name,value}) => [name,value]));
+   const {panel,toolbar,undo,redo,exact,field,reopen} = appearanceTools(page);
+   const result = {};
+   async function measure(name, operation, nextFrame = true, count = 24) {
+    for(let i=0;i<5;i++){await operation(i);await settled();}
+    const since = await page.evaluate(() => {
+     window.m24Timing.latency.length = window.m24Timing.tasks.length = 0;
+     return performance.now();
+    });
+    const before = await metrics();
+    const sampleCPU = process.env.KARTOCHNAYA_M24_PROFILE === 'cpu';
+    if(sampleCPU){await cdp.send('Profiler.enable');await cdp.send('Profiler.start');}
+    for(let i=0;i<count;i++){await operation(i+5);await settled();}
+    if(sampleCPU){
+     const {profile} = await cdp.send('Profiler.stop');
+     await writeFile(info.outputPath(label+'-'+name+'.cpuprofile'),JSON.stringify(profile));
+    }
+    const after = await metrics();
+    const {latency,tasks} = await page.evaluate(() => window.m24Timing);
+    const frames = (await trace(page)).filter(e=>e.event==='preview'&&e.ms>=since);
+    expect(frames.length).toBeGreaterThanOrEqual(count);
+    if(nextFrame)expect(latency).toHaveLength(count);
+    result[name] = { samples:count, frames:frames.length, inputToSecondFrameMs:summarize(latency),
+     queuedToPaintMs:summarize(frames.map(e=>e.queuedToPaintMs)), paintMs:summarize(frames.map(e=>e.paintMs)),
+     layouts:after.LayoutCount-before.LayoutCount, layoutMs:Math.round((after.LayoutDuration-before.LayoutDuration)*1000),
+     longTasks:tasks.length, longestTaskMs:Math.max(0,...tasks) };
+   }
+   await select(page,text.length);
+   await measure('input', () => page.keyboard.insertText('я'));
+   expect(await value(page)).toBe(text+'я'.repeat(29));
+   if (label === 'ordinary') {
+    await reopen(text.length + 29);
+    await measure('ime', async () => {
+     await cdp.send('Input.imeSetComposition',{text:'ё',selectionStart:1,selectionEnd:1});
+     await cdp.send('Input.insertText',{text:'ё'});
+     await phase(page,'confirmed');
+    });
+    expect(await value(page)).toBe(text+'я'.repeat(29)+'ё'.repeat(29));
+    await measure('undoRedo', i => (i % 2 ? redo : undo).tap());
+   }
+   if (label === 'complex') {
+    const settings = async () => {
+     await toolbar('effects').tap();
+     await panel.locator('[data-mp-effect-instance=m24-shadow-b]').tap();
+    };
+    await settings();
+    await measure('exact', i => exact(field('data-mp-effect-key','x'),String(i+20)),false);
+    await settings();
+    const range = panel.locator('input[type=range][data-mp-effect-key=x]');
+    await measure('gesture', i => dragControl(context,page,range,(i%2?1:-1)*60),false,12);
+   }
+   console.log('M2.4', JSON.stringify({label,units:text.length,...result}));
+  });
+ }
+});

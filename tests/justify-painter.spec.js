@@ -232,27 +232,92 @@ test('list spacing has shared desktop and mobile Canvas/PNG geometry with pixel-
  expect((await exportPNG(page)).image.data.equals(spaced)).toBe(true);
 });
 
-test('text backdrop measures justified visible fragments instead of hanging source spaces',async({page})=>{
- const doc=await seed(page,{text:'AA   BB CC DD EE'}),e=layer(doc);
+async function measureBackdrops(page, cases){
  const source=await fs.readFile(path.join(__dirname,'../src/editor.js'),'utf8');
  const mixed=source.slice(source.indexOf('function mixedTextLayout('),source.indexOf('// The editable surface projects'));
  const backdrop=source.slice(source.indexOf('function tf43Backdrop('),source.indexOf('function tf43Under('));
- const result=await page.evaluate(async({mixed,backdrop,e})=>{
+ return page.evaluate(async({mixed,backdrop,cases})=>{
   const {createRichTextLayoutEngine,supportsHorizontalTextLayout,richTextFont}=await import('/__shipping/render/rich-text-layout.mjs');
   const {layoutHorizontalText}=await import('/__shipping/render/card-paint.mjs');
   const engine=createRichTextLayoutEngine(document.createElement('canvas').getContext('2d'),document.fonts),rows=[];
+  let radius;
   const canvas=d=>Object.assign(document.createElement('canvas'),{width:d.width,height:d.height});
   const run=new Function('richTextEngine','supportsHorizontalTextLayout','richTextFont','layoutHorizontalText','fxCanvas','tf45UnionPath',`
    const app={},pngRendering=false,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),normalizeHex=x=>x,fxLimitMask=()=>{};
-   ${mixed}\n${backdrop}\nreturn tf43Backdrop;`)(engine,supportsHorizontalTextLayout,richTextFont,layoutHorizontalText,canvas,(c,r)=>{rows.push(...r);c.beginPath();for(const p of r)c.rect(p.l,p.t,p.r-p.l,p.b-p.t)});
-  run(e,{spread:3,roundness:0},{width:320,height:240});
-  return {rows,layout:engine.layoutJustified(e)};
- },{mixed,backdrop,e});
+   ${mixed}\n${backdrop}\nreturn tf43Backdrop;`)(engine,supportsHorizontalTextLayout,richTextFont,layoutHorizontalText,canvas,(c,r,value)=>{radius=value;rows.push(...r);c.beginPath();for(const p of r)c.rect(p.l,p.t,p.r-p.l,p.b-p.t)});
+  return cases.map(({e,spread=3,roundness=0,probes=[]})=>{
+   rows.length=0;
+   run(e,{spread,roundness},{width:320,height:240});
+   const layout=layoutHorizontalText(engine,e);
+   const c=canvas({width:1,height:1}).getContext('2d');c.textBaseline='alphabetic';c.fontKerning='normal';
+   const ink=layout.rows.filter(row=>row.y<e.h).map(row=>[row.marker,...row.fragments].filter(p=>p?.text.trim()).map(part=>{
+    c.font=richTextFont(part.style);c.letterSpacing=part.style.letterSpacing+'px';
+    const m=c.measureText(part.text);
+    return {top:part.y-m.actualBoundingBoxAscent,bottom:part.y+m.actualBoundingBoxDescent,part};
+   }).filter(p=>p.bottom>p.top&&p.bottom>0&&p.top<e.h)).filter(parts=>parts.length);
+   const body=probes.map((entries,i)=>entries.map(([index,probe])=>{
+    const {part}=ink[i][index];c.font=richTextFont(part.style);c.letterSpacing='0px';
+    const m=c.measureText(probe);
+    return {top:part.y-m.actualBoundingBoxAscent,bottom:part.y+m.actualBoundingBoxDescent};
+   }));
+   return {rows:[...rows],layout,ink,body,radius};
+  });
+ },{mixed,backdrop,cases});
+}
+
+test('text backdrop measures justified visible fragments instead of hanging source spaces',async({page})=>{
+ const doc=await seed(page,{text:'AA   BB CC DD EE'}),e=layer(doc);
+ const [result]=await measureBackdrops(page,[{e}]);
  const visible=result.layout.rows.filter(r=>r.fragments.some(p=>p.text.trim()));
  expect(result.rows).toHaveLength(visible.length);
  for(const [i,row] of visible.entries()){
   const parts=row.fragments.filter(p=>p.text.trim());expect(result.rows[i].l).toBe(parts[0].x-3);
   expect(result.rows[i].r).toBe(parts.at(-1).x+parts.at(-1).width+3);
   if(row.justification.extraPerSpace>0){expect(result.rows[i].r).toBeCloseTo(e.w+3,6);expect(row.width).toBeGreaterThan(e.w)}
+ }
+});
+
+
+test('text backdrop balances exterior ink around the letter bodies on visible rows',async({page})=>{
+ const base=layer(await seed(page,{text:'КОНЦЕРТ ГРУППЫ',fontSize:28,w:290,h:210,textAlign:'center'}));
+ const cases=[
+  {text:'КОНЦЕРТ ГРУППЫ',probes:[[[0,'Н']]],edge:'bottom'},
+  {text:'КОНЦЕРТ',probes:[[[0,'Н']]],edge:'bottom'},
+  {text:'КОНТУР',probes:[[[0,'Н']]]},
+  {text:'ЙОД ЁЛКА',probes:[[[0,'Н']]],edge:'top',fontFamily:'serif',spread:0},
+  {text:'урфдцщ',probes:[[[0,'х']]],fontFamily:'serif',spread:8,roundness:82},
+  {text:'Ay éj',probes:[[[0,'H']]],edge:'bottom',fontFamily:'serif'},
+  {text:'ÁBCD',probes:[[[0,'H']]],edge:'top'},
+  {text:'Mixщ',textRuns:[{start:3,end:4,style:{fontSize:46,fontFamily:'serif',bold:true,italic:true,baselineShift:'sub'}}],
+   probes:[[[0,'H'],[1,'х']]]},
+  {text:'КОНТУР\nЦЕНТР',probes:[[[0,'Н']],[[0,'Н']]],edge:'bottom'},
+  {text:'ЁЛКА\nКОНТУР',probes:[[[0,'Н']],[[0,'Н']]],edge:'top'},
+  {text:'КОНТУР\nЙОД ЦЕНТР\nКОНТУР',probes:[[[0,'Н']],[],[[0,'Н']]],interior:true},
+  {text:'КОНТУР\nЙЁЦЩ',h:32,probes:[[[0,'Н']]]},
+  {text:'123 ! 😀',probes:[]},
+  {text:'КОНТУР\nЦЕНТР',probes:[[[1,'Н']],[[1,'Н']]],paragraphRuns:[{start:0,style:{listKind:'ordered'}},{start:7,style:{listKind:'ordered'}}]},
+ ];
+ const results=await measureBackdrops(page,cases.map(({probes,spread,roundness,edge,interior,...patch})=>({e:{...base,...patch},probes,spread,roundness})));
+ for(const [i,{rows,ink,body,radius}] of results.entries()){
+  const {text,spread=3,roundness=0,edge,interior,h=base.h}=cases[i],first=rows[0],last=rows.at(-1);
+  const inkTop=Math.min(...ink[0].map(p=>p.top)),inkBottom=Math.min(h,Math.max(...ink.at(-1).map(p=>p.bottom)));
+  const top=body.length?Math.min(...body[0].map(p=>p.top)):inkTop;
+  const bottom=body.length?Math.max(...body.at(-1).map(p=>p.bottom)):inkBottom;
+  const upper=top-first.t-spread,lower=last.b-bottom-spread;
+  expect(upper,text).toBeCloseTo(lower,6);
+  expect(upper,text).toBeCloseTo(Math.max(0,top-inkTop,inkBottom-bottom),6);
+  expect(first.t,text).toBeLessThanOrEqual(inkTop-spread);
+  expect(last.b,text).toBeGreaterThanOrEqual(inkBottom+spread);
+  if(edge==='top')expect(top-inkTop,text).toBeGreaterThan(0);
+  if(edge==='bottom')expect(inkBottom-bottom,text).toBeGreaterThan(0);
+  if(interior){
+   const oldTop=Math.min(...ink[1].map(p=>p.top))-spread,oldBottom=Math.max(...ink[1].map(p=>p.bottom))+spread;
+   expect(rows[1].t).toBeCloseTo((Math.max(...ink[0].map(p=>p.bottom))+spread+oldTop)/2,6);
+   expect(rows[1].b).toBeCloseTo((oldBottom+Math.min(...ink[2].map(p=>p.top))-spread)/2,6);
+  }
+  if(h===32)expect(rows).toHaveLength(1);
+  if(cases[i].paragraphRuns)expect(first.l).toBe(ink[0][0].part.x-spread);
+  if(roundness)expect(radius).toBeGreaterThan(0);
+  else expect(radius).toBe(0);
  }
 });

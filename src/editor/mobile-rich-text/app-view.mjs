@@ -5,14 +5,13 @@ import { keepTextFocus, syncTextControls, createSourceBackground, createClipboar
 
 export const mobileRichTextPreference = 'kartochnaya-mobile-text-editor';
 
-export function mobileRichTextFallback(layer, fontAvailable) {
+export function mobileRichTextFallback(layer, fontAvailable, supportedEffect) {
  if (layer.textMode && layer.textMode !== 'horizontal' || layer.textPathId || layer.mobileArcRadius) return 'режим текста';
  if (layer.rotation || layer.flipX || layer.flipY) return 'поворот или отражение';
- if (layer.fillType && layer.fillType !== 'solid') return 'заливка';
- if (layer.strokeWidth > 0 || layer.textRuns?.some(run => run.style?.strokeWidth > 0)) return 'обводка';
+ if (layer.fillType && !['solid', 'gradient'].includes(layer.fillType)) return 'заливка';
  if (layer.mask || layer.maskSrc || layer.layerMaskSrc || layer.clipped) return 'маска или отсечение';
- if (layer.effects?.some(effect => effect.enabled !== false) || layer.mobileGlow || layer.mobileBackground ||
-     layer.blendMode && !['normal', 'source-over'].includes(layer.blendMode)) return 'эффекты слоя';
+ if (layer.blendMode && !['normal', 'source-over'].includes(layer.blendMode)) return 'режим наложения';
+ if (layer.effects?.some(effect => effect.enabled !== false && !supportedEffect(effect, layer))) return 'эффекты слоя';
  if (typeof layer.text !== 'string' || !layer.text.isWellFormed() || layer.text.includes('\r')) return 'формат исходного текста';
  if (!fontAvailable(layer)) return 'шрифт недоступен или ещё загружается';
  return '';
@@ -306,7 +305,7 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
   formatting?.sync();
  });
  keepTextFocus(root, host, () => session, { signal: abort.signal, suspendOnClick: true });
- session = createSession(host, layer, changed => {
+ session = createSession(host, layer, (changed, action) => {
   if (changed) {
    background.update(session.displayValue());
    schedulePreview();
@@ -315,8 +314,9 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
    exitRequested = false;
    notify('');
   }
+  if (action === 'history') formatting?.history();
   syncControls();
- }, trace, { prepare, owns, fonts });
+ }, trace, { prepare, owns, fonts, advanced: true });
  find('bold').remove();
  find('color-button').remove();
  find('colors').remove();

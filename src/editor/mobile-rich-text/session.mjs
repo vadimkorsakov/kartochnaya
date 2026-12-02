@@ -19,9 +19,9 @@ const validRange = (text, start, end) => start <= end && boundary(text, start) &
 const plainText = text => typeof text === 'string' && text.isWellFormed();
 const normalizeLF = text => text.replace(/\r\n?/gu, '\n');
 
-export function createSession(host, layer, onChange, trace, { prepare = () => {}, owns = () => true, fonts } = {}) {
+export function createSession(host, layer, onChange, trace, { prepare = () => {}, owns = () => true, fonts, advanced = false } = {}) {
  const { history } = layer;
- const dom = createParagraphDOM(host, layer.value);
+ const dom = createParagraphDOM(host, layer.value, advanced);
  const owner = Symbol('formatting session');
  const abort = new AbortController();
  const listen = (target, type, listener) => target.addEventListener(type, event => {
@@ -40,8 +40,8 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
  function showSelection() {
   dom.highlight(phase() === 'confirmed' && document.activeElement !== host ? selection : null);
  }
- function project(focused = document.activeElement === host) {
-  dom.render(displayValue());
+ function project(focused = document.activeElement === host, formatting = false) {
+  if (!dom.render(displayValue(), formatting)) return;
   if (focused) setSelection(dom.read(), selection);
   host.scrollTop = scroll;
   showSelection();
@@ -101,7 +101,7 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   selection = after;
   recordInlineHistory(history, value, selection, action);
   compositionText = '';
-  project();
+  project(undefined, action !== 'input');
   trace('commit');
   onChange(changed || wasPreviewing);
  }
@@ -128,7 +128,7 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   selection = state.caret ?? caret(0);
   project();
   trace(direction < 0 ? 'undo' : 'redo');
-  onChange(true);
+  onChange(true, 'history');
  }
  function formatTarget(capture = true) {
   const unsupported = reason => ({ kind: 'unsupported', reason });
@@ -137,25 +137,32 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   if (capture) remember();
   const { start, end } = bounds(selection);
   if (!validRange(value.text, start, end)) return unsupported('Выделите символ целиком.');
-  return Object.freeze({ kind: start === end ? 'layer' : 'range', start, end, includeLayerRuns: true, selection: Object.freeze({ ...selection }), owner, revision });
+  return Object.freeze({ kind: start === end ? 'layer' : 'range', start, end, includeLayerRuns: true, rich: true, selection: Object.freeze({ ...selection }), owner, revision });
  }
  function validTarget(ticket) {
   const current = formatTarget();
   return ticket?.owner === owner && current.owner === owner && ticket.revision === revision &&
    ticket.selection.anchor === current.selection.anchor && ticket.selection.focus === current.selection.focus;
  }
- function format(key, input, ticket = formatTarget(), preview = false) {
-  if (!validTarget(ticket) || preview && gesture?.target !== ticket) return false;
-  if (!clean()) return requireRecovery();
-  const next = applyMobileRichFormatting(value, ticket, key, input, fonts);
+ function format(key, input, ticket, preview) {
   const action = ['textColor', 'fillOpacity'].includes(key) ? 'color' : 'style';
+  return applyFormat((base, target) => applyMobileRichFormatting(base, target, key, input, fonts), ticket, preview, action, key);
+ }
+ function formatModel(update, ticket, preview) {
+  return applyFormat((base, target) => update(structuredClone(base), target), ticket, preview);
+ }
+ function applyFormat(update, ticket = formatTarget(), preview = false, action = 'style', key = 'paint') {
+  if (!validTarget(ticket) || preview && gesture?.target !== ticket || !preview && gesture) return false;
+  if (!clean()) return requireRecovery();
+  const next = update(value, ticket);
+  if (!next) return false;
   if (next !== value) prepare(next, action, key);
   const changed = next !== value && JSON.stringify(next) !== JSON.stringify(value);
   if (preview) {
    if (JSON.stringify(gesture.next) === JSON.stringify(next)) return true;
    gesture.next = changed ? next : value;
    gesture.action = action;
-   project();
+   project(undefined, true);
    onChange(true);
   } else if (changed) commit(next, ticket.selection, ticket.selection, action);
   return true;
@@ -176,7 +183,7 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   if (!cancel && validTarget(ticket)) {
    commit(next, ticket.selection, ticket.selection, action);
   } else {
-   project();
+   project(undefined, true);
    onChange(true);
   }
  }
@@ -434,7 +441,7 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
   recoveryText() {
    return compositionText || dom.read()?.text || host.innerText || host.textContent;
   },
-  remember, focus, suspendInput, format, formatTarget, beginFormat, endFormat, displayValue, travel, restoreConfirmed, clipboardTarget, applyClipboard, selectAll,
+  remember, focus, suspendInput, format, formatModel, formatTarget, beginFormat, endFormat, displayValue, confirmedValue: () => value, travel, restoreConfirmed, clipboardTarget, applyClipboard, selectAll,
   dispose() {
    remember();
    // Detach before the browser can deliver a terminal event to this owner.

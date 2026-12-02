@@ -719,6 +719,8 @@ iconPaths.mobileFont='M4 19 12 4l8 15 M7.5 13h9 M2 19h5 M17 19h5';
 iconPaths.mobileSize='M2 19 8 5l6 14 M4.5 13h7 M19 4v16 M16 7l3-3 3 3 M16 17l3 3 3-3';
 iconPaths.mobileFormat='M3 15V4h4a2.75 2.75 0 0 1 0 5.5H3m4 0a2.75 2.75 0 0 1 0 5.5H3 M15 4h6 M14 15h6 M19 4l-3 11 M3 20h18';
 iconPaths.mobileSpacing='M3 5v14 M21 5v14 M7 12h10 M10 9l-3 3 3 3 M14 9l3 3-3 3';
+iconPaths.mobileStroke='M3 19 9 5h4l6 14h-4l-1.6-4h-5L7 19z M10 12h2l-1-3z';
+iconPaths.mobileEffects='m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2z M19 15v6 M16 18h6';
 iconPaths.mobileUnlock='M5 11h14v10H5z M9 11V7a5 5 0 0 1 10 0';
 function uiIcon(name){return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${iconPaths[name]||iconPaths.more}"/></svg>`}
 function refreshMobileTools(){if(mobileV36Small()){mobileV36RefreshTools();return}
@@ -1276,6 +1278,7 @@ function fitTextBoxToContent(e){
  return true;
 }
 function setTextAutoFont(enabled){
+ if(app.mobileRichText)return;
  mobileTextFinishGesture();
  const e=active();if(e?.type!=='text'||isLayerLocked(e)||(e.textMode&&e.textMode!=='horizontal'))return;
  if(mobileV36Small()&&!app.wysiwyg&&app.inlineSession){
@@ -1934,12 +1937,33 @@ function tf43Backdrop(e,f,d,raw){
  const rows=[];
  if(supportsHorizontalTextLayout(e)){
   c.textBaseline='alphabetic';c.fontKerning='normal';
+  const visibleRows=[];
   for(const row of mixedTextLayout(e).rows){
    if(row.y>=e.h)break;
-   const parts=row.fragments.filter(p=>p.text.trim());if(row.marker)parts.unshift(row.marker);if(!parts.length)continue;
-   let top=Infinity,bottom=-Infinity;
-   for(const part of parts){c.font=richTextFont(part.style);c.letterSpacing=part.style.letterSpacing+'px';const m=c.measureText(part.text);top=Math.min(top,part.y-m.actualBoundingBoxAscent);bottom=Math.max(bottom,part.y+m.actualBoundingBoxDescent)}
-   rows.push({l:parts[0].x-pad,r:parts.at(-1).x+parts.at(-1).width+pad,t:top-pad,b:Math.min(e.h,bottom)+pad});
+   const parts=[];
+   for(const part of row.marker ? [row.marker,...row.fragments] : row.fragments){
+    if(!part.text.trim())continue;
+    c.font=richTextFont(part.style);c.letterSpacing=part.style.letterSpacing+'px';
+    const ink=c.measureText(part.text);
+    const top=part.y-ink.actualBoundingBoxAscent,bottom=part.y+ink.actualBoundingBoxDescent;
+    if(bottom<=0||top>=e.h||bottom<=top)continue;
+    parts.push({part,top,bottom});
+   }
+   if(!parts.length)continue;
+   const first=parts[0].part,last=parts.at(-1).part;
+   const top=Math.min(...parts.map(p=>p.top)),bottom=Math.min(e.h,Math.max(...parts.map(p=>p.bottom)));
+   rows.push({l:first.x-pad,r:last.x+last.width+pad,t:top-pad,b:bottom+pad});
+   visibleRows.push({parts,marker:row.marker,top,bottom});
+  }
+  if(rows.length){
+   // The outer edges share one allowance for ascenders, descenders and marks.
+   // Inner rows retain their measured bands and the original staircase joins.
+   const first=visibleRows[0],last=visibleRows.at(-1),metrics=new Map();
+   const top=tf43BackdropBody(c,first,metrics).top;
+   const bottom=tf43BackdropBody(c,last,metrics).bottom;
+   const allowance=Math.max(0,top-first.top,last.bottom-bottom);
+   rows[0].t=Math.min(rows[0].t,top-allowance-pad);
+   rows.at(-1).b=Math.max(rows.at(-1).b,Math.min(e.h,bottom+allowance)+pad);
   }
  }else{
  c.font=fontString(e);c.textBaseline='top';const lh=(e.lineHeight||1.15)*(e.fontSize||24),lines=wrapLines(c,e),blockH=lines.length*lh;
@@ -1962,6 +1986,33 @@ function tf43Backdrop(e,f,d,raw){
   tf45UnionPath(c,rows,radius);c.globalAlpha=alpha;c.fillStyle=normalizeHex(f.color)||'#25104e';c.fill('nonzero');
  }
  c.restore();if(e.layerMaskSrc){const mask=maskAlphaCanvas(e,d);if(mask){c.globalCompositeOperation='destination-in';c.drawImage(mask,0,0);c.globalCompositeOperation='source-over'}}fxLimitMask(c,out,f,d);return out;
+}
+// Canvas has no cap-height or x-height fields. Flat, unaccented reference
+// glyphs give both edges of the letter body for the fragment's font.
+function tf43BackdropBody(c,row,cache){
+ let top=Infinity,bottom=-Infinity;
+ for(const {part,top:inkTop,bottom:inkBottom} of row.parts){
+  if(part===row.marker)continue;
+  const caps=/[\p{Lu}\p{Lt}]/u.test(part.text);
+  const probe=/\p{Script=Cyrillic}/u.test(part.text)?(caps?'Н':'х'):
+   /\p{Script=Latin}/u.test(part.text)?(caps?'H':'x'):
+   /\p{Script=Greek}/u.test(part.text)?(caps?'Η':'ν'):'';
+  let bodyTop=inkTop,bodyBottom=Math.min(row.bottom,inkBottom);
+  if(probe){
+   const font=richTextFont(part.style),key=font+'\n'+probe;
+   let m=cache.get(key);
+   if(!m){
+    c.font=font;c.letterSpacing='0px';
+    m=c.measureText(probe);cache.set(key,m);
+   }
+   if(m.actualBoundingBoxAscent+m.actualBoundingBoxDescent>0){
+    bodyTop=part.y-m.actualBoundingBoxAscent;
+    bodyBottom=part.y+m.actualBoundingBoxDescent;
+   }
+  }
+  top=Math.min(top,bodyTop);bottom=Math.max(bottom,bodyBottom);
+ }
+ return Number.isFinite(top)?{top,bottom}:{top:row.top,bottom:row.bottom};
 }
 function tf43Under(raw,e,f,d){
  if(f.type==='textBackdrop')return tf43Backdrop(e,f,d,raw);
@@ -2339,7 +2390,7 @@ function richTextLayerFallback(e){
   const styles=[resolveRichTextStyle(layer),...richTextSpans(layer).map(span=>span.style)];
   const faces=[...document.fonts];
   return styles.every(style=>mobileRichFontReady(style.fontFamily,style.fontWeight,style.fontStyle,faces));
- });
+ },mobileRichEffectSupported);
 }
 function mobileRichFontReady(family,weight,style,faces){
  const custom=selectCustomFont({family,weight,style},app.fonts);
@@ -2377,8 +2428,8 @@ function startMobileRichText(element){
   owner.view=openMobileRichTextView({
    layer:owner.layer,card:doc,title:doc.title||'Форматированный редактор',layers,owns,
    prepare(value,action,key){
-    if(action!=='color'&&!['underline','strikethrough','fontSize'].includes(key))
-     autoFitTextFont(value,{preserveSizeBase:action!=='input'});
+    if(action==='input'||['autoFontSize','fontFamily','fontVariant','bold','italic','letterSpacing','lineHeight','textAlign'].includes(key))
+     autoFitTextFont(value,{preserveSizeBase:action!=='input'&&key!=='autoFontSize'});
    },
    fonts:{variants:family=>mobileRichFontVariants(family).map(([id])=>id),regular(family){
     const regular=regularVariant(family), available=mobileRichFontVariants(family);
@@ -2629,7 +2680,7 @@ function mobileV36SyncTextStyle(){
   if(input.type==='range'){input.value=input.dataset.mpSizeScale?mobileV36SizePosition(value===''?24:value):value===''?input.min:value;input.setAttribute('aria-valuetext',state.kind==='mixed'?'Разные':String(value))}
   else input.value=value;
  }
- if(mobileV36State.tool==='color'&&mobileV36State.sub==='colorEdit'&&!mobileV36State.fxColor&&mobileV36State.colorTab!=='gradient'){
+ if(mobileV36State.tool==='color'&&mobileV36State.sub==='colorEdit'&&!mobileV36State.fxColor&&mobileV36State.colorTab!=='gradient'&&!mobileRichFormatting){
   const state=mobileV36Style('textColor'),hex=mobileV36.querySelector('[data-mp-hex]');
   if(hex&&hex!==document.activeElement){
    hex.value=state.kind==='value'?state.value:'';hex.placeholder=state.kind==='mixed'?'Разные':'';
@@ -2638,11 +2689,6 @@ function mobileV36SyncTextStyle(){
     mobileV36InitColor();const plane=mobileV36.querySelector('[data-mp-plane]'),cursor=mobileV36.querySelector('.mp-color-cursor'),hue=mobileV36.querySelector('[data-mp-hue]'),swatch=mobileV36.querySelector('[data-mp-preview]');
     if(plane)plane.style.background=`hsl(${mobileV36State.hue} 100% 50%)`;if(cursor){cursor.style.left=mobileV36State.sat*100+'%';cursor.style.top=(1-mobileV36State.value)*100+'%'}if(hue)hue.value=mobileV36State.hue;if(swatch)swatch.style.background=state.value;
    }
-  }
-  const sample=mobileV36.querySelector('[data-mp-preview]');
-  if(sample&&mobileRichFormatting){
-   sample.dataset.styleState=state.kind;
-   sample.style.opacity=mobileV36StyleValue('fillOpacity',100)/100;
   }
  }
  for(const button of mobileV36.querySelectorAll('[data-mp-format]')){
@@ -2684,12 +2730,17 @@ function mobileV36SyncTextStyle(){
  }
  const auto=mobileV36.querySelector('.mp-auto-font input');
  if(auto){auto.checked=!!mobilePanelElement().autoFontSize;auto.disabled=isLayerLocked(mobilePanelElement())}
+ const fillScope=mobileV36.querySelector('[data-mp-fill-alpha-scope]');
+ if(fillScope){
+  const state=mobileV36Style('fillOpacity'),target=mobilePanelTarget();
+  fillScope.textContent=state.reason||(target.kind==='range'?'Выделение':'Вся заливка слоя')+(state.kind==='mixed'?' · Разные':'');
+ }
  mobileV36SyncTypographyControls();
- if(mobileV36State.tool==='color'){
+ if(mobileV36State.tool==='color'&&!(mobileRichFormatting&&mobileV36State.sub==='colorEdit')){
   const state=mobileV36Style('textColor');
   for(const button of mobileV36.querySelectorAll('[data-mp-swatch]')){
    const pressed=(mobilePanelElement().fillType||'solid')==='solid'&&state.value===button.dataset.mpSwatch.toLowerCase();
-   button.classList.toggle('active',pressed);button.setAttribute('aria-pressed',String(pressed));button.disabled=state.kind==='unsupported';
+   button.classList.toggle('active',pressed);button.setAttribute('aria-pressed',String(pressed));button.disabled=state.kind==='unsupported'&&mobileV36State.colorTab!=='gradient';
   }
  }
  const fonts=mobileV36.querySelectorAll('[data-mp-font]');
@@ -5199,9 +5250,8 @@ function openFillPopover(key,btn){const p=$('#fillPopover'),oldKey=p.dataset.key
 // Desktop effects have an id in layer.effects; the older mobile glow,
 // outline and background effects store their color directly on the layer.
 // The mobile editor uses the same effect properties as the desktop picker.
-function effectColorBinding(type,field='color',id=''){
- const e=active();
- const effect=e?.effects?.find(f=>id&&f.id===id)||e?.effects?.find(f=>type&&f.type===type);
+function effectColorBinding(type,field='color',id='',e=active()){
+ const effect=id?e?.effects?.find(f=>f.id===id&&(!type||f.type===type)):e?.effects?.find(f=>type&&f.type===type);
  const legacyKey=field==='color'?{glow:'mobileGlowColor',outline:'stroke',background:'mobileBackgroundColor'}[type]:null;
  return {e,effect,legacyKey,color:effect?.[field]||(legacyKey?e?.[legacyKey]:null)||null};
 }
@@ -6071,23 +6121,36 @@ for(const el of Object.values(mobileOverlayNodes()))mobileOverlayObserver.observ
 const mobileV36State={elementId:null,tool:null,expanded:false,sub:'',query:'',tab:'sort',colorTab:'solid',effectId:null,fxColor:null,
   baseView:null,openDoc:null,aspectLock:true,palette:[],photoPalette:[],hue:265,sat:0.75,value:0.95,activeStop:0,picking:false};
 const mobileV36=$('#mobilePropertyUI');
-const richFormattingTools = {font:'mobileFont',size:'mobileSize',color:'color',format:'mobileFormat',spacing:'mobileSpacing'};
+const richFormattingTools = {
+ font:{icon:'mobileFont',label:'Шрифт'},
+ size:{icon:'mobileSize',label:'Размер'},
+ color:{icon:'color',label:'Цвет'},
+ format:{icon:'mobileFormat',label:'Формат',expanded:true},
+ spacing:{icon:'mobileSpacing',label:'Интервалы',expanded:true},
+ stroke:{icon:'mobileStroke',label:'Обводка',expanded:true,sub:'strokeSettings'},
+ opacity:{icon:'opacity',label:'Прозрачность',expanded:true},
+ effects:{icon:'mobileEffects',label:'Эффекты',expanded:true},
+};
 let mobileRichFormatting = null;
 const mobilePanelTarget = key => mobileRichFormatting ? mobileRichFormatting.session.formatTarget(false) : mobileTextTarget(key);
-const mobilePanelElement = () => mobileRichFormatting?.session.displayValue() ?? active();
+const mobilePanelElement = () => mobileRichFormatting ? mobileRichFormatting.session.displayValue() : active();
 
 function mountMobileRichFormatting({root,toolbar,canvas,session,listen,owns,notify,open,showPreview,flushViewport}){
  const home=mobileV36.parentNode, next=mobileV36.nextSibling;
  toolbar.before(mobileV36);
- const buttons=Object.entries(richFormattingTools).map(([tool,icon])=>{
+ const strip=document.createElement('div');
+ strip.className='rich-tool-strip';
+ strip.dataset.richScroll='';
+ toolbar.prepend(strip);
+ const buttons=Object.entries(richFormattingTools).map(([tool,{icon,label,expanded,sub}])=>{
   const button=document.createElement('button');
   button.type='button';
   button.dataset.richTool=tool;
   button.innerHTML=uiIcon(icon);
-  button.title=mobileV36Label[tool];
+  button.title=label;
   button.setAttribute('aria-label',button.title);
   button.setAttribute('aria-controls',mobileV36.id);
-  toolbar.insertBefore(button,toolbar.lastElementChild);
+  strip.append(button);
   listen(button,'click',()=>{
    if(!owns()||session.phase!=='confirmed')return;
    const toggled=mobileV36State.tool===tool;
@@ -6095,7 +6158,10 @@ function mountMobileRichFormatting({root,toolbar,canvas,session,listen,owns,noti
    if(toggled)return;
    open();
    mobileV36SetTool(tool);
-   mobileV36State.expanded=['format','spacing'].includes(tool);
+   mobileV36State.expanded=!!expanded;
+   mobileV36State.sub=sub||'';
+   const item=button.getBoundingClientRect(),viewport=strip.getBoundingClientRect();
+   strip.scrollLeft+=item.left<viewport.left?item.left-viewport.left:Math.max(0,item.right-viewport.right);
    mobileV36Render();
   });
   return button;
@@ -6114,8 +6180,9 @@ function mountMobileRichFormatting({root,toolbar,canvas,session,listen,owns,noti
   sync();
  };
  function pick(){
-  sampleTarget=session.formatTarget();
-  if(sampleTarget.kind==='unsupported')return;
+  const ticket=session.formatTarget();
+  if(ticket.kind==='unsupported')return;
+  sampleTarget={ticket,color:mobileV36RichColorTarget()};
   showPreview();
   root.setAttribute('data-picking','');
   notify('Пипетка: коснитесь цвета на карточке.');
@@ -6124,7 +6191,7 @@ function mountMobileRichFormatting({root,toolbar,canvas,session,listen,owns,noti
   if(!sampleTarget||!owns()||event.button!==0)return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  const ticket=sampleTarget;
+  const {ticket, color}=sampleTarget;
   const box=canvas.getBoundingClientRect();
   sampleTarget=null;
   root.removeAttribute('data-picking');
@@ -6133,7 +6200,8 @@ function mountMobileRichFormatting({root,toolbar,canvas,session,listen,owns,noti
   if(x>=0&&y>=0&&x<canvas.width&&y<canvas.height){
    const [r,g,b,a]=canvas.getContext('2d').getImageData(x,y,1,1).data;
    if(a>=10){
-    const applied=session.format('textColor',rgbHex(r,g,b),ticket);
+    const applied=mobileV36ApplyRichColor(color,rgbHex(r,g,b),ticket);
+    if(applied)mobileV36SyncRichAppearance();
     notify(applied?'':'Выделение изменилось. Нажмите «Пипетка» ещё раз.');
     return;
    }
@@ -6147,17 +6215,20 @@ function mountMobileRichFormatting({root,toolbar,canvas,session,listen,owns,noti
    button.disabled=disabled;
    button.setAttribute('aria-expanded',String(button.dataset.richTool===mobileV36State.tool));
   }
-  if(!mobileV36Interaction?.richTarget)mobileV36SyncTextStyle();
+  if(!mobileV36Interaction?.richTarget){
+   mobileV36SyncTextStyle();
+   mobileV36SyncRichAppearance();
+  }
  }
- const adapter={session,pick,sync,blurField,flushViewport,
-  hasPointer:()=>!!mobileV36Interaction,
+ const adapter={session,pick,sync,blurField,flushViewport,history:mobileV36RichHistory,
+  hasPointer:()=>!!mobileV36Interaction||mobileTextPaint.hasPointer(),
   close,
   resize:mobileFontHeight,
   back(){
    if(!mobileV36State.tool)return false;
    if(sampleTarget){sampleTarget=null;root.removeAttribute('data-picking');notify('');return true}
    blurField();
-   if(mobileV36State.sub||mobileV36State.expanded&&['font','color'].includes(mobileV36State.tool))mobileV36Back();
+   if(mobileV36State.sub||mobileV36State.tool==='effects'||mobileV36State.expanded&&['font','color'].includes(mobileV36State.tool))mobileV36Back();
    else close();
    return true;
   },
@@ -6263,7 +6334,7 @@ function mobileV36ResetView(){
   requestAnimationFrame(()=>{area.scrollLeft=prior.left;area.scrollTop=prior.top;paint()})}
 }
 function mobileV36ApplyView(){
- if(!mobileV36Small()||!app.doc)return;
+ if(mobileRichFormatting||!mobileV36Small()||!app.doc)return;
  const area=$('#stageScroller'),column=area.closest('.stage-column'),sheet=mobileV36.querySelector('.mp-sheet')||(app.editingId?mobileV36.querySelector('.mp-pill'):null);
  if(!sheet){mobileV36ResetView();return}
  if(!mobileV36State.baseView)mobileV36State.baseView={docId:app.doc.id,zoom:app.zoom,left:area.scrollLeft,top:area.scrollTop};
@@ -6310,6 +6381,7 @@ function mobileV36ApplyView(){
 function mobileV36Close(){
  if(mobileRichFormatting){
   mobileV36FinishInteraction(undefined,true);
+  mobileTextPaint.unmount();
   mobileV36State.tool=null;
   mobileV36.className='';mobileV36.replaceChildren();
   return;
@@ -6358,7 +6430,7 @@ function mobileV36Open(tool,expanded){
  mobileV36Render();
 }
 function mobileV36SetTool(tool){
- if(mobileV36State.tool!==tool){mobileV36State.picking=false;mobileV36State.fxColor=null;mobileV36State.colorTab='solid';mobileV36State.activeStop=0;mobileV36State.fontVariantFamily=null;mobileV36State.colorBodyScroll=0;mobileV36State.effectScroll=0;mobileV36State.fontTall=false;mobileV36State.fontSearch=false;mobileV36State.userViewAdjusted=false;mobileV36State.sub='';mobileV36State.query='';mobileV36State.effectId=null;mobileV36State.tab=tool==='position'?'sort':'solid'}
+ if(mobileV36State.tool!==tool){mobileV36State.picking=false;mobileV36State.fxColor=null;mobileV36State.colorTab='solid';mobileV36State.activeStop=0;mobileV36State.richStop=null;mobileV36State.fontVariantFamily=null;mobileV36State.colorBodyScroll=0;mobileV36State.effectScroll=0;mobileV36State.fontTall=false;mobileV36State.fontSearch=false;mobileV36State.userViewAdjusted=false;mobileV36State.sub='';mobileV36State.query='';mobileV36State.effectId=null;mobileV36State.tab=tool==='position'?'sort':'solid'}
  mobileV36State.tool=tool;mobileV36State.elementId=app.selected;
 }
 function mobileV36Expand(){mobileV36State.expanded=true;mobileV36Render()}
@@ -6367,8 +6439,15 @@ function mobileV36Back(){
  mobileTextFinishGesture();
  const s=mobileV36State;
  if(s.picking){s.picking=false;mobileV36Render();return}
+ if(mobileRichFormatting&&s.tool==='color'&&s.colorTab==='gradient'&&s.sub==='colorEdit'){s.sub='gradientSettings';mobileV36Render();return}
+ if(mobileRichFormatting&&s.sub==='gradientSettings'){s.sub='';s.colorTab='solid';mobileV36Render();return}
  if(s.tool==='format'&&s.sub==='listSettings'&&mobileListSettings.back())return;
  if(mobileTextPaintTitles[s.sub]&&mobileTextPaint.back())return;
+ if(mobileRichFormatting&&s.sub==='strokeColor'){
+  s.sub='strokeSettings';mobileV36Render();
+  mobileV36.querySelector('[data-mp-paint-color]')?.focus({preventScroll:true});
+  return;
+ }
  if(['format','paint'].includes(s.tool)&&s.sub){s.sub='';mobileV36Render()}
  else if(s.sub==='colorEdit'){
   const fx=s.fxColor;
@@ -6458,51 +6537,174 @@ function mobileV36FontPanel(){
  return mobileV36Sheet('Шрифт',`<div class="mp-text-status" data-mp-font-state role="status" hidden></div><div class="mp-source mp-font-categories">${mobileV36State.fontSearch?`<input data-mp-search="font" type="search" aria-label="Поиск шрифта" placeholder="Поиск шрифта…" value="${mobileV36Escape(mobileV36State.query)}"><button data-mp-action="fontSearchClose" aria-label="Закрыть поиск">×</button>`:`<select data-mp-font-category="1" aria-label="Категория шрифтов">${v41FontCategories.map(([id,label])=>`<option value="${id}" ${category===id?'selected':''}>${label}</option>`).join('')}</select><button data-mp-action="fontSearch" aria-label="Поиск шрифта">${uiIcon('search')}</button>`}${mobileRichFormatting?'':`<button data-mp-action="fontImport" aria-label="Загрузить шрифт">+</button>`}</div><div class="mp-font-scroll" data-mp-font-scope="${mobileV36Escape(JSON.stringify([category,filter]))}">${mobileV36FontRows(category,filter)}</div>`,{back:true})
 }
 const mobileV36ColorPresets=['#000000','#232323','#545454','#858585','#bababa','#ffffff','#ff4545','#ff849d','#ff76a8','#ad77ef','#7956eb','#4720ce','#0086c3','#04bce2','#69deed','#a4e8f2','#006b64','#16b38b','#46d47e','#b3ea2f','#d4fc15','#f3e43c','#ffbb43','#fa823b'];
-function mobileV36ColorPanel(){if(mobileV36State.sub==='colorEdit')return mobileV36ColorEditor();
+const mobileGradientDirections=[['0','↕','Вертикальный'],['90','↔','Горизонтальный'],['45','⤡','Диагональ ↗'],['135','⤢','Диагональ ↘'],['radial','◉','Радиальный']];
+const mobileGradientRangeReason='Градиент · Весь слой. Снимите выделение для настройки заливки.';
+const mobileGradientStops=e=>readGradientStops(e).map((stop,index)=>({...stop,key:stop.id||'legacy:'+e.id+':'+index}));
+function mobileRichGradientStop(e){
+ const stops=mobileGradientStops(e);
+ return stops.find(stop=>stop.key===mobileV36State.richStop)||stops[0];
+}
+function setMobileGradientDirection(e,direction){
+ if(direction==='radial')e.gradientMode='radial';
+ else{e.gradientMode='linear';e.gradientAngle=Number(direction);delete e.gradientStart;delete e.gradientEnd}
+ gradientGeometry(e);
+}
+function setMobileGradientPreset(e,fill,fill2){
+ Object.assign(e,{fill,fill2,fillType:'gradient',gradientStops:[{pos:0,color:fill,alpha:100},{pos:100,color:fill2,alpha:100}]});
+ setMobileGradientDirection(e,'90');
+ gradientStops(e);
+ return e;
+}
+function mobileV36GradientField(label,key,value,{min=0,max=100,step=1,id=''}={}){
+ const attrs=`data-mp-gradient-field="${key}" data-mp-stop-id="${html(id)}" min="${min}" max="${max}" value="${value}"`;
+ return `<div class="mp-text-number"><label for="mp-gradient-${key}">${label}</label>
+  <input type="range" ${attrs} step="${step}" aria-label="${label}, ползунок">
+  <input id="mp-gradient-${key}" type="number" ${attrs} step="any" inputmode="decimal" enterkeyhint="done"></div>`;
+}
+function mobileV36GradientPanel(){
+ const e=mobilePanelElement(),target=mobilePanelTarget(),enabled=e.fillType==='gradient',stop=mobileRichGradientStop(e),stops=mobileGradientStops(e);
+ const {a,b}=readGradientGeometry(e);
+ const position=(p,axis)=>Number((100*p[axis]/(axis==='x'?e.w:e.h)).toFixed(2));
+ const geometry=[['startX','Начало X, %',a,'x'],['startY','Начало Y, %',a,'y'],['endX','Конец X, %',b,'x'],['endY','Конец Y, %',b,'y']];
+ return mobileV36Sheet('Заливка текста',`<p data-mp-gradient-scope class="mp-text-status" role="status">${target.kind==='range'?mobileGradientRangeReason:'Весь слой'}</p>
+  <fieldset data-mp-gradient-controls ${target.kind!=='layer'?'disabled':''}>
+  <div class="mp-tabs"><button type="button" data-mp-fill-mode="solid" aria-pressed="${!enabled}">Сплошная</button>
+   <button type="button" data-mp-fill-mode="gradient" aria-pressed="${enabled}">Градиент</button></div>
+  ${enabled?`<div class="mp-gradient-directions" role="group" aria-label="Направление градиента">
+   ${mobileGradientDirections.map(([key,glyph,label])=>`<button type="button" class="mp-choice" data-mp-gradient-style="${key}" aria-label="${label}" aria-pressed="${e.gradientMode==='radial'?key==='radial':Number(key)===(e.gradientAngle??90)}">${glyph}</button>`).join('')}</div>
+  <div class="mp-gradient-track" aria-label="Точки градиента">
+   <div class="mp-gradient-track-paint" style="background:${gradientCSS({...e,gradientMode:'linear'})}"></div>
+   ${stops.map((entry,index)=>`<button type="button" class="cp-gstop" data-mp-gradient-stop="${html(entry.key)}" aria-label="Точка ${index+1}" aria-pressed="${entry.key===stop.key}" style="left:${entry.pos}%;--stop:${hexAlpha(entry.color,entry.alpha)}"></button>`).join('')}</div>
+  <div class="mp-line mp-gradient-actions">
+   <select data-mp-gradient-select aria-label="Выбрать точку градиента">${stops.map((entry,index)=>
+    `<option value="${html(entry.key)}" ${entry.key===stop.key?'selected':''}>Точка ${index+1}</option>`).join('')}</select>
+   <button type="button" class="mp-choice" data-mp-action="stopColor">Цвет точки</button>
+   <button type="button" class="mp-choice" data-mp-action="addStop" aria-label="Добавить точку градиента" ${stops.length>=12?'disabled':''}>${uiIcon('plus')}</button>
+   <button type="button" class="mp-choice" data-mp-action="removeStop" aria-label="Удалить точку градиента" ${stops.length<=2?'disabled':''}>${uiIcon('delete')}</button></div>
+  ${mobileV36GradientField('Позиция точки, %','pos',stop.pos,{id:stop.key})}
+  ${mobileV36GradientField('Непрозрачность точки, %','alpha',stop.alpha,{id:stop.key})}
+  ${mobileV36NumericRow('Непрозрачность заливки, %','fillOpacity',e.fillOpacity??100,[0,100,1])}
+  <details><summary>Координаты градиента</summary>
+   ${geometry.map(([key,label,p,axis])=>mobileV36GradientField(label,key,position(p,axis),{min:-300,max:400,step:.1})).join('')}</details>`:''}</fieldset>`,
+  {back:true,className:'mp-text-compact mp-gradient-settings'});
+}
+function mobileV36ModifyGradient(update,ticket,preview=false){
+ return mobileRichFormatting.session.formatModel((e,target)=>{
+  if(target.kind!=='layer')return null;
+  return update(e);
+ },ticket,preview);
+}
+function mobileV36UpdateGradientStop(e,id,key,value){
+ if(e.fillType!=='gradient')return null;
+ const stops=mobileGradientStops(e),stop=stops.find(entry=>entry.key===id);
+ if(!stop)return null;
+ // Legacy stops can be addressed by their read-only sorted position until
+ // the first stop edit gives them IDs. Preserve the selected instance on crossing.
+ if(!stop.id){
+  e.gradientStops=stops.map(({key,...entry})=>({...entry,id:entry.id||key}));
+ }
+ const stored=gradientStops(e).find(entry=>entry.id===(stop.id||stop.key));
+ if(key==='remove')e.gradientStops=e.gradientStops.filter(entry=>entry!==stored);
+ else stored[key]=value;
+ return e;
+}
+function mobileV36RichColorTarget(){
+ const s=mobileV36State;
+ if(s.fxColor)return {effect:{...s.fxColor}};
+ if(s.sub==='strokeColor')return {stroke:true};
+ if(s.tool==='color'&&s.colorTab==='gradient'&&s.sub==='colorEdit')return {stop:mobileRichGradientStop(mobilePanelElement()).key};
+ return {};
+}
+function mobileV36ApplyRichColor(binding,color,ticket,preview=false){
+ if(!/^#[\da-f]{6}$/i.test(color))return false;
+ color=color.toLowerCase();
+ if(binding.effect)return mobileV36ChangeRichEffect(binding.effect,color,ticket,preview);
+ if(binding.stroke)return mobileRichFormatting.session.format('stroke',color,ticket,preview);
+ if(binding.stop)return mobileV36ModifyGradient(e=>mobileV36UpdateGradientStop(e,binding.stop,'color',color),ticket,preview);
+ if(mobileRichFormatting.session.confirmedValue().fillType==='gradient')return false;
+ return mobileRichFormatting.session.format('textColor',color,ticket,preview);
+}
+function mobileV36ColorPalettes(hex,includePhotos=false){
+ const {savedColors,usedColors}=pickerPaletteColors(true);
+ const rich=!!mobileRichFormatting;
+ const palette=(label,colors)=>colors.length?`<section><div class="mp-subtitle">${label}</div>
+  <div class="mp-swatches" role="group" aria-label="${label}" ${rich?'data-rich-scroll':''}>${colors.map(c=>mobileV36Swatch(c,rich,hex)).join('')}</div></section>`:'';
+ return `<div class="${rich?'mp-rich-color-palettes':'mp-effect-palettes'}">
+  ${palette('Цвета проекта',usedColors)}${palette('Сохранённые цвета',savedColors)}
+  ${rich&&includePhotos?palette('Цвета с фото',mobileV36PhotoColors())+palette('Готовые цвета',mobileV36ColorPresets):''}</div>`;
+}
+
+function mobileV36ColorPanel(){if(mobileV36State.sub==='gradientSettings')return mobileV36GradientPanel();
+ if(mobileV36State.sub==='colorEdit')return mobileV36ColorEditor();
  if(mobileV36Text())return mobileV36TextPalette();
  const photocolors=mobileV36PhotoColors();
  return mobileV36Sheet('Цвет текста',`<input data-mp-search="color" type="search" placeholder="Поиск цвета или #HEX" value="${mobileV36Escape(mobileV36State.query)}"><div class="mp-subtitle">Цвета в этом дизайне</div><div class="mp-swatches" style="flex-wrap:wrap;overflow:visible">${mobileV36Colors().filter(c=>!mobileV36State.query||c.toLowerCase().includes(mobileV36State.query.toLowerCase())).map(c=>mobileV36Swatch(c)).join('')}</div><div class="mp-subtitle">Цвета с фото</div><div class="mp-swatches" style="flex-wrap:wrap;overflow:visible">${photocolors.length?photocolors.map(c=>mobileV36Swatch(c)).join(''):'<span class="mp-dim">Нет загруженных фото для извлечения оттенков</span>'}</div><div class="mp-subtitle">Готовые цвета</div><div class="mp-swatches" style="flex-wrap:wrap;overflow:visible">${mobileV36ColorPresets.map(c=>mobileV36Swatch(c)).join('')}</div><div class="mp-subtitle">Градиенты</div><div class="mp-horizontal">${[['#7956eb','#48bcef'],['#f36b9a','#facb48'],['#74e2dd','#1663c9'],['#f8f4f5','#554c6b']].map(([a,b])=>`<button class="mp-gradient-chip" data-mp-gradient="${a},${b}" style="background:linear-gradient(110deg,${a},${b})"></button>`).join('')}</div><button data-mp-action="colorEdit" class="mp-btn-wide">✚ Настроить свой цвет / градиент</button>`,{back:true})}
 function mobileV36TextPalette(){
  const rich=!!mobileRichFormatting;
  const {savedColors,usedColors}=rich?pickerPaletteColors():{};
- const photos=mobileV36PhotoColors(),state=mobileV36Style('textColor');
+ const photos=mobileV36PhotoColors(),state=mobileV36Style('textColor'),gradient=mobilePanelElement().fillType==='gradient';
  const swatches=(label,values)=>values.length?`<div class="mp-subtitle">${label}</div><div class="mp-swatches" role="group" aria-label="${label}">${values.map(c=>mobileV36Swatch(c)).join('')}</div>`:'';
  return mobileV36Sheet('Цвет текста',`
- <button type="button" class="mp-btn-wide" data-mp-action="colorEdit">${rich?'Свой цвет':'Свой цвет или градиент'}</button>
+ <button type="button" class="mp-btn-wide" data-mp-action="colorEdit">${rich?(gradient?'Настроить градиент':'Свой цвет'):'Свой цвет или градиент'}</button>
+ ${rich&&!gradient?`<button type="button" class="mp-btn-wide" data-mp-action="gradientSettings">Заливка и градиент · Весь слой</button>`:''}
  ${state.reason?`<div class="mp-text-status" role="status">${mobileV36Escape(state.reason)}</div>`:''}
  ${rich?swatches('Сохранённые цвета',savedColors)+swatches('Цвета проекта',usedColors):swatches('Цвета дизайна',mobileV36Colors())}${swatches('Цвета с фото',photos)}${swatches('Готовые цвета',mobileV36ColorPresets)}
- ${rich?'':`<div class="mp-subtitle">Градиенты · Весь слой</div><div class="mp-horizontal" role="group" aria-label="Градиенты · Весь слой">${[['#7956eb','#48bcef'],['#f36b9a','#facb48'],['#74e2dd','#1663c9'],['#f8f4f5','#554c6b']].map(([a,b])=>`<button class="mp-gradient-chip" data-mp-gradient="${a},${b}" aria-label="Градиент ${a} → ${b} · Весь слой" style="background:linear-gradient(110deg,${a},${b})"></button>`).join('')}</div>`}`,{back:true,className:'mp-text-compact mp-text-palette'});
+ <div class="mp-subtitle">Градиенты · Весь слой</div><div class="mp-horizontal" role="group" aria-label="Градиенты · Весь слой">${[['#7956eb','#48bcef'],['#f36b9a','#facb48'],['#74e2dd','#1663c9'],['#f8f4f5','#554c6b']].map(([a,b])=>`<button class="mp-gradient-chip" data-mp-gradient="${a},${b}" ${rich&&mobilePanelTarget().kind!=='layer'?'disabled':''} aria-label="Градиент ${a} → ${b} · Весь слой" style="background:linear-gradient(110deg,${a},${b})"></button>`).join('')}</div>`,{back:true,className:'mp-text-compact mp-text-palette'});
 }
 function mobileV36HexToHSV(hex){const n=parseInt(hex.replace('#',''),16),r=(n>>16)/255,g=((n>>8)&255)/255,b=(n&255)/255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b),diff=mx-mn;let h=0;if(diff){if(mx===r)h=((g-b)/diff)%6;else if(mx===g)h=(b-r)/diff+2;else h=(r-g)/diff+4;h=(h*60+360)%360}return [h,mx?diff/mx:0,mx]}
 function mobileV36HSVToHex(h,s,v){const c=v*s,x=c*(1-Math.abs((h/60)%2-1)),m=v-c;let [r,g,b]=h<60?[c,x,0]:h<120?[x,c,0]:h<180?[0,c,x]:h<240?[0,x,c]:h<300?[x,0,c]:[c,0,x];return '#'+[r+m,g+m,b+m].map(z=>Math.round(z*255).toString(16).padStart(2,'0')).join('').toUpperCase()}
 function mobileV36InitColor(){
  const s=mobileV36State,e=mobilePanelElement(),fx=s.fxColor;
- const color=fx?effectColorBinding(fx.type,fx.key,fx.id).color:
+ const color=fx?effectColorBinding(fx.type,fx.key,fx.id,e).color:
+  mobileRichFormatting&&s.colorTab==='gradient'&&e?.type==='text'?mobileRichGradientStop(e).color:
   s.colorTab==='gradient'&&e?.type==='text'?(e.gradientStops?.[s.activeStop]?.color||(s.activeStop?e.fill2:e.fill)):
+  s.sub==='strokeColor'?mobileV36StyleValue('stroke'):
   e?.type==='text'?mobileV36StyleValue('textColor'):e?.[mobileV36ColorKey()];
  [s.hue,s.sat,s.value]=mobileV36HexToHSV(color||'#7857DE');
 }
-function mobileV36ColorEditor(){const state=mobileV36State,e=mobilePanelElement();const hex=mobileV36HSVToHex(state.hue,state.sat,state.value);const gradient=!state.fxColor&&state.colorTab==='gradient',styleState=!gradient&&!state.fxColor&&e.type==='text'?mobileV36Style('textColor'):null,mixed=styleState?.kind==='mixed',unavailable=styleState?.reason,textEditor=!state.fxColor&&e.type==='text';
- const color=gradient?`<div class="mp-subtitle">Цвета градиента</div><div class="mp-line">${(e.gradientStops?.length?e.gradientStops:[{pos:0,color:e.fill||'#7857de'},{pos:100,color:e.fill2||'#2c4fea'}]).map((s,i)=>`<button class="mp-swatch ${state.activeStop===i?'active':''}" data-mp-stop="${i}" aria-label="Точка ${i+1} · ${s.color}" style="background:${s.color}"></button>`).join('')}<button class="mp-circle" data-mp-action="addStop">+</button></div><div class="mp-subtitle">Стиль</div><div class="mp-horizontal">${[['0','↔'],['90','↕'],['45','⤡'],['135','⤢'],['radial','◉']].map(([v,label])=>`<button class="mp-gradient-chip ${(v==='radial'?e.gradientMode==='radial':e.gradientAngle===Number(v))?'active':''}" data-mp-gradient-style="${v}" style="font-size:23px;color:white;text-shadow:0 1px 4px #222;background:${v==='radial'?`radial-gradient(circle,${e.fill||'#7857de'},${e.fill2||'#bcb9fe'})`:`linear-gradient(${Number(v)}deg,${e.fill||'#7857de'},${e.fill2||'#bcb9fe'})`}">${label}</button>`).join('')}</div>`:'';
+function mobileV36ColorEditor(){const state=mobileV36State,e=mobilePanelElement();const hex=mobileV36HSVToHex(state.hue,state.sat,state.value);const gradient=!state.fxColor&&state.colorTab==='gradient',styleState=!gradient&&!state.fxColor&&e.type==='text'?mobileV36Style(state.sub==='strokeColor'?'stroke':'textColor'):null,mixed=styleState?.kind==='mixed',unavailable=styleState?.reason,textEditor=!state.fxColor&&e.type==='text';
+ const color=gradient&&!mobileRichFormatting?`<div class="mp-subtitle">Цвета градиента</div><div class="mp-line">${(e.gradientStops?.length?e.gradientStops:[{pos:0,color:e.fill||'#7857de'},{pos:100,color:e.fill2||'#2c4fea'}]).map((s,i)=>`<button class="mp-swatch ${state.activeStop===i?'active':''}" data-mp-stop="${i}" aria-label="Точка ${i+1} · ${s.color}" style="background:${s.color}"></button>`).join('')}<button class="mp-circle" data-mp-action="addStop">+</button></div><div class="mp-subtitle">Стиль</div><div class="mp-horizontal">${mobileGradientDirections.map(([v,label])=>`<button class="mp-gradient-chip ${(v==='radial'?e.gradientMode==='radial':e.gradientAngle===Number(v))?'active':''}" data-mp-gradient-style="${v}" style="font-size:23px;color:white;text-shadow:0 1px 4px #222;background:${v==='radial'?`radial-gradient(circle,${e.fill||'#7857de'},${e.fill2||'#bcb9fe'})`:`linear-gradient(${Number(v)}deg,${e.fill||'#7857de'},${e.fill2||'#bcb9fe'})`}">${label}</button>`).join('')}</div>`:'';
  const fields=mobileColorFields({
    plane:'data-mp-plane="1"',hue:'data-mp-hue="1"',hex:'data-mp-hex="1"',preview:'data-mp-preview="1"',sampleByHue:!!mobileRichFormatting
  },[state.hue,state.sat,state.value],mixed?'':hex,mixed?'Разные':'#RRGGBB',
  `<button type="button" class="mp-circle mp-eyedropper" data-mp-action="eyedropper" aria-label="Пипетка" title="Пипетка">${uiIcon('mobilePipette')}</button>`);
+ if(mobileRichFormatting){
+  const stroke=state.sub==='strokeColor';
+  const swatchState=styleState;
+  const opacity=state.fxColor?mobileEffectOpacity(state.fxColor):null;
+  const title=state.fxColor?(state.fxColor.key==='color2'?'Второй цвет эффекта':'Цвет эффекта'):
+   gradient?'Цвет точки градиента':stroke?'Цвет обводки':'Свой цвет';
+  let alpha='',scope='';
+  if(state.fxColor){
+   scope='<p class="mp-text-status">Весь слой</p>';
+   if(opacity){
+    const attrs=`data-mp-effect-alpha data-mp-effect-type="${state.fxColor.type}" data-mp-effect-id="${html(state.fxColor.id||'')}" min="0" max="100" value="${opacity.target[opacity.key]??100}"`;
+    alpha=`<div class="mp-text-number mp-effect-color-alpha">
+     <label for="mp-effect-color-alpha">Непрозрачность, %</label><input type="range" aria-label="Непрозрачность, ползунок" ${attrs} step="1">
+     <input id="mp-effect-color-alpha" type="number" ${attrs} step="any" inputmode="decimal" enterkeyhint="done"></div>`;
+   }
+  }else if(gradient){
+   const stop=mobileRichGradientStop(e);
+   scope='<p data-mp-gradient-scope class="mp-text-status" role="status">Весь слой</p>';
+   alpha=mobileV36GradientField('Непрозрачность точки, %','alpha',stop.alpha,{id:stop.key});
+  }else{
+   const key=stroke?'strokeOpacity':'fillOpacity';
+   alpha=mobileV36NumericRow('Непрозрачность, %',key,mobileV36StyleValue(key),[0,100,1]);
+   if(stroke)scope=`<p class="mp-text-status" data-mp-stroke-color-scope role="status"></p>`;
+  }
+  const picker=`<div class="mp-rich-color-fields">${fields}</div>${alpha}${mobileV36ColorPalettes(swatchState?.kind==='mixed'?'':hex,gradient)}`;
+  return mobileV36Sheet(title,scope+(swatchState?.reason?`<p class="mp-text-status" role="status">${html(swatchState.reason)}</p>`:
+   gradient?`<fieldset data-mp-gradient-controls>${picker}</fieldset>`:picker),
+   {back:true,className:'mp-text-compact mp-rich-color-editor'});
+ }
  if(state.fxColor){
-  const {savedColors,usedColors}=pickerPaletteColors(true);
-  const palette=(label,colors)=>colors.length?`<section><div class="mp-subtitle">${label}</div>
-   <div class="mp-swatches" role="group" aria-label="${label}">${colors.map(c=>mobileV36Swatch(c,false,hex)).join('')}</div></section>`:'';
-  const opacity=mobileEffectOpacity(state.fxColor);
-  const alpha=opacity?`<label class="mp-effect-alpha"><span>Непрозрачность</span><input type="range" data-mp-effect-alpha min="0" max="100" step="1" value="${opacity.target[opacity.key]??100}"><output>${opacity.target[opacity.key]??100}%</output></label>`:'';
+  const opacity=mobileEffectOpacity(state.fxColor),value=opacity?.target[opacity.key]??100;
+  const attrs=`data-mp-effect-alpha data-mp-effect-type="${state.fxColor.type}" data-mp-effect-id="${html(state.fxColor.id||'')}" min="0" max="100" value="${value}"`;
+  const alpha=opacity?`<label class="mp-effect-alpha"><span>Непрозрачность</span><input type="range" ${attrs} step="1"><output>${value}%</output></label>`:'';
   return mobileV36Sheet('Свой цвет',`<div><div class="mp-text-color-fields">${fields}</div>${alpha}</div>
-   <div class="mp-effect-palettes">${palette('Цвета проекта',usedColors)}${palette('Сохранённые цвета',savedColors)}</div>`,
-   {back:true,className:'mp-text-compact mp-effect-color-editor'});
+   ${mobileV36ColorPalettes(hex)}`,{back:true,className:'mp-text-compact mp-effect-color-editor'});
  }
  if(!textEditor)return mobileV36Sheet(gradient?'Редактор градиента':hex,fields+color+mobileV36Tabs([['solid','Цвет'],['gradient','Градиент']],state.colorTab),{back:true,colorEditor:true});
- if(mobileRichFormatting)return mobileV36Sheet('Свой цвет',`
- ${unavailable?`<div class="mp-text-status" role="status">${mobileV36Escape(unavailable)}</div>`:`<div class="mp-text-color-fields">${fields}</div>
- ${mobileV36NumericRow('Непрозрачность, %','fillOpacity',mobileV36StyleValue('fillOpacity'),[0,100,1])}`}
- `,{back:true,className:'mp-text-compact mp-text-color-editor'});
  const tabs=mobileV36Tabs([['solid','Цвет'],['gradient','Градиент · Весь слой']],state.colorTab);
  return mobileV36Sheet(gradient?'Редактор градиента':'Свой цвет',`${tabs}
  ${unavailable?`<div class="mp-text-status" role="status">${mobileV36Escape(unavailable)}</div>`:`<div class="mp-text-color-fields">${fields}</div>`}
@@ -6514,7 +6716,10 @@ function mobileV36PhotoColors(){const colors=[];try{
   const c=document.createElement('canvas');c.width=24;c.height=24;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,24,24);const d=g.getImageData(0,0,24,24).data;
   for(let i=0;i<d.length;i+=72){if(d[i+3]<230)continue;const r=Math.round(d[i]/32)*32,gg=Math.round(d[i+1]/32)*32,b=Math.round(d[i+2]/32)*32;const hex='#'+[r,gg,b].map(n=>Math.min(255,n).toString(16).padStart(2,'0')).join('');if(!colors.includes(hex))colors.push(hex)}
  } }catch(e){console.warn('Фото-палитра недоступна',e)}return colors.slice(0,16)}
-function mobileV36ApplyColor(c,final=true){if(mobileRichFormatting){mobileV36Property('textColor',c,final);return}if(!/^#[0-9a-fA-F]{6}$/.test(c)){if(final)mobileTextCancelGesture();return}const e=active();if(!e||rejectMobileTextTarget(mobileV36State.fxColor||mobileV36State.colorTab==='gradient'?'fill':'textColor'))return;
+function mobileV36ApplyColor(c,final=true){if(mobileRichFormatting){
+ const interaction=mobileV36Interaction;
+ return mobileV36ApplyRichColor(interaction?.color??mobileV36RichColorTarget(),c,interaction?.richTarget,!!interaction?.richTarget);
+ }if(!/^#[0-9a-fA-F]{6}$/.test(c)){if(final)mobileTextCancelGesture();return}const e=active();if(!e||rejectMobileTextTarget(mobileV36State.fxColor||mobileV36State.colorTab==='gradient'?'fill':'textColor'))return;
  if(!mobileV36State.fxColor&&mobileV36State.colorTab!=='gradient'&&styleInlineSelection('textColor',c,final)){mobileV36State.hue=mobileV36HexToHSV(c)[0];return}
  if(mobileV36State.fxColor){
   const target=mobileV36State.fxColor,{effect,legacyKey}=effectColorBinding(target.type,target.key,target.id);
@@ -6760,6 +6965,15 @@ function editorPaintProjection(show){
  $('#inlineText').classList.toggle('mp-paint-projection',show);
 }
 function mobileTextPaintTarget(tool){
+ const session=mobileRichFormatting?.session;
+ if(session){
+  if(mobileV36State.tool!=='stroke'||mobileV36State.sub!==tool||tool!=='strokeSettings')return null;
+  const target=session.formatTarget();
+  if(target.kind==='unsupported')return {reason:target.reason};
+  const element=session.confirmedValue(),range=target.kind==='range'?target:null;
+  return mobileTextPaintState(tool, {owner:target.owner,element,range,ticket:target,revision:target.revision,
+   label:range?'Выделено: «'+mobileTextExcerpt(element.text,range)+'»':'Весь слой'});
+ }
  const owner=mobileTextPanelOwner,element=active();
  if(!owner||owner.doc!==app.doc||owner.slide!==app.doc.activeSlideIndex||!mobileV36Small()||app.wysiwyg||mobileV36State.tool!=='paint'||mobileV36State.sub!==tool||
     element?.type!=='text'||app.selectedIds.length!==1||app.maskEditId||
@@ -6767,11 +6981,15 @@ function mobileTextPaintTarget(tool){
  const key={underlineSettings:'underline',strokeSettings:'strokeWidth',fillSettings:'fillOpacity'}[tool];
  const target=mobileTextTarget(key);
  if(target.kind==='unsupported')return {reason:target.reason};
- const range=target.kind==='range'?target:null,fill=element.fillType||'solid';
+ const range=target.kind==='range'?target:null;
  const label=range?'Выделено: «'+mobileTextExcerpt(element.text,range)+'»':'Весь слой';
  const result={owner,element,range,label,revision:JSON.stringify(element)};
  if(app.editingId&&!app.inlineSession)
   return {...result,reason:'Завершите ввод текста, чтобы изменить оформление всего слоя.'};
+ return mobileTextPaintState(tool,result);
+}
+function mobileTextPaintState(tool,result){
+ const {element,range}=result,fill=element.fillType||'solid';
  if(tool==='underlineSettings'&&(fill!=='solid'||!supportsHorizontalTextLayout(element)))
   return {...result,reason:'Настройки подчёркивания доступны для горизонтального текста со сплошной заливкой.'};
  if(tool==='strokeSettings'&&element.textMode==='path')
@@ -6779,7 +6997,7 @@ function mobileTextPaintTarget(tool){
  if(tool==='fillSettings'&&fill==='none')return {...result,reason:'У текста нет заливки.'};
  if(tool==='fillSettings'&&range&&fill!=='solid')
   return {...result,reason:'Прозрачность градиентной и растровой заливки доступна только для всего слоя. Снимите выделение.'};
- const scope={selection:range?{anchor:range.start,focus:range.end}:null};
+ const scope={selection:range?{anchor:range.selection?.anchor??range.start,focus:range.selection?.focus??range.end}:null};
  if(tool==='underlineSettings'){
   const {enabled,style,thickness,offset,color,opacity,inkColor,inkOpacity}=underlineState(scope,element);
   return {...result,state:{
@@ -6796,7 +7014,7 @@ function mobileTextPaintTarget(tool){
   if(result.state.stroke!=='mixed')result.state.strokeEffective=result.state.stroke;
  }else{
   result.state={fillOpacity:fill==='solid'?same(styles.map(style=>style.fillOpacity)):element.fillOpacity??100};
-  result.hint=fill==='solid'?'Заливка текста. Общая прозрачность находится в панели «Слой».':'Прозрачность всей заливки, включая её градиент или изображение.';
+  result.hint=fill==='solid'?'Непрозрачность символов.':'Непрозрачность всей заливки, включая её градиент или изображение.';
  }
  return result;
 }
@@ -6823,7 +7041,13 @@ function changeMobileTextPaint({element,range,state},key,value){
 }
 const mobileTextPaint=createMobileTextPaint(mobileV36,{
  readTarget:mobileTextPaintTarget,
- apply(target,key,value,final){
+ beginEdit:()=>mobileRichFormatting?.session.beginFormat(),
+ endEdit(ticket,cancel){mobileRichFormatting?.session.endFormat(ticket,cancel);mobileRichFormatting?.flushViewport()},
+ apply(target,key,value,final,ticket){
+  if(mobileRichFormatting){
+   mobileRichFormatting.session.formatModel(base=>value===undefined?base:changeMobileTextPaint({...target,element:base},key,value),ticket??target.ticket,!!ticket);
+   return null;
+  }
   const next=changeMobileTextPaint(target,key,value);
   if(next===target.element||JSON.stringify(next)===target.revision)return null;
   if(final)commitMobileTextFormat(target.element,next,target.range,mobileTextPaintTitles[mobileV36State.sub]);
@@ -6832,7 +7056,7 @@ const mobileTextPaint=createMobileTextPaint(mobileV36,{
  previewSliderEvents,
  colorToHSV:mobileV36HexToHSV,
  hsvToColor:mobileV36HSVToHex,
- repaint:paint,
+ repaint(){if(!mobileRichFormatting)paint()},
  resizeStage:mobileV36ApplyView,
 });
 function mobileV36FormatPanel(){const e=mobilePanelElement(),rich=!!mobileRichFormatting;
@@ -6865,6 +7089,7 @@ function mobileV36FormatPanel(){const e=mobilePanelElement(),rich=!!mobileRichFo
 function mobileV36PaintMenu(){
  return mobileV36Sheet('Оформление текста',`<div class="mp-grid three mp-paint-entries" role="group" aria-label="Оформление текста">
  ${Object.entries(mobileTextPaintTitles).map(([key,label])=>`<button type="button" class="mp-choice" data-mp-format="${key}" aria-label="${label}${key==='underlineSettings'?' · настройки':''}" aria-haspopup="dialog">${{underlineSettings:'Подчёркивание',strokeSettings:'Обводка',fillSettings:'Прозр. заливки'}[key]}</button>`).join('')}
+
  </div>`,{className:'mp-text-compact mp-paint-menu'});
 }
 function mobileV36NumericRow(label,key,value,[min,max,step],[numberMin,numberMax]=[min,max],resetLabel=''){
@@ -6874,6 +7099,15 @@ function mobileV36NumericRow(label,key,value,[min,max,step],[numberMin,numberMax
   <input id="${id}" type="number" data-mp-key="${key}" value="${value}" ${mobileRangeKeys.has(key)?mobileV36StyleAttributes(key):''} ${Number.isFinite(numberMin)?'min="'+numberMin+'"':''} ${Number.isFinite(numberMax)?'max="'+numberMax+'"':''} step="any" inputmode="decimal" enterkeyhint="done">
   ${resetLabel?`<button type="button" class="mp-spacing-reset" data-mp-spacing-reset="${key}" title="${resetLabel}" aria-label="${resetLabel}">${uiIcon('reset')}</button>`:''}
  </div>`;
+}
+function mobileV36RichOpacityPanel(){
+ const e=mobilePanelElement();
+ return mobileV36Sheet('Прозрачность',`
+ <p class="mp-text-status" data-mp-fill-alpha-scope role="status"></p>
+ ${mobileV36NumericRow('Непрозрачность заливки текста','fillOpacity',mobileV36StyleValue('fillOpacity'),[0,100,1])}
+ <p class="mp-text-status">Весь слой · Включая эффекты</p>
+ ${mobileV36NumericRow('Непрозрачность всего слоя','opacity',e.opacity??100,[0,100,1])}
+ `,{className:'mp-text-compact mp-opacity-panel'});
 }
 function mobileV36ResetSpacing(key){
  if(mobileRichFormatting){mobileV36Property(key,resolveRichTextStyle({})[key],true);return}
@@ -6918,8 +7152,96 @@ const mobileEffectParameters={
 };
 const mobileShadowParameters=[['Смещение X','x',-200,200],['Смещение Y','y',-200,200],['Размытие','radius',0,150],['Непрозрачность','opacity',0,100]];
 const mobileEchoParameters=[['Направление','direction',-180,180],['Смещение','distance',0,160]];
+const mobileExtraEffectOptions=[
+ ['layerBlur','Размытие слоя','Размытие'],['backgroundBlur','Размытие фона','Разм. фона'],
+ ['texture','Текстура','Текстура'],['glass','Стекло','Стекло'],
+];
+const mobileEffectOpacityRow=['Непрозрачность, %','opacity',0,100];
+function mobileRichEffectSupported(effect,layer){
+ return typeof effect?.id==='string'&&!!effect.id&&Object.hasOwn(FX_TYPES,effect.type)&&textFxAllowed(effect.type,layer)&&
+  layer.effects.filter(entry=>entry.id===effect.id).length===1;
+}
+function mobileEffectRows(type,rich=false){
+ if(rich){
+  if(type==='innerShadow'||type==='dropShadow')return [
+   ['Смещение X','x',-500,500],['Смещение Y','y',-500,500],['Размытие','radius',0,150],
+   ['Расширение, px','spread',0,40],mobileEffectOpacityRow,
+  ];
+  if(type==='noise')return [['Размер зерна, px','size',1,8],...mobileEffectParameters.noise,mobileEffectOpacityRow];
+  if(type==='texture')return [['Размер неровностей','size',1,24],['Сила края, %','amount',0,100],mobileEffectOpacityRow];
+  if(type==='glass')return [['Матирование','frost',0,100],['Глубина','depth',0,100],['Свет','light',0,100],
+   ['Преломление','refraction',0,100],['Дисперсия','dispersion',0,100],['Прозрачность поверхности','surfaceOpacity',0,100]];
+  if(type==='backgroundBlur')return [['Радиус, px','radius',0,300,.5],['Видимость слоя, %','surfaceOpacity',0,100]];
+  if(type==='gaussianBlur'||type==='layerBlur')return [['Размытие, px','radius',0,300,.5]];
+  if(type==='textGlitch')return [mobileEchoParameters[0],['Смещение','distance',0,100]];
+ }
+ return mobileEffectParameters[type]||(type==='innerShadow'||type==='dropShadow'?mobileShadowParameters:TEXT_FX_IDS.has(type)?mobileEchoParameters:[['Размытие, px','radius',0,300]]);
+}
+function mobileV36RichEffectInstance(e,type,id){
+ if(id)return e.effects?.find(effect=>effect.id===id&&effect.type===type&&mobileRichEffectSupported(effect,e));
+ if(['glow','background'].includes(type))return e;
+ return null;
+}
+function mobileV36ChangeRichEffect(binding,value,ticket,preview=false){
+ return mobileRichFormatting.session.formatModel(e=>{
+  const {type,key,id}=binding,instance=mobileV36RichEffectInstance(e,type,id);
+  if(!instance)return null;
+  if(key==='color'||key==='color2'){
+   const field=id?key:effectColorBinding(type,key,'',e).legacyKey;
+   if(!field||key==='color2'&&type!=='textGlitch')return null;
+   instance[field]=value;
+  }else if(key==='toggle'&&id)instance.enabled=instance.enabled===false;
+  else if(['remove','toggle'].includes(key)){
+   if(id)e.effects=e.effects.filter(effect=>effect!==instance);
+   else e[mobileLegacyEffects[type]]=type==='glow'?0:false;
+  }else if(key==='reset'){
+   if(id){
+    const defaults=fxDefault(type);
+    const keys=[...mobileEffectRows(type,true).map(([,name])=>name),'color','color2','opacity'];
+    for(const name of keys)if(Object.hasOwn(defaults,name))instance[name]=defaults[name];
+   }else setMobileLegacyEffect(e,type,true);
+  }else if(mobileEffectRows(type,true).some(([,name])=>name===key)||key==='opacity'&&TEXT_FX_IDS.has(type)){
+   instance[key]=value;
+  }else return null;
+  return e;
+ },ticket,preview);
+}
+function setMobileLegacyEffect(e,type,reset=false){
+ if(type==='glow'){e.mobileGlow=22;e.mobileGlowColor=!reset&&e.mobileGlowColor||'#7857de'}
+ else if(type==='outline'){e.strokeWidth=3;e.stroke=e.stroke||'#7857de'}
+ else if(type==='background'){e.mobileBackground=true;e.mobileBackgroundColor=!reset&&e.mobileBackgroundColor||'#7857de';e.mobileBackgroundPadding=reset?8:e.mobileBackgroundPadding??8}
+ else if(type==='curve')e.mobileArcRadius=65;
+}
+function addMobileEffect(e,effect){
+ const list=e.effects||[];
+ const remaining=TEXT_FX_IDS.has(effect.type)?list.filter(entry=>!TEXT_FX_IDS.has(entry.type)):list;
+ if(remaining.length>=16)return false;
+ e.effects=[...remaining,effect];
+ return true;
+}
+function mobileV36OpenRichEffect(type,id='',add=false){
+ const s=mobileV36State,session=mobileRichFormatting.session,e=session.confirmedValue();
+ if(type==='none'){
+  session.formatModel(next=>({...next,effects:[],mobileGlow:0,mobileBackground:false}));
+  s.sub='';s.effectInstance=null;mobileV36Render();return;
+ }
+ if(!mobileEffectOptions.concat(mobileExtraEffectOptions).some(([key])=>key===type)||['curve','outline'].includes(type))return;
+ const existing=id?mobileV36RichEffectInstance(e,type,id):e.effects?.find(effect=>effect.type===type&&mobileRichEffectSupported(effect,e));
+ if(id&&!existing)return;
+ const legacy=['glow','background'].includes(type);
+ if(legacy&&!mobileV36EffectActive(e,type)){
+  if(!session.formatModel(next=>{setMobileLegacyEffect(next,type);return next}))return;
+ }else if(!legacy&&(add||!existing)){
+  const effect=fxDefault(type);
+  if(!session.formatModel(next=>addMobileEffect(next,effect)?next:null))return;
+  id=effect.id;
+ }else id=existing?.id||'';
+ s.effectId=type;s.effectInstance=id;s.sub='effectSettings';
+ mobileV36Render();
+}
+
 function mobileEffectOpacity({type,key,id}){
- const {e,effect}=effectColorBinding(type,key,id);
+ const {e,effect}=effectColorBinding(type,key,id,mobilePanelElement());
  if(effect&&effect.id===id&&(TEXT_FX_IDS.has(type)||type==='dropShadow'||type==='innerShadow'))return {target:effect,key:'opacity'};
  if(e&&type==='outline'&&!id)return {target:e,key:'strokeOpacity'};
  return null;
@@ -6938,29 +7260,36 @@ function mobileV36RefreshEffectHistory(){
  mobileV36Render();
 }
 function mobileV36EffectPanel(){
- const request=regionEffectsRequest(),e=request?{}:active(),s=mobileV36State;
- const options=mobileEffectOptions.filter(([type])=>textFxAllowed(type,e)&&(e.type!=='text'||type!=='outline')&&(!request||FX_TYPES[type]));
+ const rich=!!mobileRichFormatting,request=rich?null:regionEffectsRequest(),e=request?{}:mobilePanelElement(),s=mobileV36State;
+ const options=(rich?mobileEffectOptions.concat(mobileExtraEffectOptions):mobileEffectOptions).filter(([type])=>
+  textFxAllowed(type,e)&&(e.type!=='text'||type!=='outline')&&(!rich||type!=='curve')&&(!request||FX_TYPES[type]));
  const scope=request||e.isFxRegion?'Область выделения':'Весь слой';
  const selected=options.find(([type])=>type===s.effectId);
- if(s.sub==='effectSettings'&&selected&&mobileV36EffectActive(e,s.effectId)){
+ const instance=rich&&selected?mobileV36RichEffectInstance(e,s.effectId,s.effectInstance):null;
+ if(s.sub==='effectSettings'&&selected&&(rich?instance&& (s.effectInstance||mobileV36EffectActive(e,s.effectId)):mobileV36EffectActive(e,s.effectId))){
   const [type,title]=selected;
-  const fx=(e.effects||[]).find(f=>f.type===type&&f.enabled!==false);
-  const rows=mobileEffectParameters[type]||(type==='innerShadow'||type==='dropShadow'?mobileShadowParameters:TEXT_FX_IDS.has(type)?mobileEchoParameters:[['Размытие, px','radius',0,300]]);
-  const fields=rows.map(([label,key,min,max])=>{
+  const fx=rich?(s.effectInstance?instance:null):(e.effects||[]).find(f=>f.type===type&&f.enabled!==false);
+  const rows=mobileEffectRows(type,rich);
+  const fields=rows.map(([label,key,min,max,step=1])=>{
    const id='mp-fx-'+key, value=fx?.[key]??e[key]??0;
-   const attrs=`min="${min}" max="${max}" step="1" value="${value}" data-mp-effect-type="${type}" data-mp-effect-key="${key}"`;
-   return `<div class="mp-text-number"><label for="${id}">${label}</label><input type="range" aria-label="${label}, ползунок" ${attrs}><input id="${id}" type="number" ${attrs} inputmode="decimal" enterkeyhint="done"></div>`;
+   const attrs=`min="${min}" max="${max}" value="${value}" data-mp-effect-type="${type}" data-mp-effect-key="${key}" data-mp-effect-id="${html(fx?.id||'')}"`;
+   return `<div class="mp-text-number"><label for="${id}">${label}</label><input type="range" aria-label="${label}, ползунок" ${attrs} step="${step}"><input id="${id}" type="number" ${attrs} step="${rich?'any':1}" inputmode="decimal" enterkeyhint="done"></div>`;
   }).join('');
   const hasColor=TEXT_FX_IDS.has(type)||['dropShadow','innerShadow','glow','outline','background'].includes(type);
   const keys=type==='textGlitch'?['color','color2']:hasColor?['color']:[];
   const colors=keys.map((key,i)=>{
    const label=i?'Второй цвет':'Цвет эффекта';
-   const color=effectColorBinding(type,key,fx?.id).color||(i?'#00f0f0':'#7857de');
+   const color=effectColorBinding(type,key,fx?.id,e).color||(i?'#00f0f0':'#7857de');
    return `<div class="mp-effect-color-row"><span>${label}</span>
-    <button type="button" class="mp-fx-picker" data-mp-fx-pick="${type}" data-mp-effect-id="${fx?.id||''}" data-mp-color-key="${key}" aria-haspopup="dialog" aria-label="Редактор цвета эффекта · ${label}"><span class="mp-fx-sample" style="background:${color}"></span><span>${color.toUpperCase()}</span></button>
+    <button type="button" class="mp-fx-picker" data-mp-fx-pick="${type}" data-mp-effect-id="${html(fx?.id||'')}" data-mp-color-key="${key}" aria-haspopup="dialog" aria-label="Редактор цвета эффекта · ${label}"><span class="mp-fx-sample" style="background:${color}"></span><span>${color.toUpperCase()}</span></button>
    </div>`;
   }).join('');
-  return mobileV36Sheet(title,`<p class="mp-text-status">${scope}</p>${fields}${colors}`,{back:true,className:'mp-text-compact mp-effect-settings'});
+  const control=(key,label,icon)=>`<button type="button" class="mp-choice" data-mp-fx-command="${key}" data-mp-effect-type="${type}" data-mp-effect-id="${html(fx?.id||'')}" aria-label="${label}" title="${label}">${uiIcon(icon)}</button>`;
+  const actions=rich?`<div class="mp-line mp-fx-actions">${control('reset','Сбросить параметры','reset')}
+   ${fx?control('toggle',fx.enabled===false?'Включить эффект':'Отключить эффект',fx.enabled===false?'eyeOff':'eye'):''}
+   ${control('remove','Удалить эффект','delete')}
+   ${fx&&!TEXT_FX_IDS.has(type)&&e.effects.length<16?control('add','Добавить ещё один эффект','plus'):''}</div>`:'';
+  return mobileV36Sheet(title,`<p class="mp-text-status">${scope}${rich?' · Эффект виден на карточке':''}</p>${actions}${fields}${colors}`,{back:true,className:'mp-text-compact mp-effect-settings'});
  }
  s.sub='';
  const hasEffect=!!(e.effects?.length||e.mobileGlow||e.mobileBackground||e.mobileArcRadius||e.type!=='text'&&e.strokeWidth);
@@ -6972,7 +7301,10 @@ function mobileV36EffectPanel(){
    <span>${label}</span>${on&&type!=='none'?'<span class="mp-effect-active" aria-hidden="true">✓</span>':''}
   </button>`;
  }).join('');
- return mobileV36Sheet('Эффекты',`<p class="mp-text-status">${scope}</p><div class="mp-effect-grid">${cards}</div>`,{className:'mp-text-compact mp-effect-catalog'});
+ const instances=rich?(e.effects||[]).filter(f=>mobileRichEffectSupported(f,e)):[];
+ const stack=instances.length?`<div class="mp-line mp-effect-stack" role="group" aria-label="Эффекты слоя">${instances.map((f,index)=>
+  `<button type="button" class="mp-choice" data-mp-effect-instance="${html(f.id)}" data-mp-effect-type="${f.type}" aria-label="${html(FX_TYPES[f.type])} ${index+1}${f.enabled===false?' · отключён':''}">${html(FX_TYPES[f.type])} ${index+1}${f.enabled===false?' · выкл.':''}</button>`).join('')}</div>`:'';
+ return mobileV36Sheet('Эффекты',`<p class="mp-text-status">${scope}</p>${stack}<div class="mp-effect-grid">${cards}</div>`,{back:rich,className:'mp-text-compact mp-effect-catalog'});
 }
 function mobileV36MorePanel(){
  const e=active(),elements=picked(),a=(id,label)=>`<button data-mp-more="${id}" class="mp-btn-wide">${label}</button>`;
@@ -6988,7 +7320,7 @@ function mobileV36SyncSelectionLabel(){
  let label=mobileV36.querySelector('[data-mobile-text-selection]');
  const formatTarget=mobileV36.querySelector('[data-mp-format-target]');
  const key=mobileV36State.sub==='textCase'?'textCase':'bold';
- const rangeTool=['font','size','format','spacing'].includes(mobileV36State.tool)||mobileV36State.tool==='color'&&mobileV36State.colorTab!=='gradient';
+ const rangeTool=['font','size','format','spacing'].includes(mobileV36State.tool)||mobileV36State.tool==='color'&&mobileV36State.colorTab!=='gradient'&&mobileV36State.sub!=='gradientSettings';
  const target=rangeTool&&(mobileRichFormatting||app.editingId&&!app.wysiwyg)?mobilePanelTarget(mobileV36State.tool==='color'?'textColor':key):null;
  if(formatTarget){
   formatTarget.toggleAttribute('data-mobile-text-selection',target?.kind==='range');
@@ -7008,24 +7340,26 @@ function mobileTextExcerpt(source,{start,end}){
 }
 function mobileV36Render(){
  if(mobileTextGesture)return;
- mobileV36FinishInteraction();
- const s=mobileV36State,t=s.tool,e=(t==='effects'&&regionEffectsRequest()?{}:mobilePanelElement())||(['more','position'].includes(t)?picked()[0]:null);
+ mobileV36FinishInteraction(undefined,!!mobileRichFormatting);
+ const s=mobileV36State,t=s.tool,e=(!mobileRichFormatting&&t==='effects'&&regionEffectsRequest()?{}:mobilePanelElement())||(['more','position'].includes(t)?picked()[0]:null);
  if(!mobileV36Small()||!t||!app.doc||!e){mobileV36Close();return}
  const listSettings=t==='format'&&s.sub==='listSettings';
  if(listSettings&&mobileV36.querySelector('.mp-list-settings')){mobileListSettings.sync();return}
- const paintTitle=t==='paint'&&mobileTextPaintTitles[s.sub];
+ const paintTitle=(t==='paint'||mobileRichFormatting&&t==='stroke')&&mobileTextPaintTitles[s.sub];
  if(paintTitle&&mobileV36.querySelector('.mp-paint-settings')){mobileTextPaint.sync();return}
  mobileListSettings.unmount();mobileTextPaint.unmount();editorPaintProjection(false);
  let content='';
  if(!s.expanded){
   if(t==='font')content=mobileV36Pill(`<div class="mp-horizontal">${fontFamilies().map(mobileV36FontChip).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Шрифты и начертания">↑</button>`);
-  if(t==='size'||t==='opacity'){const key=t==='size'?'fontSize':'opacity',val=(t==='size'?mobileV36StyleValue(key):e[key])??100,min=t==='size'?1:0,max=t==='size'?100000:100;content=mobileV36Pill(`${mobileV36Slider(key,val,min,max,1)}${mobileV36Stepper(key,val,min,max,1)}${t==='size'&&!mobileRichFormatting&&e.type==='text'&&supportsHorizontalTextLayout(e)?`<label class="mp-auto-font" title="Подбирать размер под рамку"><input type="checkbox" aria-label="Автоподбор размера · Весь слой" data-text-auto-font ${e.autoFontSize?'checked':''}><span>Авто<small>Слой</small></span></label>`:''}`)}
-  if(t==='color')content=mobileV36Pill(`<button class="mp-circle mp-rainbow" data-mp-action="colorEdit" aria-label="${mobileRichFormatting?'Свой цвет':'Свой цвет или градиент'}"><span class="mp-color-glyph">${uiIcon('plus')}</span></button><div class="mp-swatches">${mobileV36Colors().map(color=>mobileV36Swatch(color,true)).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Палитра"><span class="mp-color-glyph">${uiIcon('chevronDown')}</span></button>`,'mp-color-pill');
+  if(t==='size'||t==='opacity'){const key=t==='size'?'fontSize':'opacity',val=(t==='size'?mobileV36StyleValue(key):e[key])??100,min=t==='size'?1:0,max=t==='size'?100000:100;content=mobileV36Pill(`${mobileV36Slider(key,val,min,max,1)}${mobileV36Stepper(key,val,min,max,1)}${t==='size'&&e.type==='text'&&supportsHorizontalTextLayout(e)?`<label class="mp-auto-font" title="Подбирать размер под рамку"><input type="checkbox" aria-label="Автоподбор размера · Весь слой" data-text-auto-font ${e.autoFontSize?'checked':''}><span>Авто<small>Слой</small></span></label>`:''}`)}
+  if(t==='color')content=mobileV36Pill(`<button class="mp-circle mp-rainbow" data-mp-action="colorEdit" aria-label="${mobileRichFormatting?(e.fillType==='gradient'?'Настроить градиент':'Свой цвет'):'Свой цвет или градиент'}"><span class="mp-color-glyph">${uiIcon('plus')}</span></button><div class="mp-swatches">${mobileV36Colors().map(color=>mobileV36Swatch(color,true)).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Палитра"><span class="mp-color-glyph">${uiIcon('chevronDown')}</span></button>`,'mp-color-pill');
  }else{
   if(t==='font')content=mobileV36FontPanel();
   else if(t==='color')content=mobileV36ColorPanel();
-  else if(t==='paint')content=paintTitle
-   ? mobileV36Sheet(paintTitle,mobileTextPaintContent(s.sub),{back:true,className:'mp-paint-settings'})
+  else if(mobileRichFormatting&&t==='opacity')content=mobileV36RichOpacityPanel();
+  else if(mobileRichFormatting&&s.sub==='strokeColor')content=mobileV36ColorEditor();
+  else if(t==='paint'||mobileRichFormatting&&t==='stroke')content=paintTitle
+   ? mobileV36Sheet(paintTitle,mobileTextPaintContent(s.sub,!!mobileRichFormatting),{back:!mobileRichFormatting,className:'mp-paint-settings'})
    : mobileV36PaintMenu();
   else if(t==='format'){
    if(listSettings)content=mobileV36Sheet('Настройки списка',mobileListSettingsContent(),{back:true,className:'mp-list-settings'});
@@ -7118,6 +7452,9 @@ function mobileV36ArrangeLayer(key){
 }
 function mobileV36Format(key){
  if(mobileRichFormatting){
+  if(mobileV36State.tool==='paint'&&['strokeSettings','fillSettings'].includes(key)){
+   mobileV36State.sub=key;mobileV36Render();return;
+  }
   const property={left:'textAlign',center:'textAlign',right:'textAlign',justify:'textAlign',strike:'strikethrough'}[key]||key;
   if(['textAlign','bold','italic','underline','strikethrough'].includes(property))
    mobileV36Property(property,property==='textAlign'?key:undefined,true);
@@ -7164,6 +7501,7 @@ function mobileV36Format(key){
  }
 }
 function mobileV36CommitEffect(label){
+ if(app.mobileRichText)return;
  if(app.inlineSession){
   const session=app.inlineSession,e=active();
   if(!e||JSON.stringify(session.states[session.index].element)===JSON.stringify(e))return;
@@ -7174,6 +7512,8 @@ function mobileV36CommitEffect(label){
  }
 }
 function mobileV36ApplyEffect(type){
+ if(mobileRichFormatting)return mobileV36OpenRichEffect(type);
+ if(app.mobileRichText)return;
  if(regionEffectsRequest()){
   if(!FX_TYPES[type])return;
   fxAdd(type);mobileV36Open('effects',true);
@@ -7185,17 +7525,11 @@ function mobileV36ApplyEffect(type){
    if(e.type!=='text')e.strokeWidth=0;
    mobileV36CommitEffect('Удаление эффектов');
   }else if(!mobileV36EffectActive(e,type)){
-   if(type==='glow'){e.mobileGlow=22;e.mobileGlowColor=e.mobileGlowColor||'#7857de'}
-   else if(type==='outline'){e.strokeWidth=3;e.stroke=e.stroke||'#7857de'}
-   else if(type==='background'){e.mobileBackground=true;e.mobileBackgroundColor=e.mobileBackgroundColor||'#7857de';e.mobileBackgroundPadding=e.mobileBackgroundPadding??8}
-   else if(type==='curve')e.mobileArcRadius=65;
+   if(Object.hasOwn(mobileLegacyEffects,type))setMobileLegacyEffect(e,type);
    else if(FX_TYPES[type]){
-    e.effects||=[];
-    if(TEXT_FX_IDS.has(type))e.effects=e.effects.filter(f=>!TEXT_FX_IDS.has(f.type));
-    if(e.effects.length>=16)return;
     const effect=fxDefault(type);
     if(app.pixelSelection)effect.maskSrc=app.pixelSelection.mask.toDataURL('image/png');
-    e.effects.push(effect);
+    if(!addMobileEffect(e,effect))return;
    }
    mobileV36CommitEffect('Применение эффекта');
   }
@@ -7204,35 +7538,176 @@ function mobileV36ApplyEffect(type){
  mobileV36State.sub=type==='none'?'':'effectSettings';
  mobileV36Render();
 }
-function mobileV36SyncColorFields(editingField){
+function mobileV36SyncColorFields(editingField, mixed=false){
  const {hue,sat,value}=mobileV36State,hex=mobileV36HSVToHex(hue,sat,value);
- const plane=mobileV36.querySelector('[data-mp-plane]'),cursor=plane.firstElementChild;
+ const plane=mobileV36.querySelector('[data-mp-plane]');if(!plane)return;
+ const cursor=plane.firstElementChild;
  plane.style.background=`hsl(${hue} 100% 50%)`;
  cursor.style.left=sat*100+'%';cursor.style.top=(1-value)*100+'%';
  mobileV36.querySelector('[data-mp-hue]').value=Math.min(359,Math.round(hue));
  const field=mobileV36.querySelector('[data-mp-hex]');
- if(field!==editingField)field.value=hex;
- for(const swatch of mobileV36.querySelectorAll('[data-mp-swatch]')){
-  swatch.classList.toggle('active',swatch.dataset.mpSwatch.toUpperCase()===hex);
+ if(field!==editingField){
+  const solid=mobileRichFormatting&&mobileV36State.tool==='color'&&mobileV36State.colorTab==='solid';
+  field.value=mixed?'':solid?hex.toLowerCase():hex;
  }
- mobileV36.querySelector('[data-mp-preview]').style.background=hex;
+ if(mobileRichFormatting)field.placeholder=mixed?'Разные':'#RRGGBB';
+ for(const swatch of mobileV36.querySelectorAll('[data-mp-swatch]')){
+  const pressed=!mixed&&swatch.dataset.mpSwatch.toUpperCase()===hex;
+  swatch.classList.toggle('active',pressed);
+  if(mobileRichFormatting)swatch.setAttribute('aria-pressed',String(pressed));
+ }
+ const sample=mobileV36.querySelector('[data-mp-preview]');
+ sample.style.background=hex;
+ if(mobileRichFormatting)sample.dataset.styleState=mixed?'mixed':'value';
 }
 // The colour-plane handler updates the actual layer, rather than an independent preview.
 function mobileV36UpdatePlane(ev){const rect=ev.currentTarget.getBoundingClientRect();mobileV36State.sat=clamp((ev.clientX-rect.left)/rect.width,0,1);mobileV36State.value=1-clamp((ev.clientY-rect.top)/rect.height,0,1);
  const hex=mobileV36HSVToHex(mobileV36State.hue,mobileV36State.sat,mobileV36State.value);mobileV36ApplyColor(hex,false);
- if(mobileV36State.fxColor){mobileV36SyncColorFields();return}
+ if(mobileRichFormatting||mobileV36State.fxColor){mobileV36SyncColorFields();return}
  const cursor=mobileV36.querySelector('.mp-color-cursor');if(cursor){cursor.style.left=(mobileV36State.sat*100)+'%';cursor.style.top=((1-mobileV36State.value)*100)+'%'}
  const v=mobileV36.querySelector('[data-mp-hex]'),p=mobileV36.querySelector('[data-mp-preview]');if(v)v.value=hex;if(p)p.style.background=hex;
 }
 // A property gesture owns its pointer until it ends or its panel is replaced.
 // Legacy tools retain their preview on pointercancel. Text ranges settle through
 // their owned transaction; compare model data for the remaining mobile tools.
+const mobileAppearanceField='[data-mp-gradient-field],[data-mp-effect-key],[data-mp-effect-alpha]';
+const mobileRichExactField='input[type=number][data-mp-key],input[data-mp-hex]';
+const mobileRichFieldTickets=new WeakMap();
+function mobileV36EffectFieldBinding(field){
+ const {mpEffectType:type,mpEffectId:id,mpEffectKey:key}=field.dataset;
+ return {type,id,key:field.hasAttribute('data-mp-effect-alpha')?'opacity':key};
+}
+function mobileV36SetAppearanceField(field,ticket,preview=false){
+ if(!numericEditValid(field))return false;
+ const value=field.valueAsNumber,{mpGradientField:key,mpStopId:id}=field.dataset;
+ if(!key)return mobileV36ChangeRichEffect(mobileV36EffectFieldBinding(field),value,ticket,preview);
+ return mobileV36ModifyGradient(e=>{
+  if(e.fillType!=='gradient')return null;
+  if(id)return mobileV36UpdateGradientStop(e,id,key,value);
+  gradientGeometry(e);
+  const point=key.startsWith('start')?e.gradientStart:e.gradientEnd;
+  point[key.endsWith('X')?'x':'y']=value/100;
+  return e;
+ },ticket,preview);
+}
+function mobileV36MoveGradientStop(event){
+ const interaction=mobileV36Interaction;
+ if(interaction?.type!=='gradientStop'||interaction.pointerId!==event.pointerId)return;
+ if(!interaction.moved&&Math.abs(event.clientX-interaction.startX)<3)return;
+ interaction.moved=true;
+ const {left,width}=interaction.target.closest('.mp-gradient-track').getBoundingClientRect();
+ const position=clamp(Math.round(100*(event.clientX-left)/width),0,100);
+ mobileV36ModifyGradient(e=>mobileV36UpdateGradientStop(e,interaction.stop,'pos',position),interaction.richTarget,true);
+ mobileV36SyncRichAppearance(true);
+}
+function mobileV36SyncRichAppearance(preview=false){
+ if(!mobileRichFormatting)return;
+ const e=mobilePanelElement(),s=mobileV36State,target=mobilePanelTarget();
+ const scope=mobileV36.querySelector('[data-mp-gradient-scope]');
+ if(scope)scope.textContent=target.kind==='range'?mobileGradientRangeReason:target.reason||'Весь слой';
+ const controls=mobileV36.querySelector('[data-mp-gradient-controls]');
+ if(controls)controls.disabled=target.kind!=='layer';
+ const stops=controls&&e.fillType==='gradient'?mobileGradientStops(e):[];
+ const track=mobileV36.querySelector('.mp-gradient-track-paint');
+ if(track)track.style.background=gradientCSS({...e,gradientMode:'linear'});
+ for(const button of mobileV36.querySelectorAll('[data-mp-gradient-stop]')){
+  const stop=stops.find(entry=>entry.key===button.dataset.mpGradientStop);
+  if(!stop)continue;
+  button.style.left=stop.pos+'%';
+  button.style.setProperty('--stop',hexAlpha(stop.color,stop.alpha));
+ }
+ for(const button of mobileV36.querySelectorAll('[data-mp-gradient]'))button.disabled=target.kind!=='layer';
+ for(const field of mobileV36.querySelectorAll(mobileAppearanceField)){
+  if(field===document.activeElement&&field.type==='number'||preview&&field===mobileV36Interaction?.target)continue;
+  const {mpGradientField:key,mpStopId:id}=field.dataset;
+  let next;
+  if(id)next=stops.find(entry=>entry.key===id)?.[key];
+  else if(key){
+   const {a,b}=readGradientGeometry(e),point=key.startsWith('start')?a:b;
+   next=key.endsWith('X')?point.x/e.w:point.y/e.h;
+   next=Number((100*next).toFixed(2));
+  }else{
+   const {type,key,id}=mobileV36EffectFieldBinding(field);
+   next=mobileV36RichEffectInstance(e,type,id)?.[key]??(field.hasAttribute('data-mp-effect-alpha')?100:0);
+  }
+  if(next!==undefined)field.value=next;
+  if(field.nextElementSibling?.tagName==='OUTPUT')field.nextElementSibling.value=field.value+'%';
+ }
+ const strokeScope=mobileV36.querySelector('[data-mp-stroke-color-scope]');
+ if(strokeScope)strokeScope.textContent=target.kind==='range'?'Выделение':'Весь слой';
+ const hex=mobileV36.querySelector('[data-mp-hex]');
+ if(hex&&hex!==document.activeElement&&!preview){
+  const solid=s.tool==='color'&&s.colorTab!=='gradient';
+  const state=solid?mobileV36Style('textColor'):strokeScope?mobileV36Style('stroke'):null;
+  mobileV36InitColor();
+  mobileV36SyncColorFields(undefined,state?.kind==='mixed');
+  if(solid)mobileV36.querySelector('[data-mp-preview]').style.opacity=mobileV36StyleValue('fillOpacity',100)/100;
+ }
+}
+function mobileV36RichHistory(){
+ const s=mobileV36State;
+ if(s.tool==='effects'||s.tool==='color'&&(s.sub==='gradientSettings'||s.colorTab==='gradient')){
+  if(s.fxColor&&(!mobileV36RichEffectInstance(mobilePanelElement(),s.fxColor.type,s.fxColor.id)||!s.fxColor.id&&!mobileV36EffectActive(mobilePanelElement(),s.fxColor.type))){
+   s.fxColor=null;s.sub='effectSettings';
+  }
+  if(s.colorTab==='gradient'&&s.sub==='colorEdit'&&mobilePanelElement().fillType!=='gradient')s.sub='gradientSettings';
+  mobileV36InitColor();mobileV36Render();
+ }
+}
+function mobileV36RichAppearanceClick(button){
+ const s=mobileV36State,{mpAction:action,mpGradient:palette,mpFillMode:mode,mpGradientStyle:direction,mpGradientStop:stop,
+  mpEffectInstance:instance,mpEffectType:type,mpEffectId:id,mpFxCommand:command}=button.dataset;
+ if(action==='strokeColor'){
+  s.sub='strokeColor';mobileV36InitColor();mobileV36Render();return true;
+ }
+ if(instance){mobileV36OpenRichEffect(type,instance);return true}
+ if(command){
+  if(command==='add')mobileV36OpenRichEffect(type,'',true);
+  else if(mobileV36ChangeRichEffect({type,id,key:command})){
+   if(command==='remove')s.sub='';
+   mobileV36Render();
+  }
+  return true;
+ }
+ if(action==='gradientSettings'||action==='colorEdit'&&s.tool==='color'&&mobilePanelElement().fillType==='gradient'){
+  s.sub='gradientSettings';s.colorTab='gradient';s.expanded=true;mobileV36Render();return true;
+ }
+ if(!mode&&!palette&&!direction&&!stop&&!['addStop','removeStop','stopColor'].includes(action))return false;
+ if(button.matches(':disabled')||mobilePanelTarget().kind!=='layer')return true;
+ const element=mobilePanelElement(),current=mobileRichGradientStop(element);
+ if(stop)s.richStop=stop;
+ else if(action==='stopColor'){s.sub='colorEdit';s.colorTab='gradient';mobileV36InitColor()}
+ else if(mode)mobileV36ModifyGradient(e=>{
+  if((e.fillType||'solid')===mode)return e;
+  e.fillType=mode;
+  if(mode==='gradient'){
+   e.fill=e.textColor||e.fill||'#000000';gradientGeometry(e);gradientStops(e);
+  }else e.fill=e.textColor=normalizeHex(e.fill)||e.textColor||'#000000';
+  return e;
+ });
+ else if(palette){
+  const [fill,fill2]=palette.split(',');
+  mobileV36ModifyGradient(e=>setMobileGradientPreset(e,fill,fill2));
+  s.sub='gradientSettings';s.colorTab='gradient';s.richStop=null;
+ }else if(direction)mobileV36ModifyGradient(e=>{setMobileGradientDirection(e,direction);return e});
+ else if(action==='addStop'&&mobileGradientStops(element).length<12){
+  let added;
+  mobileV36ModifyGradient(e=>{added=addGradientStop(e,50);return e});
+  s.richStop=added?.id;
+ }else if(action==='removeStop'&&mobileGradientStops(element).length>2){
+  mobileV36ModifyGradient(e=>mobileV36UpdateGradientStop(e,current.key,'remove'));
+  s.richStop=null;
+ }
+ mobileV36Render();
+ return true;
+}
+
 let mobileV36NudgeTimer=null,mobileV36Interaction=null;
 function mobileV36InteractionModel(){return JSON.stringify({elements:app.doc?.elements,groups:app.doc?.groups})}
 function mobileV36BeginInteraction(type,ev,target){
  if(mobileV36Interaction)return false;
  if(mobileRichFormatting){
-  const interaction={type,pointerId:ev.pointerId,target};
+  const interaction={type,pointerId:ev.pointerId,target,color:mobileV36RichColorTarget()};
   mobileV36Interaction=interaction;
   mobileRichFormatting.blurField();
   const richTarget=mobileRichFormatting.session.beginFormat();
@@ -7264,11 +7739,14 @@ function mobileV36FinishInteraction(ev,cancel=false){
  try{if(interaction.target.hasPointerCapture(interaction.pointerId))interaction.target.releasePointerCapture(interaction.pointerId)}catch{}
  if(interaction.richTarget){
   const canceled=cancel||ev?.type==='pointercancel'||ev?.type==='lostpointercapture';
-  if(canceled)interaction.target.dataset.mpAborted='1';
+  if(canceled||interaction.target.matches(mobileAppearanceField))interaction.target.dataset.mpAborted='1';
   if(ev)mobileRichFormatting?.session.suspendInput();
   mobileRichFormatting?.session.endFormat(interaction.richTarget,canceled);
   mobileRichFormatting?.flushViewport();
   mobileRichFormatting?.sync();
+  if(interaction.type==='gradientStop'&&interaction.moved&&!canceled&&mobileRichFormatting){
+   mobileV36State.richStop=interaction.stop;mobileV36Render();
+  }
   return;
  }
  if(interaction.textRange)mobileTextFinishGesture();
@@ -7308,26 +7786,36 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){mobileV36F
 mobileV36.addEventListener('pointerdown',ev=>{
  if(!mobileRichFormatting&&mobileV36StartNudge(ev))return;
  mobileRichFormatting?.session.remember();
- const field=ev.target.closest('[data-mp-key],[data-mp-hue],[data-mp-hex]');if(field){delete field.dataset.mpAborted;delete field.dataset.mpCanceled}
- const range=ev.target.closest('input[type=range][data-mp-key],input[data-mp-hue]');
- if(range&&(!range.dataset.mpHue||!mobileV36State.fxColor&&mobileV36State.colorTab!=='gradient')&&(mobileRichFormatting||mobileTextTarget(range.dataset.mpKey||'textColor').kind==='range'||range.dataset.mpKey==='opacity'&&mobileV36Text()&&app.inlineSession))mobileV36BeginInteraction('textRange',ev,range);
+ const field=ev.target.closest('[data-mp-key],[data-mp-hue],[data-mp-hex],'+mobileAppearanceField);if(field){delete field.dataset.mpAborted;delete field.dataset.mpCanceled}
+ const stop=mobileRichFormatting&&ev.target.closest('[data-mp-gradient-stop]');
+ if(stop&&ev.button===0&&!stop.matches(':disabled')&&mobilePanelTarget().kind==='layer'){
+  ev.preventDefault();
+  if(mobileV36BeginInteraction('gradientStop',ev,stop))Object.assign(mobileV36Interaction,{startX:ev.clientX,stop:stop.dataset.mpGradientStop});
+  return;
+ }
+ const appearance=mobileRichFormatting&&ev.target.matches('input[type=range]')&&ev.target.matches(mobileAppearanceField);
+ const range=appearance?ev.target:ev.target.closest('input[type=range][data-mp-key],input[data-mp-hue]');
+ if(range&&(mobileRichFormatting||!range.dataset.mpHue||!mobileV36State.fxColor&&mobileV36State.colorTab!=='gradient')&&(mobileRichFormatting||mobileTextTarget(range.dataset.mpKey||'textColor').kind==='range'||range.dataset.mpKey==='opacity'&&mobileV36Text()&&app.inlineSession))mobileV36BeginInteraction('textRange',ev,range);
  const plane=ev.target.closest('[data-mp-plane]');
  if(plane){ev.preventDefault();if(mobileV36BeginInteraction('plane',ev,plane))mobileV36UpdatePlane({clientX:ev.clientX,clientY:ev.clientY,currentTarget:plane})}
 });
 mobileV36.addEventListener('pointermove',ev=>{
  const interaction=mobileV36Interaction;
+ mobileV36MoveGradientStop(ev);
  if(interaction?.type==='plane'&&!interaction.canceled&&interaction.pointerId===ev.pointerId)mobileV36UpdatePlane({clientX:ev.clientX,clientY:ev.clientY,currentTarget:interaction.target});
 });
 // A matching release still finishes if capture was unavailable or the target moved.
 for(const type of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(type,mobileV36FinishInteraction,true);
 mobileV36.addEventListener('click',ev=>{
  const b=ev.target.closest('button');if(!b||b.dataset.mpNudge)return;
- if(b.closest(':is(.mp-list-settings,.mp-paint-settings) .mp-body'))return;
+ if(b.closest(':is(.mp-list-settings,.mp-paint-settings) .mp-body')&&b.dataset.mpAction!=='strokeColor')return;
  if(mobileRichFormatting&&(!mobileV36.contains(b)||!mobileV36State.tool||![
-  'mpAction','mpFont','mpVariant','mpSwatch','mpFormat','mpSpacingReset','mpStep',
+  'mpAction','mpFont','mpVariant','mpSwatch','mpFormat','mpSpacingReset','mpStep','mpGradient','mpFillMode',
+  'mpGradientStyle','mpGradientStop','mpEffect','mpEffectInstance','mpFxCommand','mpFxPick',
  ].some(key=>key in b.dataset)))return;
  if(!['done','back','expand','fontSearch','fontSearchClose','fontImport','colorEdit','aspect'].includes(b.dataset.mpAction)&&!(b.dataset.mpTab&&mobileV36State.tool==='position')&&rejectMobilePanelTarget('panel',['lock','copy'].includes(b.dataset.mpMore)))return;
- mobileV36FinishInteraction();mobileTextFinishGesture();
+ mobileV36FinishInteraction(undefined,!!mobileRichFormatting);mobileTextFinishGesture();
+ if(mobileRichFormatting&&mobileV36RichAppearanceClick(b))return;
  if(b.dataset.mpAction){const action=b.dataset.mpAction;
   if(action==='done'){if(mobileRichFormatting){mobileRichFormatting.close();return}mobileV36Close();resumeInlineTextFromButton();return}
   if(action==='back'){if(mobileRichFormatting)mobileRichFormatting.back();else mobileV36Back();return}
@@ -7339,7 +7827,7 @@ mobileV36.addEventListener('click',ev=>{
    const s=mobileV36State;s.colorFromPill=!s.expanded&&mobileV36Text();
    s.colorBodyScroll=mobileV36.querySelector('.mp-text-palette .mp-body')?.scrollTop||0;
    if(mobileV36Text()&&s.tool==='color'){
-    s.colorTab=active().fillType==='gradient'&&mobileTextTarget('bold').kind==='layer'?'gradient':'solid';
+    s.colorTab=!mobileRichFormatting&&active().fillType==='gradient'&&mobileTextTarget('bold').kind==='layer'?'gradient':'solid';
     s.activeStop=0;
    }
    s.sub='colorEdit';s.expanded=true;mobileV36InitColor();mobileV36Render();return;
@@ -7357,8 +7845,9 @@ mobileV36.addEventListener('click',ev=>{
  if(b.dataset.mpFont){const f=b.dataset.mpFont,same=active()?.fontFamily===f;if(v41FontUnavailable(f)){toast('Шрифт недоступен на этом устройстве');return}if(!same||mobileTextTarget('fontFamily').kind!=='layer')applyFontFamily(f);mobileV36State.fontVariantFamily=(same&&mobileV36State.fontVariantFamily===f)?null:f;mobileV36Render();resumeInlineTextFromButton();return}
  if(b.dataset.mpVariant){mobileV36Property('fontVariant',b.dataset.mpVariant,true);mobileV36SyncTextStyle();resumeInlineTextFromButton();return}
  if(b.dataset.mpSwatch){
-  if(mobileV36State.tool==='color')mobileV36State.colorTab='solid';
+  if(mobileV36State.tool==='color'&&!mobileRichFormatting)mobileV36State.colorTab='solid';
   mobileV36ApplyColor(b.dataset.mpSwatch,true);
+  if(mobileRichFormatting){mobileV36SyncRichAppearance();return}
   if(mobileV36State.fxColor){mobileV36InitColor();mobileV36SyncColorFields();return}
   if(mobileV36Text())mobileV36SyncTextStyle();else mobileV36Render();
   resumeInlineTextFromButton();return;
@@ -7366,10 +7855,7 @@ mobileV36.addEventListener('click',ev=>{
  if(b.dataset.mpStrokeColor){mobileV36Property('stroke',b.dataset.mpStrokeColor,true);mobileV36Render();return}
  if(b.dataset.mpGradient){
   const e=active(),[fill,fill2]=b.dataset.mpGradient.split(',');
-  const next={...e,fill,fill2,fillType:'gradient',gradientAngle:90,gradientMode:'linear',
-   gradientStops:[{pos:0,color:fill,alpha:100},{pos:100,color:fill2,alpha:100}]};
-  delete next.gradientStart;delete next.gradientEnd;
-  gradientStops(next);gradientGeometry(next);
+  const next=setMobileGradientPreset({...e},fill,fill2);
   if(e.type==='text')commitMobileTextFormat(e,next,null,'Градиент текста');
   else {restoreInlineElement(e,next);mobileV36Commit()}
   mobileV36Render();return;
@@ -7377,9 +7863,7 @@ mobileV36.addEventListener('click',ev=>{
  if(b.dataset.mpGradientStyle){
   const e=active(),next={...e,fillType:'gradient'};
   if(e.gradientStops)next.gradientStops=clone(e.gradientStops);
-  if(b.dataset.mpGradientStyle==='radial')next.gradientMode='radial';
-  else{next.gradientMode='linear';next.gradientAngle=Number(b.dataset.mpGradientStyle);delete next.gradientStart;delete next.gradientEnd}
-  gradientStops(next);gradientGeometry(next);
+  setMobileGradientDirection(next,b.dataset.mpGradientStyle);gradientStops(next);
   if(e.type==='text')commitMobileTextFormat(e,next,null,'Направление градиента');
   else {restoreInlineElement(e,next);mobileV36Commit()}
   mobileV36Render();return;
@@ -7401,7 +7885,7 @@ mobileV36.addEventListener('click',ev=>{
  if(b.dataset.mpMore){const id=b.dataset.mpMore;if(id==='copy')copyLayers();if(id==='paste')pasteLayers();if(id==='delete'){deleteElement();mobileV36Close();return}if(id==='lock')contextAction('lock');if(id==='group'){if(isOneGroup())ungroupSelected();else groupSelected()};if(id==='title'){const e=active();if(e.type==='text'){for(const x of app.doc.elements)if(x.type==='text')x.isTitleLayer=false;e.isTitleLayer=true;syncAutoCardTitle();commit()}}if(id==='saveShape')openSaveSelectedShape();mobileV36Render();return}
  if(b.dataset.mpTextmode){const mode=b.dataset.mpTextmode,e=active();if(mode==='path'&&(!e.textPathPoints||e.textPathPoints.length<2)){e.textPathPoints=[{x:0,y:.72},{x:.25,y:.15},{x:.5,y:.15},{x:.75,y:.72},{x:1,y:.72}];e.textPathOffset=0;e.textPathSide='above'}mobileV36Property('textMode',mode,true);mobileV36Render();return}
  if(b.dataset.mpBlend){mobileV36Property('blendMode',b.dataset.mpBlend,true);mobileV36Render();return}
- if(b.dataset.mpStep){const k=b.dataset.mpStep,step=Number(b.closest('.mp-stepper').querySelector('[data-mp-key]').step)||1;const input=b.closest('.mp-stepper').querySelector('input'),value=mobileRangeKeys.has(k)?mobileV36StyleValue(k,k==='fontSize'?24:0):active()?.[k];const n=Number(value||0)+Number(b.dataset.dir)*step;mobileV36Property(k,clamp(n,Number(input.min),Number(input.max)),true);mobileV36SyncTextStyle();if(!mobileV36Text())mobileV36Render();resumeInlineTextFromButton();return}
+ if(b.dataset.mpStep){const k=b.dataset.mpStep,step=Number(b.closest('.mp-stepper').querySelector('[data-mp-key]').step)||1;const input=b.closest('.mp-stepper').querySelector('input'),value=mobileRangeKeys.has(k)?mobileV36StyleValue(k,k==='fontSize'?24:0):mobilePanelElement()?.[k];const n=Number(value||0)+Number(b.dataset.dir)*step;mobileV36Property(k,clamp(n,Number(input.min),Number(input.max)),true);mobileV36SyncTextStyle();if(!mobileV36Text())mobileV36Render();resumeInlineTextFromButton();return}
 });
 mobileV36.addEventListener('input',ev=>{
  const t=ev.target;if(t.closest('.mp-list-settings')||t.dataset.mpAborted||rejectMobilePanelTarget('panel'))return;
@@ -7411,8 +7895,13 @@ mobileV36.addEventListener('input',ev=>{
   list.dataset.mpFontScope=JSON.stringify([category,filter]);list.scrollTop=0;mobileV36SyncTextStyle();return;
  }
  if(mobileRichFormatting&&t.matches('input:not([type=range])'))return;
+ if(mobileRichFormatting&&t.matches(mobileAppearanceField)){
+  const ticket=mobileV36Interaction?.richTarget;
+  if(ticket){mobileV36SetAppearanceField(t,ticket,true);mobileV36SyncRichAppearance(true)}
+  return;
+ }
  if(t.dataset.mpSearch){mobileV36State.query=t.value;const pos=t.selectionStart;mobileV36Render();const field=mobileV36.querySelector('[data-mp-search]');if(field){field.focus();field.setSelectionRange(pos,pos)}return}
- if(t.dataset.mpHue){mobileV36State.hue=Number(t.value);const hex=mobileV36HSVToHex(mobileV36State.hue,mobileV36State.sat,mobileV36State.value);if(!mobileRichFormatting||mobileV36Interaction?.richTarget)mobileV36ApplyColor(hex,false);if(mobileV36State.fxColor){mobileV36SyncColorFields();return}const plane=mobileV36.querySelector('[data-mp-plane]');if(plane)plane.style.background=`hsl(${mobileV36State.hue} 100% 50%)`;const field=mobileV36.querySelector('[data-mp-hex]');if(field)field.value=hex;const sw=mobileV36.querySelector('[data-mp-preview]');if(sw)sw.style.background=hex;return}
+ if(t.dataset.mpHue){mobileV36State.hue=Number(t.value);const hex=mobileV36HSVToHex(mobileV36State.hue,mobileV36State.sat,mobileV36State.value);if(!mobileRichFormatting||mobileV36Interaction?.richTarget)mobileV36ApplyColor(hex,false);if(mobileRichFormatting||mobileV36State.fxColor){mobileV36SyncColorFields();return}const plane=mobileV36.querySelector('[data-mp-plane]');if(plane)plane.style.background=`hsl(${mobileV36State.hue} 100% 50%)`;const field=mobileV36.querySelector('[data-mp-hex]');if(field)field.value=hex;const sw=mobileV36.querySelector('[data-mp-preview]');if(sw)sw.style.background=hex;return}
  if(t.dataset.mpHex){
   if(/^#[0-9a-fA-F]{6}$/.test(t.value)){mobileV36ApplyColor(t.value,false);mobileV36InitColor();if(mobileV36State.fxColor)mobileV36SyncColorFields(t)}
   return;
@@ -7432,7 +7921,27 @@ mobileV36.addEventListener('change',ev=>{const t=ev.target;
   mobileV36FinishInteraction();mobileTextFinishGesture();mobileV36ApplyTypography('typography',t);return;
  }
  if(t.dataset.mpCanceled||t.dataset.mpAborted){delete t.dataset.mpCanceled;return}if(rejectMobilePanelTarget('panel'))return;
- if(t.matches('[data-text-auto-font]')){setTextAutoFont(t.checked);mobileV36SyncTextStyle();return}
+ if(t.matches('[data-text-auto-font]')){
+  if(mobileRichFormatting){mobileRichFormatting.session.suspendInput();mobileV36Property('autoFontSize',t.checked,true)}
+  else setTextAutoFont(t.checked);
+  mobileV36SyncTextStyle();return;
+ }
+ if(mobileRichFormatting&&t.matches('[data-mp-gradient-select]')){
+  if(mobilePanelTarget().kind==='layer'){
+   mobileV36State.richStop=t.value;mobileV36Render();
+  }
+  return;
+ }
+ if(mobileRichFormatting&&t.matches(mobileAppearanceField+','+mobileRichExactField)){
+  const exact=mobileRichFieldTickets.get(t);
+  const ticket=t.type==='range'?mobileV36Interaction?.richTarget:exact?.ticket;
+  if(t.type!=='range'&&!ticket)return;
+  if(t.matches(mobileAppearanceField))mobileV36SetAppearanceField(t,ticket,!!mobileV36Interaction?.richTarget);
+  else if(t.dataset.mpHex)mobileV36ApplyRichColor(exact.color,t.value,ticket);
+  else mobileRichFormatting.session.format(t.dataset.mpKey,t.value,ticket);
+  queueMicrotask(()=>mobileRichFormatting?.sync());
+  return;
+ }
  if(t.matches('[data-mp-font-category]')){mobileV36State.fontCategory=t.value;mobileV36Render();mobileV36.querySelector('[data-mp-font-category]')?.focus();return}
  if(t.dataset.mpHue||t.dataset.mpHex){
   if(mobileRichFormatting&&t.dataset.mpHex&&!/^#[\da-f]{6}$/i.test(t.value)){
@@ -7453,7 +7962,13 @@ mobileV36.addEventListener('change',ev=>{const t=ev.target;
  if(t.hasAttribute('data-mp-effect-alpha')||t.dataset.mpEffectKey){mobileV36CommitEffect('Параметры эффекта');return}
  if(t.dataset.mpKey){const e=active(),k=t.dataset.mpKey;let n=Number(t.value);if(mobileV36State.aspectLock&&['w','h'].includes(k)){let before;try{before=JSON.parse(t.dataset.mpAspectStart)}catch{before=null}if(before){const factor=n/Math.max(1,before[k]),other=k==='w'?'h':'w';e[other]=Math.max(1,Math.round(before[other]*factor*100)/100)}}mobileV36Property(k,t.dataset.mpSizeScale?mobileV36SizeValue(Number(t.value)):t.value,true);if(['w','h','x','y','rotation'].includes(k))requestAnimationFrame(()=>mobileV36Render());else if(mobileV36Text())mobileV36SyncTextStyle();return}
 });
-mobileV36.addEventListener('focusin',ev=>{if(ev.target.dataset){delete ev.target.dataset.mpAborted;delete ev.target.dataset.mpCanceled}});
+mobileV36.addEventListener('focusin',ev=>{
+ const field=ev.target;
+ if(field.dataset){delete field.dataset.mpAborted;delete field.dataset.mpCanceled}
+ if(mobileRichFormatting&&field.type!=='range'&&field.matches(mobileAppearanceField+','+mobileRichExactField))
+  mobileRichFieldTickets.set(field,{ticket:mobileRichFormatting.session.formatTarget(),
+   color:field.dataset.mpHex?mobileV36RichColorTarget():null});
+});
 mobileV36.addEventListener('focusout',ev=>{
  if(ev.target.matches('[data-mp-key],[data-mp-hex]')){
   mobileTextFinishGesture();
@@ -7462,6 +7977,13 @@ mobileV36.addEventListener('focusout',ev=>{
 });
 mobileV36.addEventListener('keydown',ev=>{
  if(ev.isComposing)return;
+ if(mobileRichFormatting&&ev.target.matches(mobileAppearanceField+','+mobileRichExactField)){
+  if(ev.key==='Escape'){
+   ev.preventDefault();ev.stopPropagation();ev.target.dataset.mpCanceled='1';ev.target.blur();mobileRichFormatting.sync();return;
+  }
+  if(ev.key==='Enter'&&ev.target.type!=='range'){ev.preventDefault();ev.stopPropagation();ev.target.blur();return}
+  if(ev.target.type==='range')delete ev.target.dataset.mpAborted;
+ }
  if(ev.target.matches('[data-mp-size-scale]')&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(ev.key)){ev.preventDefault();const delta=['ArrowRight','ArrowUp'].includes(ev.key)?1:-1,value=clamp(Number(mobileV36StyleValue('fontSize',24))+delta,1,500);ev.target.value=mobileV36SizePosition(value);ev.target.dispatchEvent(new Event('input',{bubbles:true}));ev.target.dispatchEvent(new Event('change',{bubbles:true}));return}
  if(ev.key==='Escape'&&ev.target.matches('[data-mp-key],[data-mp-hex]')){mobileTextCancelGesture();ev.preventDefault();ev.stopPropagation();mobileV36Render();return}
  if(ev.key==='Enter'&&ev.target.matches('[data-mp-hex]')){
@@ -7501,6 +8023,7 @@ for(const root of [$('#inspector'),$('#fxPopover'),$('#fxMenu'),$('#fxChooser'),
  root.addEventListener('change',ev=>{
   const field=ev.target;if(!field.matches?.('input[type="number"]:not([data-mp-list-field],[data-mp-paint-field])'))return;
   if(!numericEditValid(field)){
+   if(mobileRichFormatting&&mobileV36.contains(field)){ev.stopImmediatePropagation();queueMicrotask(()=>mobileRichFormatting?.sync());return}
    if(field.closest('#mobilePropertyUI')&&mobileTextGestureKeys.has(field.dataset.mpKey)){mobileTextCancelGesture();field.value=field.dataset.mpKey==='opacity'?(active()?.opacity??100):mobileV36StyleValue(field.dataset.mpKey);ev.stopImmediatePropagation();return}
    field.value=numericEditLastValue.get(field)??'';
    // An effective run value is not necessarily the layer default. Rejecting

@@ -5,16 +5,19 @@ import { chooseSourceBackground, sourceBackgrounds } from './source-background.m
 export function keepTextFocus(root, host, getSession, { signal, suspendOnClick = false } = {}) {
  // Keep the keyboard and target in place until the first tap's click.
  root.addEventListener('pointerdown', event => {
-  const button = event.target.closest('button');
+  const button = event.target.closest('button,label.mp-auto-font');
   const current = document.activeElement;
   const panelField = current?.closest('#mobilePropertyUI') && current.matches('input:not([type=range])');
   if (!button || (current !== host && !panelField) || event.button !== 0 || !event.isPrimary) return;
   getSession()?.remember();
   event.preventDefault();
-  if (event.pointerType === 'touch' && event.isTrusted) button.setPointerCapture(event.pointerId);
+  // The scroller must keep native horizontal panning and pointer cancellation.
+  if (event.pointerType === 'touch' && event.isTrusted && !button.closest('[data-rich-scroll]')) {
+   button.setPointerCapture(event.pointerId);
+  }
  }, { capture: true, signal });
  root.addEventListener('click', event => {
-  const button = event.target.closest('button');
+  const button = event.target.closest('button,label.mp-auto-font');
   if (!button || button.disabled) return;
   if (suspendOnClick) getSession()?.suspendInput();
   const field = document.activeElement;

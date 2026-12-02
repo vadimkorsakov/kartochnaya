@@ -21,7 +21,7 @@ const findLayer = (doc, name = 'Заголовок') => doc.elements.find(layer 
 const tab = (page, doc) => page.locator(`[data-mobile-tab-id="${doc.id}"]`);
 const memory = (page, doc) => records(page, 'docs').then(items => items.find(d => d.id === doc.id));
 
-async function setup(page, open = 'template', extra = '', formatting = false) {
+async function setup(page, open = 'template', extra = '', formatting = false, appearance = {}) {
  const title = templateTitle + (extra ? ' · длинный текст' : '');
  await openHome(page);
  const payload = structuredClone(graph);
@@ -48,6 +48,8 @@ async function setup(page, open = 'template', extra = '', formatting = false) {
   text.typography = { enabled: true };
   payload.documents[0].palette = ['#e9b045'];
  }
+ if (appearance.palette) payload.documents[0].palette = appearance.palette;
+ Object.assign(text, appearance.layer);
  const shape = { id: 'shape', name: 'Фон', type: 'rect', x: 5, y: 10, w: 310, h: 170, fillType: 'solid', fill: '#d8d1ef', opacity: 85 };
  const image = {
   id: 'image', name: 'Фото', type: 'image', x: 170, y: 105, w: 145, h: 105, imageSrc: raster,
@@ -65,6 +67,11 @@ async function setup(page, open = 'template', extra = '', formatting = false) {
    groupId: 'text-lock', x: 210, y: 200, h: 22, w: 85 },
   { ...text, id: 'hidden', name: 'Скрытый текст', visible: false },
  ];
+ elements.push(...(appearance.fallbacks || []).map(([name, fields], i) => ({...text,id:'m223-fallback-'+i,name,text:name,textRuns:[],paragraphRuns:[],...fields,
+  ...(fields.layerMaskSrc ? { layerMaskSrc:maskSrc } : {}),...(fields.fillType==='image' ? { imageSrc:raster } : {})})));
+ elements.push(...(appearance.projectColors || []).map((fill, index) => ({
+  ...shape, id: 'm2231-color-' + index, name: 'Образец ' + index, fill, visible: false,
+ })));
  const shared = { width: 320, height: 240, background: '#fffbf0', backgroundAlpha: 100, groups, elements };
  const [template, card] = payload.documents;
  Object.assign(template, shared, { title });
@@ -162,6 +169,7 @@ async function attach(page, info, name) {
  const path = info.outputPath(name + '.png');
  await page.screenshot({ path });
  await info.attach(name, { path, contentType: 'image/png' });
+ return path;
 }
 
 for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }]) {
@@ -215,8 +223,8 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
     await expect(source(page)).not.toBeFocused();
    }
 
-   const tools = rich(page).locator('#tools > button');
-   await expect(tools).toHaveCount(6);
+   const tools = rich(page).locator('#tools :is([data-rich-tool],#done)');
+   await expect(tools).toHaveCount(9);
    const geometry = await tools.evaluateAll(buttons => buttons.map(button => {
     const box = button.getBoundingClientRect();
     return { top: box.top, width: box.width, height: box.height,
@@ -227,7 +235,7 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
     expect(button.label).toBeTruthy();
     expect(button.icon).toBeTruthy();
    }
-   expect(new Set(geometry.map(button => button.icon)).size).toBe(6);
+   expect(new Set(geometry.map(button => button.icon)).size).toBe(9);
    await attach(page, info, 'toolbar');
    await select(page, 0, 4);
    await page.setViewportSize({ width: viewport.width, height: viewport.width === 360 ? 382 : 445 });
@@ -350,8 +358,8 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    await exact(field('fillOpacity'), '42');
    await expect(hex).toHaveValue('#3964ac');
    await expect(field('fillOpacity')).toHaveValue('42');
-   const geometryColor = await panel.locator('.mp-text-color-editor').evaluate(sheet => {
-    const body = sheet.querySelector('.mp-body'), fields = body.querySelector('.mp-text-color-fields');
+   const geometryColor = await panel.locator('.mp-rich-color-editor').evaluate(sheet => {
+    const body = sheet.querySelector('.mp-body'), fields = body.querySelector('.mp-rich-color-fields');
     const box = selector => fields.querySelector(selector).getBoundingClientRect();
     const plane = box('.mp-color-plane'), hue = box('.mp-hue'), hex = box('[data-mp-hex]');
     const opacity = body.querySelector('.mp-text-number').getBoundingClientRect();
@@ -363,18 +371,19 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
      horizontalOverflow: [root, root.querySelector('#tools'), sheet, body, fields]
       .filter(node => node.scrollWidth > node.clientWidth)
       .map(node => [node.id || node.className, node.scrollWidth, node.clientWidth]),
-     verticalOverflow: body.scrollHeight > body.clientHeight,
+     projectDotsInViewport: [...body.querySelectorAll('[aria-label="Цвета проекта"] .mp-color-glyph')]
+      .every(dot => dot.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom),
      textHeight: root.querySelector('#source').getBoundingClientRect().height,
      previewHeight: root.querySelector('#preview').getBoundingClientRect().height,
     };
    });
    expect(geometryColor).toMatchObject({
     planeHeight: 112, hueHit: 44, hexHeight: 36, pipetteHit: 44,
-    opacityBelow: true, horizontalOverflow: [], verticalOverflow: false,
+    opacityBelow: true, horizontalOverflow: [], projectDotsInViewport: true,
    });
    expect(geometryColor.colorShare).toBeCloseTo(.53);
    expect(geometryColor.hexWidth).toBeGreaterThan(82);
-   expect(geometryColor.textHeight).toBeGreaterThan(100);
+   expect(geometryColor.textHeight).toBeGreaterThan(48);
    expect(geometryColor.previewHeight).toBeGreaterThan(100);
    await attach(page, info, 'color-picker');
    await page.setViewportSize({ width: viewport.width, height: viewport.width === 360 ? 382 : 445 });
@@ -902,5 +911,538 @@ test.describe('iOS touch', () => {
   await edit(page);
   await expect(page.locator('#inlineText')).toBeFocused();
   await expect(rich(page)).toHaveCount(0);
+ });
+});
+
+const appearanceTools = page => {
+ const panel = rich(page).locator('#mobilePropertyUI');
+ const toolbar = name => rich(page).locator(`[data-rich-tool=${name}]`);
+ const action = name => panel.locator(`[data-mp-action=${name}]`);
+ const undo = control(page, 'undo'), redo = control(page, 'redo');
+ const exact = async (input, entry) => {
+  await input.tap();
+  await expect(input).toBeFocused();
+  await input.fill(entry);
+  await input.press('Enter');
+  await expect(source(page)).not.toBeFocused();
+ };
+ const field = (attribute, key) => panel.locator(`input[type=number][${attribute}="${key}"]`);
+ const choose = (key, value) => panel.locator(`[data-mp-paint-key="${key}"][data-mp-paint-value="${value}"]`);
+ const reopen = async (anchor, focus = anchor) => { await source(page).tap(); await select(page, anchor, focus); };
+ return { panel, toolbar, action, undo, redo, exact, field, choose, reopen };
+};
+
+async function dragControl(context, page, locator, move, cancel = false) {
+ const client = await context.newCDPSession(page);
+ const box = await locator.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+ const send = (type, fraction) => client.send('Input.dispatchTouchEvent', {
+  type, touchPoints: fraction === undefined ? [] : [{ x: Math.round(x + move * fraction), y: Math.round(y) }],
+ });
+ try {
+  await send('touchStart', 0);
+  await send('touchMove', .6);
+  await send('touchMove', 1);
+  await send(cancel ? 'touchCancel' : 'touchEnd');
+ } finally { await client.detach(); }
+}
+
+for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }]) {
+ test.describe('M2.2.3 Android ' + viewport.width, () => {
+  test.use({ viewport, hasTouch: true, isMobile: true, userAgent: android });
+  test.setTimeout(75_000);
+
+  test('horizontal toolbar and compact palettes route colors on the first tap', async ({page,context},info)=>{
+   const colors=['#ffffff','#000000','#25252a',...Array.from({length:15},(_,i)=>
+    '#'+(0x346080+i*0x070405).toString(16).padStart(6,'0'))];
+   const lastColor=colors.at(-1),selectedColor='#25252a';
+   const {template}=await setup(page,'template','',true,{
+    projectColors:colors,palette:['#ffffff','#000000','#122348','#ffe012'],
+    layer:{effects:[{id:'m2231-shadow',type:'dropShadow',color:'#122348',opacity:55},
+     {id:'m2231-glitch',type:'textGlitch',color:'#ff0000',color2:'#0000ff',opacity:75}]},
+   });
+   const original=findLayer(await exportedDocument(page));
+   await preference(page,'rich');
+   await edit(page);
+   const {panel,toolbar,action,undo,redo,exact,field,reopen}=appearanceTools(page);
+   const strip=control(page,'tools').locator('.rich-tool-strip'),done=control(page,'done');
+   const doneAt=await done.boundingBox();
+   const scroll=()=>strip.evaluate(node=>node.scrollLeft);
+   expect(await strip.locator('button').evaluateAll(nodes=>nodes.map(node=>[
+    node.dataset.richTool,node.offsetWidth,node.offsetHeight,node.offsetTop,
+   ]))).toEqual(['font','size','color','format','spacing','stroke','opacity','effects']
+    .map(name=>[name,44,44,Math.round(doneAt.y)]));
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(viewport.width);
+   await select(page,4,0);
+   await expect(source(page)).toBeFocused();
+   await attach(page,info,'toolbar-start');
+   await dragControl(context,page,strip,-130);
+   await expect.poll(scroll).toBeGreaterThan(35);
+   await expect(panel).not.toHaveClass(/mp-open/);
+   await expect(source(page)).toBeFocused();
+   expect(await done.boundingBox()).toEqual(doneAt);
+   await toolbar('opacity').tap();
+   await expect(panel.getByRole('dialog',{name:'Прозрачность'})).toBeVisible();
+   await expect(source(page)).not.toBeFocused();
+   await expect(toolbar('opacity')).toHaveAttribute('aria-expanded','true');
+   const alpha=field('data-mp-key','fillOpacity');
+   await expect(alpha).toHaveAttribute('placeholder','Разные');
+   await expect(panel.locator('[data-mp-fill-alpha-scope]')).toHaveText('Выделение · Разные');
+   await attach(page,info,'toolbar-end-opacity');
+   const activeScroll=await scroll();
+   await exact(alpha,'64');
+   await undo.tap();
+   await expect(alpha).toHaveAttribute('placeholder','Разные');
+   await redo.tap();
+   await expect(alpha).toHaveValue('64');
+   expect(await scroll()).toBe(activeScroll);
+   expect((await done.boundingBox()).x).toBe(doneAt.x);
+   await expect(undo).toBeEnabled();
+
+   const hex=panel.locator('[data-mp-hex]'), project=panel.getByRole('group',{name:'Цвета проекта'});
+   const saved=panel.getByRole('group',{name:'Сохранённые цвета'});
+   const swatch=(group,color)=>group.locator(`[data-mp-swatch="${color}"]`);
+   let geometry;
+   async function capturePicker(name){
+    await expect(source(page)).not.toBeFocused();
+    const actual=await panel.locator('.mp-rich-color-fields').evaluate(el=>{
+     const size=selector=>{
+      const {width,height}=el.querySelector(selector).getBoundingClientRect();
+      return [width,height];
+     };
+     return {fields:size('.mp-color-plane'),hue:size('.mp-hue'),cursor:size('.mp-color-cursor'),
+      hex:size('[data-mp-hex]'),sample:size('.mp-color-preview'),pipette:size('.mp-eyedropper')};
+    });
+    if(!geometry)geometry=actual;
+    else expect(actual).toEqual(geometry);
+    expect(actual.fields[1]).toBe(112);
+    expect(actual.hue[1]).toBe(44);
+    expect(actual.hue[0]).toBeGreaterThan(80);
+    expect(actual.cursor).toEqual([17,17]);
+    await expect(project).toBeVisible();
+    await expect(saved).toBeVisible();
+    expect(await project.evaluate(el=>{
+     const dots=[...el.querySelectorAll('.mp-color-glyph')].map(dot=>[
+      dot.offsetWidth,dot.offsetHeight,getComputedStyle(dot).borderRadius,getComputedStyle(dot).borderTopWidth,
+     ]);
+     return {allRound:dots.every(dot=>dot.join() === '28,28,50%,1px'),overflow:el.scrollWidth>el.clientWidth,
+      full:el.clientWidth>el.closest('.mp-body').clientWidth-30};
+    })).toEqual({allRound:true,overflow:true,full:true});
+    const shot=PNG.sync.read(await readFile(await attach(page,info,name)));
+    const hue=await panel.locator('.mp-hue').boundingBox();
+    const y=Math.round(hue.y+hue.height/2);
+    let coloredPixels=0;
+    for(let x=Math.ceil(hue.x);x<Math.floor(hue.x+hue.width);x++){
+     const [r,g,b]=shot.data.subarray(4*(y*shot.width+x),4*(y*shot.width+x)+3);
+     if(Math.max(r,g,b)-Math.min(r,g,b)>130)coloredPixels++;
+    }
+    expect(coloredPixels).toBeGreaterThan(hue.width/2);
+   }
+
+   await toolbar('color').tap();
+   await action('colorEdit').tap();
+   await capturePicker('solid-color');
+   const hexBefore=await hex.inputValue();
+   await dragControl(context,page,project,-135);
+   await expect.poll(()=>project.evaluate(el=>el.scrollLeft)).toBeGreaterThan(25);
+   expect(await hex.inputValue()).toBe(hexBefore);
+   const last=swatch(project,lastColor);
+   await last.scrollIntoViewIfNeeded();
+   await last.tap();
+   await expect(last).toHaveAttribute('aria-pressed','true');
+   await expect(hex).toHaveValue(lastColor);
+   await attach(page,info,'project-colors-scrolled');
+   await undo.tap();
+   await expect(hex).toHaveValue(hexBefore);
+   await redo.tap();
+   await expect(hex).toHaveValue(lastColor);
+   await highlighted(page).toEqual(['АБВГ']);
+
+   await toolbar('stroke').tap();
+   await panel.locator('[data-mp-paint-color]').tap();
+   await capturePicker('stroke-color');
+   await swatch(project,selectedColor).tap();
+   await expect(hex).toHaveValue(selectedColor.toUpperCase());
+   await expect(swatch(project,selectedColor)).toHaveAttribute('aria-pressed','true');
+   await action('back').tap();
+   await expect(panel.locator('[data-mp-paint-color] .mp-list-swatch')).toHaveCSS('background-color','rgb(37, 37, 42)');
+
+   await toolbar('effects').tap();
+   await panel.locator('[data-mp-effect-instance=m2231-shadow]').tap();
+   await panel.locator('[data-mp-fx-pick]').tap();
+   await capturePicker('effect-primary-color');
+   await swatch(project,'#ffffff').tap();
+   await expect(hex).toHaveValue('#FFFFFF');
+   await action('back').tap();
+   await action('back').tap();
+   await panel.locator('[data-mp-effect-instance=m2231-glitch]').tap();
+   await panel.locator('[data-mp-fx-pick][data-mp-color-key=color2]').tap();
+   await capturePicker('effect-secondary-color');
+   await swatch(project,'#000000').tap();
+   await expect(hex).toHaveValue('#000000');
+
+   await reopen(4);
+   await toolbar('color').tap();
+   await action('expand').tap();
+   await action('gradientSettings').tap();
+   await panel.locator('[data-mp-fill-mode=gradient]').tap();
+   await action('stopColor').tap();
+   await capturePicker('gradient-point-color');
+   await swatch(saved,'#ffe012').tap();
+   await expect(hex).toHaveValue('#FFE012');
+   await reopen(4,0);
+   await toolbar('opacity').tap();
+   await expect(alpha).toBeDisabled();
+   await expect(panel.locator('[data-mp-fill-alpha-scope]')).toContainText('Снимите выделение');
+   await expect(field('data-mp-key','opacity')).toBeEnabled();
+   expect(findLayer(await memory(page,template))).toEqual(original);
+   await done.tap();
+   const actual=findLayer(await exportedDocument(page));
+   expect(actual.effects.find(effect=>effect.id==='m2231-shadow').color).toBe('#ffffff');
+   expect(actual.effects.find(effect=>effect.id==='m2231-glitch')).toMatchObject({color:'#ff0000',color2:'#000000'});
+   expect(actual.gradientStops[0].color.toLowerCase()).toBe('#ffe012');
+   expect(actual.textRuns.filter(run=>run.end<=4)).toEqual(expect.arrayContaining([
+    expect.objectContaining({style:expect.objectContaining({fillOpacity:64,stroke:'#25252a'})}),
+   ]));
+  });
+
+  test('mixed autofit, stroke, separate alpha, gradient editing, one-step gestures and PNG parity', async ({ page, context }, info) => {
+   const { template } = await setup(page, 'template', '', true);
+   const original = findLayer(await exportedDocument(page));
+   await preference(page, 'rich');
+   await edit(page);
+   const { panel, toolbar, action, undo, redo, exact, field, choose, reopen } = appearanceTools(page);
+   const auto = panel.locator('[data-text-auto-font]'), size = field('data-mp-key','fontSize');
+   const fontSizes = () => source(page).evaluate(host =>
+    [...host.querySelector('div').children].map(span => parseFloat(span.style.fontSize)));
+   await select(page, 4, 0);
+   const [small, large] = await fontSizes();
+   await toolbar('size').tap();
+   await auto.tap();
+   await expect(auto).toBeChecked();
+   const [fittedSmall, fittedLarge] = await fontSizes();
+   expect(fittedLarge).not.toBe(large);
+   expect(fittedSmall / fittedLarge).toBeCloseTo(small / large, 1);
+   await highlighted(page).toEqual(['АБВГ']);
+   await attach(page, info, 'autofit');
+   await reopen(4);
+   await page.keyboard.insertText(' расширение строки'.repeat(12));
+   expect((await fontSizes()).at(-1)).toBeLessThan(fittedLarge);
+   await undo.tap();
+   expect(await fontSizes()).toEqual([fittedSmall,fittedLarge]);
+   await reopen(4,0);
+   await exact(size, '28.5');
+   await expect(auto).not.toBeChecked();
+   await undo.tap();
+   await expect(auto).toBeChecked();
+   await redo.tap();
+   await expect(auto).not.toBeChecked();
+
+   await reopen(2, 0);
+   await toolbar('stroke').tap();
+   await choose('strokeEnabled','true').tap();
+   const width = field('data-mp-paint-field','strokeWidth');
+   await exact(width,'4.5');
+   await choose('strokeStyle','dashed').tap();
+   await exact(field('data-mp-paint-field','strokeOpacity'),'63');
+   await panel.locator('[data-mp-paint-color]').tap();
+   await exact(panel.locator('[data-mp-hex]'),'#e53951');
+   await action('back').tap();
+   const ink = () => source(page).evaluate(host => [...host.firstElementChild.children].map(node => node.style.webkitTextStroke));
+   expect((await ink())[0]).toContain('229, 57, 81');
+   expect((await ink()).at(-1)).toBe('');
+   await reopen(4, 0);
+   await expect(width).toHaveAttribute('placeholder','—');
+   await expect(panel.locator('[data-mp-paint-row=strokeWidth] small')).toHaveText('Разные');
+   await highlighted(page).toEqual([]);
+   await attach(page, info, 'stroke');
+   await toolbar('opacity').tap();
+   await exact(field('data-mp-key','fillOpacity'),'48');
+   await exact(field('data-mp-key','opacity'),'0');
+   await expect(source(page)).toContainText('АБВГ');
+   await expect(source(page)).not.toHaveCSS('opacity','0');
+   await undo.tap();
+   await expect(field('data-mp-key','opacity')).toHaveValue('100');
+   await exact(field('data-mp-key','opacity'),'74');
+   await attach(page, info, 'opacity');
+
+   await toolbar('color').tap();
+   await action('expand').tap();
+   await action('gradientSettings').tap();
+   await expect(panel.locator('[data-mp-gradient-scope]')).toContainText('Снимите выделение');
+   await expect(panel.locator('[data-mp-fill-mode=gradient]')).toBeDisabled();
+   await reopen(4);
+   await panel.locator('[data-mp-fill-mode=gradient]').tap();
+   await expect(panel.locator('[data-mp-fill-mode=gradient]')).toHaveAttribute('aria-pressed','true');
+   for (const direction of ['0','45','135','90','radial']) {
+    await panel.locator(`[data-mp-gradient-style="${direction}"]`).tap();
+    await expect(panel.locator(`[data-mp-gradient-style="${direction}"]`)).toHaveAttribute('aria-pressed','true');
+   }
+   await action('addStop').tap();
+   await expect(panel.locator('[data-mp-gradient-stop]')).toHaveCount(3);
+   await action('addStop').tap();
+   await action('removeStop').tap();
+   await expect(panel.locator('[data-mp-gradient-stop]')).toHaveCount(3);
+   const stop = panel.locator('[data-mp-gradient-stop]').nth(1);
+   const stopId = await stop.getAttribute('data-mp-gradient-stop');
+   await panel.locator('[data-mp-gradient-select]').selectOption(stopId);
+   const point = panel.locator(`[data-mp-gradient-stop="${stopId}"]`);
+   const position = field('data-mp-gradient-field','pos');
+   await expect(position).toHaveValue('50');
+   await dragControl(context,page,point,70,true);
+   await expect(position).toHaveValue('50');
+   await dragControl(context,page,point,62);
+   const moved = Number(await position.inputValue());
+   expect(moved).toBeGreaterThan(55);
+   await undo.tap();
+   await expect(position).toHaveValue('50');
+   await redo.tap();
+   await expect(position).toHaveValue(String(moved));
+   await exact(position,'61.5');
+   await exact(field('data-mp-gradient-field','alpha'),'36');
+   await exact(field('data-mp-key','fillOpacity'),'82');
+   await panel.locator('summary').tap();
+   await exact(field('data-mp-gradient-field','startX'),'44');
+   await panel.locator('summary').tap();
+   await panel.locator('.mp-body').evaluate(node => { node.scrollTop = 0; });
+   await attach(page, info, 'gradient');
+   await action('stopColor').tap();
+   const hex = panel.locator('[data-mp-hex]');
+   await panel.getByRole('group',{name:'Сохранённые цвета'}).locator('[data-mp-swatch="#e9b045"]').tap();
+   await expect(hex).toHaveValue('#E9B045');
+   await action('eyedropper').tap();
+   const previewBounds = await control(page,'card').boundingBox();
+   await page.touchscreen.tap(Math.round(previewBounds.x + previewBounds.width / 2), Math.round(previewBounds.y + previewBounds.height / 2));
+   await expect(rich(page)).not.toHaveAttribute('data-picking','');
+   await exact(hex,'#265db4');
+   await expect(hex).toHaveValue('#265DB4');
+   await page.setViewportSize({ width: viewport.width, height: viewport.width === 360 ? 382 : 445 });
+   await hex.tap();
+   await expect(hex).toBeFocused();
+   await expect(hex).toBeInViewport();
+   expect((await panel.locator('.mp-color-plane').boundingBox()).height).toBe(112);
+   expect((await source(page).boundingBox()).height).toBeGreaterThan(32);
+   await attach(page, info, 'gradient-color-keyboard');
+   await hex.fill('#719bc3');
+   await undo.tap();
+   await expect(hex).toHaveValue('#265DB4');
+   await expect(hex).not.toBeFocused();
+   await page.setViewportSize(viewport);
+   await action('back').tap();
+   await panel.locator('[data-mp-fill-mode=solid]').tap();
+   await expect(panel.locator('[data-mp-fill-mode=solid]')).toHaveAttribute('aria-pressed','true');
+   await undo.tap();
+   await expect(panel.locator('[data-mp-fill-mode=gradient]')).toHaveAttribute('aria-pressed','true');
+   await toolbar('effects').tap();
+   await attach(page, info, 'effects');
+   await panel.locator('[data-mp-effect=dropShadow]').tap();
+   await exact(field('data-mp-effect-key','x'),'12.5');
+   await attach(page, info, 'effect-settings');
+   await panel.locator('[data-mp-fx-pick]').tap();
+   await exact(panel.locator('[data-mp-hex]'),'#972962');
+   await exact(panel.locator('input[type=number][data-mp-effect-alpha]'),'51');
+   await attach(page, info, 'effect-color');
+
+   const confirmedPreview = await preview(page);
+   expect(findLayer(await memory(page,template))).toEqual(original);
+   await control(page,'done').tap();
+   const updated = findLayer(await exportedDocument(page));
+   expect(updated).toMatchObject({
+    autoFontSize:false, textRunsBaseFontSize:original.fontSize, fillType:'gradient', gradientMode:'radial',
+    opacity:74, fillOpacity:82, gradientStart:{x:.44},
+   });
+   expect(updated.gradientStops.find(entry=>entry.id===stopId)).toMatchObject({pos:61.5,alpha:36,color:'#265db4'});
+   expect(updated.effects).toEqual([expect.objectContaining({type:'dropShadow',x:12.5,color:'#972962',opacity:51})]);
+   expect(updated.textRuns).toEqual(expect.arrayContaining([expect.objectContaining({start:0,end:2,
+    style:expect.objectContaining({stroke:'#e53951',strokeWidth:4.5,strokeOpacity:63,strokeStyle:'dashed',fillOpacity:48})})]));
+   expect(updated.paragraphRuns).toEqual(original.paragraphRuns);
+   const { image } = await exportPNG(page);
+   expect(PNG.sync.read(Buffer.from(confirmedPreview.split(',')[1],'base64')).data.equals(image.data)).toBe(true);
+   await page.reload();
+   await openLibraryDocument(page,template.id);
+   await edit(page);
+   await expect(source(page)).toContainText('АБВГ');
+   await expect.poll(() => preview(page)).toBe(confirmedPreview);
+   await reopen(4);
+   await toolbar('stroke').tap();
+   await exact(width,'8');
+   await control(page,'done').tap();
+   const layerStroke=findLayer(await exportedDocument(page));
+   expect(layerStroke.strokeWidth).toBe(8);
+   expect(layerStroke.textRuns.every(run=>run.style.strokeWidth===undefined)).toBe(true);
+   expect(layerStroke.textRuns[0].style.stroke).toBe('#e53951');
+  });
+ });
+}
+
+test.describe('M2.2.3 existing combinations and supported effects', () => {
+ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: android });
+ test.setTimeout(75_000);
+
+ test('instance identity, legacy stops, cancellation, fallback and render cost', async ({ page, context }, info) => {
+  const fallbacks = [
+   ['Вертикальный',{textMode:'vertical'}], ['Дуга',{mobileArcRadius:65}], ['Кривая',{textMode:'path'}],
+   ['Отражение',{flipX:true}], ['Маска',{layerMaskSrc:'data:image/png;base64,AA=='}], ['Наложение',{blendMode:'multiply'}],
+   ['Нет заливки',{fillType:'none'}], ['Растровая заливка',{fillType:'image'}], ['Шрифт отсутствует',{fontFamily:'M223 Missing Font'}],
+   ['Другой эффект',{effects:[{id:'m223-unknown',type:'unknown'}]}],
+  ];
+  const layer = {
+   fillType:'gradient', fill:'#3f6185', fill2:'#d98155', fillAlpha1:20, fillAlpha2:80, opacity:67,
+   strokeWidth:3, strokeStyle:'dotted', strokeOpacity:65, stroke:'#201537',
+   effects:[{id:'m223-shadow-a',type:'dropShadow',x:3,y:4,opacity:70,radius:8,color:'#050505'},
+    {id:'m223-shadow-b',type:'dropShadow',x:7,y:8,opacity:55,radius:11,color:'#583c8f'},
+    {id:'m223-noise',type:'noise',size:2,density:64,amount:30,seed:42,opacity:47}],
+  };
+  const {template} = await setup(page,'template',' Длинная строка для предпросмотра.'.repeat(190),false,{layer,fallbacks});
+  const original = findLayer(await exportedDocument(page));
+  await preference(page,'rich');
+  await edit(page);
+  const {panel,toolbar,action,undo,redo,exact,field,reopen}=appearanceTools(page);
+  await control(page,'layer-button').tap();
+  for(const [name] of fallbacks)await expect(control(page,'text-layers').getByRole('button',{name:name+' · классический'})).toBeVisible();
+  await control(page,'text-layers').locator('[aria-current=true]').tap();
+  await select(page,4,0);
+  await toolbar('effects').tap();
+  await expect(panel.locator('[data-mp-effect]')).toHaveCount(17);
+  await attach(page,info,'effects-stack');
+  await panel.locator('[data-mp-effect-instance=m223-shadow-b]').tap();
+  const x = field('data-mp-effect-key','x');
+  await expect(x).toHaveValue('7');
+  const range = panel.locator('input[type=range][data-mp-effect-key=x]');
+  await dragControl(context,page,range,65,true);
+  await expect(x).toHaveValue('7');
+  await expect(undo).toBeDisabled();
+  await dragControl(context,page,range,45);
+  const moved = await x.inputValue();
+  expect(moved).not.toBe('7');
+  await undo.tap();
+  await expect(x).toHaveValue('7');
+  await redo.tap();
+  await expect(x).toHaveValue(moved);
+  await exact(x,'55.5');
+  await panel.locator('[data-mp-fx-command=toggle]').tap();
+  await expect(panel.getByRole('button',{name:'Включить эффект'})).toBeVisible();
+  await undo.tap();
+  await expect(panel.getByRole('button',{name:'Отключить эффект'})).toBeVisible();
+  await panel.locator('[data-mp-fx-command=reset]').tap();
+  await expect(x).toHaveValue('5');
+  await undo.tap();
+  await expect(x).toHaveValue('55.5');
+  await action('back').tap();
+  await panel.locator('[data-mp-effect-instance=m223-shadow-a]').tap();
+  await expect(x).toHaveValue('3');
+  await panel.locator('[data-mp-fx-command=remove]').tap();
+  await expect(panel.locator('[data-mp-effect-instance=m223-shadow-a]')).toHaveCount(0);
+  await undo.tap();
+  await expect(panel.locator('[data-mp-effect-instance=m223-shadow-a]')).toHaveCount(1);
+
+  const iterations = 10;
+  await panel.locator('[data-mp-effect-instance=m223-shadow-b]').tap();
+  const measured = await trace(page);
+  // Reopen the parameter panel after trace. Each confirmed action gets a new paint.
+  await toolbar('effects').tap();
+  await panel.locator('[data-mp-effect-instance=m223-shadow-b]').tap();
+  const settled = async () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  for(let i=0;i<iterations;i++){await exact(x,String(i+22));await settled();}
+  const effectTrace = (await trace(page)).filter(e=>e.event==='preview'&&e.ms>measured.at(-1).ms).slice(-iterations);
+  await toolbar('effects').tap();
+  await panel.locator('[data-mp-effect-instance=m223-shadow-b]').tap();
+  const dragStart = await page.evaluate(() => performance.now());
+  for(let i=0;i<6;i++){await dragControl(context,page,range,i%2?55:-55);await settled();}
+  const sliderTrace = (await trace(page)).filter(e=>e.event==='preview'&&e.ms>dragStart);
+  expect(sliderTrace.length).toBeGreaterThanOrEqual(6);
+  await reopen(4);
+  await toolbar('color').tap();
+  await action('colorEdit').tap();
+  const gradientPosition=field('data-mp-gradient-field','pos');
+  for(let i=0;i<iterations;i++){await exact(gradientPosition,String(i+1));await settled();}
+  const gradientTrace=(await trace(page)).filter(e=>e.event==='preview').slice(-iterations);
+  await source(page).tap();
+  await select(page,4);
+  for(let i=0;i<iterations;i++){await page.keyboard.insertText('я');await settled();}
+  const inputTrace=(await trace(page)).filter(e=>e.event==='preview').slice(-iterations);
+  const idleStart=await page.evaluate(() => performance.now());
+  await reopen(4,0);
+  await control(page,'more-button').tap();
+  await rich(page).locator('[data-source-background=dark]').tap();
+  await settled();
+  const idleTrace=(await trace(page)).filter(e=>e.event==='preview'&&e.ms>idleStart);
+  expect(idleTrace).toHaveLength(0);
+  const stats = rows => Object.fromEntries(['paintMs','queuedToPaintMs'].map(key=>{
+   const values=rows.map(e=>e[key]).sort((a,b)=>a-b);
+   return [key,[values[Math.ceil(values.length*.5)-1],values[Math.ceil(values.length*.95)-1]]];
+  }));
+  expect(effectTrace).toHaveLength(iterations);
+  expect(gradientTrace).toHaveLength(iterations);
+  expect(inputTrace).toHaveLength(iterations);
+  const result={length:original.text.length,effects:stats(effectTrace),slider:{frames:sliderTrace.length,...stats(sliderTrace)},gradient:stats(gradientTrace),input:stats(inputTrace)};
+  console.log('M2.2.3',JSON.stringify(result));
+  await info.attach('appearance-performance',{body:JSON.stringify(result,null,2),contentType:'application/json'});
+
+  expect(findLayer(await memory(page,template))).toEqual(original);
+  await control(page,'more-button').tap();
+  await control(page,'more').getByRole('button',{name:'Отменить правку'}).tap();
+  expect(findLayer(await exportedDocument(page))).toEqual(original);
+  await edit(page);
+  await toolbar('effects').tap();
+  await panel.locator('[data-mp-effect-instance=m223-shadow-b]').tap();
+  await panel.locator('[data-mp-fx-pick]').tap();
+  const oldHex = await panel.locator('[data-mp-hex]').elementHandle();
+  await control(page,'layer-button').tap();
+  await control(page,'text-layers').getByRole('button',{name:'Подпись'}).tap();
+  await oldHex.dispatchEvent('change');
+  await expect(source(page)).toContainText('Мастерская');
+  await control(page,'done').tap();
+  expect(findLayer(await exportedDocument(page))).toEqual(original);
+ });
+});
+
+test.describe('M2.2.3 effect parameter matrix', () => {
+ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: android });
+ test.setTimeout(75_000);
+
+ test('all horizontal effect panels apply through the temporary layer', async ({page}) => {
+  const {template}=await setup(page);
+  const original=findLayer(await exportedDocument(page));
+  await preference(page,'rich');
+  await edit(page);
+  await select(page,4,0);
+  const {panel,toolbar,action,exact,field,undo,redo}=appearanceTools(page);
+  await toolbar('effects').tap();
+  const specs=[
+   ['dropShadow','spread','12'],['innerShadow','y','-16'],['glow','mobileGlow','29'],['background','mobileBackgroundPadding','17'],
+   ['gaussianBlur','radius','5.5'],['pixelate','blockSize','8'],['noise','size','3'],['layerBlur','radius','9.5'],
+   ['backgroundBlur','surfaceOpacity','62'],['texture','amount','21'],['glass','dispersion','31'],
+   ['textGlow','intensity','65'],['textEcho','direction','-35'],['textBackdrop','spread','32'],
+   ['textCombine','thickness','16'],['textGlitch','distance','21'],
+  ];
+  for(const [type,key,value] of specs){
+   await panel.locator(`[data-mp-effect="${type}"]`).tap();
+   await expect(panel.locator('.mp-effect-settings')).toBeVisible();
+   await exact(field('data-mp-effect-key',key),value);
+   await expect(field('data-mp-effect-key',key)).toHaveValue(value);
+   await action('back').tap();
+  }
+  await panel.locator('[data-mp-effect=textGlitch]').tap();
+  await panel.locator('[data-mp-fx-pick][data-mp-color-key=color2]').tap();
+  await exact(panel.locator('[data-mp-hex]'),'#adde52');
+  await action('back').tap();
+  await action('back').tap();
+  await expect(panel.locator('[data-mp-effect-instance][data-mp-effect-type=textGlitch]')).toHaveCount(1);
+  await expect(panel.locator('[data-mp-effect-instance][data-mp-effect-type=textCombine]')).toHaveCount(0);
+  await panel.locator('[data-mp-effect=none]').tap();
+  await expect(panel.locator('[data-mp-effect-instance]')).toHaveCount(0);
+  await undo.tap();
+  await expect(panel.locator('[data-mp-effect-instance][data-mp-effect-type=textGlitch]')).toHaveCount(1);
+  await redo.tap();
+  await expect(panel.locator('[data-mp-effect-instance]')).toHaveCount(0);
+  await undo.tap();
+  await highlighted(page).toEqual(['АБВГ']);
+  expect(findLayer(await memory(page,template))).toEqual(original);
+  await control(page,'done').tap();
+  const layer=findLayer(await exportedDocument(page));
+  expect(layer).toMatchObject({mobileGlow:29,mobileBackground:true,mobileBackgroundPadding:17});
+  for(const [type,key,value] of specs.slice(0,11).filter(([type])=>!['glow','background'].includes(type)))
+   expect(layer.effects.find(effect=>effect.type===type)?.[key]).toBe(Number(value));
+  expect(layer.effects.at(-1)).toMatchObject({type:'textGlitch',distance:21,color2:'#adde52'});
  });
 });

@@ -1,30 +1,50 @@
+import { readGradientStops } from '../../core/gradient-model.mjs';
+import { hexAlpha } from '../../render/card-paint.mjs';
 import { richTextFont, richTextSpans, resolveRichTextStyle } from '../../render/rich-text-layout.mjs';
 
-function setStyle(node, style, scale) {
+function setStyle(node, style, scale, gradient, advanced) {
  const fontSize = Math.max(1, style.fontSize * scale);
  Object.assign(node.style, {
   font: richTextFont({ ...style, fontSize, baselineShift: 'normal' }),
-  color: style.fillOpacity === 100 ? style.textColor : `color-mix(in srgb, ${style.textColor} ${style.fillOpacity}%, transparent)`,
+  color: gradient ? style.textColor : advanced && style.fillOpacity < 45 ? 'var(--source-ink)' : style.fillOpacity === 100 ? style.textColor : `color-mix(in srgb, ${style.textColor} ${style.fillOpacity}%, transparent)`,
   lineHeight: String(style.lineHeight),
   letterSpacing: style.letterSpacing * scale + 'px',
   textDecorationLine: [style.underline && 'underline', style.strikethrough && 'line-through'].filter(Boolean).join(' '),
  });
+ if (!advanced) return;
+ if (gradient) {
+  node.dataset.gradientInk = '';
+  node.style.backgroundImage = gradient;
+  node.style.backgroundClip = 'text';
+  // Transparent stops are mixed with readable glyph ink.
+  node.style.color = 'transparent';
+ }
+ const stroke = Math.min(style.strokeWidth * scale, fontSize * .07, 2);
+ if (stroke > 0 && style.strokeOpacity > 0) {
+  node.style.webkitTextStroke = `${stroke}px ${hexAlpha(style.stroke, style.strokeOpacity)}`;
+ }
 }
 
 // A boundary between two direct blocks is one LF. A sole/trailing BR is a
 // native caret placeholder inside its block and represents zero characters.
-export function createParagraphDOM(host, initial) {
+export function createParagraphDOM(host, initial, advanced = false) {
  const scale = Math.min(1, 17 / resolveRichTextStyle(initial).fontSize);
  const spans = new WeakSet();
- let paragraphs = [];
+ let paragraphs = [], projection;
 
- function render(value) {
+ function render(value, formatting = false) {
+  const stops = advanced && value.fillType === 'gradient' ? readGradientStops(value) : null;
+  const gradient = stops && (value.gradientMode === 'radial' ? 'radial-gradient(circle,' : `linear-gradient(${180 - (value.gradientAngle ?? 90)}deg,`) +
+   stops.map(stop => `color-mix(in srgb, ${stop.color} ${Math.min(54, stop.alpha * (value.fillOpacity ?? 100) / 100)}%, var(--source-ink)) ${stop.pos}%`).join(',') + ')';
   const base = resolveRichTextStyle(value);
   const styles = richTextSpans(value);
+  const next = JSON.stringify([value.text, value.textAlign, base, styles, gradient]);
+  if (formatting && next === projection) return false;
+  projection = next;
   let start = 0, index = 0;
   paragraphs = value.text.split('\n').map(text => {
    const paragraph = document.createElement('div');
-   setStyle(paragraph, base, scale);
+   setStyle(paragraph, base, scale, null, advanced);
    paragraph.style.textAlign = value.textAlign || 'left';
    paragraph.style.textDecorationLine = 'none';
    if (text.length) paragraph.style.lineHeight = '0';
@@ -33,7 +53,7 @@ export function createParagraphDOM(host, initial) {
     const run = styles[index];
     const span = document.createElement('span');
     spans.add(span);
-    setStyle(span, run.style, scale);
+    setStyle(span, run.style, scale, gradient, advanced);
     span.textContent = value.text.slice(Math.max(start, run.start), Math.min(end, run.end));
     paragraph.append(span);
     if (run.end > end) break;
@@ -47,6 +67,7 @@ export function createParagraphDOM(host, initial) {
   const fragment = document.createDocumentFragment();
   for (const paragraph of paragraphs) fragment.append(paragraph);
   host.replaceChildren(fragment);
+  return true;
  }
 
  function read() {

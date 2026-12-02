@@ -187,6 +187,14 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    await page.locator('#back').tap();
    expect(await selection(page)).toEqual([0, 7]);
    await page.setViewportSize({ width: viewport.width, height: keyboardHeight });
+   // setViewportSize can resolve before the lab's visualViewport resize
+   // handler updates --view-height and data-short. Verify the resulting
+   // layout, not the transient frame that still uses the previous height.
+   await expect(page.locator('#lab')).toHaveAttribute('data-short', '');
+   await expect.poll(() => page.locator('#lab').evaluate((lab, height) =>
+    Math.abs(parseFloat(lab.style.getPropertyValue('--view-height')) - height), keyboardHeight
+   )).toBeLessThan(1);
+   await expect.poll(async () => (await body(page).boundingBox()).height).toBeGreaterThan(145);
    const editorHeight = (await body(page).boundingBox()).height;
    expect(editorHeight).toBeGreaterThan(145);
    const preview = await page.locator('#preview').boundingBox();

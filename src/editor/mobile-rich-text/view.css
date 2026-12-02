@@ -272,7 +272,8 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
  position: absolute; width: 1px; height: 1px; clip-path: inset(50%);
 }
 #mobileRichText[data-short] #mobilePropertyUI .mp-font-sheet:not(.mp-font-tall) {
- --rich-sheet-height: clamp(154px, calc(var(--view-height) - 214px), 198px);
+ /* Keep a whole font row visible below the category and mixed-state controls. */
+ --rich-sheet-height: clamp(168px, calc(var(--view-height) - 214px), 198px);
 }
 #mobileRichText #mobilePropertyUI [data-mp-preview][data-style-state=mixed] {
  background: repeating-linear-gradient(45deg, #5c536c 0 4px, #2d2936 4px 8px) !important;

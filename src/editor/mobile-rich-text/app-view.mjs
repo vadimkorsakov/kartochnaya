@@ -17,7 +17,7 @@ export function mobileRichTextFallback(layer, fontAvailable, supportedEffect) {
  return '';
 }
 
-export function openMobileRichTextView({ layer, card, title, owns, prepare, paint, layers, selectLayer, finish, viewportChanged, mountFormatting, fonts }) {
+export function openMobileRichTextView({ layer, card, title, owns, prepare, paint, hasTextProjection, layers, selectLayer, finish, viewportChanged, mountFormatting, fonts }) {
  const abort = new AbortController();
  const root = document.createElement('dialog');
  root.id = 'mobileRichText';
@@ -27,6 +27,16 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
  const find = id => root.querySelector('#' + id);
  const listen = (target, type, listener, capture = false) => target.addEventListener(type, listener, { signal: abort.signal, capture });
  const host = find('source'), editing = find('editing'), canvas = find('card'), notice = find('notice');
+ const projectionNote = document.createElement('p');
+ projectionNote.id = 'source-projection-note';
+ projectionNote.textContent = 'Исходный текст. Преобразования видны на карточке.';
+ projectionNote.hidden = true;
+ host.before(projectionNote);
+ function syncProjection(value) {
+  projectionNote.hidden = !hasTextProjection(value);
+  if (projectionNote.hidden) host.removeAttribute('aria-describedby');
+  else host.setAttribute('aria-describedby', projectionNote.id);
+ }
  const panels = { clipboard: 'clipboard-button', 'text-layers': 'layer-button', more: 'more-button', trace: 'trace-button' };
  const traceLog = [];
  const mode = () => root.dataset.mode;
@@ -308,6 +318,7 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
  session = createSession(host, layer, (changed, action) => {
   if (changed) {
    background.update(session.displayValue());
+   syncProjection(session.displayValue());
    schedulePreview();
   }
   if (session.phase === 'confirmed' && exitRequested) {
@@ -331,6 +342,7 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
  root.showModal();
  updateViewport();
  background.update(layer.value, true);
+ syncProjection(layer.value);
  camera.focus(layer.value);
  syncControls();
  session.focus();

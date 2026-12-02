@@ -7,6 +7,7 @@ import { openDatabase, runStoreRequest } from '../src/storage/indexeddb.mjs';
 import { createBackup, readBackup } from '../src/backup/archive.mjs';
 import { projectTextCase, textCaseValues } from '../src/model/text-case.mjs';
 import { richTextSpans, supportsHorizontalTextLayout } from '../src/render/rich-text-layout.mjs';
+import { applyMobileRichFormatting } from '../src/editor/mobile-rich-text/formatting.mjs';
 const run = (start,end,style) => ({start,end,style});
 const plain = () => ({id:'text',type:'text',text:'Привет 😀\nмир',fontFamily:'Arial',fontSize:24,textColor:'#000'});
 const rich = () => applyTextStyle(plain(),0,6,{fontWeight:'700'});
@@ -129,7 +130,7 @@ async function mobileFormatCommand(e){
   const body=source.slice(source.indexOf('function mobileV36ApplyTypography('),source.indexOf('function mobileV36CasePanel()'));
   const notices=[];
   const restoreTextRuns=(layer,runs)=>{if(runs===undefined)delete layer.textRuns;else layer.textRuns=structuredClone(runs)};
-  const context={app:{},active:()=>e,mobileV36Small:()=>true,mobileTextPanelOwner:{},
+  const context={app:{},mobileRichFormatting:null,active:()=>e,mobileV36Small:()=>true,mobileTextPanelOwner:{},
     mobileV36State:{tool:'format'},mobileTextTarget:()=>({kind:'layer'}),
     applyTextCase,toast:value=>notices.push(value),pauseInlineTextInput(){},
     restoreInlineElement(layer,value){Object.assign(layer,value);restoreTextRuns(layer,value.textRuns);if(!value.textCase)delete layer.textCase},
@@ -325,4 +326,36 @@ test('range and layer index cycles preserve nominal size, decorations and explic
   assert.equal(applyBaselineShift(indexed,'super',{start:1,end:1}),indexed);
   const reset=applyBaselineShift(indexed,'sub');
   assert.deepEqual(reset.textRuns,source.textRuns);
+});
+
+test('mobile index and case commands share the source operations and preserve adjacent styles', () => {
+  const element = {
+    ...plain(), text:'ß2\nмир', textRunsBaseFontSize:24,
+    textRuns:[run(0,1,{textColor:'#741aab'}),run(1,2,{fontSize:36,underline:true,strikethrough:true,
+      underlineDetails:{style:'dotted',opacity:65},letterSpacing:2,lineHeight:1.6})],
+    paragraphRuns:[{start:0,style:{listKind:'ordered',listStart:9}}],
+  };
+  const initial = structuredClone(element);
+  const range = {kind:'range',start:1,end:2}, layer = {kind:'layer'};
+  const apply = (value,target,key,setting) => applyMobileRichFormatting(value,target,key,setting);
+  for (const shift of ['sub','super','normal']) {
+    assert.deepEqual(apply(element,range,'baselineShift',shift), applyBaselineShift(element,shift,range));
+    assert.deepEqual(apply(element,layer,'baselineShift',shift), applyBaselineShift(element,shift));
+  }
+  for (const mode of textCaseValues) {
+    assert.deepEqual(apply(element,range,'textCase',mode), applyTextCase(element,mode,range));
+    assert.deepEqual(apply(element,layer,'textCase',mode), applyTextCase(element,mode));
+  }
+  const indexed = apply(element,range,'baselineShift','sub');
+  const uppercase = apply(indexed,layer,'textCase','upper');
+  assert.equal(uppercase.text, element.text);
+  assert.equal(uppercase.fontSize,24);
+  assert.equal(uppercase.textRunsBaseFontSize,24);
+  assert.deepEqual(uppercase.paragraphRuns, element.paragraphRuns);
+  const inserted = replaceText(uppercase,2,2,'3');
+  assert.deepEqual(effectiveTextStyleAt(inserted,2), effectiveTextStyleAt(inserted,1));
+  assert.equal(effectiveTextStyleAt(inserted,2).baselineShift,'sub');
+  const toggled = apply(apply(indexed,range,'underline',false),range,'underline',true);
+  assert.deepEqual(toggled,indexed);
+  assert.deepEqual(element,initial);
 });

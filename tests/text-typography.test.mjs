@@ -245,3 +245,33 @@ test('long mixed source retains complete projection and reuse across layout size
   assert.equal(first.intervals.at(-1).sourceEnd,text.length);
   assert.equal((first.text.match(/™/gu)||[]).length,500);
 });
+
+test('mobile-style offsets cover combined case and typography with mixed sizes and lists', () => {
+  const text = 'straße X2, 1/2; 2/3; 3/4; 13/27; 19.30\n"Он сказал “да”" -- -25 °C; 5 x 10; (tm); в доме\n2026/11/24; https://a.test/7/12; /tmp/1/2; ID: 9.30 👩‍💻\n';
+  const expected = 'STRASSE X2, ½; ⅔; ¾; ¹³⁄₂₇; 19:30\n«Он сказал „да“»\u00a0— −25\u00a0°C; 5 × 10; ™; в\u00a0доме\n2026/11/24; https://a.test/7/12; /tmp/1/2; ID: 9.30 👩‍💻\n';
+  const index = text.indexOf('2'), fractionStart = text.indexOf('13/27');
+  const element = {
+    type:'text', text, fontSize:22, w:95, h:180, typography:config(),
+    textRuns:[{start:0,end:6,style:{textCase:'upper'}},
+      {start:index,end:index+1,style:{baselineShift:'sub',fontSize:30}}],
+    paragraphRuns:[{start:0,style:{listKind:'ordered',listStart:9}}],
+  };
+  const ctx = {
+    measureText(text) {
+      return {width:8*text.length,fontBoundingBoxAscent:10,fontBoundingBoxDescent:3,
+        actualBoundingBoxAscent:8,actualBoundingBoxDescent:1};
+    },
+  };
+  const engine = createRichTextLayoutEngine(ctx);
+  const layout = engine.layout(element);
+  assert.equal(layout.caseProjection.text, expected);
+  const composite = layout.caseProjection.intervals.find(part => part.sourceStart === fractionStart);
+  assert.deepEqual([composite.sourceEnd, composite.projectedText, composite.atomic], [fractionStart+5,'¹³⁄₂₇',true]);
+  const fractionRows = layout.rows.filter(row => row.fragments.some(part => part.text.includes('⁄')));
+  assert.equal(fractionRows.length, 1);
+  assert.ok(fractionRows[0].fragments.some(part => part.text.includes('¹³⁄₂₇')));
+  const split = {...element,textRuns:[...element.textRuns,
+    {start:fractionStart+1,end:fractionStart+2,style:{underline:true}}]};
+  assert.equal(engine.layout(split).caseProjection.text, expected.replace('¹³⁄₂₇','13/27'));
+  assert.equal(element.text, text);
+});

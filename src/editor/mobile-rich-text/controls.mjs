@@ -4,8 +4,9 @@ import { chooseSourceBackground, sourceBackgrounds } from './source-background.m
 
 export function keepTextFocus(root, host, getSession, { signal, suspendOnClick = false } = {}) {
  // Keep the keyboard and target in place until the first tap's click.
+ const command = 'button,label.mp-auto-font,.mp-typography-panel :is(label.typography-rule,summary)';
  root.addEventListener('pointerdown', event => {
-  const button = event.target.closest('button,label.mp-auto-font');
+  const button = event.target.closest(command);
   const current = document.activeElement;
   const panelField = current?.closest('#mobilePropertyUI') && current.matches('input:not([type=range])');
   if (!button || (current !== host && !panelField) || event.button !== 0 || !event.isPrimary) return;
@@ -17,7 +18,7 @@ export function keepTextFocus(root, host, getSession, { signal, suspendOnClick =
   }
  }, { capture: true, signal });
  root.addEventListener('click', event => {
-  const button = event.target.closest('button,label.mp-auto-font');
+  const button = event.target.closest(command);
   if (!button || button.disabled) return;
   if (suspendOnClick) getSession()?.suspendInput();
   const field = document.activeElement;

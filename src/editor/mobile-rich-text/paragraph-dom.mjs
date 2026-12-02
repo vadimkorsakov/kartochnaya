@@ -1,30 +1,59 @@
 import { readGradientStops } from '../../core/gradient-model.mjs';
+import { baselineOffset, glyphFontSize } from '../../render/text-baseline-shift.mjs';
 import { hexAlpha } from '../../render/card-paint.mjs';
 import { richTextFont, richTextSpans, resolveRichTextStyle } from '../../render/rich-text-layout.mjs';
 import { projectParagraphLists } from '../../model/paragraph-style.mjs';
 import { isEmojiListMarker, listMarkerPercent } from '../../model/list-presets.mjs';
 
 function setStyle(node, style, scale, gradient, advanced) {
- const fontSize = Math.max(1, style.fontSize * scale);
+ const nominal = Math.max(1, style.fontSize * scale);
+ const glyph = { ...style, fontSize: nominal, baselineShift: advanced ? style.baselineShift : 'normal' };
+ const fontSize = glyphFontSize(glyph);
+ const offset = baselineOffset(glyph);
  Object.assign(node.style, {
   font: richTextFont({ ...style, fontSize, baselineShift: 'normal' }),
   color: gradient ? style.textColor : advanced && style.fillOpacity < 45 ? 'var(--source-ink)' : style.fillOpacity === 100 ? style.textColor : `color-mix(in srgb, ${style.textColor} ${style.fillOpacity}%, transparent)`,
-  lineHeight: String(style.lineHeight),
+  lineHeight: offset ? nominal * style.lineHeight + 'px' : String(style.lineHeight),
   letterSpacing: style.letterSpacing * scale + 'px',
   textDecorationLine: [style.underline && 'underline', style.strikethrough && 'line-through'].filter(Boolean).join(' '),
  });
  if (!advanced) return;
+ if (offset) node.style.verticalAlign = -offset + 'px';
  if (gradient) {
   node.dataset.gradientInk = '';
   node.style.backgroundImage = gradient;
   node.style.backgroundClip = 'text';
   // Transparent stops are mixed with readable glyph ink.
   node.style.color = 'transparent';
+  node.style.textDecorationColor = 'var(--source-ink)';
  }
  const stroke = Math.min(style.strokeWidth * scale, fontSize * .07, 2);
  if (stroke > 0 && style.strokeOpacity > 0) {
   node.style.webkitTextStroke = `${stroke}px ${hexAlpha(style.stroke, style.strokeOpacity)}`;
  }
+}
+
+function underlineNode(span, spans, style, scale, gradient, advanced) {
+ const detail = style.underlineDetails;
+ if (!advanced || gradient || !style.underline || !detail) return span;
+ let line = span;
+ if (style.strikethrough) {
+  // CSS paints each decoration with its originating element's paint.
+  span.style.textDecorationLine = 'line-through';
+  line = document.createElement('span');
+  spans.add(line);
+  span.append(line);
+ }
+ Object.assign(line.style, {
+  textDecorationLine: 'underline',
+  textDecorationStyle: detail.style ?? 'solid',
+  textDecorationThickness: typeof detail.thickness === 'number' ? detail.thickness * scale + 'px' : 'auto',
+  textUnderlineOffset: typeof detail.offset === 'number' ? detail.offset * scale + 'px' : 'auto',
+  textDecorationColor: detail.color === 'inherit' || !detail.color
+   ? typeof detail.opacity === 'number' ? hexAlpha(style.textColor, detail.opacity) : 'currentColor'
+   : hexAlpha(detail.color, typeof detail.opacity === 'number' ? detail.opacity : style.fillOpacity),
+ });
+ return line;
 }
 
 // The CSS marker is outside the editable line box. Measure after wrapping so
@@ -47,17 +76,18 @@ function createListMarkers(host, canMeasure) {
  function firstRow({ node, font, lineHeight, kind, align }) {
   // Canvas font bounds and DOM inline rectangles share the alphabetic baseline.
   const box = node.getBoundingClientRect();
-  const styles = new Set();
+  const styles = new Map(), shiftedStyles = new Map();
   let baseline, left = Infinity, caps = false;
   for (const span of node.children) {
-   const leaf = span.firstChild;
+   const leaf = span.firstChild?.nodeType === Node.ELEMENT_NODE ? span.firstChild.firstChild : span.firstChild;
    if (leaf?.nodeType !== Node.TEXT_NODE || !leaf.length) continue;
    const spanFont = span.style.font;
    const metrics = measure(spanFont, 'H');
    range.selectNodeContents(leaf);
    const rects = range.getClientRects();
    if (!rects.length) continue;
-   const y = rects[0].top + metrics.fontBoundingBoxAscent;
+   const offset = -Number.parseFloat(span.style.verticalAlign) || 0;
+   const y = rects[0].top + metrics.fontBoundingBoxAscent - offset;
    if (baseline !== undefined && y > baseline + 2) break;
    baseline ??= y;
    left = Math.min(left, rects[0].left);
@@ -75,7 +105,10 @@ function createListMarkers(host, canMeasure) {
     }
     text = text.slice(0, start);
    }
-   if (/[\p{L}]/u.test(text)) styles.add(spanFont);
+   if (/\p{L}/u.test(text)) {
+    const band = offset ? shiftedStyles : styles;
+    band.set(offset + ' ' + spanFont, { font: spanFont, offset });
+   }
    caps ||= /[\p{Lu}\p{Lt}]/u.test(text);
    if (text.length < leaf.length) break;
   }
@@ -90,7 +123,7 @@ function createListMarkers(host, canMeasure) {
    range.selectNodeContents(node);
    for (const rect of range.getClientRects()) extent = Math.max(extent, rect.right - box.left);
   }
-  return { box, baseline: baseline - box.top, left: left - box.left, styles, caps, extent };
+  return { box, baseline: baseline - box.top, left: left - box.left, styles: styles.size ? styles : shiftedStyles, caps, extent };
  }
  function position() {
   frame = 0;
@@ -106,10 +139,14 @@ function createListMarkers(host, canMeasure) {
    if (align) extents.set(sequence, Math.max(extent, extents.get(sequence) ?? 0));
    let shift = 0;
    if (kind === 'bullet') {
-    if (!styles.size) styles.add(font);
-    const bands = [...styles].map(style => measure(style, caps ? 'H' : 'x'));
-    shift = (Math.max(...bands.map(m => m.actualBoundingBoxDescent)) -
-     Math.max(...bands.map(m => m.actualBoundingBoxAscent)) - ink.actualBoundingBoxDescent + ink.actualBoundingBoxAscent) / 2;
+    const body = styles.size ? styles.values() : [{font, offset: 0}];
+    let top = Infinity, bottom = -Infinity;
+    for (const {font, offset} of body) {
+     const metrics = measure(font, caps ? 'H' : 'x');
+     top = Math.min(top, offset - metrics.actualBoundingBoxAscent);
+     bottom = Math.max(bottom, offset + metrics.actualBoundingBoxDescent);
+    }
+    shift = (top + bottom - ink.actualBoundingBoxDescent + ink.actualBoundingBoxAscent) / 2;
    }
    const y = baseline + shift - item.top;
    const top = Math.max(0, ink.actualBoundingBoxAscent - y);
@@ -171,7 +208,7 @@ export function createParagraphDOM(host, initial, advanced = false, canMeasure =
   let start = 0, index = 0;
   paragraphs = value.text.split('\n').map(text => {
    const paragraph = document.createElement('div');
-   setStyle(paragraph, base, scale, null, advanced);
+   setStyle(paragraph, { ...base, baselineShift: 'normal' }, scale, null, advanced);
    paragraph.style.textAlign = value.textAlign || 'left';
    paragraph.style.textDecorationLine = 'none';
    if (text.length) paragraph.style.lineHeight = '0';
@@ -181,7 +218,8 @@ export function createParagraphDOM(host, initial, advanced = false, canMeasure =
     const span = document.createElement('span');
     spans.add(span);
     setStyle(span, run.style, scale, gradient, advanced);
-    span.textContent = value.text.slice(Math.max(start, run.start), Math.min(end, run.end));
+    const ink = underlineNode(span, spans, run.style, scale, gradient, advanced);
+    ink.textContent = value.text.slice(Math.max(start, run.start), Math.min(end, run.end));
     paragraph.append(span);
     if (run.end > end) break;
     index++;

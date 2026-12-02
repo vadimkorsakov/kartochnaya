@@ -8,7 +8,7 @@ import {eligibleWysiwyg, justifyWysiwygEnabled, createWysiwygSession} from './ed
 import {paintHorizontalTextPass, hasHorizontalTextStroke} from './render/text-stroke.mjs';
 import { createInlineHistory, recordInlineHistory, moveInlineHistory } from './model/inline-text-history.mjs';
 import { applyTextStyle, applyBaselineShift, applyTextCase, applyLayerUnderlineStyle, effectiveTextCase, isBaselineShift, underlineDefaults, underlineLimits, updateText, createTextEditHistory, editTextWithHistory } from './model/rich-text.mjs';
-import {applyParagraphListStyle, cleanImportedListMarkers, paragraphListState, paragraphListDefaults, paragraphListLimits, paragraphListMinimums, paragraphRangeForSelection, normalizeParagraphRuns} from './model/paragraph-style.mjs';
+import {applyParagraphListStyle, cleanImportedListMarkers, effectiveParagraphStyleAt, paragraphListState, paragraphListDefaults, paragraphListLimits, paragraphListMinimums, paragraphRangeForSelection, normalizeParagraphRuns} from './model/paragraph-style.mjs';
 import {listMarkerGroups, listCounterStyles, isBuiltinListMarker, isEmojiListMarker, listMarkerMaxLength, listMarkerPercent, validateListMarker} from './model/list-presets.mjs';
 import { isTextCase, textCaseValues } from './model/text-case.mjs';
 import { cleanImportedTypography, normalizeTypography, typographyDefaults, nbspDefaults } from './model/text-typography.mjs';
@@ -26,7 +26,7 @@ import { toLocal, boundsOf, handleCoords, gradientLocalPoint, gradientDocPoint }
 import { validateShapeCatalog } from './core/shape-catalog.mjs';
 import { measureVectorArtwork, tightVectorPlacement, vectorPathTransform, vectorPointInFrame } from './core/vector-geometry.mjs';
 import { html, clamp, fmt } from './core/primitives.mjs';
-import { rgbHex, hexRgb, hsvRGB, rgbHSV, rgbHSL, hslRGB, normalizeHex, cpFormatValues } from './core/colors.mjs';
+import { rgbHex, hexRgb, relativeLuminance, hsvRGB, rgbHSV, rgbHSL, hslRGB, normalizeHex, cpFormatValues } from './core/colors.mjs';
 import { readImageResource } from './render/image-resource.mjs';
 import { collectCanvasResources, prepareCanvasResources } from './render/export-resources.mjs';
 import { createFontResources, selectCustomFont } from './render/font-resource.mjs';
@@ -6169,7 +6169,11 @@ function mountMobileRichFormatting({root,toolbar,canvas,session,listen,owns,noti
  let sampleTarget = null;
  const blurField = () => {
   const field=document.activeElement;
-  if(mobileV36.contains(field)&&field.matches('input:not([type=range])'))field.blur();
+  if(mobileV36.contains(field)&&field.matches('input:not([type=range])')){
+   field.blur();
+   return true;
+  }
+  return false;
  };
  const close = () => {
   blurField();
@@ -6179,10 +6183,10 @@ function mountMobileRichFormatting({root,toolbar,canvas,session,listen,owns,noti
   if(mobileV36State.tool)mobileV36Close();
   sync();
  };
- function pick(){
+ function pick(list){
   const ticket=session.formatTarget();
   if(ticket.kind==='unsupported')return;
-  sampleTarget={ticket,color:mobileV36RichColorTarget()};
+  sampleTarget={ticket,color:list?{list}:mobileV36RichColorTarget()};
   showPreview();
   root.setAttribute('data-picking','');
   notify('Пипетка: коснитесь цвета на карточке.');
@@ -6221,13 +6225,13 @@ function mountMobileRichFormatting({root,toolbar,canvas,session,listen,owns,noti
   }
  }
  const adapter={session,pick,sync,blurField,flushViewport,history:mobileV36RichHistory,
-  hasPointer:()=>!!mobileV36Interaction||mobileTextPaint.hasPointer(),
+  hasPointer:()=>!!mobileV36Interaction||mobileTextPaint.hasPointer()||mobileListSettings.hasPointer(),
   close,
   resize:mobileFontHeight,
-  back(){
+  back(imeVisible){
    if(!mobileV36State.tool)return false;
    if(sampleTarget){sampleTarget=null;root.removeAttribute('data-picking');notify('');return true}
-   blurField();
+   if(blurField()&&imeVisible)return true;
    if(mobileV36State.sub||mobileV36State.tool==='effects'||mobileV36State.expanded&&['font','color'].includes(mobileV36State.tool))mobileV36Back();
    else close();
    return true;
@@ -6381,7 +6385,7 @@ function mobileV36ApplyView(){
 function mobileV36Close(){
  if(mobileRichFormatting){
   mobileV36FinishInteraction(undefined,true);
-  mobileTextPaint.unmount();
+  mobileListSettings.unmount();mobileTextPaint.unmount();
   mobileV36State.tool=null;
   mobileV36.className='';mobileV36.replaceChildren();
   return;
@@ -6486,7 +6490,14 @@ function mobileV36Colors(){const vals=[];const add=c=>{if(typeof c==='string'&&/
  return vals.slice(0,40)
 }
 function mobileV36ColorKey(){return mobileV36Text()?'textColor':'fill'}
-function mobileV36Swatch(c,compact=false,current){const e=mobilePanelElement(),color=current??(e?.type==='text'?'':e?.[mobileV36ColorKey()]||'#000000');return `<button class="mp-swatch ${color.toLowerCase()===c.toLowerCase()?'active':''}" data-mp-swatch="${mobileV36Escape(c)}" title="${mobileV36Escape(c)}" aria-label="${mobileV36Escape(c)}" ${compact===true?`style="--mp-swatch-color:${mobileV36Escape(c)}"><span class="mp-color-glyph" aria-hidden="true"></span>`:`style="background:${mobileV36Escape(c)}">`}</button>`}
+function mobileV36Swatch(c,compact=false,current,marker=false){
+ const e=mobilePanelElement(),color=current??(e?.type==='text'?'':e?.[mobileV36ColorKey()]||'#000000');
+ const hex=mobileV36Escape(c),pressed=color.toLowerCase()===c.toLowerCase();
+ const binding=marker?`data-mp-list-key="listMarkerColor" data-mp-list-value="${hex}"`:`data-mp-swatch="${hex}"`;
+ const ring=mobileRichFormatting&&compact?`;--mp-swatch-ring:${relativeLuminance(c)>.179?'#000':'#fff'}`:'';
+ return `<button type="button" class="mp-swatch ${pressed?'active':''}" ${binding} title="${hex}" aria-label="${hex}" ${mobileRichFormatting?`aria-pressed="${pressed}"`:''}
+  ${compact?`style="--mp-swatch-color:${hex}${ring}"><span class="mp-color-glyph" aria-hidden="true"></span>`:`style="background:${hex}">`}</button>`;
+}
 function mobileV36Stepper(key,val,min,max,step){return `<div class="mp-stepper"><button data-mp-step="${key}" data-dir="-1" title="Уменьшить">−</button><input data-mp-key="${key}" aria-label="${key==='fontSize'?'Размер, px':'Прозрачность, %'}" enterkeyhint="done" type="number" inputmode="decimal" value="${val}" ${mobileRangeKeys.has(key)?mobileV36StyleAttributes(key):''} min="${min}" max="${max}" step="${step}"><button data-mp-step="${key}" data-dir="1" title="Увеличить">+</button></div>`}
 function mobileV36SizePosition(value){value=clamp(value,1,500);return value<=100?(value-1)*4:396+(value-100)*.25}
 function mobileV36SizeValue(position){return Math.round(position<=396?1+position/4:100+(position-396)*4)}
@@ -6618,20 +6629,21 @@ function mobileV36RichColorTarget(){
 function mobileV36ApplyRichColor(binding,color,ticket,preview=false){
  if(!/^#[\da-f]{6}$/i.test(color))return false;
  color=color.toLowerCase();
+ if(binding.list)return applyRichListSetting(ticket,binding.list,'listMarkerColor',color);
  if(binding.effect)return mobileV36ChangeRichEffect(binding.effect,color,ticket,preview);
  if(binding.stroke)return mobileRichFormatting.session.format('stroke',color,ticket,preview);
  if(binding.stop)return mobileV36ModifyGradient(e=>mobileV36UpdateGradientStop(e,binding.stop,'color',color),ticket,preview);
  if(mobileRichFormatting.session.confirmedValue().fillType==='gradient')return false;
  return mobileRichFormatting.session.format('textColor',color,ticket,preview);
 }
-function mobileV36ColorPalettes(hex,includePhotos=false){
+function mobileV36ColorPalettes(hex,includePhotos=false,marker=false){
  const {savedColors,usedColors}=pickerPaletteColors(true);
  const rich=!!mobileRichFormatting;
  const palette=(label,colors)=>colors.length?`<section><div class="mp-subtitle">${label}</div>
-  <div class="mp-swatches" role="group" aria-label="${label}" ${rich?'data-rich-scroll':''}>${colors.map(c=>mobileV36Swatch(c,rich,hex)).join('')}</div></section>`:'';
+  <div class="mp-swatches" role="group" aria-label="${label}" ${rich?'data-rich-scroll':''}>${colors.map(c=>mobileV36Swatch(c,rich,hex,marker)).join('')}</div></section>`:'';
  return `<div class="${rich?'mp-rich-color-palettes':'mp-effect-palettes'}">
   ${palette('Цвета проекта',usedColors)}${palette('Сохранённые цвета',savedColors)}
-  ${rich&&includePhotos?palette('Цвета с фото',mobileV36PhotoColors())+palette('Готовые цвета',mobileV36ColorPresets):''}</div>`;
+  ${rich&&includePhotos?palette('Цвета с фото',mobileV36PhotoColors()):''}${rich&&(includePhotos||marker)?palette('Готовые цвета',mobileV36ColorPresets):''}</div>`;
 }
 
 function mobileV36ColorPanel(){if(mobileV36State.sub==='gradientSettings')return mobileV36GradientPanel();
@@ -6643,12 +6655,14 @@ function mobileV36TextPalette(){
  const rich=!!mobileRichFormatting;
  const {savedColors,usedColors}=rich?pickerPaletteColors():{};
  const photos=mobileV36PhotoColors(),state=mobileV36Style('textColor'),gradient=mobilePanelElement().fillType==='gradient';
- const swatches=(label,values)=>values.length?`<div class="mp-subtitle">${label}</div><div class="mp-swatches" role="group" aria-label="${label}">${values.map(c=>mobileV36Swatch(c)).join('')}</div>`:'';
+ const swatches=(label,values)=>values.length?`<div class="mp-subtitle">${label}</div><div class="mp-swatches" role="group" aria-label="${label}" ${rich?'data-rich-scroll':''}>${values.map(c=>mobileV36Swatch(c,rich)).join('')}</div>`:'';
+ const palettes=(rich?swatches('Сохранённые цвета',savedColors)+swatches('Цвета проекта',usedColors):swatches('Цвета дизайна',mobileV36Colors()))+
+  swatches('Цвета с фото',photos)+swatches('Готовые цвета',mobileV36ColorPresets);
  return mobileV36Sheet('Цвет текста',`
  <button type="button" class="mp-btn-wide" data-mp-action="colorEdit">${rich?(gradient?'Настроить градиент':'Свой цвет'):'Свой цвет или градиент'}</button>
  ${rich&&!gradient?`<button type="button" class="mp-btn-wide" data-mp-action="gradientSettings">Заливка и градиент · Весь слой</button>`:''}
  ${state.reason?`<div class="mp-text-status" role="status">${mobileV36Escape(state.reason)}</div>`:''}
- ${rich?swatches('Сохранённые цвета',savedColors)+swatches('Цвета проекта',usedColors):swatches('Цвета дизайна',mobileV36Colors())}${swatches('Цвета с фото',photos)}${swatches('Готовые цвета',mobileV36ColorPresets)}
+ ${rich?`<div class="mp-rich-color-palettes">${palettes}</div>`:palettes}
  <div class="mp-subtitle">Градиенты · Весь слой</div><div class="mp-horizontal" role="group" aria-label="Градиенты · Весь слой">${[['#7956eb','#48bcef'],['#f36b9a','#facb48'],['#74e2dd','#1663c9'],['#f8f4f5','#554c6b']].map(([a,b])=>`<button class="mp-gradient-chip" data-mp-gradient="${a},${b}" ${rich&&mobilePanelTarget().kind!=='layer'?'disabled':''} aria-label="Градиент ${a} → ${b} · Весь слой" style="background:linear-gradient(110deg,${a},${b})"></button>`).join('')}</div>`,{back:true,className:'mp-text-compact mp-text-palette'});
 }
 function mobileV36HexToHSV(hex){const n=parseInt(hex.replace('#',''),16),r=(n>>16)/255,g=((n>>8)&255)/255,b=(n&255)/255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b),diff=mx-mn;let h=0;if(diff){if(mx===r)h=((g-b)/diff)%6;else if(mx===g)h=(b-r)/diff+2;else h=(r-g)/diff+4;h=(h*60+360)%360}return [h,mx?diff/mx:0,mx]}
@@ -6914,23 +6928,29 @@ function mobileV36TypographyPanel(){
  </fieldset>`,{back:true,className:'mp-typography-panel'});
 }
 function mobileListControl(e,key){
- const target=mobileTextTarget(key);
+ const target=mobilePanelTarget(key);
  const name=key==='bullet'?'Маркированный список':'Нумерованный список';
  if(target.kind==='unsupported')return {pressed:false,disabled:true,label:name+' · '+target.reason};
- const range=target.kind==='paragraph'?target:null;
- const kind=paragraphListState(e,range).listKind;
+ const range=mobileRichFormatting?richListRange(target):target.kind==='paragraph'?target:null;
+ const kind=mobileListKind(e,range);
  return {pressed:kind==='mixed'?'mixed':kind===(key==='bullet'?'bullet':'ordered'),disabled:false,
   label:name+' · '+(range?'Абзацы':'Весь слой')};
 }
+function richListRange({start,end,selection}){
+ return {start,end,direction:start===end?'none':selection.anchor>selection.focus?'backward':'forward'};
+}
+function mobileListKind(element,range){
+ return range&&range.start===range.end?effectiveParagraphStyleAt(element,range.start).listKind:paragraphListState(element,range).listKind;
+}
 function mobileListSettingsTarget(mode){
- const owner=mobileTextPanelOwner;
- if(!mobileV36Small()||app.wysiwyg||!owner||owner.doc!==app.doc||owner.slide!==app.doc.activeSlideIndex||
-    mobileV36State.tool!=='format')return null;
- if(mobileV36State.sub==='listSettings'&&app.editingId&&!mobileTextSession?.formatting)return null;
- const target=mobileTextTarget('listSettings');
+ const session=mobileRichFormatting?.session,owner=mobileTextPanelOwner;
+ if(mobileV36State.tool!=='format')return null;
+ if(!session&&(!mobileV36Small()||app.wysiwyg||!owner||owner.doc!==app.doc||owner.slide!==app.doc.activeSlideIndex||
+    mobileV36State.sub==='listSettings'&&app.editingId&&!mobileTextSession?.formatting))return null;
+ const target=session?session.formatTarget(false):mobileTextTarget('listSettings');
  if(target.kind==='unsupported')return null;
- const element=active(),range=target.kind==='paragraph'?target:null;
- const result={owner,element,range,revision:target.revision};
+ const element=session?session.confirmedValue():active(),range=session?richListRange(target):target.kind==='paragraph'?target:null;
+ const result={owner:session?target.owner:owner,element,range,revision:target.revision,ticket:session?target:null,mode};
  if(mode){
   const state=paragraphListAppearance(element,range,mode,mode);
   return state.hasTarget?{...result,state}:null;
@@ -6946,14 +6966,34 @@ function mobileListSettingsTarget(mode){
  if(mixed)label='Разные · '+label;
  return {...result,modes,label};
 }
+function applyRichListSetting(ticket,mode,key,value,preview=false){
+ const session=mobileRichFormatting?.session;
+ if(!session)return false;
+ return session.formatModel((base,ticket)=>{
+  const range=richListRange(ticket);
+  if(key==='listMarkerColor'||key==='listMarkerOpacity'){
+   const state=paragraphListAppearance(base,range,mode,mode);
+   if(!state.hasTarget||!state.solid||key==='listMarkerColor'&&state.emoji)return null;
+  }
+  const next=applyParagraphListStyle(base,{[key]:value},range,{onlyKind:mode,useAutoMarkerScale:!!mode});
+  if(next!==base&&next.autoFontSize&&key!=='listMarkerColor'&&key!=='listMarkerOpacity')
+   autoFitTextFont(next,{preserveSizeBase:true});
+  return next;
+ },ticket,preview);
+}
 const mobileListSettings=createMobileListSettings(mobileV36,{
  readTarget:mobileListSettingsTarget,
- apply({element,range},mode,key,value){
+ apply(target,mode,key,value,ticket){
+  if(target.ticket)return applyRichListSetting(ticket??target.ticket,mode,key,value,!!ticket);
+  const {element,range}=target;
   const next=applyParagraphListStyle(element,{[key]:value},range,{onlyKind:mode,useAutoMarkerScale:true});
   if(next===element)return;
   if(next.autoFontSize&&key!=='listMarkerColor'&&key!=='listMarkerOpacity')autoFitTextFont(next,{preserveSizeBase:true});
   commitMobileTextFormat(element,next,range,'Форматирование списка');
  },
+ beginEdit:()=>mobileRichFormatting?.session.beginFormat(),
+ endEdit(ticket,cancel){mobileRichFormatting?.session.endFormat(ticket,cancel);mobileRichFormatting?.flushViewport()},
+ pickColor:target=>mobileRichFormatting?.pick(target.mode),
  library:{state:()=>({markers:listMarkerLibrary,pending:!!listMarkerLibraryPending}),change:changeListMarkerLibrary},
  validateMarkerInput:customListMarkerState,
  previewSliderEvents,
@@ -7077,14 +7117,16 @@ function mobileV36FormatPanel(){const e=mobilePanelElement(),rich=!!mobileRichFo
  ${align('center','По центру',e.textAlign==='center')}
  ${align('right','По правому краю',e.textAlign==='right')}
  ${align('justify','По ширине',e.textAlign==='justify')}
- </div>${rich?'':`<div class="mp-grid three mp-format-lists">
+ </div><div class="mp-grid three mp-format-lists">
  ${['bullet','number'].map(key=>{
   const {pressed,disabled,label}=mobileListControl(e,key);
-  return btn(key,key==='bullet'?'<span aria-hidden="true">•≡</span>':'<span aria-hidden="true">1≡</span>',pressed,label,disabled);
+  const icon=rich?`<svg viewBox="0 0 24 20" aria-hidden="true" focusable="false">${paragraphListKinds[key==='bullet'?1:2][2]}</svg>`:
+   key==='bullet'?'<span aria-hidden="true">•≡</span>':'<span aria-hidden="true">1≡</span>';
+  return btn(key,icon,pressed,label,disabled);
  }).join('')}
  <button type="button" class="mp-choice mp-format-btn" data-mp-format="listSettings" aria-label="${listSettingsLabel}"
   title="${listSettingsLabel}" aria-haspopup="dialog" ${mobileListSettingsTarget()?.modes.length?'':'disabled'}>${listSettingsIcon}</button>
- </div>`}</div>`)
+ </div></div>`)
 }
 function mobileV36PaintMenu(){
  return mobileV36Sheet('Оформление текста',`<div class="mp-grid three mp-paint-entries" role="group" aria-label="Оформление текста">
@@ -7352,7 +7394,7 @@ function mobileV36Render(){
  if(!s.expanded){
   if(t==='font')content=mobileV36Pill(`<div class="mp-horizontal">${fontFamilies().map(mobileV36FontChip).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Шрифты и начертания">↑</button>`);
   if(t==='size'||t==='opacity'){const key=t==='size'?'fontSize':'opacity',val=(t==='size'?mobileV36StyleValue(key):e[key])??100,min=t==='size'?1:0,max=t==='size'?100000:100;content=mobileV36Pill(`${mobileV36Slider(key,val,min,max,1)}${mobileV36Stepper(key,val,min,max,1)}${t==='size'&&e.type==='text'&&supportsHorizontalTextLayout(e)?`<label class="mp-auto-font" title="Подбирать размер под рамку"><input type="checkbox" aria-label="Автоподбор размера · Весь слой" data-text-auto-font ${e.autoFontSize?'checked':''}><span>Авто<small>Слой</small></span></label>`:''}`)}
-  if(t==='color')content=mobileV36Pill(`<button class="mp-circle mp-rainbow" data-mp-action="colorEdit" aria-label="${mobileRichFormatting?(e.fillType==='gradient'?'Настроить градиент':'Свой цвет'):'Свой цвет или градиент'}"><span class="mp-color-glyph">${uiIcon('plus')}</span></button><div class="mp-swatches">${mobileV36Colors().map(color=>mobileV36Swatch(color,true)).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Палитра"><span class="mp-color-glyph">${uiIcon('chevronDown')}</span></button>`,'mp-color-pill');
+  if(t==='color')content=mobileV36Pill(`<button class="mp-circle mp-rainbow" data-mp-action="colorEdit" aria-label="${mobileRichFormatting?(e.fillType==='gradient'?'Настроить градиент':'Свой цвет'):'Свой цвет или градиент'}"><span class="mp-color-glyph">${uiIcon('plus')}</span></button><div class="mp-swatches" ${mobileRichFormatting?'data-rich-scroll':''}>${mobileV36Colors().map(color=>mobileV36Swatch(color,true)).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Палитра"><span class="mp-color-glyph">${uiIcon('chevronDown')}</span></button>`,'mp-color-pill');
  }else{
   if(t==='font')content=mobileV36FontPanel();
   else if(t==='color')content=mobileV36ColorPanel();
@@ -7362,7 +7404,10 @@ function mobileV36Render(){
    ? mobileV36Sheet(paintTitle,mobileTextPaintContent(s.sub,!!mobileRichFormatting),{back:!mobileRichFormatting,className:'mp-paint-settings'})
    : mobileV36PaintMenu();
   else if(t==='format'){
-   if(listSettings)content=mobileV36Sheet('Настройки списка',mobileListSettingsContent(),{back:true,className:'mp-list-settings'});
+   if(listSettings)content=mobileV36Sheet('Настройки списка',mobileListSettingsContent(mobileRichFormatting?{
+    eyedropper:`<button type="button" class="mp-circle mp-eyedropper" data-mp-list-eyedropper aria-label="Пипетка">${uiIcon('mobilePipette')}</button>`,
+    palettes:mobileV36ColorPalettes('',false,true),
+   }:null),{back:true,className:'mp-list-settings'});
    else content=s.sub==='textCase'?mobileV36CasePanel():s.sub==='typography'?mobileV36TypographyPanel():mobileV36FormatPanel();
   }
   else if(t==='spacing')content=mobileV36SpacingPanel();
@@ -7452,6 +7497,18 @@ function mobileV36ArrangeLayer(key){
 }
 function mobileV36Format(key){
  if(mobileRichFormatting){
+  if(key==='listSettings'){
+   if(!mobileListSettingsTarget()?.modes.length)return;
+   mobileV36State.sub=key;mobileV36Render();return;
+  }
+  if(key==='bullet'||key==='number'){
+   const session=mobileRichFormatting.session,ticket=session.formatTarget();
+   if(ticket.kind==='unsupported')return;
+   const kind=key==='bullet'?'bullet':'ordered';
+   const selected=mobileListKind(session.confirmedValue(),richListRange(ticket));
+   applyRichListSetting(ticket,undefined,'listKind',selected===kind?'none':kind);
+   return;
+  }
   if(mobileV36State.tool==='paint'&&['strokeSettings','fillSettings'].includes(key)){
    mobileV36State.sub=key;mobileV36Render();return;
   }

@@ -1,6 +1,7 @@
 import {html} from '../core/primitives.mjs';
 import {paragraphListDefaults, paragraphListLimits, paragraphListMinimums} from '../model/paragraph-style.mjs';
 import {listCounterStyles, listMarkerGroups, listMarkerPercent, validateListMarker} from '../model/list-presets.mjs';
+import {mobileColorFields} from './mobile-text-paint.mjs';
 
 const fieldSelector = '[data-mp-list-field]';
 const markerInputSelector = '[data-mp-list-custom]';
@@ -58,7 +59,7 @@ function inheritChoice(key, label) {
   return choice(key, 'inherit', label + ' · ' + inheritLabel, linkIcon, 'mp-list-shortcut');
 }
 
-export function mobileListSettingsContent() {
+export function mobileListSettingsContent(richColor) {
   return `<div data-mp-list-view="settings">
     <div class="mp-list-meta">
       <p data-mp-list-target role="status"></p>
@@ -85,8 +86,9 @@ export function mobileListSettingsContent() {
           </button>
           ${inheritChoice('listMarkerColor', 'Цвет маркера')}
         </div>
-        ${numeric('listMarkerOpacity', 'Непрозрачность маркера', {shortLabel:'Прозрачность', unit:'%', sliderMax:paragraphListLimits.listMarkerOpacity,
-          shortcut:inheritChoice('listMarkerOpacity', 'Непрозрачность маркера')})}
+        ${richColor ? '<div data-mp-list-alpha="settings">' : ''}${numeric('listMarkerOpacity', 'Непрозрачность маркера', {
+          shortLabel:'Прозрачность', unit:'%', sliderMax:paragraphListLimits.listMarkerOpacity,
+          shortcut:inheritChoice('listMarkerOpacity', 'Непрозрачность маркера')})}${richColor ? '</div>' : ''}
         ${numeric('listStart', 'Начальный номер', {shortLabel:'Первый номер', kind:'ordered', shortcut:autoChoice('listStart', 'Начальный номер')})}
       </div>
       <div ${tabPanel('spacing')}>
@@ -124,7 +126,12 @@ export function mobileListSettingsContent() {
       </div>
     </div>
   </fieldset>
-  <fieldset class="mp-list-controls mp-list-color-picker" data-mp-list-view="color" hidden>
+  <fieldset class="mp-list-controls ${richColor ? '' : 'mp-list-color-picker'}" data-mp-list-view="color" hidden>
+    ${richColor ? `<div class="mp-rich-color-fields">${mobileColorFields({
+      plane: 'data-mp-list-plane', hue: 'data-mp-list-field="listMarkerColor" data-mp-list-hue',
+      hex: 'id="mp-list-hex" data-mp-list-field="listMarkerColor"', preview: 'data-mp-list-color-preview', sampleByHue: true,
+    }, [0, 0, 0], '', '#RRGGBB', richColor.eyedropper)}</div>
+    <div data-mp-list-alpha="color"></div>${richColor.palettes}` : `
     <div class="mp-color-plane" data-mp-list-plane aria-hidden="true"><div class="mp-color-cursor"></div></div>
     <label class="mp-list-hue-row"><span>Оттенок</span><input type="range" class="mp-list-hue" data-mp-list-field="listMarkerColor" min="0" max="359" step="1" data-mp-list-hue></label>
     <div class="mp-list-color-edit">
@@ -134,7 +141,7 @@ export function mobileListSettingsContent() {
       <div class="mp-list-swatches" role="group" aria-label="Цвета маркера">
         ${colors.map(color => choice('listMarkerColor', color, color, `<span class="mp-list-swatch" style="background:${color}"></span>`)).join('')}
       </div>
-    </div>
+    </div>`}
   </fieldset>`;
 }
 
@@ -151,7 +158,7 @@ function fieldValue(field) {
 }
 
 export function createMobileListSettings(root, {
-  readTarget, apply, library, validateMarkerInput, previewSliderEvents, colorToHSV, hsvToColor, resizeStage,
+  readTarget, apply, beginEdit, endEdit, pickColor, library, validateMarkerInput, previewSliderEvents, colorToHSV, hsvToColor, resizeStage,
 }) {
   let panel, mode, draft, composing = null;
   let galleryVersion, view, selectedTabs, scrollPositions, pickerHSV;
@@ -196,7 +203,7 @@ export function createMobileListSettings(root, {
       target.state.solid && (key !== 'listMarkerColor' || !target.state.emoji));
   }
 
-  function renderColor(hex, [hue, saturation, brightness]) {
+  function renderColor(hex, [hue, saturation, brightness], selected = hex) {
     const plane = query(planeSelector);
     plane.style.background = `hsl(${hue} 100% 50%)`;
     const cursor = plane.firstElementChild;
@@ -204,6 +211,11 @@ export function createMobileListSettings(root, {
     cursor.style.top = `${(1 - brightness) * 100}%`;
     query(hueSelector).value = Math.min(359, Math.round(hue));
     query('[data-mp-list-color-preview]').style.background = hex;
+    for (const swatch of panel.querySelectorAll('.mp-rich-color-palettes [data-mp-list-value]')) {
+      const pressed = swatch.dataset.mpListValue.toLowerCase() === selected.toLowerCase();
+      swatch.classList.toggle('active', pressed);
+      swatch.setAttribute('aria-pressed', String(pressed));
+    }
   }
 
   function syncView(state) {
@@ -228,8 +240,7 @@ export function createMobileListSettings(root, {
     const target = readTarget(mode);
     const state = target?.state;
     if (draft && (!sameTarget(draft.target, target) || draft.mode !== mode || !canChange(target, draft.key))) {
-      draft.cancelSlider?.();
-      draft = null;
+      abandonDraft();
     }
     syncView(state);
     const scopeLabel = scope?.label || 'Цель форматирования изменилась.';
@@ -289,6 +300,8 @@ export function createMobileListSettings(root, {
     const allowed = canChange(target, key);
     const opener = query('[data-mp-list-open=color]'), hex = query(hexSelector);
     opener.disabled = hex.disabled = query(hueSelector).disabled = !allowed;
+    const eyedropper = query('[data-mp-list-eyedropper]');
+    if (eyedropper) eyedropper.disabled = !allowed;
     const hint = query('#mp-list-color-hint');
     setText(hint, !state || allowed ? '' : state.solid ? 'Системный цвет эмодзи' : 'Нужна сплошная заливка');
     hint.hidden = !hint.textContent;
@@ -301,7 +314,7 @@ export function createMobileListSettings(root, {
     hex.placeholder = mixed ? mixedLabel : '#RRGGBB';
     const base = color || '#7857de';
     pickerHSV = colorToHSV(base);
-    renderColor(base, pickerHSV);
+    renderColor(base, pickerHSV, color);
   }
 
   async function refresh(action, marker) {
@@ -317,17 +330,25 @@ export function createMobileListSettings(root, {
     }
   }
 
+  function abandonDraft() {
+    const active = draft;
+    draft = null;
+    active.cancelSlider?.();
+    if (active.ticket) endEdit(active.ticket, true);
+  }
+
   function cancel() {
     if (!draft) return;
-    draft.cancelSlider?.();
-    draft = null;
+    abandonDraft();
     sync();
   }
 
-  function begin(field, key = field.dataset.mpListField) {
+  function begin(field, key = field.dataset.mpListField, gesture = false) {
     const target = readTarget(mode);
     if (!canChange(target, key)) return;
-    draft = {field, key, target, mode, revision: JSON.stringify(target.element), changed: false};
+    const ticket = gesture ? beginEdit?.(target) : null;
+    if (gesture && target.ticket && !ticket) return;
+    draft = {field, key, target, mode, ticket, revision: JSON.stringify(target.element), changed: false};
   }
 
   function currentDraft(field) {
@@ -343,10 +364,11 @@ export function createMobileListSettings(root, {
 
   function finish(field) {
     if (!currentDraft(field) || composing === field) return;
-    const {target, key, changed} = draft;
+    const {target, key, changed, ticket} = draft;
     const value = draft.color ?? fieldValue(field);
     draft = null;
-    if (changed && value !== undefined) apply(target, mode, key, value);
+    if (ticket) endEdit(ticket, !changed);
+    else if (changed && value !== undefined) apply(target, mode, key, value);
     sync();
   }
 
@@ -356,6 +378,9 @@ export function createMobileListSettings(root, {
     scrollPositions.set(scrollKey(), body.scrollTop);
     cancel();
     view = next;
+    const alpha = query(`[data-mp-list-alpha="${next === 'color' ? 'color' : 'settings'}"]`);
+    if (alpha && !alpha.firstElementChild) alpha.append(query('[data-mp-list-property=listMarkerOpacity]'));
+    panel.classList.toggle('mp-rich-color-editor', next === 'color' && !!query('[data-mp-list-alpha=color]'));
     if (tab) selectedTabs[view] = tab;
     sync();
     body.scrollTop = scrollPositions.get(scrollKey()) ?? 0;
@@ -366,6 +391,7 @@ export function createMobileListSettings(root, {
     draft.changed = true;
     query(hexSelector).value = draft.color;
     renderColor(draft.color, [hue, saturation, brightness]);
+    if (draft.ticket) apply(draft.target, draft.mode, draft.key, draft.color, draft.ticket);
   }
 
   function previewPlane(ev) {
@@ -377,7 +403,7 @@ export function createMobileListSettings(root, {
   const isField = field => !!panel?.contains(field) && field.matches(fieldSelector);
   root.addEventListener('pointerdown', ev => {
     const field = ev.target;
-    if (!panel?.contains(field) || ev.button !== 0) return;
+    if (!panel?.contains(field) || ev.button !== 0 || !ev.isPrimary || draft?.ticket) return;
     if (field.closest(navSelector)) {
       cancel();
       return;
@@ -386,7 +412,7 @@ export function createMobileListSettings(root, {
     if (plane) {
       if (draft?.pointerId != null) return;
       if (draft) draft.field.blur();
-      begin(plane, 'listMarkerColor');
+      begin(plane, 'listMarkerColor', true);
       if (draft?.field !== plane) return;
       ev.preventDefault();
       draft.pointerId = ev.pointerId;
@@ -396,7 +422,7 @@ export function createMobileListSettings(root, {
     }
     if (!isField(field) || field.type !== 'range') return;
     if (draft && draft.field !== field) draft.field.blur();
-    begin(field);
+    begin(field, field.dataset.mpListField, true);
   }, true);
   root.addEventListener('pointermove', ev => {
     if (draft?.pointerId === ev.pointerId && currentDraft(draft.field)) previewPlane(ev);
@@ -432,6 +458,7 @@ export function createMobileListSettings(root, {
     field.setAttribute('aria-valuetext', value);
     query(`input[type=number][data-mp-list-field="${draft.key}"]`).value = value;
     query(`[data-mp-list-state="${draft.key}"]`).textContent = '';
+    if (draft.ticket) apply(draft.target, draft.mode, draft.key, fieldValue(field), draft.ticket);
   });
   root.addEventListener('change', ev => {
     if (isField(ev.target) && !sliderBlocked(ev.target, true)) finish(ev.target);
@@ -479,6 +506,7 @@ export function createMobileListSettings(root, {
     const target = readTarget(mode);
     if (!target || !target.state) return;
     const markerInput = query(markerInputSelector);
+    if (button.hasAttribute('data-mp-list-eyedropper') && canChange(target, 'listMarkerColor')) pickColor(target);
     if (key && canChange(target, key)) apply(target, mode, key, key === 'listStart' ? null : value);
     if (mode === 'bullet' && button.hasAttribute('data-mp-list-apply') && composing !== markerInput &&
         validateListMarker(markerInput.value)) apply(target, mode, 'listMarker', markerInput.value);
@@ -513,6 +541,7 @@ export function createMobileListSettings(root, {
     },
     sync,
     cancel,
+    hasPointer: () => !!draft?.ticket,
     back() {
       if (!panel?.isConnected || view === 'settings') return false;
       const opener = query(`[data-mp-list-open="${view}"]`);

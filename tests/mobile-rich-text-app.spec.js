@@ -1446,3 +1446,504 @@ test.describe('M2.2.3 effect parameter matrix', () => {
   expect(layer.effects.at(-1)).toMatchObject({type:'textGlitch',distance:21,color2:'#adde52'});
  });
 });
+
+const listMarkers = page => source(page).locator(':scope > div').evaluateAll(nodes =>
+ nodes.map(node => node.dataset.listMarker ?? ''));
+const listPanel = page => rich(page).locator('.mp-list-settings');
+
+for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }]) {
+ test.describe('M2.3.1 Android ' + viewport.width, () => {
+  test.use({ viewport, hasTouch: true, isMobile: true, userAgent: android });
+  test.setTimeout(75_000);
+
+  test('live markers, compact galleries, mixed scope, gesture history and saved PNG', async ({page,context}, info) => {
+   const long = 'Строка, которая переносится по ширине поля. '.repeat(2).trimEnd();
+   const lines = [long, 'строчная строка', '9-й пункт', '10-й пункт', '', 'Обычный текст'];
+   const text = lines.join('\n'), offsets = lines.map((_, i) => lines.slice(0,i).reduce((sum, line) => sum + line.length + 1, 0));
+   const lastColor = '#507fb3';
+   const {template} = await setup(page,'template','',false,{
+    palette:['#ffffff','#000000',...Array.from({length:12},(_,i) => '#'+(0x456080+i*127).toString(16)),lastColor],
+    layer:{text,fontFamily:'Arial',w:280,h:190,fontSize:19,autoFontSize:true,textRuns:[
+     {start:0,end:7,style:{fontWeight:'700',fontSize:21}},
+     {start:offsets[3],end:offsets[3]+3,style:{strokeWidth:.8,stroke:'#323c69'}},
+    ],paragraphRuns:[
+     {start:0,style:{listKind:'bullet',listMarker:'◆',listItemSpacing:8}},
+     {start:offsets[1],style:{listKind:'bullet',listMarker:'◆',listGap:15}},
+     {start:offsets[2],style:{listKind:'ordered',listStart:9}},
+     {start:offsets[3],style:{listKind:'ordered'}},
+     {start:offsets[4],style:{listKind:'ordered'}},
+    ]},
+   });
+   const original = findLayer(await exportedDocument(page));
+   await preference(page,'rich');
+   await edit(page);
+   const panel=listPanel(page),format=rich(page).locator('[data-rich-tool=format]');
+   const actions=key=>panel.locator('[data-mp-action='+key+']');
+   const field=(key,type='number')=>panel.locator('input[type='+type+'][data-mp-list-field='+key+']');
+   const choose=(key,entry)=>panel.locator('[data-mp-list-key='+key+'][data-mp-list-value="'+entry+'"]');
+   const tabTo=key=>panel.locator('[data-mp-list-tab='+key+']');
+   const markerAt=index=>source(page).locator(':scope > div').nth(index);
+   await expect.poll(()=>listMarkers(page)).toEqual(['◆','◆','9.','10.','11.','']);
+   expect(await value(page)).toBe(text);
+   expect(await source(page).evaluate(host=>{
+    const [bullet,,nine,ten,empty]=host.children;
+    const rects = new Range();
+    rects.selectNodeContents(bullet.querySelector('span:last-child').firstChild);
+    const rows=[...rects.getClientRects()].filter(rect=>rect.width>0);
+    const lastRow=rows.filter(rect=>rect.top===rows.at(-1)?.top);
+    return {hanging:rows.at(-1)?.top>rows[0]?.top&&Math.abs(Math.min(...lastRow.map(rect=>rect.left))-
+     (bullet.getBoundingClientRect().left+parseFloat(getComputedStyle(bullet).paddingLeft)))<1,
+     sameColumn:getComputedStyle(nine).paddingLeft===getComputedStyle(ten).paddingLeft&&getComputedStyle(ten).paddingLeft===getComputedStyle(empty).paddingLeft,
+     pseudo:getComputedStyle(bullet,'::before').content,empty:empty.innerHTML,markerNodes:host.querySelectorAll('li,[contenteditable=false]').length};
+   })).toEqual({hanging:true,sameColumn:true,pseudo:'"◆" / ""',empty:'<br>',markerNodes:0});
+   await attach(page,info,'live-bullets-and-numbers');
+
+   await select(page,offsets[5],0);
+   await page.evaluate(height=>{
+    const viewport=window.visualViewport;
+    let current=height;
+    Object.defineProperty(viewport,'height',{configurable:true,get:()=>current});
+    viewport.dispatchEvent(new Event('resize'));
+    document.querySelector('#mobileRichText #source').addEventListener('blur',()=>{
+     delete viewport.height;
+     viewport.dispatchEvent(new Event('resize'));
+    },{once:true});
+   }, viewport.width===360?382:445);
+   await format.tap();
+   await expect(source(page)).not.toBeFocused();
+   await expect(rich(page).locator('.mp-format-lists button svg')).toHaveCount(3);
+   await expect(rich(page).locator('[data-mp-format=bullet]')).toHaveAttribute('aria-pressed','mixed');
+   await rich(page).locator('[data-mp-format=listSettings]').tap();
+   await expect(panel.locator('[data-mp-list-target]')).toContainText('Разные');
+   await expect(panel.locator('[data-mp-list-mode]:visible')).toHaveCount(2);
+   await expect(control(page,'undo')).toBeDisabled();
+   await attach(page,info,'list-appearance');
+   await panel.locator('[data-mp-list-open=gallery]').tap();
+   await expect(panel.locator('[data-mp-list-tabpanel=presets] button')).toHaveCount(33);
+   await expect(source(page)).not.toBeFocused();
+   await attach(page,info,'standard-markers');
+   await choose('listMarker','★').tap();
+   await expect.poll(()=>listMarkers(page)).toEqual(['★','★','9.','10.','11.','']);
+   await control(page,'undo').tap();
+   await expect(markerAt(0)).toHaveAttribute('data-list-marker','◆');
+   await control(page,'redo').tap();
+   await expect(markerAt(1)).toHaveAttribute('data-list-marker','★');
+
+   await tabTo('custom').tap();
+   const custom=panel.locator('[data-mp-list-custom]');
+   await custom.fill('ab');
+   await expect(panel.locator('[data-mp-list-apply]')).toBeDisabled();
+   await custom.fill('👩‍💻');
+   await expect(custom).toBeFocused();
+   await custom.press('Enter');
+   await panel.locator('[data-mp-list-library=add]').tap();
+   await expect(panel.locator('[data-mp-list-gallery]')).toContainText('👩‍💻');
+   await attach(page,info,'custom-markers');
+   await panel.getByRole('button',{name:'Применить маркер 👩‍💻'}).tap();
+   await expect(markerAt(1)).toHaveAttribute('data-list-marker','👩‍💻');
+   await panel.getByRole('button',{name:'Удалить маркер 👩‍💻'}).tap();
+   await expect(panel.locator('[data-mp-list-gallery]')).not.toContainText('👩‍💻');
+   await expect(markerAt(0)).toHaveAttribute('data-list-marker','👩‍💻');
+   await actions('back').tap();
+   await expect(panel.locator('[data-mp-list-open=color]')).toBeDisabled();
+   await control(page,'undo').tap();
+   await expect(markerAt(0)).toHaveAttribute('data-list-marker','★');
+
+   await tabTo('spacing').tap();
+   await expect(field('listGap')).toHaveAttribute('placeholder','—');
+   await attach(page,info,'list-spacing');
+   const spacing=field('listItemSpacing','range');
+   await dragControl(context,page,spacing,32,true);
+   await expect(field('listItemSpacing')).toHaveAttribute('placeholder','—');
+   await dragControl(context,page,spacing,32);
+   const spaced=await field('listItemSpacing').inputValue();
+   expect(Number(spaced)).toBeGreaterThan(0);
+   await expect.poll(()=>markerAt(1).evaluate(node=>parseFloat(node.style.marginTop))).toBeGreaterThan(0);
+   await control(page,'undo').tap();
+   await expect(field('listItemSpacing')).toHaveAttribute('placeholder','—');
+   await control(page,'redo').tap();
+   await expect(field('listItemSpacing')).toHaveValue(spaced);
+   await field('listIndent').fill('24.5');
+   await field('listIndent').press('Enter');
+   await expect(field('listIndent')).toHaveValue('24.5');
+   await tabTo('appearance').tap();
+   const oldSize=await markerAt(0).evaluate(node=>parseFloat(getComputedStyle(node,'::before').fontSize));
+   await field('listMarkerScale').fill('200');
+   await field('listMarkerScale').press('Enter');
+   await expect.poll(()=>markerAt(0).evaluate(node=>parseFloat(getComputedStyle(node,'::before').fontSize))).toBeGreaterThan(oldSize);
+   await choose('listMarkerScale','auto').tap();
+
+   await panel.locator('[data-mp-list-open=color]').tap();
+   await expect(panel.locator('.mp-rich-color-fields')).toBeVisible();
+   expect((await panel.locator('.mp-color-plane').boundingBox()).height).toBe(112);
+   await attach(page,info,'marker-color-picker');
+   const saved=panel.getByRole('group',{name:'Сохранённые цвета'});
+   const black=saved.locator('[data-mp-list-value="#000000"]');
+   const white=saved.locator('[data-mp-list-value="#ffffff"]');
+   const measureSwatch=button=>button.evaluate(node=>{
+    const dot=node.firstElementChild,css=getComputedStyle(dot);
+    return {width:dot.offsetWidth,height:dot.offsetHeight,radius:css.borderRadius,shadow:css.boxShadow,outline:getComputedStyle(node).outlineStyle};
+   });
+   const before=await measureSwatch(black);
+   await black.tap();
+   await expect(black).toHaveAttribute('aria-pressed','true');
+   const blackSelected=await measureSwatch(black);
+   expect(blackSelected).toMatchObject({width:before.width,height:before.height,radius:'50%',outline:'none'});
+   expect(blackSelected.shadow).toBe('rgb(255, 255, 255) 0px 0px 0px 1px inset');
+   await white.tap();
+   expect(await measureSwatch(white)).toEqual({...blackSelected,shadow:'rgb(0, 0, 0) 0px 0px 0px 1px inset'});
+   await attach(page,info,'marker-color-ring');
+   await white.focus();
+   await page.keyboard.press('Tab');
+   await expect(black).toBeFocused();
+   await expect(black).toHaveCSS('outline-style','dashed');
+   await expect(white).toHaveAttribute('aria-pressed','true');
+   const last=saved.locator('[data-mp-list-value="'+lastColor+'"]');
+   await last.scrollIntoViewIfNeeded();
+   await last.tap();
+   await expect(last).toHaveAttribute('aria-pressed','true');
+   expect(await saved.evaluate(el=>{
+    const last=el.lastElementChild.getBoundingClientRect();
+    return last.right<=el.getBoundingClientRect().right && el.scrollLeft>0;
+   })).toBe(true);
+   const hex=panel.locator('#mp-list-hex');
+   await panel.locator('[data-mp-list-eyedropper]').tap();
+   await expect(rich(page)).toHaveAttribute('data-picking','');
+   const sample=await control(page,'card').evaluate(canvas=>{
+    const box=canvas.getBoundingClientRect(),clip=canvas.closest('#preview-viewport').getBoundingClientRect();
+    const x=Math.floor((Math.max(box.left,clip.left)+Math.min(box.right,clip.right))/2);
+    const y=Math.floor((Math.max(box.top,clip.top)+Math.min(box.bottom,clip.bottom))/2);
+    const pixel=canvas.getContext('2d').getImageData(Math.floor((x-box.left)*canvas.width/box.width),
+     Math.floor((y-box.top)*canvas.height/box.height),1,1).data;
+    return {x,y,color:'#'+Array.from(pixel.slice(0,3),channel=>channel.toString(16).padStart(2,'0')).join('')};
+   });
+   await page.touchscreen.tap(sample.x,sample.y);
+   await expect(hex).toHaveValue(sample.color);
+   await expect(rich(page)).not.toHaveAttribute('data-picking','');
+   await hex.fill('#bb2030');
+   await hex.press('Enter');
+   await expect(markerAt(1)).toHaveCSS('--marker-color','#bb2030');
+   const plane=panel.locator('.mp-color-plane');
+   await plane.scrollIntoViewIfNeeded();
+   await dragControl(context,page,plane,28,true);
+   await expect(hex).toHaveValue('#bb2030');
+   await dragControl(context,page,plane,28);
+   await expect(hex).not.toHaveValue('#bb2030');
+   await control(page,'undo').tap();
+   await expect(hex).toHaveValue('#bb2030');
+   await field('listMarkerOpacity').fill('71');
+   await field('listMarkerOpacity').press('Enter');
+   await expect(markerAt(1)).toHaveCSS('--marker-opacity','0.71');
+   await choose('listMarkerOpacity','inherit').tap();
+   await expect(markerAt(1)).toHaveCSS('--marker-opacity','1');
+   await page.setViewportSize({width:viewport.width,height:viewport.width===360?382:445});
+   await hex.scrollIntoViewIfNeeded();
+   await hex.tap();
+   await expect(hex).toBeFocused();
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(viewport.width);
+   await attach(page,info,'marker-color-short');
+   await page.setViewportSize(viewport);
+   await actions('back').tap();
+
+   await panel.locator('[data-mp-list-mode=ordered]').tap();
+   await expect(field('listStart')).toHaveAttribute('placeholder','—');
+   await attach(page,info,'number-appearance');
+   await field('listStart').fill('99');
+   await field('listStart').press('Enter');
+   await expect.poll(()=>listMarkers(page)).toEqual(['★','★','99.','100.','101.','']);
+   await control(page,'undo').tap();
+   await expect(markerAt(3)).toHaveAttribute('data-list-marker','10.');
+   await control(page,'redo').tap();
+   await expect(markerAt(3)).toHaveAttribute('data-list-marker','100.');
+   await choose('listStart','auto').tap();
+   await expect(markerAt(3)).toHaveAttribute('data-list-marker','2.');
+   await control(page,'undo').tap();
+   await expect(markerAt(3)).toHaveAttribute('data-list-marker','100.');
+   await panel.locator('[data-mp-list-open=gallery]').tap();
+   await expect(panel.locator('.mp-list-counters button')).toHaveCount(7);
+   await attach(page,info,'numbering-formats');
+   await choose('listCounterStyle','decimal-paren').tap();
+   await expect(markerAt(3)).toHaveAttribute('data-list-marker','100)');
+   await actions('done').tap();
+   await expect(source(page)).not.toBeFocused();
+   await highlighted(page).not.toEqual([]);
+   await expect.poll(()=>preview(page)).not.toBe('');
+   const confirmedPreview = await preview(page);
+   expect(findLayer(await memory(page,template))).toEqual(original);
+
+   await control(page,'done').tap();
+   const savedLayer=findLayer(await exportedDocument(page));
+   expect(savedLayer.text).toBe(text);
+   expect(savedLayer.textRuns).toEqual(original.textRuns);
+   expect(savedLayer.paragraphRuns.slice(0,2).map(run=>run.style.listMarker)).toEqual(['★','★']);
+   expect(savedLayer.paragraphRuns[2].style).toMatchObject({listStart:99,listCounterStyle:'decimal-paren'});
+   expect(savedLayer.paragraphRuns.at(-1).start).toBe(offsets[4]);
+   expect(PNG.sync.read(Buffer.from(confirmedPreview.split(',')[1],'base64')).data.equals((await exportPNG(page)).image.data)).toBe(true);
+   await page.locator('#undoBtn').tap();
+   expect(findLayer(await exportedDocument(page)).paragraphRuns[2].style.listCounterStyle).toBeUndefined();
+   await page.locator('#redoBtn').tap();
+   await expect.poll(async()=>findLayer(await memory(page,template))).toEqual(savedLayer);
+   await page.reload();
+   await openLibraryDocument(page,template.id);
+   await edit(page);
+   await expect.poll(()=>listMarkers(page)).toEqual(['★','★','99)','100)','101)','']);
+   const colorTool=rich(page).locator('[data-rich-tool=color]');
+   await colorTool.tap();
+   await rich(page).locator('[data-mp-action=expand]').tap();
+   await rich(page).locator('[data-mp-action=gradientSettings]').tap();
+   await rich(page).locator('[data-mp-fill-mode=gradient]').tap();
+   await format.tap();
+   await rich(page).locator('[data-mp-format=listSettings]').tap();
+   await expect(panel.locator('[data-mp-list-open=color]')).toBeDisabled();
+   await expect(field('listMarkerOpacity')).toBeDisabled();
+   await expect(markerAt(0)).toHaveAttribute('data-list-marker','★');
+   await control(page,'more-button').tap();
+   await rich(page).getByRole('button',{name:'Отменить правку',exact:true}).tap();
+   expect(findLayer(await exportedDocument(page))).toEqual(savedLayer);
+  });
+ });
+}
+
+test.describe('M2.3.1 list input and ownership', () => {
+ test.use({ viewport:{width:390,height:844}, hasTouch:true, isMobile:true, userAgent:android });
+ test.setTimeout(75_000);
+
+ test('source offsets, Enter, clipboard, IME and recovery keep decorations outside the text', async ({page,context},info)=>{
+  const text='lower word\nВЕРХ\n\nе́ 👩‍💻 🇳🇱\n';
+  const empty=text.indexOf('\n\n')+1, end=text.length;
+  const {template}=await setup(page,'template','',false,{layer:{
+   text,textRuns:[],fontFamily:'Arial',fontSize:24,h:210,
+   paragraphRuns:[
+    {start:0,style:{listKind:'bullet',listMarker:'◆'}},
+    {start:text.indexOf('ВЕРХ'),style:{listKind:'bullet',listMarker:'◆'}},
+    {start:empty,style:{listKind:'ordered',listStart:99}},
+    {start:empty+1,style:{listKind:'ordered'}},
+    {start:end,style:{listKind:'ordered'}},
+   ],
+  }});
+  await preference(page,'rich');
+  await edit(page);
+  const markerY=i=>source(page).locator(':scope > div').nth(i).evaluate(node=>parseFloat(node.style.getPropertyValue('--marker-y')));
+  await expect.poll(()=>markerY(1)).toBeLessThan(await markerY(0));
+  const idle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await idle();
+  const geometry=await source(page).evaluate(host=>{
+   const context=document.createElement('canvas').getContext('2d');
+   return [0,1,3].map(index=>{
+    const node=host.children[index],leaf=node.firstChild.firstChild,pseudo=getComputedStyle(node,'::before');
+    const range=document.createRange();
+    range.selectNodeContents(leaf);
+    context.font=leaf.parentElement.style.font;
+    const baseline=range.getBoundingClientRect().top-node.getBoundingClientRect().top+context.measureText('H').fontBoundingBoxAscent;
+    const probe=context.measureText(index===0?'x':'H');
+    context.font=node.style.getPropertyValue('--marker-font');
+    const glyph=context.measureText(node.dataset.listMarker);
+    const markerBaseline=parseFloat(pseudo.top)+(glyph.fontBoundingBoxAscent-glyph.fontBoundingBoxDescent)/2;
+    return index===3?Math.abs(markerBaseline-baseline):
+     Math.abs(markerBaseline+(glyph.actualBoundingBoxDescent-glyph.actualBoundingBoxAscent)/2-
+      (baseline+(probe.actualBoundingBoxDescent-probe.actualBoundingBoxAscent)/2));
+   });
+  });
+  expect(geometry.every(distance=>distance<1)).toBe(true);
+  await attach(page,info,'optical-centering-and-empty-items');
+  for(const [a,f] of [[0,0],[empty,empty],[empty+1,empty-1],[end,0],[0,end],[end,end],[empty+3,empty+9]]){
+   await select(page,a,f);
+   expect(await selection(page)).toEqual([a,f]);
+  }
+
+  await context.grantPermissions(['clipboard-read','clipboard-write']);
+  await select(page,end,0);
+  await source(page).press('Control+c');
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(text);
+  await clipboard(page,'copy');
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(text);
+  await source(page).tap();
+  await select(page,empty);
+  await page.keyboard.press('Enter');
+  expect(await value(page)).toBe(text.slice(0,empty)+'\n'+text.slice(empty));
+  expect(await listMarkers(page)).toEqual(['◆','◆','99.','100.','101.','102.']);
+  expect(await selection(page)).toEqual([empty+1,empty+1]);
+  await page.keyboard.press('Backspace');
+  expect(await value(page)).toBe(text);
+  expect(await listMarkers(page)).toEqual(['◆','◆','1.','2.','3.']);
+  await control(page,'undo').tap();
+  await control(page,'undo').tap();
+  await source(page).tap();
+  expect(await listMarkers(page)).toEqual(['◆','◆','99.','100.','101.']);
+  await select(page,end);
+  await page.keyboard.press('Backspace');
+  expect(await listMarkers(page)).toEqual(['◆','◆','99.','100.']);
+  await page.keyboard.press('Enter');
+  expect(await value(page)).toBe(text);
+  expect(await listMarkers(page)).toEqual(['◆','◆','99.','100.','101.']);
+  await select(page,empty-1);
+  await page.keyboard.press('Delete');
+  expect(await value(page)).toBe(text.slice(0,empty-1)+text.slice(empty));
+  await control(page,'undo').tap();
+  await source(page).tap();
+  await select(page,empty);
+  await page.evaluate(()=>navigator.clipboard.writeText('кириллица\r\n👩‍💻\n'));
+  await source(page).press('Control+v');
+  expect(await value(page)).toBe(text.slice(0,empty)+'кириллица\n👩‍💻\n'+text.slice(empty));
+  expect(await listMarkers(page)).toEqual(['◆','◆','99.','100.','101.','102.','103.']);
+  await control(page,'undo').tap();
+  await source(page).tap();
+  await select(page,end-1,empty+1);
+  await page.keyboard.insertText('я');
+  expect(await value(page)).toBe(text.slice(0,empty+1)+'я\n');
+  await control(page,'undo').tap();
+  await source(page).tap();
+  await select(page,empty+1);
+  const cdp=await context.newCDPSession(page);
+  await idle();
+  const confirmedPreview=await preview(page);
+  await source(page).evaluate(host=>{ window.composingBlock=host.children[3]; });
+  await cdp.send('Input.imeSetComposition',{text:'ё',selectionStart:1,selectionEnd:1});
+  await phase(page,'composing');
+  expect(await source(page).evaluate(host=>host.children[3]===window.composingBlock)).toBe(true);
+  expect(await listMarkers(page)).toEqual(['◆','◆','99.','100.','101.']);
+  await control(page,'done').tap();
+  expect(await preview(page)).toBe(confirmedPreview);
+  expect(findLayer(await memory(page,template)).text).toBe(text);
+  await cdp.send('Input.insertText',{text:'ё'});
+  await phase(page,'confirmed');
+  expect(await value(page)).toBe(text.slice(0,empty+1)+'ё'+text.slice(empty+1));
+
+  await source(page).evaluate(host=>{
+   host.dispatchEvent(new CompositionEvent('compositionstart'));
+   host.replaceChildren(document.createTextNode('Неоднозначный ввод через несколько пунктов'));
+   host.dispatchEvent(new CompositionEvent('compositionend',{data:'Неоднозначный ввод через несколько пунктов'}));
+  });
+  await phase(page,'recovery');
+  await expect(control(page,'undo')).toBeDisabled();
+  await rich(page).getByRole('button',{name:'Восстановить подтверждённое'}).tap();
+  await expect.poll(()=>listMarkers(page)).toEqual(['◆','◆','99.','100.','101.']);
+  await control(page,'more-button').tap();
+  await rich(page).getByRole('button',{name:'Отменить правку',exact:true}).tap();
+  expect(findLayer(await exportedDocument(page)).text).toBe(text);
+ });
+
+ test('caret and whole range apply and remove lists with canonical autofit and stale library isolation',async ({page})=>{
+  const text='Широкая строка переносится как единый исходный пункт\nкороткий\nЛатиница';
+  const next=text.indexOf('\n')+1;
+  const {template}=await setup(page,'template','',false,{layer:{
+   text,paragraphRuns:[],fontFamily:'Arial',w:185,h:82,fontSize:23,autoFontSize:true,
+   textRunsBaseFontSize:23,textRuns:[{start:0,end:7,style:{fontSize:30}}],
+  }});
+  const original=findLayer(await exportedDocument(page));
+  await preference(page,'rich');
+  await edit(page);
+  const format=rich(page).locator('[data-rich-tool=format]');
+  const command=key=>rich(page).locator('[data-mp-format='+key+']');
+  const panel=listPanel(page);
+  await select(page, next+1);
+  await format.tap();
+  await expect(command('listSettings')).toBeDisabled();
+  await command('bullet').tap();
+  await expect.poll(()=>listMarkers(page)).toEqual(['','•','']);
+  await command('bullet').tap();
+  await expect.poll(()=>listMarkers(page)).toEqual(['','','']);
+  await control(page,'undo').tap();
+  await expect.poll(()=>listMarkers(page)).toEqual(['','•','']);
+  await control(page,'redo').tap();
+  await source(page).tap();
+  await select(page,text.length,0);
+  await format.tap(); // Close the existing sheet, then open it for the new selection.
+  await format.tap();
+  await command('number').tap();
+  await expect.poll(()=>listMarkers(page)).toEqual(['1.','2.','3.']);
+  const contentOrigins=()=>source(page).locator(':scope > div').evaluateAll(nodes=>nodes.map(node=>{
+   const range=document.createRange();
+   range.selectNodeContents(node);
+   return Math.min(...[...range.getClientRects()].filter(rect=>rect.width>0).map(rect=>rect.left));
+  }));
+  const left=await contentOrigins();
+  await command('center').tap();
+  await expect.poll(async()=>(await contentOrigins())[0]).toBeGreaterThan(left[0]);
+  const centered=await contentOrigins();
+  expect(centered.every(x=>Math.abs(x-centered[0])<1)).toBe(true);
+  await command('right').tap();
+  await expect.poll(async()=>(await contentOrigins())[0]).toBeGreaterThan(centered[0]);
+  const right=await contentOrigins();
+  expect(right.every(x=>Math.abs(x-right[0])<1)).toBe(true);
+  await source(page).tap();
+  await select(page,0,next);
+  await format.tap();
+  await format.tap();
+  await command('bullet').tap();
+  await expect.poll(()=>listMarkers(page)).toEqual(['•','1.','2.']);
+  await command('listSettings').tap();
+  await panel.locator('[data-mp-list-open=gallery]').tap();
+  await panel.locator('[data-mp-list-tab=custom]').tap();
+  await panel.locator('[data-mp-list-custom]').fill('🇩🇪');
+  await panel.locator('[data-mp-list-custom]').press('Enter');
+  await page.evaluate(()=>{
+   const original=IDBDatabase.prototype.transaction;
+   IDBDatabase.prototype.transaction=function(stores,mode,...args){
+    const tx=original.call(this,stores,mode,...args);
+    if(mode==='readwrite'&&Array.isArray(stores)&&stores.join()==='settings'){
+     IDBDatabase.prototype.transaction=original;
+     let complete;
+     Object.defineProperty(tx,'oncomplete',{get:()=>complete,set:callback=>{complete=callback;}});
+     tx.addEventListener('complete',event=>{window.finishMarkerWrite=()=>complete.call(tx,event);});
+    }
+    return tx;
+   };
+  });
+  await panel.locator('[data-mp-list-library=add]').tap();
+  await expect.poll(()=>page.evaluate(()=>!!window.finishMarkerWrite)).toBe(true);
+  await control(page,'layer-button').tap();
+  await rich(page).getByRole('button',{name:'Подпись',exact:true}).tap();
+  await expect(source(page)).toBeFocused();
+  await page.evaluate(()=>window.finishMarkerWrite());
+  expect(await listMarkers(page)).toEqual(['']);
+  await control(page,'done').tap();
+  await expect.poll(async()=>findLayer(await memory(page,template)).paragraphRuns?.length).toBe(3);
+  const edited=findLayer(await exportedDocument(page));
+  expect(edited.textRunsBaseFontSize).toBe(original.textRunsBaseFontSize);
+  expect(edited.fontSize).toBeLessThan(original.fontSize);
+  expect(edited.paragraphRuns.map(run=>run.style.listKind)).toEqual(['bullet','ordered','ordered']);
+  expect(edited.paragraphRuns[0].style.listMarker).toBeUndefined();
+
+ });
+
+ for(const size of [100,400]){
+  test('measures confirmed typing and Canvas paint for '+size+' ordered items', async ({page})=>{
+   const lines=Array.from({length:size},(_,i)=>'Пункт '+(i+1)+' · запись 👩‍💻');
+   const text=lines.join('\n');
+   let start=0;
+   const paragraphRuns=lines.map((line,i)=>{
+    const run={start,style:{listKind:'ordered',...(i===0?{listStart:90}:{})}};
+    start+=line.length+1;
+    return run;
+   });
+   await setup(page,'template',String(size),false,{layer:{text,paragraphRuns,fontFamily:'Arial',textRuns:[]}});
+   await preference(page,'rich');
+   await edit(page);
+   await expect.poll(async()=>(await listMarkers(page)).at(-1)).toBe(size+89+'.');
+   await source(page).evaluate(host=>{
+    window.listInputFrames=[];
+    host.addEventListener('beforeinput',()=>{
+     const start=performance.now();
+     requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      window.listInputFrames.push(performance.now()-start);
+     }));
+    },true);
+   });
+   await select(page,text.length);
+   for(let i=0;i<12;i++){
+    await page.keyboard.insertText('я');
+    await expect.poll(()=>page.evaluate(()=>window.listInputFrames.length)).toBe(i+1);
+   }
+   expect(await value(page)).toBe(text+'я'.repeat(12));
+   const input=await page.evaluate(()=>window.listInputFrames);
+   const canvas=(await trace(page)).filter(event=>event.event==='preview').slice(-input.length);
+   const stats=values=>[.5,.95].map(p=>Math.round(values.toSorted((a,b)=>a-b)[Math.ceil(values.length*p)-1]*10)/10);
+   expect(canvas).toHaveLength(input.length);
+   console.log('M2.3.1', JSON.stringify({items:size,units:text.length,inputToSecondFrameMs:stats(input),
+    paintMs:stats(canvas.map(event=>event.paintMs)),queuedToPaintMs:stats(canvas.map(event=>event.queuedToPaintMs))}));
+   await control(page,'more-button').tap();
+   await rich(page).getByRole('button',{name:'Отменить правку',exact:true}).tap();
+  });
+ }
+});

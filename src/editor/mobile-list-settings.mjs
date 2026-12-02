@@ -1,7 +1,7 @@
 import {html} from '../core/primitives.mjs';
 import {paragraphListDefaults, paragraphListLimits, paragraphListMinimums} from '../model/paragraph-style.mjs';
 import {listCounterStyles, listMarkerGroups, listMarkerPercent, validateListMarker} from '../model/list-presets.mjs';
-import {mobileColorFields} from './mobile-text-paint.mjs';
+import {mobileColorFields, mobileInheritIcon} from './mobile-text-paint.mjs';
 
 const fieldSelector = '[data-mp-list-field]';
 const markerInputSelector = '[data-mp-list-custom]';
@@ -18,7 +18,6 @@ const navSelector = `${viewSelector},[data-mp-list-tab],[data-mp-list-mode],[dat
 const mixedLabel = 'Разные';
 const inheritLabel = 'Как у текста';
 const autoLabel = 'Авто';
-const linkIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m10 13 4-4m-5 6-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m0 10a3.5 3.5 0 0 0 5 0l4-4a3.5 3.5 0 0 0-5-5l-1 1"/></svg>';
 
 function choice(key, value, label, content = html(label), className = '') {
   return `<button type="button" class="${className}" data-mp-list-key="${key}" data-mp-list-value="${html(value)}" aria-label="${html(label)}" title="${html(label)}" aria-pressed="false">${content}</button>`;
@@ -56,7 +55,7 @@ function autoChoice(key, label) {
 }
 
 function inheritChoice(key, label) {
-  return choice(key, 'inherit', label + ' · ' + inheritLabel, linkIcon, 'mp-list-shortcut');
+  return choice(key, 'inherit', label + ' · ' + inheritLabel, mobileInheritIcon, 'mp-list-shortcut');
 }
 
 export function mobileListSettingsContent(richColor) {

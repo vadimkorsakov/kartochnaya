@@ -1,7 +1,7 @@
 import {pathFor, hexAlpha, fillPaint, layoutHorizontalText, paintSolidHorizontalText, paintShape, paintCardBackground, transformLayer} from './render/card-paint.mjs';
 import {mobileRichTextPreference, mobileRichTextFallback, openMobileRichTextView} from './editor/mobile-rich-text/app-view.mjs';
 import {mobileTextStyle} from './editor/mobile-text-style.mjs';
-import {createMobileTextPaint, mobileTextPaintTitles, mobileTextPaintContent, mobileColorFields} from './editor/mobile-text-paint.mjs';
+import {createMobileTextPaint, mobileTextPaintTitles, mobileTextPaintContent, mobileColorFields, mobileTextPaintUnderlineOpacity} from './editor/mobile-text-paint.mjs';
 import {createMobileListSettings, mobileListSettingsContent} from './editor/mobile-list-settings.mjs';
 import { nextZoom, parseZoomPercent } from './core/zoom.mjs';
 import {eligibleWysiwyg, justifyWysiwygEnabled, createWysiwygSession} from './editor/wysiwyg-session.mjs';
@@ -2428,7 +2428,7 @@ function startMobileRichText(element){
   owner.view=openMobileRichTextView({
    layer:owner.layer,card:doc,title:doc.title||'Форматированный редактор',layers,owns,
    prepare(value,action,key){
-    if(action==='input'||['autoFontSize','fontFamily','fontVariant','bold','italic','letterSpacing','lineHeight','textAlign'].includes(key))
+    if(action==='input'||['autoFontSize','fontFamily','fontVariant','bold','italic','letterSpacing','lineHeight','textAlign','baselineShift','textCase'].includes(key))
      autoFitTextFont(value,{preserveSizeBase:action!=='input'&&key!=='autoFontSize'});
    },
    fonts:{variants:family=>mobileRichFontVariants(family).map(([id])=>id),regular(family){
@@ -2436,6 +2436,12 @@ function startMobileRichText(element){
     return available.some(([id])=>id===regular)?regular:available[0][0];
    }},
    mountFormatting:mountMobileRichFormatting,
+   hasTextProjection(value){
+    const config=normalizeTypography(value.typography);
+    if(!typographyCount(config)&&effectiveTextCase(value)==='original')return false;
+    const projected=mixedTextLayout(value).caseProjection;
+    return !!projected&&projected.text!==value.text;
+   },
    paint(context,value){
     const preview={...doc,elements:doc.elements.map(e=>e===element?value:e)};
     const wasPNG=pngRendering;
@@ -2736,6 +2742,12 @@ function mobileV36SyncTextStyle(){
   fillScope.textContent=state.reason||(target.kind==='range'?'Выделение':'Вся заливка слоя')+(state.kind==='mixed'?' · Разные':'');
  }
  mobileV36SyncTypographyControls();
+ const underlineSettings=mobileV36.querySelector('[data-mp-format=underlineSettings]');
+ if(mobileRichFormatting&&underlineSettings){
+  const {reason}=mobileUnderlineColorState(mobilePanelElement());
+  underlineSettings.disabled=!!reason;
+  underlineSettings.title=reason||underlineSettings.getAttribute('aria-label');
+ }
  if(mobileV36State.tool==='color'&&!(mobileRichFormatting&&mobileV36State.sub==='colorEdit')){
   const state=mobileV36Style('textColor');
   for(const button of mobileV36.querySelectorAll('[data-mp-swatch]')){
@@ -6447,8 +6459,8 @@ function mobileV36Back(){
  if(mobileRichFormatting&&s.sub==='gradientSettings'){s.sub='';s.colorTab='solid';mobileV36Render();return}
  if(s.tool==='format'&&s.sub==='listSettings'&&mobileListSettings.back())return;
  if(mobileTextPaintTitles[s.sub]&&mobileTextPaint.back())return;
- if(mobileRichFormatting&&s.sub==='strokeColor'){
-  s.sub='strokeSettings';mobileV36Render();
+ if(mobileRichFormatting&&['strokeColor','underlineColor'].includes(s.sub)){
+  s.sub=s.sub==='strokeColor'?'strokeSettings':'underlineSettings';mobileV36Render();
   mobileV36.querySelector('[data-mp-paint-color]')?.focus({preventScroll:true});
   return;
  }
@@ -6623,6 +6635,7 @@ function mobileV36RichColorTarget(){
  const s=mobileV36State;
  if(s.fxColor)return {effect:{...s.fxColor}};
  if(s.sub==='strokeColor')return {stroke:true};
+ if(s.sub==='underlineColor')return {underline:true};
  if(s.tool==='color'&&s.colorTab==='gradient'&&s.sub==='colorEdit')return {stop:mobileRichGradientStop(mobilePanelElement()).key};
  return {};
 }
@@ -6632,18 +6645,22 @@ function mobileV36ApplyRichColor(binding,color,ticket,preview=false){
  if(binding.list)return applyRichListSetting(ticket,binding.list,'listMarkerColor',color);
  if(binding.effect)return mobileV36ChangeRichEffect(binding.effect,color,ticket,preview);
  if(binding.stroke)return mobileRichFormatting.session.format('stroke',color,ticket,preview);
+ if(binding.underline){
+  if(mobileV36State.sub!=='underlineColor')return false;
+  return applyRichTextPaint('underlineSettings','underlineColor',color,ticket,preview);
+ }
  if(binding.stop)return mobileV36ModifyGradient(e=>mobileV36UpdateGradientStop(e,binding.stop,'color',color),ticket,preview);
  if(mobileRichFormatting.session.confirmedValue().fillType==='gradient')return false;
  return mobileRichFormatting.session.format('textColor',color,ticket,preview);
 }
-function mobileV36ColorPalettes(hex,includePhotos=false,marker=false){
+function mobileV36ColorPalettes(hex,includePhotos=false,marker=false,presets=includePhotos||marker){
  const {savedColors,usedColors}=pickerPaletteColors(true);
  const rich=!!mobileRichFormatting;
  const palette=(label,colors)=>colors.length?`<section><div class="mp-subtitle">${label}</div>
   <div class="mp-swatches" role="group" aria-label="${label}" ${rich?'data-rich-scroll':''}>${colors.map(c=>mobileV36Swatch(c,rich,hex,marker)).join('')}</div></section>`:'';
  return `<div class="${rich?'mp-rich-color-palettes':'mp-effect-palettes'}">
   ${palette('Цвета проекта',usedColors)}${palette('Сохранённые цвета',savedColors)}
-  ${rich&&includePhotos?palette('Цвета с фото',mobileV36PhotoColors()):''}${rich&&(includePhotos||marker)?palette('Готовые цвета',mobileV36ColorPresets):''}</div>`;
+  ${rich&&includePhotos?palette('Цвета с фото',mobileV36PhotoColors()):''}${rich&&presets?palette('Готовые цвета',mobileV36ColorPresets):''}</div>`;
 }
 
 function mobileV36ColorPanel(){if(mobileV36State.sub==='gradientSettings')return mobileV36GradientPanel();
@@ -6673,10 +6690,25 @@ function mobileV36InitColor(){
   mobileRichFormatting&&s.colorTab==='gradient'&&e?.type==='text'?mobileRichGradientStop(e).color:
   s.colorTab==='gradient'&&e?.type==='text'?(e.gradientStops?.[s.activeStop]?.color||(s.activeStop?e.fill2:e.fill)):
   s.sub==='strokeColor'?mobileV36StyleValue('stroke'):
+  s.sub==='underlineColor'?mobileUnderlineColorState(e).value:
   e?.type==='text'?mobileV36StyleValue('textColor'):e?.[mobileV36ColorKey()];
  [s.hue,s.sat,s.value]=mobileV36HexToHSV(color||'#7857DE');
 }
-function mobileV36ColorEditor(){const state=mobileV36State,e=mobilePanelElement();const hex=mobileV36HSVToHex(state.hue,state.sat,state.value);const gradient=!state.fxColor&&state.colorTab==='gradient',styleState=!gradient&&!state.fxColor&&e.type==='text'?mobileV36Style(state.sub==='strokeColor'?'stroke':'textColor'):null,mixed=styleState?.kind==='mixed',unavailable=styleState?.reason,textEditor=!state.fxColor&&e.type==='text';
+function mobileUnderlineColorState(element){
+ const target=mobilePanelTarget();
+ if(target.kind==='unsupported')return {reason:target.reason};
+ const paint=mobileTextPaintState('underlineSettings',{element,range:target.kind==='range'?target:null});
+ if(paint.reason)return {reason:paint.reason};
+ const state=paint.state,value=state.underlineColorEffective;
+ return {kind:state.underlineColor==='mixed'||value==='mixed'?'mixed':'value',value:value==='mixed'?null:value,
+  inkOpacity:state.underlineOpacityEffective};
+}
+function mobileV36ColorEditor(){
+ const state=mobileV36State,e=mobilePanelElement(),underline=state.sub==='underlineColor';
+ const hex=mobileV36HSVToHex(state.hue,state.sat,state.value),gradient=!state.fxColor&&state.colorTab==='gradient';
+ const styleState=underline?mobileUnderlineColorState(e):
+  !gradient&&!state.fxColor&&e.type==='text'?mobileV36Style(state.sub==='strokeColor'?'stroke':'textColor'):null;
+ const mixed=styleState?.kind==='mixed',unavailable=styleState?.reason,textEditor=!state.fxColor&&e.type==='text';
  const color=gradient&&!mobileRichFormatting?`<div class="mp-subtitle">Цвета градиента</div><div class="mp-line">${(e.gradientStops?.length?e.gradientStops:[{pos:0,color:e.fill||'#7857de'},{pos:100,color:e.fill2||'#2c4fea'}]).map((s,i)=>`<button class="mp-swatch ${state.activeStop===i?'active':''}" data-mp-stop="${i}" aria-label="Точка ${i+1} · ${s.color}" style="background:${s.color}"></button>`).join('')}<button class="mp-circle" data-mp-action="addStop">+</button></div><div class="mp-subtitle">Стиль</div><div class="mp-horizontal">${mobileGradientDirections.map(([v,label])=>`<button class="mp-gradient-chip ${(v==='radial'?e.gradientMode==='radial':e.gradientAngle===Number(v))?'active':''}" data-mp-gradient-style="${v}" style="font-size:23px;color:white;text-shadow:0 1px 4px #222;background:${v==='radial'?`radial-gradient(circle,${e.fill||'#7857de'},${e.fill2||'#bcb9fe'})`:`linear-gradient(${Number(v)}deg,${e.fill||'#7857de'},${e.fill2||'#bcb9fe'})`}">${label}</button>`).join('')}</div>`:'';
  const fields=mobileColorFields({
    plane:'data-mp-plane="1"',hue:'data-mp-hue="1"',hex:'data-mp-hex="1"',preview:'data-mp-preview="1"',sampleByHue:!!mobileRichFormatting
@@ -6684,10 +6716,9 @@ function mobileV36ColorEditor(){const state=mobileV36State,e=mobilePanelElement(
  `<button type="button" class="mp-circle mp-eyedropper" data-mp-action="eyedropper" aria-label="Пипетка" title="Пипетка">${uiIcon('mobilePipette')}</button>`);
  if(mobileRichFormatting){
   const stroke=state.sub==='strokeColor';
-  const swatchState=styleState;
   const opacity=state.fxColor?mobileEffectOpacity(state.fxColor):null;
   const title=state.fxColor?(state.fxColor.key==='color2'?'Второй цвет эффекта':'Цвет эффекта'):
-   gradient?'Цвет точки градиента':stroke?'Цвет обводки':'Свой цвет';
+   gradient?'Цвет точки градиента':stroke?'Цвет обводки':underline?'Цвет подчёркивания':'Свой цвет';
   let alpha='',scope='';
   if(state.fxColor){
    scope='<p class="mp-text-status">Весь слой</p>';
@@ -6701,13 +6732,16 @@ function mobileV36ColorEditor(){const state=mobileV36State,e=mobilePanelElement(
    const stop=mobileRichGradientStop(e);
    scope='<p data-mp-gradient-scope class="mp-text-status" role="status">Весь слой</p>';
    alpha=mobileV36GradientField('Непрозрачность точки, %','alpha',stop.alpha,{id:stop.key});
+  }else if(underline){
+   scope='<p class="mp-text-status" data-mp-underline-color-scope role="status"></p>';
+   alpha=mobileTextPaintUnderlineOpacity();
   }else{
    const key=stroke?'strokeOpacity':'fillOpacity';
    alpha=mobileV36NumericRow('Непрозрачность, %',key,mobileV36StyleValue(key),[0,100,1]);
    if(stroke)scope=`<p class="mp-text-status" data-mp-stroke-color-scope role="status"></p>`;
   }
-  const picker=`<div class="mp-rich-color-fields">${fields}</div>${alpha}${mobileV36ColorPalettes(swatchState?.kind==='mixed'?'':hex,gradient)}`;
-  return mobileV36Sheet(title,scope+(swatchState?.reason?`<p class="mp-text-status" role="status">${html(swatchState.reason)}</p>`:
+  const picker=`<div class="mp-rich-color-fields">${fields}</div>${alpha}${mobileV36ColorPalettes(styleState?.kind==='mixed'?'':hex,gradient,false,gradient||underline)}`;
+  return mobileV36Sheet(title,scope+(styleState?.reason?`<p class="mp-text-status" role="status">${html(styleState.reason)}</p>`:
    gradient?`<fieldset data-mp-gradient-controls>${picker}</fieldset>`:picker),
    {back:true,className:'mp-text-compact mp-rich-color-editor'});
  }
@@ -6828,9 +6862,9 @@ function mobileV36PositionPanel(){
 }
 function mobileV36SyncTypographyControls(){
  if(mobileV36State.tool!=='format')return;
- const e=active(),sub=mobileV36State.sub;
- if(sub!=='typography'){
-  const target=mobileTextTarget('textCase'),valid=target.kind!=='unsupported';
+ const e=mobilePanelElement(),sub=mobileV36State.sub;
+ if(!sub||sub==='textCase'){
+  const target=mobilePanelTarget('textCase'),valid=target.kind!=='unsupported';
   const mode=valid?effectiveTextCase(e,target.kind==='range'?target:null):null;
   const trigger=mobileV36.querySelector('[data-mp-format=case]');
   if(trigger){
@@ -6850,7 +6884,7 @@ function mobileV36SyncTypographyControls(){
   }
  }
  if(!sub){
-  const target=mobileTextTarget('baselineShift'),valid=target.kind!=='unsupported';
+  const target=mobilePanelTarget('baselineShift'),valid=target.kind!=='unsupported';
   const mode=valid?baselineShiftState(e,target.kind==='range'?target:null):null;
   const mixed=mobileV36.querySelector('[data-mp-baseline-mixed]');
   if(mixed)mixed.textContent=mode==='mixed'?'Индексы · Разные':'';
@@ -6862,18 +6896,37 @@ function mobileV36SyncTypographyControls(){
  }
  const typography=mobileV36.querySelector('[data-mp-format=typography],.mp-typography-panel fieldset');
  if(!typography)return;
- const target=mobileTextTarget('typography'),valid=target.kind==='layer';
- const config=normalizeTypography(e?.typography);
+ const target=mobilePanelTarget('typography');
+ const valid=mobileRichFormatting?target.kind!=='unsupported':target.kind==='layer';
+ const config=normalizeTypography(e?.typography),count=typographyCount(config);
  typography.disabled=!valid;
- if(sub==='typography')syncTypographyFields(typography,config,valid);
- else{
-  const count=typographyCount(config);
+ if(sub==='typography'){
+  syncTypographyFields(typography,config,valid);
+  const label=mobileV36.querySelector('[data-mp-typography-count]');
+  if(label&&label.textContent!=='Активных правил: '+count)label.textContent='Активных правил: '+count;
+ }else{
   typography.classList.toggle('active',count>0);
   typography.title=target.reason||`${typographyTitle} · Активных правил: ${count}`;
   typography.setAttribute('aria-description',target.reason||`Активных правил: ${count}`);
  }
 }
 function mobileV36ApplyTypography(key,value){
+ if(mobileRichFormatting){
+  const session=mobileRichFormatting.session;
+  const sub={baselineShift:'',textCase:'textCase',typography:'typography'}[key];
+  if(mobileV36State.tool!=='format'||mobileV36State.sub!==sub)return;
+  session.suspendInput();
+  if(key!=='typography')session.format(key,value);
+  else session.formatModel(base=>{
+   const typography=changedTypography(base.typography,value);
+   if(!typography)return null;
+   base.typography=typography;
+   if(base.autoFontSize)autoFitTextFont(base,{preserveSizeBase:true});
+   return base;
+  });
+  mobileV36SyncTypographyControls();
+  return;
+ }
  if(!mobileV36Small()||app.wysiwyg||!mobileTextPanelOwner||mobileV36State.tool!=='format')return;
  // Resolve again after the native handoff and any pending preview.
  pauseInlineTextInput();
@@ -6911,6 +6964,7 @@ function commitMobileTextFormat(e,next,range,label){
 }
 function mobileV36CasePanel(){
  return mobileV36Sheet('Регистр текста',`<div class="mp-format-target"><span class="mp-text-selection" data-mp-format-target role="status"></span><span data-mp-case-mixed role="status"></span></div>
+ ${mobileRichFormatting?'<p class="mp-projection-note">Регистр меняется на карточке. В поле остаётся исходный текст.</p>':''}
  <div class="mp-case-options" role="group" aria-label="Режимы регистра">
  ${textCaseValues.map(mode=>{
   const [sample,label]=textCaseOptions[mode];
@@ -6920,8 +6974,10 @@ function mobileV36CasePanel(){
 }
 function mobileV36TypographyPanel(){
  return mobileV36Sheet(typographyTitle,`<p class="mp-text-selection" role="status">Весь слой</p>
+ ${mobileRichFormatting?'<p class="mp-projection-note">Правила применяются на карточке. В поле остаётся исходный текст.</p>':''}
  <fieldset aria-label="Настройки слоя">
   <label class="typography-rule typography-master"><input type="checkbox" data-typography-master><span>Включить типографику</span></label>
+  ${mobileRichFormatting?'<p class="mp-projection-note" data-mp-typography-count role="status"></p>':''}
   <div role="group" aria-label="Правила">${typographyRuleRows}</div>
   <details><summary>Группы неразрывных пробелов</summary>${typographyGroupRows}</details>
   <button type="button" data-typography-reset>По умолчанию</button>
@@ -7007,8 +7063,11 @@ function editorPaintProjection(show){
 function mobileTextPaintTarget(tool){
  const session=mobileRichFormatting?.session;
  if(session){
-  if(mobileV36State.tool!=='stroke'||mobileV36State.sub!==tool||tool!=='strokeSettings')return null;
-  const target=session.formatTarget();
+  const {tool:panel,sub}=mobileV36State;
+  const stroke=tool==='strokeSettings'&&panel==='stroke'&&sub===tool;
+  const underline=tool==='underlineSettings'&&panel==='format'&&(sub===tool||sub==='underlineColor');
+  if(!stroke&&!underline)return null;
+  const target=session.formatTarget(false);
   if(target.kind==='unsupported')return {reason:target.reason};
   const element=session.confirmedValue(),range=target.kind==='range'?target:null;
   return mobileTextPaintState(tool, {owner:target.owner,element,range,ticket:target,revision:target.revision,
@@ -7079,13 +7138,26 @@ function changeMobileTextPaint({element,range,state},key,value){
   : applyTextStyle(element,0,element.text.length,{[key]:null},{preserveOverrides:true});
  return {...next,[key]:value};
 }
+function applyRichTextPaint(tool,key,value,ticket,preview=false){
+ return mobileRichFormatting.session.formatModel((element,target)=>{
+  const range=target.kind==='range'?target:null;
+  const state=mobileTextPaintState(tool,{element,range});
+  if(state.reason)return null;
+  const next=value===undefined?element:changeMobileTextPaint(state,key,value);
+  // Underline differences can affect which typographic replacements cross a run boundary.
+  if(next!==element&&tool==='underlineSettings'&&next.autoFontSize)
+   autoFitTextFont(next,{preserveSizeBase:true});
+  return next;
+ },ticket,preview);
+}
 const mobileTextPaint=createMobileTextPaint(mobileV36,{
  readTarget:mobileTextPaintTarget,
  beginEdit:()=>mobileRichFormatting?.session.beginFormat(),
  endEdit(ticket,cancel){mobileRichFormatting?.session.endFormat(ticket,cancel);mobileRichFormatting?.flushViewport()},
  apply(target,key,value,final,ticket){
   if(mobileRichFormatting){
-   mobileRichFormatting.session.formatModel(base=>value===undefined?base:changeMobileTextPaint({...target,element:base},key,value),ticket??target.ticket,!!ticket);
+   const tool=mobileV36State.sub==='underlineColor'?'underlineSettings':mobileV36State.sub;
+   applyRichTextPaint(tool,key,value,ticket??target.ticket,!!ticket);
    return null;
   }
   const next=changeMobileTextPaint(target,key,value);
@@ -7099,25 +7171,31 @@ const mobileTextPaint=createMobileTextPaint(mobileV36,{
  repaint(){if(!mobileRichFormatting)paint()},
  resizeStage:mobileV36ApplyView,
 });
+function richFormatLetters(text){
+ return `<svg viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="18" text-anchor="middle" fill="currentColor" stroke="none" font-size="17">${text}</text></svg>`;
+}
 function mobileV36FormatPanel(){const e=mobilePanelElement(),rich=!!mobileRichFormatting;
  const btn=(key,content,on,description,disabled=false)=>`<button class="mp-choice mp-format-btn ${on===true?'active':''} ${on==='mixed'?'mixed':''}" aria-pressed="${on}" data-mp-format="${key}" title="${description}" aria-label="${description}" ${disabled?'disabled':''}>${content}</button>`;
  const align=(key,label,on)=>btn(key,mobileV37AlignIcon(key),on,label+' · Весь слой');
+ const caseButton=`<button type="button" class="mp-choice mp-format-btn" data-mp-format="case" aria-label="Регистр текста" aria-haspopup="dialog">${rich?richFormatLetters('Aa'): 'Aa'}<span class="decoration-mixed" aria-hidden="true"></span></button>`;
  return mobileV36Sheet('Формат',`<div class="mp-format-target"><span class="mp-text-selection" data-mp-format-target role="status"></span><span data-mp-baseline-mixed role="status"></span></div>
  <div class="mp-format-layout"><div class="mp-grid five mp-format-styles">
  ${btn('bold','<b>B</b>',(mobileV36Style('bold').kind==='mixed'?'mixed':mobileV36StyleValue('bold',false)),'Жирный')}
  ${btn('italic','<i>I</i>',(mobileV36Style('italic').kind==='mixed'?'mixed':mobileV36StyleValue('italic',false)),'Курсив')}
  ${decorationButton('underline',true)}
  ${decorationButton('strikethrough',true)}
- ${rich?'':`<button type="button" class="mp-choice mp-format-btn" data-mp-format="case" aria-label="Регистр текста" aria-haspopup="dialog">Aa<span class="decoration-mixed" aria-hidden="true"></span></button>`}
- </div>${rich?'':`<div class="mp-grid four" role="group" aria-label="Индексы и типографика">
- ${baselineShiftOptions.map(([mode,icon,label])=>`<button type="button" class="mp-choice mp-format-btn" data-mp-baseline-shift="${mode}" aria-label="${label}">${icon}</button>`).join('')}
+ ${rich?`<button type="button" class="mp-choice mp-format-btn" data-mp-format="underlineSettings" aria-label="Настройки подчёркивания" aria-haspopup="dialog">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v5a4 4 0 0 0 8 0V4M3 17h11m3-8 3 3 3-3"/></svg></button>`:caseButton}
+ </div><div class="mp-grid ${rich?'five':'four'}" role="group" aria-label="Индексы и типографика">
+ ${baselineShiftOptions.map(([mode,icon,label])=>`<button type="button" class="mp-choice mp-format-btn" data-mp-baseline-shift="${mode}" aria-label="${label}">${rich?richFormatLetters(icon):icon}</button>`).join('')}
+ ${rich?caseButton:''}
  <button type="button" class="mp-choice mp-format-btn" data-mp-format="typography" aria-label="${typographyTitle}" aria-haspopup="dialog">${uiIcon('typography')}</button>
- </div>`}<div class="mp-format-align">
+ </div>${rich?'<div class="mp-format-paragraph">':''}<div class="mp-format-align" role="group" aria-label="Выравнивание">
  ${align('left','По левому краю',e.textAlign==='left')}
  ${align('center','По центру',e.textAlign==='center')}
  ${align('right','По правому краю',e.textAlign==='right')}
  ${align('justify','По ширине',e.textAlign==='justify')}
- </div><div class="mp-grid three mp-format-lists">
+ </div><div class="mp-grid three mp-format-lists" role="group" aria-label="Списки">
  ${['bullet','number'].map(key=>{
   const {pressed,disabled,label}=mobileListControl(e,key);
   const icon=rich?`<svg viewBox="0 0 24 20" aria-hidden="true" focusable="false">${paragraphListKinds[key==='bullet'?1:2][2]}</svg>`:
@@ -7126,7 +7204,7 @@ function mobileV36FormatPanel(){const e=mobilePanelElement(),rich=!!mobileRichFo
  }).join('')}
  <button type="button" class="mp-choice mp-format-btn" data-mp-format="listSettings" aria-label="${listSettingsLabel}"
   title="${listSettingsLabel}" aria-haspopup="dialog" ${mobileListSettingsTarget()?.modes.length?'':'disabled'}>${listSettingsIcon}</button>
- </div></div>`)
+ </div>${rich?'</div>':''}</div>`)
 }
 function mobileV36PaintMenu(){
  return mobileV36Sheet('Оформление текста',`<div class="mp-grid three mp-paint-entries" role="group" aria-label="Оформление текста">
@@ -7387,7 +7465,7 @@ function mobileV36Render(){
  if(!mobileV36Small()||!t||!app.doc||!e){mobileV36Close();return}
  const listSettings=t==='format'&&s.sub==='listSettings';
  if(listSettings&&mobileV36.querySelector('.mp-list-settings')){mobileListSettings.sync();return}
- const paintTitle=(t==='paint'||mobileRichFormatting&&t==='stroke')&&mobileTextPaintTitles[s.sub];
+ const paintTitle=(t==='paint'||mobileRichFormatting&&['stroke','format'].includes(t))&&mobileTextPaintTitles[s.sub];
  if(paintTitle&&mobileV36.querySelector('.mp-paint-settings')){mobileTextPaint.sync();return}
  mobileListSettings.unmount();mobileTextPaint.unmount();editorPaintProjection(false);
  let content='';
@@ -7399,10 +7477,10 @@ function mobileV36Render(){
   if(t==='font')content=mobileV36FontPanel();
   else if(t==='color')content=mobileV36ColorPanel();
   else if(mobileRichFormatting&&t==='opacity')content=mobileV36RichOpacityPanel();
-  else if(mobileRichFormatting&&s.sub==='strokeColor')content=mobileV36ColorEditor();
-  else if(t==='paint'||mobileRichFormatting&&t==='stroke')content=paintTitle
-   ? mobileV36Sheet(paintTitle,mobileTextPaintContent(s.sub,!!mobileRichFormatting),{back:!mobileRichFormatting,className:'mp-paint-settings'})
-   : mobileV36PaintMenu();
+  else if(mobileRichFormatting&&['strokeColor','underlineColor'].includes(s.sub))content=mobileV36ColorEditor();
+  else if(paintTitle)content=mobileV36Sheet(paintTitle,mobileTextPaintContent(s.sub,!!mobileRichFormatting),
+   {back:!mobileRichFormatting||t==='format',className:'mp-paint-settings'});
+  else if(t==='paint')content=mobileV36PaintMenu();
   else if(t==='format'){
    if(listSettings)content=mobileV36Sheet('Настройки списка',mobileListSettingsContent(mobileRichFormatting?{
     eyedropper:`<button type="button" class="mp-circle mp-eyedropper" data-mp-list-eyedropper aria-label="Пипетка">${uiIcon('mobilePipette')}</button>`,
@@ -7431,9 +7509,9 @@ function mobileV36Render(){
  const typographyGroupsOpen=previousTypography?.querySelector('details').open;
  mobileV36.innerHTML=content;mobileV36.className='mp-open';mobileV36SyncSelectionLabel();
  if(listSettings)mobileListSettings.mount(mobileV36.firstElementChild);
- if(paintTitle){
-  mobileTextPaint.mount(mobileV36.firstElementChild,s.sub);
-  editorPaintProjection(!!app.editingId&&supportsHorizontalTextLayout(e)&&mobileTextSession?.formatting===true);
+ if(paintTitle||s.sub==='underlineColor'){
+  mobileTextPaint.mount(mobileV36.firstElementChild,s.sub==='underlineColor'?'underlineSettings':s.sub);
+  if(!mobileRichFormatting)editorPaintProjection(!!app.editingId&&supportsHorizontalTextLayout(e)&&mobileTextSession?.formatting===true);
  }
  if(e.type==='text'){
   mobileV36SyncTextStyle();
@@ -7497,6 +7575,11 @@ function mobileV36ArrangeLayer(key){
 }
 function mobileV36Format(key){
  if(mobileRichFormatting){
+  if(['case','typography','underlineSettings'].includes(key)){
+   if(key==='underlineSettings'&&mobileUnderlineColorState(mobilePanelElement()).reason)return;
+   mobileV36State.sub=key==='case'?'textCase':key;
+   mobileV36Render();return;
+  }
   if(key==='listSettings'){
    if(!mobileListSettingsTarget()?.modes.length)return;
    mobileV36State.sub=key;mobileV36Render();return;
@@ -7691,14 +7774,19 @@ function mobileV36SyncRichAppearance(preview=false){
   if(field.nextElementSibling?.tagName==='OUTPUT')field.nextElementSibling.value=field.value+'%';
  }
  const strokeScope=mobileV36.querySelector('[data-mp-stroke-color-scope]');
- if(strokeScope)strokeScope.textContent=target.kind==='range'?'Выделение':'Весь слой';
+ const underlineScope=mobileV36.querySelector('[data-mp-underline-color-scope]');
+ for(const scope of [strokeScope,underlineScope].filter(Boolean))
+  scope.textContent=target.reason||(target.kind==='range'?'Выделение':'Весь слой');
  const hex=mobileV36.querySelector('[data-mp-hex]');
  if(hex&&hex!==document.activeElement&&!preview){
   const solid=s.tool==='color'&&s.colorTab!=='gradient';
-  const state=solid?mobileV36Style('textColor'):strokeScope?mobileV36Style('stroke'):null;
+  const state=solid?mobileV36Style('textColor'):strokeScope?mobileV36Style('stroke'):underlineScope?mobileUnderlineColorState(e):null;
   mobileV36InitColor();
   mobileV36SyncColorFields(undefined,state?.kind==='mixed');
-  if(solid)mobileV36.querySelector('[data-mp-preview]').style.opacity=mobileV36StyleValue('fillOpacity',100)/100;
+  if(solid||underlineScope){
+   const alpha=solid?mobileV36StyleValue('fillOpacity',100):state.inkOpacity;
+   mobileV36.querySelector('[data-mp-preview]').style.opacity=typeof alpha==='number'?alpha/100:1;
+  }
  }
 }
 function mobileV36RichHistory(){
@@ -7714,8 +7802,8 @@ function mobileV36RichHistory(){
 function mobileV36RichAppearanceClick(button){
  const s=mobileV36State,{mpAction:action,mpGradient:palette,mpFillMode:mode,mpGradientStyle:direction,mpGradientStop:stop,
   mpEffectInstance:instance,mpEffectType:type,mpEffectId:id,mpFxCommand:command}=button.dataset;
- if(action==='strokeColor'){
-  s.sub='strokeColor';mobileV36InitColor();mobileV36Render();return true;
+ if(action==='strokeColor'||action==='underlineColor'){
+  s.sub=action;mobileV36InitColor();mobileV36Render();return true;
  }
  if(instance){mobileV36OpenRichEffect(type,instance);return true}
  if(command){
@@ -7865,10 +7953,11 @@ mobileV36.addEventListener('pointermove',ev=>{
 for(const type of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(type,mobileV36FinishInteraction,true);
 mobileV36.addEventListener('click',ev=>{
  const b=ev.target.closest('button');if(!b||b.dataset.mpNudge)return;
- if(b.closest(':is(.mp-list-settings,.mp-paint-settings) .mp-body')&&b.dataset.mpAction!=='strokeColor')return;
+ if(b.closest(':is(.mp-list-settings,.mp-paint-settings) .mp-body')&&!['strokeColor','underlineColor'].includes(b.dataset.mpAction))return;
  if(mobileRichFormatting&&(!mobileV36.contains(b)||!mobileV36State.tool||![
   'mpAction','mpFont','mpVariant','mpSwatch','mpFormat','mpSpacingReset','mpStep','mpGradient','mpFillMode',
   'mpGradientStyle','mpGradientStop','mpEffect','mpEffectInstance','mpFxCommand','mpFxPick',
+  'mpBaselineShift','mpTextCase','typographyReset',
  ].some(key=>key in b.dataset)))return;
  if(!['done','back','expand','fontSearch','fontSearchClose','fontImport','colorEdit','aspect'].includes(b.dataset.mpAction)&&!(b.dataset.mpTab&&mobileV36State.tool==='position')&&rejectMobilePanelTarget('panel',['lock','copy'].includes(b.dataset.mpMore)))return;
  mobileV36FinishInteraction(undefined,!!mobileRichFormatting);mobileTextFinishGesture();
@@ -7975,6 +8064,7 @@ mobileV36.addEventListener('input',ev=>{
 mobileV36.addEventListener('change',ev=>{const t=ev.target;
  if(t.closest('.mp-list-settings'))return;
  if(t.matches('[data-typography-master],[data-typography-rule],[data-typography-nbsp]')){
+  if(mobileRichFormatting&&!mobileV36.contains(t))return;
   mobileV36FinishInteraction();mobileTextFinishGesture();mobileV36ApplyTypography('typography',t);return;
  }
  if(t.dataset.mpCanceled||t.dataset.mpAborted){delete t.dataset.mpCanceled;return}if(rejectMobilePanelTarget('panel'))return;

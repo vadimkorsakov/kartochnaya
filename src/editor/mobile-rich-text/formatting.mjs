@@ -1,4 +1,4 @@
-import { applyTextStyle } from '../../model/rich-text.mjs';
+import { applyBaselineShift, applyTextCase, applyTextStyle } from '../../model/rich-text.mjs';
 import { resolveRichTextStyle, retainRichTextSizeBase } from '../../render/rich-text-layout.mjs';
 import { mobileTextStyle, mobileWholeLayerRunKeys } from '../mobile-text-style.mjs';
 
@@ -8,6 +8,8 @@ const alignments = new Set(['left', 'center', 'right', 'justify']);
 
 export function applyMobileRichFormatting(element, target, key, value, fonts) {
  const range = target.kind === 'range';
+ if (key === 'baselineShift') return applyBaselineShift(element, value, range ? target : null);
+ if (key === 'textCase') return applyTextCase(element, value, range ? target : null);
  if (key === 'autoFontSize') return typeof value === 'boolean' && value !== !!element.autoFontSize ? { ...element, autoFontSize: value } : element;
  if ((key === 'textColor' || key === 'fillOpacity' && range) && element.fillType === 'gradient') return element;
  const current = mobileTextStyle(element, target, key);

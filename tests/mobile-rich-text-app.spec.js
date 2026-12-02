@@ -1553,6 +1553,7 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    await expect(field('listGap')).toHaveAttribute('placeholder','—');
    await attach(page,info,'list-spacing');
    const spacing=field('listItemSpacing','range');
+   await spacing.scrollIntoViewIfNeeded();
    await dragControl(context,page,spacing,32,true);
    await expect(field('listItemSpacing')).toHaveAttribute('placeholder','—');
    await dragControl(context,page,spacing,32);
@@ -1947,3 +1948,475 @@ test.describe('M2.3.1 list input and ownership', () => {
   });
  }
 });
+
+for (const viewport of [{width:360,height:640},{width:390,height:844}]) {
+ test.describe('M2.3.2 Android '+viewport.width, () => {
+  test.use({viewport,hasTouch:true,isMobile:true,userAgent:android});
+  test.setTimeout(120_000);
+
+  test('indices and source-only case, typography, clipboard and IME', async ({page,context},info)=>{
+   const text='straße X2, 1/2; 2/3; 3/4; 13/27; 19.30\n"Он сказал “да”" -- -25 °C; 5 x 10; (tm); в доме\n2026/11/24; https://a.test/7/12; /tmp/1/2; ID: 9.30 👩‍💻\n';
+   const index=text.indexOf('2'), next=text.indexOf('\n')+1;
+   const {template}=await setup(page,'template','',false,{layer:{
+    text,fontFamily:'Arial',fontSize:22,w:289,h:184,autoFontSize:true,textRunsBaseFontSize:22,
+    textRuns:[{start:index,end:index+1,style:{fontSize:30,letterSpacing:2,lineHeight:1.6}}],
+    paragraphRuns:[{start:0,style:{listKind:'bullet',listMarker:'◆'}},{start:next,style:{listKind:'ordered',listStart:9}}],
+   }});
+   const original=findLayer(await exportedDocument(page));
+   await preference(page,'rich');
+   await edit(page);
+   const {panel,toolbar,action,undo,redo,reopen}=appearanceTools(page);
+   const command=key=>panel.locator('[data-mp-format='+key+']');
+   const position=key=>panel.locator('[data-mp-baseline-shift='+key+']');
+   const casing=key=>panel.locator('[data-mp-text-case='+key+']');
+   const note=control(page,'source-projection-note');
+   const glyph=()=>source(page).locator('span').filter({hasText:/^2$/}).evaluate(el=>{
+    const css=getComputedStyle(el);
+    return {size:parseFloat(css.fontSize),shift:parseFloat(css.verticalAlign)||0,leading:parseFloat(css.lineHeight)};
+   });
+   await select(page,index+1,index);
+   // A blur-triggered viewport change must not consume the first Format tap.
+   await page.evaluate(height=>{
+    const viewport=window.visualViewport;
+    Object.defineProperty(viewport,'height',{configurable:true,value:height});
+    viewport.dispatchEvent(new Event('resize'));
+    document.querySelector('#mobileRichText #source').addEventListener('blur',()=>{
+     delete viewport.height;
+     viewport.dispatchEvent(new Event('resize'));
+    },{once:true});
+   },viewport.width===360?382:445);
+   await toolbar('format').tap();
+   await expect(panel).toBeVisible();
+   await expect(source(page)).not.toBeFocused();
+   await expect(undo).toBeDisabled();
+   await expect(position('normal')).toHaveAttribute('aria-pressed','true');
+   const nominal=await glyph();
+   await position('sub').tap();
+   await expect(position('sub')).toHaveAttribute('aria-pressed','true');
+   const sub=await glyph();
+   expect(sub.shift).toBeLessThan(0);
+   expect(sub.size).toBeLessThan(nominal.size);
+   await position('super').tap();
+   const sup=await glyph();
+   expect(sup.shift).toBeCloseTo(sup.size*.35/.65,2);
+   expect(sub.shift).toBeCloseTo(-sub.size*.18/.65,2);
+   expect(sup.leading).toBeCloseTo(sup.size*1.6/.65,2);
+   await highlighted(page).toEqual(['2']);
+   await attach(page,info,'format-indices');
+   await position('normal').tap();
+   await undo.tap();
+   await expect(position('super')).toHaveAttribute('aria-pressed','true');
+   await redo.tap();
+   await expect(position('normal')).toHaveAttribute('aria-pressed','true');
+   await position('sub').tap();
+   await reopen(index+1);
+   await page.keyboard.insertText('3');
+   expect(await value(page)).toBe(text.slice(0,index+1)+'3'+text.slice(index+1));
+   await expect(source(page).locator('span').filter({hasText:/^23$/})).toHaveCSS('vertical-align',/^-\d/);
+   await undo.tap();
+   expect(await value(page)).toBe(text);
+   await reopen(0);
+   await expect(panel.locator('[data-mp-baseline-mixed]')).toHaveText('Индексы · Разные');
+   await position('super').tap();
+   await expect(position('super')).toHaveAttribute('aria-pressed','true');
+   await undo.tap();
+   await expect(panel.locator('[data-mp-baseline-mixed]')).toHaveText('Индексы · Разные');
+
+   await reopen('straße'.length,0);
+   await command('case').tap();
+   await expect(panel.locator('[data-mp-format-target]')).toContainText('straße');
+   const previews=new Set();
+   for(const name of ['original','upper','lower','title','sentence']){
+    await casing(name).tap();
+    await expect(casing(name)).toHaveAttribute('aria-pressed','true');
+    await expect(source(page)).not.toBeFocused();
+    expect(await value(page)).toBe(text);
+    await highlighted(page).toEqual(['straße']);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
+    previews.add(await preview(page));
+   }
+   expect(previews.size).toBe(3);
+   await casing('upper').tap();
+   await expect(note).toBeVisible();
+   await attach(page,info,'case');
+   await reopen(text.length,0);
+   await expect(panel.locator('[data-mp-case-mixed]')).toHaveText('Разные');
+   await reopen(0);
+   await casing('lower').tap();
+   await expect(casing('lower')).toHaveAttribute('aria-pressed','true');
+   await undo.tap();
+   await expect(panel.locator('[data-mp-case-mixed]')).toHaveText('Разные');
+   await action('back').tap();
+   await reopen(text.length,0);
+   await command('typography').tap();
+   const master=panel.locator('[data-typography-master]');
+   const count=panel.locator('[data-mp-typography-count]');
+   const rules=panel.locator('[data-typography-rule]');
+   const groups=panel.locator('[data-typography-nbsp]');
+   await expect(panel.locator('.mp-text-selection')).toHaveText('Весь слой');
+   await expect(rules).toHaveCount(9);
+   await expect(groups).toHaveCount(7);
+   // Checkboxes and disclosure work while the source owns a selection.
+   await reopen(text.length,0);
+   await master.tap();
+   await expect(master).toBeChecked();
+   await expect(count).toHaveText('Активных правил: 5');
+   await expect(source(page)).not.toBeFocused();
+   await attach(page,info,'typography');
+   for(const input of await rules.all()) await input.tap();
+   await expect(count).toHaveText('Активных правил: 4');
+   await panel.locator('summary').tap();
+   for(const input of await groups.all()){
+    await input.tap();
+    await expect(input).not.toBeChecked();
+   }
+   await groups.first().scrollIntoViewIfNeeded();
+   await attach(page,info,'typography-groups');
+   await panel.locator('[data-typography-reset]').tap();
+   await expect(count).toHaveText('Активных правил: 5');
+   await expect(groups.first()).toBeChecked();
+   for(const rule of ['multiply','marks','fractions','timeColon'])
+    await panel.locator('[data-typography-rule='+rule+']').tap();
+   await expect(count).toHaveText('Активных правил: 9');
+   await master.tap();
+   await expect(count).toHaveText('Активных правил: 0');
+   await undo.tap();
+   await expect(count).toHaveText('Активных правил: 9');
+   await highlighted(page).toEqual([text.replaceAll('\n','')]);
+   await action('done').tap();
+
+   await context.grantPermissions(['clipboard-read','clipboard-write']);
+   for (const [anchor,focus] of [[0,text.length],[text.length,0],[index,index+1],[next,0]]){
+    await reopen(anchor,focus);
+    expect(await selection(page)).toEqual([anchor,focus]);
+   }
+   await reopen(text.length,0);
+   await source(page).press('Control+c');
+   expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(text);
+   await clipboard(page,'copy');
+   expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(text);
+   await reopen(6,0);
+   await source(page).press('Control+x');
+   expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe('straße');
+   await source(page).press('Control+v');
+   expect(await value(page)).toBe(text);
+   await undo.tap();
+   await undo.tap();
+   await reopen(index+1);
+   const cdp=await context.newCDPSession(page);
+   await source(page).evaluate(host=>{ window.typingParagraph=host.firstElementChild; });
+   await cdp.send('Input.imeSetComposition',{text:'ё',selectionStart:1,selectionEnd:1});
+   await phase(page,'composing');
+   await expect(toolbar('format')).toBeDisabled();
+   expect(await source(page).evaluate(host=>host.firstElementChild===window.typingParagraph)).toBe(true);
+   await cdp.send('Input.insertText',{text:'ё'});
+   await cdp.detach();
+   await phase(page,'confirmed');
+   expect(await value(page)).toBe(text.slice(0,index+1)+'ё'+text.slice(index+1));
+   await undo.tap();
+   await source(page).evaluate(host=>{
+    host.dispatchEvent(new CompositionEvent('compositionstart'));
+    host.replaceChildren(document.createTextNode('Неподтверждённое'));
+    host.dispatchEvent(new CompositionEvent('compositionend',{data:'Неподтверждённое'}));
+   });
+   await phase(page,'recovery');
+   await expect(toolbar('format')).toBeDisabled();
+   await rich(page).getByRole('button',{name:'Восстановить подтверждённое'}).tap();
+   expect(await value(page)).toBe(text);
+   await expect(note).toBeVisible();
+   await attach(page,info,'source-and-projection');
+   expect(findLayer(await memory(page,template))).toEqual(original);
+   const rendered=await preview(page);
+   await control(page,'done').tap();
+   const committed=findLayer(await exportedDocument(page));
+   expect(committed.text).toBe(text);
+   expect(committed.textRunsBaseFontSize).toBe(original.textRunsBaseFontSize);
+   expect(committed.paragraphRuns).toEqual(original.paragraphRuns);
+   expect(committed.textRuns).toContainEqual({start:0,end:6,style:{textCase:'upper'}});
+   expect(Object.values(committed.typography.rules)).toEqual(Array(9).fill(true));
+   expect(PNG.sync.read(Buffer.from(rendered.split(',')[1],'base64')).data.equals((await exportPNG(page)).image.data)).toBe(true);
+   await page.reload();
+   await openLibraryDocument(page,template.id);
+   await edit(page);
+   await expect(note).toBeVisible();
+   expect(await value(page)).toBe(text);
+   await expect.poll(()=>preview(page)).toBe(rendered);
+  });
+ });
+}
+
+for (const viewport of [{width:360,height:640},{width:390,height:844}]) {
+ test.describe('M2.3.2 decorations '+viewport.width, () => {
+  test.use({viewport,hasTouch:true,isMobile:true,userAgent:android});
+  test.setTimeout(120_000);
+
+  test('advanced underline, shared picker, compact lists and layer ownership',async ({page,context},info)=>{
+   const text='H2O x2 · пример\nстрочный пункт\n9-й пункт\n10-й пункт';
+   const offsets=[0,...[...text.matchAll(/\n/g)].map(match=>match.index+1)];
+   const {template}=await setup(page,'template','',false,{
+    palette:['#e9b045','#000000','#ff00ff'],
+    layer:{
+     text,fontFamily:'Arial',fontSize:24,w:280,h:171,
+     strikethrough:true,stroke:'#262180',strokeWidth:1,
+     effects:[{id:'m232-shadow',type:'dropShadow',color:'#122348',opacity:55}],
+     textRuns:[
+      {start:1,end:2,style:{baselineShift:'sub',fontSize:30,underline:true,underlineDetails:{style:'dotted',color:'#000000'}}},
+      {start:5,end:6,style:{baselineShift:'super',fontSize:20}},
+     ],
+     paragraphRuns:offsets.map((start,i)=>({start,style:i<2?{listKind:'bullet',listMarker:'◆'}:{listKind:'ordered',...(i===2?{listStart:9}:{})}})),
+    },
+   });
+   const original=findLayer(await exportedDocument(page));
+   await preference(page,'rich');
+   await edit(page);
+   const {panel,toolbar,action,undo,redo,exact,field,choose,reopen}=appearanceTools(page);
+   const command=key=>panel.locator('[data-mp-format='+key+']');
+   const number=key=>field('data-mp-paint-field',key);
+   const range=key=>panel.locator('input[type=range][data-mp-paint-field='+key+']');
+   const note=key=>panel.locator('[data-mp-paint-note='+key+']');
+   // Check the actual control boxes, not merely the gap between row containers.
+   // Separators are at the bottom of each row; keep symmetric inner padding.
+   async function checkRowSpacing(sheet, selector) {
+    await expect.poll(()=>sheet.evaluate((node,selector)=>{
+     const visible=el=>el.getClientRects().length>0;
+     const rect=el=>el.getBoundingClientRect();
+     const rows=[...node.querySelectorAll(selector)].filter(visible);
+     if(!rows.length)return false;
+     return rows.every(row=>{
+      const bounds=rect(row);
+      const controls=[...row.querySelectorAll(':scope > input, :scope > button, :scope > .mp-paint-segments > button')].filter(visible).map(rect);
+      return controls.length>0 && controls.every(box=>
+       box.top-bounds.top>=4.5 && bounds.bottom-box.bottom>=4.5 &&
+       box.left>=bounds.left-.5 && box.right<=bounds.right+.5) &&
+       controls.every((box,i)=>controls.slice(i+1).every(other=>
+        other.left-box.right>=4 || box.left-other.right>=4 ||
+        other.top-box.bottom>=4 || box.top-other.bottom>=4));
+     });
+    },selector)).toBe(true);
+   }
+   await select(page,3,0);
+   await toolbar('format').tap();
+   await expect(command('underline')).toHaveAttribute('aria-pressed','mixed');
+   await command('underlineSettings').tap();
+   await expect(choose('underline','true')).toHaveAttribute('aria-pressed','mixed');
+   await expect(note('underlineStyle')).toHaveText('Разные');
+   await expect(undo).toBeDisabled();
+   const underlineSheet=panel.locator('.mp-paint-settings');
+   const underlineRows='[data-mp-paint-row^=underline]';
+   await checkRowSpacing(underlineSheet,underlineRows);
+   await page.setViewportSize({width:viewport.width,height:viewport.width===360?382:445});
+   await checkRowSpacing(underlineSheet,underlineRows);
+   await page.setViewportSize(viewport);
+   const decorations=()=>source(page).locator('span').evaluateAll(nodes=>nodes.flatMap(node=>{
+    const decor=getComputedStyle(node), strike=getComputedStyle(node.parentElement);
+    if(!decor.textDecorationLine.includes('underline'))return [];
+    return [{decor:[decor.textDecorationLine,decor.textDecorationStyle,decor.textDecorationColor],
+     strike:[strike.textDecorationLine,strike.textDecorationStyle,strike.textDecorationColor]}];
+   }));
+   for(const style of ['solid','dotted','wavy']){
+    await choose('underlineStyle',style).tap();
+    await expect(choose('underlineStyle',style)).toHaveAttribute('aria-pressed','true');
+    const ink=await decorations();
+    expect(ink.length).toBeGreaterThan(0);
+    expect(ink.every(({decor})=>decor[1]===style)).toBe(true);
+   }
+   await choose('underline','false').tap();
+   expect(await decorations()).toEqual([]);
+   await choose('underline','true').tap();
+   await expect(choose('underlineStyle','wavy')).toHaveAttribute('aria-pressed','true');
+   await exact(number('underlineThickness'),'3');
+   await exact(number('underlineOffset'),'5');
+   await expect(number('underlineThickness')).toHaveValue('3');
+   await expect(number('underlineOffset')).toHaveValue('5');
+   await choose('underlineOffset','auto').tap();
+   await expect(number('underlineOffset')).toHaveValue('');
+   await undo.tap();
+   await expect(number('underlineOffset')).toHaveValue('5');
+   await choose('underlineThickness','auto').tap();
+   await expect(number('underlineThickness')).toHaveValue('');
+   await undo.tap();
+   await expect(number('underlineThickness')).toHaveValue('3');
+   const thickness=range('underlineThickness');
+   await thickness.scrollIntoViewIfNeeded();
+   await dragControl(context,page,thickness,20,true);
+   await expect(number('underlineThickness')).toHaveValue('3');
+   await dragControl(context,page,thickness,20);
+   await expect(number('underlineThickness')).not.toHaveValue('3');
+   const dragged=await number('underlineThickness').inputValue();
+   await undo.tap();
+   await expect(number('underlineThickness')).toHaveValue('3');
+   await redo.tap();
+   await expect(number('underlineThickness')).toHaveValue(dragged);
+   await undo.tap();
+   await choose('underlineColor','inherit').tap();
+   await expect(note('underlineColor')).toHaveText('Как у текста');
+   await expect(source(page)).not.toBeFocused();
+   await attach(page,info,'underline-settings');
+
+   await panel.locator('[data-mp-paint-color]').tap();
+   const picker=panel.getByRole('dialog',{name:'Цвет подчёркивания'});
+   const hex=picker.locator('[data-mp-hex]');
+   await expect(picker.locator('.mp-color-plane')).toHaveCSS('height','112px');
+   await expect(picker.locator('.mp-hue')).toHaveCSS('height','44px');
+   await attach(page,info,'underline-color');
+   const saved=picker.getByRole('group',{name:'Сохранённые цвета'});
+   const project=picker.getByRole('group',{name:'Цвета проекта'});
+   await expect(project.locator('[data-mp-swatch]').first()).toBeVisible();
+   const swatch=saved.locator('[data-mp-swatch="#ff00ff"]');
+   await swatch.tap();
+   await expect(swatch).toHaveAttribute('aria-pressed','true');
+   await expect(swatch.locator('.mp-color-glyph')).toHaveCSS('border-radius','50%');
+   await expect(hex).toHaveValue('#FF00FF');
+   const plane=picker.locator('.mp-color-plane');
+   await plane.scrollIntoViewIfNeeded();
+   await dragControl(context,page,plane,22);
+   await expect(hex).not.toHaveValue('#FF00FF');
+   await undo.tap();
+   await expect(hex).toHaveValue('#FF00FF');
+   const hue=picker.locator('.mp-hue');
+   await hue.scrollIntoViewIfNeeded();
+   await dragControl(context,page,hue,18,true);
+   await expect(hex).toHaveValue('#FF00FF');
+   await exact(number('underlineOpacity'),'53');
+   await swatch.scrollIntoViewIfNeeded();
+   await attach(page,info,'underline-palette');
+   await expect(picker.locator('[data-mp-preview]')).toHaveCSS('opacity','0.53');
+   await choose('underlineOpacity','inherit').tap();
+   await expect(number('underlineOpacity')).toHaveValue('');
+   await undo.tap();
+   await expect(number('underlineOpacity')).toHaveValue('53');
+   await page.setViewportSize({width:viewport.width,height:viewport.width===360?382:445});
+   await hex.tap();
+   await expect(hex).toBeFocused();
+   await hex.fill('#168ac8');
+   await attach(page,info,'underline-color-short');
+   await hex.press('Enter');
+   await expect(hex).toHaveValue('#168AC8');
+   await expect(source(page)).not.toBeFocused();
+   await page.setViewportSize(viewport);
+   await picker.locator('[data-mp-action=eyedropper]').tap();
+   await expect(rich(page)).toHaveAttribute('data-picking','');
+   const canvas=await control(page,'card').boundingBox();
+   const view=await rich(page).locator('#preview-viewport').boundingBox();
+   await page.touchscreen.tap(Math.max(canvas.x,view.x)+3,Math.max(canvas.y,view.y)+3);
+   await expect(rich(page)).not.toHaveAttribute('data-picking','');
+   await expect(hex).not.toHaveValue('#168AC8');
+   await undo.tap();
+   await expect(hex).toHaveValue('#168AC8');
+   await picker.locator('[data-mp-action=eyedropper]').tap();
+   await source(page).focus();
+   await select(page,0,3);
+   await page.touchscreen.tap(Math.max(canvas.x,view.x)+3,Math.max(canvas.y,view.y)+3);
+   await expect(rich(page).locator('.rich-message')).toContainText('Выделение изменилось');
+   await expect(hex).toHaveValue('#168AC8');
+   await picker.locator('[data-mp-action=eyedropper]').tap();
+   await toolbar('format').tap();
+   await context.grantPermissions(['clipboard-read','clipboard-write']);
+   await reopen(3,0);
+   await clipboard(page,'copy');
+   expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe('H2O');
+   // The clipboard closes formatting. Reopen to keep the direction and check U.
+   await toolbar('format').tap();
+   await command('underlineSettings').tap();
+
+   await action('back').tap();
+   await command('underline').tap();
+   await command('underline').tap();
+   await command('underlineSettings').tap();
+   await expect(choose('underlineStyle','wavy')).toHaveAttribute('aria-pressed','true');
+   await expect(number('underlineThickness')).toHaveValue('3');
+   await expect(number('underlineOffset')).toHaveValue('5');
+   const [styled]=await decorations();
+   expect(styled.decor.slice(0,2)).toEqual(['underline','wavy']);
+   expect(styled.decor[2]).toMatch(/22, 138, 200/);
+   expect(styled.strike.slice(0,2)).toEqual(['line-through','solid']);
+   expect(styled.strike[2]).not.toBe(styled.decor[2]);
+   await highlighted(page).toEqual(['H2O']);
+   await action('done').tap();
+   await attach(page,info,'underline-and-strike');
+
+   await reopen(text.length,0);
+   await toolbar('format').tap();
+   await command('listSettings').tap();
+   const list=listPanel(page);
+   const checkSpacing=async()=>{
+    await checkRowSpacing(list,'[data-mp-list-tabpanel=appearance] .mp-list-row');
+    expect(await list.evaluate(node=>{
+     const shown=selector=>[...node.querySelectorAll(selector)].filter(el=>el.getClientRects().length);
+     const rect=el=>el.getBoundingClientRect();
+     const tabs=shown('[data-mp-list-view=settings] [role=tab]');
+     const body=rect(node.querySelector('.mp-body'));
+     return tabs.length===2 && tabs.every(tab=>rect(tab).left>=body.left&&rect(tab).right<=body.right) &&
+      rect(tabs[1]).left-rect(tabs[0]).right>=4;
+    })).toBe(true);
+   };
+   await checkSpacing();
+   await attach(page,info,'list-bullet');
+   await list.locator('[data-mp-list-mode=ordered]').tap();
+   await checkSpacing();
+   await attach(page,info,'list-ordered');
+   await list.locator('input[type=number][data-mp-list-field=listStart]').scrollIntoViewIfNeeded();
+   await attach(page,info,'list-ordered-controls');
+   await page.setViewportSize({width:viewport.width,height:viewport.width===360?382:445});
+   for(const kind of ['bullet','ordered']){
+    await list.locator('[data-mp-list-mode='+kind+']').tap();
+    await checkSpacing();
+    await attach(page,info,'list-'+kind+'-short');
+    await list.locator('[data-mp-list-tab=spacing]').tap();
+    await checkRowSpacing(list,'[data-mp-list-tabpanel=spacing] .mp-list-row');
+    const last=list.locator('input[type=number][data-mp-list-field=listItemSpacing]');
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    await list.locator('[data-mp-list-tab=appearance]').tap();
+   }
+   await page.setViewportSize(viewport);
+   await action('done').tap();
+   await expect.poll(()=>listMarkers(page)).toEqual(['◆','◆','9.','10.']);
+   expect(findLayer(await memory(page,template))).toEqual(original);
+   const rendered=await preview(page);
+   await control(page,'done').tap();
+   const committed=findLayer(await exportedDocument(page));
+   expect(committed.text).toBe(text);
+   expect(committed.fill).toBe(original.fill);
+   expect(committed.stroke).toBe(original.stroke);
+   expect(committed.effects).toEqual(original.effects);
+   expect(committed.paragraphRuns).toEqual(original.paragraphRuns);
+   expect(committed.textRuns[1].style).toMatchObject({fontSize:30,baselineShift:'sub',underline:true,
+    underlineDetails:{style:'wavy',color:'#168ac8',opacity:53,thickness:3,offset:5}});
+   expect(PNG.sync.read(Buffer.from(rendered.split(',')[1],'base64')).data.equals((await exportPNG(page)).image.data)).toBe(true);
+   await page.locator('#undoBtn').tap();
+   expect(findLayer(await exportedDocument(page)).textRuns).not.toEqual(committed.textRuns);
+   await page.locator('#redoBtn').tap();
+   await expect.poll(async()=>findLayer(await memory(page,template))).toEqual(committed);
+
+   await edit(page);
+   await toolbar('format').tap();
+   await command('underlineSettings').tap();
+   await choose('underlineStyle','dotted').tap();
+   await expect(choose('underlineStyle','dotted')).toHaveAttribute('aria-pressed','true');
+   await control(page,'more-button').tap();
+   await rich(page).getByRole('button',{name:'Отменить правку',exact:true}).tap();
+   expect(findLayer(await exportedDocument(page))).toEqual(committed);
+
+   await edit(page);
+   await toolbar('color').tap();
+   await action('expand').tap();
+   await action('gradientSettings').tap();
+   await panel.locator('[data-mp-fill-mode=gradient]').tap();
+   await toolbar('format').tap();
+   await expect(command('underlineSettings')).toBeDisabled();
+   await expect(command('underline')).toBeEnabled();
+   await panel.locator('[data-mp-baseline-shift=super]').tap();
+   await command('case').tap();
+   await panel.locator('[data-mp-text-case=upper]').tap();
+   await expect(control(page,'source-projection-note')).toBeVisible();
+   await action('back').tap();
+   await command('typography').tap();
+   await panel.locator('[data-typography-master]').tap();
+   await expect(panel.locator('[data-mp-typography-count]')).toHaveText('Активных правил: 5');
+   await control(page,'more-button').tap();
+   await rich(page).getByRole('button',{name:'Отменить правку',exact:true}).tap();
+   expect(findLayer(await exportedDocument(page))).toEqual(committed);
+  });
+ });
+}

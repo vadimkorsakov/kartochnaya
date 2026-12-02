@@ -212,7 +212,14 @@ test('marker scale changes layout while independent paint keeps marker and caret
 });
 
 test('counter formats, compatible runs, manual restart, and renumber after source replacement',()=>{
- assert.ok(listMarkerGroups.flatMap(group=>group.markers).length>=20);
+ const builtins=listMarkerGroups.flatMap(group=>group.markers);
+ assert.equal(new Set(builtins.map(([glyph])=>glyph)).size,33);
+ for(const [glyph,,percent] of builtins){
+  const layer=apply({text:'А\nб'},{listKind:'bullet',listMarker:glyph,listMarkerScale:'auto'});
+  assert.ok(validateListMarker(glyph));
+  assert.deepEqual(markers(layer),[glyph,glyph]);
+  assert.equal(listMarkerPercent(effectiveParagraphStyleAt(layer,2)),percent);
+ }
  for(const [n,style,marker] of [[9,'decimal-dot','9.'],[10,'decimal-paren','10)'],[3,'decimal-padded-dot','03.'],
   [26,'latin-lower-dot','z.'],[27,'latin-upper-dot','AA.'],[18,'roman-lower-dot','xviii.'],[19,'roman-upper-dot','XIX.'],
   [4000,'roman-upper-dot','4000.']])assert.equal(formatListCounter(n,style),marker);
@@ -227,6 +234,28 @@ test('counter formats, compatible runs, manual restart, and renumber after sourc
  assert.deepEqual(markers(roman),['5.','','xviii.','1.']);
  assert.deepEqual(markers(updateText(roman,'B\nC\nD',range(0,2))),['','xviii.','1.']);
  assert.deepEqual(markers(replaceText(ordered,1,2,'')),['5.','6.','7.']);
+});
+
+test('empty listed paragraphs inherit on Enter and LF deletion keeps the surviving item',()=>{
+ const initial={text:'А\n\nБ\n',textRuns:[{start:3,end:4,style:{fontSize:20}}],
+  paragraphRuns:[
+   {start:0,style:{listKind:'bullet',listMarker:'◆'}},
+   {start:2,style:{listKind:'ordered',listStart:99,listGap:15}},
+   {start:3,style:{listKind:'ordered',listGap:21}},
+   {start:5,style:{listKind:'ordered'}},
+  ]};
+ const before=structuredClone(initial);
+ const newItem=replaceText(initial,2,2,'\n');
+ assert.deepEqual(markers(newItem),['◆','99.','100.','101.','102.']);
+ assert.equal(effectiveParagraphStyleAt(newItem,3).listStart,null);
+ assert.equal(effectiveParagraphStyleAt(newItem,3).listGap,15);
+ assert.equal(effectiveParagraphStyleAt(newItem,4).listGap,21);
+ assert.deepEqual(replaceText(newItem,2,3,''),{
+  ...initial,paragraphRuns:initial.paragraphRuns.map(run=>run.start===2?
+   {...run,style:{listKind:'ordered',listGap:15}}:run),
+ });
+ assert.deepEqual(markers(replaceText(initial,1,2,'')),['◆','1.','2.']);
+ assert.deepEqual(initial,before);
 });
 
 test('wide ordered columns, hanging indents, alignment, justify, fit metrics and T1/T2/T3 share layout',()=>{

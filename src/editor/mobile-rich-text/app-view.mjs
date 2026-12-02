@@ -193,7 +193,7 @@ export function openMobileRichTextView({ layer, card, title, owns, prepare, pain
   trace('back');
   if (imeVisible && document.activeElement === host) session.suspendInput();
   else if (panel) setPanel(null);
-  else if (formatting?.back()) return;
+  else if (formatting?.back(imeVisible)) return;
   else if (mode() === 'full') setMode('combined');
   else confirmExit(() => finish(false));
  }

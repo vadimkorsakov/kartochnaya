@@ -21,7 +21,7 @@ const normalizeLF = text => text.replace(/\r\n?/gu, '\n');
 
 export function createSession(host, layer, onChange, trace, { prepare = () => {}, owns = () => true, fonts, advanced = false } = {}) {
  const { history } = layer;
- const dom = createParagraphDOM(host, layer.value, advanced);
+ const dom = createParagraphDOM(host, layer.value, advanced, () => !busy() && !recovery);
  const owner = Symbol('formatting session');
  const abort = new AbortController();
  const listen = (target, type, listener) => target.addEventListener(type, event => {
@@ -448,6 +448,7 @@ export function createSession(host, layer, onChange, trace, { prepare = () => {}
    clearPending();
    abort.abort();
    dom.highlight(null);
+   dom.dispose();
    recordInlineHistory(history, value, selection);
    layer.scroll = scroll;
   },

@@ -3,8 +3,6 @@ import { createSession } from './session.mjs';
 import { createPreviewCamera } from './preview-camera.mjs';
 import { keepTextFocus, syncTextControls, createSourceBackground, createClipboardControls } from './controls.mjs';
 
-export const mobileRichTextPreference = 'kartochnaya-mobile-text-editor';
-
 export function mobileRichTextFallback(layer, fontAvailable, supportedEffect) {
  if (layer.textMode && layer.textMode !== 'horizontal' || layer.textPathId || layer.mobileArcRadius) return 'режим текста';
  if (layer.fillType && !['solid', 'gradient'].includes(layer.fillType)) return 'заливка';

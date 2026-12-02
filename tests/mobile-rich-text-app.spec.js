@@ -1,4 +1,4 @@
-const { test, expect, openHome, importPayload, records, openLibraryDocument, exportedDocument, exportPNG, canvasPoint } = require('./helpers');
+const { test, expect, openHome, createDocument, importPayload, records, openLibraryDocument, exportedDocument, exportPNG, canvasPoint, emulateAndroidBrowserBrand } = require('./helpers');
 const { readFile, writeFile } = require('node:fs/promises');
 const { join } = require('node:path');
 const { PNG } = require('pngjs');
@@ -6,6 +6,9 @@ const graph = require('./fixtures/canvas-graph.json');
 const visual = require('./fixtures/visual-text.json');
 
 const android = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36';
+const preferenceKey = 'kartochnaya-mobile-text-editor';
+const expectedDefault = async () => process.env.KARTOCHNAYA_M3_TEST_DEFAULT ??
+ (await import('../src/editor/mobile-rich-text/preference.mjs')).mobileTextEditorDefault;
 const initial = 'АБВГ\n\nТекст 👩‍💻\n';
 const templateTitle = 'Цветочная мастерская';
 const cardTitle = 'Открытка · серия';
@@ -20,6 +23,10 @@ const stageView = page => page.locator('#stageScroller').evaluate(node => [
 const findLayer = (doc, name = 'Заголовок') => doc.elements.find(layer => layer.name === name);
 const tab = (page, doc) => page.locator(`[data-mobile-tab-id="${doc.id}"]`);
 const memory = (page, doc) => records(page, 'docs').then(items => items.find(d => d.id === doc.id));
+
+test.beforeEach(async ({ page, userAgent }) => {
+ if (userAgent === android) await emulateAndroidBrowserBrand(page, userAgent);
+});
 
 async function setup(page, open = 'template', extra = '', formatting = false, appearance = {}) {
  const title = templateTitle + (extra ? ' · длинный текст' : '');
@@ -92,14 +99,20 @@ async function setup(page, open = 'template', extra = '', formatting = false, ap
  await openLibraryDocument(page, docs[open].id);
  return docs;
 }
-async function preference(page, mode) {
+async function openEditorSettings(page) {
  await page.locator('#documentTabsMenuToggle').tap();
  await page.locator('#documentTabsMenuSettings').tap();
- const option = page.locator(`[name=mobile-text-editor][value=${mode}]`);
- if (!await option.isChecked()) await option.check();
+ return page.getByRole('group', { name: 'Мобильный редактор текста' });
+}
+async function preference(page, mode) {
+ const settings = await openEditorSettings(page);
+ const option = settings.locator(`[name=mobile-text-editor][value=${mode}]`);
+ await expect(option).toBeEnabled();
+ await option.tap();
  await expect(option).toBeChecked();
  await page.locator('#compactMenuClose').tap();
 }
+const storedPreference = page => page.evaluate(key => localStorage.getItem(key), preferenceKey);
 async function selectLayer(page, name) {
  await page.locator('#mobileToolbars [data-mobile=layers]:visible').tap();
  await page.locator('#mobileLayerList .layer-name').getByText(name, { exact: true }).tap();
@@ -197,8 +210,29 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
   test.use({ viewport, hasTouch: true, isMobile: true, userAgent: android });
   test.setTimeout(60_000);
 
-  test('default, preference persistence, inherited lock and classic fallback', async ({ page }) => {
+  test('M3 default, explicit preference persistence, inherited lock and classic fallback', async ({ page }) => {
+   const releaseDefault = await expectedDefault();
+   if (viewport.width === 390) await emulateAndroidBrowserBrand(page, android, 'Brave');
    const { template } = await setup(page, 'template', '', false, { fallbacks: [['Вертикальный', { textMode:'vertical' }]] });
+   const settings = await openEditorSettings(page);
+   const label = releaseDefault === 'classic' ? 'Форматированный (экспериментальный)' : 'Форматированный';
+   await expect(settings.getByRole('radio', { name: label, exact: true })).toBeVisible();
+   await expect(settings.locator(`[value=${releaseDefault}]`)).toBeChecked();
+   await page.locator('#compactMenuClose').tap();
+   await edit(page);
+   if (releaseDefault === 'rich') {
+    await expect(source(page)).toBeFocused();
+    await control(page, 'done').tap();
+   } else {
+    await expect(page.locator('#inlineText')).toBeFocused();
+    await expect(rich(page)).toHaveCount(0);
+    await page.locator('#mobileConfirm').tap();
+   }
+   expect(await storedPreference(page)).toBeNull();
+   await preference(page, 'classic');
+   expect(await storedPreference(page)).toBe('classic');
+   await openHome(page);
+   await openLibraryDocument(page, template.id);
    await edit(page);
    await expect(page.locator('#inlineText')).toBeFocused();
    await expect(rich(page)).toHaveCount(0);
@@ -212,10 +246,15 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    await expect(page.locator('#inlineText, #inlineWysiwyg').filter({ visible: true })).toHaveCount(0);
    await control(page, 'layer-button').tap();
    await expect(rich(page).getByRole('button', { name: 'Закрытый текст' })).toBeDisabled();
+   await expect(rich(page).getByRole('button', { name: 'Скрытый текст' })).toHaveCount(0);
    await rich(page).getByRole('button', { name: 'Вертикальный · классический' }).tap();
    await expect(page.locator('#inlineText')).toBeFocused();
    await expect(page.locator('#toast')).toContainText('Классический редактор: режим текста');
    await page.locator('#mobileConfirm').tap();
+   expect(await storedPreference(page)).toBe('rich');
+   await edit(page, 'Подпись');
+   await expect(source(page)).toBeFocused();
+   await control(page, 'done').tap();
    await preference(page, 'classic');
    await edit(page);
    await expect(page.locator('#inlineText')).toBeFocused();
@@ -907,8 +946,129 @@ test.describe('Android session ownership', () => {
  });
 });
 
-test('desktop WYSIWYG stays active with a stored Android preference', async ({ page }) => {
- await page.addInitScript(() => localStorage.setItem('kartochnaya-mobile-text-editor', 'rich'));
+test.describe('M3 editor switching', () => {
+ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: android });
+
+ test('keeps drafts with their owners until Done or explicit cancel', async ({ page }) => {
+  const { template } = await setup(page);
+  await preference(page, 'classic');
+  await edit(page);
+  const classic = page.locator('#inlineText');
+  const confirmed = initial + 'Классический';
+  await classic.fill(confirmed);
+  const settings = await openEditorSettings(page);
+  await expect(settings.getByRole('radio')).toHaveCount(2);
+  await expect(settings.locator('[value=rich]')).toBeDisabled();
+  await expect(settings.getByRole('status')).toContainText('Завершите текущую правку');
+  await page.locator('#compactMenuClose').tap();
+  await expect(classic).toBeVisible();
+  await expect(classic).toHaveValue(confirmed);
+  expect(await storedPreference(page)).toBe('classic');
+  await page.locator('#mobileConfirm').tap();
+  const saved = await exportedDocument(page);
+  expect(findLayer(saved).text).toBe(confirmed);
+
+  await preference(page, 'rich');
+  await edit(page);
+  expect(await value(page)).toBe(confirmed);
+  await select(page, confirmed.length);
+  await page.keyboard.insertText(' Черновик');
+  await page.locator('#documentTabsMenuSettings').dispatchEvent('click');
+  await expect(settings).toBeHidden();
+  expect(await storedPreference(page)).toBe('rich');
+  expect(await value(page)).toBe(confirmed + ' Черновик');
+  await expect.poll(async () => (await memory(page, template)).elements).toEqual(saved.elements);
+  await control(page, 'more-button').tap();
+  await rich(page).getByRole('button', { name: 'Отменить правку' }).tap();
+  await preference(page, 'classic');
+  await edit(page);
+  await expect(classic).toHaveValue(confirmed);
+  await page.locator('#mobileConfirm').tap();
+  expect((await exportedDocument(page)).elements).toEqual(saved.elements);
+ });
+
+ test('uses classic for unknown preference or failed storage reads and reports failed writes', async ({ page }) => {
+  const releaseDefault = await expectedDefault();
+  const { template } = await setup(page);
+  await page.evaluate(key => localStorage.setItem(key, 'unrecognized'), preferenceKey);
+  await edit(page);
+  await expect(page.locator('#inlineText')).toBeFocused();
+  await page.locator('#mobileConfirm').tap();
+  expect(await storedPreference(page)).toBe('unrecognized');
+  await page.evaluate(key => {
+   const { getItem, setItem } = Storage.prototype;
+   localStorage.removeItem(key);
+   Storage.prototype.getItem = function (name) {
+    if (name === key && window.denyEditorPreferenceRead) throw new DOMException('Denied', 'SecurityError');
+    return getItem.call(this, name);
+   };
+   Storage.prototype.setItem = function (name, value) {
+    if (name === key) throw new DOMException('Denied', 'QuotaExceededError');
+    return setItem.call(this, name, value);
+   };
+   window.denyEditorPreferenceRead = true;
+  }, preferenceKey);
+  await edit(page);
+  await expect(page.locator('#inlineText')).toBeFocused();
+  await page.locator('#mobileConfirm').tap();
+  await page.evaluate(() => { window.denyEditorPreferenceRead = false; });
+  const settings = await openEditorSettings(page);
+  await settings.locator(`[value=${releaseDefault === 'classic' ? 'rich' : 'classic'}]`).tap();
+  await expect(settings.getByRole('status')).toHaveText('Не удалось сохранить настройку в браузере.');
+  await expect(settings.locator(`[value=${releaseDefault}]`)).toBeChecked();
+  expect(await storedPreference(page)).toBeNull();
+  await page.locator('#compactMenuClose').tap();
+  expect((await exportedDocument(page)).elements).toEqual(template.elements);
+ });
+
+ test('opens the selected editor for a newly created text layer', async ({ page }) => {
+  await openHome(page);
+  await createDocument(page, 'M3 new layer');
+  await preference(page, 'rich');
+  await page.locator('#mobilePrimary [data-mobile=text]').tap();
+  await page.locator('#mobileContext [data-mobile=edit]').tap();
+  await expect(source(page)).toBeFocused();
+  const text = 'Новая строка 👩‍💻';
+  await select(page, (await value(page)).length, 0);
+  await page.keyboard.insertText(text);
+  await control(page, 'done').tap();
+  const saved = await exportedDocument(page);
+  expect(saved.elements).toHaveLength(1);
+  expect(saved.elements[0].text).toBe(text);
+  await preference(page, 'classic');
+  await page.locator('#mobileContext [data-mobile=edit]').tap();
+  await expect(page.locator('#inlineText')).toHaveValue(text);
+ });
+});
+
+for (const [family, options] of [
+ ['Edge', { userAgent: android + ' EdgA/141.0.0.0' }],
+ ['Android WebView', { userAgent: android.replace('Pixel 7)', 'Pixel 7; wv)').replace('Chrome/', 'Version/4.0 Chrome/') }],
+ ['missing input API', {}],
+ ['unverified Chromium brand', {}],
+]) test.describe('M3 ineligible ' + family, () => {
+ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: android, ...options });
+
+ test('uses the existing mobile editor with no preference and with explicit rich', async ({ page }) => {
+  if (family === 'missing input API') await page.addInitScript(() => { delete InputEvent.prototype.getTargetRanges; });
+  if (family === 'unverified Chromium brand') await emulateAndroidBrowserBrand(page, android, 'Chromium');
+  await setup(page);
+  const settings = await openEditorSettings(page);
+  await expect(settings.locator('[value=rich]')).toBeDisabled();
+  await page.locator('#compactMenuClose').tap();
+  await edit(page);
+  await expect(page.locator('#inlineText')).toBeFocused();
+  await page.locator('#mobileConfirm').tap();
+  await page.evaluate(key => localStorage.setItem(key, 'rich'), preferenceKey);
+  await edit(page);
+  await expect(page.locator('#inlineText')).toBeFocused();
+  await expect(rich(page)).toHaveCount(0);
+  expect(await storedPreference(page)).toBe('rich');
+ });
+});
+
+test('M3 desktop WYSIWYG stays active with a stored Android preference', async ({ page }) => {
+ await page.addInitScript(key => localStorage.setItem(key, 'rich'), preferenceKey);
  await setup(page);
  const { x, y } = await canvasPoint(page, 85, 67);
  await page.mouse.dblclick(x, y);
@@ -921,8 +1081,8 @@ test.describe('iOS touch', () => {
   viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
   userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',
  });
- test('the Android preference does not enable the rich editor on iOS', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('kartochnaya-mobile-text-editor', 'rich'));
+ test('M3 the Android preference does not enable the rich editor on iOS', async ({ page }) => {
+  await page.addInitScript(key => localStorage.setItem(key, 'rich'), preferenceKey);
   await setup(page);
   await page.locator('#documentTabsMenuToggle').tap();
   await page.locator('#documentTabsMenuSettings').tap();
@@ -2542,6 +2702,16 @@ for (const viewport of [{width:360,height:640},{width:390,height:844}]) {
     await fits();
     await reachable(panel.locator('[data-mp-fx-pick]').last());
    }
+   await resize({ width: viewport.height, height: viewport.width });
+   await fits();
+   await toolbar('font').tap();
+   await action('expand').tap();
+   await fits();
+   await reachable(panel.locator('.mp-font-scroll button').last());
+   await resize(viewport);
+   await fits();
+   await control(page, 'done').tap();
+   await expect(rich(page)).toHaveCount(0);
   });
  });
 }

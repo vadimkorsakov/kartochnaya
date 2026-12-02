@@ -147,7 +147,20 @@ async function savedDocument(page, title, elementCount) {
   return document;
 }
 
+async function emulateAndroidBrowserBrand(page, userAgent, brand = 'Google Chrome') {
+  // Playwright's Android UA override advertises only Chromium by default.
+  const cdp = await page.context().newCDPSession(page);
+  const version = userAgent.match(/Chrome\/(\d+)/)[1];
+  await cdp.send('Emulation.setUserAgentOverride', {
+    userAgent,
+    userAgentMetadata: {
+      brands: [{ brand, version }], platform: 'Android', platformVersion: '',
+      architecture: '', model: '', mobile: true,
+    },
+  });
+}
+
 module.exports = {
   test, expect, fixturePath, openHome, createDocument, exportedDocument, exportPNG,
-  canvasPoint, createText, addShape, importPayload, openLibraryDocument, records, savedDocument,
+  canvasPoint, createText, addShape, importPayload, openLibraryDocument, records, savedDocument, emulateAndroidBrowserBrand,
 };

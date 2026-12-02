@@ -1,9 +1,9 @@
-const { test, expect } = require('@playwright/test');
+const { test, expect, devices } = require('@playwright/test');
 const { readFile, writeFile, cp, rm, mkdir } = require('node:fs/promises');
 const { execFileSync } = require('node:child_process');
 const { join, resolve } = require('node:path');
 const { createHash } = require('node:crypto');
-const { openHome, createDocument, addShape, exportedDocument, records, savedDocument } = require('./helpers');
+const { openHome, createDocument, addShape, exportedDocument, records, savedDocument, openLibraryDocument, emulateAndroidBrowserBrand } = require('./helpers');
 const root = resolve(__dirname, '..');
 const site = join(root, 'work/netlify-site'), backup = join(root, 'work/netlify-original');
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -26,11 +26,18 @@ async function update(page, expected = 'installed') {
     return changed;
   }, expected);
 }
-async function deploy(name) {
+async function deploy(name, editorDefault) {
   const source = join(root, 'work/netlify-source');
   await rm(source, { recursive: true, force: true }); await cp(join(root, 'src'), source, { recursive: true });
   const file = join(source, 'index.template.html');
   await writeFile(file, (await readFile(file, 'utf8')).replace('</head>', `<meta name="test-deploy" content="${name}"></head>`));
+  if (editorDefault) {
+    const preferenceFile = join(source, 'editor/mobile-rich-text/preference.mjs');
+    const preferenceSource = await readFile(preferenceFile, 'utf8');
+    const defaultDeclaration = /export const mobileTextEditorDefault = '(classic|rich)';/;
+    expect(preferenceSource).toMatch(defaultDeclaration);
+    await writeFile(preferenceFile, preferenceSource.replace(defaultDeclaration, `export const mobileTextEditorDefault = '${editorDefault}';`));
+  }
   execFileSync(process.execPath, ['--input-type=module', '-e', `import {buildNetlify} from './scripts/netlify.mjs'; await buildNetlify({sourceDirectory:${JSON.stringify(source)},outputDirectory:${JSON.stringify(site)}});`], { cwd: root });
 }
 test.beforeAll(async () => { await mkdir(join(root, 'work'), { recursive: true }); await rm(backup, { recursive: true, force: true }); await cp(site, backup, { recursive: true }); });
@@ -142,6 +149,58 @@ for (const mobile of [false, true]) test(`complete update waits for explicit cli
   await other.close();
   await context.setOffline(true); await page.reload(); await expect(page.locator('#homeScreen')).toBeVisible();
   expect((await records(page, 'docs')).find(x => x.id === doc.id).elements).toHaveLength(2);
+});
+
+test.describe('Android editor preference through a PWA update', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: devices['Pixel 7'].userAgent });
+  test.beforeEach(async ({ page, userAgent }) => { await emulateAndroidBrowserBrand(page, userAgent); });
+  const preferenceKey = 'kartochnaya-mobile-text-editor';
+  const settings = async page => {
+    await page.locator('#documentTabsMenuToggle').tap();
+    await page.locator('#documentTabsMenuSettings').tap();
+    return page.getByRole('group', { name: 'Мобильный редактор текста' });
+  };
+
+  for (const mode of ['classic', 'rich']) test(`explicit ${mode} survives activation of a build with rich default and offline reopen`, async ({ page, context }) => {
+    const name = 'PWA editor ' + mode;
+    const old = await ready(page);
+    await createDocument(page, name);
+    const beforeSettings = await settings(page);
+    await expect(beforeSettings.locator(`[value=${mode}]`)).toBeEnabled();
+    await beforeSettings.locator(`[value=${mode}]`).tap();
+    await expect(beforeSettings.locator(`[value=${mode}]`)).toBeChecked();
+    await page.locator('#compactMenuClose').tap();
+    const stored = () => page.evaluate(key => localStorage.getItem(key), preferenceKey);
+    expect(await stored()).toBe(mode);
+    await page.locator('#mobilePrimary [data-mobile=text]').tap();
+    const before = await savedDocument(page, name, 1);
+    await page.locator('#documentTabsHome').tap();
+
+    await deploy('editor-preference', 'rich');
+    await update(page);
+    await expect(page.locator('#homePwaStatus #pwaToggle')).toHaveAttribute('data-state', 'update');
+    await page.locator('#homePwaStatus #pwaToggle').tap();
+    await page.locator('#pwaUpdate').tap();
+    await expect(page.locator('meta[name=test-deploy]')).toHaveAttribute('content', 'editor-preference');
+    await expect(page.locator('#pwaStatus')).toHaveAttribute('data-offline-ready', 'true');
+    expect(await page.locator('#pwaStatus').getAttribute('data-version')).not.toBe(old);
+
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.locator('#homeScreen')).toBeVisible();
+    expect(await stored()).toBe(mode);
+    expect((await records(page, 'docs')).find(doc => doc.id === before.id)).toEqual(before);
+    await openLibraryDocument(page, before.id);
+    const afterSettings = await settings(page);
+    await expect(afterSettings.getByRole('radio', { name: 'Форматированный', exact: true })).toBeVisible();
+    await expect(afterSettings.locator(`[value=${mode}]`)).toBeChecked();
+    await page.locator('#compactMenuClose').tap();
+    await page.locator('[data-mobile=layers]:visible').tap();
+    await page.locator(`#mobileLayerList [data-layer="${before.elements[0].id}"] .layer-name`).tap();
+    await page.locator('#mobileLayersClose').tap();
+    await page.locator('#mobileContext [data-mobile=edit]').tap();
+    await expect(page.locator(mode === 'rich' ? '#mobileRichText #source' : '#inlineText')).toBeFocused();
+  });
 });
 
 test('failed candidate integrity leaves old active worker and complete cache available offline', async ({ page, context }) => {

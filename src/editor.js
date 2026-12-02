@@ -1,5 +1,6 @@
 import {pathFor, hexAlpha, fillPaint, layoutHorizontalText, paintSolidHorizontalText, paintShape, paintCardBackground, transformLayer} from './render/card-paint.mjs';
-import {mobileRichTextPreference, mobileRichTextFallback, openMobileRichTextView} from './editor/mobile-rich-text/app-view.mjs';
+import {mobileRichTextFallback, openMobileRichTextView} from './editor/mobile-rich-text/app-view.mjs';
+import {mobileRichTextPreference, mobileTextEditorDefault, resolveMobileTextEditorMode} from './editor/mobile-rich-text/preference.mjs';
 import {mobileTextStyle} from './editor/mobile-text-style.mjs';
 import {createMobileTextPaint, mobileTextPaintTitles, mobileTextPaintContent, mobileColorFields, mobileTextPaintUnderlineOpacity} from './editor/mobile-text-paint.mjs';
 import {createMobileListSettings, mobileListSettingsContent} from './editor/mobile-list-settings.mjs';
@@ -37,12 +38,18 @@ import { createGradientModel, readGradientStops, readGradientGeometry } from './
 const mobileMediaQuery=matchMedia('((max-width:760px) or ((max-width:900px) and (max-height:460px) and (orientation:landscape) and (pointer:coarse)))');
 function mobileV36Small(){return mobileMediaQuery.matches}
 function mobileRichTextSupported(){
- return mobileV36Small()&&/Android/i.test(navigator.userAgent)&&matchMedia('(pointer:coarse)').matches&&
-  typeof HTMLDialogElement.prototype.showModal==='function'&&typeof ''.isWellFormed==='function'&&
-  typeof InputEvent.prototype.getTargetRanges==='function';
+ if(!mobileV36Small()||!matchMedia('(pointer:coarse)').matches)return false;
+ const {userAgent,userAgentData}=navigator;
+ // Brave can use Chrome's UA. Prefer the browser brands when they are available.
+ const androidChrome=/\bAndroid\b/i.test(userAgent)&&/\bChrome\/[\d.]+ (?:Mobile )?Safari\/[\d.]+$/.test(userAgent)&&
+  !/;\s*wv\b|\bVersion\//i.test(userAgent);
+ const brands=userAgentData?.brands;
+ return androidChrome&&(!brands?.length||brands.some(({brand})=>brand==='Google Chrome'||brand==='Brave'))&&
+  typeof globalThis.HTMLDialogElement?.prototype.showModal==='function'&&typeof ''.isWellFormed==='function'&&
+  typeof globalThis.InputEvent?.prototype.getTargetRanges==='function';
 }
-function mobileRichTextEnabled(){
- try{return localStorage.getItem(mobileRichTextPreference)==='rich'}catch{return false}
+function mobileTextEditorMode(){
+ try{return resolveMobileTextEditorMode(localStorage.getItem(mobileRichTextPreference))}catch{return 'classic'}
 }
 function blockMobileRichTextAction(){
  if(!app.mobileRichText)return false;
@@ -2500,7 +2507,7 @@ function publishInlineTextHistory(element,session,final,groupInput){
 }
 
 function openInlineText(){const e=active();if(!e||e.type!=='text'||isLayerLocked(e))return;if(app.mobileRichText){if(app.mobileRichText.element===e)app.mobileRichText.view.focus();return}if(app.editingId===e.id){resumeTextInputWithFocus();return;}if(app.editingId)closeInlineText();
- if(mobileRichTextSupported()&&mobileRichTextEnabled()){
+ if(mobileRichTextSupported()&&mobileTextEditorMode()==='rich'){
   const reason=richTextLayerFallback(e);
   if(!reason){startMobileRichText(e);return}
   toast('Классический редактор: '+reason);
@@ -5690,15 +5697,16 @@ function compactMenuPosition(){const r=$(mobileV36Small()?'#documentTabsMenuTogg
 function compactMenuShow(page='root'){closeDocumentTabsMenu();compactMenuPage=page;const menu=$('#editorProjectMenu');menu.classList.remove('hidden');compactMenuPosition();const body=$('#compactMenuContent'),title=$('#compactMenuTitle');$('#compactMenuBack').classList.toggle('hidden',page==='root'||page==='settings'&&mobileV36Small());title.textContent={root:'Быстрый доступ',workspace:'Рабочее пространство',fonts:'Мои шрифты',data:'Резервные копии',settings:'Настройки'}[page]||'Быстрый доступ';
  if(page==='root'){body.innerHTML=`<button class="compact-menu-item" data-compact-page="workspace"><span>▦</span> Рабочее пространство <b style="margin-left:auto">›</b></button><button class="compact-menu-item" data-compact-page="fonts"><span>Аа</span> Мои шрифты <b style="margin-left:auto">›</b></button><button class="compact-menu-item" data-compact-full="data"><span>⇩</span> Резервные копии</button><button class="compact-menu-item" data-compact-page="settings"><span>⚙</span> Настройки <b style="margin-left:auto">›</b></button>`}
  else if(page==='settings'){
-  const enabled=mobileRichTextEnabled(),supported=mobileRichTextSupported();
+  const supported=mobileRichTextSupported(),enabled=supported&&mobileTextEditorMode()==='rich';
+  const richLabel=mobileTextEditorDefault==='classic'?'Форматированный (экспериментальный)':'Форматированный';
   body.innerHTML=`<fieldset class="compact-text-settings"><legend>Мобильный редактор текста</legend>
    <label><input type="radio" name="mobile-text-editor" value="classic" ${enabled?'':'checked'}> Классический</label>
    <small>Редактирование текста непосредственно на холсте.</small>
-   <label><input type="radio" name="mobile-text-editor" value="rich" ${enabled?'checked':''} ${supported?'':'disabled'}> Форматированный (экспериментальный)</label>
+   <label><input type="radio" name="mobile-text-editor" value="rich" ${enabled?'checked':''}> ${richLabel}</label>
    <small>Живое оформление текста с масштабируемым предпросмотром карточки.</small>
-   <p role="status">${!supported?'Эксперимент доступен в мобильном интерфейсе Android.':app.editingId?'Завершите текущую правку, чтобы сменить редактор.':enabled?'Выбран форматированный редактор.':'Выбран классический редактор.'}</p>
+   <p role="status">${!supported?'Форматированный редактор доступен в поддерживаемых браузерах Android.':app.editingId?'Завершите текущую правку, чтобы сменить редактор.':enabled?'Выбран форматированный редактор.':'Выбран классический редактор.'}</p>
    </fieldset>`;
-  if(app.editingId)body.querySelector('fieldset').disabled=true;
+  body.querySelector('fieldset').disabled=!supported||!!app.editingId;
  }
  else if(page==='workspace'){const selectedId=compactBrowseProjectId||app.currentProjectId,project=app.projects.find(p=>p.id===selectedId)||currentProject(),docs=projectDocs(project.id);
  const projects=app.projects.map(p=>`<button class="compact-menu-item ${p.id===project.id?'active':''}" data-compact-project="${p.id}">${p.cover?.startsWith('data:image/')?`<img src="${p.cover}" style="width:34px;height:34px;object-fit:contain;border-radius:7px;background:#40354d">`:'<span>▦</span>'}<strong>${html(p.name)}</strong>${p.id===project.id?' ✓':''}</button>`).join('');
@@ -5706,18 +5714,20 @@ function compactMenuShow(page='root'){closeDocumentTabsMenu();compactMenuPage=pa
  else if(page==='fonts'){const fams=typeof fontFamilies==='function'?fontFamilies():[];body.innerHTML='<div class="compact-info">Загруженные семейства шрифтов доступны во всех документах.</div><div class="compact-button-row"><button data-compact-font-import="files">＋ Добавить шрифты</button></div><div class="compact-section-name">Семейства</div>'+fams.slice(0,40).map(name=>`<div class="compact-tile">${html(name)}</div>`).join('')}}
 $('#libraryBtn').onclick=ev=>{ev.stopPropagation();const m=$('#editorProjectMenu');if(!m.classList.contains('hidden'))m.classList.add('hidden');else compactMenuShow('root')};
 $('#editorProjectMenu').onclick=ev=>{ev.stopPropagation();const b=ev.target.closest('[data-compact-page],[data-compact-project],[data-compact-doc],[data-compact-font-import],[data-compact-full]');if(!b)return;if(b.dataset.compactPage)compactMenuShow(b.dataset.compactPage);if(b.dataset.compactProject){compactBrowseProjectId=b.dataset.compactProject;compactMenuShow('workspace')};if(b.dataset.compactDoc){const doc=app.docs.find(x=>x.id===b.dataset.compactDoc);if(doc){openDocumentTab(doc);$('#editorProjectMenu').classList.add('hidden')}}if(b.dataset.compactFull)void openBackupsHome();if(b.dataset.compactFontImport){$('#fontInput')?.click()}};
-$('#editorProjectMenu').addEventListener('change',event=>{
+function saveMobileTextEditorPreference(event){
  const choice=event.target;
  if(choice.name!=='mobile-text-editor')return;
  if(app.editingId||blockMobileRichTextAction()||!mobileRichTextSupported()){compactMenuShow('settings');return}
  try{
-  localStorage.setItem(mobileRichTextPreference,choice.value==='rich'?'rich':'classic');
+  // Clicking the checked default is also an explicit choice.
+  if(localStorage.getItem(mobileRichTextPreference)!==choice.value)localStorage.setItem(mobileRichTextPreference,choice.value);
   choice.closest('fieldset').querySelector('[role=status]').textContent=choice.value==='rich'?'Выбран форматированный редактор.':'Выбран классический редактор.';
  }catch{
   compactMenuShow('settings');
   $('#compactMenuContent [role=status]').textContent='Не удалось сохранить настройку в браузере.';
  }
-});
+}
+for(const type of ['click','change'])$('#editorProjectMenu').addEventListener(type,saveMobileTextEditorPreference);
 $('#compactMenuBack').onclick=()=>compactMenuShow('root');$('#compactMenuClose').onclick=()=>$('#editorProjectMenu').classList.add('hidden');
 window.addEventListener('resize',()=>{if(!$('#editorProjectMenu').classList.contains('hidden'))compactMenuPosition()});
 

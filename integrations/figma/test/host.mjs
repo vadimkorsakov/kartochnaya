@@ -1,6 +1,6 @@
 const identity = () => [[1, 0, 0], [0, 1, 0]];
 
-export function mockHost({ imageBytes, send = () => {} } = {}) {
+export function mockHost({ imageBytes, fontNames, send = () => {} } = {}) {
   const handlers = new Map(), nodes = [], images = new Map();
   const stats = { creates: 0, imageCalls: 0, loads: [], commits: 0, removes: [], fontsLists: 0 };
   const faults = {};
@@ -48,13 +48,34 @@ export function mockHost({ imageBytes, send = () => {} } = {}) {
         if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
       },
       exportAsync: async () => imageBytes,
-      getStyledTextSegments() { return this.runs; },
+      getStyledTextSegments() {
+        const segments = [];
+        let start = 0;
+        const styles = ['fontName', 'fontSize', 'fills', 'lineHeight', 'letterSpacing', 'textDecoration',
+          'textCase', 'textDecorationSkipInk'];
+        const add = end => {
+          if (start < end) segments.push({
+            start, end, listOptions: { type: 'NONE' }, indentation: 0,
+            ...Object.fromEntries(styles.map(name => [name, this[name]])),
+          });
+        };
+        for (const run of this.runs) {
+          add(run.start);
+          segments.push(run);
+          start = run.end;
+        }
+        add(this.characters.length);
+        return segments;
+      },
     };
     for (const [part, name] of [
       ['FontName', 'fontName'], ['FontSize', 'fontSize'], ['Fills', 'fills'], ['LineHeight', 'lineHeight'],
       ['LetterSpacing', 'letterSpacing'], ['TextDecoration', 'textDecoration'], ['TextCase', 'textCase'],
+      ['TextDecorationSkipInk', 'textDecorationSkipInk'],
     ]) {
       node['setRange' + part] = function (start, end, value) {
+        if (faults.textRange) throw new Error('range setter refused');
+        if (start < 0 || start >= end || end > this.characters.length) throw new Error('invalid range');
         let run = this.runs.find(r => r.start === start && r.end === end);
         if (!run) {
           run = { start, end, listOptions: { type: 'NONE' }, indentation: 0 };
@@ -77,7 +98,8 @@ export function mockHost({ imageBytes, send = () => {} } = {}) {
     stats.creates++;
     return make(type, page);
   };
-  const fonts = ['Regular', 'Bold', 'Italic'].map(style => ({ fontName: { family: 'Inter', style } }));
+  const fonts = (fontNames ?? ['Regular', 'Bold', 'Italic'].map(style => ({ family: 'Inter', style })))
+    .map(fontName => ({ fontName }));
   const api = {
     editorType: 'figma', mode: 'default', ui: { postMessage: send }, viewport: { center: { x: 90, y: 120 } },
     showUI() {}, get currentPage() { return page; },

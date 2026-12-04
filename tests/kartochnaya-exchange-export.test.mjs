@@ -132,7 +132,7 @@ test('mixed unsupported input never produces partial bytes and reports object ad
   assert.ok(!('bytes' in first));
   const issues = refs(first.diagnostics);
   for (const diagnostic of [
-    ['layer.unsupported', '/document/elements/1/type'],
+    ['text.auto-fit', '/document/elements/1/autoFontSize'],
     ['paint.unsupported', '/document/elements/2/fillType'],
     ['layer.vector', '/document/elements/3'],
     ['paint.unsupported', '/document/elements/4/fillType'],
@@ -165,4 +165,83 @@ test('rejects invalid graphs, missing parents, unsupported ellipse alias, empty 
   assert.equal(encodeKartochnayaSnapshot(fixtures.geometry, { ...options, slideIndex: 2 }).diagnostics[0].code, 'snapshot.slide-index');
   assert.equal(encodeKartochnayaSnapshot({ format: 'kartochnaya-project-v1', document: fixtures.basic.document }, options)
     .diagnostics[0].code, 'snapshot.document');
+});
+
+test('F4a keeps the source, effective font faces, inherited style, units and transforms', async () => {
+  const { mixed, complex } = await import('../scripts/figma-f4a/fixtures.mjs');
+  const source = freeze(structuredClone(mixed));
+  const result = encodeKartochnayaSnapshot(source, options);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.bytes, encodeKartochnayaSnapshot(source, options).bytes);
+  const [, plain, formatted, reflected, overflow, empty] = decodeExchange(result.bytes).value.documents[0].slides[0].nodes;
+  assert.equal(plain.text.value, 'Простой текст / Plain');
+  assert.equal(formatted.text.value, complex);
+  assert.equal(formatted.text.base.size, 24);
+  assert.equal(formatted.text.base.lineHeight, 1.15);
+  assert.equal(formatted.text.align, 'JUSTIFIED');
+  assert.equal(formatted.text.vertical, 'CENTER');
+  const [bold, emoji, strike] = formatted.text.runs;
+  assert.deepEqual(bold.font, { family: 'Arial', style: 'Bold' });
+  assert.equal(bold.size, 31.2);
+  assert.deepEqual(bold.fill, { color: '#3657a6', opacity: .55 });
+  assert.equal(bold.decoration, 'UNDERLINE');
+  assert.equal(complex.slice(emoji.start, emoji.end), '👩‍💻');
+  assert.deepEqual(emoji.font, { family: 'Times New Roman', style: 'Italic' });
+  assert.equal(emoji.lineHeight, 1.5);
+  assert.equal(emoji.letterSpacing, .6);
+  assert.equal(complex.slice(strike.start, strike.end), 'Cafe\u0301');
+  assert.equal(strike.decoration, 'STRIKETHROUGH');
+  assert.equal(strike.letterSpacing, -.5);
+  assert.deepEqual(strike.fill, formatted.text.base.fill);
+  assert.equal(reflected.text.base.textCase, 'UPPER');
+  assert.equal(reflected.text.value, 'Case / Мир');
+  assert.equal(reflected.text.vertical, 'BOTTOM');
+  assert.equal(reflected.text.align, 'RIGHT');
+  assert.equal(reflected.opacity, .73);
+  assert.equal(reflected.locked, true);
+  assert.ok(reflected.transform[0][0] < 0);
+  assert.equal(overflow.h, 35);
+  assert.deepEqual(empty.text.runs, []);
+  assert.equal(empty.visible, false);
+  assert.deepEqual(source, mixed);
+});
+
+test('F4a matches renderer precedence, legacy defaults and whole-grapheme style ownership', async () => {
+  const { snapshot } = await import('../scripts/figma-f4a/fixtures.mjs');
+  const text = 'a👩‍💻e\u0301b';
+  const layer = { id: 'legacy-text', type: 'text', x: 0, y: 0, w: 130, h: 55, text, mobileUnderline: true,
+    textRuns: [
+      { start: 2, end: 8, style: { bold: true, fillOpacity: 30 } },
+      { start: 3, end: 5, style: { bold: false, italic: true, fillOpacity: null } },
+      { start: 7, end: 8, style: { underline: false } },
+    ] };
+  const result = encodeKartochnayaSnapshot(snapshot('legacy', [layer]), options);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.equal(result.diagnostics[0].code, 'text.grapheme-ownership');
+  const { base, runs, value } = decodeExchange(result.bytes).value.documents[0].slides[0].nodes[0].text;
+  assert.equal(value, text);
+  assert.equal(base.size, 24);
+  assert.equal(base.decoration, 'UNDERLINE');
+  assert.equal(runs.length, 1);
+  assert.equal(value.slice(runs[0].start, runs[0].end), '👩‍💻e\u0301');
+  assert.equal(runs[0].font.style, 'Bold');
+  assert.equal(runs[0].fill.opacity, .3);
+});
+
+test('F4a refuses significant facets and only accepts a named custom face from an explicit resolver', async () => {
+  const { unsupported, missing } = await import('../scripts/figma-f4a/fixtures.mjs');
+  const result = encodeKartochnayaSnapshot(unsupported, options);
+  assert.equal(result.ok, false);
+  assert.ok(!('bytes' in result));
+  assert.deepEqual([...new Set(result.diagnostics.map(item => item.code))],
+    ['text.auto-fit', 'text.decoration', 'text.case', 'text.baseline-shift', 'text.typography', 'text.paragraph']);
+  const custom = structuredClone(missing);
+  custom.fonts = [{ family: 'Courier New', data: 'data:opaque' }];
+  assert.equal(encodeKartochnayaSnapshot(custom, options).diagnostics[0].code, 'text.face-unresolved');
+  const resolved = projectKartochnayaSnapshot(custom, { ...options, resolveFontFace(descriptor) {
+    assert.deepEqual(descriptor, { family: 'Courier New', weight: '700', style: 'normal', custom: true });
+    return 'Bold Custom';
+  } });
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.value.documents[0].slides[0].nodes[0].text.base.font.style, 'Bold Custom');
 });

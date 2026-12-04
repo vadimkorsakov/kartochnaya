@@ -5,7 +5,7 @@ import { projectTextLayer } from './kartochnaya-text.mjs';
 import { projectImageLayer, materializeImages } from './kartochnaya-raster.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
 import {
-  EXCHANGE_FORMAT, EXCHANGE_LIMITS, EXCHANGE_VERSION, ExchangeError, encodeExchange, normalizeExchange,
+  EXCHANGE_FORMAT, EXCHANGE_LIMITS, ExchangeError, encodeExchange, normalizeExchange, typographyEnvelope,
 } from '../index.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -311,13 +311,13 @@ function project(snapshot, { createdAt, slideIndex, resolveFontFace } = {}, sour
   const nodes = groupTree(elements, groups, canvasPath, report, { custom, resolve: resolveFontFace }, sources);
   const background = solid(canvas.background, guardedAlpha(canvas.backgroundAlpha, canvasPath + '/backgroundAlpha', report),
     canvasPath + '/background', report);
+  const documents = [{ id: document.id, name: title, kind, slides: [{ id: slideId, name, width, height, background, nodes }] }];
   return {
     report,
     value: {
-      format: EXCHANGE_FORMAT, version: EXCHANGE_VERSION, minReader: EXCHANGE_VERSION, createdAt,
-      producer: { id: 'kartochnaya', version: sources ? 'f5a.1' : 'f4a.1' }, requiredCapabilities: [], diagnostics: report.result(),
-      documents: [{ id: document.id, name: title, kind, slides: [{ id: slideId, name, width, height, background, nodes }] }],
-      assets: [],
+      format: EXCHANGE_FORMAT, ...typographyEnvelope(documents), createdAt,
+      producer: { id: 'kartochnaya', version: sources ? 'f5a.1' : 'f4a.1' }, diagnostics: report.result(),
+      documents, assets: [],
     },
   };
 }
@@ -351,7 +351,8 @@ export async function encodeKartochnayaSnapshotWithImages(snapshot, options = {}
   if (report.failed()) return { ok: false, diagnostics: report.result() };
   try {
     value.assets = await materializeImages(sources, options, report);
-    value.requiredCapabilities = [...new Set(value.assets.map(asset => asset.mime === 'image/png' ? 'raster.png' : 'raster.jpeg'))].sort();
+    const imageCapabilities = new Set(value.assets.map(asset => asset.mime === 'image/png' ? 'raster.png' : 'raster.jpeg'));
+    value.requiredCapabilities.push(...imageCapabilities);
     value.diagnostics = report.result();
     const result = encodeExchange(value, { limits: FIGMA_EXCHANGE_LIMITS });
     return { ok: true, ...result, diagnostics: [...value.diagnostics, ...result.warnings] };

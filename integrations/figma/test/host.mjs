@@ -15,7 +15,7 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, send = () => 
       arcData: { startingAngle: 0, endingAngle: 2 * Math.PI, innerRadius: 0 }, clipsContent: true,
       characters: '', fontName: { family: 'Inter', style: 'Regular' }, fontSize: 12, letterSpacing: { unit: 'PIXELS', value: 0 },
       lineHeight: { unit: 'AUTO' }, textDecoration: 'NONE', textCase: 'ORIGINAL', textTruncation: 'DISABLED',
-      textAlignHorizontal: 'LEFT', textAlignVertical: 'TOP', paragraphSpacing: 0, paragraphIndent: 0, runs: [],
+      textAlignHorizontal: 'LEFT', textAlignVertical: 'TOP', paragraphSpacing: 0, paragraphIndent: 0, runs: [], listRanges: [],
       get x() { return this.relativeTransform[0][2]; }, set x(value) { this.relativeTransform[0][2] = value; },
       get y() { return this.relativeTransform[1][2]; }, set y(value) { this.relativeTransform[1][2] = value; },
       get absoluteTransform() {
@@ -48,30 +48,37 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, send = () => 
         if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
       },
       exportAsync: async () => imageBytes,
+      getRangeListOptions(start, end) {
+        return this.listRanges.find(range => range.start <= start && end <= range.end)?.listOptions ?? { type: 'NONE' };
+      },
+      setRangeListOptions(start, end, listOptions) {
+        if (faults.textList) throw new Error('list setter refused');
+        const range = this.listRanges.find(range => range.start === start && range.end === end);
+        if (range) range.listOptions = listOptions;
+        else this.listRanges.push({ start, end, listOptions, listSpacing: 0 });
+      },
+      setRangeListSpacing(start, end, value) {
+        this.listRanges.find(range => range.start === start && range.end === end).listSpacing = value;
+      },
       getStyledTextSegments() {
-        const segments = [];
-        let start = 0;
-        const styles = ['fontName', 'fontSize', 'fills', 'lineHeight', 'letterSpacing', 'textDecoration',
-          'textCase', 'textDecorationSkipInk'];
-        const add = end => {
-          if (start < end) segments.push({
-            start, end, listOptions: { type: 'NONE' }, indentation: 0,
-            ...Object.fromEntries(styles.map(name => [name, this[name]])),
-          });
-        };
-        for (const run of this.runs) {
-          add(run.start);
-          segments.push(run);
-          start = run.end;
-        }
-        add(this.characters.length);
-        return segments;
+        const styles = ['fontName', 'fontSize', 'fills', 'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
+          'textDecorationSkipInk', 'textDecorationStyle', 'textDecorationColor'];
+        const base = Object.fromEntries(styles.map(name => [name, this[name]]));
+        const points = [...new Set([0, this.characters.length,
+          ...[...this.runs, ...this.listRanges].flatMap(run => [run.start, run.end])])].sort((a, b) => a - b);
+        return points.slice(0, -1).map((start, index) => {
+          const end = points[index + 1];
+          const run = this.runs.find(run => run.start <= start && end <= run.end);
+          const list = this.listRanges.find(range => range.start <= start && end <= range.end);
+          return { ...base, listOptions: { type: 'NONE' }, indentation: 0, ...run, ...list, start, end };
+        });
       },
     };
     for (const [part, name] of [
       ['FontName', 'fontName'], ['FontSize', 'fontSize'], ['Fills', 'fills'], ['LineHeight', 'lineHeight'],
       ['LetterSpacing', 'letterSpacing'], ['TextDecoration', 'textDecoration'], ['TextCase', 'textCase'],
       ['TextDecorationSkipInk', 'textDecorationSkipInk'],
+      ['TextDecorationStyle', 'textDecorationStyle'], ['TextDecorationColor', 'textDecorationColor'],
     ]) {
       node['setRange' + part] = function (start, end, value) {
         if (faults.textRange) throw new Error('range setter refused');

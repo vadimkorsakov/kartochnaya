@@ -2,7 +2,40 @@ import { cap, childPath, fail, hasOwn, stringBytes, warn } from './data.mjs';
 
 export const EXCHANGE_FORMAT = 'kartochnaya-figma-exchange';
 export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
-const CAPABILITIES = new Set(['raster.png', 'raster.jpeg']);
+export const TYPOGRAPHY_VERSION = Object.freeze({ major: 1, minor: 1 });
+const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline'];
+const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...TYPOGRAPHY_CAPABILITIES]);
+
+function hasUnderline(text) {
+  return Boolean(text.base.underline || text.runs.some(run => run.underline));
+}
+
+/** The writer opts in only when the projected documents carry new semantics. */
+export function typographyEnvelope(documents, capabilities = []) {
+  const requiredCapabilities = new Set(capabilities);
+  function visit(node) {
+    if (node.kind === 'group') node.children.forEach(visit);
+    if (node.kind !== 'text') return;
+    if (node.text.paragraphs) requiredCapabilities.add('text.lists');
+    if (hasUnderline(node.text)) requiredCapabilities.add('text.underline');
+  }
+  for (const document of documents) for (const slide of document.slides) slide.nodes.forEach(visit);
+  const version = TYPOGRAPHY_CAPABILITIES.some(capability => requiredCapabilities.has(capability)) ? TYPOGRAPHY_VERSION : EXCHANGE_VERSION;
+  return { version, minReader: version, requiredCapabilities: [...requiredCapabilities] };
+}
+
+export function requireTypography(context, capability, path) {
+  if (!context.capabilities.has(capability)) fail('capability.required', path, capability);
+  context.usedTypography.add(capability);
+}
+
+export function checkTypographyUsage(context) {
+  for (const capability of TYPOGRAPHY_CAPABILITIES) {
+    if (context.capabilities.has(capability) && !context.usedTypography.has(capability)) {
+      fail('capability.unused', '/requiredCapabilities', capability);
+    }
+  }
+}
 
 const ref = name => ({ $ref: '#/$defs/' + name });
 const string = (maxLength, minLength = 0) => ({ type: 'string', maxLength, minLength });
@@ -40,6 +73,7 @@ const style = {
   lineHeight: { anyOf: [enumeration('auto'), number(0.01, 50)] },
   decoration: enumeration('NONE', 'UNDERLINE', 'STRIKETHROUGH'),
   textCase: { ...enumeration('ORIGINAL', 'UPPER', 'LOWER'), default: 'ORIGINAL' },
+  underline: ref('underline'),
 };
 const styleKeys = ['font', 'size', 'letterSpacing', 'lineHeight', 'decoration'];
 const matrixRow = array(number(-1_000_000, 1_000_000), 3, 3);
@@ -118,7 +152,19 @@ const definitions = {
   text: record({
     value: string(64_000), base: ref('style'), runs: array(ref('run')),
     align: enumeration('LEFT', 'CENTER', 'RIGHT', 'JUSTIFIED'), vertical: enumeration('TOP', 'CENTER', 'BOTTOM'),
+    paragraphs: array(ref('listParagraph'), 1, 4000),
   }, ['value', 'base', 'runs', 'align', 'vertical']),
+  listParagraph: {
+    ...record({
+      start: integer(0, 64_000), end: integer(1, 64_000), list: enumeration('ORDERED', 'UNORDERED'),
+    }, ['start', 'end', 'list']),
+    additionalProperties: false,
+  },
+  underline: {
+    ...record({ pattern: enumeration('DOTTED', 'WAVY'), color: ref('solid') }, []),
+    additionalProperties: false,
+    minProperties: 1,
+  },
   style: record(style, styleKeys),
   run: record({ start: integer(0, 64_000), end: integer(1, 64_000), ...style }, ['start', 'end', ...styleKeys]),
 };
@@ -129,7 +175,7 @@ const patterns = new Map();
 export function exchangeSchema() {
   const schema = {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    $id: 'urn:kartochnaya:figma-exchange:schema:1.0',
+    $id: 'urn:kartochnaya:figma-exchange:schema:1.1',
     title: 'КАРТОЧНАЯ ↔ Figma Exchange v1 ZIP JSON entries',
     anyOf: [ref('manifest'), ref('document')],
     $defs: definitions,
@@ -221,7 +267,11 @@ function shape(schema, value, path, context) {
         else if (definition && hasOwn(definition, 'default')) out[key] = definition.default;
       }
       for (const key of Object.keys(value).sort()) {
-        if (!hasOwn(schema.properties, key)) warn(context, 'field.unknown', childPath(path, key));
+        if (!hasOwn(schema.properties, key)) {
+          const at = childPath(path, key);
+          if (schema.additionalProperties === false) fail('value.unexpected-field', at);
+          warn(context, 'field.unknown', at);
+        }
       }
       return out;
     }
@@ -259,8 +309,8 @@ export function readShape(kind, value, path, context) {
 export function checkEnvelope(envelope, context) {
   const { version, minReader, createdAt, requiredCapabilities, diagnostics } = envelope;
   if (version.major !== EXCHANGE_VERSION.major || minReader.major !== version.major ||
-      minReader.minor > version.minor || minReader.minor > EXCHANGE_VERSION.minor) fail('version.unsupported', '/version');
-  if (version.minor > EXCHANGE_VERSION.minor) warn(context, 'version.minor-forward', '/version');
+      minReader.minor > version.minor || minReader.minor > TYPOGRAPHY_VERSION.minor) fail('version.unsupported', '/version');
+  if (version.minor > TYPOGRAPHY_VERSION.minor) warn(context, 'version.minor-forward', '/version');
   const date = new Date(createdAt);
   if (!Number.isFinite(date.valueOf()) || date.toISOString() !== createdAt) fail('value.timestamp', '/createdAt');
   const seen = new Set();
@@ -270,6 +320,13 @@ export function checkEnvelope(envelope, context) {
     if (seen.has(capability)) fail('capability.duplicate', path);
     seen.add(capability);
   }
+  const needsTypography = TYPOGRAPHY_CAPABILITIES.some(capability => seen.has(capability));
+  if (needsTypography && (minReader.minor < TYPOGRAPHY_VERSION.minor || version.minor < TYPOGRAPHY_VERSION.minor)) {
+    fail('capability.version', '/requiredCapabilities');
+  }
+  if (!needsTypography && minReader.minor === TYPOGRAPHY_VERSION.minor) fail('version.unsupported', '/version');
+  context.capabilities = seen;
+  context.usedTypography = new Set();
   requiredCapabilities.sort();
   cap(diagnostics.length + context.warnings.length, context.limits.diagnostics, '/diagnostics', 'diagnostics');
 }

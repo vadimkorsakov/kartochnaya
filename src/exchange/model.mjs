@@ -1,5 +1,5 @@
 import { byteView, cap, childPath, dataArray, dataEntries, fail, hasOwn, snapshotJson, warn } from './data.mjs';
-import { readShape } from './contract.mjs';
+import { checkTypographyUsage, readShape, requireTypography } from './contract.mjs';
 import { inspectImage } from './images.mjs';
 import { sha256Hex } from './zip.mjs';
 
@@ -75,17 +75,44 @@ function splitsSurrogate(text, offset) {
   return first >= 0xd800 && first <= 0xdbff && second >= 0xdc00 && second <= 0xdfff;
 }
 
-function checkText(text, path, usage, limits) {
-  const { value, runs } = text;
+function checkUnderline(style, path, context) {
+  if (!style.underline) return;
+  requireTypography(context, 'text.underline', path + '/underline');
+  if (style.decoration !== 'UNDERLINE' || (!style.underline.pattern && !style.underline.color)) {
+    fail('text.underline', path + '/underline');
+  }
+}
+
+function checkText(text, path, usage, context) {
+  const { value, base, runs, paragraphs } = text;
+  const { limits } = context;
   cap(value.length, limits.textUnitsPerLayer, path + '/value', 'textUnitsPerLayer');
   cap(usage.textUnits += value.length, limits.textUnits, path + '/value', 'textUnits');
   cap(runs.length, limits.runsPerLayer, path + '/runs', 'runsPerLayer');
   cap(usage.runs += runs.length, limits.runs, path + '/runs', 'runs');
+  checkUnderline(base, path + '/base', context);
   let previous = 0;
-  for (const [index, { start, end }] of runs.entries()) {
+  for (const [index, run] of runs.entries()) {
+    const { start, end } = run;
     const at = path + '/runs/' + index;
     if (start < previous || end <= start || end > value.length) fail('text.range', at);
     if (splitsSurrogate(value, start) || splitsSurrogate(value, end)) fail('text.surrogate-boundary', at);
+    checkUnderline(run, at, context);
+    previous = end;
+  }
+  if (!paragraphs) return;
+  requireTypography(context, 'text.lists', path + '/paragraphs');
+  cap(runs.length + paragraphs.length, limits.runsPerLayer, path + '/paragraphs', 'runsPerLayer');
+  cap(usage.runs += paragraphs.length, limits.runs, path + '/paragraphs', 'runs');
+  if (value.includes('\r')) fail('text.paragraph-range', path + '/paragraphs');
+  previous = 0;
+  for (const [index, { start, end }] of paragraphs.entries()) {
+    const at = path + '/paragraphs/' + index;
+    if (start < previous || start >= end || end > value.length || (start > 0 && value[start - 1] !== '\n')) {
+      fail('text.paragraph-range', at);
+    }
+    const lf = value.indexOf('\n', start);
+    if ((lf === -1 ? value.length : lf) !== end) fail('text.paragraph-range', at);
     previous = end;
   }
 }
@@ -128,7 +155,7 @@ export function checkDocuments(input, assets, context, rejectUnused) {
       }
       checkMatrix(node.transform, at + '/transform');
       if (node.corner > Math.min(node.w, node.h) / 2) fail('geometry.corner', at + '/corner');
-      if (node.text) checkText(node.text, at + '/text', usage, limits);
+      if (node.text) checkText(node.text, at + '/text', usage, context);
       if (node.image) checkImage(node.image, at + '/image', assets, referenced, usage, limits);
     }
   }
@@ -144,6 +171,7 @@ export function checkDocuments(input, assets, context, rejectUnused) {
       visit(slide.nodes, at + '/nodes', new Set(), 0);
     }
   }
+  checkTypographyUsage(context);
   for (const id of [...assets.keys()].sort()) {
     if (referenced.has(id)) continue;
     const path = '/assets/' + id;

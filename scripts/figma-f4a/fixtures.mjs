@@ -2,7 +2,7 @@ export const createdAt = '2026-12-04T00:00:00.000Z';
 export const artifact = new URL('../../dist/figma-f4a-text/', import.meta.url).pathname;
 
 const text = (id, fields = {}) => ({
-  id, name: id, type: 'text', x: 18, y: 18, w: 276, h: 90, text: 'Простой текст / Plain',
+  id, name: id, type: 'text', visible: true, x: 18, y: 18, w: 276, h: 90, text: 'Простой текст / Plain',
   fontFamily: 'Arial', fontSize: 24, autoFontSize: false, textColor: '#182b42', ...fields,
 });
 
@@ -17,7 +17,7 @@ export const complex = 'Мир 👩‍💻 Cafe\u0301\n\nWrap words and letters 
 const emoji = complex.indexOf('👩');
 const accent = complex.indexOf('Cafe');
 export const mixed = snapshot('mixed', [
-  { id: 'shape', type: 'rect', name: 'Подложка', x: 8, y: 8, w: 404, h: 304, corner: 15, fill: '#f1f5fa' },
+  { id: 'shape', type: 'rect', name: 'Подложка', visible: true, x: 8, y: 8, w: 404, h: 304, corner: 15, fill: '#f1f5fa' },
   text('plain'),
   text('mixed', {
     x: 40, y: 74, w: 180, h: 148, text: complex, fontSize: 24, textRunsBaseFontSize: 20,

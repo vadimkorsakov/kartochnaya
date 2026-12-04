@@ -52,7 +52,15 @@ for (const name of ['mixed', 'missing', 'unsupported']) {
     await openLibraryDocument(page, stored.id);
     const json = await download(page, '#jsonExportBtn');
     const source = JSON.parse(json);
-    const { bytes: png } = await exportPNG(page, 420, 320);
+    const { bytes: png, image } = await exportPNG(page, 420, 320);
+    if (name === 'mixed') {
+      let ink = 0;
+      for (let y = 18; y < 72; y++) for (let x = 18; x < 298; x++) {
+        const at = (y * image.width + x) * 4;
+        if (image.data[at] < 100 && image.data[at + 1] < 100 && image.data[at + 2] < 125) ink++;
+      }
+      expect(ink).toBeGreaterThan(100);
+    }
 
     const bundle = await context.newPage();
     await bundle.route(harnessURL, route => route.fulfill({ path: join(harness, 'harness.html'), contentType: 'text/html' }));

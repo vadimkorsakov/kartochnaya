@@ -172,7 +172,8 @@ function projectLayer(layer, path, report, fonts, textUsage) {
   if (type === 'text') {
     const text = projectTextLayer(layer, path, report, fonts, textUsage, (style, at) =>
       solid(style.textColor, guardedAlpha(style.fillOpacity, at + '/fillOpacity', report), at + '/textColor', report, true));
-    return text && { ...result, text };
+    // paintElement skips a layer unless the saved visibility flag is true.
+    return text && { ...result, visible: layer.visible === true, text };
   }
   if (paint === 'solid') {
     result.fill = solid(layer.fill || '#eeeeee', guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report),

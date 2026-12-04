@@ -218,7 +218,9 @@ test('F4a matches renderer precedence, legacy defaults and whole-grapheme style 
   const result = encodeKartochnayaSnapshot(snapshot('legacy', [layer]), options);
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   assert.equal(result.diagnostics[0].code, 'text.grapheme-ownership');
-  const { base, runs, value } = decodeExchange(result.bytes).value.documents[0].slides[0].nodes[0].text;
+  const node = decodeExchange(result.bytes).value.documents[0].slides[0].nodes[0];
+  assert.equal(node.visible, false);
+  const { base, runs, value } = node.text;
   assert.equal(value, text);
   assert.equal(base.size, 24);
   assert.equal(base.decoration, 'UNDERLINE');

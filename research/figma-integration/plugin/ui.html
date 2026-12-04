@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>КАРТОЧНАЯ ↔ Figma · F0</title>
+<style>
+  body { margin: 16px; color: var(--figma-color-text, #1d1d1d); background: var(--figma-color-bg, #fff); font: 13px/1.45 system-ui, sans-serif; }
+  section, details { margin-bottom: 14px; }
+  input, button { box-sizing: border-box; max-width: 100%; color: inherit; font: inherit; }
+  button, input:not([type=file]) { border: 1px solid var(--figma-color-border, #aaa); border-radius: 5px; background: var(--figma-color-bg, #fff); padding: 5px 8px; }
+  label { display: block; margin-top: 6px; }
+  input:not([type=file]) { width: 100%; }
+  output { display: block; margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  ul { max-height: 120px; overflow: auto; padding-left: 20px; }
+  a { color: var(--figma-color-text-brand, #2671d8); }
+</style>
+<section aria-label="Импорт">
+  <label for="package">Пакет из КАРТОЧНОЙ</label>
+  <input id="package" type="file" accept=".json,application/json">
+  <details>
+    <summary>Явная замена отсутствующих шрифтов</summary>
+    <label>Семейство <input id="family" placeholder="Inter" maxlength="200"></label>
+    <label>Начертание <input id="style" placeholder="Regular" maxlength="200"></label>
+  </details>
+  <button id="import">Импортировать</button>
+</section>
+<section aria-label="Экспорт">
+  <button id="export">Экспортировать выбранные фреймы</button>
+</section>
+<details>
+  <summary>Ручная проверка</summary>
+  <button id="probe">Создать графический тест</button>
+  <button id="png">Экспортировать PNG</button>
+</details>
+<a id="download" hidden>Скачать</a>
+<output id="status" role="status" aria-live="polite"></output>
+<ul id="warnings" aria-label="Предупреждения"></ul>
+<script>
+  const byId = id => document.getElementById(id);
+  const buttons = [...document.querySelectorAll('button')];
+  const jsonLimit = 32 * 1024 * 1024;
+  let busy = false;
+  let pending;
+  let responseTimer;
+  let downloadUrl;
+
+  function setBusy(value) {
+    busy = value;
+    buttons.forEach(button => { button.disabled = value; });
+  }
+
+  function finish(status) {
+    clearTimeout(responseTimer);
+    pending = undefined;
+    setBusy(false);
+    byId('status').textContent = status;
+  }
+
+  async function send(action, prepare) {
+    if (busy) return;
+    setBusy(true);
+    byId('status').textContent = 'Обработка…';
+    byId('warnings').replaceChildren();
+    byId('download').hidden = true;
+    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+    try {
+      const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+      const fields = prepare ? await prepare() : {};
+      pending = { requestId, action };
+      responseTimer = setTimeout(() => {
+        byId('status').textContent = 'Figma пока не ответила. Дождитесь завершения или закройте плагин и проверьте холст перед повторным запуском.';
+      }, 30_000);
+      parent.postMessage({ pluginMessage: { ...pending, ...fields } }, '*');
+    } catch (error) {
+      finish(String(error));
+    }
+  }
+
+  byId('import').onclick = () => {
+    if (busy) return;
+    const file = byId('package').files[0];
+    if (!file || file.size > jsonLimit) {
+      byId('status').textContent = 'Выберите файл JSON до 32 МиБ.';
+      return;
+    }
+    const family = byId('family').value;
+    const style = byId('style').value;
+    return send('import', async () => ({ json: await file.text(), family, style }));
+  };
+  for (const action of ['export', 'probe', 'png']) byId(action).onclick = () => send(action);
+
+  const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const optionalString = value => value === undefined || typeof value === 'string';
+  function validResult(result) {
+    if (!pending || !record(result) || result.type !== 'f0-result' ||
+        result.requestId !== pending.requestId || result.action !== pending.action ||
+        typeof result.status !== 'string') return false;
+    const { action, error, diagnostics, json, png } = result;
+    if (error === true) return diagnostics === undefined && json === undefined && png === undefined;
+    if (error !== undefined) return false;
+    if (action === 'import' || action === 'export') {
+      if (!Array.isArray(diagnostics) || !diagnostics.every(item =>
+        record(item) && typeof item.code === 'string' && item.code.length > 0 &&
+        optionalString(item.node) && optionalString(item.detail))) return false;
+    } else if (diagnostics !== undefined) return false;
+    if (action === 'export') {
+      if (typeof json !== 'string' || !json.length || json.length > jsonLimit) return false;
+    } else if (json !== undefined) return false;
+    return action === 'png' ? png instanceof Uint8Array && png.length > 0 : png === undefined;
+  }
+
+  window.addEventListener('message', event => {
+    // The Figma host delivers the pluginMessage envelope without promising a parent WindowProxy.
+    const result = event.data?.pluginMessage;
+    if (!validResult(result)) return;
+    const { status, diagnostics, json, png } = result;
+    finish(status);
+    for (const item of (diagnostics ?? []).slice(0, 100)) {
+      const li = document.createElement('li');
+      li.textContent = [item.code, item.node, item.detail].filter(Boolean).join(' · ');
+      byId('warnings').append(li);
+    }
+    if (diagnostics?.length > 100) {
+      const li = document.createElement('li');
+      li.textContent = 'Всего предупреждений: ' + diagnostics.length;
+      byId('warnings').append(li);
+    }
+    if (json || png) {
+      const link = byId('download');
+      downloadUrl = URL.createObjectURL(new Blob([json ?? png], { type: json ? 'application/json' : 'image/png' }));
+      link.href = downloadUrl;
+      link.download = json ? 'kartochnaya-figma-f0.json' : 'figma-f0.png';
+      link.hidden = false;
+    }
+  });
+</script>
+</html>

@@ -1,0 +1,124 @@
+const identity = () => [[1, 0, 0], [0, 1, 0]];
+
+export function mockHost({ imageBytes, send = () => {} } = {}) {
+  const handlers = new Map(), nodes = [], images = new Map();
+  const stats = { creates: 0, imageCalls: 0, loads: [], commits: 0, removes: [], fontsLists: 0 };
+  const faults = {};
+  let sequence = 0;
+  let page;
+  function make(type, parent, index = parent?.children.length) {
+    const node = {
+      type, id: 'n:' + ++sequence, name: type, visible: true, locked: false, removed: false,
+      parent, children: [], width: 100, height: 100, relativeTransform: identity(),
+      opacity: 1, fills: [], strokes: [], strokeAlign: 'CENTER', strokeWeight: 1, strokeJoin: 'MITER', dashPattern: [],
+      cornerRadius: 0, cornerSmoothing: 0, layoutMode: 'NONE', effects: [], blendMode: 'NORMAL',
+      arcData: { startingAngle: 0, endingAngle: 2 * Math.PI, innerRadius: 0 }, clipsContent: true,
+      characters: '', fontName: { family: 'Inter', style: 'Regular' }, fontSize: 12, letterSpacing: { unit: 'PIXELS', value: 0 },
+      lineHeight: { unit: 'AUTO' }, textDecoration: 'NONE', textCase: 'ORIGINAL', textTruncation: 'DISABLED',
+      textAlignHorizontal: 'LEFT', textAlignVertical: 'TOP', paragraphSpacing: 0, paragraphIndent: 0, runs: [],
+      get x() { return this.relativeTransform[0][2]; }, set x(value) { this.relativeTransform[0][2] = value; },
+      get y() { return this.relativeTransform[1][2]; }, set y(value) { this.relativeTransform[1][2] = value; },
+      get absoluteTransform() {
+        let frame = this.parent;
+        while (frame?.type === 'GROUP') frame = frame.parent;
+        const result = this.relativeTransform.map(row => [...row]);
+        if (frame?.type === 'FRAME') {
+          result[0][2] += frame.x;
+          result[1][2] += frame.y;
+        }
+        if (faults.transform && this.type === 'RECTANGLE') result[0][2] += 1;
+        return result;
+      },
+      get absoluteRenderBounds() { return { x: this.x, y: this.y, width: this.width, height: this.height }; },
+      resize(w, h) { this.width = w; this.height = h; },
+      appendChild(child) { this.insertChild(this.children.length, child); },
+      insertChild(i, child) {
+        if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1);
+        child.parent = this;
+        this.children.splice(i, 0, child);
+      },
+      remove() {
+        if (faults.remove?.(this)) throw new Error('removal refused');
+        stats.removes.push(this.id);
+        const discard = item => {
+          item.removed = true;
+          item.children.forEach(discard);
+        };
+        discard(this);
+        if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
+      },
+      exportAsync: async () => imageBytes,
+      getStyledTextSegments() { return this.runs; },
+    };
+    for (const [part, name] of [
+      ['FontName', 'fontName'], ['FontSize', 'fontSize'], ['Fills', 'fills'], ['LineHeight', 'lineHeight'],
+      ['LetterSpacing', 'letterSpacing'], ['TextDecoration', 'textDecoration'], ['TextCase', 'textCase'],
+    ]) {
+      node['setRange' + part] = function (start, end, value) {
+        let run = this.runs.find(r => r.start === start && r.end === end);
+        if (!run) {
+          run = { start, end, listOptions: { type: 'NONE' }, indentation: 0 };
+          this.runs.push(run);
+        }
+        run[name] = value;
+      };
+    }
+    nodes.push(node);
+    if (parent) parent.children.splice(index, 0, node);
+    return node;
+  }
+  function newPage() {
+    page = make('PAGE');
+    page.selection = [];
+    return page;
+  }
+  newPage();
+  const create = type => {
+    stats.creates++;
+    return make(type, page);
+  };
+  const fonts = ['Regular', 'Bold', 'Italic'].map(style => ({ fontName: { family: 'Inter', style } }));
+  const api = {
+    editorType: 'figma', mode: 'default', ui: { postMessage: send }, viewport: { center: { x: 90, y: 120 } },
+    showUI() {}, get currentPage() { return page; },
+    on(type, callback) { handlers.set(type, callback); },
+    createFrame: () => create('FRAME'), createRectangle: () => create('RECTANGLE'),
+    createEllipse: () => create('ELLIPSE'), createText: () => create('TEXT'),
+    async listAvailableFontsAsync() { stats.fontsLists++; return fonts; },
+    async loadFontAsync(font) {
+      stats.loads.push(font);
+      if (faults.load) await faults.load(font);
+    },
+    createImage(bytes) {
+      stats.imageCalls++;
+      const png = bytes[0] !== 255;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const width = png ? view.getUint32(16) : 17;
+      const height = png ? view.getUint32(20) : 13;
+      const hash = 'mock-image-' + stats.imageCalls;
+      const image = { hash, getSizeAsync: async () => ({ width: width + (faults.imageSize || 0), height }),
+        getBytesAsync: async () => bytes };
+      images.set(hash, image);
+      return image;
+    },
+    getImageByHash: hash => images.get(hash),
+    group(children, parent) {
+      stats.creates++;
+      const first = parent.children.indexOf(children[0]);
+      const group = make('GROUP', parent, first);
+      group.blendMode = 'PASS_THROUGH';
+      for (const child of children) group.appendChild(child);
+      return group;
+    },
+    commitUndo() {
+      if (faults.undo) throw new Error('commit failure');
+      stats.commits++;
+    },
+  };
+  return {
+    api, nodes, faults, stats, emit: event => handlers.get(event)?.(),
+    sentinel() { return make('FRAME', page); },
+    select(nodes) { page.selection = nodes; handlers.get('selectionchange')?.(); },
+    changePage() { newPage(); handlers.get('currentpagechange')?.(); },
+  };
+}

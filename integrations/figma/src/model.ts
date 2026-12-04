@@ -1,0 +1,69 @@
+import { ExchangeError } from '../../../src/exchange/index.mjs';
+
+export type Matrix = [[number, number, number], [number, number, number]];
+export type Solid = { color: string; opacity: number };
+export type Font = { family: string; style: string };
+export type TextStyle = {
+  font: Font; size: number; fill?: Solid; lineHeight: 'auto' | number; letterSpacing: number;
+  decoration: 'NONE' | 'UNDERLINE' | 'STRIKETHROUGH'; textCase?: 'ORIGINAL' | 'UPPER' | 'LOWER';
+};
+export type Text = {
+  value: string; base: TextStyle; runs: (TextStyle & { start: number; end: number })[];
+  align: 'LEFT' | 'CENTER' | 'RIGHT' | 'JUSTIFIED'; vertical: 'TOP' | 'CENTER' | 'BOTTOM';
+};
+type Common = { id: string; name: string; visible: boolean; locked: boolean };
+type Leaf = Common & { w: number; h: number; transform: Matrix; opacity: number };
+export type ImageRef = { id: string; mode: 'FIT' | 'FILL' | 'CROP'; transform?: Matrix };
+export type Shape = Leaf & {
+  kind: 'rect' | 'ellipse'; fill?: Solid; stroke?: Solid & { width: number }; corner?: number; image?: ImageRef;
+};
+export type Node = (Common & { kind: 'group'; children: Node[] }) | Shape | (Leaf & { kind: 'text'; text: Text });
+export type Slide = { id: string; name: string; width: number; height: number; background?: Solid; nodes: Node[] };
+export type Document = { id: string; name: string; kind: 'card' | 'template'; slides: Slide[] };
+export type Asset = { id: string; mime: 'image/png' | 'image/jpeg'; bytes: Uint8Array; width: number; height: number };
+export type Diagnostic = { code: string; path: string; detail?: string };
+export type Packet = { documents: Document[]; assets: Asset[]; diagnostics: Diagnostic[] };
+export const fontKey = ({ family, style }: Font) => JSON.stringify([family, style]);
+
+export class GateError extends Error {
+  constructor(public code: string, public path = '', public detail?: string) { super(code); }
+}
+
+export function asDiagnostic(error: unknown, fallback = 'host.failure'): Diagnostic {
+  if (error instanceof ExchangeError) {
+    const { code, path, detail } = error.diagnostic;
+    return { code, path: path.slice(0, 512), ...(typeof detail === 'string' && { detail: detail.slice(0, 320) }) };
+  }
+  if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
+    return {
+      code: error.code.slice(0, 80),
+      path: 'path' in error && typeof error.path === 'string' ? error.path.slice(0, 512) : '',
+      ...('detail' in error && typeof error.detail === 'string' ? { detail: error.detail.slice(0, 320) } : {}),
+    };
+  }
+  return { code: fallback, path: '' };
+}
+
+export function multiply(left: Matrix, right: Matrix): Matrix {
+  const [[a, b, x], [c, d, y]] = left;
+  const [[e, f, u], [g, h, v]] = right;
+  return [[a * e + b * g, a * f + b * h, a * u + b * v + x],
+    [c * e + d * g, c * f + d * h, c * u + d * v + y]];
+}
+
+export function inverse([[a, b, x], [c, d, y]]: Matrix): Matrix {
+  const det = a * d - b * c;
+  if (Math.abs(det) < 1e-8) throw new GateError('geometry.singular');
+  return [[d / det, -b / det, (b * y - d * x) / det], [-c / det, a / det, (c * x - a * y) / det]];
+}
+
+export function rigid([[a, b], [c, d]]: Matrix) {
+  return Math.abs(a * a + c * c - 1) < 1e-5 && Math.abs(b * b + d * d - 1) < 1e-5 && Math.abs(a * b + c * d) < 1e-5;
+}
+
+export function checkpoint(signal: AbortSignal) {
+  if (signal.aborted) throw new GateError('operation.cancelled');
+}
+
+// The sandbox has timers but no assumed browser AbortController API.
+export type AbortSignal = { readonly aborted: boolean };

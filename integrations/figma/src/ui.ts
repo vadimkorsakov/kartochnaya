@@ -1,0 +1,469 @@
+import { decodeExchange } from '../../../src/exchange/index.mjs';
+import { decodeBrowserRaster } from './browser-raster.ts';
+import { asDiagnostic, fontKey, GateError, type Asset, type Diagnostic } from './model.ts';
+import {
+  event, IDLE_MS, LIMITS, MAX_BYTES, nextChunk, PNG_BYTES, PREFLIGHT_MS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
+  type CommandBody, type Event, type Fault, type Mapping, type Metric, type Missing,
+} from './protocol.ts';
+
+const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const file = element<HTMLInputElement>('file');
+const accept = element<HTMLInputElement>('accept');
+const apply = element<HTMLButtonElement>('apply');
+const cancel = element<HTMLButtonElement>('cancel');
+const map = element<HTMLButtonElement>('map');
+const exportButton = element<HTMLButtonElement>('export');
+const png = element<HTMLButtonElement>('png');
+const download = element<HTMLButtonElement>('download');
+const probe = document.querySelector<HTMLButtonElement>('#probe');
+const status = element('status');
+const progress = element<HTMLProgressElement>('progress');
+const review = element('review');
+const session = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+
+type Format = 'kartofx' | 'png' | 'probe';
+type State = 'reading' | 'sending' | 'preflight' | 'ready' | 'applying' | 'exporting' | 'downloading' | 'cancel-pending';
+type Review = Extract<Event, { kind: 'review' }>;
+type FaceInput = { entry: Missing; family: HTMLInputElement; style: HTMLInputElement };
+type Operation = {
+  id: number; inSeq: number; outSeq: number; state: State; scope: 'import' | Format; signal: AbortController;
+  expectedOffset: number; upload?: Uint8Array; received?: Transfer; result?: Uint8Array; format?: Format;
+  review?: Review; faces: Map<string, FaceInput>; dirty: boolean; timer?: number; started: number; chunks: number; browserPixelMs: number;
+};
+let current: Operation | undefined;
+let request = 0, connected = false, dev = false;
+let queued: File | undefined;
+const isActive = (op: Operation) => current === op;
+let readyFile: { blob: Blob; name: string } | undefined;
+
+const explanations: Record<string, string> = {
+  'transport.size': 'Файл превышает лимит 24 МиБ или пуст.',
+  'transport.sequence': 'Порядок передачи нарушен.',
+  'transport.hash': 'Контрольные суммы переданных байтов различаются.',
+  'transport.incomplete': 'Получена только часть файла.',
+  'image.pixels': 'Не удалось полностью декодировать пиксели.',
+  'image.inflate-size': 'Распакованный растр превышает заявленный размер.',
+  'image.exif': 'Изображение содержит метаданные EXIF. Профиль F2 отклоняет их.',
+  'image.jpeg-profile': 'Поддерживается базовый JPEG с одним сканом и без restart-маркеров.',
+  'image.host-dimensions': 'Размер изображения в Figma отличается от размера в пакете.',
+  'zip.crc': 'Контрольная сумма ZIP не совпала. Пакет повреждён.',
+  'operation.cancelled': 'Операция отменена.',
+  'operation.context': 'Страница или выделение изменились. Запустите проверку заново.',
+  'operation.timeout': 'Истекло время операции.',
+  'font.substituted': 'Используется выбранная подстановка шрифта.',
+  'font.substitute-unavailable': 'Указанное начертание не удалось загрузить.',
+  'projection.clip-hint': 'Связь обтравки или границы не переносится.',
+  'projection.crop': 'Кадрирование CROP пока не поддерживается.',
+  'projection.affine': 'Преобразование содержит масштаб или сдвиг осей.',
+  'projection.host-transform': 'Figma изменила размеры или координаты при создании слоя.',
+  'projection.order': 'Порядок слоёв в Figma отличается от пакета.',
+  'rollback.complete': 'Все узлы этой операции удалены.',
+  'rollback.remaining': 'Откат неполный. Указан ID оставшегося узла.',
+  'rollback.count': 'Всего узлов осталось после отката.',
+  'export.selection': 'Выберите от одного до 16 поддерживаемых фреймов.',
+  'export.png-selection': 'Для PNG выберите один фрейм.',
+  'export.png-budget': 'PNG превышает допустимый размер.',
+  'export.unsupported': 'В выделении есть свойство вне диагностического профиля F2.',
+  'dev.fault': 'Сработал выбранный тестовый сбой.',
+};
+
+const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '') => {
+  const item = document.createElement(tag);
+  item.textContent = text;
+  return item;
+};
+const setStatus = (text: string, error = false) => {
+  status.textContent = text;
+  status.toggleAttribute('data-error', error);
+};
+
+function showDiagnostics(diagnostics: Diagnostic[]) {
+  const groups = new Map<string, Map<string, number>>();
+  for (const { code, path, detail } of diagnostics) {
+    const group = groups.get(code) ?? new Map<string, number>();
+    const row = [path, detail].filter(Boolean).join(' · ');
+    group.set(row, (group.get(row) ?? 0) + 1);
+    groups.set(code, group);
+  }
+  element('diagnostics').replaceChildren(...Array.from(groups, ([code, objects]) => {
+    const details = node('details');
+    const count = [...objects.values()].reduce((sum, n) => sum + n, 0);
+    const title = explanations[code] ?? 'Диагностика пакета';
+    details.append(node('summary', title + ' (' + count + ')'), node('code', code));
+    const list = node('ul');
+    for (const [object, copies] of objects) {
+      if (object) list.append(node('li', object + (copies > 1 ? ' × ' + copies : '')));
+    }
+    details.append(list);
+    return details;
+  }));
+}
+
+function controls() {
+  const op = current;
+  const awaitingDecision = op?.state === 'ready';
+  file.disabled = !connected || (!!op && !awaitingDecision);
+  exportButton.disabled = png.disabled = !connected || !!op;
+  if (probe) probe.disabled = !connected || !!op;
+  apply.disabled = !awaitingDecision || Boolean(op?.review?.missing.length || op?.dirty ||
+    (op?.review?.diagnostics.length && !accept.checked));
+  cancel.disabled = !op || op.state === 'cancel-pending' || op.state === 'applying';
+  review.hidden = !awaitingDecision;
+  map.disabled = !awaitingDecision || !op?.dirty;
+  download.hidden = !readyFile;
+  progress.hidden = !op || awaitingDecision || op.state === 'cancel-pending';
+}
+
+function renderReview(op: Operation, result: Review) {
+  op.review = result;
+  op.state = 'ready';
+  op.dirty = false;
+  accept.checked = false;
+  element('consent').hidden = !result.diagnostics.length;
+  const count = result.summary.documents.reduce((sum, doc) => sum + doc.slides.length, 0);
+  element('inventory').textContent = [
+    'Документы: ' + result.summary.documents.length, 'Холсты: ' + count,
+    'Слои: ' + result.summary.nodes, 'Ресурсы: ' + result.summary.assets,
+  ].join(' · ');
+  element('canvases').replaceChildren(...result.summary.documents.map(doc => {
+    const li = node('li', doc.name);
+    const list = node('ul');
+    for (const slide of doc.slides) list.append(node('li', slide.name + ' · ' + slide.width + ' × ' + slide.height));
+    li.append(list);
+    return li;
+  }));
+  for (const entry of result.missing) {
+    const key = fontKey(entry.face);
+    if (!op.faces.has(key)) {
+      const family = node('input'), style = node('input');
+      for (const box of [family, style]) {
+        box.type = 'text';
+        box.maxLength = 200;
+        box.addEventListener('input', () => { op.dirty = true; controls(); });
+      }
+      op.faces.set(key, { entry, family, style });
+    }
+  }
+  const reason = { family: 'нет семейства', style: 'нет начертания', load: 'не удалось загрузить' };
+  element('fonts').replaceChildren(...Array.from(op.faces.values(), ({ entry, family, style }) => {
+    const fields = node('fieldset');
+    fields.append(node('legend', entry.face.family + ' / ' + entry.face.style + ' · ' + reason[entry.reason]));
+    const row = node('div'); row.className = 'fontRow';
+    const a = node('label', 'Семейство замены'), b = node('label', 'Начертание');
+    a.append(family);
+    b.append(style);
+    row.append(a, b);
+    fields.append(row);
+    return fields;
+  }));
+  map.hidden = !op.faces.size;
+  showDiagnostics(result.diagnostics);
+  setStatus(result.missing.length ? 'Укажите замену для каждого недоступного начертания.' : 'Проверка завершена. Подтвердите импорт.');
+  controls();
+}
+
+function report(op: Operation, metrics: Metric[], bytes?: number) {
+  if (!dev) return;
+  const totals = metrics.map(metric => metric.name + ' ' + metric.value);
+  if (op.browserPixelMs) totals.push('browser-pixel-ms ' + op.browserPixelMs);
+  if (bytes !== undefined) totals.push('Байты в каждом направлении ' + bytes, 'Порции всего ' + op.chunks,
+    'Сообщения всего ' + (op.inSeq + op.outSeq), 'Время мс ' + Math.round(performance.now() - op.started),
+    'SHA-256 ' + op.received?.sha);
+  element('report').textContent = totals.join('\n');
+}
+
+function clearDownload() {
+  readyFile = undefined;
+  download.hidden = true;
+}
+
+function terminal(op: Operation, message: string, diagnostics: Diagnostic[] = [], error = false) {
+  if (!isActive(op)) return;
+  window.clearTimeout(op.timer);
+  op.signal.abort();
+  current = undefined;
+  if (error) clearDownload();
+  setStatus(message, error);
+  showDiagnostics(diagnostics);
+  controls();
+  const next = queued;
+  queued = undefined;
+  if (next) void read(next);
+}
+
+function begin(scope: Operation['scope'], state: State) {
+  clearDownload();
+  showDiagnostics([]);
+  if (dev) element('report').textContent = '';
+  progress.removeAttribute('value');
+  const op: Operation = {
+    id: ++request, inSeq: 0, outSeq: 0, state, scope, signal: new AbortController(), expectedOffset: 0,
+    faces: new Map(), dirty: false, started: performance.now(), chunks: 0, browserPixelMs: 0,
+  };
+  current = op;
+  controls();
+  return op;
+}
+
+function watchdog(op: Operation, delay: number) {
+  window.clearTimeout(op.timer);
+  op.timer = window.setTimeout(() => {
+    if (!isActive(op)) return;
+    if (op.state === 'reading') {
+      terminal(op, 'Истекло время чтения или декодирования.', [], true);
+    } else if (op.state === 'applying' || op.state === 'cancel-pending') {
+      setStatus('Figma не подтвердила завершение. Закройте плагин и проверьте состояние документа.', true);
+    } else requestCancel(op);
+  }, delay);
+}
+
+function send(op: Operation, body: CommandBody) {
+  parent.postMessage({ pluginMessage: { ...body, request: op.id, v: VERSION, session, seq: op.outSeq++ } }, '*');
+}
+
+function requestCancel(op: Operation) {
+  clearDownload();
+  if (op.state === 'reading') {
+    terminal(op, 'Операция отменена.');
+    return;
+  }
+  if (op.state === 'applying' || op.state === 'cancel-pending') return;
+  op.state = 'cancel-pending';
+  op.upload = undefined;
+  op.received = undefined;
+  op.result = undefined;
+  send(op, { kind: 'cancel' });
+  setStatus('Ожидание подтверждения отмены…');
+  watchdog(op, IDLE_MS);
+  controls();
+}
+
+function upload(op: Operation, bytes: Uint8Array, action: 'probe' | 'import') {
+  op.upload = bytes;
+  op.state = 'sending';
+  op.expectedOffset = 0;
+  setStatus('Передача пакета в Figma…');
+  send(op, { kind: 'start', action, sha: sha256Hex(bytes), size: bytes.length });
+  watchdog(op, IDLE_MS);
+  controls();
+}
+
+async function read(picked: File) {
+  if (current?.state === 'ready') {
+    queued = picked;
+    requestCancel(current);
+    return;
+  }
+  if (!connected || current) return;
+  const op = begin('import', 'reading');
+  setStatus('Чтение пакета…');
+  watchdog(op, PREFLIGHT_MS);
+  try {
+    if (!picked.size || picked.size > MAX_BYTES) throw new GateError('transport.size');
+    const bytes = new Uint8Array(await picked.arrayBuffer());
+    if (!isActive(op)) return;
+    if (bytes.length !== picked.size) throw new GateError('transport.size');
+    const packet = decodeExchange(bytes, { limits: LIMITS }).value;
+    const time = performance.now();
+    const assets = packet.assets as Asset[];
+    for (const [i, asset] of assets.entries()) {
+      if (!isActive(op)) return;
+      setStatus('Декодирование пикселей ' + (i + 1) + ' / ' + assets.length + '…');
+      progress.max = assets.length;
+      progress.value = i;
+      try { await decodeBrowserRaster(asset, op.signal.signal); }
+      catch (error) { throw new GateError(asDiagnostic(error, 'image.pixels').code, '/assets/' + i); }
+    }
+    if (!isActive(op)) return;
+    op.browserPixelMs = assets.length ? Math.round(performance.now() - time) : 0;
+    upload(op, bytes, 'import');
+  } catch (error) {
+    const diagnostic = asDiagnostic(error, 'file.read');
+    terminal(op, explanations[diagnostic.code] ?? 'Пакет отклонён.', [diagnostic], true);
+  }
+}
+
+const phaseText = { preflight: 'Проверка пакета в Figma', pixels: 'Проверка растров', images: 'Проверка ресурсов Figma',
+  fonts: 'Проверка шрифтов', applying: 'Создание слоёв', exporting: 'Чтение выбранных фреймов' } as const;
+
+function receive(message: Event) {
+  if (message.session !== session) return;
+  if (!connected && message.kind === 'welcome' && message.request === 0 && message.seq === 0) {
+    connected = true;
+    dev = message.dev && Boolean(probe);
+    if (dev) element('dev').hidden = false;
+    setStatus('Готово к работе.');
+    controls();
+    return;
+  }
+  if (message.kind === 'context' && message.request === 0 && message.seq === 0) {
+    clearDownload();
+    return;
+  }
+  const op = current;
+  if (!op || message.request !== op.id || op.state === 'reading' || message.seq < op.inSeq) return;
+  if (message.seq !== op.inSeq && !(op.state === 'cancel-pending' && message.kind === 'error')) {
+    requestCancel(op);
+    return;
+  }
+  op.inSeq++;
+  if (message.kind === 'error') {
+    report(op, message.metrics);
+    const code = message.diagnostics[0]?.code;
+    const cancelled = code === 'operation.cancelled';
+    terminal(op, explanations[code] ?? 'Операция завершилась ошибкой.', message.diagnostics, !cancelled);
+    return;
+  }
+  if (op.state === 'cancel-pending') return;
+  if (message.kind === 'ack' && op.state === 'sending' && op.upload && message.offset === op.expectedOffset) {
+    const bytes = op.upload;
+    progress.max = bytes.length;
+    progress.value = message.offset;
+    if (message.offset === bytes.length) {
+      op.upload = undefined;
+      op.state = op.scope === 'import' ? 'preflight' : 'exporting';
+      send(op, { kind: 'finish' });
+      watchdog(op, PREFLIGHT_MS);
+    } else {
+      const bytesPart = nextChunk(bytes, message.offset);
+      op.expectedOffset += bytesPart.length;
+      op.chunks++;
+      send(op, { kind: 'chunk', offset: message.offset, bytes: bytesPart });
+      watchdog(op, IDLE_MS);
+    }
+  } else if (message.kind === 'progress' && ((op.state === 'preflight' &&
+    ['preflight', 'pixels', 'images', 'fonts'].includes(message.phase)) ||
+    op.state === 'exporting' && message.phase === 'exporting' || op.state === 'applying' && message.phase === 'applying')) {
+    if (message.total) {
+      progress.max = message.total;
+      progress.value = message.done;
+    }
+    setStatus(phaseText[message.phase] + '…');
+  } else if (message.kind === 'review' && op.state === 'preflight' && op.scope === 'import' &&
+    message.revision === (op.review?.revision ?? 0) + 1) {
+    window.clearTimeout(op.timer);
+    report(op, message.metrics);
+    renderReview(op, message);
+  } else if (message.kind === 'download' && op.state === 'exporting' && op.scope === message.format &&
+    (message.format !== 'png' || message.size <= PNG_BYTES)) {
+    op.received = new Transfer(message.size, message.sha);
+    op.format = message.format;
+    op.state = 'downloading';
+    setStatus('Получение файла…');
+    send(op, { kind: 'pull', offset: 0 });
+    watchdog(op, IDLE_MS);
+  } else if (message.kind === 'data' && op.state === 'downloading' && op.received) {
+    const transfer = op.received;
+    transfer.append(message.offset, message.bytes);
+    op.chunks++;
+    progress.max = transfer.bytes.length;
+    progress.value = transfer.offset;
+    if (transfer.offset === transfer.bytes.length) {
+      op.result = transfer.finish();
+      send(op, { kind: 'received', sha: transfer.sha });
+    } else send(op, { kind: 'pull', offset: transfer.offset });
+    watchdog(op, IDLE_MS);
+  } else if (message.kind === 'done' && op.state === 'applying') {
+    report(op, message.metrics);
+    terminal(op, 'Создано фреймов: ' + message.count + '.', message.diagnostics);
+  } else if (message.kind === 'done' && op.state === 'downloading' && op.result) {
+    if (op.format === 'probe') {
+      report(op, message.metrics, op.result.length);
+      terminal(op, 'Передача проверена в обоих направлениях.');
+    } else {
+      report(op, message.metrics);
+      readyFile = { blob: new Blob([op.result.slice()], { type: op.format === 'png' ? 'image/png' : 'application/zip' }),
+        name: op.format === 'png' ? 'figma-diagnostic.png' : 'figma.kartofx' };
+      download.textContent = 'Скачать ' + (op.format === 'png' ? 'PNG' : '.kartofx');
+      terminal(op, 'Файл готов к скачиванию.', message.diagnostics);
+      download.focus();
+    }
+  } else requestCancel(op);
+}
+
+window.addEventListener('message', evt => {
+  // Desktop supplies pluginMessage without guaranteeing event.source === parent.
+  const message: unknown = evt.data?.pluginMessage;
+  if (!event(message)) return;
+  try { receive(message); }
+  catch (error) {
+    if (current) {
+      showDiagnostics([asDiagnostic(error, 'transport.sequence')]);
+      requestCancel(current);
+    }
+  }
+});
+
+file.addEventListener('change', () => {
+  const picked = file.files?.[0];
+  file.value = '';
+  if (picked) void read(picked);
+});
+const picker = element('picker');
+picker.addEventListener('dragover', e => {
+  e.preventDefault();
+  if (!file.disabled) picker.classList.add('over');
+});
+picker.addEventListener('dragleave', () => picker.classList.remove('over'));
+picker.addEventListener('drop', e => {
+  e.preventDefault();
+  picker.classList.remove('over');
+  const files = e.dataTransfer?.files;
+  if (!file.disabled && files?.length === 1) void read(files[0]);
+});
+map.addEventListener('click', () => {
+  const op = current;
+  if (!op || op.state !== 'ready' || !op.dirty) return;
+  const mappings: Mapping[] = [];
+  for (const { entry, family, style } of op.faces.values()) {
+    const to = { family: family.value.trim(), style: style.value.trim() };
+    if (to.family && to.style) mappings.push({ from: entry.face, to });
+  }
+  op.state = 'preflight';
+  send(op, { kind: 'map', mappings });
+  watchdog(op, PREFLIGHT_MS);
+  controls();
+});
+accept.addEventListener('change', controls);
+apply.addEventListener('click', () => {
+  const op = current;
+  if (apply.disabled || op?.state !== 'ready' || !op.review) return;
+  const fault = dev ? element<HTMLSelectElement>('fault').value as Fault : '';
+  op.state = 'applying';
+  send(op, { kind: 'apply', fault, revision: op.review.revision, acceptWarnings: accept.checked });
+  setStatus('Создание фреймов…');
+  watchdog(op, PREFLIGHT_MS);
+  controls();
+});
+cancel.addEventListener('click', () => { if (current) requestCancel(current); });
+function startExport(format: 'kartofx' | 'png') {
+  if (current || !connected) return;
+  const op = begin(format, 'exporting');
+  send(op, { kind: 'export', format });
+  watchdog(op, PREFLIGHT_MS);
+}
+exportButton.addEventListener('click', () => startExport('kartofx'));
+png.addEventListener('click', () => startExport('png'));
+download.addEventListener('click', () => {
+  if (!readyFile) return;
+  const url = URL.createObjectURL(readyFile.blob);
+  const a = node('a');
+  a.href = url;
+  a.download = readyFile.name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+probe?.addEventListener('click', () => {
+  if (current || !connected || !dev) return;
+  const size = Number(element<HTMLSelectElement>('size').value) * 1024 ** 2;
+  if (!PROBE_SIZES.includes(size)) return;
+  const op = begin('probe', 'reading');
+  const bytes = new Uint8Array(size);
+  for (let at = 0; at < bytes.length; at += 65536) crypto.getRandomValues(bytes.subarray(at, at + 65536));
+  upload(op, bytes, 'probe');
+});
+
+parent.postMessage({ pluginMessage: { v: VERSION, session, request: 0, seq: 0, kind: 'hello' } }, '*');
+window.setTimeout(() => { if (!connected) setStatus('Figma не ответила. Откройте плагин заново.', true); }, IDLE_MS);

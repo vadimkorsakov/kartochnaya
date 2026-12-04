@@ -1,0 +1,205 @@
+import { asDiagnostic, checkpoint, GateError, type Diagnostic } from './model.ts';
+import { applyImport } from './import.ts';
+import { exportPackage, exportPng } from './export.ts';
+import { contextKey, planImport, type Plan } from './preflight.ts';
+import {
+  command, IDLE_MS, nextChunk, PREFLIGHT_MS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
+  type Command, type EventBody, type Mapping, type Metric,
+} from './protocol.ts';
+
+type Operation = {
+  request: number; context: string; inputSeq: number; outputSeq: number; timer?: ReturnType<typeof setTimeout>;
+  state: 'receiving' | 'preflight' | 'review' | 'applying' | 'exporting' | 'sending';
+  signal: { aborted: boolean }; cancelReason?: string; running: boolean; action: 'import' | 'export' | 'probe';
+  input?: Transfer; output?: { bytes: Uint8Array; sha: string; offset: number };
+  plan?: Plan; revision: number; ready: boolean; warnings: Diagnostic[]; metrics: Metric[]; count: number;
+};
+const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detail }) => ({ code, path, detail }));
+
+export function controller(api: PluginAPI, dev: boolean) {
+  let session = '', lastRequest = 0, active: Operation | undefined, closed = false;
+  const post = (body: EventBody, request: number, seq: number) => {
+    if (!closed) api.ui.postMessage({ ...body, v: VERSION, session, request, seq });
+  };
+  const emit = (op: Operation, body: EventBody) => post(body, op.request, op.outputSeq++);
+  const current = (op: Operation) => !closed && active === op &&
+    (op.action === 'probe' || op.context === contextKey(api));
+  const terminate = (op: Operation, body: EventBody) => {
+    if (active !== op) return;
+    clearTimeout(op.timer);
+    op.signal.aborted = true;
+    op.input = op.output = op.plan = undefined;
+    active = undefined;
+    emit(op, body);
+  };
+  const fail = (op: Operation, error: unknown) => terminate(op, {
+    kind: 'error', diagnostics: wire([asDiagnostic(op.cancelReason ? new GateError(op.cancelReason) : error)]), metrics: op.metrics,
+  });
+  const cancel = (op: Operation, reason: string) => {
+    if (op.state === 'applying') return;
+    op.cancelReason = reason;
+    op.signal.aborted = true;
+    if (!op.running) fail(op, new GateError(reason));
+  };
+  const timer = (op: Operation, ms = IDLE_MS) => {
+    clearTimeout(op.timer);
+    op.timer = setTimeout(() => cancel(op, 'operation.timeout'), ms);
+  };
+  const progress = (op: Operation, phase: 'preflight' | 'pixels' | 'images' | 'fonts' | 'applying' | 'exporting', done: number, total: number) =>
+    emit(op, { kind: 'progress', phase, done, total });
+  const demandContext = (op: Operation) => {
+    checkpoint(op.signal);
+    if (!current(op)) throw new GateError('operation.context');
+  };
+  const process = async (op: Operation, run: () => Promise<void>) => {
+    op.running = true;
+    timer(op, PREFLIGHT_MS);
+    try { await run(); }
+    catch (error) { fail(op, error); }
+    finally { op.running = false; }
+  };
+  const review = async (op: Operation, plan: Plan, mappings: Mapping[]) => {
+    demandContext(op);
+    const start = Date.now();
+    progress(op, 'fonts', 0, 1);
+    const { diagnostics, missing } = await plan.fonts.check(mappings, op.signal);
+    demandContext(op);
+    op.warnings = [...plan.diagnostics, ...diagnostics];
+    op.metrics = [...plan.metrics, { name: 'font-ms', value: Date.now() - start }, { name: 'font-loads', value: plan.fonts.loads }];
+    op.state = 'review';
+    op.ready = !missing.length;
+    timer(op, 10 * 60_000);
+    emit(op, { kind: 'review', revision: ++op.revision, summary: plan.summary, diagnostics: wire(op.warnings), metrics: op.metrics, missing });
+  };
+  const sending = (op: Operation, bytes: Uint8Array, format: 'png' | 'kartofx' | 'probe') => {
+    demandContext(op);
+    const sha = sha256Hex(bytes);
+    op.output = { bytes, sha, offset: 0 };
+    op.state = 'sending';
+    timer(op);
+    emit(op, { kind: 'download', format, size: bytes.length, sha });
+  };
+
+  function start(message: Extract<Command, { kind: 'start' | 'export' }>) {
+    if (active || message.seq !== 0 || message.request <= lastRequest) return;
+    lastRequest = message.request;
+    const upload = message.kind === 'start';
+    const op: Operation = {
+      request: message.request, inputSeq: 1, outputSeq: 0, action: upload ? message.action : 'export',
+      context: contextKey(api), state: upload ? 'receiving' : 'exporting',
+      signal: { aborted: false }, running: false, revision: 0, ready: false, warnings: [], metrics: [], count: 0,
+    };
+    active = op;
+    if (upload) {
+      if (message.action === 'probe' && (!dev || !PROBE_SIZES.includes(message.size))) throw new GateError('dev.probe');
+      op.input = new Transfer(message.size, message.sha);
+      timer(op);
+      emit(op, { kind: 'ack', offset: 0 });
+      return;
+    }
+    const selection = [...api.currentPage.selection];
+    void process(op, async () => {
+      progress(op, 'exporting', 0, 1);
+      if (message.format === 'png') {
+        const png = await exportPng(selection, op.signal);
+        op.count = 1;
+        sending(op, png, 'png');
+      } else {
+        const { bytes, encodeMs, count } = await exportPackage(api, selection, op.signal);
+        op.count = count;
+        op.metrics = [{ name: 'encode-ms', value: encodeMs }];
+        sending(op, bytes, 'kartofx');
+      }
+    });
+  }
+
+  function handle(raw: unknown) {
+    if (closed || !command(raw)) return;
+    const message = raw;
+    if (message.kind === 'hello') {
+      if (!session && message.request === 0 && message.seq === 0) {
+        session = message.session;
+        post({ kind: 'welcome', dev }, 0, 0);
+      }
+      return;
+    }
+    if (!session || message.session !== session || message.request === 0) return;
+    try {
+      if (message.kind === 'start' || message.kind === 'export') {
+        start(message);
+        return;
+      }
+      const op = active;
+      if (!op || message.request !== op.request || message.seq < op.inputSeq) return;
+      if (message.kind === 'cancel') {
+        cancel(op, 'operation.cancelled');
+        return;
+      }
+      if (message.seq !== op.inputSeq++) throw new GateError('transport.sequence');
+      demandContext(op);
+      if (message.kind === 'chunk' && op.state === 'receiving' && op.input) {
+        op.input.append(message.offset, message.bytes);
+        timer(op);
+        emit(op, { kind: 'ack', offset: op.input.offset });
+      } else if (message.kind === 'finish' && op.state === 'receiving' && op.input) {
+        const bytes = op.input.finish();
+        op.input = undefined;
+        if (op.action === 'probe') sending(op, bytes, 'probe');
+        else {
+          op.state = 'preflight';
+          void process(op, async () => {
+            const plan = await planImport(api, bytes, op.signal, (phase, done, total) => progress(op, phase, done, total));
+            demandContext(op);
+            op.plan = plan;
+            await review(op, plan, []);
+          });
+        }
+      } else if (message.kind === 'map' && op.state === 'review' && op.plan) {
+        const plan = op.plan;
+        op.state = 'preflight';
+        op.ready = false;
+        void process(op, () => review(op, plan, message.mappings));
+      } else if (message.kind === 'apply' && op.state === 'review' && op.ready && op.plan &&
+          message.revision === op.revision && (!op.warnings.length || message.acceptWarnings) && (!message.fault || dev)) {
+        const plan = op.plan;
+        op.state = 'applying';
+        clearTimeout(op.timer);
+        progress(op, 'applying', 0, plan.summary.nodes);
+        const result = applyImport(api, plan, message.fault, () => current(op), op.metrics);
+        if (result.failed) terminate(op, { kind: 'error', diagnostics: wire(result.diagnostics), metrics: op.metrics });
+        else terminate(op, { kind: 'done', count: result.count, diagnostics: wire(op.warnings), metrics: op.metrics });
+      } else if (message.kind === 'pull' && op.state === 'sending' && op.output) {
+        const output = op.output;
+        if (message.offset !== output.offset) throw new GateError('transport.sequence');
+        const bytes = nextChunk(output.bytes, output.offset);
+        output.offset += bytes.length;
+        timer(op);
+        emit(op, { kind: 'data', offset: message.offset, bytes });
+      } else if (message.kind === 'received' && op.state === 'sending' && op.output &&
+          op.output.offset === op.output.bytes.length && op.output.sha === message.sha) {
+        terminate(op, { kind: 'done', count: op.count, diagnostics: wire(op.warnings), metrics: op.metrics });
+      } else throw new GateError('operation.stage');
+    } catch (error) {
+      if (active?.request === message.request) {
+        if (active.running) cancel(active, asDiagnostic(error).code);
+        else fail(active, error);
+      }
+    }
+  }
+
+  function changed() {
+    if (active && !current(active)) cancel(active, 'operation.context');
+    if (session) post({ kind: 'context' }, 0, 0);
+  }
+  api.on('currentpagechange', changed);
+  api.on('selectionchange', changed);
+  api.on('close', () => {
+    closed = true;
+    if (!active) return;
+    active.signal.aborted = true;
+    clearTimeout(active.timer);
+    active.input = active.output = active.plan = undefined;
+    active = undefined;
+  });
+  return handle;
+}

@@ -37,36 +37,84 @@
 <script>
   const byId = id => document.getElementById(id);
   const buttons = [...document.querySelectorAll('button')];
+  const jsonLimit = 32 * 1024 * 1024;
+  let busy = false;
+  let pending;
+  let responseTimer;
   let downloadUrl;
-  function setBusy(busy) { buttons.forEach(button => { button.disabled = busy; }); }
-  function send(message) {
+
+  function setBusy(value) {
+    busy = value;
+    buttons.forEach(button => { button.disabled = value; });
+  }
+
+  function finish(status) {
+    clearTimeout(responseTimer);
+    pending = undefined;
+    setBusy(false);
+    byId('status').textContent = status;
+  }
+
+  async function send(action, prepare) {
+    if (busy) return;
     setBusy(true);
     byId('status').textContent = 'Обработка…';
     byId('warnings').replaceChildren();
     byId('download').hidden = true;
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
-    parent.postMessage({ pluginMessage: message }, '*');
+    try {
+      const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+      const fields = prepare ? await prepare() : {};
+      pending = { requestId, action };
+      responseTimer = setTimeout(() => {
+        byId('status').textContent = 'Figma пока не ответила. Дождитесь завершения или закройте плагин и проверьте холст перед повторным запуском.';
+      }, 30_000);
+      parent.postMessage({ pluginMessage: { ...pending, ...fields } }, '*');
+    } catch (error) {
+      finish(String(error));
+    }
   }
-  byId('import').onclick = async () => {
+
+  byId('import').onclick = () => {
+    if (busy) return;
     const file = byId('package').files[0];
-    if (!file || file.size > 32 * 1024 * 1024) {
+    if (!file || file.size > jsonLimit) {
       byId('status').textContent = 'Выберите файл JSON до 32 МиБ.';
       return;
     }
-    setBusy(true);
-    try {
-      send({ action: 'import', json: await file.text(), family: byId('family').value, style: byId('style').value });
-    } catch (error) {
-      setBusy(false);
-      byId('status').textContent = String(error);
-    }
+    const family = byId('family').value;
+    const style = byId('style').value;
+    return send('import', async () => ({ json: await file.text(), family, style }));
   };
-  for (const action of ['export', 'probe', 'png']) byId(action).onclick = () => send({ action });
+  for (const action of ['export', 'probe', 'png']) byId(action).onclick = () => send(action);
+
+  const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const optionalString = value => value === undefined || typeof value === 'string';
+  function validResult(result) {
+    if (!pending || !record(result) || result.type !== 'f0-result' ||
+        result.requestId !== pending.requestId || result.action !== pending.action ||
+        typeof result.status !== 'string') return false;
+    const { action, error, diagnostics, json, png } = result;
+    if (error === true) return diagnostics === undefined && json === undefined && png === undefined;
+    if (error !== undefined) return false;
+    if (action === 'import' || action === 'export') {
+      if (!Array.isArray(diagnostics) || !diagnostics.every(item =>
+        record(item) && typeof item.code === 'string' && item.code.length > 0 &&
+        optionalString(item.node) && optionalString(item.detail))) return false;
+    } else if (diagnostics !== undefined) return false;
+    if (action === 'export') {
+      if (typeof json !== 'string' || !json.length || json.length > jsonLimit) return false;
+    } else if (json !== undefined) return false;
+    return action === 'png' ? png instanceof Uint8Array && png.length > 0 : png === undefined;
+  }
+
   window.addEventListener('message', event => {
-    if (event.source !== parent || !event.data?.pluginMessage) return;
-    const { status, diagnostics, json, png } = event.data.pluginMessage;
-    setBusy(false);
-    byId('status').textContent = status;
+    // The Figma host delivers the pluginMessage envelope without promising a parent WindowProxy.
+    const result = event.data?.pluginMessage;
+    if (!validResult(result)) return;
+    const { status, diagnostics, json, png } = result;
+    finish(status);
     for (const item of (diagnostics ?? []).slice(0, 100)) {
       const li = document.createElement('li');
       li.textContent = [item.code, item.node, item.detail].filter(Boolean).join(' · ');

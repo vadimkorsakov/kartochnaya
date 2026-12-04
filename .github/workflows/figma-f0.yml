@@ -23,12 +23,61 @@ jobs:
           cache: npm
           cache-dependency-path: research/figma-integration/package-lock.json
       - run: npm ci
+      - run: node fixtures/generate.mjs decode fixtures/figma-desktop.f0.json dist/acceptance
       - run: npm test
+        env:
+          FIGMA_F0_ACCEPTANCE_DIR: ${{ github.workspace }}/research/figma-integration/dist/acceptance
       - run: npm run build
       - run: node fixtures/generate.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: figma-f0-development
-          path: research/figma-integration/dist/
+          path: |
+            research/figma-integration/dist/main.js
+            research/figma-integration/dist/ui.html
+            research/figma-integration/dist/manifest.template.json
+            research/figma-integration/dist/fixtures/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          path: research/figma-integration/dist/acceptance/document-1.json
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - run: npm ci
+        working-directory: .
+      - run: npm run build
+        working-directory: .
+      - name: Verify the Desktop export in the built editor
+        working-directory: .
+        run: |
+          if command -v google-chrome >/dev/null; then
+            export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
+          else
+            npx playwright install --with-deps chromium
+          fi
+          npx playwright test -c research/figma-integration/playwright.config.cjs -g 'real Desktop round-trip'
+      - name: Archive the round-trip acceptance files
+        run: |
+          cp dist/browser/*/card.png dist/browser/*/editor.png dist/acceptance/
+          cd dist
+          zip -j figma-f0-roundtrip-acceptance.zip acceptance/document-1.json acceptance/diagnostics.json acceptance/card.png acceptance/editor.png main.js ui.html manifest.template.json
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          path: research/figma-integration/dist/figma-f0-roundtrip-acceptance.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          path: research/figma-integration/dist/acceptance/card.png
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          path: research/figma-integration/dist/acceptance/editor.png
+          archive: false
           if-no-files-found: error
           retention-days: 30

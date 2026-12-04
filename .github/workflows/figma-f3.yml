@@ -1,0 +1,65 @@
+name: Figma F3 basic export artifact
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/exchange/**'
+      - 'scripts/figma-f3/**'
+      - 'tests/kartochnaya-exchange-export.test.mjs'
+      - 'docs/figma-integration/16-kartochnaya-basic-export.md'
+      - '.github/workflows/figma-f3.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: figma-f3-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  basic-export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            research/figma-integration/package-lock.json
+      - run: npm ci
+      - run: node --test tests/kartochnaya-exchange-export.test.mjs
+      - run: npm run test:exchange
+      - name: Regress the F0 adapter, Desktop fixture and messaging
+        working-directory: research/figma-integration
+        run: |
+          npm ci
+          node fixtures/generate.mjs decode fixtures/figma-desktop.f0.json dist/acceptance
+          FIGMA_F0_ACCEPTANCE_DIR="$PWD/dist/acceptance" npm test
+      - run: npm run build
+      - run: node scripts/figma-f3/build-harness.mjs
+      - name: Verify the editor and package Chromium evidence
+        run: |
+          if command -v google-chrome >/dev/null; then
+            export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
+          else
+            npx playwright install --with-deps chromium
+          fi
+          npx playwright test -c scripts/figma-f3/playwright.config.cjs --project=chromium
+      - run: git diff HEAD^ HEAD --check
+      - name: Stage instructions
+        run: |
+          cp docs/figma-integration/16-kartochnaya-basic-export.md dist/figma-f3-basic-export/README.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figma-f3-basic-export
+          path: dist/figma-f3-basic-export/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Verify the editor and harness in Firefox
+        run: |
+          npx playwright install --with-deps firefox
+          npx playwright test -c scripts/figma-f3/playwright.config.cjs --project=firefox

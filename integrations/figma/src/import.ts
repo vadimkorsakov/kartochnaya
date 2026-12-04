@@ -16,16 +16,16 @@ function height(style: TextStyle): LineHeight {
 function writeText(node: TextNode, text: Text, w: number, h: number, fonts: Plan['fonts']['resolved']) {
   const { base } = text;
   node.fontName = fonts.get(fontKey(base.font))!;
+  node.textAutoResize = 'NONE';
   node.fontSize = base.size;
   node.characters = text.value;
-  node.textAutoResize = 'NONE';
-  node.resize(w, h);
   node.textAlignHorizontal = text.align;
   node.textAlignVertical = text.vertical;
   node.fills = base.fill ? [paint(base.fill)] : [];
   node.lineHeight = height(base);
   node.letterSpacing = { unit: 'PIXELS', value: base.letterSpacing };
   node.textDecoration = base.decoration;
+  if (base.decoration === 'UNDERLINE') node.textDecorationSkipInk = false;
   node.textCase = base.textCase ?? 'ORIGINAL';
   for (const run of text.runs) {
     const { start, end } = run;
@@ -35,8 +35,11 @@ function writeText(node: TextNode, text: Text, w: number, h: number, fonts: Plan
     node.setRangeLineHeight(start, end, height(run));
     node.setRangeLetterSpacing(start, end, { unit: 'PIXELS', value: run.letterSpacing });
     node.setRangeTextDecoration(start, end, run.decoration);
+    if (run.decoration === 'UNDERLINE') node.setRangeTextDecorationSkipInk(start, end, false);
     node.setRangeTextCase(start, end, run.textCase ?? 'ORIGINAL');
   }
+  node.resize(w, h);
+  if (node.characters !== text.value) throw new GateError('projection.text-value');
 }
 
 function writeShape(node: RectangleNode | EllipseNode, item: Shape, imageHashes: Plan['images']) {

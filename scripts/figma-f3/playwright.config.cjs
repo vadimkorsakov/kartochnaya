@@ -4,7 +4,7 @@ const app = resolve(__dirname, '../..');
 
 module.exports = defineConfig({
   testDir: __dirname,
-  testMatch: '**/browser.spec.cjs',
+  testMatch: '**/*browser.spec.cjs',
   outputDir: '../../test-results/figma-f3',
   workers: 1,
   timeout: 45_000,

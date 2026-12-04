@@ -1,0 +1,155 @@
+import { byteView, cap, childPath, dataArray, dataEntries, fail, hasOwn, snapshotJson, warn } from './data.mjs';
+import { readShape } from './contract.mjs';
+import { inspectImage } from './images.mjs';
+import { sha256Hex } from './zip.mjs';
+
+export function inputParts(input, context) {
+  const keys = dataEntries(input, '', context.limits.objectKeys);
+  const envelope = Object.create(null);
+  let documents, assets;
+  for (const [key, value] of keys) {
+    if (key === 'documents') documents = value;
+    else if (key === 'assets') assets = value;
+    else envelope[key] = value;
+  }
+  return {
+    envelope: snapshotJson(envelope, '', context),
+    documents: dataArray(documents, '/documents', context.limits.documents, 'documents')
+      .map((doc, index) => snapshotJson(doc, '/documents/' + index, context, 'documentBytes')),
+    assets: dataArray(assets, '/assets', context.limits.assets, 'assets'),
+  };
+}
+
+const declarationKeys = ['id', 'codec', 'mime', 'width', 'height'];
+
+function sameBytes(first, second) {
+  return first.length === second.length && first.every((byte, index) => byte === second[index]);
+}
+
+export function readAsset(input, context, path, assets, verifiedHash) {
+  const { limits } = context;
+  const bytes = byteView(input.bytes, path + '/bytes', limits.assetBytes, 'assetBytes');
+  if (!bytes.length) fail('value.bytes', path + '/bytes');
+  const id = verifiedHash ?? sha256Hex(bytes);
+  const existing = assets.get(id);
+  if (existing && !sameBytes(existing.bytes, bytes)) fail('image.hash-collision', path);
+  const image = existing ?? { id, ...inspectImage(bytes, limits, path), bytes: bytes.slice() };
+  for (const key of declarationKeys) {
+    if (hasOwn(input, key) && input[key] !== image[key]) fail('image.declaration-mismatch', childPath(path, key));
+  }
+  if (!existing) assets.set(id, image);
+  return image;
+}
+
+export function inputAssets(input, context) {
+  const { limits } = context;
+  const assets = new Map();
+  let total = 0;
+  for (const [index, raw] of input.entries()) {
+    const path = '/assets/' + index;
+    const asset = Object.fromEntries(dataEntries(raw, path, limits.objectKeys));
+    const { bytes, ...fields } = asset;
+    const view = byteView(bytes, path + '/bytes', limits.assetBytes, 'assetBytes');
+    cap(total += view.length, limits.totalAssetBytes, path, 'totalAssetBytes');
+    const safe = snapshotJson(fields, path, context);
+    for (const key of Object.keys(safe).sort()) {
+      if (!declarationKeys.includes(key)) warn(context, 'field.unknown', childPath(path, key));
+    }
+    readAsset({ ...safe, bytes: view }, context, path, assets);
+  }
+  return assets;
+}
+
+function unique(value, seen, path) {
+  if (seen.has(value)) fail('graph.duplicate-id', path);
+  seen.add(value);
+}
+
+function checkMatrix(matrix, path) {
+  const [[a, b], [c, d]] = matrix;
+  if (Math.abs(a * d - b * c) < 1e-8) fail('geometry.singular', path);
+}
+
+function splitsSurrogate(text, offset) {
+  const first = text.charCodeAt(offset - 1), second = text.charCodeAt(offset);
+  return first >= 0xd800 && first <= 0xdbff && second >= 0xdc00 && second <= 0xdfff;
+}
+
+function checkText(text, path, usage, limits) {
+  const { value, runs } = text;
+  cap(value.length, limits.textUnitsPerLayer, path + '/value', 'textUnitsPerLayer');
+  cap(usage.textUnits += value.length, limits.textUnits, path + '/value', 'textUnits');
+  cap(runs.length, limits.runsPerLayer, path + '/runs', 'runsPerLayer');
+  cap(usage.runs += runs.length, limits.runs, path + '/runs', 'runs');
+  let previous = 0;
+  for (const [index, { start, end }] of runs.entries()) {
+    const at = path + '/runs/' + index;
+    if (start < previous || end <= start || end > value.length) fail('text.range', at);
+    if (splitsSurrogate(value, start) || splitsSurrogate(value, end)) fail('text.surrogate-boundary', at);
+    previous = end;
+  }
+}
+
+function checkImage(image, path, assets, referenced, usage, limits) {
+  const resource = assets.get(image.id);
+  if (!resource) fail('graph.asset-missing', path + '/id');
+  if ((image.mode === 'CROP') !== hasOwn(image, 'transform')) fail('image.crop-transform', path + '/transform');
+  if (image.transform) checkMatrix(image.transform, path + '/transform');
+  cap(++usage.imageReferences, limits.imageReferences, path, 'imageReferences');
+  cap(usage.referencedAssetBytes += resource.bytes.length, limits.referencedAssetBytes, path, 'referencedAssetBytes');
+  const pixels = resource.width * resource.height;
+  cap(usage.referencedImagePixels += pixels, limits.referencedImagePixels, path, 'referencedImagePixels');
+  if (!referenced.has(image.id)) {
+    cap(usage.assetBytes += resource.bytes.length, limits.totalAssetBytes, path, 'totalAssetBytes');
+    cap(usage.imagePixels += pixels, limits.totalImagePixels, path, 'totalImagePixels');
+    referenced.add(image.id);
+  }
+}
+
+export function checkDocuments(input, assets, context, rejectUnused) {
+  const { limits } = context;
+  if (!input.length) fail('graph.empty-documents', '/documents');
+  cap(input.length, limits.documents, '/documents', 'documents');
+  const documents = input.map((document, index) => readShape('document', document, '/documents/' + index, context));
+  const usage = {
+    documents: documents.length, slides: 0, nodes: 0, textUnits: 0, runs: 0,
+    assets: 0, assetBytes: 0, imagePixels: 0, imageReferences: 0, referencedAssetBytes: 0, referencedImagePixels: 0,
+  };
+  const docIds = new Set(), referenced = new Set();
+  function visit(nodes, path, ids, depth) {
+    for (const [index, node] of nodes.entries()) {
+      const at = childPath(path, index);
+      cap(++usage.nodes, limits.nodes, at, 'nodes');
+      cap(depth, limits.groupDepth, at, 'groupDepth');
+      unique(node.id, ids, at + '/id');
+      if (node.kind === 'group') {
+        visit(node.children, at + '/children', ids, depth + 1);
+        continue;
+      }
+      checkMatrix(node.transform, at + '/transform');
+      if (node.corner > Math.min(node.w, node.h) / 2) fail('geometry.corner', at + '/corner');
+      if (node.text) checkText(node.text, at + '/text', usage, limits);
+      if (node.image) checkImage(node.image, at + '/image', assets, referenced, usage, limits);
+    }
+  }
+  for (const [i, doc] of documents.entries()) {
+    const path = '/documents/' + i;
+    unique(doc.id, docIds, path + '/id');
+    if (doc.kind === 'template' && doc.slides.length !== 1) fail('graph.template-slide-count', path + '/slides');
+    const slideIds = new Set();
+    for (const [j, slide] of doc.slides.entries()) {
+      const at = path + '/slides/' + j;
+      cap(++usage.slides, limits.slides, at, 'slides');
+      unique(slide.id, slideIds, at + '/id');
+      visit(slide.nodes, at + '/nodes', new Set(), 0);
+    }
+  }
+  for (const id of [...assets.keys()].sort()) {
+    if (referenced.has(id)) continue;
+    const path = '/assets/' + id;
+    if (rejectUnused) fail('graph.asset-unused', path);
+    warn(context, 'graph.asset-dropped', path);
+  }
+  usage.assets = referenced.size;
+  return { documents, assets: [...referenced].sort().map(id => assets.get(id)), usage };
+}

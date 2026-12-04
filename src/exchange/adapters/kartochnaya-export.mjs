@@ -1,0 +1,316 @@
+import { normalizeHex } from '../../core/colors.mjs';
+import { clamp } from '../../core/primitives.mjs';
+import { analyzeProject } from '../../model/project-integrity.mjs';
+import {
+  EXCHANGE_FORMAT, EXCHANGE_LIMITS, EXCHANGE_VERSION, ExchangeError, encodeExchange, normalizeExchange,
+} from '../index.mjs';
+
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const id = value => typeof value === 'string' && value.length > 0;
+const reference = value => value == null || value === '' || id(value);
+const boundedList = value => Array.isArray(value) && value.length <= EXCHANGE_LIMITS.nodes;
+const MAX_DIAGNOSTICS = 256;
+
+function collect() {
+  const diagnostics = [];
+  let failed = false, omitted = 0;
+  const report = (severity, code, path, detail) => {
+    failed ||= severity === 'error';
+    if (diagnostics.length < MAX_DIAGNOSTICS) {
+      diagnostics.push({ severity, code, path, ...(detail === undefined ? {} : { detail }) });
+    } else omitted++;
+  };
+  return {
+    error: (...args) => report('error', ...args),
+    warn: (...args) => report('warning', ...args),
+    failed: () => failed,
+    result() {
+      return omitted ? [...diagnostics, {
+        severity: failed ? 'error' : 'warning', code: 'snapshot.diagnostics-omitted', path: '/document', detail: String(omitted),
+      }] : diagnostics;
+    },
+  };
+}
+
+function selectedCanvas(snapshot, slideIndex, report) {
+  const wrapped = record(snapshot) && (Object.hasOwn(snapshot, 'format') || Object.hasOwn(snapshot, 'document'));
+  const document = wrapped && snapshot.format === 'kartochnaya-v1' ? snapshot.document : wrapped ? null : snapshot;
+  const path = '/document';
+  if (!record(document) || !id(document.id) ||
+      (document.type != null && !['card', 'template'].includes(document.type))) {
+    report.error('snapshot.document', path);
+    return;
+  }
+  const kind = document.type ?? 'template';
+  if (document.slides != null && (!Array.isArray(document.slides) || document.slides.length > EXCHANGE_LIMITS.slides)) {
+    report.error('snapshot.slides', path + '/slides');
+    return;
+  }
+  const slides = kind === 'card' ? document.slides ?? [] : [];
+  if (kind === 'template' && document.slides?.length) {
+    report.error('snapshot.template-slides', path + '/slides');
+    return;
+  }
+
+  if (document.activeSlideIndex != null && !Number.isInteger(document.activeSlideIndex)) {
+    report.error('snapshot.active-slide', path + '/activeSlideIndex');
+    return;
+  }
+  const active = slides.length ? clamp(document.activeSlideIndex ?? 0, 0, slides.length - 1) : 0;
+  const index = slideIndex ?? active;
+  if (!Number.isInteger(index) || index < 0 || index >= Math.max(1, slides.length)) {
+    report.error('snapshot.slide-index', path + '/slides');
+    return;
+  }
+  const meta = slides[index];
+  const canvasPath = slides.length && index !== active ? path + '/slides/' + index : path;
+  if (slides.length && !record(meta)) {
+    report.error('snapshot.slide', path + '/slides/' + index);
+    return;
+  }
+  const source = index === active ? document : meta;
+  const width = source.width ?? (index === active ? undefined : document.width);
+  const height = source.height ?? (index === active ? undefined : document.height);
+  const elements = source.elements ?? (index === active ? null : []);
+  const groups = source.groups ?? [];
+  if (!Number.isInteger(width) || !Number.isInteger(height) || !boundedList(elements) || !boundedList(groups) ||
+      elements.length + groups.length > EXCHANGE_LIMITS.nodes) {
+    report.error('snapshot.canvas', canvasPath);
+    return;
+  }
+  if (meta?.id != null && !id(meta.id)) {
+    report.error('snapshot.id', path + '/slides/' + index + '/id');
+    return;
+  }
+  const title = document.title ?? 'Без названия';
+  const name = meta?.label || (slides.length > 1 ? title + ' · ' + (index + 1) : title);
+  if (typeof title !== 'string' || typeof name !== 'string') {
+    report.error('snapshot.title', path + '/title');
+    return;
+  }
+  if (slides.length > 1) report.warn('snapshot.single-canvas', path + '/slides', String(index + 1) + '/' + slides.length);
+  const slideId = meta?.id ?? (slides.length ? document.id + '.slide-' + (index + 1) : document.id);
+  return {
+    document, kind, title, name, slideId, canvasPath, width, height, elements, groups,
+    background: source.background || '#ffffff', backgroundAlpha: source.backgroundAlpha,
+  };
+}
+
+function guardedAlpha(value, path, report) {
+  if (value == null) return 1;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    report.error('paint.alpha', path);
+    return 0;
+  }
+  return clamp(value, 0, 100) / 100;
+}
+
+function solid(value, opacity, path, report, cssColor = false) {
+  // Canvas fillStyle accepts shorthand. Background and stroke use hexAlpha
+  // in the renderer, whose channel parsing expects six hexadecimal digits.
+  const allowed = cssColor ? /^#(?:[\da-f]{3}|[\da-f]{6})$/i : /^#?[\da-f]{6}$/i;
+  const color = typeof value === 'string' && allowed.test(value) && normalizeHex(value);
+  if (!color) report.error('paint.color', path);
+  return { color: color || '#000000', opacity };
+}
+
+function common(layer, path, report, name = '') {
+  if (layer.name != null && typeof layer.name !== 'string') report.error('layer.name', path + '/name');
+  for (const key of ['visible', 'locked']) {
+    if (layer[key] != null && typeof layer[key] !== 'boolean') report.error('layer.flag', path + '/' + key);
+  }
+  return { id: layer.id, name: layer.name ?? name, visible: layer.visible !== false, locked: layer.locked === true };
+}
+
+function affine({ x, y, w, h, rotation = 0, flipX, flipY }) {
+  // Canvas uses T(center) · R(clockwise degrees) · S(flips) · T(-size/2).
+  const radians = (rotation || 0) * Math.PI / 180;
+  const cosine = Math.cos(radians), sine = Math.sin(radians);
+  const sx = flipX ? -1 : 1, sy = flipY ? -1 : 1;
+  const a = cosine * sx || 0, b = -sine * sy || 0;
+  const c = sine * sx || 0, d = cosine * sy || 0;
+  return [[a, b, x + (w - a * w - b * h) / 2], [c, d, y + (h - c * w - d * h) / 2]];
+}
+
+function projectLayer(layer, path, report) {
+  const type = layer.type;
+  // The actual editor stores ellipses (even non-circular ones) as 'circle'.
+  // The legacy alias falls through to a rectangle in today's painter.
+  if (!['rect', 'circle'].includes(type)) {
+    const code = type === 'ellipse' ? 'layer.legacy-ellipse' : 'layer.unsupported';
+    report.error(code, path + '/type', typeof type === 'string' ? type.slice(0, 100) : undefined);
+  }
+  if (layer.vectorD || layer.vectorParts?.length || layer.vectorId || layer.pathNodes?.length || layer.inkTool) {
+    report.error('layer.vector', path);
+  }
+  if (layer.layerMaskSrc || layer.clipped || layer.clipBaseId || layer.pathBoundary?.sourceId) report.error('layer.mask-or-link', path);
+  if (layer.isFxRegion || layer.mobileGlow || layer.mobileBackground || layer.mobileArcRadius ||
+      (layer.effects != null && (!Array.isArray(layer.effects) || layer.effects.some(effect => effect?.enabled !== false)))) {
+    report.error('layer.effects', path);
+  }
+  if (layer.blendMode && layer.blendMode !== 'source-over') report.error('layer.blend', path + '/blendMode');
+  const paint = layer.fillType ?? 'solid';
+  if (paint !== 'solid' && paint !== 'none') report.error('paint.unsupported', path + '/fillType');
+
+  const { x, y, w, h, rotation, flipX, flipY } = layer;
+  if (![x, y, w, h].every(Number.isFinite) || !(w >= .01 && h >= .01) ||
+      (rotation != null && !Number.isFinite(rotation)) ||
+      [flipX, flipY].some(value => value != null && typeof value !== 'boolean')) {
+    report.error('geometry.invalid', path);
+    return;
+  }
+  if (type === 'circle' && Math.min(w, h) < 2) {
+    report.error('geometry.minimum-ellipse', path, 'Canvas radius floor is 1 px');
+  }
+
+  const opacity = guardedAlpha(layer.opacity, path + '/opacity', report);
+  const result = {
+    ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : 'rect',
+    w, h, transform: affine(layer), opacity,
+  };
+  if (paint === 'solid') {
+    result.fill = solid(layer.fill || '#eeeeee', guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report),
+      path + '/fill', report, true);
+  }
+  const width = layer.strokeWidth ?? 0;
+  if (!Number.isFinite(width) || width < 0) report.error('geometry.stroke-width', path + '/strokeWidth');
+  if (width > 0) {
+    if (layer.strokeStyle && layer.strokeStyle !== 'solid') report.error('paint.stroke-style', path + '/strokeStyle');
+    result.stroke = {
+      ...solid(layer.stroke || '#ffffff', guardedAlpha(layer.strokeOpacity, path + '/strokeOpacity', report), path + '/stroke', report),
+      width,
+    };
+    if (opacity > 0 && opacity < 1 && result.fill?.opacity > 0 && result.stroke.opacity > 0) {
+      report.warn('paint.opacity-overlap', path);
+    }
+  }
+  if (type === 'rect' && layer.corner != null) {
+    if (!Number.isFinite(layer.corner)) report.error('geometry.corner', path + '/corner');
+    else result.corner = clamp(layer.corner, 0, Math.min(w, h) / 2);
+  }
+  return result;
+}
+
+function groupTree(elements, groups, path, report) {
+  const root = [];
+  const byGroup = new Map(), ids = new Set();
+  const reserve = (entry, at) => {
+    if (!record(entry) || !id(entry.id)) report.error('graph.invalid-id', at + '/id');
+    else if (ids.has(entry.id)) report.error('graph.duplicate-id', at + '/id');
+    else { ids.add(entry.id); return true; }
+    return false;
+  };
+  function addGroup(group, at) {
+    if (!reserve(group, at)) return;
+    if (!reference(group.parentId)) report.error('group.invalid-parent', at + '/parentId');
+    byGroup.set(group.id, {
+      node: { ...common(group, at, report, 'Группа'), kind: 'group', children: [] },
+      parent: group.parentId || null, path: at, first: -1, last: -1, count: 0,
+    });
+  }
+  groups.forEach((group, i) => addGroup(group, path + '/groups/' + i));
+  const layers = [];
+  for (const [i, layer] of elements.entries()) {
+    const at = path + '/elements/' + i;
+    if (!reserve(layer, at)) continue;
+    if (!reference(layer.groupId)) report.error('group.invalid-reference', at + '/groupId');
+    else if (layer.groupId && !byGroup.has(layer.groupId)) {
+      // Current ensureGroupData reconstructs this historical named folder on open.
+      if (typeof layer.groupLabel === 'string' && layer.groupLabel) {
+        addGroup({ id: layer.groupId, name: layer.groupLabel }, at + '/groupId');
+        report.warn('group.legacy-label', at + '/groupId');
+      } else report.error('group.missing', at + '/groupId');
+    }
+    const node = projectLayer(layer, at, report);
+    if (node) layers.push({ node, groupId: layer.groupId || null, index: i });
+  }
+  if (byGroup.size + layers.length > EXCHANGE_LIMITS.nodes) report.error('graph.node-budget', path);
+
+  for (const group of byGroup.values()) {
+    let next = group.node.id;
+    const visited = new Set();
+    while (next !== null) {
+      if (visited.has(next) || visited.size >= EXCHANGE_LIMITS.groupDepth) {
+        report.error(visited.has(next) ? 'group.cycle' : 'group.depth', group.path);
+        break;
+      }
+      const entry = byGroup.get(next);
+      if (!entry) {
+        report.error('group.missing-parent', group.path + '/parentId');
+        break;
+      }
+      visited.add(next);
+      next = entry.parent;
+    }
+  }
+  if (report.failed()) return root;
+
+  // Insert an ancestor when its lowest layer is first seen. Contiguous spans
+  // ensure flattening the resulting IR tree reproduces the original z order.
+  for (const { node, groupId, index } of layers) {
+    const chain = [];
+    for (let next = groupId; next !== null; next = byGroup.get(next).parent) chain.push(byGroup.get(next));
+    let children = root;
+    for (const group of chain.reverse()) {
+      if (group.first < 0) { group.first = index; children.push(group.node); }
+      group.last = index;
+      group.count++;
+      children = group.node.children;
+    }
+    children.push(node);
+  }
+  for (const group of byGroup.values()) {
+    if (group.count === 0) report.error('group.empty', group.path);
+    else if (group.last - group.first + 1 !== group.count) report.error('group.interleaved', group.path);
+  }
+  return root;
+}
+
+function project(snapshot, { createdAt, slideIndex } = {}) {
+  const report = collect();
+  const canvas = selectedCanvas(snapshot, slideIndex, report);
+  if (!canvas) return { report };
+  const { document, kind, title, name, slideId, canvasPath, width, height, elements, groups } = canvas;
+
+  // Reuse the current model's canvas limits and shape checks on the selected
+  // scope. Its tolerant link warnings are handled by the adapter's strict graph.
+  const model = { id: document.id, width, height, elements, groups };
+  const integrity = analyzeProject({ id: 'snapshot' }, [model]);
+  for (const { code, path } of integrity.errors) {
+    report.error('snapshot.' + code, canvasPath, path.slice(0, 200));
+  }
+  const nodes = groupTree(elements, groups, canvasPath, report);
+  const background = solid(canvas.background, guardedAlpha(canvas.backgroundAlpha, canvasPath + '/backgroundAlpha', report),
+    canvasPath + '/background', report);
+  return {
+    report,
+    value: {
+      format: EXCHANGE_FORMAT, version: EXCHANGE_VERSION, minReader: EXCHANGE_VERSION, createdAt,
+      producer: { id: 'kartochnaya', version: 'f3.1' }, requiredCapabilities: [], diagnostics: report.result(),
+      documents: [{ id: document.id, name: title, kind, slides: [{ id: slideId, name, width, height, background, nodes }] }],
+      assets: [],
+    },
+  };
+}
+
+function checked(snapshot, options, output) {
+  const { report, value } = project(snapshot, options);
+  if (report.failed()) return { ok: false, diagnostics: report.result() };
+  try {
+    const result = output(value);
+    return { ok: true, ...result, diagnostics: [...report.result(), ...result.warnings] };
+  } catch (error) {
+    if (!(error instanceof ExchangeError)) throw error;
+    return { ok: false, diagnostics: [...report.result(), error.diagnostic] };
+  }
+}
+
+/** Project one current KARTOCHNAYA JSON snapshot or kartochnaya-v1 envelope. */
+export function projectKartochnayaSnapshot(snapshot, options) {
+  return checked(snapshot, options, normalizeExchange);
+}
+
+/** Project and encode with the repository's existing v1 core. */
+export function encodeKartochnayaSnapshot(snapshot, options) {
+  return checked(snapshot, options, encodeExchange);
+}

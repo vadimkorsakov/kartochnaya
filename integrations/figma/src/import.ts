@@ -1,0 +1,161 @@
+import { asDiagnostic, fontKey, GateError, inverse, multiply, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
+import type { Plan } from './preflight.ts';
+import type { Fault, Metric } from './protocol.ts';
+
+declare const __F2_DEV__: boolean;
+
+export function paint({ color, opacity }: Solid): SolidPaint {
+  const part = (at: number) => parseInt(color.slice(at, at + 2), 16) / 255;
+  return { type: 'SOLID', opacity, color: { r: part(1), g: part(3), b: part(5) } };
+}
+
+function height(style: TextStyle): LineHeight {
+  return style.lineHeight === 'auto' ? { unit: 'AUTO' } : { unit: 'PERCENT', value: style.lineHeight * 100 };
+}
+
+function writeText(node: TextNode, text: Text, w: number, h: number, fonts: Plan['fonts']['resolved']) {
+  const { base } = text;
+  node.fontName = fonts.get(fontKey(base.font))!;
+  node.fontSize = base.size;
+  node.characters = text.value;
+  node.textAutoResize = 'NONE';
+  node.resize(w, h);
+  node.textAlignHorizontal = text.align;
+  node.textAlignVertical = text.vertical;
+  node.fills = base.fill ? [paint(base.fill)] : [];
+  node.lineHeight = height(base);
+  node.letterSpacing = { unit: 'PIXELS', value: base.letterSpacing };
+  node.textDecoration = base.decoration;
+  node.textCase = base.textCase ?? 'ORIGINAL';
+  for (const run of text.runs) {
+    const { start, end } = run;
+    node.setRangeFontName(start, end, fonts.get(fontKey(run.font))!);
+    node.setRangeFontSize(start, end, run.size);
+    node.setRangeFills(start, end, run.fill ? [paint(run.fill)] : []);
+    node.setRangeLineHeight(start, end, height(run));
+    node.setRangeLetterSpacing(start, end, { unit: 'PIXELS', value: run.letterSpacing });
+    node.setRangeTextDecoration(start, end, run.decoration);
+    node.setRangeTextCase(start, end, run.textCase ?? 'ORIGINAL');
+  }
+}
+
+function writeShape(node: RectangleNode | EllipseNode, item: Shape, imageHashes: Plan['images']) {
+  node.resize(item.w, item.h);
+  if (node.type === 'RECTANGLE' && item.corner !== undefined) node.cornerRadius = item.corner;
+  node.fills = item.fill ? [paint(item.fill)] : [];
+  if (item.stroke) {
+    node.strokes = [paint(item.stroke)];
+    node.strokeAlign = 'CENTER';
+    node.strokeWeight = item.stroke.width;
+  }
+  if (item.image) node.fills = [{ type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)! }];
+}
+
+function projectionMatches(expected: Matrix, actual: Matrix, w: number, h: number) {
+  const points = [[0, 0], [w, 0], [0, h], [w, h]];
+  return expected.every(([a, b, t], axis) => {
+    const [c, d, u] = actual[axis];
+    return points.every(([x, y]) => Math.abs((a - c) * x + (b - d) * y + t - u) <= 0.12);
+  });
+}
+
+function sameChildren(container: FrameNode | GroupNode, expected: SceneNode[]) {
+  const actual = container.children;
+  return actual.length === expected.length && expected.every((node, index) => actual[index].id === node.id);
+}
+
+export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
+  isCurrent: () => boolean, metrics: Metric[]) {
+  const created: SceneNode[] = [];
+  const diagnostics: Diagnostic[] = [];
+  const time = Date.now();
+  let path = '';
+  const injected = (point: Fault) => {
+    if ((typeof __F2_DEV__ === 'undefined' || __F2_DEV__) && point === fault) throw new GateError('dev.fault', path, point);
+  };
+  const remember = <T extends SceneNode>(node: T): T => {
+    created.push(node);
+    if (created.length === 1) injected('first');
+    return node;
+  };
+  const requireCurrent = () => { if (!isCurrent()) throw new GateError('operation.context'); };
+  try {
+    requireCurrent();
+    const center = api.viewport.center;
+    let x = center.x;
+    const slides = plan.documents.flatMap(document => document.slides);
+    for (const [index, slide] of slides.entries()) {
+      requireCurrent();
+      path = '/canvases/' + index;
+      const frame = remember(api.createFrame());
+      frame.resize(slide.width, slide.height);
+      frame.name = slide.name;
+      frame.fills = slide.background ? [paint(slide.background)] : [];
+      frame.clipsContent = true;
+      frame.x = x;
+      frame.y = center.y;
+      x += slide.width + 80;
+      const expected: { path: string; spec: Exclude<Node, { kind: 'group' }>; node: SceneNode }[] = [];
+      const create = (item: Node, at: string): SceneNode => {
+        path = at;
+        let node: SceneNode;
+        if (item.kind === 'group') {
+          const children = item.children.map((child, i) => create(child, at + '/children/' + i));
+          path = at;
+          const group = remember(api.group(children, frame));
+          injected('group');
+          if (!sameChildren(group, children)) throw new GateError('projection.order', at);
+          node = group;
+        } else {
+          const leaf = remember(item.kind === 'text' ? api.createText() :
+            item.kind === 'ellipse' ? api.createEllipse() : api.createRectangle());
+          frame.appendChild(leaf);
+          injected('append');
+          if (item.kind === 'text' && leaf.type === 'TEXT') writeText(leaf, item.text, item.w, item.h, plan.fonts.resolved);
+          else writeShape(leaf as RectangleNode | EllipseNode, item as Shape, plan.images);
+          leaf.relativeTransform = item.transform;
+          leaf.opacity = item.opacity;
+          expected.push({ path: at, spec: item, node: leaf });
+          node = leaf;
+        }
+        node.name = item.name;
+        node.visible = item.visible;
+        node.locked = item.locked;
+        return node;
+      };
+      const top = slide.nodes.map((item, i) => create(item, '/canvases/' + index + '/nodes/' + i));
+      if (!sameChildren(frame, top)) throw new GateError('projection.order', '/canvases/' + index);
+      const toCanvas = inverse(frame.absoluteTransform);
+      for (const { path, spec, node } of expected) {
+        if (Math.abs(node.width - spec.w) > 0.02 || Math.abs(node.height - spec.h) > 0.02 ||
+            !projectionMatches(spec.transform, multiply(toCanvas, node.absoluteTransform), spec.w, spec.h)) {
+          throw new GateError('projection.host-transform', path);
+        }
+      }
+    }
+    requireCurrent();
+    injected('commit');
+    api.commitUndo();
+    metrics.push({ name: 'apply-ms', value: Date.now() - time });
+    return { count: slides.length, diagnostics };
+  } catch (error) {
+    metrics.push({ name: 'apply-ms', value: Date.now() - time });
+    const rollback = Date.now();
+    const owned = created.reverse();
+    // Some nodes may already be gone after removing their frame or group.
+    // Retry once for any survivors before reporting individual IDs.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      for (const node of owned) {
+        try { if (!node.removed) node.remove(); } catch { /* Reconcile survivors below. */ }
+      }
+    }
+    const remaining = owned.filter(node => !node.removed);
+    for (const node of remaining.slice(0, 220)) diagnostics.push({ code: 'rollback.remaining', path: node.id });
+    if (remaining.length > 220) diagnostics.push({ code: 'rollback.count', path: '', detail: String(remaining.length) });
+    metrics.push({ name: 'rollback-ms', value: Date.now() - rollback });
+    const reason = asDiagnostic(error, 'projection.host-error');
+    diagnostics.unshift({ ...reason, path: reason.path || path });
+    if (created.length && !remaining.length) diagnostics.push({ code: 'rollback.complete', path: '' });
+    return { count: 0, diagnostics, failed: true };
+  }
+}

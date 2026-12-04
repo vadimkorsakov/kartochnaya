@@ -78,8 +78,8 @@ function checkAppearance(node: SceneNode, path: string) {
 
 export async function exportPackage(api: PluginAPI, selection: readonly SceneNode[], signal: AbortSignal) {
   if (!selection.length || selection.length > EXCHANGE_LIMITS.documents) throw new GateError('export.selection');
-  const hashes = new Set<string>();
-  let count = 0, textUnits = 0, runs = 0;
+  const hashes = new Map<string, number>();
+  let count = 0, textUnits = 0, runs = 0, imageReferences = 0;
   let documentList: Document[] = selection.map((frame, index) => {
     const path = '/frames/' + index;
     if (frame.type !== 'FRAME') return reject(path, frame.type);
@@ -120,8 +120,10 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         if (!main.imageHash || (main.scaleMode !== 'FIT' && main.scaleMode !== 'FILL') ||
             (main.opacity ?? 1) !== 1 || main.rotation ||
             Object.values(main.filters ?? {}).some(value => value !== 0)) return reject(at, 'image paint parameters');
-        hashes.add(main.imageHash);
-        if (hashes.size > EXCHANGE_LIMITS.assets) throw new GateError('export.asset-budget', at);
+        hashes.set(main.imageHash, (hashes.get(main.imageHash) ?? 0) + 1);
+        if (hashes.size > EXCHANGE_LIMITS.assets || ++imageReferences > EXCHANGE_LIMITS.imageReferences) {
+          throw new GateError('export.asset-budget', at);
+        }
         image = { id: main.imageHash, mode: main.scaleMode };
       } else fill = solid(main, at + '/fill');
       return {
@@ -140,21 +142,30 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
   const images = new Map<string, string>();
   const assets = new Map<string, { bytes: Uint8Array; id: string; mime: string }>();
   const capabilities = new Set<string>();
-  let total = 0, pixels = 0;
-  for (const hash of hashes) {
+  let total = 0, pixels = 0, referencedBytes = 0, referencedPixels = 0;
+  for (const [hash, references] of hashes) {
     await tick();
     checkpoint(signal);
     const source = api.getImageByHash(hash);
     if (!source) throw new GateError('export.image-missing');
     const size = await source.getSizeAsync();
     checkpoint(signal);
-    if (size.width > LIMITS.imageDimension || size.height > LIMITS.imageDimension ||
-        size.width * size.height > LIMITS.imagePixels) throw new GateError('export.asset-budget');
+    const imagePixels = size.width * size.height;
+    if (!Number.isInteger(size.width) || size.width < 1 || size.width > LIMITS.imageDimension ||
+        !Number.isInteger(size.height) || size.height < 1 || size.height > LIMITS.imageDimension ||
+        imagePixels > LIMITS.imagePixels ||
+        (referencedPixels += imagePixels * references) > EXCHANGE_LIMITS.referencedImagePixels) {
+      throw new GateError('export.asset-budget');
+    }
     const bytes = await source.getBytesAsync();
     checkpoint(signal);
-    if (bytes.length > EXCHANGE_LIMITS.assetBytes) throw new GateError('export.asset-budget');
+    if (bytes.length > EXCHANGE_LIMITS.assetBytes ||
+        (referencedBytes += bytes.length * references) > EXCHANGE_LIMITS.referencedAssetBytes) {
+      throw new GateError('export.asset-budget');
+    }
     const info = inspectImage(bytes, { ...EXCHANGE_LIMITS, ...LIMITS }, '/images');
     if (!info || !info.width || !info.height || (info.mime !== 'image/png' && info.mime !== 'image/jpeg')) throw new GateError('export.image-format');
+    if (info.width !== size.width || info.height !== size.height) throw new GateError('export.image-dimensions');
     const id = sha256Hex(bytes);
     if (!assets.has(id)) {
       total += bytes.length;

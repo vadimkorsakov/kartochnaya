@@ -2,6 +2,8 @@ import { normalizeHex } from '../../core/colors.mjs';
 import { clamp } from '../../core/primitives.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
 import { projectTextLayer } from './kartochnaya-text.mjs';
+import { projectImageLayer, materializeImages } from './kartochnaya-raster.mjs';
+import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
 import {
   EXCHANGE_FORMAT, EXCHANGE_LIMITS, EXCHANGE_VERSION, ExchangeError, encodeExchange, normalizeExchange,
 } from '../index.mjs';
@@ -133,11 +135,13 @@ function affine({ x, y, w, h, rotation = 0, flipX, flipY }) {
   return [[a, b, x + (w - a * w - b * h) / 2], [c, d, y + (h - c * w - d * h) / 2]];
 }
 
-function projectLayer(layer, path, report, fonts, textUsage) {
+function projectLayer(layer, path, report, fonts, textUsage, sources) {
   const type = layer.type;
+  const raster = sources && type === 'raster';
+  const photo = sources && type === 'image';
   // The actual editor stores ellipses (even non-circular ones) as 'circle'.
   // The legacy alias falls through to a rectangle in today's painter.
-  if (!['rect', 'circle', 'text'].includes(type)) {
+  if (!raster && !photo && !['rect', 'circle', 'text'].includes(type)) {
     const code = type === 'ellipse' ? 'layer.legacy-ellipse' : 'layer.unsupported';
     report.error(code, path + '/type', typeof type === 'string' ? type.slice(0, 100) : undefined);
   }
@@ -151,7 +155,8 @@ function projectLayer(layer, path, report, fonts, textUsage) {
   }
   if (layer.blendMode && layer.blendMode !== 'source-over') report.error('layer.blend', path + '/blendMode');
   const paint = layer.fillType ?? 'solid';
-  if (paint !== 'solid' && paint !== 'none') report.error('paint.unsupported', path + '/fillType');
+  const imagePaint = raster || sources && paint === 'image' && (photo || type === 'rect' || type === 'circle');
+  if (!imagePaint && paint !== 'solid' && paint !== 'none') report.error('paint.unsupported', path + '/fillType');
 
   const { x, y, w, h, rotation, flipX, flipY } = layer;
   if (![x, y, w, h].every(Number.isFinite) || !(w >= .01 && h >= .01) ||
@@ -166,7 +171,7 @@ function projectLayer(layer, path, report, fonts, textUsage) {
 
   const opacity = guardedAlpha(layer.opacity, path + '/opacity', report);
   const result = {
-    ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : type,
+    ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : type === 'text' ? 'text' : 'rect',
     w, h, transform: affine(layer), opacity,
   };
   if (type === 'text') {
@@ -175,7 +180,14 @@ function projectLayer(layer, path, report, fonts, textUsage) {
     // paintElement skips a layer unless the saved visibility flag is true.
     return text && { ...result, visible: layer.visible === true, text };
   }
-  if (paint === 'solid') {
+  if (imagePaint) {
+    result.visible = layer.visible === true;
+    projectImageLayer(layer, result, path, report, sources);
+    if (raster) return result; // The raster painter stretches pixels and skips shape fills, corners and strokes.
+    const imageOpacity = guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report);
+    if (imageOpacity !== 1 && (layer.strokeWidth ?? 0) > 0) report.error('image.opacity-with-stroke', path);
+    result.opacity *= imageOpacity;
+  } else if (paint === 'solid') {
     result.fill = solid(layer.fill || '#eeeeee', guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report),
       path + '/fill', report, true);
   }
@@ -191,14 +203,17 @@ function projectLayer(layer, path, report, fonts, textUsage) {
       report.warn('paint.opacity-overlap', path);
     }
   }
-  if (type === 'rect' && layer.corner != null) {
+  if ((type === 'rect' || photo) && layer.corner != null) {
     if (!Number.isFinite(layer.corner)) report.error('geometry.corner', path + '/corner');
     else result.corner = clamp(layer.corner, 0, Math.min(w, h) / 2);
+  }
+  if (imagePaint && opacity > 0 && opacity < 1 && result.stroke?.opacity > 0) {
+    report.warn('paint.opacity-overlap', path);
   }
   return result;
 }
 
-function groupTree(elements, groups, path, report, fonts) {
+function groupTree(elements, groups, path, report, fonts, sources) {
   const textUsage = { units: 0, sourceRuns: 0, runs: 0 };
   const root = [];
   const byGroup = new Map(), ids = new Set();
@@ -229,10 +244,10 @@ function groupTree(elements, groups, path, report, fonts) {
         report.warn('group.legacy-label', at + '/groupId');
       } else report.error('group.missing', at + '/groupId');
     }
-    const node = projectLayer(layer, at, report, fonts, textUsage);
+    const node = projectLayer(layer, at, report, fonts, textUsage, sources);
     if (node) layers.push({ node, groupId: layer.groupId || null, index: i });
   }
-  if (byGroup.size + layers.length > EXCHANGE_LIMITS.nodes) report.error('graph.node-budget', path);
+  if (byGroup.size + layers.length > (sources ? FIGMA_EXCHANGE_LIMITS.nodes : EXCHANGE_LIMITS.nodes)) report.error('graph.node-budget', path);
 
   for (const group of byGroup.values()) {
     let next = group.node.id;
@@ -274,7 +289,7 @@ function groupTree(elements, groups, path, report, fonts) {
   return root;
 }
 
-function project(snapshot, { createdAt, slideIndex, resolveFontFace } = {}) {
+function project(snapshot, { createdAt, slideIndex, resolveFontFace } = {}, sources) {
   const report = collect();
   const canvas = selectedCanvas(snapshot, slideIndex, report);
   if (!canvas) return { report };
@@ -293,14 +308,14 @@ function project(snapshot, { createdAt, slideIndex, resolveFontFace } = {}) {
       if (typeof font?.family === 'string') custom.add(font.family.toLowerCase());
     }
   }
-  const nodes = groupTree(elements, groups, canvasPath, report, { custom, resolve: resolveFontFace });
+  const nodes = groupTree(elements, groups, canvasPath, report, { custom, resolve: resolveFontFace }, sources);
   const background = solid(canvas.background, guardedAlpha(canvas.backgroundAlpha, canvasPath + '/backgroundAlpha', report),
     canvasPath + '/background', report);
   return {
     report,
     value: {
       format: EXCHANGE_FORMAT, version: EXCHANGE_VERSION, minReader: EXCHANGE_VERSION, createdAt,
-      producer: { id: 'kartochnaya', version: 'f4a.1' }, requiredCapabilities: [], diagnostics: report.result(),
+      producer: { id: 'kartochnaya', version: sources ? 'f5a.1' : 'f4a.1' }, requiredCapabilities: [], diagnostics: report.result(),
       documents: [{ id: document.id, name: title, kind, slides: [{ id: slideId, name, width, height, background, nodes }] }],
       assets: [],
     },
@@ -327,4 +342,21 @@ export function projectKartochnayaSnapshot(snapshot, options) {
 /** Project and encode with the repository's existing v1 core. */
 export function encodeKartochnayaSnapshot(snapshot, options) {
   return checked(snapshot, options, encodeExchange);
+}
+
+/** Encode one selected canvas with bounded local raster processing. */
+export async function encodeKartochnayaSnapshotWithImages(snapshot, options = {}) {
+  const sources = new Map();
+  const { report, value } = project(snapshot, options, sources);
+  if (report.failed()) return { ok: false, diagnostics: report.result() };
+  try {
+    value.assets = await materializeImages(sources, options, report);
+    value.requiredCapabilities = [...new Set(value.assets.map(asset => asset.mime === 'image/png' ? 'raster.png' : 'raster.jpeg'))].sort();
+    value.diagnostics = report.result();
+    const result = encodeExchange(value, { limits: FIGMA_EXCHANGE_LIMITS });
+    return { ok: true, ...result, diagnostics: [...value.diagnostics, ...result.warnings] };
+  } catch (error) {
+    if (!(error instanceof ExchangeError)) throw error;
+    return { ok: false, diagnostics: [...report.result(), error.diagnostic] };
+  }
 }

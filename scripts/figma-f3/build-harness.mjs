@@ -18,6 +18,7 @@ h1 { font-size: clamp(1.35rem, 5vw, 2rem); }
 label, button { display: block; margin: .75rem 0; }
 input, select, button { font: inherit; max-width: 100%; }
 button { padding: .45rem .7rem; }
+[hidden] { display: none; }
 #diagnostics { padding-left: 1.25rem; overflow-wrap: anywhere; }
 </style>
 </head>
@@ -31,6 +32,7 @@ button { padding: .45rem .7rem; }
 <select id="canvas" disabled></select>
 <p id="status" role="status">Выберите файл.</p>
 <ul id="diagnostics" aria-label="Диагностика экспорта"></ul>
+<button id="cancel" type="button" hidden>Отменить подготовку</button>
 <button id="download" type="button" disabled>Скачать .kartofx</button>
 </main>
 <script>${code.replace(/<\/script/gi, '<\\/script')}</script>

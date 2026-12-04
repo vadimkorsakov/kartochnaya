@@ -116,6 +116,18 @@ jobs:
           "$PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH" --version
       - name: Install Playwright Firefox
         run: npx playwright install --with-deps firefox
+      - name: Exchange v1 File and Blob in Chromium and Firefox
+        run: npm run test:exchange:browser
+      - name: Generate exchange v1 examples and measurements
+        run: |
+          npm run exchange:samples
+          npm run exchange:bench -- dist/exchange-v1/measurements.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exchange-v1-samples
+          path: dist/exchange-v1/
+          if-no-files-found: error
+          retention-days: 30
       - name: Fetch fixed WYSIWYG profiling comparisons
         run: git fetch --no-tags origin a07c1a60cca9d53a1a199c1572000f4395b86942 cecc9f16aca98471aa90e580a018f3912f27142a
       - name: WYSIWYG selection and measured palette scenario in both browsers

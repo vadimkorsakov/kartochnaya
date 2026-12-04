@@ -1,4 +1,4 @@
-import { normalizeParagraphRuns } from '../../model/paragraph-style.mjs';
+import { normalizeParagraphRuns, textParagraphs } from '../../model/paragraph-style.mjs';
 import { underlineDefaults } from '../../model/rich-text.mjs';
 import { resolveTextCase, textGraphemes } from '../../model/text-case.mjs';
 import { normalizeTypography } from '../../model/text-typography.mjs';
@@ -55,20 +55,25 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
   if (normalizeTypography(layer.typography)?.enabled) report.error('text.typography', path + '/typography');
   if (layer.fontVariationSettings || layer.fontAxes) report.error('text.variable-font', path + '/fontFamily');
   if (value.includes('\r')) report.error('text.line-ending', path + '/text');
-  if (Array.isArray(layer.paragraphRuns) && layer.paragraphRuns.length > EXCHANGE_LIMITS.runsPerLayer) {
-    report.error('text.paragraph-budget', path + '/paragraphRuns');
-  } else if (normalizeParagraphRuns(value, layer.paragraphRuns).some(run => run.style.listKind)) {
-    report.error('text.paragraph', path + '/paragraphRuns');
-  }
+  const paragraphs = projectLists(layer, value, path, report);
   const spans = richTextSpans(layer);
   const solid = (layer.fillType ?? 'solid') === 'solid';
   const baseCase = resolveTextCase(layer.textCase);
   const styleOf = (style, mode, text, at) => {
     if (style.strokeWidth > 0) report.error('text.stroke', at);
     if (style.baselineShift !== 'normal') report.error('text.baseline-shift', at);
-    if (solid && style.underline && (style.strikethrough || Object.entries(style.underlineDetails ?? {})
-      .some(([key, value]) => value !== underlineDefaults[key]))) {
-      report.error('text.decoration', at);
+    let underline;
+    if (solid && style.underline) {
+      const details = { ...underlineDefaults, ...style.underlineDetails };
+      if (style.strikethrough || details.thickness !== 'auto' || details.offset !== 'auto') {
+        report.error('text.decoration', at);
+      }
+      const pattern = details.style === 'solid' ? undefined : details.style.toUpperCase();
+      const color = details.color !== 'inherit' || details.opacity !== 'inherit' ? makeFill({
+        textColor: details.color === 'inherit' ? style.textColor : details.color,
+        fillOpacity: details.opacity === 'inherit' ? style.fillOpacity : details.opacity,
+      }, at + '/underlineDetails') : undefined;
+      if (pattern || color) underline = { ...(pattern && { pattern }), ...(color && { color }) };
     }
     const fill = solid ? makeFill(style, at) : undefined;
     return {
@@ -77,6 +82,7 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
       ...(fill && { fill }),
       decoration: solid && style.underline ? 'UNDERLINE' : solid && style.strikethrough ? 'STRIKETHROUGH' : 'NONE',
       textCase: caseStyle(mode, text, at, report),
+      ...(underline && { underline }),
     };
   };
 
@@ -109,10 +115,37 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
     }
   }
   if (widened) report.warn('text.grapheme-ownership', path + '/textRuns');
-  if (runs.length > EXCHANGE_LIMITS.runsPerLayer || (textUsage.runs += runs.length) > EXCHANGE_LIMITS.runs) {
+  const combinedRuns = runs.length + paragraphs.length;
+  if (combinedRuns > EXCHANGE_LIMITS.runsPerLayer || (textUsage.runs += combinedRuns) > EXCHANGE_LIMITS.runs) {
     report.error('text.run-budget', path + '/textRuns');
   }
   const align = ({ __proto__: null, center: 'CENTER', right: 'RIGHT', justify: 'JUSTIFIED' })[layer.textAlign] ?? 'LEFT';
   const vertical = ({ __proto__: null, middle: 'CENTER', bottom: 'BOTTOM' })[layer.verticalAlign] ?? 'TOP';
-  return { value, base, runs, align, vertical };
+  return { value, base, runs, align, vertical, ...(paragraphs.length && { paragraphs }) };
+}
+
+function projectLists(layer, value, path, report) {
+  const at = path + '/paragraphRuns';
+  if (Array.isArray(layer.paragraphRuns) && layer.paragraphRuns.length > EXCHANGE_LIMITS.runsPerLayer) {
+    report.error('text.paragraph-budget', at);
+    return [];
+  }
+  const styles = new Map(normalizeParagraphRuns(value, layer.paragraphRuns).map(({ start, style }) => [start, style]));
+  if (![...styles.values()].some(style => style.listKind)) return [];
+  const lists = [];
+  let previousList;
+  for (const { start, end } of textParagraphs(value)) {
+    const style = styles.get(start);
+    const kind = style?.listKind;
+    if (kind) {
+      const startAtOne = style.listStart === undefined || style.listStart === 1 && previousList !== 'ordered';
+      const supported = start < end && startAtOne && Object.keys(style).every(key =>
+        key === 'listKind' || key === 'listStart' ||
+        key === 'listMarkerScale' && ['auto', 100].includes(style.listMarkerScale));
+      if (!supported) report.error('text.paragraph', at, String(start));
+      else lists.push({ start, end, list: kind === 'bullet' ? 'UNORDERED' : 'ORDERED' });
+    }
+    previousList = kind;
+  }
+  return lists;
 }

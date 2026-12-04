@@ -51,7 +51,7 @@ jobs:
           node fixtures/generate.mjs decode fixtures/figma-desktop.f0.json dist/acceptance
           FIGMA_F0_ACCEPTANCE_DIR="$PWD/dist/acceptance" npm test
           npm run build
-      - name: Test F2 through F5a in the browser
+      - name: Test F2, F3, F4a, F5a and F4b in the browser
         run: |
           if command -v google-chrome >/dev/null; then
             export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
@@ -69,6 +69,10 @@ jobs:
         run: |
           git fetch origin "$BASE_SHA"
           git diff --check "$BASE_SHA" HEAD
+      - name: Verify the prior v1.0 reader
+        run: |
+          git fetch origin 8cd1110a1d2402bb72932330cbfad92fa7abedc6
+          node scripts/figma-f4b/compatibility.mjs
       - name: Stage F4a instructions and combined development plugin
         run: bash scripts/figma-f4a/package.sh
       - uses: actions/upload-artifact@v4
@@ -84,5 +88,20 @@ jobs:
         with:
           name: figma-f5a-raster
           path: dist/figma-f5a-raster/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Stage F4b and the joint Desktop acceptance kit
+        run: bash scripts/figma-f4b/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figma-f4b-typography
+          path: dist/figma-f4b-typography/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figma-nightly-acceptance
+          path: dist/figma-nightly-acceptance/
           if-no-files-found: error
           retention-days: 30

@@ -6,10 +6,12 @@ export type Font = { family: string; style: string };
 export type TextStyle = {
   font: Font; size: number; fill?: Solid; lineHeight: 'auto' | number; letterSpacing: number;
   decoration: 'NONE' | 'UNDERLINE' | 'STRIKETHROUGH'; textCase?: 'ORIGINAL' | 'UPPER' | 'LOWER';
+  underline?: { pattern?: 'DOTTED' | 'WAVY'; color?: Solid };
 };
 export type Text = {
   value: string; base: TextStyle; runs: (TextStyle & { start: number; end: number })[];
   align: 'LEFT' | 'CENTER' | 'RIGHT' | 'JUSTIFIED'; vertical: 'TOP' | 'CENTER' | 'BOTTOM';
+  paragraphs?: { start: number; end: number; list: 'ORDERED' | 'UNORDERED' }[];
 };
 type Common = { id: string; name: string; visible: boolean; locked: boolean };
 type Leaf = Common & { w: number; h: number; transform: Matrix; opacity: number };

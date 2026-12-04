@@ -1,6 +1,6 @@
 const identity = () => [[1, 0, 0], [0, 1, 0]];
 
-export function mockHost({ imageBytes, fontNames, send = () => {} } = {}) {
+export function mockHost({ imageBytes, fontNames, imageDimensions, send = () => {} } = {}) {
   const handlers = new Map(), nodes = [], images = new Map();
   const stats = { creates: 0, imageCalls: 0, loads: [], commits: 0, removes: [], fontsLists: 0 };
   const faults = {};
@@ -115,8 +115,8 @@ export function mockHost({ imageBytes, fontNames, send = () => {} } = {}) {
       stats.imageCalls++;
       const png = bytes[0] !== 255;
       const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      const width = png ? view.getUint32(16) : 17;
-      const height = png ? view.getUint32(20) : 13;
+      const { width, height } = imageDimensions?.(bytes) ??
+        (png ? { width: view.getUint32(16), height: view.getUint32(20) } : { width: 17, height: 13 });
       const hash = 'mock-image-' + stats.imageCalls;
       const image = { hash, getSizeAsync: async () => ({ width: width + (faults.imageSize || 0), height }),
         getBytesAsync: async () => bytes };

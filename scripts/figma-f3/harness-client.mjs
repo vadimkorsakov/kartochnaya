@@ -1,13 +1,15 @@
 import { EXCHANGE_LIMITS, ExchangeError } from '../../src/exchange/index.mjs';
 import { contextFor, parseJson } from '../../src/exchange/data.mjs';
-import { encodeKartochnayaSnapshot } from '../../src/exchange/adapters/kartochnaya-export.mjs';
+import { encodeKartochnayaSnapshotWithImages } from '../../src/exchange/adapters/kartochnaya-export.mjs';
+import { transcodeWebP, validatePixels } from '../figma-f5a/browser-raster.mjs';
 
 const file = document.querySelector('#file');
 const status = document.querySelector('#status');
 const chooseCanvas = document.querySelector('#canvas');
 const list = document.querySelector('#diagnostics');
 const download = document.querySelector('#download');
-let revision = 0, snapshot, ready;
+const cancel = document.querySelector('#cancel');
+let revision = 0, snapshot, ready, processing;
 
 const messages = {
   'snapshot.document': 'Нужен JSON отдельной карточки или шаблона КАРТОЧНОЙ.',
@@ -18,7 +20,13 @@ const messages = {
   'layer.mask-or-link': 'Слой содержит маску, обтравку или ссылку на контур.',
   'layer.effects': 'Слой содержит эффекты.',
   'layer.blend': 'Режим наложения вне профиля F3.',
-  'paint.unsupported': 'Пока поддерживается сплошная заливка или её отсутствие.',
+  'paint.unsupported': 'Эта заливка вне поддерживаемого профиля.',
+  'image.data-url': 'Изображение должно быть встроенным PNG, JPEG или WebP.',
+  'image.base64': 'Повреждённые данные изображения.',
+  'image.transcoded': 'WebP преобразован в PNG.',
+  'image.webp-animation': 'Анимированный WebP вне поддерживаемого профиля.',
+  'image.exif': 'Изображение содержит EXIF вне поддерживаемого профиля.',
+  'image.jpeg-profile': 'Используйте JPEG baseline с одним проходом или PNG.',
   'paint.opacity-overlap': 'В месте перекрытия заливки и штриха может отличаться композитинг.',
   'group.legacy-label': 'Имя старой группы получено из записи слоя.',
   'group.interleaved': 'Потомки группы перемежаются со слоями вне группы.',
@@ -35,25 +43,51 @@ function display(diagnostics) {
   }));
 }
 function reset() {
+  processing?.abort();
+  processing = undefined;
   ready = undefined;
+  cancel.hidden = true;
   download.disabled = true;
+  delete status.dataset.processingMs;
   display([]);
 }
-function convert() {
+async function convert() {
   reset();
   if (!snapshot) return;
-  const result = encodeKartochnayaSnapshot(snapshot, {
-    slideIndex: Number(chooseCanvas.value), createdAt: new Date().toISOString(),
-  });
-  display(result.diagnostics);
-  if (!result.ok) {
-    status.textContent = 'Холст отклонён. Файл обмена не создан.';
-    return;
+  const controller = new AbortController();
+  processing = controller;
+  const start = performance.now();
+  status.textContent = 'Подготовка пакета…';
+  cancel.hidden = false;
+  try {
+    const result = await encodeKartochnayaSnapshotWithImages(snapshot, {
+      slideIndex: Number(chooseCanvas.value), createdAt: new Date().toISOString(),
+      signal: controller.signal, transcodeWebP, validatePixels,
+    });
+    if (processing !== controller) return;
+    status.dataset.processingMs = String(performance.now() - start);
+    display(result.diagnostics);
+    if (!result.ok) {
+      status.textContent = 'Холст отклонён. Файл обмена не создан.';
+      return;
+    }
+    ready = result.bytes;
+    status.textContent = 'Пакет готов. Холсты: ' + result.usage.slides + ' · Слои: ' + result.usage.nodes;
+    download.disabled = false;
+  } catch {
+    if (processing === controller) status.textContent = 'Не удалось подготовить файл обмена.';
+  } finally {
+    if (processing === controller) {
+      processing = undefined;
+      cancel.hidden = true;
+    }
   }
-  ready = result.bytes;
-  status.textContent = 'Пакет готов. Холсты: ' + result.usage.slides + ' · Слои: ' + result.usage.nodes;
-  download.disabled = false;
 }
+
+cancel.addEventListener('click', () => {
+  reset();
+  status.textContent = 'Подготовка пакета отменена.';
+});
 
 file.addEventListener('change', async () => {
   const request = ++revision;
@@ -88,7 +122,7 @@ file.addEventListener('change', async () => {
       chooseCanvas.append(option);
     }
     chooseCanvas.disabled = count < 2;
-    convert();
+    void convert();
   } catch (error) {
     if (request !== revision) return;
     if (error instanceof ExchangeError) display([error.diagnostic]);

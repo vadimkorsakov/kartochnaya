@@ -54,9 +54,10 @@ export function eligibleWysiwyg(e, locked=false, available=()=>true, compatible=
 
 // Canonical layer + the editor's existing session history own all confirmed data.
 // Unknown DOM remains on screen until explicit recovery; it is never persisted.
-export function createWysiwygSession({host, element, history, onChange, onFallback, onRecovery, available=()=>true, compatible=()=>false, layout=()=>null, fit=()=>false, viewport=()=>({width:Infinity,height:Infinity})}) {
+export function createWysiwygSession({host, element, history, onChange, onFallback, onRecovery, available=()=>true, compatible=()=>false, layout=()=>null, fit=()=>false, viewport=()=>({width:Infinity,height:Infinity}), nativeTransactions=false, nativeParagraphs}) {
  let layer=element, composing=false, fallback=null, pasteText=null, confirmedHTML, confirmedSource, caseProjection=null, inactive=false;
  const safe={phase:'confirmed', deferred:false};
+ let nativeEdit=null, nativeTimer, recoverySelection=null;
  let savedSelection=null, savedAffinity=null, projectedRows=null, preview=null, verticalX=null;
  const abort=new AbortController(), listen=(name,fn)=>host.addEventListener(name,fn,{signal:abort.signal});
  const baselineOffsets=new Map();
@@ -86,6 +87,7 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
  function releaseOverlay(){overlay.remove();overlay.width=overlay.height=1;host.classList.remove('wysiwyg-canvas-ink');}
  function syncOverlay(nextDensity=density){
   density=nextDensity;
+  if(nativeParagraphs)return;
   if(inactive||fallback||composing){overlay.style.display='none';host.classList.remove('wysiwyg-canvas-ink');return;}
   const inkLayer=preview?.draft||layer;
   const projection=decorationProjection?.value===inkLayer?decorationProjection.layout:layout(inkLayer),active=needsCanvasInk(projection);
@@ -107,7 +109,21 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
   paintHorizontalTextPass(c,inkLayer,projection,'fill');paintHorizontalTextPass(c,inkLayer,projection,'stroke');
  }
  function selectionInside(){const s=getSelection();return host.contains(s.anchorNode)&&host.contains(s.focusNode);}
- function stop(reason){clearPointerGesture();pasteText=null;fallback=reason;safe.phase='recovery-required';syncOverlay();if(!inactive)onRecovery(reason);}
+ function stop(reason){clearPointerGesture();clearTimeout(nativeTimer);recoverySelection=nativeEdit?.selection??recoverySelection;nativeEdit=null;pasteText=null;fallback=reason;safe.phase='recovery-required';syncOverlay();if(!inactive)onRecovery(reason);}
+ function installProjection(value,selection,affinity,draft,hadFocus,display){
+  if(!draft){
+   const next=structuredClone(value);
+   for(const key of Object.keys(element))delete element[key];Object.assign(element,next);layer=element;
+  }
+  confirmedSource=layer.text;caseProjection=display||null;confirmedHTML=host.innerHTML;
+  syncOverlay();
+  // setBaseAndExtent can focus contenteditable and blur a panel input.
+  savedSelection={...selection};savedAffinity=affinity;
+  if(hadFocus){
+   if(document.activeElement!==host)host.focus({preventScroll:true});
+   restoreSavedSelection();
+  }
+ }
  function project(value,selection,affinity=null,{draft=false}={}){pointerEpoch++;clearPointerGesture();selectingWithPointer=false;
   verticalX=null;
   // Probe measurements also attach temporary DOM nodes. Capture the owner
@@ -125,6 +141,17 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
   // them. Soft wraps add no characters. A hard LF lives in its preceding row.
   const projection=layout(value);
   if(!projection?.rows?.length)throw Error('Text layout unavailable');
+  // The isolated native-transaction lab can supply a source-only paragraph
+  // projection. Model, validation, history and recovery stay in this session.
+  if(nativeParagraphs){
+   if(!nativeTransactions||(projection.caseProjection&&projection.caseProjection.text!==value.text))throw Error('Native paragraphs require a source projection');
+   const nodes=nativeParagraphs(value,base,spans);
+   if(nodes.map(node=>node.textContent).join('')!==value.text)throw Error('Incomplete native paragraph projection');
+   if(nodes.length!==host.childNodes.length||nodes.some((node,i)=>!node.isEqualNode(host.childNodes[i])))host.replaceChildren(...nodes);
+   projectedRows=projection.rows;
+   installProjection(value,selection,null,draft,hadFocus,null);
+   return;
+  }
   const canvasInk=needsCanvasInk(projection);
   const nodes=[],boundaries=new WeakMap();
   const display=projection.caseProjection;
@@ -191,15 +218,11 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
   // its current Range, particularly when a trailing LF gains a caret sentinel.
   // Capture ownership BEFORE the DOM change and restore it only for a session
   // that already owned focus. Inspector/color fields must keep their focus.
-  if(!draft){
-   const next=structuredClone(value);
-   for(const key of Object.keys(element))delete element[key];Object.assign(element,next);layer=element;
-  }
   Object.assign(host.style,{font:richTextFont(base),fontKerning:'normal',lineHeight:heights[0],letterSpacing:base.letterSpacing+'px'});
   projectedRows=projection.rows;nativeBoundaries=boundaries;
   host.replaceChildren(...nodes);
   if(!host.childNodes.length)host.append(document.createTextNode(''));
-  if(!layer.text||layer.text.endsWith('\n')){const br=document.createElement('br');br.dataset.caretSentinel='';nodes.at(-1).lastChild.append(br);}
+  if(!value.text||value.text.endsWith('\n')){const br=document.createElement('br');br.dataset.caretSentinel='';nodes.at(-1).lastChild.append(br);}
   if(display||projection.paragraphs||value.autoFontSize){
    // Inline boxes preserve native caret affinity. Correct subpixel
    // accumulation across the independently rounded margins of long rows.
@@ -218,16 +241,7 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
     if(Math.abs(correction)>=1/64)span.style.left=correction+'px';
    }
   }
-  confirmedSource=layer.text;caseProjection=display||null;confirmedHTML=host.innerHTML;
-  syncOverlay();
-  // setBaseAndExtent focuses contenteditable in Chromium and would blur a
-  // numeric/HEX input (emitting change in the middle of its input callback).
-  // Keep the range in UTF-16 while a panel owns focus; restore on host focus.
-  savedSelection={...selection};savedAffinity=affinity;
-  if(hadFocus){
-   if(document.activeElement!==host)host.focus({preventScroll:true});
-   restoreSavedSelection();
-  }
+  installProjection(value,selection,affinity,draft,hadFocus,display);
  }
  function matchesProjection(){return layer.text===confirmedSource&&host.innerHTML===confirmedHTML&&readText()===(caseProjection?.text??confirmedSource);}
  function clean(){try{return !composing&&!fallback&&!safe.deferred&&matchesProjection();}catch{return false;}}
@@ -237,17 +251,26 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
   // and Undo/Redo must use the same canonical fontSize.
   if(value.autoFontSize)fit(value);
   const origin=structuredClone(layer);
-  project(value,after);
+  try{project(value,after);}
+  catch(error){
+   if(nativeTransactions){
+    for(const key of Object.keys(element))delete element[key];
+    Object.assign(element,origin);
+   }
+   throw error;
+  }
   recordInlineHistory(history,origin,caret(before));
   const previousIndex=history.index;
   recordInlineHistory(history,value,caret(after));
   // A confirmed input is distinct while editing, but adjacent inputs can be
   // grouped into one document-history step when the session closes.
   if(history.index!==previousIndex)history.states[history.index].action=action;
+  if(action==='native-input')clearNativeEdit();
   onChange();
  }
- function travel(direction){finishPreview();if(!clean()){stop('История недоступна до восстановления ввода');return;}const previousIndex=history.index,state=moveInlineHistory(history,direction);if(state){try{project(state.element,state.caret);onChange();}catch{history.index=previousIndex;stop('Шрифт или проекция недоступны для истории');}}}
+ function travel(direction){if(nativeTransactions&&(composing||nativeEdit))return;finishPreview();if(!clean()){stop('История недоступна до восстановления ввода');return;}const previousIndex=history.index,state=moveInlineHistory(history,direction);if(state){try{project(state.element,state.caret);onChange();}catch{history.index=previousIndex;stop('Шрифт или проекция недоступны для истории');}}}
  function requestFallback(reason){
+  if(nativeTransactions&&(composing||nativeEdit))return false;
   if(!clean()){stop('Нужно восстановить подтверждённый ввод');return false;}
   finishPreview();
   let selection;try{selection=rememberSelection();}catch{stop('Не удалось сохранить выделение');return false;}
@@ -334,6 +357,7 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
   onChange();return true;
  }
  function applyStyle(patch,{key,final=false,range=true}={}){
+  if(nativeTransactions&&(composing||nativeEdit))return false;
   if(!clean()||safe.phase!=='confirmed'||inactive){stop('Нужно восстановить подтверждённый ввод');return true;}
   let selection;try{selection=rememberSelection();}catch{return false;}
   if(range&&selection.anchor===selection.focus)return false;
@@ -470,7 +494,8 @@ const clearPointerGesture=()=>{const p=pointerGesture;pointerGesture=null;listDr
   // A real click chooses a NEW caret. In Firefox the host can gain focus
   // after hit-testing; restoring the previously saved range would undo it.
   // Programmatic and keyboard focus still restore the saved selection.
-  pointerRefocus=event.isTrusted&&event.pointerType==='mouse'&&event.isPrimary&&event.button===0;
+  pointerRefocus=event.isTrusted&&(nativeParagraphs||event.pointerType==='mouse')&&event.isPrimary&&event.button===0;
+  if(nativeParagraphs)return;
   if(!event.isTrusted||event.pointerType!=='mouse'||!event.isPrimary||event.button!==0||event.altKey||event.ctrlKey||event.metaKey)return;
   const list=layer.paragraphRuns?.length&&clean()&&listHit(event.clientX,event.clientY);
   if(list){
@@ -567,7 +592,7 @@ const clearPointerGesture=()=>{const p=pointerGesture;pointerGesture=null;listDr
 
 listen('pointerdown',()=>{verticalX=null;});
 listen('keydown',event=>{
- if(composing||event.isComposing||event.altKey||!clean())return;
+ if(nativeParagraphs||composing||event.isComposing||event.altKey||!clean())return;
  const key=event.key,modified=event.ctrlKey||event.metaKey,vertical=['ArrowUp','ArrowDown'].includes(key);
  if(!['ArrowLeft','ArrowRight','Home','End','ArrowUp','ArrowDown'].includes(key)||(modified&&key.startsWith('Arrow')))return;
  finishPreview();let c;try{c=readSelection();}catch{return;}
@@ -619,8 +644,27 @@ for(const type of ['copy','cut'])listen(type,event=>{
   catch{stop('Text projection unavailable');}
  }
 });
- listen('compositionstart',()=>{composing=true;safe.deferred=true;safe.phase='composing';syncOverlay();onRecovery('IME: завершите композицию, затем восстановите подтверждённый текст');});
- listen('compositionend',()=>{composing=false;if(inactive)host.contentEditable='false';stop('Результат IME требует явного восстановления');});
+ // The opt-in is used by the isolated research harness. The regular editor
+ // continues to require explicit recovery for desktop composition.
+ listen('compositionstart',()=>{
+  if(nativeTransactions&&!inactive){
+   if(!nativeEdit&&!composing&&!preview&&clean())nativeEdit=captureNativeEdit();
+   else if(nativeEdit)nativeEdit.invalid=true;
+   composing=true;safe.deferred=true;safe.phase='composing';syncOverlay();return;
+  }
+  composing=true;safe.deferred=true;safe.phase='composing';syncOverlay();onRecovery('IME: завершите композицию, затем восстановите подтверждённый текст');
+ });
+ listen('compositionend',event=>{
+  composing=false;
+  if(inactive)host.contentEditable='false';
+  if(!nativeTransactions||inactive||!nativeEdit){stop('Результат IME требует явного восстановления');return;}
+  nativeEdit.data=event.data;
+  safe.phase='native-pending';
+  // Some engines report the terminal input on either side of compositionend.
+  // Give the current event sequence one task. A later mutation needs its own
+  // beforeinput, just like ordinary typing.
+  nativeTimer=setTimeout(finishNativeEdit,0);
+ });
 function index(){
  let text='';const points=new Map(),leaves=[];
  function visit(node){
@@ -681,8 +725,9 @@ function readSelection(normalize=false){
  }
  const c={anchor,focus};if(!validSelection(c))throw Error('Invalid selection');return c;
 }
-function saveNativeSelection(){
- savedSelection=readSelection(!selectingWithPointer&&!pointerGesture);
+function saveNativeSelection(normalize=!selectingWithPointer&&!pointerGesture){
+ savedSelection=readSelection(normalize);
+ if(nativeParagraphs){savedAffinity=null;return;}
  const selection=getSelection(),nodes=[...host.children];
  const upstream=(node,offset)=>{
   const index=nodes.indexOf(node.parentElement.closest('[data-wysiwyg-row]'));
@@ -715,11 +760,95 @@ function restoreSavedSelection(){
  const a=upstream(anchor,savedAffinity?.anchor),f=upstream(focus,savedAffinity?.focus);
  setSelection(anchor,focus,f<0?null:f,a<0?null:a);
 }
-listen('focusout',()=>{if(selectionInside()&&clean()){try{saveNativeSelection();}catch{}}});
+listen('focusout',()=>{if(nativeEdit)nativeEdit.invalid=true;if(selectionInside()&&clean()){try{saveNativeSelection();}catch{}}});
 listen('focus',()=>{if(!pointerRefocus&&validSelection(savedSelection)&&clean())restoreSavedSelection();});
+
+const nativeCompositionTypes=new Set(['insertCompositionText','deleteCompositionText','deleteByComposition','insertFromComposition']);
+const graphemeBoundary=(text,offset)=>offset===text.length||graphemes.segment(text).containing(offset)?.index===offset;
+function captureNativeEdit(event){
+ if(!clean()||document.activeElement!==host||!selectionInside()||(caseProjection&&caseProjection.text!==layer.text))return null;
+ try{
+  saveNativeSelection(false);
+  const selection={...savedSelection}, ranges=event?.getTargetRanges()??[];
+  if(ranges.length>1)return null;
+  let {start,end}=caret(selection);
+  if(ranges.length){
+   const map=index(),range=ranges[0];
+   start=domPointToDisplay(map,range.startContainer,range.startOffset);
+   end=domPointToDisplay(map,range.endContainer,range.endOffset);
+  }else if(event?.inputType==='insertReplacementText')return null;
+  if(start>end||![start,end].every(offset=>graphemeBoundary(layer.text,offset)))return null;
+  return {selection,affinity:savedAffinity,start,end,source:layer.text,snapshot:JSON.stringify(layer),type:event?.inputType,data:event?.data};
+ }catch{return null;}
+}
+function nativeResult(edit){
+ const {source,start,end,data}=edit;
+ if(typeof data!=='string'||!data.length||!data.isWellFormed()||/[\r\n]/u.test(data))return null;
+ const text=source.slice(0,start)+data+source.slice(end),offset=start+data.length;
+ return graphemeBoundary(text,offset)?{text,offset}:null;
+}
+function clearNativeEdit(){nativeEdit=null;safe.deferred=false;safe.phase='confirmed';}
+function confirmNativeEdit(edit,result){
+ const selection={anchor:result.offset,focus:result.offset};
+ if(result.text===edit.source){
+  project(structuredClone(layer),selection);
+  clearNativeEdit();return;
+ }
+ const next=replaceText(layer,edit.start,edit.end,edit.data);
+ if(!compatible(next))throw Error('Unsupported projection');
+ commit(next,edit.selection,selection,'native-input');
+}
+function finishNativeEdit(){
+ clearTimeout(nativeTimer);
+ const edit=nativeEdit;
+ if(!edit||inactive||composing)return;
+ try{
+  if(edit.invalid||document.activeElement!==host||JSON.stringify(layer)!==edit.snapshot)throw Error();
+  if(edit.type&&!edit.input)throw Error();
+  // The browser is evidence for one frozen replacement, never the source of
+  // styles or a guessed diff. Verify the complete indexed text and the caret.
+  const map=index(),actual=map.text,result=nativeResult(edit);
+  if(!edit.type&&edit.data===''&&actual===edit.source){
+   project(structuredClone(layer),edit.selection,edit.affinity);
+   clearNativeEdit();
+  }else{
+   if(!result||actual!==result.text)throw Error();
+   const native=getSelection(),offset=domPointToDisplay(map,native.focusNode,native.focusOffset);
+   if(!native.isCollapsed||offset!==result.offset)throw Error();
+   confirmNativeEdit(edit,result);
+  }
+ }catch{stop('Не удалось подтвердить нативное изменение');}
+}
+function matchesCompositionIntent(event){
+ return nativeCompositionTypes.has(event.inputType)||
+  (event.inputType==='insertText'&&!composing&&event.data===nativeEdit.data);
+}
+function handleNativeBeforeInput(event){
+ if(composing||nativeEdit&&!nativeEdit.type){
+  if(nativeEdit&&!matchesCompositionIntent(event)){
+   nativeEdit.invalid=true;
+   if(event.cancelable&&!event.isComposing)event.preventDefault();
+  }
+  return true;
+ }
+ if(nativeEdit)finishNativeEdit();
+ if(!((event.inputType==='insertText'&&!event.cancelable)||event.inputType==='insertReplacementText')||event.isComposing||fallback)return false;
+ const edit=captureNativeEdit(event),result=edit&&nativeResult(edit);
+ if(event.cancelable)event.preventDefault();
+ if(!result){stop('Нет подтверждённого диапазона или текста замены');return true;}
+ if(event.cancelable){
+  try{confirmNativeEdit(edit,result);}catch{recoverySelection=edit.selection;stop('Не удалось подтвердить замену текста');}
+ }else{
+  nativeEdit=edit;safe.deferred=true;safe.phase='native-pending';
+  nativeTimer=setTimeout(finishNativeEdit,0);
+ }
+ return true;
+}
 listen('beforeinput',e=>{
- finishPreview();
+ if(!nativeTransactions)finishPreview();
  if(inactive){if(e.cancelable&&!composing&&!e.isComposing)e.preventDefault();return;}
+ if(nativeTransactions&&!composing&&!nativeEdit)finishPreview();
+ if(nativeTransactions&&handleNativeBeforeInput(e))return;
  {
   if(safe.phase==='recovery-required'){if(e.cancelable&&!composing&&!e.isComposing)e.preventDefault();return;}
   if(composing||e.isComposing){safe.deferred=true;safe.phase='composing';return;}
@@ -745,6 +874,9 @@ listen('beforeinput',e=>{
  try{if(!matchesProjection()){stop('DOM differs from confirmed projection');return;}selection=readSelection(true);}
  catch{stop('unsupported DOM');return;}
  let start=Math.min(selection.anchor,selection.focus),end=Math.max(selection.anchor,selection.focus);
+ if(nativeTransactions&&![start,end].every(offset=>graphemeBoundary(layer.text,offset))){
+  e.preventDefault();stop('Выделение разделяет составной символ');return;
+ }
  // replaceText expands surrogate boundaries; refuse a split-pair caret rather
  // than restoring an offset inconsistent with the required min(anchor,focus)+1.
  const split=i=>i>0&&i<layer.text.length&&/[\uD800-\uDBFF]/.test(layer.text[i-1])&&/[\uDC00-\uDFFF]/.test(layer.text[i]);
@@ -791,6 +923,7 @@ listen('beforeinput',e=>{
  // Match native textarea/plaintext newline semantics for Windows clipboard.
  const inserted=e.inputType.startsWith('delete')?'':typeof data==='string'?data.replace(/\r\n?/g,'\n'):data;
  if(typeof inserted!=='string'){stop('input without plaintext context');return;}
+ if(nativeTransactions&&!inserted.isWellFormed()){stop('Некорректная последовательность UTF-16');return;}
  try{
   const next=replaceText(layer,start,end,inserted);
   const structural=(layer.paragraphRuns?.length||next.paragraphRuns?.length)&&
@@ -799,7 +932,12 @@ listen('beforeinput',e=>{
   safe.phase='confirmed';
  }catch{stop('Text projection unavailable');}
 });
-listen('input',()=>{
+listen('input',event=>{
+ if(nativeEdit){
+  if(nativeEdit.type)nativeEdit.input=event.inputType===nativeEdit.type&&event.data===nativeEdit.data&&!event.isComposing;
+  else if(!matchesCompositionIntent(event))nativeEdit.invalid=true;
+  return;
+ }
  if(inactive||composing||safe.deferred)return;
  // Canceled controlled intents may still be followed by a redundant input.
  // Any actual DOM mutation without a confirmed intent remains recoverable.
@@ -809,13 +947,13 @@ listen('input',()=>{
 
  host.contentEditable='plaintext-only';host.classList.remove('hidden');
  const initial={anchor:layer.text.length,focus:layer.text.length};project(structuredClone(layer),initial);recordInlineHistory(history,layer,caret(initial));
- return {get composing(){return composing;},travel,readSelection,rememberSelection,setSelection(...args){clearPointerGesture();return setSelection(...args);},requestFallback,clean,applyRangeStyle,applyLayerStyle,
+ return {get composing(){return composing;},get phase(){return safe.phase;},travel,readSelection,rememberSelection,setSelection(...args){if(nativeTransactions&&safe.deferred)return;clearPointerGesture();return setSelection(...args);},requestFallback,clean,applyRangeStyle,applyLayerStyle,
   changeBaselineShift:value=>changeGraphemeStyle(applyBaselineShift,value),changeTextCase:value=>changeGraphemeStyle(applyTextCase,value),applyUnderlineStyle,cancelUnderlinePreview:cancelStyleDraft,finishPreview,syncOverlay,
   applyParagraphProjection,cancelParagraphPreview(){if(preview?.paragraph)cancelStyleDraft();},
   owns:value=>!inactive&&layer===value,
-  preserve(){pointerEpoch++;clearPointerGesture();inactive=true;releaseOverlay();if(!composing)host.contentEditable='false';},
+  preserve(){pointerEpoch++;clearPointerGesture();clearTimeout(nativeTimer);nativeEdit=null;inactive=true;releaseOverlay();if(!composing)host.contentEditable='false';},
   focus(){host.focus({preventScroll:true});},
-  recover(){if(composing)return false;fallback=null;safe.deferred=false;safe.phase='confirmed';project(structuredClone(layer),{anchor:layer.text.length,focus:layer.text.length});onChange();return true;},
-  dispose(){pointerEpoch++;clearPointerGesture();abort.abort();releaseOverlay();host.classList.add('hidden');}
+  recover(){if(composing||nativeEdit)return false;fallback=null;safe.deferred=false;safe.phase='confirmed';project(structuredClone(layer),recoverySelection??{anchor:layer.text.length,focus:layer.text.length});recoverySelection=null;onChange();return true;},
+  dispose(){pointerEpoch++;clearPointerGesture();clearTimeout(nativeTimer);nativeEdit=null;inactive=true;abort.abort();releaseOverlay();host.classList.add('hidden');}
  };
 }

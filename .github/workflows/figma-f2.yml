@@ -1,0 +1,71 @@
+name: Figma F2 development artifact
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'integrations/figma/**'
+      - 'src/exchange/**'
+      - 'scripts/exchange/**'
+      - 'research/figma-integration/**'
+      - 'docs/figma-integration/15-figma-development.md'
+      - '.github/workflows/figma-f2.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: figma-f2-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  development:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            integrations/figma/package-lock.json
+            research/figma-integration/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix integrations/figma
+      - run: npm run build --prefix integrations/figma
+      - name: Verify the build without development controls
+        working-directory: integrations/figma
+        run: |
+          node build.mjs --no-qa
+          ! grep -F 'dev.fault' dist-no-qa/main.js
+          ! grep -F 'id="fault"' dist-no-qa/ui.html
+      - run: npm run fixtures --prefix integrations/figma
+      - run: npm test --prefix integrations/figma
+      - name: Run the bundled iframe and sandbox
+        run: |
+          if command -v google-chrome >/dev/null; then
+            export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
+          else
+            npx playwright install --with-deps chromium
+          fi
+          npm run test:browser --prefix integrations/figma
+      - run: npm run test:exchange
+      - name: Regress the F0 adapter, Desktop fixture and messaging
+        working-directory: research/figma-integration
+        run: |
+          npm ci
+          node fixtures/generate.mjs decode fixtures/figma-desktop.f0.json dist/acceptance
+          FIGMA_F0_ACCEPTANCE_DIR="$PWD/dist/acceptance" npm test
+          npm run build
+      - run: git diff HEAD^ HEAD --check
+      - name: Stage instructions
+        run: |
+          cp docs/figma-integration/15-figma-development.md integrations/figma/dist/README.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figma-f2-development
+          path: integrations/figma/dist/
+          if-no-files-found: error
+          retention-days: 30

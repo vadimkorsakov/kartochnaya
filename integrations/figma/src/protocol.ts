@@ -1,0 +1,128 @@
+import { EXCHANGE_LIMITS } from '../../../src/exchange/index.mjs';
+import { sha256Hex } from '../../../src/exchange/zip.mjs';
+import { GateError } from './model.ts';
+
+export const VERSION = 1;
+export const CHUNK = 128 * 1024;
+export const MAX_BYTES = 24 * 1024 ** 2;
+export const PNG_BYTES = 8 * 1024 ** 2;
+export const IDLE_MS = 15_000;
+export const PREFLIGHT_MS = 60_000;
+export const LIMITS = {
+  archiveBytes: MAX_BYTES, nodes: 1500, diagnostics: 128,
+  imageDimension: 4096, imagePixels: 8 * 1024 ** 2,
+};
+if (MAX_BYTES > EXCHANGE_LIMITS.archiveBytes) throw new Error('archive budget');
+export const FONT_FACES = 48;
+export const PROBE_SIZES = [1, 4, 8, 16, 24].map(mib => mib * 1024 ** 2);
+const integer = (low: number, high: number) => (v: unknown): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= low && v <= high;
+const length = (max: number, min = 0) => (v: unknown): v is string =>
+  typeof v === 'string' && v.length >= min && v.length <= max;
+const pattern = (re: RegExp) => (v: unknown): v is string => typeof v === 'string' && re.test(v);
+const equal = <const T extends string | number | boolean>(...values: T[]) => (v: unknown): v is T => values.includes(v as T);
+type Guard<T> = (v: unknown) => v is T;
+type Type<G> = G extends Guard<infer T> ? T : never;
+const optional = <T>(guard: Guard<T>): Guard<T | undefined> => (v): v is T | undefined => v === undefined || guard(v);
+const array = <T>(guard: Guard<T>, max: number): Guard<T[]> => (v): v is T[] =>
+  Array.isArray(v) && v.length <= max && Array.from(v).every(guard);
+const object = <S extends Record<string, Guard<unknown>>>(schema: S): Guard<{ [K in keyof S]: Type<S[K]> }> =>
+  (v): v is { [K in keyof S]: Type<S[K]> } => {
+    if (!v || typeof v !== 'object' || Object.getPrototypeOf(v) !== Object.prototype) return false;
+    const value = v as Record<string, unknown>;
+    return Object.keys(value).every(key => Object.prototype.hasOwnProperty.call(schema, key)) &&
+      Object.entries(schema).every(([key, guard]) => guard(value[key]));
+  };
+
+const position = integer(0, MAX_BYTES);
+const counter = integer(0, 1_000_000_000);
+const positive = integer(1, MAX_BYTES);
+const hash = pattern(/^[a-f0-9]{64}$/);
+export const sessionId = pattern(/^[a-f0-9]{32}$/);
+const bytes = (v: unknown): v is Uint8Array => v instanceof Uint8Array && v.length > 0 && v.length <= CHUNK &&
+  v.byteLength === v.length && v.buffer.byteLength === v.length && v.byteOffset === 0;
+const font = object({ family: length(200, 1), style: length(200, 1) });
+const mapping = object({ from: font, to: font });
+const missing = object({ face: font, reason: equal('family', 'style', 'load') });
+const diagnostic = object({ code: pattern(/^[a-z][a-z0-9.-]{0,79}$/), path: length(512), detail: optional(length(320)) });
+const summary = object({
+  documents: array(object({ name: length(400), slides: array(object({
+    name: length(400), width: integer(1, 8192), height: integer(1, 8192),
+  }), 64) }), 16),
+  nodes: integer(0, 1500), assets: integer(0, 128),
+});
+const metric = object({
+  name: equal('decode-ms', 'pixel-ms', 'host-image-ms', 'font-ms', 'font-loads', 'apply-ms', 'rollback-ms', 'encode-ms'),
+  value: integer(0, 3_600_000),
+});
+export type Metric = Type<typeof metric>;
+export type Mapping = Type<typeof mapping>;
+export type Missing = Type<typeof missing>;
+export type Summary = Type<typeof summary>;
+export type Fault = '' | 'first' | 'append' | 'group' | 'commit';
+
+const envelope = { v: equal(VERSION), session: sessionId, request: counter, seq: counter };
+const message = <K extends string, S extends Record<string, Guard<unknown>>>(kind: K, schema: S) =>
+  object({ ...envelope, kind: equal(kind), ...schema });
+const commands = [
+  message('hello', {}),
+  message('start', { action: equal('import', 'probe'), size: positive, sha: hash }),
+  message('chunk', { offset: position, bytes }),
+  message('finish', {}),
+  message('map', { mappings: array(mapping, FONT_FACES) }),
+  message('apply', { revision: counter, acceptWarnings: equal(true, false), fault: equal('', 'first', 'append', 'group', 'commit') }),
+  message('cancel', {}),
+  message('export', { format: equal('kartofx', 'png') }),
+  message('pull', { offset: position }),
+  message('received', { sha: hash }),
+] as const;
+const events = [
+  message('welcome', { dev: equal(true, false) }),
+  message('context', {}),
+  message('ack', { offset: position }),
+  message('progress', { phase: equal('preflight', 'pixels', 'images', 'fonts', 'applying', 'exporting'), done: counter, total: counter }),
+  message('review', { revision: counter, summary, diagnostics: array(diagnostic, 224),
+    metrics: array(metric, 10), missing: array(missing, FONT_FACES) }),
+  message('download', { size: positive, sha: hash, format: equal('kartofx', 'png', 'probe') }),
+  message('data', { offset: position, bytes }),
+  message('done', { count: counter, diagnostics: array(diagnostic, 224), metrics: array(metric, 10) }),
+  message('error', { diagnostics: array(diagnostic, 224), metrics: array(metric, 10) }),
+] as const;
+export type Command = Type<typeof commands[number]>;
+export type Event = Type<typeof events[number]>;
+type Body<T> = T extends unknown ? Omit<T, keyof typeof envelope> : never;
+export type CommandBody = Body<Command>;
+export type EventBody = Body<Event>;
+export const command = (v: unknown): v is Command => commands.some(guard => guard(v));
+export const event = (v: unknown): v is Event => events.some(guard => guard(v));
+
+export class Transfer {
+  readonly bytes: Uint8Array;
+  offset = 0;
+
+  constructor(size: number, readonly sha: string) {
+    if (!positive(size)) throw new GateError('transport.size');
+    this.bytes = new Uint8Array(size);
+  }
+
+  append(offset: number, chunk: Uint8Array) {
+    if (offset !== this.offset || !bytes(chunk) || chunk.length !== Math.min(CHUNK, this.bytes.length - offset)) {
+      throw new GateError('transport.sequence');
+    }
+    this.bytes.set(chunk, offset);
+    this.offset += chunk.length;
+  }
+
+  finish() {
+    if (this.offset !== this.bytes.length) throw new GateError('transport.incomplete');
+    if (sha256Hex(this.bytes) !== this.sha) throw new GateError('transport.hash');
+    return this.bytes;
+  }
+}
+
+export function nextChunk(payload: Uint8Array, offset: number) {
+  if (offset < 0 || offset >= payload.length) throw new GateError('transport.sequence');
+  return payload.slice(offset, offset + CHUNK);
+}
+
+export { sha256Hex };

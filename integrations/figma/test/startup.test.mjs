@@ -20,9 +20,9 @@ for (const [directory, qa] of [['dist', true], ['dist-no-qa', false]]) {
   test(directory + '/main.js boots and exchanges packages with no Intl', { timeout: 15_000 }, async t => {
     const messages = [], shown = [], handlers = [];
     const context = vm.createContext({ setTimeout, clearTimeout }, { codeGeneration: { strings: false, wasm: false } });
-    vm.runInContext('delete globalThis.Intl', context);
+    vm.runInContext('delete globalThis.Intl; delete globalThis.WebAssembly', context);
     for (const name of ['Intl', 'window', 'document', 'navigator', 'crypto', 'TextEncoder', 'TextDecoder',
-      'Buffer', 'process', 'require', 'module', 'XMLHttpRequest', 'fetch', 'AbortController']) {
+      'Buffer', 'process', 'require', 'module', 'XMLHttpRequest', 'fetch', 'AbortController', 'WebAssembly', 'Worker']) {
       assert.equal(vm.runInContext(JSON.stringify(name) + ' in globalThis', context), false, name);
     }
 
@@ -150,7 +150,7 @@ for (const [directory, qa] of [['dist', true], ['dist-no-qa', false]]) {
     if (qa) {
       const { report } = await waitFor('sha-benchmark-result');
       assert.match(report, /66d1eaa2ad16db81f230a6bdb3eb2e11743254d61354fe2648412d77bf51b7e0/);
-      assert.match(report, /Web Crypto=absent/);
+      assert.match(report, /Web Crypto=absent \| WebAssembly=undefined \| Worker=undefined/);
       assert.match(report, /fast-sha256 1.3.0/);
       assert.match(report, /asmcrypto\.js 2.3.2/);
       assert.equal(messages.filter(message => message.request === request && message.kind === 'sha-benchmark-progress').length, 13);

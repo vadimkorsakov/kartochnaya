@@ -25,21 +25,28 @@ test('QA SHA-256 agrees with standard vectors, Node and exchange on exact Uint8A
     bytes.set(randomBytes(size));
     vectors.push({ bytes, sha: nodeHash(bytes) });
   }
-  const measures = await shaBenchmarkImplementations();
-  for (const { name, measure } of measures) {
+  const implementations = (await shaBenchmarkImplementations()).map(({ name, measure }) => ({
+    name,
+    digest: async (bytes: Uint8Array<ArrayBuffer>) => (await measure(bytes, Date.now, checkpoint)).hex,
+  }));
+  implementations.push({
+    name: 'Web Crypto',
+    digest: async bytes => Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex'),
+  });
+  for (const { name, digest } of implementations) {
     await t.test(name, async () => {
       for (const { bytes, sha } of vectors) {
         assert.equal(sha256Hex(bytes), sha);
-        assert.equal((await measure(bytes, Date.now, checkpoint)).hex, sha, String(bytes.length));
+        assert.equal(await digest(bytes), sha, String(bytes.length));
       }
       const bytes = input();
-      const original = (await measure(bytes, Date.now, checkpoint)).hex;
+      const original = await digest(bytes);
       bytes[bytes.length - 1] = 0xff;
-      const corrupted = (await measure(bytes, Date.now, checkpoint)).hex;
+      const corrupted = await digest(bytes);
       assert.notEqual(corrupted, original);
       assert.equal(corrupted, nodeHash(bytes));
       bytes.fill(0);
-      assert.equal((await measure(bytes, Date.now, checkpoint)).hex, original);
+      assert.equal(await digest(bytes), original);
     });
   }
 });

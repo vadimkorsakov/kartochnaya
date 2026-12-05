@@ -3,8 +3,11 @@ import { decodeBrowserRaster } from './browser-raster.ts';
 import { asDiagnostic, fontKey, GateError, type Asset, type Diagnostic } from './model.ts';
 import {
   CHUNK, event, IDLE_MS, LIMITS, MAX_BYTES, nextChunk, PNG_BYTES, PREFLIGHT_MS, PROBE_CHUNKS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
+  SHA_BENCHMARK_SIZES, SHA_BENCHMARK_TIMEOUT_MS,
   type ChunkSize, type CommandBody, type Event, type Fault, type Mapping, type Metric, type Missing,
 } from './protocol.ts';
+
+declare const __F2_DEV__: boolean;
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const file = element<HTMLInputElement>('file');
@@ -17,17 +20,20 @@ const png = element<HTMLButtonElement>('png');
 const download = element<HTMLButtonElement>('download');
 const probe = document.querySelector<HTMLButtonElement>('#probe');
 const inspect = document.querySelector<HTMLButtonElement>('#inspect');
+const shaBenchmark = __F2_DEV__ ? element<HTMLButtonElement>('sha-benchmark') : null;
+const shaReport = __F2_DEV__ ? element<HTMLTextAreaElement>('sha-report') : null;
+const shaCopy = __F2_DEV__ ? element<HTMLButtonElement>('sha-copy') : null;
 const status = element('status');
 const progress = element<HTMLProgressElement>('progress');
 const review = element('review');
 const session = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 
 type Format = 'kartofx' | 'png' | 'probe';
-type State = 'reading' | 'sending' | 'preflight' | 'ready' | 'applying' | 'exporting' | 'downloading' | 'cancel-pending';
+type State = 'reading' | 'sending' | 'preflight' | 'ready' | 'applying' | 'exporting' | 'downloading' | 'cancel-pending' | 'benchmarking';
 type Review = Extract<Event, { kind: 'review' }>;
 type FaceInput = { entry: Missing; family: HTMLInputElement; style: HTMLInputElement };
 type Operation = {
-  id: number; inSeq: number; outSeq: number; state: State; scope: 'import' | 'inspect' | Format; signal: AbortController;
+  id: number; inSeq: number; outSeq: number; state: State; scope: 'import' | 'inspect' | 'benchmark' | Format; signal: AbortController;
   expectedOffset: number; upload?: Uint8Array; received?: Transfer; result?: Uint8Array<ArrayBuffer>; format?: Format;
   probe?: { chunk: ChunkSize; prepare: number; hash: number; copy: number; ack: number; upload: number;
     download: number; waitingSince: number; roundTripSince: number };
@@ -79,6 +85,7 @@ const explanations: Record<string, string> = {
   'export.unsupported': 'В выделении есть свойство вне диагностического профиля F2.',
   'dev.text-selection': 'Выберите один текстовый слой внутри тестовой карточки.',
   'dev.text-report-size': 'Отчёт выбранного слоя превышает диагностический лимит.',
+  ...(__F2_DEV__ && { 'dev.sha256-mismatch': 'Реализации SHA‑256 вернули разные хеши. Сравнение остановлено.' }),
   'dev.fault': 'Сработал выбранный тестовый сбой.',
 };
 
@@ -121,6 +128,7 @@ function controls() {
   exportButton.disabled = png.disabled = !connected || !!op;
   if (probe) probe.disabled = !connected || !!op;
   if (inspect) inspect.disabled = !connected || !!op;
+  if (shaBenchmark) shaBenchmark.disabled = !dev || !!op;
   apply.disabled = !awaitingDecision || Boolean(op?.review?.missing.length || op?.dirty ||
     (op?.review?.diagnostics.length && !accept.checked));
   cancel.disabled = !op || op.state === 'cancel-pending' || op.state === 'applying';
@@ -258,7 +266,7 @@ function requestCancel(op: Operation) {
   op.result = undefined;
   send(op, { kind: 'cancel' });
   setStatus('Ожидание подтверждения отмены…');
-  watchdog(op, IDLE_MS);
+  watchdog(op, __F2_DEV__ && op.scope === 'benchmark' ? PREFLIGHT_MS : IDLE_MS);
   controls();
 }
 
@@ -345,7 +353,15 @@ function receive(message: Event) {
     return;
   }
   if (op.state === 'cancel-pending') return;
-  if (message.kind === 'inspection' && dev && op.scope === 'inspect' && op.state === 'exporting') {
+  if (__F2_DEV__ && message.kind === 'sha-benchmark-progress' && dev && op.state === 'benchmarking' && message.done <= message.total) {
+    progress.max = message.total;
+    progress.value = message.done;
+    setStatus('Сравнение SHA‑256 в основном контексте… ' + message.done + ' / ' + message.total);
+  } else if (__F2_DEV__ && message.kind === 'sha-benchmark-result' && dev && op.state === 'benchmarking' && shaReport && shaCopy) {
+    shaReport.value = message.report;
+    shaReport.hidden = shaCopy.hidden = false;
+    terminal(op, 'Сравнение SHA‑256 завершено.');
+  } else if (message.kind === 'inspection' && dev && op.scope === 'inspect' && op.state === 'exporting') {
     element('report').textContent = message.report;
     terminal(op, 'Диагностика текстового слоя готова.');
   } else if (message.kind === 'ack' && op.state === 'sending' && op.upload && message.offset === op.expectedOffset) {
@@ -510,6 +526,36 @@ inspect?.addEventListener('click', () => {
   send(op, { kind: 'inspect' });
   watchdog(op, PREFLIGHT_MS);
 });
+
+if (__F2_DEV__ && shaBenchmark && shaReport && shaCopy) {
+  shaBenchmark.addEventListener('click', () => {
+    if (current || !dev) return;
+    const size = Number(element<HTMLSelectElement>('sha-size').value) * 1024 ** 2;
+    if (!SHA_BENCHMARK_SIZES.includes(size)) return;
+    shaReport.value = '';
+    shaReport.hidden = shaCopy.hidden = true;
+    shaCopy.textContent = 'Скопировать отчёт';
+    const op = begin('benchmark', 'benchmarking');
+    setStatus('Подготовка сравнения SHA‑256…');
+    send(op, { kind: 'sha-benchmark', size });
+    watchdog(op, SHA_BENCHMARK_TIMEOUT_MS + IDLE_MS);
+  });
+  shaCopy.addEventListener('click', async () => {
+    const report = shaReport.value;
+    try {
+      await navigator.clipboard.writeText(report);
+    } catch {
+      if (shaReport.value !== report) return;
+      shaReport.focus();
+      shaReport.select();
+      if (!document.execCommand('copy')) {
+        shaCopy.textContent = 'Нажмите Ctrl+C или ⌘C';
+        return;
+      }
+    }
+    if (shaReport.value === report) shaCopy.textContent = 'Скопировано';
+  });
+}
 
 probe?.addEventListener('click', () => {
   if (current || !connected || !dev) return;

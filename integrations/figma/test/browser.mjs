@@ -181,6 +181,26 @@ try {
   assert.ok(inspection.ranges.every(item => !Object.hasOwn(item, 'characters')));
   scenarios.push('read-only diagnostics for selected text');
 
+  const beforeBenchmark = await page.evaluate(() => host.stats.creates);
+  const sentBeforeBenchmark = await page.evaluate(() => sent.length);
+  await ui.locator('#sha-size').selectOption('1');
+  await ui.getByRole('button', { name: 'Сравнить SHA‑256' }).click();
+  await wait('Сравнение SHA‑256 завершено');
+  const shaReport = await ui.getByRole('textbox', { name: 'Отчёт SHA‑256' }).inputValue();
+  assert.match(shaReport, /SHA-256 66d1eaa2ad16db81f230a6bdb3eb2e11743254d61354fe2648412d77bf51b7e0/);
+  assert.match(shaReport, /Web Crypto=verified/);
+  assert.equal(shaReport.split('\n').filter(line => line.includes('медиана') && line.includes('min/max')).length, 5);
+  assert.deepEqual(await page.evaluate(at => sent.slice(at).map(({ kind, bytes }) => [kind, bytes]), sentBeforeBenchmark),
+    [['sha-benchmark', undefined]]);
+  assert.equal(await page.evaluate(() => host.stats.creates), beforeBenchmark);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await ui.getByRole('button', { name: 'Скопировать отчёт' }).click();
+  await ui.getByRole('button', { name: 'Скопировано', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), shaReport);
+  const environment = 'Chromium ' + browser.version() + ', bundled iframe UI and sandbox with mock Figma host';
+  await writeFile(new URL('../dist/sha-benchmark-chromium.txt', import.meta.url), environment + '\n' + shaReport + '\n');
+  scenarios.push('host SHA-256 comparison, matching digests and copied report without byte transport');
+
   const benchmark = process.env.FIGMA_TRANSPORT_BENCHMARK === '1';
   const sizes = benchmark ? [0.0625, 0.25, 1, 5, 10, 24] : [1, 4, 8, 16, 24];
   async function probeOnce(mib, chunkKiB) {
@@ -207,7 +227,7 @@ try {
   }
   assert.deepEqual(errors, []);
   await writeFile(new URL('../dist/browser-measurements.json', import.meta.url), JSON.stringify({
-    environment: 'Chromium ' + browser.version() + ', bundled iframe UI and sandbox with mock Figma host',
+    environment,
     scenarios,
     metrics,
   }, null, 2) + '\n');

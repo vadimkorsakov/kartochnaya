@@ -3,6 +3,8 @@ import { sha256Hex } from '../../../src/exchange/zip.mjs';
 import { GateError } from './model.ts';
 import { FIGMA_EXCHANGE_LIMITS } from '../../../src/exchange/adapters/figma-profile.mjs';
 
+declare const __F2_DEV__: boolean;
+
 export const VERSION = 1;
 export const CHUNK = 128 * 1024;
 export const MAX_BYTES = FIGMA_EXCHANGE_LIMITS.archiveBytes;
@@ -14,6 +16,8 @@ if (MAX_BYTES > EXCHANGE_LIMITS.archiveBytes) throw new Error('archive budget');
 export const FONT_FACES = 48;
 export const PROBE_SIZES = [64, 256, 1024, 4096, 5120, 8192, 10240, 16384, 24576].map(kib => kib * 1024);
 export const PROBE_CHUNKS = [CHUNK, 256 * 1024, 512 * 1024, 1024 * 1024] as const;
+export const SHA_BENCHMARK_SIZES = [1_048_576, 4_194_304, 8_388_608, 25_165_824];
+export const SHA_BENCHMARK_TIMEOUT_MS = 300_000;
 export type ChunkSize = typeof PROBE_CHUNKS[number];
 const integer = (low: number, high: number) => (v: unknown): v is number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= low && v <= high;
@@ -75,6 +79,9 @@ const commands = [
   message('apply', { revision: counter, acceptWarnings: equal(true, false), fault: equal('', 'first', 'append', 'group', 'commit') }),
   message('cancel', {}),
   message('inspect', {}),
+  ...(typeof __F2_DEV__ === 'undefined' || __F2_DEV__ ? [
+    message('sha-benchmark', { size: equal(...SHA_BENCHMARK_SIZES) }),
+  ] : []),
   message('export', { format: equal('kartofx', 'png') }),
   message('pull', { offset: position }),
   message('received', { sha: hash }),
@@ -83,6 +90,10 @@ const events = [
   message('welcome', { dev: equal(true, false) }),
   message('context', {}),
   message('inspection', { report: length(24_000, 1) }),
+  ...(typeof __F2_DEV__ === 'undefined' || __F2_DEV__ ? [
+    message('sha-benchmark-progress', { done: integer(0, 15), total: integer(12, 15) }),
+    message('sha-benchmark-result', { report: length(2_000, 1) }),
+  ] : []),
   message('ack', { offset: position }),
   message('progress', { phase: equal('preflight', 'pixels', 'images', 'fonts', 'applying', 'exporting'), done: counter, total: counter }),
   message('review', { revision: counter, summary, diagnostics: array(diagnostic, 224),

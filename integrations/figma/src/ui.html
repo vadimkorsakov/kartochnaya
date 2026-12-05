@@ -31,6 +31,7 @@ input[type=file] { max-width: 100%; }
 #diagnostics, #review { margin-top: 8px; overflow-wrap: anywhere; }
 #diagnostics ul, #canvases { margin: 4px 0 7px; padding-left: 18px; }
 code, #report { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
+.dev textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; font: 11px/1.5 ui-monospace, monospace; }
 #fonts label { display: grid; gap: 2px; min-width: 0; }
 #fonts input { width: 100%; }
 .fontRow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -93,6 +94,15 @@ code, #report { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere;
   </div>
   <button id="inspect" type="button" disabled>Снять параметры выбранного текста</button>
   <pre id="report" aria-live="polite"></pre>
+  <div class="row">
+    <label>Объём для SHA‑256 <select id="sha-size">
+      <option value="1">1 МиБ</option><option value="4">4 МиБ</option>
+      <option value="8">8 МиБ</option><option value="24">24 МиБ</option>
+    </select></label>
+    <button id="sha-benchmark" type="button" disabled>Сравнить SHA‑256</button>
+  </div>
+  <textarea id="sha-report" aria-label="Отчёт SHA‑256" rows="8" readonly hidden></textarea>
+  <button id="sha-copy" type="button" hidden>Скопировать отчёт</button>
 </details>
 <!-- DEV_END -->
 <script>/* SCRIPT */</script>

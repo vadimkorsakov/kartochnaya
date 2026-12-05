@@ -145,6 +145,21 @@ for (const [directory, qa] of [['dist', true], ['dist-no-qa', false]]) {
       assert.equal((await waitFor('error')).diagnostics[0].code, 'dev.disabled');
     }
 
+    const benchmarkSize = 1024 ** 2;
+    open('sha-benchmark', { size: benchmarkSize });
+    if (qa) {
+      const { report } = await waitFor('sha-benchmark-result');
+      assert.match(report, /66d1eaa2ad16db81f230a6bdb3eb2e11743254d61354fe2648412d77bf51b7e0/);
+      assert.match(report, /Web Crypto=absent/);
+      assert.match(report, /fast-sha256 1.3.0/);
+      assert.match(report, /asmcrypto\.js 2.3.2/);
+      assert.equal(messages.filter(message => message.request === request && message.kind === 'sha-benchmark-progress').length, 13);
+    } else {
+      assert.doesNotMatch(html, /id="sha-benchmark"/);
+      assert.doesNotMatch(main, /fast-sha256|asmcrypto\.js/);
+      assert.ok(messages.every(message => message.request !== request));
+    }
+
     const raster = read('../dist/fixtures/png-jpeg.kartofx');
     const rasterFrame = await importPackage(raster);
     assert.equal(host.stats.imageCalls, 2);

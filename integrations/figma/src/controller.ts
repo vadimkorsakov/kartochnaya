@@ -1,10 +1,11 @@
 import { asDiagnostic, checkpoint, GateError, type Diagnostic } from './model.ts';
 import { applyImport } from './import.ts';
 import { inspectText } from './qa-text.ts';
+import { runShaBenchmark } from './qa-sha.ts';
 import { exportPackage, exportPng } from './export.ts';
 import { contextKey, planImport, type Plan } from './preflight.ts';
 import {
-  CHUNK, command, IDLE_MS, nextChunk, PREFLIGHT_MS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
+  CHUNK, command, IDLE_MS, nextChunk, PREFLIGHT_MS, PROBE_SIZES, SHA_BENCHMARK_TIMEOUT_MS, sha256Hex, Transfer, VERSION,
   type ChunkSize, type Command, type EventBody, type Mapping, type Metric,
 } from './protocol.ts';
 
@@ -12,8 +13,8 @@ declare const __F2_DEV__: boolean;
 
 type Operation = {
   request: number; context: string; inputSeq: number; outputSeq: number; timer?: ReturnType<typeof setTimeout>;
-  state: 'receiving' | 'preflight' | 'review' | 'applying' | 'exporting' | 'sending';
-  signal: { aborted: boolean }; cancelReason?: string; running: boolean; action: 'import' | 'export' | 'probe';
+  state: 'receiving' | 'preflight' | 'review' | 'applying' | 'exporting' | 'sending' | 'benchmarking';
+  signal: { aborted: boolean }; cancelReason?: string; running: boolean; action: 'import' | 'export' | 'probe' | 'benchmark';
   input?: Transfer; output?: { bytes: Uint8Array; sha: string; offset: number };
   probe?: { chunk: ChunkSize; appendMs: number; sliceMs: number; hashMs: number };
   plan?: Plan; revision: number; ready: boolean; warnings: Diagnostic[]; metrics: Metric[]; count: number;
@@ -27,7 +28,7 @@ export function controller(api: PluginAPI, dev: boolean) {
   };
   const emit = (op: Operation, body: EventBody) => post(body, op.request, op.outputSeq++);
   const current = (op: Operation) => !closed && active === op &&
-    (op.action === 'probe' || op.context === contextKey(api));
+    (op.action === 'probe' || op.action === 'benchmark' || op.context === contextKey(api));
   const terminate = (op: Operation, body: EventBody) => {
     if (active !== op) return;
     clearTimeout(op.timer);
@@ -55,9 +56,9 @@ export function controller(api: PluginAPI, dev: boolean) {
     checkpoint(op.signal);
     if (!current(op)) throw new GateError('operation.context');
   };
-  const process = async (op: Operation, run: () => Promise<void>) => {
+  const process = async (op: Operation, run: () => Promise<void>, timeout = PREFLIGHT_MS) => {
     op.running = true;
-    timer(op, PREFLIGHT_MS);
+    timer(op, timeout);
     try { await run(); }
     catch (error) { fail(op, error); }
     finally { op.running = false; }
@@ -84,13 +85,14 @@ export function controller(api: PluginAPI, dev: boolean) {
     emit(op, { kind: 'download', format, size: bytes.length, sha });
   };
 
-  function start(message: Extract<Command, { kind: 'start' | 'export' | 'inspect' }>) {
+  function start(message: Extract<Command, { kind: 'start' | 'export' | 'inspect' | 'sha-benchmark' }>) {
     if (active || message.seq !== 0 || message.request <= lastRequest) return;
     lastRequest = message.request;
     const upload = message.kind === 'start';
+    const benchmark = message.kind === 'sha-benchmark';
     const op: Operation = {
-      request: message.request, inputSeq: 1, outputSeq: 0, action: upload ? message.action : 'export',
-      context: contextKey(api), state: upload ? 'receiving' : 'exporting',
+      request: message.request, inputSeq: 1, outputSeq: 0, action: upload ? message.action : benchmark ? 'benchmark' : 'export',
+      context: benchmark ? '' : contextKey(api), state: upload ? 'receiving' : benchmark ? 'benchmarking' : 'exporting',
       signal: { aborted: false }, running: false, revision: 0, ready: false, warnings: [], metrics: [], count: 0,
     };
     active = op;
@@ -102,6 +104,20 @@ export function controller(api: PluginAPI, dev: boolean) {
       timer(op);
       emit(op, { kind: 'ack', offset: 0 });
       return;
+    }
+    if (message.kind === 'sha-benchmark') {
+      if (typeof __F2_DEV__ === 'undefined' || __F2_DEV__) {
+        if (dev) {
+          void process(op, async () => {
+            const report = await runShaBenchmark(message.size, () => demandContext(op),
+              (done, total) => emit(op, { kind: 'sha-benchmark-progress', done, total }));
+            demandContext(op);
+            terminate(op, { kind: 'sha-benchmark-result', report });
+          }, SHA_BENCHMARK_TIMEOUT_MS);
+          return;
+        }
+      }
+      throw new GateError('dev.disabled');
     }
     const selection = [...api.currentPage.selection];
     void process(op, async () => {
@@ -143,7 +159,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     }
     if (!session || message.session !== session || message.request === 0) return;
     try {
-      if (message.kind === 'start' || message.kind === 'export' || message.kind === 'inspect') {
+      if (message.kind === 'start' || message.kind === 'export' || message.kind === 'inspect' || message.kind === 'sha-benchmark') {
         start(message);
         return;
       }

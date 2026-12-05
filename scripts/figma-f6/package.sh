@@ -6,6 +6,7 @@ rm -rf -- "$target"
 mkdir -p "$target/"{plugin,F2,F3,F4a,F4b,F5a,diagnostics}
 cp integrations/figma/dist/{manifest.template.json,main.js,ui.html} "$target/plugin/"
 cp docs/figma-integration/21-figma-stabilization.md "$target/README.md"
+cp docs/figma-integration/22-figma-sha256.md "$target/F6.2-SHA256.md"
 cp docs/figma-integration/15-figma-development.md "$target/F2-installation.md"
 cp dist/figma-f3-basic-export/harness.html "$target/harness.html"
 cp integrations/figma/dist/fixtures/{minimal,desktop,missing-font,invalid-crc}.kartofx "$target/F2/"
@@ -19,6 +20,7 @@ cp dist/figma-f6-targeted/{text-position,clipping}.{kartofx,png,json,expected.js
 cp dist/figma-f6-targeted/{empty-paragraph,list-boundaries,marker-style}.{kartofx,png,json,expected.json} "$target/F4b/"
 cp scripts/figma-f6/observations/figma-api-* "$target/diagnostics/"
 cp integrations/figma/dist/browser-measurements.json "$target/diagnostics/transport-samples.json"
+cp integrations/figma/dist/sha-benchmark-chromium.txt "$target/diagnostics/"
 node scripts/figma-f6/benchmark-report.mjs "$target/diagnostics/transport-samples.json" > "$target/diagnostics/transport.md"
 cat > "$target/commits.txt" <<COMMITS
 main 4f8463a787c03b4a8966d06c33d851c29f683c08
@@ -36,7 +38,7 @@ COMMITS
   sha256sum --quiet -c SHA256SUMS
   rm -f ../figma-qa-stabilization.zip ../figma-development-plugin.zip
   zip -q -r ../figma-qa-stabilization.zip .
-  zip -q -r ../figma-development-plugin.zip plugin README.md F2-installation.md commits.txt
+  zip -q -r ../figma-development-plugin.zip plugin README.md F2-installation.md F6.2-SHA256.md commits.txt
 )
 (
   cd dist

@@ -70,6 +70,8 @@ const explanations: Record<string, string> = {
   'projection.list-markers': 'Figma задаёт вид нативных маркеров. Цвет, масштаб и отступ могут отличаться.',
   'export.text-clip-structure': 'Структура рамки обрезки была изменена. Проверьте вложенный текстовый слой.',
   'projection.text-height': 'Figma вернула некорректную высоту редактируемого текста.',
+  'projection.list-indexing': 'Не удалось определить диапазоны списка Unicode на этом хосте.',
+  'export.list-ranges': 'Figma вернула неоднозначные границы списка. Исходный слой сохранён.',
   'projection.list': 'Figma изменила границы списка. Импорт отменён.',
   'export.font-descriptor': 'Некорректное семейство, начертание или значения осей шрифта.',
   'export.font-axes': 'Изменённые оси вариативного шрифта выходят за профиль .kartofx.',

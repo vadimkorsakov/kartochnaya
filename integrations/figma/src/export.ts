@@ -28,13 +28,13 @@ function solid(paint: Paint | undefined, path: string): Solid | undefined {
 
 const TEXT_FIELDS = [
   'fontName', 'fontSize', 'fills', 'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
-  'listOptions', 'listSpacing', 'indentation', 'textDecorationStyle', 'hyperlink', 'openTypeFeatures',
+  'indentation', 'textDecorationStyle', 'hyperlink', 'openTypeFeatures',
   'textDecorationThickness', 'textDecorationOffset', 'textDecorationColor', 'textDecorationSkipInk',
 ] as const;
 
 type ExportFont = ReturnType<typeof exportFontChecks>['read'];
 
-function readText(node: TextNode, path: string, readFont: ExportFont): Text {
+function readText(api: PluginAPI, node: TextNode, path: string, readFont: ExportFont): Text {
   if (node.hasMissingFont || node.textTruncation !== 'DISABLED' || node.paragraphSpacing || node.paragraphIndent ||
       node.strokes.length || node.textAutoResize !== 'NONE' || node.hangingPunctuation || node.hangingList ||
       (node.leadingTrim && node.leadingTrim !== 'NONE')) reject(path, 'text font, sizing, paragraph, stroke or truncation');
@@ -65,7 +65,6 @@ function readText(node: TextNode, path: string, readFont: ExportFont): Text {
   };
   const runs = segments.map((segment, index) => {
     if (segment.indentation || segment.hyperlink || Object.keys(segment.openTypeFeatures ?? {}).length ||
-        (segment.listOptions.type !== 'NONE' && segment.listSpacing) ||
         (segment.textDecorationThickness && segment.textDecorationThickness.unit !== 'AUTO') ||
         (segment.textDecorationOffset && segment.textDecorationOffset.unit !== 'AUTO') ||
         segment.textDecorationSkipInk) reject(path, 'text indent, spacing, links or decoration');
@@ -82,7 +81,7 @@ function readText(node: TextNode, path: string, readFont: ExportFont): Text {
           textDecorationColor: typeof node.textDecorationColor === 'symbol' ? reject(path, 'mixed empty decoration') : node.textDecorationColor }, path + '/base')
       : reject(path, 'mixed empty text');
   const value = node.characters;
-  const paragraphs = readLists(value, segments, path);
+  const paragraphs = readLists(api, node, path);
   if (runs.length + paragraphs.length > EXCHANGE_LIMITS.runsPerLayer) throw new GateError('export.text-size', path);
   return { value, base, runs, align: node.textAlignHorizontal, vertical: node.textAlignVertical,
     ...(paragraphs.length && { paragraphs }) };
@@ -130,7 +129,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       if (scene.type === 'TEXT' || clipped) {
         const body = scene.type === 'FRAME' ? clipChild(scene, at) : scene;
         checkAppearance(body, at);
-        const text = readText(body, at, fonts.read);
+        const text = readText(api, body, at, fonts.read);
         if (clipped) text.clip = true;
         textUnits += text.value.length;
         runs += text.runs.length + (text.paragraphs?.length ?? 0);

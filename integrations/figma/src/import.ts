@@ -1,7 +1,7 @@
 import { asDiagnostic, fontKey, GateError, inverse, multiply, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
 import { observeNamedFace } from './fonts.ts';
 import { CLIP_TEXT_BOX, measureTextBox } from './text-box.ts';
-import { writeLists } from './lists.ts';
+import { assignListText, writeLists } from './lists.ts';
 import type { Plan } from './preflight.ts';
 import type { Fault, Metric } from './protocol.ts';
 
@@ -22,7 +22,7 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
   node.fontName = baseFace;
   node.textAutoResize = 'NONE';
   node.fontSize = base.size;
-  node.characters = text.value;
+  assignListText(api, node, text);
   observeNamedFace(api, baseFace, node.fontName);
   node.textAlignHorizontal = text.align;
   node.fills = base.fill ? [paint(base.fill)] : [];
@@ -54,7 +54,7 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
     }
     node.setRangeTextCase(start, end, run.textCase ?? 'ORIGINAL');
   }
-  writeLists(node, text);
+  writeLists(api, node, text);
   if (node.characters !== text.value) throw new GateError('projection.text-value');
 }
 

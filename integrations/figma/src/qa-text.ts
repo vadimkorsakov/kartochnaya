@@ -1,4 +1,5 @@
 import { textParagraphs } from '../../../src/model/paragraph-style.mjs';
+import { listIndex } from './lists.ts';
 import { fontKey, GateError } from './model.ts';
 
 export async function inspectText(api: PluginAPI) {
@@ -6,6 +7,7 @@ export async function inspectText(api: PluginAPI) {
   if (api.currentPage.selection.length !== 1 || text.type !== 'TEXT') throw new GateError('dev.text-selection');
   const segments = text.getStyledTextSegments(['fontName', 'fontSize', 'lineHeight', 'listOptions', 'listSpacing']);
   const paragraphs = textParagraphs(text.characters);
+  const scalar = listIndex(text.characters, 'scalar');
   const fonts = new Set(segments.slice(0, 20).map(run => fontKey(run.fontName)));
   if (typeof text.fontName !== 'symbol') fonts.add(fontKey(text.fontName));
   const footprint = {
@@ -30,7 +32,8 @@ export async function inspectText(api: PluginAPI) {
         const options = text.getRangeListOptions(a, b);
         return typeof options === 'symbol' ? 'MIXED' : options.type;
       };
-      return { start, end, nextStart, type: inspect(start, rangeEnd), separatorType: inspect(end, nextStart) };
+      return { start, end, nextStart, type: inspect(start, rangeEnd), separatorType: inspect(end, nextStart),
+        scalarType: inspect(scalar(start), scalar(rangeEnd)), scalarSeparatorType: inspect(scalar(end), scalar(nextStart)) };
     }),
   };
   const named = (await api.listAvailableFontsAsync()).filter(({ fontName }) => fonts.has(fontKey(fontName)))

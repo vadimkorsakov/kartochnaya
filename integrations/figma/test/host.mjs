@@ -9,6 +9,18 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
   const faults = {};
   let sequence = 0;
   let page;
+  const mixed = Symbol('mixed');
+  const nativeOffset = (value, offset) => faults.scalarList
+    ? [...value].slice(0, offset).join('').length
+    : offset;
+  const listBounds = (value, start, end) => {
+    const a = nativeOffset(value, start), b = nativeOffset(value, end);
+    if (!faults.scalarList || a === 0 && b === value.length) return [a, b];
+    const lf = value.indexOf('\n', b - 1);
+    const first = a > 0 ? value.lastIndexOf('\n', a - 1) + 1 : 0;
+    const last = lf < 0 ? value.length : lf === first ? lf + 1 : lf;
+    return [first, last];
+  };
   const resolveFace = font => {
     const variationSettings = namedVariations[JSON.stringify([font.family, font.style])];
     return variationSettings ? { ...font, variationSettings: { ...variationSettings, ...font.variationSettings } } : font;
@@ -62,11 +74,26 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
         return this.runs.find(range => range.start <= start && end <= range.end)?.fontName ?? this.fontName;
       },
       getRangeListOptions(start, end) {
-        return this.listRanges.find(range => range.start <= start && end <= range.end)?.listOptions ?? { type: 'NONE' };
+        const a = nativeOffset(this.characters, start), b = nativeOffset(this.characters, end);
+        const relevant = this.listRanges.filter(range => range.start < b && range.end > a);
+        let cursor = a;
+        const values = new Set();
+        for (const range of relevant.sort((left, right) => left.start - right.start)) {
+          if (range.start > cursor) values.add('NONE');
+          values.add(range.listOptions.type);
+          cursor = Math.max(cursor, range.end);
+        }
+        if (cursor < b) values.add('NONE');
+        return values.size > 1 ? mixed : { type: [...values][0] ?? 'NONE' };
       },
       setRangeListOptions(start, end, listOptions) {
         if (start >= end || end > this.characters.length) throw new Error('invalid list range');
         if (faults.textList) throw new Error('list setter refused');
+        [start, end] = listBounds(this.characters, start, end);
+        if (start === 0 && end === this.characters.length && listOptions.type === 'NONE') {
+          this.listRanges = [];
+          return;
+        }
         const range = this.listRanges.find(range => range.start === start && range.end === end);
         if (faults.listBleed && listOptions.type !== 'NONE' && this.characters[end] === '\n' && end + 1 < this.characters.length) {
           const nextStart = end + 1;
@@ -80,14 +107,21 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
         else this.listRanges.push({ start, end, listOptions, listSpacing: 0 });
       },
       setRangeListSpacing(start, end, value) {
-        this.listRanges.find(range => range.start === start && range.end === end).listSpacing = value;
+        const [a, b] = listBounds(this.characters, start, end);
+        this.listRanges.find(range => range.start === a && range.end === b).listSpacing = value;
       },
-      getStyledTextSegments() {
+      getRangeListSpacing(start, end) {
+        const a = nativeOffset(this.characters, start), b = nativeOffset(this.characters, end);
+        return this.listRanges.find(range => range.start <= a && b <= range.end)?.listSpacing ?? 0;
+      },
+      getStyledTextSegments(fields) {
         const styles = ['fontName', 'fontSize', 'fills', 'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
           'textDecorationSkipInk', 'textDecorationStyle', 'textDecorationColor'];
         const base = Object.fromEntries(styles.map(name => [name, this[name]]));
+        const fontRanges = fields?.length === 1 && fields[0] === 'listOptions' ? [] : this.runs;
+        const listRanges = !fields || fields.includes('listOptions') || fields.includes('listSpacing') ? this.listRanges : [];
         const points = [...new Set([0, this.characters.length,
-          ...[...this.runs, ...this.listRanges].flatMap(run => [run.start, run.end])])].sort((a, b) => a - b);
+          ...[...fontRanges, ...listRanges].flatMap(run => [run.start, run.end])])].sort((a, b) => a - b);
         return points.slice(0, -1).map((start, index) => {
           const end = points[index + 1];
           const run = this.runs.find(run => run.start <= start && end <= run.end);

@@ -199,3 +199,21 @@ test('F4b-QA-03 reports native marker fidelity and preserves strict refusal of c
     assert.ok(result.diagnostics.some(item => item.code === 'text.paragraph'));
   }
 });
+
+test('F4b-QA-01/02 calibrates scalar list offsets while keeping runs in UTF-16', async () => {
+  const host = mockHost({ fontNames: textFonts });
+  host.faults.scalarList = true;
+  const result = applyImport(host.api, await importPlan(host, encode(native)), '', () => true, []);
+  assert.equal(result.count, 1, JSON.stringify(result.diagnostics));
+  const [frame] = host.api.currentPage.children;
+  const [layer] = frame.children;
+  assert.equal(layer.characters, listSource);
+  assert.deepEqual(layer.listRanges.filter(range => range.listOptions.type !== 'NONE').map(range =>
+    ({ start: range.start, end: range.end, list: range.listOptions.type })), expectedParagraphs);
+  assert.equal(layer.runs[0].start, listSource.indexOf('Маркер'));
+  assert.equal(layer.runs[0].fontName.style, 'Bold');
+  const output = decodeExchange((await exportPackage(host.api, [frame], signal)).bytes).value;
+  assert.deepEqual(output.documents[0].slides[0].nodes[0].text.paragraphs, expectedParagraphs);
+  const reopened = decodeExchange((await exportPackage({ ...host.api }, [frame], signal)).bytes).value;
+  assert.deepEqual(reopened.documents[0].slides[0].nodes[0].text.paragraphs, expectedParagraphs);
+});

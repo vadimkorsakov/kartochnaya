@@ -17,6 +17,7 @@ cp dist/figma-f5a-raster/combined.{kartofx,png,json} dist/figma-f5a-raster/unsup
 cp dist/figma-f6-targeted/variable-font.{kartofx,png,json,expected.json} "$target/F2/"
 cp dist/figma-f6-targeted/{text-position,clipping}.{kartofx,png,json,expected.json} "$target/F4a/"
 cp dist/figma-f6-targeted/{empty-paragraph,list-boundaries,marker-style}.{kartofx,png,json,expected.json} "$target/F4b/"
+cp scripts/figma-f6/observations/figma-api-* "$target/diagnostics/"
 cp integrations/figma/dist/browser-measurements.json "$target/diagnostics/transport-samples.json"
 node scripts/figma-f6/benchmark-report.mjs "$target/diagnostics/transport-samples.json" > "$target/diagnostics/transport.md"
 cat > "$target/commits.txt" <<COMMITS

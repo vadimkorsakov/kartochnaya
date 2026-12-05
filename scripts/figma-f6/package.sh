@@ -3,13 +3,21 @@ set -euo pipefail
 
 target=dist/figma-qa-stabilization
 rm -rf -- "$target"
-mkdir -p "$target/"{plugin,F2,F3,F4a,F4b,F5a,diagnostics}
+mkdir -p "$target/"{plugin,F2,F3,F4a,F4b,F5a,Perf,diagnostics,licenses}
 cp integrations/figma/dist/{manifest.template.json,main.js,ui.html} "$target/plugin/"
-cp docs/figma-integration/21-figma-stabilization.md "$target/README.md"
+cp docs/figma-integration/21-figma-stabilization.md "$target/F6-stabilization.md"
+cp docs/figma-integration/23-figma-final-qa.md "$target/README.md"
+cp docs/figma-integration/24-figma-production-sha256.md "$target/F6.3-SHA256.md"
+cp docs/figma-integration/25-figma-merge-plan.md "$target/F6-merge-plan.md"
+cp integrations/figma/node_modules/fast-sha256/LICENSE "$target/licenses/fast-sha256-1.3.0.txt"
 cp docs/figma-integration/22-figma-sha256.md "$target/F6.2-SHA256.md"
 cp docs/figma-integration/15-figma-development.md "$target/F2-installation.md"
+for doc in F6-stabilization.md F6.2-SHA256.md F6.3-SHA256.md F6-merge-plan.md; do
+  sed -i -e 's/](22-figma-sha256.md)/](F6.2-SHA256.md)/g' -e 's/](23-figma-final-qa.md)/](README.md)/g' "$target/$doc"
+done
 cp dist/figma-f3-basic-export/harness.html "$target/harness.html"
 cp integrations/figma/dist/fixtures/{minimal,desktop,missing-font,invalid-crc}.kartofx "$target/F2/"
+cp integrations/figma/dist/fixtures/{assets-8mib,assets-18mib}.{kartofx,manifest.json} "$target/Perf/"
 cp dist/figma-f3-basic-export/{basic,geometry}.{kartofx,png,json} "$target/F3/"
 cp dist/figma-f4a-text/{mixed,missing}.{kartofx,png,json} "$target/F4a/"
 cp dist/figma-f4a-text/mixed.canvas-*.json "$target/diagnostics/"
@@ -38,7 +46,7 @@ COMMITS
   sha256sum --quiet -c SHA256SUMS
   rm -f ../figma-qa-stabilization.zip ../figma-development-plugin.zip
   zip -q -r ../figma-qa-stabilization.zip .
-  zip -q -r ../figma-development-plugin.zip plugin README.md F2-installation.md F6.2-SHA256.md commits.txt
+  zip -q -r ../figma-development-plugin.zip plugin licenses README.md F2-installation.md F6-stabilization.md F6.2-SHA256.md F6.3-SHA256.md F6-merge-plan.md commits.txt
 )
 (
   cd dist

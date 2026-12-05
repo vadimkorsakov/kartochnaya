@@ -1,11 +1,12 @@
-import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, decodeExchange, encodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
+import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
 import { checkpoint, GateError, inverse, multiply, rigid, type AbortSignal, type Document, type Node, type Solid, type Text, type TextStyle } from './model.ts';
 import { exportFontChecks } from './fonts.ts';
 import { CLIP_TEXT_BOX, clipChild } from './text-box.ts';
 import { readLists } from './lists.ts';
 import { decodeRaster } from './raster.ts';
-import { LIMITS, PNG_BYTES, sha256Hex } from './protocol.ts';
+import type { Sha256Stats } from '../../../src/exchange/sha256.mjs';
+import { LIMITS, PNG_BYTES } from './protocol.ts';
 import { tick } from './preflight.ts';
 
 const reject = (path: string, detail?: string): never => { throw new GateError('export.unsupported', path, detail); };
@@ -100,7 +101,8 @@ function checkAppearance(node: SceneNode, path: string) {
       ('effects' in node && node.effects.some(effect => effect.visible === true))) reject(path, 'mask, blend or effects');
 }
 
-export async function exportPackage(api: PluginAPI, selection: readonly SceneNode[], signal: AbortSignal) {
+export async function exportPackage(api: PluginAPI, selection: readonly SceneNode[], signal: AbortSignal, hashStats?: Sha256Stats) {
+  const started = Date.now();
   if (!selection.length || selection.length > EXCHANGE_LIMITS.documents) throw new GateError('export.selection');
   const fonts = exportFontChecks(api);
   const hashes = new Map<string, number>();
@@ -171,9 +173,11 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
   await fonts.verify();
   checkpoint(signal);
   const images = new Map<string, string>();
-  const assets = new Map<string, { bytes: Uint8Array; id: string; mime: string }>();
+  const encoder = createExchangeEncoder({ limits: LIMITS, hashStats });
+  const readMs = Date.now() - started;
+  const rasterStarted = Date.now();
   const capabilities = new Set<string>();
-  let total = 0, pixels = 0, referencedBytes = 0, referencedPixels = 0;
+  let pixels = 0, referencedBytes = 0, referencedPixels = 0;
   for (const [hash, references] of hashes) {
     await tick();
     checkpoint(signal);
@@ -194,31 +198,29 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         (referencedBytes += bytes.length * references) > EXCHANGE_LIMITS.referencedAssetBytes) {
       throw new GateError('export.asset-budget');
     }
-    const info = inspectImage(bytes, { ...EXCHANGE_LIMITS, ...LIMITS }, '/images');
-    if (!info || !info.width || !info.height || (info.mime !== 'image/png' && info.mime !== 'image/jpeg')) throw new GateError('export.image-format');
-    if (info.width !== size.width || info.height !== size.height) throw new GateError('export.image-dimensions');
-    const id = sha256Hex(bytes);
-    if (!assets.has(id)) {
-      total += bytes.length;
-      pixels += info.width * info.height;
-      if (total > EXCHANGE_LIMITS.totalAssetBytes || pixels > EXCHANGE_LIMITS.totalImagePixels) throw new GateError('export.asset-budget');
-      decodeRaster({ width: info.width, height: info.height, mime: info.mime, id, bytes });
-      assets.set(id, { id, bytes, mime: info.mime });
+    const { id, codec, width, height, mime, added } = encoder.addAsset(bytes, '/images');
+    if (width !== size.width || height !== size.height) throw new GateError('export.image-dimensions');
+    if (added) {
+      pixels += imagePixels;
+      if (pixels > EXCHANGE_LIMITS.totalImagePixels) throw new GateError('export.asset-budget');
+      decodeRaster({ width, height, mime, id, bytes });
     }
-    capabilities.add('raster.' + info.codec);
+    capabilities.add('raster.' + codec);
     images.set(hash, id);
   }
   const rekey = (node: Node): Node => node.kind === 'group' ? { ...node, children: node.children.map(rekey) } :
     node.kind !== 'text' && node.image ? { ...node, image: { ...node.image, id: images.get(node.image.id)! } } : node;
   documentList = documentList.map(doc => ({ ...doc, slides: doc.slides.map(slide => ({ ...slide, nodes: slide.nodes.map(rekey) })) }));
   const time = Date.now();
-  const encoded = encodeExchange({
+  const encoded = encoder.encode({
     format: EXCHANGE_FORMAT, ...typographyEnvelope(documentList, [...capabilities]), createdAt: new Date().toISOString(),
     producer: { id: 'figma', version: 'f2.1' }, diagnostics: [],
-    documents: documentList, assets: [...assets.values()],
-  }, { limits: LIMITS });
-  decodeExchange(encoded.bytes, { limits: LIMITS });
-  return { bytes: encoded.bytes, encodeMs: Date.now() - time, count: documentList.length };
+    documents: documentList,
+  });
+  const readbackStarted = Date.now();
+  decodeExchange(encoded.bytes, { limits: LIMITS, hashStats });
+  return { bytes: encoded.bytes, count: documentList.length, readMs, rasterMs: time - rasterStarted,
+    encodeMs: readbackStarted - time, readbackMs: Date.now() - readbackStarted };
 }
 
 export async function exportPng(selection: readonly SceneNode[], signal: AbortSignal) {

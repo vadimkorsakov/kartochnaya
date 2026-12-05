@@ -1,3 +1,4 @@
+import type { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 import { asDiagnostic, checkpoint, fontKey, GateError, rigid, type AbortSignal, type Diagnostic, type Font, type Node, type Packet } from './model.ts';
 import { decodeRaster } from './raster.ts';
@@ -100,12 +101,12 @@ export type Plan = {
   summary: Summary; diagnostics: Diagnostic[]; metrics: Metric[];
 };
 
-export async function planImport(api: PluginAPI, bytes: Uint8Array, signal: AbortSignal, progress: Progress): Promise<Plan> {
+export async function planImport(api: PluginAPI, bytes: Uint8Array, signal: AbortSignal, progress: Progress, hashStats?: Sha256Stats): Promise<Plan> {
   writable(api);
   checkpoint(signal);
   progress('preflight', 0, 1);
   let start = Date.now();
-  const result = decodeExchange(bytes, { limits: LIMITS });
+  const result = decodeExchange(bytes, { limits: LIMITS, hashStats });
   const packet = result.value as Packet;
   const metrics: Metric[] = [{ name: 'decode-ms', value: elapsed(start) }];
   const faces = new Map<string, Font>();

@@ -3,9 +3,11 @@ import test from 'node:test';
 import { bytes, combined, dataUrl, jpegWithExif, photo, snapshot } from '../../../scripts/figma-f5a/fixtures.mjs';
 import { encodeKartochnayaSnapshotWithImages as encode } from '../../../src/exchange/adapters/kartochnaya-export.mjs';
 import { EXCHANGE_LIMITS, fail } from '../../../src/exchange/data.mjs';
-import { decodeExchange } from '../../../src/exchange/index.mjs';
+import { createExchangeEncoder, decodeExchange, encodeExchange, normalizeExchange } from '../../../src/exchange/index.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
-import { sha256Hex } from '../../../src/exchange/zip.mjs';
+import { minimalFixture } from '../../../scripts/exchange/fixtures.mjs';
+import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
+import { inspectZip, sha256Hex, writeZip } from '../../../src/exchange/zip.mjs';
 import { exportPackage } from '../src/export.ts';
 import { applyImport } from '../src/import.ts';
 import { planImport } from '../src/preflight.ts';
@@ -66,4 +68,66 @@ test('F5a rejects progressive JPEG, EXIF 1/6/8 and baseline with truncated entro
     assert.equal(result.diagnostics.at(-1).code, code);
   }
   assert.equal((await encode(snapshot([photo('valid', dataUrl(jpeg, 'image/jpeg'))]), options)).ok, true);
+});
+
+test('identical live bytes under different Figma image keys are deduplicated and the next export reads new bytes', async () => {
+  const host = mockHost();
+  const first = bytes('alpha.png');
+  const second = bytes('opaque.png');
+  const frame = host.api.createFrame();
+  const shapes = Array.from({ length: 3 }, () => host.api.createRectangle());
+  for (const [index, layer] of shapes.entries()) {
+    frame.appendChild(layer);
+    const imageHash = index === 1 ? shapes[0].fills[0].imageHash : host.api.createImage(first).hash;
+    layer.fills = [{ type: 'IMAGE', scaleMode: 'FIT', imageHash }];
+  }
+  const stats = new Sha256Stats();
+  const initial = decodeExchange((await exportPackage(host.api, [frame], signal, stats)).bytes);
+  const readIds = result => result.value.documents[0].slides[0].nodes.map(node => node.image.id);
+  const firstId = sha256Hex(first), secondId = sha256Hex(second);
+  assert.deepEqual(readIds(initial), [firstId, firstId, firstId]);
+  assert.equal(initial.value.assets.length, 1);
+  assert.deepEqual(stats.snapshot().filter(sample => sample.purpose === 'asset-identity').map(({ calls, repeats }) => [calls, repeats]), [[2, 1]]);
+  shapes[0].fills = [{ type: 'IMAGE', scaleMode: 'FIT', imageHash: host.api.createImage(second).hash }];
+  const otherFrame = host.api.createFrame();
+  otherFrame.appendChild(shapes[1]);
+  const next = decodeExchange((await exportPackage(host.api, [frame, otherFrame], signal)).bytes);
+  assert.deepEqual(next.value.documents.map(doc => doc.slides[0].nodes.map(node => node.image.id)), [[secondId, firstId], [firstId]]);
+  assert.equal(next.value.assets.length, 2);
+});
+
+test('staged exchange owns exact bytes, public encoding still rejects forged assets, and ZIP readback checks payload SHA', () => {
+  const original = Uint8Array.from(bytes('alpha.png'));
+  const storage = Uint8Array.from([0, ...original, 0]);
+  const view = storage.subarray(1, -1);
+  const encoder = createExchangeEncoder();
+  const asset = encoder.addAsset(view);
+  const input = {
+    ...minimalFixture(), requiredCapabilities: ['raster.png'],
+  };
+  delete input.assets;
+  const node = {
+    id: 'raster', name: 'Raster', kind: 'rect', w: 12, h: 12, transform: [[1, 0, 0], [0, 1, 0]],
+    visible: true, locked: false, opacity: 1, image: { id: asset.id, mode: 'FIT' },
+  };
+  input.documents[0].slides[0].nodes = [node];
+  view[0] ^= 1;
+  assert.throws(() => encoder.addAsset(view));
+  const result = encoder.encode(input);
+  const full = { ...input, assets: [{ id: asset.id, bytes: original }] };
+  assert.deepEqual(result.bytes, encodeExchange(full).bytes);
+  assert.deepEqual(decodeExchange(result.bytes).value.assets[0].bytes, original);
+  assert.throws(() => encoder.encode(full), error => error.diagnostic?.code === 'value.unexpected-assets');
+  const forged = { ...input, assets: [{ id: '0'.repeat(64), bytes: original }] };
+  for (const validate of [normalizeExchange, encodeExchange]) {
+    assert.throws(() => validate(forged), error => error.diagnostic?.code === 'image.declaration-mismatch');
+  }
+  node.image.id = '0'.repeat(64);
+  assert.throws(() => encoder.encode(input), error => error.diagnostic?.code === 'graph.asset-missing');
+
+  const entries = new Map([...inspectZip(result.bytes, EXCHANGE_LIMITS)].map(([path, entry]) => [path, entry.bytes]));
+  const assetPath = result.manifest.assets[0].path;
+  entries.get(assetPath)[20] ^= 1;
+  const altered = writeZip(entries, EXCHANGE_LIMITS);
+  assert.throws(() => decodeExchange(altered), error => error.diagnostic?.code === 'zip.sha256');
 });

@@ -10,17 +10,29 @@ await mkdir(out, { recursive: true });
 const common = {
   bundle: true, format: 'iife', platform: 'browser', target: 'es2020', write: false, minifySyntax: true, metafile: true,
   define: { __F2_DEV__: JSON.stringify(dev) }, legalComments: 'eof',
-  // The package entry also loads unrelated algorithms and a Node RNG.
-  alias: { 'asmcrypto.js': fileURLToPath(import.meta.resolve('asmcrypto.js/dist_es8/hash/sha256/sha256.js')) },
+};
+const sharedHash = fileURLToPath(new URL('../../src/exchange/sha256.mjs', import.meta.url));
+const sandboxHash = fileURLToPath(new URL('src/sha256-fast.ts', import.meta.url));
+const selectSandboxHash = {
+  name: 'figma-sandbox-sha256',
+  setup(build) {
+    build.onResolve({ filter: /^@noble\/hashes\/sha2\.js$/ }, ({ importer }) => {
+      if (importer === sharedHash) return { path: sandboxHash };
+    });
+  },
 };
 const [sandbox, ui] = await Promise.all(['main', 'ui'].map(name =>
-  build({ ...common, entryPoints: [new URL('src/' + name + '.ts', import.meta.url).pathname] })));
-if (!dev) {
-  const outputs = [...Object.values(sandbox.metafile.outputs), ...Object.values(ui.metafile.outputs)];
-  const bundled = outputs.flatMap(output => Object.keys(output.inputs));
-  if (bundled.some(input => /(?:\/qa-sha\.ts$|\/(?:fast-sha256|asmcrypto\.js)\/)/.test(input))) {
-    throw new Error('QA SHA-256 implementation in the build without QA');
-  }
+  build({ ...common, entryPoints: [new URL('src/' + name + '.ts', import.meta.url).pathname],
+    plugins: name === 'main' ? [selectSandboxHash] : [] })));
+const inputs = bundle => Object.values(bundle.metafile.outputs).flatMap(output => Object.keys(output.inputs));
+const sandboxInputs = inputs(sandbox);
+const uiInputs = inputs(ui);
+const hasFast = paths => paths.some(path => /(?:^|\/)fast-sha256\//.test(path));
+const hasNoble = paths => paths.some(path => path.endsWith('/@noble/hashes/sha2.js'));
+if (!hasFast(sandboxInputs) || hasFast(uiInputs) || !hasNoble(uiInputs) || hasNoble(sandboxInputs) !== dev ||
+    [...sandboxInputs, ...uiInputs].some(path => /(?:^|\/)asmcrypto\.js\//.test(path)) ||
+    (!dev && sandboxInputs.some(path => path.endsWith('/qa-sha.ts')))) {
+  throw new Error('Unexpected SHA-256 implementation in a Figma bundle');
 }
 let template = await readFile(new URL('src/ui.html', import.meta.url), 'utf8');
 if (!dev) template = template.replace(/<!-- DEV_START -->[\s\S]*?<!-- DEV_END -->/, '');

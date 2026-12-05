@@ -95,13 +95,13 @@ code, #report { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere;
   <button id="inspect" type="button" disabled>Снять параметры выбранного текста</button>
   <pre id="report" aria-live="polite"></pre>
   <div class="row">
-    <label>Объём для SHA‑256 <select id="sha-size">
-      <option value="1">1 МиБ</option><option value="4">4 МиБ</option>
-      <option value="8">8 МиБ</option><option value="24">24 МиБ</option>
+    <label>Режим <select id="performance-mode">
+      <option value="full">Полный · 1, 8 и 24 МиБ</option>
+      <option value="short">Короткий · 1 МиБ</option>
     </select></label>
-    <button id="sha-benchmark" type="button" disabled>Сравнить SHA‑256</button>
+    <button id="sha-benchmark" type="button" disabled>Запустить benchmark</button>
   </div>
-  <textarea id="sha-report" aria-label="Отчёт SHA‑256" rows="8" readonly hidden></textarea>
+  <textarea id="sha-report" aria-label="Отчёт производительности" rows="8" readonly hidden></textarea>
   <button id="sha-copy" type="button" hidden>Скопировать отчёт</button>
 </details>
 <!-- DEV_END -->

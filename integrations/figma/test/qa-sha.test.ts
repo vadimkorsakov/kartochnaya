@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import test from 'node:test';
 import { controller } from '../src/controller.ts';
 import { SHA_BENCHMARK_TIMEOUT_MS, sha256Hex } from '../src/protocol.ts';
-import { runShaBenchmark, shaBenchmarkImplementations } from '../src/qa-sha.ts';
+import { shaBenchmarkImplementations } from '../src/qa-sha.ts';
 import { mockHost } from './host.mjs';
 
 const nodeHash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const encode = (message: string) => new TextEncoder().encode(message);
-const checkpoint = () => {};
 const input = () => new Uint8Array(1024 ** 2);
 
 test('QA SHA-256 agrees with standard vectors, Node and exchange on exact Uint8Array views', async t => {
@@ -19,15 +19,15 @@ test('QA SHA-256 agrees with standard vectors, Node and exchange on exact Uint8A
     ['a'.repeat(1_000_000), 'cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0'],
   ].map(([message, sha]) => ({ bytes: encode(message), sha }));
   const sizes = [1, 7, 55, 56, 57, 63, 64, 65, 119, 120, 127, 128, 129,
-    262_143, 262_144, 262_145, 24 * 1024 ** 2];
+    262_143, 262_144, 262_145, 1024 ** 2, 8 * 1024 ** 2, 24 * 1024 ** 2];
   for (const size of sizes) {
     const bytes = new Uint8Array(size + 9).subarray(3, size + 3);
     bytes.set(randomBytes(size));
     vectors.push({ bytes, sha: nodeHash(bytes) });
   }
-  const implementations = (await shaBenchmarkImplementations()).map(({ name, measure }) => ({
+  const implementations = shaBenchmarkImplementations.map(({ name, hash }) => ({
     name,
-    digest: async (bytes: Uint8Array<ArrayBuffer>) => (await measure(bytes, Date.now, checkpoint)).hex,
+    digest: async (bytes: Uint8Array<ArrayBuffer>) => bytesToHex(hash(bytes)),
   }));
   implementations.push({
     name: 'Web Crypto',
@@ -49,14 +49,6 @@ test('QA SHA-256 agrees with standard vectors, Node and exchange on exact Uint8A
       assert.equal(await digest(bytes), original);
     });
   }
-});
-
-test('QA benchmark fails closed on a Web Crypto mismatch after a successful self-test', async t => {
-  const subtle = crypto.subtle;
-  const digest = subtle.digest.bind(subtle);
-  t.mock.method(subtle, 'digest', async (algorithm, bytes) =>
-    bytes.byteLength === 3 ? digest(algorithm, bytes) : new ArrayBuffer(32));
-  await assert.rejects(runShaBenchmark(input().length, checkpoint, checkpoint), { code: 'dev.sha256-mismatch', detail: 'Web Crypto' });
 });
 
 test('QA benchmark rejects stale sessions and invalid sizes, stops on cancel or timeout and permits retry', async t => {

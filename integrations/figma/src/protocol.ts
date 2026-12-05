@@ -1,5 +1,5 @@
 import { EXCHANGE_LIMITS } from '../../../src/exchange/index.mjs';
-import { sha256Hex } from '../../../src/exchange/zip.mjs';
+import { SHA_PURPOSES, sha256Hex, type Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { GateError } from './model.ts';
 import { FIGMA_EXCHANGE_LIMITS } from '../../../src/exchange/adapters/figma-profile.mjs';
 
@@ -16,7 +16,7 @@ if (MAX_BYTES > EXCHANGE_LIMITS.archiveBytes) throw new Error('archive budget');
 export const FONT_FACES = 48;
 export const PROBE_SIZES = [64, 256, 1024, 4096, 5120, 8192, 10240, 16384, 24576].map(kib => kib * 1024);
 export const PROBE_CHUNKS = [CHUNK, 256 * 1024, 512 * 1024, 1024 * 1024] as const;
-export const SHA_BENCHMARK_SIZES = [1_048_576, 4_194_304, 8_388_608, 25_165_824];
+export const SHA_BENCHMARK_SIZES = [1, 8, 24].map(mib => mib * 1024 ** 2);
 export const SHA_BENCHMARK_TIMEOUT_MS = 300_000;
 export type ChunkSize = typeof PROBE_CHUNKS[number];
 const integer = (low: number, high: number) => (v: unknown): v is number =>
@@ -57,10 +57,16 @@ const summary = object({
   nodes: integer(0, 1500), assets: integer(0, 128),
 });
 const metric = object({
-  name: equal('decode-ms', 'pixel-ms', 'host-image-ms', 'font-ms', 'font-loads', 'apply-ms', 'rollback-ms', 'encode-ms', 'probe-host-hash-ms', 'probe-host-append-ms', 'probe-host-slice-ms'),
+  name: equal('host-active-ms', 'export-read-ms', 'export-raster-ms', 'readback-ms', 'decode-ms', 'pixel-ms', 'host-image-ms', 'font-ms', 'font-loads', 'apply-ms', 'rollback-ms', 'encode-ms', 'probe-host-hash-ms', 'probe-host-append-ms', 'probe-host-slice-ms'),
   value: integer(0, 3_600_000),
 });
 export type Metric = Type<typeof metric>;
+const hashSample = object({
+  purpose: equal(...SHA_PURPOSES), calls: integer(0, 1000), bytes: counter,
+  ms: integer(0, 3_600_000), repeats: integer(0, 1000),
+});
+const hashes = optional(array(hashSample, SHA_PURPOSES.length));
+export type HashSample = Type<typeof hashSample>;
 export type Mapping = Type<typeof mapping>;
 export type Missing = Type<typeof missing>;
 export type Summary = Type<typeof summary>;
@@ -91,18 +97,18 @@ const events = [
   message('context', {}),
   message('inspection', { report: length(24_000, 1) }),
   ...(typeof __F2_DEV__ === 'undefined' || __F2_DEV__ ? [
-    message('sha-benchmark-progress', { done: integer(0, 15), total: integer(12, 15) }),
+    message('sha-benchmark-progress', { done: integer(0, 6), total: integer(6, 6) }),
     message('sha-benchmark-result', { report: length(2_000, 1) }),
   ] : []),
   message('ack', { offset: position }),
   message('progress', { phase: equal('preflight', 'pixels', 'images', 'fonts', 'applying', 'exporting'), done: counter, total: counter }),
   message('review', { revision: counter, summary, diagnostics: array(diagnostic, 224),
-    metrics: array(metric, 10), missing: array(missing, FONT_FACES) }),
+    metrics: array(metric, 16), hashes, missing: array(missing, FONT_FACES) }),
   message('download', { size: positive, sha: hash, format: equal('kartofx', 'png', 'probe') }),
   message('data', { offset: position, bytes }),
   message('probe-data', { offset: position, bytes: probeBytes }),
-  message('done', { count: counter, diagnostics: array(diagnostic, 224), metrics: array(metric, 10) }),
-  message('error', { diagnostics: array(diagnostic, 224), metrics: array(metric, 10) }),
+  message('done', { count: counter, diagnostics: array(diagnostic, 224), metrics: array(metric, 16), hashes }),
+  message('error', { diagnostics: array(diagnostic, 224), metrics: array(metric, 16), hashes }),
 ] as const;
 export type Command = Type<typeof commands[number]>;
 export type Event = Type<typeof events[number]>;
@@ -129,9 +135,9 @@ export class Transfer {
     this.offset += chunk.length;
   }
 
-  finish() {
+  finish(hashStats?: Sha256Stats) {
     if (this.offset !== this.bytes.length) throw new GateError('transport.incomplete');
-    if (sha256Hex(this.bytes) !== this.sha) throw new GateError('transport.hash');
+    if (sha256Hex(this.bytes, hashStats, 'transport-receive') !== this.sha) throw new GateError('transport.hash');
     return this.bytes;
   }
 }

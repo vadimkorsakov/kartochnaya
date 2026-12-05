@@ -50,4 +50,4 @@ for (const [key, samples] of groups) {
   const ms = name => median(samples.map(sample => sample[name])).toFixed(2);
   phaseLines.push(`| ${mib} | ${chunk} | ${ms('prepare')} | ${ms('uiHash')} / ${ms('hostHash')} | ${ms('uiCopy')} / ${ms('hostAppend')} / ${ms('hostSlice')} | ${ms('ack')} | ${ms('upload')} / ${ms('download')} |`);
 }
-console.log([...lines, '', 'Медианы этапов, мс. Ожидание ACK входит во время отправки. SHA проверяется и при приёме, и при отправке.', ...phaseLines].join('\n'));
+console.log([...lines, '', 'Медианы этапов, мс. Ожидание ACK входит во время отправки. Получатель сверяет SHA во всех передачах. Хост echo возвращает SHA уже проверенных байтов.', ...phaseLines].join('\n'));

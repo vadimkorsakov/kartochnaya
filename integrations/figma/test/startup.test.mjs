@@ -152,18 +152,27 @@ for (const [directory, qa] of [['dist', true], ['dist-no-qa', false]]) {
       assert.match(report, /66d1eaa2ad16db81f230a6bdb3eb2e11743254d61354fe2648412d77bf51b7e0/);
       assert.match(report, /Web Crypto=absent \| WebAssembly=undefined \| Worker=undefined/);
       assert.match(report, /fast-sha256 1.3.0/);
-      assert.match(report, /asmcrypto\.js 2.3.2/);
-      assert.equal(messages.filter(message => message.request === request && message.kind === 'sha-benchmark-progress').length, 13);
+      assert.match(report, /@noble\/hashes 2.0.1/);
+      assert.doesNotMatch(report, /asmcrypto\.js/);
+      assert.equal(messages.filter(message => message.request === request && message.kind === 'sha-benchmark-progress').length, 7);
     } else {
       assert.doesNotMatch(html, /id="sha-benchmark"/);
-      assert.doesNotMatch(main, /fast-sha256|asmcrypto\.js/);
+      assert.doesNotMatch(main, /asmcrypto\.js|\/qa-sha\.ts/);
       assert.ok(messages.every(message => message.request !== request));
     }
 
     const raster = read('../dist/fixtures/png-jpeg.kartofx');
+    const before = decodeExchange(raster).manifest;
+    const hashCounts = event => Object.fromEntries(event.hashes?.map(({ purpose, calls }) => [purpose, calls]) ?? []);
     const rasterFrame = await importPackage(raster);
     assert.equal(host.stats.imageCalls, 2);
-    const images = decodeExchange(await exportFile(rasterFrame, 'kartofx')).value.assets;
-    assert.deepEqual(images.map(asset => asset.mime).sort(), ['image/jpeg', 'image/png']);
+    assert.deepEqual(hashCounts(await waitFor('done')), qa ? { 'transport-receive': 1, 'zip-document': 1, 'zip-asset': 2 } : {});
+    const result = await exportFile(rasterFrame, 'kartofx');
+    const { manifest, value } = decodeExchange(result);
+    assert.deepEqual(value.assets.map(asset => asset.mime).sort(), ['image/jpeg', 'image/png']);
+    assert.deepEqual(manifest.assets, before.assets);
+    assert.deepEqual(hashCounts(await waitFor('done')), qa ? {
+      'asset-identity': 2, 'encode-document': 1, 'zip-document': 1, 'zip-asset': 2, 'transport-send': 1,
+    } : {});
   });
 }

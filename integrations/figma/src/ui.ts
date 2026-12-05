@@ -1,10 +1,11 @@
+import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 import { decodeBrowserRaster } from './browser-raster.ts';
 import { asDiagnostic, fontKey, GateError, type Asset, type Diagnostic } from './model.ts';
 import {
   CHUNK, event, IDLE_MS, LIMITS, MAX_BYTES, nextChunk, PNG_BYTES, PREFLIGHT_MS, PROBE_CHUNKS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
   SHA_BENCHMARK_SIZES, SHA_BENCHMARK_TIMEOUT_MS,
-  type ChunkSize, type CommandBody, type Event, type Fault, type Mapping, type Metric, type Missing,
+  type ChunkSize, type CommandBody, type Event, type Fault, type HashSample, type Mapping, type Metric, type Missing,
 } from './protocol.ts';
 
 declare const __F2_DEV__: boolean;
@@ -37,8 +38,16 @@ type Operation = {
   expectedOffset: number; upload?: Uint8Array; received?: Transfer; result?: Uint8Array<ArrayBuffer>; format?: Format;
   probe?: { chunk: ChunkSize; prepare: number; hash: number; copy: number; ack: number; upload: number;
     download: number; waitingSince: number; roundTripSince: number };
+  hashStats?: Sha256Stats; fileName?: string; browserDecodeMs?: number;
+  benchmarkStep?: string; benchmarkResult?: string;
   review?: Review; faces: Map<string, FaceInput>; dirty: boolean; timer?: number; started: number; chunks: number; browserPixelMs: number;
 };
+type BenchmarkStep = { kind: 'sha' | 'echo'; size: number };
+let performanceRun: { steps: BenchmarkStep[]; reports: string[] } | undefined;
+let benchmarkReport = '';
+const exchangeReports = new Map<Operation['scope'], string>();
+const f61EchoMs = new Map([[1, 1068], [8, 8554], [24, 25343]]);
+
 let current: Operation | undefined;
 let request = 0, connected = false, dev = false;
 let queued: File | undefined;
@@ -186,12 +195,24 @@ function renderReview(op: Operation, result: Review) {
   controls();
 }
 
-function report(op: Operation, metrics: Metric[], bytes?: number) {
-  if (!dev) return;
+function hashReport(label: string, hashes: HashSample[]) {
+  const sums = hashes.reduce((sum, { calls, bytes, ms, repeats }) =>
+    ({ calls: sum.calls + calls, bytes: sum.bytes + bytes, ms: sum.ms + ms, repeats: sum.repeats + repeats }),
+    { calls: 0, bytes: 0, ms: 0, repeats: 0 });
+  return [
+    `${label} SHA-256 | вызовов ${sums.calls} | байт ${sums.bytes} | мс ${sums.ms} | повторов по digest ${sums.repeats}`,
+    ...hashes.map(({ purpose, calls, bytes, ms, repeats }) => `  ${purpose} | ${calls} выз. | ${bytes} Б | ${ms} мс | ${repeats} повт.`),
+  ];
+}
+
+function report(op: Operation, metrics: Metric[], bytes?: number, hostHashes?: HashSample[]) {
+  if (!dev) return '';
+  const elapsed = Math.max(0, performance.now() - op.started);
   const totals = metrics.map(metric => metric.name + ' ' + metric.value);
+  if (op.browserDecodeMs !== undefined) totals.push('browser-decode-ms ' + op.browserDecodeMs);
   if (op.browserPixelMs) totals.push('browser-pixel-ms ' + op.browserPixelMs);
   if (bytes !== undefined) totals.push('Байты в каждом направлении ' + bytes, 'Порции всего ' + op.chunks,
-    'Сообщения всего ' + (op.inSeq + op.outSeq), 'Время мс ' + Math.round(performance.now() - op.started),
+    'Сообщения всего ' + (op.inSeq + op.outSeq), 'Время мс ' + Math.round(elapsed),
     'SHA-256 ' + op.received?.sha);
   if (bytes !== undefined && op.probe) {
     const { chunk, prepare, hash, copy, ack, upload, download } = op.probe;
@@ -199,7 +220,35 @@ function report(op: Operation, metrics: Metric[], bytes?: number) {
       'ui-copy-ms ' + copy.toFixed(2), 'upload-ack-wait-ms ' + ack.toFixed(2),
       'upload-ms ' + upload.toFixed(2), 'download-ms ' + download.toFixed(2));
   }
-  element('report').textContent = totals.join('\n');
+  if (bytes !== undefined) {
+    const mib = bytes / 1024 ** 2;
+    const baseline = op.probe?.chunk === CHUNK ? f61EchoMs.get(mib) : undefined;
+    totals.push('Полная скорость в обе стороны ' + (2 * mib * 1000 / Math.max(1, elapsed)).toFixed(2) + ' МиБ/с',
+      'Целостность · SHA-256 совпал в обоих направлениях');
+    if (baseline) totals.push(`F6.1 Desktop · ${baseline} мс (исторический замер)`);
+  }
+  if (hostHashes) totals.push(...hashReport('Host', hostHashes));
+  if (op.hashStats) totals.push(...hashReport('UI', op.hashStats.snapshot()));
+  if (op.hashStats) totals.push('ui-operation-ms ' + Math.round(elapsed));
+  const result = totals.join('\n');
+  element('report').textContent = result;
+  return result;
+}
+
+function renderPerformanceReport() {
+  if (!shaReport || !shaCopy) return;
+  const content = [benchmarkReport, ...exchangeReports.values()].filter(Boolean).join('\n\n');
+  shaReport.value = content;
+  shaReport.hidden = shaCopy.hidden = !content;
+  shaCopy.textContent = 'Скопировать отчёт';
+}
+
+function exchangeResult(op: Operation, metrics: Metric[], hashes: HashSample[] | undefined, outcome: string) {
+  const details = report(op, metrics, undefined, hashes);
+  if (!op.hashStats) return;
+  const label = op.scope === 'import' ? 'Импорт' : op.scope === 'png' ? 'Экспорт PNG' : 'Диагностический экспорт .kartofx';
+  exchangeReports.set(op.scope, `${label}${op.fileName ? ' · ' + op.fileName : ''} · ${outcome}\n${details}`);
+  renderPerformanceReport();
 }
 
 function clearDownload() {
@@ -216,6 +265,16 @@ function terminal(op: Operation, message: string, diagnostics: Diagnostic[] = []
   setStatus(message, error);
   showDiagnostics(diagnostics);
   controls();
+  if (op.benchmarkStep && performanceRun) {
+    if (op.benchmarkResult) {
+      performanceRun.reports.push(op.benchmarkResult);
+      advanceBenchmark();
+    } else {
+      performanceRun.reports.push(op.benchmarkStep + ' · ' + message);
+      finishBenchmark(message, error);
+    }
+    return;
+  }
   const next = queued;
   queued = undefined;
   if (next) void read(next);
@@ -230,6 +289,7 @@ function begin(scope: Operation['scope'], state: State) {
     id: ++request, inSeq: 0, outSeq: 0, state, scope, signal: new AbortController(), expectedOffset: 0,
     faces: new Map(), dirty: false, started: performance.now(), chunks: 0, browserPixelMs: 0,
   };
+  if (dev && (scope === 'import' || scope === 'kartofx' || scope === 'png')) op.hashStats = new Sha256Stats();
   current = op;
   controls();
   return op;
@@ -276,7 +336,7 @@ function upload(op: Operation, bytes: Uint8Array, action: 'probe' | 'import') {
   op.expectedOffset = 0;
   setStatus('Передача пакета в Figma…');
   const start = op.probe ? performance.now() : 0;
-  const sha = sha256Hex(bytes);
+  const sha = sha256Hex(bytes, op.hashStats, 'transport-send');
   if (op.probe) {
     op.probe.hash += performance.now() - start;
     op.probe.waitingSince = op.probe.roundTripSince = performance.now();
@@ -294,6 +354,7 @@ async function read(picked: File) {
   }
   if (!connected || current) return;
   const op = begin('import', 'reading');
+  op.fileName = picked.name;
   setStatus('Чтение пакета…');
   watchdog(op, PREFLIGHT_MS);
   try {
@@ -301,7 +362,9 @@ async function read(picked: File) {
     const bytes = new Uint8Array(await picked.arrayBuffer());
     if (!isActive(op)) return;
     if (bytes.length !== picked.size) throw new GateError('transport.size');
-    const packet = decodeExchange(bytes, { limits: LIMITS }).value;
+    const decodeStarted = performance.now();
+    const packet = decodeExchange(bytes, { limits: LIMITS, hashStats: op.hashStats }).value;
+    if (op.hashStats) op.browserDecodeMs = Math.round(performance.now() - decodeStarted);
     const time = performance.now();
     const assets = packet.assets as Asset[];
     for (const [i, asset] of assets.entries()) {
@@ -317,6 +380,7 @@ async function read(picked: File) {
     upload(op, bytes, 'import');
   } catch (error) {
     const diagnostic = asDiagnostic(error, 'file.read');
+    exchangeResult(op, [], undefined, diagnostic.code);
     terminal(op, explanations[diagnostic.code] ?? 'Пакет отклонён.', [diagnostic], true);
   }
 }
@@ -346,20 +410,25 @@ function receive(message: Event) {
   }
   op.inSeq++;
   if (message.kind === 'error') {
-    report(op, message.metrics);
     const code = message.diagnostics[0]?.code;
+    exchangeResult(op, message.metrics, message.hashes, code ?? 'Ошибка');
     const cancelled = code === 'operation.cancelled';
     terminal(op, explanations[code] ?? 'Операция завершилась ошибкой.', message.diagnostics, !cancelled);
     return;
   }
-  if (op.state === 'cancel-pending') return;
+  if (op.state === 'cancel-pending') {
+    // A terminal success can already be in flight when the UI sends cancel.
+    if (message.kind === 'done' || message.kind === 'inspection' || message.kind === 'sha-benchmark-result') {
+      terminal(op, 'Операция отменена.');
+    }
+    return;
+  }
   if (__F2_DEV__ && message.kind === 'sha-benchmark-progress' && dev && op.state === 'benchmarking' && message.done <= message.total) {
     progress.max = message.total;
     progress.value = message.done;
     setStatus('Сравнение SHA‑256 в основном контексте… ' + message.done + ' / ' + message.total);
-  } else if (__F2_DEV__ && message.kind === 'sha-benchmark-result' && dev && op.state === 'benchmarking' && shaReport && shaCopy) {
-    shaReport.value = message.report;
-    shaReport.hidden = shaCopy.hidden = false;
+  } else if (__F2_DEV__ && message.kind === 'sha-benchmark-result' && dev && op.state === 'benchmarking') {
+    op.benchmarkResult = message.report;
     terminal(op, 'Сравнение SHA‑256 завершено.');
   } else if (message.kind === 'inspection' && dev && op.scope === 'inspect' && op.state === 'exporting') {
     element('report').textContent = message.report;
@@ -398,7 +467,7 @@ function receive(message: Event) {
   } else if (message.kind === 'review' && op.state === 'preflight' && op.scope === 'import' &&
     message.revision === (op.review?.revision ?? 0) + 1) {
     window.clearTimeout(op.timer);
-    report(op, message.metrics);
+    report(op, message.metrics, undefined, message.hashes);
     renderReview(op, message);
   } else if (message.kind === 'download' && op.state === 'exporting' && op.scope === message.format &&
     (message.format !== 'png' || message.size <= PNG_BYTES)) {
@@ -420,7 +489,7 @@ function receive(message: Event) {
     progress.value = transfer.offset;
     if (transfer.offset === transfer.bytes.length) {
       const start = op.probe ? performance.now() : 0;
-      op.result = transfer.finish();
+      op.result = transfer.finish(op.hashStats);
       if (op.probe) {
         op.probe.hash += performance.now() - start;
         op.probe.download = performance.now() - op.probe.roundTripSince;
@@ -429,14 +498,15 @@ function receive(message: Event) {
     } else send(op, { kind: 'pull', offset: transfer.offset });
     watchdog(op, IDLE_MS);
   } else if (message.kind === 'done' && op.state === 'applying') {
-    report(op, message.metrics);
+    exchangeResult(op, message.metrics, message.hashes, 'PASS');
     terminal(op, 'Создано фреймов: ' + message.count + '.', message.diagnostics);
   } else if (message.kind === 'done' && op.state === 'downloading' && op.result) {
     if (op.format === 'probe') {
-      report(op, message.metrics, op.result.length);
+      const echo = report(op, message.metrics, op.result.length);
+      if (op.benchmarkStep) op.benchmarkResult = op.benchmarkStep + '\n' + echo;
       terminal(op, 'Передача проверена в обоих направлениях.');
     } else {
-      report(op, message.metrics);
+      exchangeResult(op, message.metrics, message.hashes, 'PASS');
       readyFile = { blob: new Blob([op.result], { type: op.format === 'png' ? 'image/png' : 'application/zip' }),
         name: op.format === 'png' ? 'figma-diagnostic.png' : 'figma.kartofx' };
       download.textContent = 'Скачать ' + (op.format === 'png' ? 'PNG' : '.kartofx');
@@ -530,15 +600,15 @@ inspect?.addEventListener('click', () => {
 if (__F2_DEV__ && shaBenchmark && shaReport && shaCopy) {
   shaBenchmark.addEventListener('click', () => {
     if (current || !dev) return;
-    const size = Number(element<HTMLSelectElement>('sha-size').value) * 1024 ** 2;
-    if (!SHA_BENCHMARK_SIZES.includes(size)) return;
-    shaReport.value = '';
-    shaReport.hidden = shaCopy.hidden = true;
-    shaCopy.textContent = 'Скопировать отчёт';
-    const op = begin('benchmark', 'benchmarking');
-    setStatus('Подготовка сравнения SHA‑256…');
-    send(op, { kind: 'sha-benchmark', size });
-    watchdog(op, SHA_BENCHMARK_TIMEOUT_MS + IDLE_MS);
+    const short = element<HTMLSelectElement>('performance-mode').value === 'short';
+    const sizes = short ? SHA_BENCHMARK_SIZES.slice(0, 1) : SHA_BENCHMARK_SIZES;
+    performanceRun = {
+      steps: [...sizes.map(size => ({ kind: 'sha' as const, size })), ...sizes.map(size => ({ kind: 'echo' as const, size }))],
+      reports: ['F6.3 · Benchmark плагина Figma · ' + (short ? 'короткий' : 'полный')],
+    };
+    benchmarkReport = '';
+    renderPerformanceReport();
+    advanceBenchmark();
   });
   shaCopy.addEventListener('click', async () => {
     const report = shaReport.value;
@@ -557,18 +627,48 @@ if (__F2_DEV__ && shaBenchmark && shaReport && shaCopy) {
   });
 }
 
-probe?.addEventListener('click', () => {
-  if (current || !connected || !dev) return;
-  const size = Number(element<HTMLSelectElement>('size').value) * 1024 ** 2;
-  if (!PROBE_SIZES.includes(size)) return;
-  const chunk = PROBE_CHUNKS.find(bytes => bytes === Number(element<HTMLSelectElement>('chunk').value) * 1024);
-  if (!chunk) return;
+function startEcho(size: number, chunk: ChunkSize, benchmarkStep?: string) {
   const op = begin('probe', 'reading');
+  op.benchmarkStep = benchmarkStep;
   const bytes = new Uint8Array(size);
   for (let at = 0; at < bytes.length; at += 65536) crypto.getRandomValues(bytes.subarray(at, at + 65536));
   op.probe = { chunk, prepare: performance.now() - op.started, hash: 0, copy: 0, ack: 0, upload: 0, download: 0,
     waitingSince: 0, roundTripSince: 0 };
   upload(op, bytes, 'probe');
+}
+
+function finishBenchmark(status: string, error = false) {
+  if (!performanceRun) return;
+  benchmarkReport = performanceRun.reports.join('\n\n');
+  performanceRun = undefined;
+  renderPerformanceReport();
+  setStatus(status, error);
+}
+
+function advanceBenchmark() {
+  const step = performanceRun?.steps.shift();
+  if (!step) {
+    finishBenchmark('Benchmark завершён.');
+    return;
+  }
+  const size = step.size / 1024 ** 2 + ' МиБ';
+  if (step.kind === 'echo') {
+    startEcho(step.size, CHUNK, 'Echo · ' + size + ' · 128 КиБ');
+  } else {
+    const op = begin('benchmark', 'benchmarking');
+    op.benchmarkStep = 'SHA-256 · ' + size;
+    setStatus('Подготовка сравнения SHA‑256 · ' + size + '…');
+    send(op, { kind: 'sha-benchmark', size: step.size });
+    watchdog(op, SHA_BENCHMARK_TIMEOUT_MS + IDLE_MS);
+  }
+}
+
+probe?.addEventListener('click', () => {
+  if (current || !connected || !dev) return;
+  const size = Number(element<HTMLSelectElement>('size').value) * 1024 ** 2;
+  if (!PROBE_SIZES.includes(size)) return;
+  const chunk = PROBE_CHUNKS.find(bytes => bytes === Number(element<HTMLSelectElement>('chunk').value) * 1024);
+  if (chunk) startEcho(size, chunk);
 });
 
 parent.postMessage({ pluginMessage: { v: VERSION, session, request: 0, seq: 0, kind: 'hello' } }, '*');

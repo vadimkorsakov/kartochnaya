@@ -36,13 +36,12 @@ jobs:
       - run: npm run test:exchange
       - run: npm run build
       - run: npm run build:verify
-      - name: Verify the development and no-QA plugins
+      - name: Smoke-test built plugin startup with and without QA
+        run: npm run test:startup --prefix integrations/figma
+      - name: Regress the plugin adapter and check the no-QA build
         run: |
-          npm run build --prefix integrations/figma
-          npm run fixtures --prefix integrations/figma
           npm test --prefix integrations/figma
           cd integrations/figma
-          node build.mjs --no-qa
           ! grep -F 'dev.fault' dist-no-qa/main.js
           ! grep -F 'id="fault"' dist-no-qa/ui.html
       - name: Regress the F0 adapter, Desktop fixture and messaging
@@ -115,6 +114,7 @@ jobs:
           bash scripts/figma-f6/package.sh
           unzip -tq dist/figma-qa-stabilization.zip
           unzip -tq dist/figma-development-plugin.zip
+          (cd dist && sha256sum --strict -c figma-qa-SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         if: github.base_ref == 'codex/f4b-figma-typography'
         with:
@@ -122,5 +122,6 @@ jobs:
           path: |
             dist/figma-qa-stabilization.zip
             dist/figma-development-plugin.zip
+            dist/figma-qa-SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30

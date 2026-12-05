@@ -1,4 +1,4 @@
-import { textParagraphs } from '../../../src/model/paragraph-style.mjs';
+import { textParagraphs } from '../../../src/model/text-paragraphs.mjs';
 import { listIndex } from './lists.ts';
 import { fontKey, GateError } from './model.ts';
 

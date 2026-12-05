@@ -36,5 +36,9 @@ COMMITS
   sha256sum --quiet -c SHA256SUMS
   rm -f ../figma-qa-stabilization.zip ../figma-development-plugin.zip
   zip -q -r ../figma-qa-stabilization.zip .
-  zip -q -r ../figma-development-plugin.zip plugin F2-installation.md commits.txt
+  zip -q -r ../figma-development-plugin.zip plugin README.md F2-installation.md commits.txt
+)
+(
+  cd dist
+  sha256sum figma-qa-stabilization.zip figma-development-plugin.zip > figma-qa-SHA256SUMS.txt
 )

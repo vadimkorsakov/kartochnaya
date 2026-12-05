@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import vm from 'node:vm';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 import { controller } from '../src/controller.ts';
 import { decodeRaster } from '../src/raster.ts';
@@ -83,17 +82,6 @@ test('accepts valid PNG/JPEG and rejects valid envelopes with broken raster entr
     const [asset] = decodeExchange(fixture(name)).value.assets;
     assert.throws(() => decodeRaster(asset), { code }, name);
   }
-});
-
-test('the installed sandbox IIFE boots with no DOM, Node, TextDecoder, Buffer, crypto or module loaders', () => {
-  const js = readFileSync(new URL('../dist/main.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(js, /\brequire\(["'](?:node:|fs|buffer|path)/);
-  assert.doesNotMatch(js, /\beval\(|\bnew Function\(/);
-  const h = mockHost();
-  const context = vm.createContext({ figma: h.api, __html__: '', setTimeout, clearTimeout });
-  vm.runInContext(js, context);
-  assert.equal(typeof (h.api.ui as unknown as PluginUIAPI).onmessage, 'function');
-  assert.equal(h.stats.creates, 0);
 });
 
 test('full import, live read-only export and PNG, affine, UTF-16 runs, order and resource dedup', async t => {

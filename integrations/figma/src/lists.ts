@@ -1,4 +1,4 @@
-import { textParagraphs } from '../../../src/model/paragraph-style.mjs';
+import { textParagraphs } from '../../../src/model/text-paragraphs.mjs';
 import { GateError, type Text } from './model.ts';
 
 type Indexing = 'utf16' | 'scalar';

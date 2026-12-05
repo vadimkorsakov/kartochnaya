@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { chromium } from 'playwright';
+import { decodeExchange } from '../../../src/exchange/index.mjs';
+
+const file = name => new URL('../dist/fixtures/' + name + '.kartofx', import.meta.url).pathname;
+const contents = new Map(await Promise.all([
+  ['/bundle.js', new URL('../dist/main.js', import.meta.url)],
+  ['/ui.html', new URL('../dist/ui.html', import.meta.url)],
+  ['/host.mjs', new URL('host.mjs', import.meta.url)],
+  ['/sample.png', new URL('../../../tests/fixtures/sample.png', import.meta.url)],
+].map(async ([route, path]) => [route, await readFile(path)])));
+const pageHtml = `<!doctype html><meta charset=utf-8>
+<iframe id="relay" src="/relay.html" hidden></iframe>
+<iframe id="plugin" title="Plugin" width="378" height="610"></iframe>
+<script type="module">
+import { mockHost } from '/host.mjs';
+const binary = new Uint8Array(await (await fetch('/sample.png')).arrayBuffer());
+const frame = document.querySelector('#plugin');
+const relay = document.querySelector('#relay');
+if (!relay.contentWindow.relay) await new Promise(resolve => relay.addEventListener('load', resolve, {once:true}));
+const events = [], sent = [];
+const host = mockHost({ imageBytes: binary, send: message => {
+  events.push({ ...message, bytes: message.bytes?.length });
+  if (window.dropAck && message.kind === 'ack') { window.dropAck = false; return; }
+  relay.contentWindow.relay(frame.contentWindow, message);
+}});
+window.figma = host.api;
+window.__html__ = '';
+window.host = host;
+window.events = events;
+window.sent = sent;
+await new Promise(resolve => {
+  const script = document.createElement('script');
+  script.src = '/bundle.js';
+  script.onload = resolve;
+  document.head.append(script);
+});
+window.addEventListener('message', evt => {
+  const payload = evt.data?.pluginMessage;
+  if (evt.source === frame.contentWindow && payload) {
+    sent.push({ ...payload, bytes: payload.bytes?.length });
+    figma.ui.onmessage(payload);
+  }
+});
+frame.src = '/ui.html';
+</script>`;
+const server = createServer((req, res) => {
+  if (req.url === '/') return res.setHeader('content-type', 'text/html').end(pageHtml);
+  if (req.url === '/relay.html') return res.setHeader('content-type', 'text/html').end(
+    '<script>function relay(target, payload) { target.postMessage({pluginMessage: payload}, "*"); }</script>');
+  const body = contents.get(req.url);
+  if (!body) return res.writeHead(404).end();
+  res.setHeader('content-type', req.url.endsWith('.html') ? 'text/html' :
+    req.url.endsWith('.png') ? 'image/png' : 'application/javascript').end(body);
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+let browser;
+try {
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
+  browser = await chromium.launch({ executablePath });
+  const page = await browser.newPage({ acceptDownloads: true, viewport: { width: 430, height: 660 } });
+  page.setDefaultTimeout(20_000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto('http://127.0.0.1:' + server.address().port);
+  const ui = page.frameLocator('#plugin');
+  const status = ui.getByRole('status', { name: '', exact: true }).first();
+  const wait = text => ui.locator('#status').filter({ hasText: text }).waitFor();
+  const choose = name => ui.locator('#file').setInputFiles(file(name));
+  const apply = ui.getByRole('button', { name: 'Импортировать', exact: true });
+  const metrics = [], scenarios = [];
+  await wait('Готово к работе');
+  // The actual host replies come from the relay iframe, rather than UI's parent.
+  assert.ok(await status.count());
+  await ui.locator('#file').focus();
+  assert.ok(await ui.locator('#file').evaluate(el => el === document.activeElement));
+  await ui.locator('#file').evaluate(input => {
+    const file = new File(['x'], 'large.kartofx');
+    Object.defineProperty(file, 'size', { value: 24 * 1024 ** 2 + 1 });
+    file.arrayBuffer = () => { throw new Error('size guard did not run first'); };
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change'));
+  });
+  await wait('лимит 24 МиБ');
+  assert.equal(await page.evaluate(() => host.stats.creates), 0);
+  scenarios.push('File.size checked before read');
+
+  await choose('invalid-crc');
+  await wait('Пакет повреждён');
+  await choose('bad-idat');
+  await wait('декодировать пиксели');
+  assert.equal(await page.evaluate(() => host.stats.creates), 0);
+  scenarios.push('CRC and real Chromium image decoding');
+
+  await choose('png-jpeg');
+  await wait('Подтвердите импорт');
+  assert.equal(await page.evaluate(() => host.stats.creates), 0);
+  await apply.click();
+  await wait('Создано фреймов: 1');
+  assert.equal(await page.evaluate(() => host.stats.imageCalls), 2);
+  scenarios.push('valid PNG and JPEG, progress, explicit confirmation');
+
+  await choose('missing-font');
+  await wait('Укажите замену');
+  assert.ok(await apply.isDisabled());
+  const family = ui.getByRole('textbox', { name: 'Семейство замены' });
+  const style = ui.getByRole('textbox', { name: 'Начертание' });
+  await family.nth(0).fill('Inter');
+  await family.nth(1).fill('Inter');
+  await style.nth(0).fill('Bold');
+  await style.nth(1).fill('Italic');
+  await ui.getByRole('button', { name: 'Проверить подстановки' }).click();
+  await wait('Подтвердите импорт');
+  assert.ok(await apply.isDisabled());
+  await ui.getByRole('checkbox').check();
+  await apply.click();
+  await wait('Создано фреймов: 1');
+  scenarios.push('per-face mapping, warning acknowledgement');
+
+  await choose('minimal');
+  await wait('Подтвердите импорт');
+  await choose('10-layers');
+  await wait('Подтвердите импорт');
+  assert.match(await ui.locator('#inventory').textContent(), /Слои: 10/);
+  await ui.getByRole('button', { name: 'Отменить' }).click();
+  await wait('Операция отменена');
+  await page.evaluate(() => { window.dropAck = true; });
+  await choose('minimal');
+  await wait('Передача пакета');
+  await ui.getByRole('button', { name: 'Отменить' }).click();
+  await wait('Операция отменена');
+  scenarios.push('switch package and cancel after a lost ACK');
+
+  await ui.getByText('Проверки разработчика', { exact: true }).click();
+  await ui.locator('#fault').selectOption('first');
+  await choose('10-layers');
+  await wait('Подтвердите импорт');
+  const count = await page.evaluate(() => host.api.currentPage.children.length);
+  await apply.evaluate(el => { el.click(); el.click(); });
+  await wait('тестовый сбой');
+  assert.equal(await page.evaluate(() => host.api.currentPage.children.length), count);
+  await ui.locator('#fault').selectOption('');
+  await choose('10-layers');
+  await wait('Подтвердите импорт');
+  await apply.click();
+  await wait('Создано фреймов: 1');
+  assert.equal(await page.evaluate(() => host.api.currentPage.children.length), count + 1);
+  scenarios.push('rollback, duplicate click and retry');
+
+  await page.evaluate(() => host.select([host.api.currentPage.children.at(-1)]));
+  await ui.getByRole('button', { name: 'Подготовить .kartofx' }).click();
+  await wait('Файл готов');
+  const packagePromise = page.waitForEvent('download');
+  await ui.getByRole('button', { name: 'Скачать .kartofx', exact: true }).click();
+  const packageDownload = await packagePromise;
+  assert.equal(packageDownload.suggestedFilename(), 'figma.kartofx');
+  const payload = await readFile(await packageDownload.path());
+  assert.equal(decodeExchange(new Uint8Array(payload)).usage.nodes, 10);
+  await ui.getByRole('button', { name: 'Подготовить PNG' }).click();
+  await wait('Файл готов');
+  const pngPromise = page.waitForEvent('download');
+  await ui.getByRole('button', { name: 'Скачать PNG', exact: true }).click();
+  assert.deepEqual(await readFile(await (await pngPromise).path()), contents.get('/sample.png'));
+  await page.evaluate(() => host.select([]));
+  await ui.locator('#download').waitFor({ state: 'hidden' });
+  await ui.getByRole('button', { name: 'Подготовить .kartofx' }).click();
+  await wait('Выберите от одного');
+  assert.ok(await ui.locator('#download').isHidden());
+  scenarios.push('real downloads and no stale download on context/error');
+
+  for (const mib of [1, 4, 8, 16, 24]) {
+    await ui.locator('#size').selectOption(String(mib));
+    await ui.getByRole('button', { name: 'Проверить', exact: true }).click();
+    await wait('Передача проверена');
+    const report = await ui.locator('#report').textContent();
+    assert.match(report, new RegExp('Байты в каждом направлении ' + mib * 1024 ** 2));
+    assert.match(report, /SHA-256 [a-f0-9]{64}/);
+    metrics.push({ mib, report });
+  }
+  assert.deepEqual(errors, []);
+  await writeFile(new URL('../dist/browser-measurements.json', import.meta.url), JSON.stringify({
+    environment: 'Chromium ' + browser.version() + ', bundled iframe UI and sandbox with mock Figma host',
+    scenarios,
+    metrics,
+  }, null, 2) + '\n');
+  console.log('F2 Chromium integration: ' + scenarios.length + ' scenarios, 1/4/8/16/24 MiB probes');
+} finally {
+  await browser?.close();
+  await new Promise(resolve => server.close(resolve));
+}

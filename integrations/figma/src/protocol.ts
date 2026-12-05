@@ -12,7 +12,9 @@ export const PREFLIGHT_MS = 60_000;
 export const LIMITS = FIGMA_EXCHANGE_LIMITS;
 if (MAX_BYTES > EXCHANGE_LIMITS.archiveBytes) throw new Error('archive budget');
 export const FONT_FACES = 48;
-export const PROBE_SIZES = [1, 4, 8, 16, 24].map(mib => mib * 1024 ** 2);
+export const PROBE_SIZES = [64, 256, 1024, 4096, 5120, 8192, 10240, 16384, 24576].map(kib => kib * 1024);
+export const PROBE_CHUNKS = [CHUNK, 256 * 1024, 512 * 1024, 1024 * 1024] as const;
+export type ChunkSize = typeof PROBE_CHUNKS[number];
 const integer = (low: number, high: number) => (v: unknown): v is number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= low && v <= high;
 const length = (max: number, min = 0) => (v: unknown): v is string =>
@@ -37,8 +39,9 @@ const counter = integer(0, 1_000_000_000);
 const positive = integer(1, MAX_BYTES);
 const hash = pattern(/^[a-f0-9]{64}$/);
 export const sessionId = pattern(/^[a-f0-9]{32}$/);
-const bytes = (v: unknown): v is Uint8Array => v instanceof Uint8Array && v.length > 0 && v.length <= CHUNK &&
+const probeBytes = (v: unknown): v is Uint8Array => v instanceof Uint8Array && v.length > 0 && v.length <= PROBE_CHUNKS[PROBE_CHUNKS.length - 1] &&
   v.byteLength === v.length && v.buffer.byteLength === v.length && v.byteOffset === 0;
+const bytes = (v: unknown): v is Uint8Array => probeBytes(v) && v.length <= CHUNK;
 const font = object({ family: length(200, 1), style: length(200, 1) });
 const mapping = object({ from: font, to: font });
 const missing = object({ face: font, reason: equal('family', 'style', 'load') });
@@ -50,7 +53,7 @@ const summary = object({
   nodes: integer(0, 1500), assets: integer(0, 128),
 });
 const metric = object({
-  name: equal('decode-ms', 'pixel-ms', 'host-image-ms', 'font-ms', 'font-loads', 'apply-ms', 'rollback-ms', 'encode-ms'),
+  name: equal('decode-ms', 'pixel-ms', 'host-image-ms', 'font-ms', 'font-loads', 'apply-ms', 'rollback-ms', 'encode-ms', 'probe-host-hash-ms', 'probe-host-append-ms', 'probe-host-slice-ms'),
   value: integer(0, 3_600_000),
 });
 export type Metric = Type<typeof metric>;
@@ -64,12 +67,14 @@ const message = <K extends string, S extends Record<string, Guard<unknown>>>(kin
   object({ ...envelope, kind: equal(kind), ...schema });
 const commands = [
   message('hello', {}),
-  message('start', { action: equal('import', 'probe'), size: positive, sha: hash }),
+  message('start', { action: equal('import', 'probe'), size: positive, sha: hash, probeChunk: optional(equal(...PROBE_CHUNKS)) }),
   message('chunk', { offset: position, bytes }),
+  message('probe-chunk', { offset: position, bytes: probeBytes }),
   message('finish', {}),
   message('map', { mappings: array(mapping, FONT_FACES) }),
   message('apply', { revision: counter, acceptWarnings: equal(true, false), fault: equal('', 'first', 'append', 'group', 'commit') }),
   message('cancel', {}),
+  message('inspect', {}),
   message('export', { format: equal('kartofx', 'png') }),
   message('pull', { offset: position }),
   message('received', { sha: hash }),
@@ -77,12 +82,14 @@ const commands = [
 const events = [
   message('welcome', { dev: equal(true, false) }),
   message('context', {}),
+  message('inspection', { report: length(24_000, 1) }),
   message('ack', { offset: position }),
   message('progress', { phase: equal('preflight', 'pixels', 'images', 'fonts', 'applying', 'exporting'), done: counter, total: counter }),
   message('review', { revision: counter, summary, diagnostics: array(diagnostic, 224),
     metrics: array(metric, 10), missing: array(missing, FONT_FACES) }),
   message('download', { size: positive, sha: hash, format: equal('kartofx', 'png', 'probe') }),
   message('data', { offset: position, bytes }),
+  message('probe-data', { offset: position, bytes: probeBytes }),
   message('done', { count: counter, diagnostics: array(diagnostic, 224), metrics: array(metric, 10) }),
   message('error', { diagnostics: array(diagnostic, 224), metrics: array(metric, 10) }),
 ] as const;
@@ -95,16 +102,16 @@ export const command = (v: unknown): v is Command => commands.some(guard => guar
 export const event = (v: unknown): v is Event => events.some(guard => guard(v));
 
 export class Transfer {
-  readonly bytes: Uint8Array;
+  readonly bytes: Uint8Array<ArrayBuffer>;
   offset = 0;
 
-  constructor(size: number, readonly sha: string) {
+  constructor(size: number, readonly sha: string, private readonly chunkSize: ChunkSize = CHUNK) {
     if (!positive(size)) throw new GateError('transport.size');
     this.bytes = new Uint8Array(size);
   }
 
   append(offset: number, chunk: Uint8Array) {
-    if (offset !== this.offset || !bytes(chunk) || chunk.length !== Math.min(CHUNK, this.bytes.length - offset)) {
+    if (offset !== this.offset || !probeBytes(chunk) || chunk.length !== Math.min(this.chunkSize, this.bytes.length - offset)) {
       throw new GateError('transport.sequence');
     }
     this.bytes.set(chunk, offset);
@@ -118,9 +125,9 @@ export class Transfer {
   }
 }
 
-export function nextChunk(payload: Uint8Array, offset: number) {
+export function nextChunk(payload: Uint8Array, offset: number, chunkSize: ChunkSize = CHUNK) {
   if (offset < 0 || offset >= payload.length) throw new GateError('transport.sequence');
-  return payload.slice(offset, offset + CHUNK);
+  return payload.slice(offset, offset + chunkSize);
 }
 
 export { sha256Hex };

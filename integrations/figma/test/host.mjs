@@ -1,12 +1,20 @@
 const identity = () => [[1, 0, 0], [0, 1, 0]];
+const multiply = (a, b) => a.map(([x, y, z]) => [
+  x * b[0][0] + y * b[1][0], x * b[0][1] + y * b[1][1], x * b[0][2] + y * b[1][2] + z,
+]);
 
-export function mockHost({ imageBytes, fontNames, imageDimensions, send = () => {} } = {}) {
+export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariations = {}, send = () => {} } = {}) {
   const handlers = new Map(), nodes = [], images = new Map();
   const stats = { creates: 0, imageCalls: 0, loads: [], commits: 0, removes: [], fontsLists: 0 };
   const faults = {};
   let sequence = 0;
   let page;
+  const resolveFace = font => {
+    const variationSettings = namedVariations[JSON.stringify([font.family, font.style])];
+    return variationSettings ? { ...font, variationSettings: { ...variationSettings, ...font.variationSettings } } : font;
+  };
   function make(type, parent, index = parent?.children.length) {
+    const pluginData = new Map();
     const node = {
       type, id: 'n:' + ++sequence, name: type, visible: true, locked: false, removed: false,
       parent, children: [], width: 100, height: 100, relativeTransform: identity(),
@@ -19,17 +27,19 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, send = () => 
       get x() { return this.relativeTransform[0][2]; }, set x(value) { this.relativeTransform[0][2] = value; },
       get y() { return this.relativeTransform[1][2]; }, set y(value) { this.relativeTransform[1][2] = value; },
       get absoluteTransform() {
-        let frame = this.parent;
-        while (frame?.type === 'GROUP') frame = frame.parent;
-        const result = this.relativeTransform.map(row => [...row]);
-        if (frame?.type === 'FRAME') {
-          result[0][2] += frame.x;
-          result[1][2] += frame.y;
-        }
+        const result = this.parent
+          ? multiply(this.parent.absoluteTransform, this.relativeTransform)
+          : this.relativeTransform.map(row => [...row]);
         if (faults.transform && this.type === 'RECTANGLE') result[0][2] += 1;
         return result;
       },
-      get absoluteRenderBounds() { return { x: this.x, y: this.y, width: this.width, height: this.height }; },
+      get absoluteRenderBounds() {
+        const transform = this.absoluteTransform;
+        return { x: transform[0][2], y: transform[1][2], width: this.width + (faults.textInkWidth?.(this) ?? 0),
+          height: this.height };
+      },
+      getPluginData(key) { return pluginData.get(key) ?? ''; },
+      setPluginData(key, value) { pluginData.set(key, value); },
       resize(w, h) { this.width = w; this.height = h; },
       appendChild(child) { this.insertChild(this.children.length, child); },
       insertChild(i, child) {
@@ -48,12 +58,24 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, send = () => 
         if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
       },
       exportAsync: async () => imageBytes,
+      getRangeFontName(start, end) {
+        return this.runs.find(range => range.start <= start && end <= range.end)?.fontName ?? this.fontName;
+      },
       getRangeListOptions(start, end) {
         return this.listRanges.find(range => range.start <= start && end <= range.end)?.listOptions ?? { type: 'NONE' };
       },
       setRangeListOptions(start, end, listOptions) {
+        if (start >= end || end > this.characters.length) throw new Error('invalid list range');
         if (faults.textList) throw new Error('list setter refused');
         const range = this.listRanges.find(range => range.start === start && range.end === end);
+        if (faults.listBleed && listOptions.type !== 'NONE' && this.characters[end] === '\n' && end + 1 < this.characters.length) {
+          const nextStart = end + 1;
+          const lf = this.characters.indexOf('\n', nextStart);
+          const nextEnd = lf === -1 ? this.characters.length : lf === nextStart ? lf + 1 : lf;
+          this.setRangeListOptions(nextStart, nextEnd, { type: 'NONE' });
+          this.listRanges.find(range => range.start === nextStart && range.end === nextEnd).listOptions = listOptions;
+        }
+        if (faults.listCannotClear && listOptions.type === 'NONE' && range && range.listOptions.type !== 'NONE') return;
         if (range) range.listOptions = listOptions;
         else this.listRanges.push({ start, end, listOptions, listSpacing: 0 });
       },
@@ -88,9 +110,22 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, send = () => 
           run = { start, end, listOptions: { type: 'NONE' }, indentation: 0 };
           this.runs.push(run);
         }
-        run[name] = value;
+        run[name] = name === 'fontName' ? resolveFace(value) : value;
       };
     }
+    let autoResize;
+    Object.defineProperty(node, 'textAutoResize', {
+      get() { return autoResize; },
+      set(value) {
+        autoResize = value;
+        if (value === 'HEIGHT') node.height = faults.textNaturalHeight?.(node) ?? node.height;
+      },
+    });
+    let fontName = node.fontName;
+    Object.defineProperty(node, 'fontName', {
+      get() { return fontName; },
+      set(value) { fontName = resolveFace(value); },
+    });
     nodes.push(node);
     if (parent) parent.children.splice(index, 0, node);
     return node;

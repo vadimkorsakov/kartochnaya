@@ -5,6 +5,7 @@ on:
       - codex/figma-nightly-integration
       - codex/f4a-figma-native-text
       - codex/f5a-figma-raster
+      - codex/f4b-figma-typography
 
 permissions:
   contents: read
@@ -52,6 +53,8 @@ jobs:
           FIGMA_F0_ACCEPTANCE_DIR="$PWD/dist/acceptance" npm test
           npm run build
       - name: Test F2, F3, F4a, F5a and F4b in the browser
+        env:
+          FIGMA_TRANSPORT_BENCHMARK: ${{ github.base_ref == 'codex/f4b-figma-typography' && '1' || '0' }}
         run: |
           if command -v google-chrome >/dev/null; then
             export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
@@ -103,5 +106,21 @@ jobs:
         with:
           name: figma-nightly-acceptance
           path: dist/figma-nightly-acceptance/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Assemble and verify the F6 QA archive
+        if: github.base_ref == 'codex/f4b-figma-typography'
+        run: |
+          bash scripts/figma-f6/package.sh
+          unzip -tq dist/figma-qa-stabilization.zip
+          unzip -tq dist/figma-development-plugin.zip
+      - uses: actions/upload-artifact@v4
+        if: github.base_ref == 'codex/f4b-figma-typography'
+        with:
+          name: figma-qa-stabilization
+          path: |
+            dist/figma-qa-stabilization.zip
+            dist/figma-development-plugin.zip
           if-no-files-found: error
           retention-days: 30

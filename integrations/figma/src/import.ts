@@ -1,4 +1,7 @@
 import { asDiagnostic, fontKey, GateError, inverse, multiply, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
+import { observeNamedFace } from './fonts.ts';
+import { CLIP_TEXT_BOX, measureTextBox } from './text-box.ts';
+import { writeLists } from './lists.ts';
 import type { Plan } from './preflight.ts';
 import type { Fault, Metric } from './protocol.ts';
 
@@ -13,14 +16,15 @@ function height(style: TextStyle): LineHeight {
   return style.lineHeight === 'auto' ? { unit: 'AUTO' } : { unit: 'PERCENT', value: style.lineHeight * 100 };
 }
 
-function writeText(node: TextNode, text: Text, w: number, h: number, fonts: Plan['fonts']['resolved']) {
+function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['fonts']['resolved']) {
   const { base } = text;
-  node.fontName = fonts.get(fontKey(base.font))!;
+  const baseFace = fonts.get(fontKey(base.font))!;
+  node.fontName = baseFace;
   node.textAutoResize = 'NONE';
   node.fontSize = base.size;
   node.characters = text.value;
+  observeNamedFace(api, baseFace, node.fontName);
   node.textAlignHorizontal = text.align;
-  node.textAlignVertical = text.vertical;
   node.fills = base.fill ? [paint(base.fill)] : [];
   node.lineHeight = height(base);
   node.letterSpacing = { unit: 'PIXELS', value: base.letterSpacing };
@@ -33,7 +37,9 @@ function writeText(node: TextNode, text: Text, w: number, h: number, fonts: Plan
   node.textCase = base.textCase ?? 'ORIGINAL';
   for (const run of text.runs) {
     const { start, end } = run;
-    node.setRangeFontName(start, end, fonts.get(fontKey(run.font))!);
+    const face = fonts.get(fontKey(run.font))!;
+    node.setRangeFontName(start, end, face);
+    observeNamedFace(api, face, node.getRangeFontName(start, end));
     node.setRangeFontSize(start, end, run.size);
     node.setRangeFills(start, end, run.fill ? [paint(run.fill)] : []);
     node.setRangeLineHeight(start, end, height(run));
@@ -48,14 +54,7 @@ function writeText(node: TextNode, text: Text, w: number, h: number, fonts: Plan
     }
     node.setRangeTextCase(start, end, run.textCase ?? 'ORIGINAL');
   }
-  if (text.paragraphs) node.hangingList = false;
-  for (const { start, end, list } of text.paragraphs ?? []) {
-    node.setRangeListOptions(start, end, { type: list });
-    node.setRangeListSpacing(start, end, 0);
-    const applied = node.getRangeListOptions(start, end);
-    if (typeof applied === 'symbol' || applied.type !== list) throw new GateError('projection.list');
-  }
-  node.resize(w, h);
+  writeLists(node, text);
   if (node.characters !== text.value) throw new GateError('projection.text-value');
 }
 
@@ -131,12 +130,34 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
             item.kind === 'ellipse' ? api.createEllipse() : api.createRectangle());
           frame.appendChild(leaf);
           injected('append');
-          if (item.kind === 'text' && leaf.type === 'TEXT') writeText(leaf, item.text, item.w, item.h, plan.fonts.resolved);
-          else writeShape(leaf as RectangleNode | EllipseNode, item as Shape, plan.images);
-          leaf.relativeTransform = item.transform;
-          leaf.opacity = item.opacity;
-          expected.push({ path: at, spec: item, node: leaf });
           node = leaf;
+          if (item.kind === 'text' && leaf.type === 'TEXT') {
+            writeText(api, leaf, item.text, plan.fonts.resolved);
+            const measure = Boolean(item.text.value) && (plan.measureFixedText || item.text.clip);
+            const overflow = measure && measureTextBox(leaf, item.w, item.h, item.text.vertical);
+            if (item.text.clip || overflow) {
+              const clip = remember(api.createFrame());
+              frame.insertChild(frame.children.indexOf(leaf), clip);
+              clip.resize(item.w, item.h);
+              clip.fills = [];
+              clip.clipsContent = true;
+              clip.setPluginData(CLIP_TEXT_BOX, '1');
+              clip.appendChild(leaf);
+              leaf.relativeTransform = [[1, 0, 0], [0, 1, 0]];
+              leaf.name = item.name;
+              if (!measure) {
+                leaf.resize(item.w, item.h);
+                leaf.textAlignVertical = item.text.vertical;
+              }
+              node = clip;
+            } else {
+              leaf.resize(item.w, item.h);
+              leaf.textAlignVertical = item.text.vertical;
+            }
+          } else writeShape(leaf as RectangleNode | EllipseNode, item as Shape, plan.images);
+          node.relativeTransform = item.transform;
+          node.opacity = item.opacity;
+          expected.push({ path: at, spec: item, node });
         }
         node.name = item.name;
         node.visible = item.visible;

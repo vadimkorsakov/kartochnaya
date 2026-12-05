@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { expectedParagraphs, limitations, listSource, native } from '../scripts/figma-f4b/fixtures.mjs';
 import { encodeKartochnayaSnapshot } from '../src/exchange/adapters/kartochnaya-export.mjs';
-import { EXCHANGE_VERSION, TYPOGRAPHY_VERSION, decodeExchange, encodeExchange, exchangeSchema } from '../src/exchange/index.mjs';
+import { EXCHANGE_VERSION, TYPOGRAPHY_VERSION, decodeExchange, encodeExchange, exchangeSchema, typographyEnvelope } from '../src/exchange/index.mjs';
 import { checkedPayload, inspectZip, sha256Hex, writeZip } from '../src/exchange/zip.mjs';
 import { EXCHANGE_LIMITS } from '../src/exchange/data.mjs';
 import { minimalFixture } from '../scripts/exchange/fixtures.mjs';
@@ -84,4 +84,22 @@ test('F4b rejects unsupported list metrics and advanced decoration combinations 
   const value = decodeExchange(bytes()).value;
   value.documents[0].slides[0].nodes[0].text.paragraphs[0].counterStart = 2;
   assert.throws(() => encodeExchange(value), error => error.diagnostic?.code === 'value.unexpected-field');
+});
+
+test('F6 explicitly gates clipping and keeps legacy packages unchanged', () => {
+  const ordinary = decodeExchange(bytes()).value;
+  const clipped = structuredClone(ordinary);
+  const text = clipped.documents[0].slides[0].nodes[0].text;
+  text.clip = true;
+  Object.assign(clipped, typographyEnvelope(clipped.documents));
+  const packet = encodeExchange(clipped);
+  assert.deepEqual(packet.manifest.requiredCapabilities, ['text.clip', 'text.lists', 'text.underline']);
+  assert.equal(decodeExchange(packet.bytes).value.documents[0].slides[0].nodes[0].text.clip, true);
+  assert.throws(() => decodeExchange(editManifest(packet.bytes, manifest => {
+    manifest.requiredCapabilities = manifest.requiredCapabilities.filter(capability => capability !== 'text.clip');
+  })), error => error.diagnostic?.code === 'capability.required');
+  assert.throws(() => encodeExchange({ ...clipped, documents: ordinary.documents }),
+    error => error.diagnostic?.code === 'capability.unused');
+  assert.equal(ordinary.documents[0].slides[0].nodes[0].text.clip, undefined);
+  assert.deepEqual(encodeExchange(ordinary).bytes, bytes());
 });

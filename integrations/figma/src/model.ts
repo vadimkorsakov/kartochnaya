@@ -11,6 +11,7 @@ export type TextStyle = {
 export type Text = {
   value: string; base: TextStyle; runs: (TextStyle & { start: number; end: number })[];
   align: 'LEFT' | 'CENTER' | 'RIGHT' | 'JUSTIFIED'; vertical: 'TOP' | 'CENTER' | 'BOTTOM';
+  clip?: true;
   paragraphs?: { start: number; end: number; list: 'ORDERED' | 'UNORDERED' }[];
 };
 type Common = { id: string; name: string; visible: boolean; locked: boolean };
@@ -24,7 +25,7 @@ export type Slide = { id: string; name: string; width: number; height: number; b
 export type Document = { id: string; name: string; kind: 'card' | 'template'; slides: Slide[] };
 export type Asset = { id: string; mime: 'image/png' | 'image/jpeg'; bytes: Uint8Array; width: number; height: number };
 export type Diagnostic = { code: string; path: string; detail?: string };
-export type Packet = { documents: Document[]; assets: Asset[]; diagnostics: Diagnostic[] };
+export type Packet = { producer: { id: string; version: string }; documents: Document[]; assets: Asset[]; diagnostics: Diagnostic[] };
 export const fontKey = ({ family, style }: Font) => JSON.stringify([family, style]);
 
 export class GateError extends Error {

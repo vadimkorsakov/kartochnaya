@@ -3,7 +3,7 @@ import { cap, childPath, fail, hasOwn, stringBytes, warn } from './data.mjs';
 export const EXCHANGE_FORMAT = 'kartochnaya-figma-exchange';
 export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
 export const TYPOGRAPHY_VERSION = Object.freeze({ major: 1, minor: 1 });
-const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline'];
+const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
 const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...TYPOGRAPHY_CAPABILITIES]);
 
 function hasUnderline(text) {
@@ -16,6 +16,7 @@ export function typographyEnvelope(documents, capabilities = []) {
   function visit(node) {
     if (node.kind === 'group') node.children.forEach(visit);
     if (node.kind !== 'text') return;
+    if (node.text.clip) requiredCapabilities.add('text.clip');
     if (node.text.paragraphs) requiredCapabilities.add('text.lists');
     if (hasUnderline(node.text)) requiredCapabilities.add('text.underline');
   }
@@ -152,7 +153,7 @@ const definitions = {
   text: record({
     value: string(64_000), base: ref('style'), runs: array(ref('run')),
     align: enumeration('LEFT', 'CENTER', 'RIGHT', 'JUSTIFIED'), vertical: enumeration('TOP', 'CENTER', 'BOTTOM'),
-    paragraphs: array(ref('listParagraph'), 1, 4000),
+    paragraphs: array(ref('listParagraph'), 1, 4000), clip: { const: true },
   }, ['value', 'base', 'runs', 'align', 'vertical']),
   listParagraph: {
     ...record({

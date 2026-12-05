@@ -1,0 +1,155 @@
+{
+  "environment": "Изолированное выполнение через Figma Plugin API (MCP), синтетические примеры. Development plugin в Desktop здесь не устанавливался.",
+  "fonts": {
+    "base": {
+      "family": "Inter",
+      "style": "Regular",
+      "variationSettings": {
+        "wght": 400,
+        "slnt": 0
+      }
+    },
+    "catalog": [
+      {
+        "family": "Inter",
+        "style": "Regular"
+      },
+      {
+        "family": "Inter",
+        "style": "Bold"
+      }
+    ],
+    "bold": {
+      "family": "Inter",
+      "style": "Bold",
+      "variationSettings": {
+        "wght": 700,
+        "slnt": 0
+      }
+    },
+    "custom": {
+      "family": "Inter",
+      "style": "Bold",
+      "variationSettings": {
+        "slnt": 0,
+        "wght": 735
+      }
+    }
+  },
+  "listBefore": [
+    {
+      "expected": "NONE",
+      "start": 0,
+      "end": 10,
+      "type": "NONE",
+      "lf": "NONE"
+    },
+    {
+      "expected": "UNORDERED",
+      "start": 11,
+      "end": 23,
+      "type": "UNORDERED",
+      "lf": "ORDERED"
+    },
+    {
+      "expected": "NONE",
+      "start": 24,
+      "end": 24,
+      "type": "ORDERED",
+      "lf": "ORDERED"
+    },
+    {
+      "expected": "ORDERED",
+      "start": 25,
+      "end": 32,
+      "type": "ORDERED",
+      "lf": "ORDERED"
+    },
+    {
+      "expected": "ORDERED",
+      "start": 33,
+      "end": 41,
+      "type": "ORDERED",
+      "lf": "ORDERED"
+    },
+    {
+      "expected": "NONE",
+      "start": 42,
+      "end": 47,
+      "type": "ORDERED",
+      "lf": "NONE"
+    },
+    {
+      "expected": "NONE",
+      "start": 48,
+      "end": 48,
+      "type": null,
+      "lf": null
+    }
+  ],
+  "listAfter": [
+    {
+      "a": 0,
+      "b": 10,
+      "type": "NONE",
+      "spacing": null
+    },
+    {
+      "a": 11,
+      "b": 23,
+      "type": "UNORDERED",
+      "spacing": 0
+    },
+    {
+      "a": 24,
+      "b": 25,
+      "type": "NONE",
+      "spacing": null
+    },
+    {
+      "a": 25,
+      "b": 32,
+      "type": "ORDERED",
+      "spacing": 0
+    },
+    {
+      "a": 33,
+      "b": 41,
+      "type": "ORDERED",
+      "spacing": 0
+    },
+    {
+      "a": 42,
+      "b": 47,
+      "type": "NONE",
+      "spacing": null
+    }
+  ],
+  "originalTextPreserved": true,
+  "centerOverflow": {
+    "sourceBox": [
+      122,
+      39
+    ],
+    "naturalHeight": 87,
+    "fixedBounds": {
+      "x": 24.613636016845703,
+      "y": 275.30682373046875,
+      "width": 110.54617309570312,
+      "height": 75.96591186523438
+    },
+    "clippedBounds": {
+      "x": 350.6136474609375,
+      "y": 299.30682373046875,
+      "width": 110.546142578125,
+      "height": 33.69317626953125
+    },
+    "wrapperBounds": {
+      "x": 350,
+      "y": 294,
+      "width": 122,
+      "height": 39
+    },
+    "textEqual": true
+  }
+}

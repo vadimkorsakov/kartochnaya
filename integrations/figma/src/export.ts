@@ -1,6 +1,9 @@
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, decodeExchange, encodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
 import { checkpoint, GateError, inverse, multiply, rigid, type AbortSignal, type Document, type Node, type Solid, type Text, type TextStyle } from './model.ts';
+import { exportFontChecks } from './fonts.ts';
+import { CLIP_TEXT_BOX, clipChild } from './text-box.ts';
+import { readLists } from './lists.ts';
 import { decodeRaster } from './raster.ts';
 import { LIMITS, PNG_BYTES, sha256Hex } from './protocol.ts';
 import { tick } from './preflight.ts';
@@ -25,24 +28,24 @@ function solid(paint: Paint | undefined, path: string): Solid | undefined {
 
 const TEXT_FIELDS = [
   'fontName', 'fontSize', 'fills', 'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
-  'listOptions', 'listSpacing', 'indentation', 'textDecorationStyle', 'hyperlink', 'openTypeFeatures',
+  'indentation', 'textDecorationStyle', 'hyperlink', 'openTypeFeatures',
   'textDecorationThickness', 'textDecorationOffset', 'textDecorationColor', 'textDecorationSkipInk',
 ] as const;
 
-function readText(node: TextNode, path: string): Text {
+type ExportFont = ReturnType<typeof exportFontChecks>['read'];
+
+function readText(api: PluginAPI, node: TextNode, path: string, readFont: ExportFont): Text {
   if (node.hasMissingFont || node.textTruncation !== 'DISABLED' || node.paragraphSpacing || node.paragraphIndent ||
       node.strokes.length || node.textAutoResize !== 'NONE' || node.hangingPunctuation || node.hangingList ||
       (node.leadingTrim && node.leadingTrim !== 'NONE')) reject(path, 'text font, sizing, paragraph, stroke or truncation');
-  if (node.characters.length > EXCHANGE_LIMITS.textUnitsPerLayer) throw new GateError('export.text-size', path);
-  const segments = node.getStyledTextSegments([...TEXT_FIELDS]);
-  if (segments.length > EXCHANGE_LIMITS.runsPerLayer) throw new GateError('export.text-size', path);
+  const segments = textSegments(node, path);
   type Style = Pick<StyledTextSegment, 'fontName' | 'fontSize' | 'fills' | 'lineHeight' | 'letterSpacing' |
     'textDecoration' | 'textCase'> &
     Partial<Pick<StyledTextSegment, 'textDecorationStyle' | 'textDecorationColor'>>;
 
-  const style = (data: Style): TextStyle => {
+  const style = (data: Style, at: string): TextStyle => {
     const { fontName, fontSize, lineHeight, letterSpacing, textDecoration, textCase } = data;
-    if (fontName.variationSettings && Object.keys(fontName.variationSettings).length) return reject(path, 'variable font axes');
+    const font = readFont(fontName, at + '/font');
     if (textCase !== 'ORIGINAL' && textCase !== 'UPPER' && textCase !== 'LOWER') return reject(path, 'text case');
     const fill = solid(onePaint(data.fills, path), path);
     const pattern = data.textDecorationStyle;
@@ -54,58 +57,41 @@ function readText(node: TextNode, path: string): Text {
         ...(color && { color }),
       } : undefined;
     return {
-      font: { family: fontName.family, style: fontName.style }, size: fontSize, ...(fill && { fill }),
+      font, size: fontSize, ...(fill && { fill }),
       lineHeight: lineHeight.unit === 'AUTO' ? 'auto' : lineHeight.unit === 'PIXELS' ? lineHeight.value / fontSize : lineHeight.value / 100,
       letterSpacing: letterSpacing.unit === 'PIXELS' ? letterSpacing.value : letterSpacing.value * fontSize / 100,
       decoration: textDecoration, textCase, ...(underline && { underline }),
     };
   };
-  const runs = segments.map(segment => {
+  const runs = segments.map((segment, index) => {
     if (segment.indentation || segment.hyperlink || Object.keys(segment.openTypeFeatures ?? {}).length ||
-        (segment.listOptions.type !== 'NONE' && segment.listSpacing) ||
         (segment.textDecorationThickness && segment.textDecorationThickness.unit !== 'AUTO') ||
         (segment.textDecorationOffset && segment.textDecorationOffset.unit !== 'AUTO') ||
         segment.textDecorationSkipInk) reject(path, 'text indent, spacing, links or decoration');
-    return { start: segment.start, end: segment.end, ...style(segment) };
+    return { start: segment.start, end: segment.end, ...style(segment, path + '/runs/' + index) };
   });
   const first = segments[0];
-  const base = first ? style(first) :
+  const base = first ? style(first, path + '/base') :
     typeof node.fontName !== 'symbol' && typeof node.fontSize !== 'symbol' && typeof node.fills !== 'symbol' &&
       typeof node.lineHeight !== 'symbol' && typeof node.letterSpacing !== 'symbol' &&
       typeof node.textDecoration !== 'symbol' && typeof node.textCase !== 'symbol'
       ? style({ fontName: node.fontName, fontSize: node.fontSize, fills: [...node.fills], lineHeight: node.lineHeight,
           letterSpacing: node.letterSpacing, textDecoration: node.textDecoration, textCase: node.textCase,
           textDecorationStyle: typeof node.textDecorationStyle === 'symbol' ? reject(path, 'mixed empty decoration') : node.textDecorationStyle,
-          textDecorationColor: typeof node.textDecorationColor === 'symbol' ? reject(path, 'mixed empty decoration') : node.textDecorationColor })
+          textDecorationColor: typeof node.textDecorationColor === 'symbol' ? reject(path, 'mixed empty decoration') : node.textDecorationColor }, path + '/base')
       : reject(path, 'mixed empty text');
   const value = node.characters;
-  const paragraphs = readLists(value, segments, path);
+  const paragraphs = readLists(api, node, path);
+  if (runs.length + paragraphs.length > EXCHANGE_LIMITS.runsPerLayer) throw new GateError('export.text-size', path);
   return { value, base, runs, align: node.textAlignHorizontal, vertical: node.textAlignVertical,
     ...(paragraphs.length && { paragraphs }) };
 }
 
-function readLists(value: string, segments: Pick<StyledTextSegment, 'start' | 'end' | 'listOptions'>[], path: string) {
-  const paragraphs: NonNullable<Text['paragraphs']> = [];
-  if (!segments.some(segment => segment.listOptions.type !== 'NONE')) return paragraphs;
-  if (value.includes('\r')) return reject(path, 'list line endings');
-  let index = 0;
-  for (let start = 0; start < value.length;) {
-    const lf = value.indexOf('\n', start);
-    const end = lf === -1 ? value.length : lf;
-    while (segments[index]?.end <= start) index++;
-    const list = segments[index]?.listOptions.type;
-    if (!list) return reject(path, 'incomplete paragraph styles');
-    for (let following = index + 1; segments[following]?.start < end; following++) {
-      if (segments[following].listOptions.type !== list) return reject(path, 'mixed list options within a paragraph');
-    }
-    if (list !== 'NONE') {
-      if (start === end) return reject(path, 'empty list item');
-      paragraphs.push({ start, end, list });
-      if (segments.length + paragraphs.length > EXCHANGE_LIMITS.runsPerLayer) throw new GateError('export.text-size', path);
-    }
-    start = end + 1;
-  }
-  return paragraphs;
+function textSegments(node: TextNode, path: string) {
+  if (node.characters.length > EXCHANGE_LIMITS.textUnitsPerLayer) throw new GateError('export.text-size', path);
+  const segments = node.getStyledTextSegments([...TEXT_FIELDS]);
+  if (segments.length > EXCHANGE_LIMITS.runsPerLayer) throw new GateError('export.text-size', path);
+  return segments;
 }
 
 function checkAppearance(node: SceneNode, path: string) {
@@ -116,6 +102,7 @@ function checkAppearance(node: SceneNode, path: string) {
 
 export async function exportPackage(api: PluginAPI, selection: readonly SceneNode[], signal: AbortSignal) {
   if (!selection.length || selection.length > EXCHANGE_LIMITS.documents) throw new GateError('export.selection');
+  const fonts = exportFontChecks(api);
   const hashes = new Map<string, number>();
   let count = 0, textUnits = 0, runs = 0, imageReferences = 0;
   let documentList: Document[] = selection.map((frame, index) => {
@@ -134,12 +121,16 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         if (scene.opacity !== 1 || !scene.children.length) return reject(at, 'group opacity or empty group');
         return { ...common, kind: 'group', children: scene.children.map((child, i) => visit(child, at + '/children/' + i, depth + 1)) };
       }
-      if (scene.type !== 'TEXT' && scene.type !== 'RECTANGLE' && scene.type !== 'ELLIPSE') return reject(at, scene.type);
+      const clipped = scene.type === 'FRAME' && scene.getPluginData(CLIP_TEXT_BOX) === '1';
+      if (scene.type !== 'TEXT' && scene.type !== 'RECTANGLE' && scene.type !== 'ELLIPSE' && !clipped) return reject(at, scene.type);
       const transform = multiply(toCanvas, scene.absoluteTransform);
       if (!rigid(transform)) return reject(at, 'affine');
       const leaf = { ...common, w: scene.width, h: scene.height, transform, opacity: scene.opacity };
-      if (scene.type === 'TEXT') {
-        const text = readText(scene, at);
+      if (scene.type === 'TEXT' || clipped) {
+        const body = scene.type === 'FRAME' ? clipChild(scene, at) : scene;
+        checkAppearance(body, at);
+        const text = readText(api, body, at, fonts.read);
+        if (clipped) text.clip = true;
         textUnits += text.value.length;
         runs += text.runs.length + (text.paragraphs?.length ?? 0);
         if (textUnits > EXCHANGE_LIMITS.textUnits || runs > EXCHANGE_LIMITS.runs) throw new GateError('export.text-size', at);
@@ -177,6 +168,8 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
     }] };
   });
 
+  await fonts.verify();
+  checkpoint(signal);
   const images = new Map<string, string>();
   const assets = new Map<string, { bytes: Uint8Array; id: string; mime: string }>();
   const capabilities = new Set<string>();

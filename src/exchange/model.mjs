@@ -91,6 +91,7 @@ function checkText(text, path, usage, context) {
   cap(runs.length, limits.runsPerLayer, path + '/runs', 'runsPerLayer');
   cap(usage.runs += runs.length, limits.runs, path + '/runs', 'runs');
   checkUnderline(base, path + '/base', context);
+  if (text.clip) requireTypography(context, 'text.clip', path + '/clip');
   let previous = 0;
   for (const [index, run] of runs.entries()) {
     const { start, end } = run;

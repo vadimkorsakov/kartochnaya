@@ -172,14 +172,38 @@ try {
   assert.ok(await ui.locator('#download').isHidden());
   scenarios.push('real downloads and no stale download on context/error');
 
-  for (const mib of [1, 4, 8, 16, 24]) {
+  await page.evaluate(() => host.select([host.nodes.find(node => node.type === 'TEXT' && !node.removed)]));
+  await ui.locator('#inspect').click();
+  await wait('Диагностика текстового слоя готова');
+  const inspection = JSON.parse(await ui.locator('#report').textContent());
+  assert.equal(inspection.uniformFont.family, 'Inter');
+  assert.ok(inspection.utf16Units > 0);
+  assert.ok(inspection.ranges.every(item => !Object.hasOwn(item, 'characters')));
+  scenarios.push('read-only diagnostics for selected text');
+
+  const benchmark = process.env.FIGMA_TRANSPORT_BENCHMARK === '1';
+  const sizes = benchmark ? [0.0625, 0.25, 1, 5, 10, 24] : [1, 4, 8, 16, 24];
+  async function probeOnce(mib, chunkKiB) {
     await ui.locator('#size').selectOption(String(mib));
+    await ui.locator('#chunk').selectOption(String(chunkKiB));
     await ui.getByRole('button', { name: 'Проверить', exact: true }).click();
     await wait('Передача проверена');
     const report = await ui.locator('#report').textContent();
     assert.match(report, new RegExp('Байты в каждом направлении ' + mib * 1024 ** 2));
     assert.match(report, /SHA-256 [a-f0-9]{64}/);
-    metrics.push({ mib, report });
+    assert.ok(report.includes('Порции всего ' + 2 * Math.ceil(mib * 1024 / chunkKiB) + '\n'));
+    return report;
+  }
+  for (const mib of sizes) {
+    const chunks = benchmark ? [128, 256, 512, 1024] : [mib === 8 ? 512 : 128];
+    const repetitions = benchmark ? 7 : 1;
+    if (benchmark) for (const chunk of chunks) await probeOnce(mib, chunk);
+    for (let run = 0; run < repetitions; run++) {
+      for (let at = 0; at < chunks.length; at++) {
+        const chunkKiB = chunks[(run + at) % chunks.length];
+        metrics.push({ mib, chunkKiB, run: run + 1, report: await probeOnce(mib, chunkKiB) });
+      }
+    }
   }
   assert.deepEqual(errors, []);
   await writeFile(new URL('../dist/browser-measurements.json', import.meta.url), JSON.stringify({
@@ -187,7 +211,7 @@ try {
     scenarios,
     metrics,
   }, null, 2) + '\n');
-  console.log('F2 Chromium integration: ' + scenarios.length + ' scenarios, 1/4/8/16/24 MiB probes');
+  console.log('F2 Chromium integration: ' + scenarios.length + ' scenarios, ' + metrics.length + ' transport samples');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

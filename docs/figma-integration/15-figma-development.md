@@ -57,3 +57,5 @@ Figma передаёт `pluginMessage` между UI iframe и sandbox и под
 | Пакеты F3 | После F2 импортируйте поддерживаемые пакеты из `figma-f3-basic-export`. Сверьте слои, порядок, точки, bounds и эталонный PNG КАРТОЧНОЙ. | Независимый адаптер F3 и IR v1 |
 
 `fixtures/measurements.json` содержит Node encode/decode. `browser-measurements.json` содержит Chromium-эхо и пройденные сценарии. Они не измеряют скорость, память, отзывчивость или лимиты реальной Figma. Физический протокол должен зафиксировать версию Figma Desktop, ОС, размеры, наблюдавшиеся Undo/Redo и время probe. Артефакт предназначен для тестового Design-файла.
+
+Актуальный контракт и повторная проверка описаны в [F6](21-figma-stabilization.md).

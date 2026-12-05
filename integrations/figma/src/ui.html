@@ -82,10 +82,16 @@ code, #report { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere;
   </div>
   <div class="row">
     <label>Передача <select id="size">
-      <option>1</option><option>4</option><option>8</option><option>16</option><option>24</option>
-    </select> МиБ</label>
+      <option value="0.0625">64 КиБ</option><option value="0.25">256 КиБ</option>
+      <option value="1" selected>1 МиБ</option><option value="4">4 МиБ</option><option value="5">5 МиБ</option>
+      <option value="8">8 МиБ</option><option value="10">10 МиБ</option><option value="16">16 МиБ</option><option value="24">24 МиБ</option>
+    </select></label>
+    <label>Порция <select id="chunk">
+      <option>128</option><option>256</option><option>512</option><option>1024</option>
+    </select> КиБ</label>
     <button id="probe" type="button" disabled>Проверить</button>
   </div>
+  <button id="inspect" type="button" disabled>Снять параметры выбранного текста</button>
   <pre id="report" aria-live="polite"></pre>
 </details>
 <!-- DEV_END -->

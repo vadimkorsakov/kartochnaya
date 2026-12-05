@@ -1,17 +1,21 @@
 import { asDiagnostic, checkpoint, GateError, type Diagnostic } from './model.ts';
 import { applyImport } from './import.ts';
+import { inspectText } from './qa-text.ts';
 import { exportPackage, exportPng } from './export.ts';
 import { contextKey, planImport, type Plan } from './preflight.ts';
 import {
-  command, IDLE_MS, nextChunk, PREFLIGHT_MS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
-  type Command, type EventBody, type Mapping, type Metric,
+  CHUNK, command, IDLE_MS, nextChunk, PREFLIGHT_MS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
+  type ChunkSize, type Command, type EventBody, type Mapping, type Metric,
 } from './protocol.ts';
+
+declare const __F2_DEV__: boolean;
 
 type Operation = {
   request: number; context: string; inputSeq: number; outputSeq: number; timer?: ReturnType<typeof setTimeout>;
   state: 'receiving' | 'preflight' | 'review' | 'applying' | 'exporting' | 'sending';
   signal: { aborted: boolean }; cancelReason?: string; running: boolean; action: 'import' | 'export' | 'probe';
   input?: Transfer; output?: { bytes: Uint8Array; sha: string; offset: number };
+  probe?: { chunk: ChunkSize; appendMs: number; sliceMs: number; hashMs: number };
   plan?: Plan; revision: number; ready: boolean; warnings: Diagnostic[]; metrics: Metric[]; count: number;
 };
 const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detail }) => ({ code, path, detail }));
@@ -71,16 +75,16 @@ export function controller(api: PluginAPI, dev: boolean) {
     timer(op, 10 * 60_000);
     emit(op, { kind: 'review', revision: ++op.revision, summary: plan.summary, diagnostics: wire(op.warnings), metrics: op.metrics, missing });
   };
-  const sending = (op: Operation, bytes: Uint8Array, format: 'png' | 'kartofx' | 'probe') => {
+  const sending = (op: Operation, bytes: Uint8Array, format: 'png' | 'kartofx' | 'probe', verifiedSha?: string) => {
     demandContext(op);
-    const sha = sha256Hex(bytes);
+    const sha = verifiedSha ?? sha256Hex(bytes);
     op.output = { bytes, sha, offset: 0 };
     op.state = 'sending';
     timer(op);
     emit(op, { kind: 'download', format, size: bytes.length, sha });
   };
 
-  function start(message: Extract<Command, { kind: 'start' | 'export' }>) {
+  function start(message: Extract<Command, { kind: 'start' | 'export' | 'inspect' }>) {
     if (active || message.seq !== 0 || message.request <= lastRequest) return;
     lastRequest = message.request;
     const upload = message.kind === 'start';
@@ -92,7 +96,9 @@ export function controller(api: PluginAPI, dev: boolean) {
     active = op;
     if (upload) {
       if (message.action === 'probe' && (!dev || !PROBE_SIZES.includes(message.size))) throw new GateError('dev.probe');
-      op.input = new Transfer(message.size, message.sha);
+      if (message.action !== 'probe' && message.probeChunk !== undefined) throw new GateError('transport.profile');
+      if (message.action === 'probe') op.probe = { chunk: message.probeChunk ?? CHUNK, appendMs: 0, sliceMs: 0, hashMs: 0 };
+      op.input = new Transfer(message.size, message.sha, op.probe?.chunk);
       timer(op);
       emit(op, { kind: 'ack', offset: 0 });
       return;
@@ -100,6 +106,18 @@ export function controller(api: PluginAPI, dev: boolean) {
     const selection = [...api.currentPage.selection];
     void process(op, async () => {
       progress(op, 'exporting', 0, 1);
+      if (message.kind === 'inspect') {
+        if (typeof __F2_DEV__ === 'undefined' || __F2_DEV__) {
+          if (dev) {
+            const report = await inspectText(api);
+            demandContext(op);
+            if (report.length > 24_000) throw new GateError('dev.text-report-size');
+            terminate(op, { kind: 'inspection', report });
+            return;
+          }
+        }
+        throw new GateError('dev.disabled');
+      }
       if (message.format === 'png') {
         const png = await exportPng(selection, op.signal);
         op.count = 1;
@@ -125,7 +143,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     }
     if (!session || message.session !== session || message.request === 0) return;
     try {
-      if (message.kind === 'start' || message.kind === 'export') {
+      if (message.kind === 'start' || message.kind === 'export' || message.kind === 'inspect') {
         start(message);
         return;
       }
@@ -137,14 +155,20 @@ export function controller(api: PluginAPI, dev: boolean) {
       }
       if (message.seq !== op.inputSeq++) throw new GateError('transport.sequence');
       demandContext(op);
-      if (message.kind === 'chunk' && op.state === 'receiving' && op.input) {
+      if ((message.kind === 'chunk' && (!op.probe || op.probe.chunk === CHUNK) ||
+           message.kind === 'probe-chunk' && op.probe && op.probe.chunk !== CHUNK) && op.state === 'receiving' && op.input) {
+        const start = op.probe ? Date.now() : 0;
         op.input.append(message.offset, message.bytes);
+        if (op.probe) op.probe.appendMs += Date.now() - start;
         timer(op);
         emit(op, { kind: 'ack', offset: op.input.offset });
       } else if (message.kind === 'finish' && op.state === 'receiving' && op.input) {
-        const bytes = op.input.finish();
+        const start = op.probe ? Date.now() : 0;
+        const input = op.input;
+        const bytes = input.finish();
+        if (op.probe) op.probe.hashMs += Date.now() - start;
         op.input = undefined;
-        if (op.action === 'probe') sending(op, bytes, 'probe');
+        if (op.action === 'probe') sending(op, bytes, 'probe', input.sha);
         else {
           op.state = 'preflight';
           void process(op, async () => {
@@ -171,12 +195,19 @@ export function controller(api: PluginAPI, dev: boolean) {
       } else if (message.kind === 'pull' && op.state === 'sending' && op.output) {
         const output = op.output;
         if (message.offset !== output.offset) throw new GateError('transport.sequence');
-        const bytes = nextChunk(output.bytes, output.offset);
+        const start = op.probe ? Date.now() : 0;
+        const bytes = nextChunk(output.bytes, output.offset, op.probe?.chunk);
+        if (op.probe) op.probe.sliceMs += Date.now() - start;
         output.offset += bytes.length;
         timer(op);
-        emit(op, { kind: 'data', offset: message.offset, bytes });
+        emit(op, { kind: op.probe && op.probe.chunk !== CHUNK ? 'probe-data' : 'data', offset: message.offset, bytes });
       } else if (message.kind === 'received' && op.state === 'sending' && op.output &&
           op.output.offset === op.output.bytes.length && op.output.sha === message.sha) {
+        if (op.probe) op.metrics.push(
+          { name: 'probe-host-hash-ms', value: op.probe.hashMs },
+          { name: 'probe-host-append-ms', value: op.probe.appendMs },
+          { name: 'probe-host-slice-ms', value: op.probe.sliceMs },
+        );
         terminate(op, { kind: 'done', count: op.count, diagnostics: wire(op.warnings), metrics: op.metrics });
       } else throw new GateError('operation.stage');
     } catch (error) {

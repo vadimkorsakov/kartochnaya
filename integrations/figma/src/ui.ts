@@ -2,8 +2,8 @@ import { decodeExchange } from '../../../src/exchange/index.mjs';
 import { decodeBrowserRaster } from './browser-raster.ts';
 import { asDiagnostic, fontKey, GateError, type Asset, type Diagnostic } from './model.ts';
 import {
-  event, IDLE_MS, LIMITS, MAX_BYTES, nextChunk, PNG_BYTES, PREFLIGHT_MS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
-  type CommandBody, type Event, type Fault, type Mapping, type Metric, type Missing,
+  CHUNK, event, IDLE_MS, LIMITS, MAX_BYTES, nextChunk, PNG_BYTES, PREFLIGHT_MS, PROBE_CHUNKS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
+  type ChunkSize, type CommandBody, type Event, type Fault, type Mapping, type Metric, type Missing,
 } from './protocol.ts';
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -16,6 +16,7 @@ const exportButton = element<HTMLButtonElement>('export');
 const png = element<HTMLButtonElement>('png');
 const download = element<HTMLButtonElement>('download');
 const probe = document.querySelector<HTMLButtonElement>('#probe');
+const inspect = document.querySelector<HTMLButtonElement>('#inspect');
 const status = element('status');
 const progress = element<HTMLProgressElement>('progress');
 const review = element('review');
@@ -26,8 +27,10 @@ type State = 'reading' | 'sending' | 'preflight' | 'ready' | 'applying' | 'expor
 type Review = Extract<Event, { kind: 'review' }>;
 type FaceInput = { entry: Missing; family: HTMLInputElement; style: HTMLInputElement };
 type Operation = {
-  id: number; inSeq: number; outSeq: number; state: State; scope: 'import' | Format; signal: AbortController;
-  expectedOffset: number; upload?: Uint8Array; received?: Transfer; result?: Uint8Array; format?: Format;
+  id: number; inSeq: number; outSeq: number; state: State; scope: 'import' | 'inspect' | Format; signal: AbortController;
+  expectedOffset: number; upload?: Uint8Array; received?: Transfer; result?: Uint8Array<ArrayBuffer>; format?: Format;
+  probe?: { chunk: ChunkSize; prepare: number; hash: number; copy: number; ack: number; upload: number;
+    download: number; waitingSince: number; roundTripSince: number };
   review?: Review; faces: Map<string, FaceInput>; dirty: boolean; timer?: number; started: number; chunks: number; browserPixelMs: number;
 };
 let current: Operation | undefined;
@@ -37,6 +40,7 @@ const isActive = (op: Operation) => current === op;
 let readyFile: { blob: Blob; name: string } | undefined;
 
 const explanations: Record<string, string> = {
+  'transport.profile': 'Этот профиль транспорта доступен только для теста передачи.',
   'transport.size': 'Файл превышает лимит 24 МиБ или пуст.',
   'transport.sequence': 'Порядок передачи нарушен.',
   'transport.hash': 'Контрольные суммы переданных байтов различаются.',
@@ -63,7 +67,18 @@ const explanations: Record<string, string> = {
   'export.selection': 'Выберите от одного до 16 поддерживаемых фреймов.',
   'export.png-selection': 'Для PNG выберите один фрейм.',
   'export.png-budget': 'PNG превышает допустимый размер.',
+  'projection.list-markers': 'Figma задаёт вид нативных маркеров. Цвет, масштаб и отступ могут отличаться.',
+  'export.text-clip-structure': 'Структура рамки обрезки была изменена. Проверьте вложенный текстовый слой.',
+  'projection.text-height': 'Figma вернула некорректную высоту редактируемого текста.',
+  'projection.list-indexing': 'Не удалось определить диапазоны списка Unicode на этом хосте.',
+  'export.list-ranges': 'Figma вернула неоднозначные границы списка. Исходный слой сохранён.',
+  'projection.list': 'Figma изменила границы списка. Импорт отменён.',
+  'export.font-descriptor': 'Некорректное семейство, начертание или значения осей шрифта.',
+  'export.font-axes': 'Изменённые оси вариативного шрифта выходят за профиль .kartofx.',
+  'export.font-axes-unverified': 'Figma не подтвердила параметры именованного начертания.',
   'export.unsupported': 'В выделении есть свойство вне диагностического профиля F2.',
+  'dev.text-selection': 'Выберите один текстовый слой внутри тестовой карточки.',
+  'dev.text-report-size': 'Отчёт выбранного слоя превышает диагностический лимит.',
   'dev.fault': 'Сработал выбранный тестовый сбой.',
 };
 
@@ -105,6 +120,7 @@ function controls() {
   file.disabled = !connected || (!!op && !awaitingDecision);
   exportButton.disabled = png.disabled = !connected || !!op;
   if (probe) probe.disabled = !connected || !!op;
+  if (inspect) inspect.disabled = !connected || !!op;
   apply.disabled = !awaitingDecision || Boolean(op?.review?.missing.length || op?.dirty ||
     (op?.review?.diagnostics.length && !accept.checked));
   cancel.disabled = !op || op.state === 'cancel-pending' || op.state === 'applying';
@@ -169,6 +185,12 @@ function report(op: Operation, metrics: Metric[], bytes?: number) {
   if (bytes !== undefined) totals.push('Байты в каждом направлении ' + bytes, 'Порции всего ' + op.chunks,
     'Сообщения всего ' + (op.inSeq + op.outSeq), 'Время мс ' + Math.round(performance.now() - op.started),
     'SHA-256 ' + op.received?.sha);
+  if (bytes !== undefined && op.probe) {
+    const { chunk, prepare, hash, copy, ack, upload, download } = op.probe;
+    totals.push('chunk-bytes ' + chunk, 'ui-prepare-ms ' + prepare.toFixed(2), 'ui-hash-ms ' + hash.toFixed(2),
+      'ui-copy-ms ' + copy.toFixed(2), 'upload-ack-wait-ms ' + ack.toFixed(2),
+      'upload-ms ' + upload.toFixed(2), 'download-ms ' + download.toFixed(2));
+  }
   element('report').textContent = totals.join('\n');
 }
 
@@ -218,7 +240,9 @@ function watchdog(op: Operation, delay: number) {
 }
 
 function send(op: Operation, body: CommandBody) {
-  parent.postMessage({ pluginMessage: { ...body, request: op.id, v: VERSION, session, seq: op.outSeq++ } }, '*');
+  const message = { ...body, request: op.id, v: VERSION, session, seq: op.outSeq++ };
+  if (message.kind === 'start' && message.probeChunk === undefined) delete (message as Partial<typeof message>).probeChunk;
+  parent.postMessage({ pluginMessage: message }, '*');
 }
 
 function requestCancel(op: Operation) {
@@ -243,7 +267,13 @@ function upload(op: Operation, bytes: Uint8Array, action: 'probe' | 'import') {
   op.state = 'sending';
   op.expectedOffset = 0;
   setStatus('Передача пакета в Figma…');
-  send(op, { kind: 'start', action, sha: sha256Hex(bytes), size: bytes.length });
+  const start = op.probe ? performance.now() : 0;
+  const sha = sha256Hex(bytes);
+  if (op.probe) {
+    op.probe.hash += performance.now() - start;
+    op.probe.waitingSince = op.probe.roundTripSince = performance.now();
+  }
+  send(op, { kind: 'start', action, sha, size: bytes.length, probeChunk: op.probe?.chunk === CHUNK ? undefined : op.probe?.chunk });
   watchdog(op, IDLE_MS);
   controls();
 }
@@ -315,20 +345,30 @@ function receive(message: Event) {
     return;
   }
   if (op.state === 'cancel-pending') return;
-  if (message.kind === 'ack' && op.state === 'sending' && op.upload && message.offset === op.expectedOffset) {
+  if (message.kind === 'inspection' && dev && op.scope === 'inspect' && op.state === 'exporting') {
+    element('report').textContent = message.report;
+    terminal(op, 'Диагностика текстового слоя готова.');
+  } else if (message.kind === 'ack' && op.state === 'sending' && op.upload && message.offset === op.expectedOffset) {
     const bytes = op.upload;
+    if (op.probe) op.probe.ack += performance.now() - op.probe.waitingSince;
     progress.max = bytes.length;
     progress.value = message.offset;
     if (message.offset === bytes.length) {
       op.upload = undefined;
+      if (op.probe) op.probe.upload = performance.now() - op.probe.roundTripSince;
       op.state = op.scope === 'import' ? 'preflight' : 'exporting';
       send(op, { kind: 'finish' });
       watchdog(op, PREFLIGHT_MS);
     } else {
-      const bytesPart = nextChunk(bytes, message.offset);
+      const start = op.probe ? performance.now() : 0;
+      const bytesPart = nextChunk(bytes, message.offset, op.probe?.chunk);
+      if (op.probe) {
+        op.probe.waitingSince = performance.now();
+        op.probe.copy += op.probe.waitingSince - start;
+      }
       op.expectedOffset += bytesPart.length;
       op.chunks++;
-      send(op, { kind: 'chunk', offset: message.offset, bytes: bytesPart });
+      send(op, { kind: op.probe && op.probe.chunk !== CHUNK ? 'probe-chunk' : 'chunk', offset: message.offset, bytes: bytesPart });
       watchdog(op, IDLE_MS);
     }
   } else if (message.kind === 'progress' && ((op.state === 'preflight' &&
@@ -346,20 +386,29 @@ function receive(message: Event) {
     renderReview(op, message);
   } else if (message.kind === 'download' && op.state === 'exporting' && op.scope === message.format &&
     (message.format !== 'png' || message.size <= PNG_BYTES)) {
-    op.received = new Transfer(message.size, message.sha);
+    op.received = new Transfer(message.size, message.sha, op.probe?.chunk);
+    if (op.probe) op.probe.roundTripSince = performance.now();
     op.format = message.format;
     op.state = 'downloading';
     setStatus('Получение файла…');
     send(op, { kind: 'pull', offset: 0 });
     watchdog(op, IDLE_MS);
-  } else if (message.kind === 'data' && op.state === 'downloading' && op.received) {
+  } else if ((message.kind === 'data' && (!op.probe || op.probe.chunk === CHUNK) ||
+    message.kind === 'probe-data' && op.probe && op.probe.chunk !== CHUNK) && op.state === 'downloading' && op.received) {
     const transfer = op.received;
+    const start = op.probe ? performance.now() : 0;
     transfer.append(message.offset, message.bytes);
+    if (op.probe) op.probe.copy += performance.now() - start;
     op.chunks++;
     progress.max = transfer.bytes.length;
     progress.value = transfer.offset;
     if (transfer.offset === transfer.bytes.length) {
+      const start = op.probe ? performance.now() : 0;
       op.result = transfer.finish();
+      if (op.probe) {
+        op.probe.hash += performance.now() - start;
+        op.probe.download = performance.now() - op.probe.roundTripSince;
+      }
       send(op, { kind: 'received', sha: transfer.sha });
     } else send(op, { kind: 'pull', offset: transfer.offset });
     watchdog(op, IDLE_MS);
@@ -372,7 +421,7 @@ function receive(message: Event) {
       terminal(op, 'Передача проверена в обоих направлениях.');
     } else {
       report(op, message.metrics);
-      readyFile = { blob: new Blob([op.result.slice()], { type: op.format === 'png' ? 'image/png' : 'application/zip' }),
+      readyFile = { blob: new Blob([op.result], { type: op.format === 'png' ? 'image/png' : 'application/zip' }),
         name: op.format === 'png' ? 'figma-diagnostic.png' : 'figma.kartofx' };
       download.textContent = 'Скачать ' + (op.format === 'png' ? 'PNG' : '.kartofx');
       terminal(op, 'Файл готов к скачиванию.', message.diagnostics);
@@ -455,13 +504,24 @@ download.addEventListener('click', () => {
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
+inspect?.addEventListener('click', () => {
+  if (current || !connected || !dev) return;
+  const op = begin('inspect', 'exporting');
+  send(op, { kind: 'inspect' });
+  watchdog(op, PREFLIGHT_MS);
+});
+
 probe?.addEventListener('click', () => {
   if (current || !connected || !dev) return;
   const size = Number(element<HTMLSelectElement>('size').value) * 1024 ** 2;
   if (!PROBE_SIZES.includes(size)) return;
+  const chunk = PROBE_CHUNKS.find(bytes => bytes === Number(element<HTMLSelectElement>('chunk').value) * 1024);
+  if (!chunk) return;
   const op = begin('probe', 'reading');
   const bytes = new Uint8Array(size);
   for (let at = 0; at < bytes.length; at += 65536) crypto.getRandomValues(bytes.subarray(at, at + 65536));
+  op.probe = { chunk, prepare: performance.now() - op.started, hash: 0, copy: 0, ack: 0, upload: 0, download: 0,
+    waitingSince: 0, roundTripSince: 0 };
   upload(op, bytes, 'probe');
 });
 

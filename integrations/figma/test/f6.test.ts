@@ -60,6 +60,10 @@ test('F2-QA-01 exports variable named faces with live ranges and refuses changed
   assert.deepEqual(once.runs.slice(0, 3).map(run => run.font), [bold, regular, staticFont]);
   assert.equal(once.value, layer.characters);
   assert.equal(host.stats.creates, before);
+  const restarted = mockHost({ fontNames: [regular, bold, staticFont], namedVariations });
+  await assert.rejects(exportPackage(restarted.api, [added], signal), { code: 'export.font-axes-unverified' });
+  assert.equal(restarted.stats.creates, 0);
+
   const body = added.children[0];
   body.setRangeFontName(0, 3, { ...bold, variationSettings: { opsz: 18 } });
   await assert.rejects(exportPackage(host.api, [added], signal), error =>
@@ -72,21 +76,43 @@ test('F2-QA-01 exports variable named faces with live ranges and refuses changed
   assert.deepEqual((await live()).runs, once.runs);
 });
 
-test('F2-QA-01 proves named defaults from the available-font inventory without creating nodes', async () => {
-  const face = { family: 'Inter', style: 'Bold', variationSettings: { opsz: 17, wght: 700 } };
-  const host = mockHost({ fontNames: [face] });
+test('F2-QA-01 verifies a user-assigned Inter Black in a fresh session only with matching catalog axes', async () => {
+  const black = { family: 'Inter', style: 'Black' };
+  const defaults = { slnt: 0, wght: 900 };
+  const host = mockHost({
+    fontNames: [black],
+    namedVariations: { [JSON.stringify(['Inter', 'Black'])]: defaults },
+  });
   const frame = host.sentinel();
   const layer = host.api.createText();
-  layer.characters = 'Bold';
+  layer.characters = 'Black';
   layer.textAutoResize = 'NONE';
-  layer.fontName = { ...face, variationSettings: { wght: 700, opsz: 17 } };
+  layer.fontName = black;
   frame.appendChild(layer);
   const before = host.stats.creates;
-  const output = decodeExchange((await exportPackage(host.api, [frame], signal)).bytes).value;
-  assert.deepEqual(output.documents[0].slides[0].nodes[0].text.base.font, { family: 'Inter', style: 'Bold' });
+  await assert.rejects(exportPackage(host.api, [frame], signal), {
+    code: 'export.font-axes-unverified',
+    detail: 'Inter / Black · slnt=0, wght=900',
+  });
   assert.equal(host.stats.creates, before);
-  layer.fontName = { ...face, variationSettings: { wght: 700 } };
-  await assert.rejects(exportPackage(host.api, [frame], signal), { code: 'export.font-axes' });
+
+  const restarted = mockHost({ fontNames: [{ ...black, variationSettings: { wght: 900, slnt: 0 } }] });
+  const exportLive = () => exportPackage(restarted.api, [frame], signal);
+  const output = decodeExchange((await exportLive()).bytes).value;
+  assert.deepEqual(output.documents[0].slides[0].nodes[0].text.base.font, black);
+
+  const incompleteCatalog = mockHost({ fontNames: [{ ...black, variationSettings: { wght: 900 } }] });
+  await assert.rejects(exportPackage(incompleteCatalog.api, [frame], signal), { code: 'export.font-axes' });
+
+  layer.fontName = { ...black, variationSettings: { slnt: -3 } };
+  await assert.rejects(exportLive(), {
+    code: 'export.font-axes',
+    detail: 'Inter / Black · slnt=-3, wght=900',
+  });
+  assert.deepEqual(layer.fontName.variationSettings, { slnt: -3, wght: 900 });
+  assert.equal(layer.characters, 'Black');
+  assert.deepEqual(frame.children, [layer]);
+  assert.deepEqual([restarted.stats.creates, restarted.stats.commits, restarted.stats.removes.length], [0, 0, 0]);
 });
 
 test('F2-QA-02 preserves exact bytes and rejects gaps, duplicate offsets, corrupt data and mixed profiles', () => {

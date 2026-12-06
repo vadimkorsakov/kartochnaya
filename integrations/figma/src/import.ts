@@ -1,4 +1,4 @@
-import { asDiagnostic, fontKey, GateError, inverse, multiply, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
+import { asDiagnostic, fontKey, GateError, inverse, multiply, TEMPLATE_FRAME, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
 import { observeNamedFace } from './fonts.ts';
 import { CLIP_TEXT_BOX, measureTextBox } from './text-box.ts';
 import { assignListText, writeLists } from './lists.ts';
@@ -102,13 +102,14 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
     requireCurrent();
     const center = api.viewport.center;
     let x = center.x;
-    const slides = plan.documents.flatMap(document => document.slides);
-    for (const [index, slide] of slides.entries()) {
+    const slides = plan.documents.flatMap(({ kind, slides }) => slides.map(slide => ({ kind, slide })));
+    for (const [index, { kind, slide }] of slides.entries()) {
       requireCurrent();
       path = '/canvases/' + index;
       const frame = remember(api.createFrame());
       frame.resize(slide.width, slide.height);
       frame.name = slide.name;
+      if (kind === 'template') frame.setPluginData(TEMPLATE_FRAME, '1');
       frame.fills = slide.background ? [paint(slide.background)] : [];
       frame.clipsContent = true;
       frame.x = x;

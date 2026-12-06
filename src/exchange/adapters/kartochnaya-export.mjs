@@ -289,7 +289,7 @@ function groupTree(elements, groups, path, report, fonts, sources) {
   return root;
 }
 
-function project(snapshot, { createdAt, slideIndex, resolveFontFace } = {}, sources) {
+function project(snapshot, { createdAt, slideIndex, resolveFontFace, strictFontFaces } = {}, sources) {
   const report = collect();
   const canvas = selectedCanvas(snapshot, slideIndex, report);
   if (!canvas) return { report };
@@ -308,7 +308,7 @@ function project(snapshot, { createdAt, slideIndex, resolveFontFace } = {}, sour
       if (typeof font?.family === 'string') custom.add(font.family.toLowerCase());
     }
   }
-  const nodes = groupTree(elements, groups, canvasPath, report, { custom, resolve: resolveFontFace }, sources);
+  const nodes = groupTree(elements, groups, canvasPath, report, { custom, resolve: resolveFontFace, strict: strictFontFaces }, sources);
   const background = solid(canvas.background, guardedAlpha(canvas.backgroundAlpha, canvasPath + '/backgroundAlpha', report),
     canvasPath + '/background', report);
   const documents = [{ id: document.id, name: title, kind, slides: [{ id: slideId, name, width, height, background, nodes }] }];

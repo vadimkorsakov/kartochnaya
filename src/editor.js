@@ -33,6 +33,13 @@ import { collectCanvasResources, prepareCanvasResources } from './render/export-
 import { createFontResources, selectCustomFont } from './render/font-resource.mjs';
 import { createLayerMasks } from './render/layer-masks.mjs';
 import { createGradientModel, readGradientStops, readGradientGeometry } from './core/gradient-model.mjs';
+import { installFigmaExchange } from './editor/figma-exchange.mjs';
+import { commitExchangeDocuments } from './storage/exchange-import.mjs';
+import { fail as exchangeFail } from './exchange/data.mjs';
+import { encodeKartochnayaSnapshotWithImages } from './exchange/adapters/kartochnaya-export.mjs';
+import { slideFields as SLIDE_FIELDS } from './exchange/adapters/kartochnaya-import.mjs';
+import { createBrowserExchangeFonts } from './exchange/adapters/browser-fonts.mjs';
+import { validateBrowserRaster, transcodeBrowserWebP } from './exchange/adapters/browser-raster.mjs';
 
 (()=>{'use strict';
 const mobileMediaQuery=matchMedia('((max-width:760px) or ((max-width:900px) and (max-height:460px) and (orientation:landscape) and (pointer:coarse)))');
@@ -442,7 +449,6 @@ async function loadFontFace(f){normaliseFont(f);try{
 }catch(e){console.warn('Font load failure',f.name,e);toast('Не удалось загрузить '+f.name);return false}}
 // v0.20: A card may contain multiple fully editable canvases. The original root
 // fields continue to point at the active canvas for the existing paint engine.
-const SLIDE_FIELDS=['width','height','background','backgroundAlpha','palette','rulers','groups','elements'];
 // Windows-safe names, used consistently for live card titles and PNG downloads.
 function sanitizeCardTitle(value){return String(value??'').replace(/[\r\n\t]+/g,' ').replace(/[\\\/:*?"'«»„“”.,]/g,'').replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim().replace(/[ .]+$/,'').slice(0,120)||'Без названия'}
 function cardTitleSource(d){if(!d)return null;
@@ -4605,6 +4611,83 @@ function pngExportContext(){
  return {doc:d,fonts:app.fonts.map(f=>normaliseFont({...f})),project,
   base:niceName(d.title)+' ('+niceName(project?.name||'Проект')+')'};
 }
+function figmaFontRecords(){
+ return app.fonts.map(raw=>{
+  const font=normaliseFont({...raw});
+  if(font.exchangeStyle||typeof font.data!=='string')return font;
+  try{
+   const encoded=font.data.slice(font.data.indexOf(',')+1);
+   const bytes=typeof Uint8Array.fromBase64==='function'?Uint8Array.fromBase64(encoded):Uint8Array.from(atob(encoded),char=>char.charCodeAt(0));
+   return {...font,exchangeStyle:sfntNames(bytes.buffer).subfamily};
+  }catch{return font}
+ });
+}
+const figmaContext=()=>({db:app.db,projectId:app.currentProjectId,doc:app.doc,tab:documentTabSession.activeId,home:homeVisible()});
+const exchangeStyleKey=({family,weight,style})=>JSON.stringify([family,String(weight==='normal'?400:weight==='bold'?700:weight),style]);
+
+async function buildFigmaPackage(signal){
+ if(!app.doc||app.historyPreviewOriginal||blockMobileRichTextAction())exchangeFail('import.context','/document');
+ const snapshot={...app.doc};
+ // The active root is authoritative. Capture slide metadata without copying assets from the rest of the series.
+ if(snapshot.slides)snapshot.slides=snapshot.slides.map(({id,label})=>({id,label}));
+ const doc=mobileTextConfirmedDocument(snapshot),warnings=[],fontRecords=figmaFontRecords(),styles=new Map();
+ for(const [index,element] of doc.elements.entries()){
+  if(element.type!=='text')continue;
+  if(element.autoFontSize&&supportsHorizontalTextLayout(element)&&!element.textPathId){
+   const sample=richTextEngine.displaySample(element);
+   doc.elements[index]={...sample,autoFontSize:false};
+   warnings.push({severity:'warning',code:'text.fixed-export',path:'/document/elements/'+index});
+  }
+  for(const style of [resolveRichTextStyle(element),...richTextSpans(element).map(span=>span.style)]){
+   const face={family:style.fontFamily,weight:style.fontWeight,style:style.fontStyle};
+   styles.set(exchangeStyleKey(face),face);
+  }
+ }
+ if(doc.rulers?.length)warnings.push({severity:'warning',code:'snapshot.rulers',path:'/document/rulers'});
+ if(doc.palette?.length)warnings.push({severity:'warning',code:'snapshot.palette',path:'/document/palette'});
+ const catalog=createBrowserExchangeFonts(fontRecords),faces=new Map();
+ await Promise.all([...styles].map(async ([key,style])=>{faces.set(key,await catalog.nativeFace(style))}));
+ if(signal.aborted)exchangeFail('operation.cancelled','');
+ const result=await encodeKartochnayaSnapshotWithImages({format:'kartochnaya-v1',document:doc,fonts:fontRecords},{
+  createdAt:new Date().toISOString(),validatePixels:validateBrowserRaster,transcodeWebP:transcodeBrowserWebP,signal,
+  strictFontFaces:true,resolveFontFace:face=>faces.get(exchangeStyleKey(face)),
+ });
+ return {...result,diagnostics:[...result.diagnostics,...warnings],name:niceName(doc.title)+'.kartofx'};
+}
+
+async function saveFigmaDocuments(target,documents,initial,signal,begin){
+ const checkCurrent=()=>{
+  const context=figmaContext();
+  if(signal.aborted)exchangeFail('operation.cancelled','');
+  if(replacementFrozen||replacementSealed||!workspaceInstances.writable()||
+     Object.keys(initial).some(key=>initial[key]!==context[key]))exchangeFail('import.context','/project');
+  if(target.id===deletingProjectId||deletedProjectIds.has(target.id)||!app.projects.some(p=>p.id===target.id&&p.createdAt===target.createdAt))
+   exchangeFail('import.destination','/project');
+ };
+ checkCurrent();
+ if(projectOperation)exchangeFail('import.context','/project');
+ if(!await flushSave())exchangeFail('import.flush','/document');
+ checkCurrent();
+ if(projectOperation)exchangeFail('import.context','/project');
+ const existing=new Set([...app.docs.flatMap(canvasGraphIds),...documentTabSession.tabs.flatMap(tab=>canvasGraphIds(tab.doc))]);
+ if(documents.some(doc=>canvasGraphIds(doc).some(id=>existing.has(id))))
+  throw new DOMException('Идентификатор уже используется','ConstraintError');
+ projectOperation=true;
+ try{
+  begin();
+  await workspaceBarrier.track(commitExchangeDocuments(app.db,target,documents,checkCurrent),{store:'docs',write:true});
+ }finally{projectOperation=false}
+}
+
+const figmaExchange=installFigmaExchange({
+ getProjects:()=>app.projects, getFonts:figmaFontRecords, getProjectId:()=>app.currentProjectId,
+ getContext:figmaContext, getReservedIds:()=>[...app.docs,...documentTabSession.tabs.map(tab=>tab.doc)].flatMap(canvasGraphIds),
+ generateId:uid, createExport:buildFigmaPackage, saveDocuments:saveFigmaDocuments,
+ publishDocuments:documents=>{app.docs.push(...documents);renderLibrary()},
+ openDocument:doc=>openDocumentTab(doc),download:downloadBlob,report:toast,
+});
+$('#projectFigmaImportBtn').onclick=()=>figmaExchange.chooseFile();
+
 function openSeriesExportDialog(context=pngExportContext()){
  if(pngExportBusy){toast('PNG уже подготавливается');return}
  seriesExportContext=context;const d=context.doc;
@@ -4965,7 +5048,7 @@ async function zipOriginal_importFontFiles(files,fromFolder=false){const list=[.
  const styleInfo=inferFontMeta(family+' '+(names.subfamily||file.name.replace(/\.(ttf|otf|woff2?)$/i,'')));
  const weight=guessed.weight!==400?guessed.weight:(names.subfamily?styleInfo.weight:guessed.weight),style=guessed.style==='italic'?'italic':(names.subfamily?styleInfo.style:guessed.style);
  if(app.fonts.some(f=>normaliseFont(f).family.toLowerCase()===family.toLowerCase()&&f.weight===weight&&f.style===style)){duplicates++;continue}
- const entry={id:uid(),name:file.name.replace(/\.(ttf|otf|woff2?)$/i,''),family,weight,style,data:await readDataURL(file)};
+ const entry={id:uid(),name:file.name.replace(/\.(ttf|otf|woff2?)$/i,''),family,weight,style,exchangeStyle:names.subfamily,data:await readDataURL(file)};
  const loaded=await loadFontFace(entry);await dbOp('fonts','readwrite',s=>s.put(entry));app.fonts.push(entry);added++;
  if(loaded)loadedFamilies.add(family.toLowerCase());
  }catch(err){console.warn('Шрифт пропущен:',file.name,err)}}
@@ -5698,7 +5781,7 @@ document.body.appendChild($('#editorProjectMenu'));
 let compactMenuPage='root',compactBrowseProjectId=null;
 function compactMenuPosition(){const r=$(mobileV36Small()?'#documentTabsMenuToggle':'#libraryBtn').getBoundingClientRect(),menu=$('#editorProjectMenu');menu.style.left=Math.max(8,Math.min(innerWidth-390,r.left))+'px';menu.style.top=Math.min(innerHeight-56,r.bottom+7)+'px';}
 function compactMenuShow(page='root'){closeDocumentTabsMenu();compactMenuPage=page;const menu=$('#editorProjectMenu');menu.classList.remove('hidden');compactMenuPosition();const body=$('#compactMenuContent'),title=$('#compactMenuTitle');$('#compactMenuBack').classList.toggle('hidden',page==='root'||page==='settings'&&mobileV36Small());title.textContent={root:'Быстрый доступ',workspace:'Рабочее пространство',fonts:'Мои шрифты',data:'Резервные копии',settings:'Настройки'}[page]||'Быстрый доступ';
- if(page==='root'){body.innerHTML=`<button class="compact-menu-item" data-compact-page="workspace"><span>▦</span> Рабочее пространство <b style="margin-left:auto">›</b></button><button class="compact-menu-item" data-compact-page="fonts"><span>Аа</span> Мои шрифты <b style="margin-left:auto">›</b></button><button class="compact-menu-item" data-compact-full="data"><span>⇩</span> Резервные копии</button><button class="compact-menu-item" data-compact-page="settings"><span>⚙</span> Настройки <b style="margin-left:auto">›</b></button>`}
+ if(page==='root'){body.innerHTML=`<button class="compact-menu-item" data-compact-page="workspace"><span>▦</span> Рабочее пространство <b style="margin-left:auto">›</b></button><button class="compact-menu-item" data-compact-page="fonts"><span>Аа</span> Мои шрифты <b style="margin-left:auto">›</b></button><button class="compact-menu-item" data-compact-full="data"><span>⇩</span> Резервные копии</button><button type="button" class="compact-menu-item" data-compact-figma="export"><span>↓</span> Экспорт в Figma</button><button type="button" class="compact-menu-item" data-compact-figma="import"><span>↑</span> Импорт из Figma</button><button class="compact-menu-item" data-compact-page="settings"><span>⚙</span> Настройки <b style="margin-left:auto">›</b></button>`}
  else if(page==='settings'){
   const supported=mobileRichTextSupported(),enabled=supported&&mobileTextEditorMode()==='rich';
   const richLabel=mobileTextEditorDefault==='classic'?'Форматированный (экспериментальный)':'Форматированный';
@@ -5716,7 +5799,10 @@ function compactMenuShow(page='root'){closeDocumentTabsMenu();compactMenuPage=pa
  body.innerHTML=`<div class="compact-section-name">Проекты</div>${projects}<div class="compact-section-name">${html(project?.name||'Проект')}</div><div class="compact-info">${docs.filter(d=>d.type==='template').length} шаблонов · ${docs.filter(d=>d.type==='card').length} карточек · ${(project?.resources||[]).length} ресурсов</div><div class="compact-section-name">Последние документы</div>`+docs.slice().sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,9).map(d=>`<button class="compact-menu-item" data-compact-doc="${d.id}"><span>${d.type==='card'?'▤':'▧'}</span><div>${html(d.title)}<small style="display:block;color:#bdb0d2">${d.type==='card'?'Карточка':'Шаблон'}</small></div></button>`).join('');}
  else if(page==='fonts'){const fams=typeof fontFamilies==='function'?fontFamilies():[];body.innerHTML='<div class="compact-info">Загруженные семейства шрифтов доступны во всех документах.</div><div class="compact-button-row"><button data-compact-font-import="files">＋ Добавить шрифты</button></div><div class="compact-section-name">Семейства</div>'+fams.slice(0,40).map(name=>`<div class="compact-tile">${html(name)}</div>`).join('')}}
 $('#libraryBtn').onclick=ev=>{ev.stopPropagation();const m=$('#editorProjectMenu');if(!m.classList.contains('hidden'))m.classList.add('hidden');else compactMenuShow('root')};
-$('#editorProjectMenu').onclick=ev=>{ev.stopPropagation();const b=ev.target.closest('[data-compact-page],[data-compact-project],[data-compact-doc],[data-compact-font-import],[data-compact-full]');if(!b)return;if(b.dataset.compactPage)compactMenuShow(b.dataset.compactPage);if(b.dataset.compactProject){compactBrowseProjectId=b.dataset.compactProject;compactMenuShow('workspace')};if(b.dataset.compactDoc){const doc=app.docs.find(x=>x.id===b.dataset.compactDoc);if(doc){openDocumentTab(doc);$('#editorProjectMenu').classList.add('hidden')}}if(b.dataset.compactFull)void openBackupsHome();if(b.dataset.compactFontImport){$('#fontInput')?.click()}};
+$('#editorProjectMenu').onclick=ev=>{ev.stopPropagation();const b=ev.target.closest('[data-compact-page],[data-compact-project],[data-compact-doc],[data-compact-font-import],[data-compact-full],[data-compact-figma]');if(!b)return;if(b.dataset.compactPage)compactMenuShow(b.dataset.compactPage);if(b.dataset.compactProject){compactBrowseProjectId=b.dataset.compactProject;compactMenuShow('workspace')};if(b.dataset.compactDoc){const doc=app.docs.find(x=>x.id===b.dataset.compactDoc);if(doc){openDocumentTab(doc);$('#editorProjectMenu').classList.add('hidden')}}if(b.dataset.compactFigma){
+ $('#editorProjectMenu').classList.add('hidden');
+ if(b.dataset.compactFigma==='export')figmaExchange.exportFile();else figmaExchange.chooseFile();
+ }if(b.dataset.compactFull)void openBackupsHome();if(b.dataset.compactFontImport){$('#fontInput')?.click()}};
 function saveMobileTextEditorPreference(event){
  const choice=event.target;
  if(choice.name!=='mobile-text-editor')return;

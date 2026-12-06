@@ -1,6 +1,6 @@
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
-import { checkpoint, GateError, inverse, multiply, rigid, type AbortSignal, type Document, type Node, type Solid, type Text, type TextStyle } from './model.ts';
+import { checkpoint, GateError, inverse, multiply, rigid, TEMPLATE_FRAME, type AbortSignal, type Document, type Node, type Solid, type Text, type TextStyle } from './model.ts';
 import { exportFontChecks } from './fonts.ts';
 import { CLIP_TEXT_BOX, clipChild } from './text-box.ts';
 import { readLists } from './lists.ts';
@@ -164,7 +164,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       };
     };
     const background = solid(onePaint(frame.fills, path + '/background'), path + '/background');
-    return { id: frame.id, name: frame.name, kind: 'card', slides: [{
+    return { id: frame.id, name: frame.name, kind: frame.getPluginData(TEMPLATE_FRAME) === '1' ? 'template' : 'card', slides: [{
       id: frame.id, name: frame.name, width: frame.width, height: frame.height,
       ...(background && { background }), nodes: frame.children.map((child, i) => visit(child, path + '/nodes/' + i, 0)),
     }] };

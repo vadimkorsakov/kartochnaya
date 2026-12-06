@@ -2,15 +2,20 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 
 const file = name => new URL('../dist/fixtures/' + name + '.kartofx', import.meta.url).pathname;
 const contents = new Map(await Promise.all([
   ['/bundle.js', new URL('../dist/main.js', import.meta.url)],
   ['/ui.html', new URL('../dist/ui.html', import.meta.url)],
-  ['/host.mjs', new URL('host.mjs', import.meta.url)],
   ['/sample.png', new URL('../../../tests/fixtures/sample.png', import.meta.url)],
 ].map(async ([route, path]) => [route, await readFile(path)])));
+const { outputFiles } = await build({
+  entryPoints: [fileURLToPath(new URL('host.mjs', import.meta.url))], bundle: true, write: false, format: 'esm',
+});
+contents.set('/host.mjs', Buffer.from(outputFiles[0].contents));
 const pageHtml = `<!doctype html><meta charset=utf-8>
 <iframe id="relay" src="/relay.html" hidden></iframe>
 <iframe id="plugin" title="Plugin" width="378" height="610"></iframe>

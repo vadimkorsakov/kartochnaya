@@ -179,6 +179,7 @@ test('mixed unsupported input never produces partial bytes and reports object ad
   for (const diagnostic of [
     ['text.auto-fit', '/document/elements/1/autoFontSize'],
     ['paint.unsupported', '/document/elements/2/fillType'],
+    ['vector.path', '/document/elements/3/vectorD'],
     ['layer.mask-or-link', '/document/elements/5'],
     ['layer.effects', '/document/elements/6'],
     ['layer.blend', '/document/elements/6/blendMode'],

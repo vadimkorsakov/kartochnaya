@@ -123,7 +123,7 @@ test('standalone harness reports mixed losses and guards a stale download', asyn
   await page.locator('#file').setInputFiles(payload('unsupported', fixtures.unsupported));
   await expect(page.locator('#status')).toContainText('Холст отклонён');
   await expect(page.locator('[data-code="layer.mask-or-link"]')).toHaveCount(1);
-  await expect(page.locator('[data-code="layer.vector"]')).toHaveCount(1);
+  await expect(page.locator('[data-code="vector.path"]')).toHaveCount(1);
   await expect(download).toBeDisabled();
   await page.locator('#file').setInputFiles({
     name: 'duplicate.json',

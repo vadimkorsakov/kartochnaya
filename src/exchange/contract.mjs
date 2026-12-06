@@ -6,7 +6,7 @@ export const EXCHANGE_FORMAT = 'kartochnaya-figma-exchange';
 export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
 export const TYPOGRAPHY_VERSION = Object.freeze({ major: 1, minor: 1 });
 export const GRAPHICS_VERSION = Object.freeze({ major: 1, minor: 2 });
-const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style'];
+const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style', 'image.crop', 'image.paint-opacity'];
 const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
 const PROFILE_CAPABILITIES = [...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
 const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...PROFILE_CAPABILITIES]);
@@ -20,6 +20,8 @@ export function typographyEnvelope(documents, capabilities = []) {
   const requiredCapabilities = new Set(capabilities);
   function visit(node) {
     if (node.kind === 'group') node.children.forEach(visit);
+    if (node.image?.mode === 'CROP') requiredCapabilities.add('image.crop');
+    if (node.image?.opacity !== undefined) requiredCapabilities.add('image.paint-opacity');
     if (node.kind === 'line') requiredCapabilities.add('shape.line');
     if (node.stroke && (node.stroke.dash || node.stroke.cap || node.stroke.join === 'BEVEL')) requiredCapabilities.add('paint.stroke-style');
     if (node.gradient) requiredCapabilities.add('paint.gradient');
@@ -196,7 +198,7 @@ const definitions = {
     dash: enumeration('DASHED', 'DOTTED'), dashProfile: enumeration('SHAPE', 'VECTOR'),
   }, ['color', 'opacity', 'width']),
   image: record({
-    id: assetId, mode: enumeration('FIT', 'FILL', 'CROP'), transform: ref('matrix'),
+    id: assetId, mode: enumeration('FIT', 'FILL', 'CROP'), transform: ref('matrix'), opacity: number(0, 1),
   }, ['id', 'mode']),
   text: record({
     value: string(64_000), base: ref('style'), runs: array(ref('run')),
@@ -373,6 +375,7 @@ export function checkEnvelope(envelope, context) {
   if (minReader.minor < profile.minor) fail('capability.version', '/requiredCapabilities');
   if (minReader.minor > profile.minor) fail('version.unsupported', '/version');
   context.capabilities = seen;
+  context.profileMinor = minReader.minor;
   context.usedProfileCapabilities = new Set();
   requiredCapabilities.sort();
   cap(diagnostics.length + context.warnings.length, context.limits.diagnostics, '/diagnostics', 'diagnostics');

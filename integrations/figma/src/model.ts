@@ -20,7 +20,7 @@ export type Text = {
 };
 type Common = { id: string; name: string; visible: boolean; locked: boolean };
 type Leaf = Common & { w: number; h: number; transform: Matrix; opacity: number };
-export type ImageRef = { id: string; mode: 'FIT' | 'FILL' | 'CROP'; transform?: Matrix };
+export type ImageRef = { id: string; mode: 'FIT' | 'FILL' | 'CROP'; transform?: Matrix; opacity?: number };
 export type Shape = Leaf & {
   kind: 'rect' | 'ellipse' | 'vector' | 'line'; fill?: Solid; gradient?: Gradient;
   stroke?: Solid & {

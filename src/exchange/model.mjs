@@ -207,7 +207,13 @@ export function checkDocuments(input, assets, context, rejectUnused) {
         }
       }
       if (node.text) checkText(node.text, at + '/text', usage, context);
-      if (node.image) checkImage(node.image, at + '/image', assets, referenced, usage, limits);
+      if (node.image) {
+        // CROP matrices were reserved by v1.0. New writers declare the
+        // capability while the common reader still accepts earlier packets.
+        if (node.image.mode === 'CROP' && context.profileMinor >= 2) requireProfileCapability(context, 'image.crop', at + '/image');
+        if (node.image.opacity !== undefined) requireProfileCapability(context, 'image.paint-opacity', at + '/image/opacity');
+        checkImage(node.image, at + '/image', assets, referenced, usage, limits);
+      }
     }
   }
   for (const [i, doc] of documents.entries()) {

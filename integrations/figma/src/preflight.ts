@@ -130,7 +130,6 @@ export async function planImport(api: PluginAPI, bytes: Uint8Array, signal: Abor
         if (faces.size > FONT_FACES) throw new GateError('font.face-budget', path);
       }
     } else {
-      if (item.image?.mode === 'CROP') throw new GateError('projection.crop', path);
       if (item.image && item.fill) throw new GateError('projection.paint-stack', path);
     }
   };

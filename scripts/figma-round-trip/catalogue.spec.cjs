@@ -303,3 +303,52 @@ test('stock dotted line stays a native line and keeps its current axis and strok
   line.dashPattern = [7, 11, 12];
   await expect(exportPackage(api, [frame], signal)).rejects.toMatchObject({ code: 'export.stroke', detail: 'dash pattern' });
 });
+
+
+test('manual photo crop and original PNG pixels survive the exchange', async ({ page }) => {
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { mockHost } = await import('../../integrations/figma/test/host.mjs');
+  const { planImport } = require('../../integrations/figma/src/preflight.ts');
+  const { applyImport } = require('../../integrations/figma/src/import.ts');
+  const { exportPackage } = require('../../integrations/figma/src/export.ts');
+  await openHome(page);
+  await createDocument(page, 'Ручное кадрирование');
+  const [photo] = await Promise.all([
+    page.waitForEvent('filechooser'), page.locator('.dock-tool[data-add="image"]').click(),
+  ]);
+  await photo.setFiles(fixturePath('sample.png'));
+  await page.locator('#inspector select[data-key="imageFit"]').selectOption('crop');
+  await inspectorNumber(page, 'cropX', 11);
+  await inspectorNumber(page, 'cropY', -7);
+  await inspectorNumber(page, 'cropRotation', 16);
+  const { image: original } = await exportPNG(page);
+  const bytes = await downloadPackage(page);
+  const source = decodeExchange(bytes).value;
+  expect(source.requiredCapabilities).toContain('image.crop');
+  const [asset] = source.assets;
+  const { api } = mockHost({ imageDimensions: () => ({ width: asset.width, height: asset.height }) });
+  const signal = { aborted: false };
+  const plan = await planImport(api, bytes, signal, () => {});
+  expect(applyImport(api, plan, '', () => true, [])).toMatchObject({ count: 1 });
+  const [frame] = api.currentPage.children;
+  const [node] = frame.children;
+  expect(node.fills[0]).toMatchObject({ type: 'IMAGE', scaleMode: 'CROP' });
+  const returned = await exportPackage(api, [frame], signal);
+  expect(decodeExchange(returned.bytes).value.assets[0].id).toBe(asset.id);
+  await importPackage(page, returned.bytes);
+  const [layer] = (await exportedDocument(page)).elements;
+  expect(layer).toMatchObject({ imageFit: 'crop' });
+  expect(layer.cropX).toBeCloseTo(11, 6);
+  expect(layer.cropY).toBeCloseTo(-7, 6);
+  expect(layer.cropRotation).toBeCloseTo(16, 6);
+  const { image: copy } = await exportPNG(page);
+  let different = 0;
+  for (let i = 0; i < original.data.length; i++) if (Math.abs(original.data[i] - copy.data[i]) > 12) different++;
+  expect(different).toBeLessThan(80);
+  await page.locator('#layers [data-sort] .layer-name').click();
+  await inspectorNumber(page, 'cropX', -5);
+  const edited = decodeExchange(await downloadPackage(page)).value;
+  expect(edited.assets[0].id).toBe(asset.id);
+  expect(edited.documents[0].slides[0].nodes[0].image.transform)
+    .not.toEqual(source.documents[0].slides[0].nodes[0].image.transform);
+});

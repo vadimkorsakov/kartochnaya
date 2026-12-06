@@ -78,7 +78,11 @@ function writeShape(node: ShapeNode, item: Shape, imageHashes: Plan['images'], p
     node.dashPattern = strokeDashPattern(item.stroke.dash?.toLowerCase(), item.stroke.width, item.stroke.dashProfile?.toLowerCase());
     node.strokeWeight = item.stroke.width;
   }
-  if (item.image) node.fills = [{ type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)! }];
+  if (item.image) node.fills = [{
+    type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)!,
+    ...(item.image.transform && { imageTransform: inverse(item.image.transform) }),
+    ...(item.image.opacity !== undefined && { opacity: item.image.opacity }),
+  }];
   if (node.type === 'VECTOR' && item.vector) readEditableVector(node, Boolean(item.fill || item.gradient || item.image), path);
   if (node.type === 'VECTOR' && item.quadraticCorners) {
     const observed = readQuadraticRectangle(node, Boolean(item.fill || item.gradient));

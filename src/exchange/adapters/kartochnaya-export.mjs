@@ -171,8 +171,8 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     report.error('layer.blend', path + '/blendMode');
   }
   const paint = type === 'line' ? 'none' : layer.fillType ?? 'solid';
-  const imagePaint = raster || sources && !vector && !layer.quadraticCorners &&
-    paint === 'image' && (photo || type === 'rect' || type === 'circle');
+  const imagePaint = raster || sources && !geometry.quadraticCorners &&
+    paint === 'image' && (photo || type === 'rect' || type === 'circle' || type === 'vector');
   const gradient = paint === 'gradient' && ['rect', 'circle', 'vector'].includes(type);
   if (!imagePaint && !gradient && paint !== 'solid' && paint !== 'none') report.error('paint.unsupported', path + '/fillType');
 
@@ -209,11 +209,9 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   }
   if (imagePaint) {
     result.visible = layer.visible === true;
-    projectImageLayer(layer, result, path, report, sources);
+    const imageOpacity = raster ? 1 : guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report);
+    projectImageLayer(layer, result, geometry, imageOpacity, path, report, sources);
     if (raster) return result; // The raster painter stretches pixels and skips shape fills, corners and strokes.
-    const imageOpacity = guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report);
-    if (imageOpacity !== 1 && (layer.strokeWidth ?? 0) > 0) report.error('image.opacity-with-stroke', path);
-    result.opacity *= imageOpacity;
   } else if (gradient) {
     result.gradient = projectGradient(layer, geometry, guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report), path, report);
   } else if (paint === 'solid') {
@@ -393,7 +391,7 @@ export async function encodeKartochnayaSnapshotWithImages(snapshot, options = {}
   try {
     value.assets = await materializeImages(sources, options, report);
     const imageCapabilities = new Set(value.assets.map(asset => asset.mime === 'image/png' ? 'raster.png' : 'raster.jpeg'));
-    value.requiredCapabilities.push(...imageCapabilities);
+    Object.assign(value, typographyEnvelope(value.documents, [...value.requiredCapabilities, ...imageCapabilities]));
     value.diagnostics = report.result();
     const result = encodeExchange(value, { limits: FIGMA_EXCHANGE_LIMITS });
     return { ok: true, ...result, diagnostics: [...value.diagnostics, ...result.warnings] };

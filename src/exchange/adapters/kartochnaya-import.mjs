@@ -1,3 +1,4 @@
+import { cropFields } from '../image-crop.mjs';
 import { canvasGraphIds, remapDocumentGraph } from '../../model/canvas-graph.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
 import { normalizeParagraphRuns } from '../../model/paragraph-style.mjs';
@@ -103,7 +104,7 @@ function inspectText(text, path, required, warn) {
   }
 }
 
-function projectCanvas(slide, path, required, warn) {
+function projectCanvas(slide, path, required, warn, assets) {
   if (slide.width > 5000 || slide.height > 5000) fail('import.canvas-size', path);
   const groups = [], elements = [];
   function visit(item, at, parentId) {
@@ -129,7 +130,9 @@ function projectCanvas(slide, path, required, warn) {
       return;
     }
     if (item.kind === 'ellipse' && Math.min(item.w, item.h) < 2) fail('import.ellipse-size', at);
-    if (item.image && (item.fill || item.image.mode === 'CROP')) fail('import.image-paint', at + '/image');
+    if (item.image && item.fill) fail('import.image-paint', at + '/image');
+    const crop = item.image?.mode === 'CROP' && cropFields(item.image.transform, item.w, item.h, assets.get(item.image.id));
+    if (item.image?.mode === 'CROP' && !crop) fail('image.crop-projection', at + '/image/transform');
     if (item.opacity > 0 && item.opacity < 1 && (item.image || (item.fill ?? item.gradient)?.opacity > 0) && item.stroke?.opacity > 0 && item.stroke.width > 0) {
       warn('paint.opacity-overlap', at);
     }
@@ -154,7 +157,11 @@ function projectCanvas(slide, path, required, warn) {
         strokeCap: item.stroke.cap?.toLowerCase() ?? 'butt',
         ...(item.stroke.dashProfile && { strokeDashProfile: item.stroke.dashProfile.toLowerCase() }),
       }),
-      ...(item.image && { imageAssetId: item.image.id, imageFit: item.image.mode.toLowerCase(), cropX: 0, cropY: 0, cropZoom: 1, cropRotation: 0 }),
+      ...(item.image && {
+        imageAssetId: item.image.id, imageFit: item.image.mode.toLowerCase(),
+        fillOpacity: (item.image.opacity ?? 1) * 100,
+        ...(crop || { cropX: 0, cropY: 0, cropZoom: 1, cropRotation: 0 }),
+      }),
     });
   }
   slide.nodes.forEach((node, i) => visit(node, path + '/nodes/' + i, null));
@@ -210,13 +217,14 @@ export async function planKartochnayaImport(input, { signal, validatePixels, pro
     if (warnings.length < 176) warnings.push(diagnostic(code, path));
     else if (warnings.length === 176) warnings.push(diagnostic('import.more-warnings', '/documents'));
   };
+  const assets = decoded.value.assets;
+  const assetById = new Map(assets.map(asset => [asset.id, asset]));
   const documents = decoded.value.documents.map((doc, d) => ({
     title: doc.name, type: doc.kind, slides: doc.slides.map((slide, s) => ({
       label: slide.name,
-      canvas: projectCanvas(slide, '/documents/' + d + '/slides/' + s, required, warn),
+      canvas: projectCanvas(slide, '/documents/' + d + '/slides/' + s, required, warn, assetById),
     })),
   }));
-  const assets = decoded.value.assets;
   const sourceIds = new Set(decoded.value.documents.flatMap(doc => [
     doc.id, ...doc.slides.map(slide => slide.id),
   ]));

@@ -941,7 +941,7 @@ function setImageFit(e,mode){
   const im=getImage(e.imageSrc);if(im){const min=Math.min(e.w/im.naturalWidth,e.h/im.naturalHeight),max=Math.max(e.w/im.naturalWidth,e.h/im.naturalHeight);e.cropZoom=min/max;}
   e.cropX=0;e.cropY=0;
  } else if(mode==='fit'||mode==='fill'){
-  e.cropZoom=1;e.cropX=0;e.cropY=0;e.cropRotation=0;
+  e.cropZoom=1;e.cropX=0;e.cropY=0;e.cropRotation=0;delete e.cropFlipX;delete e.cropFlipY;
  }
  e.imageFit=mode;
 }
@@ -1189,7 +1189,7 @@ function imageGeometry(e){
  return {im,dw,dh,dx:(e.w-dw)/2+(mode==='fit'?0:(e.cropX||0)/100*e.w),dy:(e.h-dh)/2+(mode==='fit'?0:(e.cropY||0)/100*e.h),mode};
 }
 function imageInside(c,e){const g=imageGeometry(e);if(!g){c.fillStyle='#dee2ee';c.fillRect(0,0,e.w,e.h);c.strokeStyle='#b0b9cf';c.lineWidth=Math.max(e.w/90,1);c.beginPath();c.moveTo(e.w*.24,e.h*.72);c.lineTo(e.w*.48,e.h*.46);c.lineTo(e.w*.64,e.h*.62);c.lineTo(e.w*.77,e.h*.47);c.stroke();c.beginPath();c.arc(e.w*.7,e.h*.28,e.w*.06,0,Math.PI*2);c.fillStyle='#b0b9cf';c.fill();return}
-const {im,dw,dh,dx,dy}=g;c.save();c.translate(dx+dw/2,dy+dh/2);c.rotate((e.cropRotation||0)*Math.PI/180);c.drawImage(im,-dw/2,-dh/2,dw,dh);c.restore()}
+const {im,dw,dh,dx,dy}=g;c.save();c.translate(dx+dw/2,dy+dh/2);c.rotate((e.cropRotation||0)*Math.PI/180);c.scale(e.cropFlipX?-1:1,e.cropFlipY?-1:1);c.drawImage(im,-dw/2,-dh/2,dw,dh);c.restore()}
 
 function fontString(e){const preview=!pngRendering&&app.fontPreview?.ids?.includes(e.id)?app.fontPreview:null;const family=preview?.family||e.fontFamily||'Arial';const weight=preview?.weight||e.fontWeight||'400';return `${preview?.style||e.fontStyle||'normal'} ${weight} ${Math.max(1,e.fontSize||24)}px "${family.replaceAll('\"','')}"`}
 function legacyWrapLines(c,e){const content=String(e.text??'').replace(/\r/g,'');const maxW=Math.max(10,e.w);const lines=[];const spacing=e.letterSpacing||0;const measure=t=>c.measureText(t).width+Math.max(0,t.length-1)*spacing;for(const paragraph of content.split('\n')){if(paragraph===''){lines.push('');continue}let line='';for(const word of paragraph.split(/(\s+)/)){if(!word)continue;const trial=line+word;if(measure(trial)<=maxW||!line){line=trial;while(measure(line)>maxW&&line.length>1){let count=line.length-1;while(count>1&&measure(line.slice(0,count))>maxW)count--;lines.push(line.slice(0,count));line=line.slice(count)}}else{lines.push(line.trimEnd());line=word.trimStart()}}lines.push(line.trimEnd())}return lines}
@@ -5078,7 +5078,7 @@ async function zipOriginal_importFontFiles(files,fromFolder=false){const list=[.
 async function readDataURL(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
 function positionNewImage(e,photo,center){const maxW=app.doc.width*.86,maxH=app.doc.height*.86,scale=Math.min(maxW/photo.width,maxH/photo.height,1);e.w=Math.max(1,Math.round(photo.width*scale));e.h=Math.max(1,Math.round(photo.height*scale));e.x=Math.round((center?.x??app.doc.width/2)-e.w/2);e.y=Math.round((center?.y??app.doc.height/2)-e.h/2);e.cropX=0;e.cropY=0;e.cropZoom=1;e.cropRotation=0}
 async function zipOriginal_compressImage(file){if(file.size>35*1024*1024)throw Error('Фото больше 35 МБ');const src=await readDataURL(file);const im=new Image();im.src=src;await im.decode();const maxDim=4096,factor=Math.min(1,maxDim/Math.max(im.naturalWidth,im.naturalHeight));const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(im.naturalWidth*factor));cv.height=Math.max(1,Math.round(im.naturalHeight*factor));const ct=cv.getContext('2d');ct.drawImage(im,0,0,cv.width,cv.height);return {src:cv.toDataURL('image/webp',.9),width:cv.width,height:cv.height}}
-$('#imageInput').addEventListener('change',async ev=>{const file=ev.target.files[0];ev.target.value='';if(!file)return;try{const photo=await compressImage(file);let e;if(app.pendingImage?.kind==='new'){e=defaultElement('image');positionNewImage(e,photo);app.doc.elements.push(e);app.selected=e.id;app.selectedIds=[e.id]}else e=app.doc.elements.find(x=>x.id===app.pendingImage?.id);if(!e)return;const replacing=app.pendingImage?.kind==='replace'||(app.pendingImage?.kind==='fill'&&!!e.imageSrc),oldMode=e.imageFit||'fill';e.imageSrc=photo.src;e.fillType='image';e.imageFit=replacing?oldMode:'fill';if(!replacing){e.cropX=0;e.cropY=0;e.cropZoom=1;e.cropRotation=0;}e.name=e.name==='Фото'?'Фото · '+file.name.slice(0,32):e.name;app.pendingImage=null;commit();refreshLayers();refreshInspector();refreshMobileTools();if(!$('#fillPopover').classList.contains('hidden'))renderFillPopover();toast('Изображение добавлено')}catch(e){toast('Не удалось открыть изображение')}});
+$('#imageInput').addEventListener('change',async ev=>{const file=ev.target.files[0];ev.target.value='';if(!file)return;try{const photo=await compressImage(file);let e;if(app.pendingImage?.kind==='new'){e=defaultElement('image');positionNewImage(e,photo);app.doc.elements.push(e);app.selected=e.id;app.selectedIds=[e.id]}else e=app.doc.elements.find(x=>x.id===app.pendingImage?.id);if(!e)return;const replacing=app.pendingImage?.kind==='replace'||(app.pendingImage?.kind==='fill'&&!!e.imageSrc),oldMode=e.imageFit||'fill';e.imageSrc=photo.src;e.fillType='image';e.imageFit=replacing?oldMode:'fill';if(!replacing){e.cropX=0;e.cropY=0;e.cropZoom=1;e.cropRotation=0;delete e.cropFlipX;delete e.cropFlipY;}e.name=e.name==='Фото'?'Фото · '+file.name.slice(0,32):e.name;app.pendingImage=null;commit();refreshLayers();refreshInspector();refreshMobileTools();if(!$('#fillPopover').classList.contains('hidden'))renderFillPopover();toast('Изображение добавлено')}catch(e){toast('Не удалось открыть изображение')}});
 $('#fontInput').addEventListener('change',async ev=>{const files=[...ev.target.files];ev.target.value='';await importFontFiles(files,false)});
 $('#fontFolderInput').addEventListener('change',async ev=>{const files=[...ev.target.files];ev.target.value='';await importFontFiles(files,true)});
 // Global actions
@@ -6534,7 +6534,7 @@ function openMobileImageModes(){
 mobileV36.addEventListener('click',ev=>{const b=ev.target.closest('[data-mp-image-mode]');if(!b)return;
  ev.stopImmediatePropagation();const e=active();if(!e)return;const mode=b.dataset.mpImageMode;
  if(mode==='crop'){mobileV36Close();enterCrop();return}
- if(e.imageFit!==mode){e.imageFit=mode;e.cropX=0;e.cropY=0;e.cropZoom=1;e.cropRotation=0;commit('Режим заполнения '+mode);refreshInspector();}
+ if(e.imageFit!==mode){e.imageFit=mode;e.cropX=0;e.cropY=0;e.cropZoom=1;e.cropRotation=0;delete e.cropFlipX;delete e.cropFlipY;commit('Режим заполнения '+mode);refreshInspector();}
  mobileV36Close();paint();
 },true);
 function mobileV36Open(tool,expanded){

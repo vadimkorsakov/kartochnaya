@@ -1,10 +1,11 @@
+import { cropFields } from '../../../src/exchange/image-crop.mjs';
 import { readStroke } from './stroke.ts';
 import { colorHex, readGradient } from './gradient.ts';
 import { readEditableVector } from './vector.ts';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
 import { VECTOR_LIMITS } from '../../../src/exchange/vector-path.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
-import { checkpoint, GateError, inverse, multiply, rigid, TEMPLATE_FRAME, type AbortSignal, type Document, type Node, type Solid, type Text, type TextStyle } from './model.ts';
+import { checkpoint, GateError, inverse, multiply, rigid, TEMPLATE_FRAME, type AbortSignal, type Document, type ImageRef, type Node, type Solid, type Text, type TextStyle } from './model.ts';
 import { exportFontChecks } from './fonts.ts';
 import { CLIP_TEXT_BOX, clipChild } from './text-box.ts';
 import { readLists } from './lists.ts';
@@ -164,16 +165,23 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       }
       const curved = scene.type === 'VECTOR' ? readQuadraticRectangle(scene, Boolean(main)) : undefined;
       const vector = scene.type === 'VECTOR' && !curved ? readEditableVector(scene, Boolean(main), at + '/vector') : undefined;
-      let image, fill, gradient;
+      let image: ImageRef | undefined;
+      let fill, gradient;
       if (main?.type === 'IMAGE') {
-        if (!main.imageHash || (main.scaleMode !== 'FIT' && main.scaleMode !== 'FILL') ||
-            (main.opacity ?? 1) !== 1 || main.rotation ||
-            Object.values(main.filters ?? {}).some(value => value !== 0)) return reject(at, 'image paint parameters');
+        if (!main.imageHash || main.scaleMode === 'TILE' || main.rotation ||
+            Object.values(main.filters ?? {}).some(value => value !== 0)) return reject(at + '/image', 'image paint parameters');
         hashes.set(main.imageHash, (hashes.get(main.imageHash) ?? 0) + 1);
         if (hashes.size > EXCHANGE_LIMITS.assets || ++imageReferences > EXCHANGE_LIMITS.imageReferences) {
           throw new GateError('export.asset-budget', at);
         }
-        image = { id: main.imageHash, mode: main.scaleMode };
+        let transform;
+        if (main.scaleMode === 'CROP') {
+          if (!main.imageTransform) throw new GateError('export.crop', at + '/image', 'missing matrix');
+          try { transform = inverse(main.imageTransform); }
+          catch { throw new GateError('export.crop', at + '/image', 'degenerate matrix'); }
+        }
+        image = { id: main.imageHash, mode: main.scaleMode, ...(transform && { transform }),
+          ...((main.opacity ?? 1) !== 1 && { opacity: main.opacity }) };
       } else if (main && (main.type === 'GRADIENT_LINEAR' || main.type === 'GRADIENT_RADIAL' ||
           main.type === 'GRADIENT_ANGULAR' || main.type === 'GRADIENT_DIAMOND')) {
         gradient = readGradient(main, leaf.w, leaf.h, at + '/gradient');
@@ -194,7 +202,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
 
   await fonts.verify();
   checkpoint(signal);
-  const images = new Map<string, string>();
+  const images = new Map<string, { id: string; width: number; height: number }>();
   const encoder = createExchangeEncoder({ limits: LIMITS, hashStats });
   const readMs = Date.now() - started;
   const rasterStarted = Date.now();
@@ -228,11 +236,20 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       decodeRaster({ width, height, mime, id, bytes });
     }
     capabilities.add('raster.' + codec);
-    images.set(hash, id);
+    images.set(hash, { id, width, height });
   }
-  const rekey = (node: Node): Node => node.kind === 'group' ? { ...node, children: node.children.map(rekey) } :
-    node.kind !== 'text' && node.image ? { ...node, image: { ...node.image, id: images.get(node.image.id)! } } : node;
-  documentList = documentList.map(doc => ({ ...doc, slides: doc.slides.map(slide => ({ ...slide, nodes: slide.nodes.map(rekey) })) }));
+  const rekey = (node: Node, at: string): Node => {
+    if (node.kind === 'group') return { ...node, children: node.children.map((child, index) => rekey(child, at + '/children/' + index)) };
+    if (node.kind === 'text' || !node.image) return node;
+    const asset = images.get(node.image.id)!;
+    if (node.image.transform && !cropFields(node.image.transform, node.w, node.h, asset)) {
+      throw new GateError('export.crop', at + '/image/transform', 'skew, aspect ratio or zoom', node.name);
+    }
+    return { ...node, image: { ...node.image, id: asset.id } };
+  };
+  documentList = documentList.map((doc, d) => ({ ...doc, slides: doc.slides.map((slide, s) => ({
+    ...slide, nodes: slide.nodes.map((node, n) => rekey(node, '/documents/' + d + '/slides/' + s + '/nodes/' + n)),
+  })) }));
   const time = Date.now();
   const encoded = encoder.encode({
     format: EXCHANGE_FORMAT, ...typographyEnvelope(documentList, [...capabilities]), createdAt: new Date().toISOString(),

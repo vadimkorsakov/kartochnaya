@@ -5965,6 +5965,7 @@ function closeDocumentTabsMenu(restoreFocus=false){
 }
 function renderMobileDocumentTabs(){
  const tab=liveDocumentTab(),toggle=$('#documentTabsMenuToggle');
+ $('#documentTabsMenuFigma').classList.toggle('hidden',!tab);
  $('#documentTabsMenuLabel').textContent=tab?(tab.doc.title||'Без названия'):'Документы'+(documentTabSession.tabs.length?' · '+documentTabSession.tabs.length:'');
  $('#documentTabsMenuType').textContent=tab?(tab.doc.type==='card'?'▣':'▧'):'';
  toggle.setAttribute('aria-label','Открытые документы: '+$('#documentTabsMenuLabel').textContent);
@@ -5998,6 +5999,7 @@ $('#documentTabsMenuSettings').onclick=()=>{
  if(!app.editingId)$('#compactMenuContent input:checked')?.focus({preventScroll:true});
 };
 $('#documentTabsMenuAdd').onclick=()=>{closeDocumentTabsMenu(true);openTabPicker()};
+$('#documentTabsMenuFigma').onclick=()=>{closeDocumentTabsMenu(true);figmaExchange.exportFile()};
 $('#documentTabsMenuList').onclick=async ev=>{
  const row=ev.target.closest('[data-mobile-tab-id]');if(!row)return;
  if(ev.target.closest('[data-mobile-tab-close]')){await closeDocumentTab(row.dataset.mobileTabId);return}

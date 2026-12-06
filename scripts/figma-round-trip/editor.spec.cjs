@@ -127,11 +127,18 @@ test('mobile file chooser handles bad packages, cancellation, repeat template im
     await chooseFile(page, source);
     await page.locator('#figmaExchangeFonts select').selectOption({ label: 'Nimbus Sans / Regular' });
     await save(page);
-    await page.locator('#figmaExchangeCancel').click();
+    if (i === 0) await page.locator('#figmaExchangeCancel').click();
   }
   const copies = (await records(page, 'docs')).filter(doc => doc.title === 'Шаблон из Figma');
   expect(copies).toHaveLength(2);
   expect(new Set(copies.map(doc => doc.id)).size).toBe(2);
   expect(new Set(copies.map(doc => doc.elements[1].id)).size).toBe(2);
   expect(copies.every(doc => doc.type === 'template' && doc.elements[1].fontFamily === 'Nimbus Sans')).toBe(true);
+  await page.getByRole('button', { name: 'Открыть документ' }).click();
+  await page.locator('#documentTabsMenuToggle').click();
+  await page.getByRole('button', { name: 'Экспорт в Figma' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать .kartofx' }).click()]);
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { value } = decodeExchange(new Uint8Array(await readFile(await download.path())));
+  expect(value.documents[0].kind).toBe('template');
 });

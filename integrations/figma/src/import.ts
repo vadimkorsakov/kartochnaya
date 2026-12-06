@@ -1,3 +1,5 @@
+import { strokeDashPattern } from '../../../src/core/stroke-pattern.mjs';
+import type { ShapeNode } from './stroke.ts';
 import { asDiagnostic, fontKey, GateError, inverse, multiply, TEMPLATE_FRAME, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
 import { observeNamedFace } from './fonts.ts';
 import { CLIP_TEXT_BOX, measureTextBox } from './text-box.ts';
@@ -61,17 +63,19 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
   if (node.characters !== text.value) throw new GateError('projection.text-value');
 }
 
-function writeShape(node: RectangleNode | EllipseNode | VectorNode, item: Shape, imageHashes: Plan['images'], path: string) {
+function writeShape(node: ShapeNode, item: Shape, imageHashes: Plan['images'], path: string) {
   if (node.type !== 'VECTOR') node.resize(item.w, item.h);
   else if (item.vector) writeEditableVector(node, { ...item, vector: item.vector });
   else writeQuadraticRectangle(node, { ...item, corner: item.corner!, quadraticCorners: item.quadraticCorners! });
   if (node.type === 'RECTANGLE' && item.corner !== undefined) node.cornerRadius = item.corner;
-  node.fills = item.gradient ? [writeGradient(item.gradient, item.w, item.h)] : item.fill ? [paint(item.fill)] : [];
+  if (node.type !== 'LINE') node.fills = item.gradient ? [writeGradient(item.gradient, item.w, item.h)] : item.fill ? [paint(item.fill)] : [];
   node.strokes = [];
   if (item.stroke) {
     node.strokes = [paint(item.stroke)];
     node.strokeAlign = 'CENTER';
     node.strokeJoin = item.stroke.join ?? 'MITER';
+    node.strokeCap = item.stroke.cap ?? 'NONE';
+    node.dashPattern = strokeDashPattern(item.stroke.dash?.toLowerCase(), item.stroke.width, item.stroke.dashProfile?.toLowerCase());
     node.strokeWeight = item.stroke.width;
   }
   if (item.image) node.fills = [{ type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)! }];
@@ -143,7 +147,7 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
           node = group;
         } else {
           const leaf = remember(item.kind === 'text' ? api.createText() :
-            item.kind === 'ellipse' ? api.createEllipse() : item.kind === 'vector' || item.quadraticCorners ? api.createVector() : api.createRectangle());
+            item.kind === 'ellipse' ? api.createEllipse() : item.kind === 'line' ? api.createLine() : item.kind === 'vector' || item.quadraticCorners ? api.createVector() : api.createRectangle());
           frame.appendChild(leaf);
           injected('append');
           node = leaf;
@@ -170,7 +174,7 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
               leaf.resize(item.w, item.h);
               leaf.textAlignVertical = item.text.vertical;
             }
-          } else writeShape(leaf as RectangleNode | EllipseNode | VectorNode, item as Shape, plan.images, at);
+          } else writeShape(leaf as ShapeNode, item as Shape, plan.images, at);
           node.relativeTransform = item.transform;
           node.opacity = item.opacity;
           expected.push({ path: at, spec: item, node });

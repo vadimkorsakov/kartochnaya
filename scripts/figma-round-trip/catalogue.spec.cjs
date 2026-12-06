@@ -140,10 +140,10 @@ test('a catalogue contour outside the profile names the layer and keeps codes in
   await name.press('Enter');
   await openExport(page);
   await expect(page.locator('#figmaExchangeIssues')).toContainText('Мой контур');
-  await expect(page.locator('#figmaExchangeIssues')).not.toContainText('layer.vector');
+  await expect(page.locator('#figmaExchangeIssues')).not.toContainText('geometry.line-head');
   await expect(page.locator('#figmaExchangeMessages')).toBeHidden();
   await page.locator('#figmaExchangeDetails summary').click();
-  await expect(page.locator('#figmaExchangeMessages')).toContainText('layer.vector · /document/elements/0');
+  await expect(page.locator('#figmaExchangeMessages')).toContainText('geometry.line-head · /document/elements/0/vectorCapStart');
   await expect(page.locator('#figmaExchangeConfirm')).toBeHidden();
 });
 
@@ -263,4 +263,43 @@ test('gradient stops, opacity and hole survive a compound vector round-trip', as
   const resized = decodeExchange(await downloadPackage(page)).value.documents[0].slides[0].nodes[0];
   expect(resized.gradient.mode).toBe('RADIAL');
   expect(resized.w).toBeCloseTo(180, 2);
+});
+
+
+test('stock dotted line stays a native line and keeps its current axis and stroke', async ({ page }) => {
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { mockHost } = await import('../../integrations/figma/test/host.mjs');
+  const { planImport } = require('../../integrations/figma/src/preflight.ts');
+  const { applyImport } = require('../../integrations/figma/src/import.ts');
+  const { exportPackage } = require('../../integrations/figma/src/export.ts');
+  await openHome(page);
+  await createDocument(page, 'Точечная линия');
+  await insert(page, 'line2');
+  await inspectorNumber(page, 'w', 173);
+  await inspectorNumber(page, 'rotation', 90);
+  await inspectorNumber(page, 'strokeWidth', 6);
+  const { image: original } = await exportPNG(page);
+  const bytes = await downloadPackage(page);
+  const { api } = mockHost();
+  const signal = { aborted: false };
+  const plan = await planImport(api, bytes, signal, () => {});
+  expect(applyImport(api, plan, '', () => true, [])).toMatchObject({ count: 1 });
+  const [frame] = api.currentPage.children;
+  const [line] = frame.children;
+  expect(line).toMatchObject({ type: 'LINE', height: 0, strokeCap: 'ROUND', dashPattern: [.72, 12] });
+  const pkg = await exportPackage(api, [frame], signal);
+  await importPackage(page, pkg.bytes);
+  const { image: copy } = await exportPNG(page);
+  let different = 0;
+  for (let i = 0; i < original.data.length; i++) if (Math.abs(original.data[i] - copy.data[i]) > 5) different++;
+  expect(different).toBeLessThan(80);
+  const [layer] = (await exportedDocument(page)).elements;
+  expect(layer).toMatchObject({ type: 'vector', vectorLine: true, strokeStyle: 'dotted', strokeWidth: 6 });
+  await page.locator('#layers [data-sort] .layer-name').click();
+  await inspectorNumber(page, 'rotation', 24);
+  const edited = decodeExchange(await downloadPackage(page)).value.documents[0].slides[0].nodes[0];
+  expect(edited.transform[0][0]).toBeCloseTo(Math.cos(24 * Math.PI / 180), 9);
+  expect(edited.stroke).toMatchObject({ dash: 'DOTTED', dashProfile: 'VECTOR', cap: 'ROUND' });
+  line.dashPattern = [7, 11, 12];
+  await expect(exportPackage(api, [frame], signal)).rejects.toMatchObject({ code: 'export.stroke', detail: 'dash pattern' });
 });

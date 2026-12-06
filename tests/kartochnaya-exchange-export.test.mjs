@@ -197,7 +197,7 @@ test('rejects invalid graphs, missing parents, unsupported ellipse alias, empty 
     ['geometry.minimum-ellipse', doc => { doc.elements[2].w = 1; }],
     ['snapshot.invalid-canvas', doc => { doc.width = 5001; }],
     ['layer.mask-or-link', doc => { doc.elements[0].pathBoundary = { sourceId: 'private' }; }],
-    ['paint.stroke-style', doc => { doc.elements[1].strokeStyle = 'dotted'; }],
+    ['paint.stroke-style', doc => { doc.elements[1].strokeStyle = 'custom'; }],
   ]) {
     const source = structuredClone(fixtures.geometry);
     change(source.document);

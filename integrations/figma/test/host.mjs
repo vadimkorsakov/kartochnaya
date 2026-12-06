@@ -32,7 +32,7 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
     const node = {
       type, id: 'n:' + ++sequence, name: type, visible: true, locked: false, removed: false,
       parent, children: [], width: 100, height: 100, relativeTransform: identity(),
-      opacity: 1, fills: [], strokes: [], strokeAlign: 'CENTER', strokeWeight: 1, strokeJoin: 'MITER', dashPattern: [],
+      opacity: 1, fills: [], strokes: [], strokeAlign: 'CENTER', strokeWeight: 1, strokeJoin: 'MITER', strokeCap: 'NONE', dashPattern: [],
       cornerRadius: 0, cornerSmoothing: 0, layoutMode: 'NONE', effects: [], blendMode: 'NORMAL',
       arcData: { startingAngle: 0, endingAngle: 2 * Math.PI, innerRadius: 0 }, clipsContent: true,
       characters: '', fontName: { family: 'Inter', style: 'Regular' }, fontSize: 12, letterSpacing: { unit: 'PIXELS', value: 0 },
@@ -224,7 +224,7 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
     showUI() {}, get currentPage() { return page; },
     on(type, callback) { handlers.set(type, callback); },
     createFrame: () => create('FRAME'), createRectangle: () => create('RECTANGLE'),
-    createEllipse: () => create('ELLIPSE'), createText: () => create('TEXT'), createVector: () => create('VECTOR'),
+    createLine: () => create('LINE'), createEllipse: () => create('ELLIPSE'), createText: () => create('TEXT'), createVector: () => create('VECTOR'),
     async listAvailableFontsAsync() { stats.fontsLists++; return fonts; },
     async loadFontAsync(font) {
       stats.loads.push(font);

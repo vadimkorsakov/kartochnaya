@@ -12,7 +12,7 @@ async function seed(page,patch={},url='/'){
    'model/rich-text.mjs','model/text-case.mjs','model/text-projection.mjs','model/text-typography.mjs',
    'model/paragraph-style.mjs','model/text-paragraphs.mjs','model/list-presets.mjs','render/card-paint.mjs',
    'render/text-stroke.mjs','core/primitives.mjs','core/gradient-model.mjs','core/colors.mjs',
-   'core/quadratic-rectangle.mjs'].includes(name))return route.abort();
+   'core/quadratic-rectangle.mjs','core/stroke-pattern.mjs'].includes(name))return route.abort();
   await route.fulfill({body:await fs.readFile(path.join(__dirname,'../src',name)),contentType:'text/javascript'});
  });
  await page.addInitScript(()=>{

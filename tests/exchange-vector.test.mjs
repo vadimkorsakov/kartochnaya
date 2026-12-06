@@ -78,13 +78,15 @@ test('projects every built-in filled contour from the editor catalogue and diagn
     const element = {
       id: shape.id, name: shape.name, type: 'vector', x: -7.3, y: 2.4, w: 185.25, h: 95.75,
       rotation: 23, flipX: true, flipY: true, visible: true, locked: true,
+      vectorCapStart: shape.capStart, vectorCapEnd: shape.capEnd,
+      strokeWidth: shape.mode === 'line' ? 3 : 0, strokeStyle: shape.lineStyle,
       vectorId: shape.id, vectorD: shape.d, vectorParts: shape.parts, vectorLine: shape.mode === 'line',
       fillType: shape.mode === 'line' ? 'none' : 'solid', fill: '#ad5cf9',
     };
     document.elements = [element];
     const result = encodeKartochnayaSnapshot(document, options);
-    if (shape.mode === 'line') {
-      assert.equal(result.diagnostics[0].code, 'layer.vector', shape.id);
+    if (shape.mode === 'line' && [shape.capStart, shape.capEnd].some(cap => cap !== 'none')) {
+      assert.equal(result.diagnostics[0].code, 'geometry.line-head', shape.id);
     } else {
       assert.ok(result.ok, shape.id + ' ' + JSON.stringify(result.diagnostics));
       supported.push(element);
@@ -97,4 +99,25 @@ test('projects every built-in filled contour from the editor catalogue and diagn
   assert.equal(nodes.length, supported.length);
   assert.ok(nodes.some(node => node.vector?.data.includes('Z M ')));
   assert.ok(nodes.some(node => node.vector?.data.includes('C ')));
+});
+
+test('vertical and reversed line endpoints survive non-square legacy frames and reflections', () => {
+  const elements = [{
+    id: 'vertical', name: 'Vertical', type: 'vector', x: -3.1, y: 1.94, w: 200, h: 40,
+    rotation: 90, flipY: true, visible: true, vectorLine: true, vectorD: 'M 50 90 L 50 10',
+    fillType: 'none', strokeWidth: 3, strokeStyle: 'dotted', strokeOpacity: 33,
+  }];
+  const encoded = encodeKartochnayaSnapshot({ id: 'doc', type: 'card', title: 'Line', width: 300, height: 300, elements }, options);
+  assert.ok(encoded.ok);
+  const [line] = decodeExchange(encoded.bytes).value.documents[0].slides[0].nodes;
+  assert.equal(line.kind, 'line');
+  assert.equal(line.h, 0);
+  close(line.w, 32);
+  close(line.transform[0][2], 112.9);
+  close(line.transform[1][2], 21.94);
+  close(line.transform[0][0], -1);
+  close(line.transform[1][0], 0);
+  assert.deepEqual(line.stroke, {
+    color: '#111111', opacity: .33, width: 3, join: 'ROUND', cap: 'ROUND', dash: 'DOTTED', dashProfile: 'VECTOR',
+  });
 });

@@ -116,7 +116,12 @@ function projectCanvas(slide, path, required, warn) {
       item.children.forEach((child, i) => visit(child, at + '/children/' + i, item.id));
       return;
     }
-    const geometry = projectExchangeAffine(item.transform, item.w, item.h, at + '/transform');
+    const line = item.kind === 'line';
+    // The editor selects a line through a nonzero rectangle. Its path runs
+    // through the middle while the packet and Figma use a zero-height axis.
+    const lineHeight = 1;
+    const transform = line ? item.transform.map(([a, b, t]) => [a, b, t - b * lineHeight / 2]) : item.transform;
+    const geometry = projectExchangeAffine(transform, item.w, line ? lineHeight : item.h, at + '/transform');
     const base = { ...common, ...geometry, groupId: parentId, opacity: item.opacity * 100 };
     if (item.kind === 'text') {
       inspectText(item.text, at + '/text', required, warn);
@@ -129,8 +134,11 @@ function projectCanvas(slide, path, required, warn) {
       warn('paint.opacity-overlap', at);
     }
     elements.push({
-      ...base, type: item.kind === 'ellipse' ? 'circle' : item.kind === 'vector' ? 'vector' : item.image ? 'image' : 'rect',
+      ...base, type: item.kind === 'ellipse' ? 'circle' : (line || item.kind === 'vector') ? 'vector' : item.image ? 'image' : 'rect',
       corner: item.corner ?? 0,
+      ...(line && {
+        vectorLine: true, vectorD: 'M 0 0 L 1 0', vectorViewBox: { x: 0, y: -.5, w: 1, h: 1 },
+      }),
       ...(item.vector && {
         vectorD: item.vector.data, vectorFillRule: item.vector.winding.toLowerCase(),
         vectorViewBox: { x: 0, y: 0, w: item.w, h: item.h },
@@ -139,8 +147,13 @@ function projectCanvas(slide, path, required, warn) {
       fillType: item.image ? 'image' : item.fill ? 'solid' : 'none',
       ...(item.fill && { fill: item.fill.color, fillOpacity: percent(item.fill) }),
       ...(item.gradient && nativeGradient(item.gradient)),
-      ...(item.stroke && { stroke: item.stroke.color, strokeOpacity: percent(item.stroke), strokeWidth: item.stroke.width, strokeStyle: 'solid' }),
-      ...(item.stroke?.join === 'ROUND' && { strokeJoin: 'round' }),
+      ...(item.stroke && {
+        stroke: item.stroke.color, strokeOpacity: percent(item.stroke), strokeWidth: item.stroke.width,
+        strokeStyle: item.stroke.dash?.toLowerCase() ?? 'solid',
+        strokeJoin: item.stroke.join?.toLowerCase() ?? 'miter',
+        strokeCap: item.stroke.cap?.toLowerCase() ?? 'butt',
+        ...(item.stroke.dashProfile && { strokeDashProfile: item.stroke.dashProfile.toLowerCase() }),
+      }),
       ...(item.image && { imageAssetId: item.image.id, imageFit: item.image.mode.toLowerCase(), cropX: 0, cropY: 0, cropZoom: 1, cropRotation: 0 }),
     });
   }

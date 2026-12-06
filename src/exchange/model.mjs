@@ -169,6 +169,14 @@ export function checkDocuments(input, assets, context, rejectUnused) {
         }
         requireProfileCapability(context, 'shape.quadratic-corners', at + '/quadraticCorners');
       }
+      if (node.kind === 'line') requireProfileCapability(context, 'shape.line', at + '/kind');
+      if (node.stroke) {
+        const { dash, dashProfile, cap, join, width } = node.stroke;
+        if (dash || cap || join === 'BEVEL') requireProfileCapability(context, 'paint.stroke-style', at + '/stroke');
+        if (Boolean(dash) !== Boolean(dashProfile) || (dash === 'DOTTED' && cap !== 'ROUND') || (dash && !width)) {
+          fail('stroke.dash', at + '/stroke');
+        }
+      }
       if (node.stroke?.join === 'ROUND') requireProfileCapability(context, 'shape.round-stroke-join', at + '/stroke/join');
       if (node.gradient) {
         const path = at + '/gradient';

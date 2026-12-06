@@ -153,7 +153,7 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   const photo = sources && type === 'image';
   // The actual editor stores ellipses (even non-circular ones) as 'circle'.
   // The legacy alias falls through to a rectangle in today's painter.
-  if (!raster && !photo && !['rect', 'circle', 'text', 'vector'].includes(type)) {
+  if (!raster && !photo && !['rect', 'circle', 'text', 'vector', 'line'].includes(type)) {
     const code = type === 'ellipse' ? 'layer.legacy-ellipse' : 'layer.unsupported';
     report.error(code, path + '/type', typeof type === 'string' ? type.slice(0, 100) : undefined);
   }
@@ -170,7 +170,7 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   if (layer.blendMode && layer.blendMode !== 'normal' && layer.blendMode !== 'source-over') {
     report.error('layer.blend', path + '/blendMode');
   }
-  const paint = layer.fillType ?? 'solid';
+  const paint = type === 'line' ? 'none' : layer.fillType ?? 'solid';
   const imagePaint = raster || sources && !vector && !layer.quadraticCorners &&
     paint === 'image' && (photo || type === 'rect' || type === 'circle');
   const gradient = paint === 'gradient' && ['rect', 'circle', 'vector'].includes(type);
@@ -185,10 +185,18 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   if (vector) {
     // Translate the contour's origin in layer coordinates, retaining the
     // rotation and reflection about the original layer frame.
-    for (const axis of transform) axis[2] += axis[0] * geometry.dx + axis[1] * geometry.dy;
+    for (const axis of transform) {
+      const [a, b] = axis;
+      axis[2] += a * geometry.dx + b * geometry.dy;
+      if (geometry.direction) {
+        const [u, v] = geometry.direction;
+        axis[0] = a * u + b * v;
+        axis[1] = -a * v + b * u;
+      }
+    }
   }
   const result = {
-    ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : type === 'text' || type === 'vector' ? type : 'rect',
+    ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : photo || raster || type === 'rect' ? 'rect' : type,
     w: geometry.w, h: geometry.h, transform, opacity,
   };
   if (geometry.vector) result.vector = geometry.vector;
@@ -215,12 +223,21 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   const width = layer.strokeWidth ?? 0;
   if (!Number.isFinite(width) || width < 0) report.error('geometry.stroke-width', path + '/strokeWidth');
   if (width > 0) {
-    if (layer.strokeStyle && layer.strokeStyle !== 'solid') report.error('paint.stroke-style', path + '/strokeStyle');
+    const style = layer.strokeStyle ?? 'solid';
+    const join = layer.strokeJoin ?? (vector ? 'round' : 'miter');
+    const cap = style === 'dotted' ? 'round' : layer.strokeCap ?? (type === 'line' ? 'round' : 'butt');
+    const profile = layer.strokeDashProfile ?? (vector ? 'vector' : 'shape');
+    if (!['solid', 'dashed', 'dotted'].includes(style)) report.error('paint.stroke-style', path + '/strokeStyle');
+    if (!['miter', 'round', 'bevel'].includes(join)) report.error('paint.stroke-join', path + '/strokeJoin');
+    if (!['butt', 'round', 'square'].includes(cap)) report.error('paint.stroke-cap', path + '/strokeCap');
+    if (!['shape', 'vector'].includes(profile)) report.error('paint.stroke-style', path + '/strokeDashProfile');
     result.stroke = {
       ...solid(layer.stroke || (vector ? '#111111' : '#ffffff'),
         guardedAlpha(layer.strokeOpacity, path + '/strokeOpacity', report), path + '/stroke', report),
       width,
-      ...((vector || layer.strokeJoin === 'round') && { join: 'ROUND' }),
+      ...(join !== 'miter' && { join: join.toUpperCase() }),
+      ...(cap !== 'butt' && { cap: cap.toUpperCase() }),
+      ...(style !== 'solid' && { dash: style.toUpperCase(), dashProfile: profile.toUpperCase() }),
     };
     if (opacity > 0 && opacity < 1 && (result.fill ?? result.gradient)?.opacity > 0 && result.stroke.opacity > 0) {
       report.warn('paint.opacity-overlap', path);

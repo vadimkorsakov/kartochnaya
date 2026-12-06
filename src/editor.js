@@ -1,3 +1,4 @@
+import { strokeDashPattern } from './core/stroke-pattern.mjs';
 import {pathFor, hexAlpha, fillPaint, layoutHorizontalText, paintSolidHorizontalText, paintShape, paintCardBackground, transformLayer} from './render/card-paint.mjs';
 import {mobileRichTextFallback, openMobileRichTextView} from './editor/mobile-rich-text/app-view.mjs';
 import {mobileRichTextPreference, mobileTextEditorDefault, resolveMobileTextEditorMode} from './editor/mobile-rich-text/preference.mjs';
@@ -114,7 +115,13 @@ function paintVectorElement(c,e){
   else if(e.fillType!=='none'){c.fillStyle=fillPaint(c,e);c.globalAlpha*=clamp((e.fillOpacity??100)/100,0,1);c.fill(p,winding);c.globalAlpha=alpha}
  }
  const sw=Math.max(0,Number(e.strokeWidth)||0);
- if(sw>0){c.save();c.lineWidth=sw;c.strokeStyle=hexAlpha(e.stroke||'#111111',e.strokeOpacity??100);c.lineJoin='round';c.lineCap=e.vectorLine?'round':'butt';const sty=e.strokeStyle||'solid';if(sty==='dashed')c.setLineDash([sw*5,sw*2.5]);if(sty==='dotted'){c.setLineDash([sw*.12,sw*2]);c.lineCap='round'}c.stroke(p);c.restore()}
+ if(sw>0){
+  c.save();
+  c.lineWidth=sw;c.strokeStyle=hexAlpha(e.stroke||'#111111',e.strokeOpacity??100);
+  c.lineJoin=e.strokeJoin??'round';c.lineCap=e.strokeStyle==='dotted'?'round':e.strokeCap??(e.vectorLine?'round':'butt');
+  c.setLineDash(strokeDashPattern(e.strokeStyle,sw,e.strokeDashProfile??'vector'));
+  c.stroke(p);c.restore();
+ }
  if(e.vectorLine)vectorCaps(c,e);
 }
 function makeVectorShape(id){

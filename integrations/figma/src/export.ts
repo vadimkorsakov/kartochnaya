@@ -1,3 +1,4 @@
+import { readStroke } from './stroke.ts';
 import { colorHex, readGradient } from './gradient.ts';
 import { readEditableVector } from './vector.ts';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
@@ -135,7 +136,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         return { ...common, kind: 'group', children: scene.children.map((child, i) => visit(child, at + '/children/' + i, depth + 1)) };
       }
       const clipped = scene.type === 'FRAME' && scene.getPluginData(CLIP_TEXT_BOX) === '1';
-      if (scene.type !== 'TEXT' && scene.type !== 'RECTANGLE' && scene.type !== 'ELLIPSE' && scene.type !== 'VECTOR' && !clipped) {
+      if (scene.type !== 'TEXT' && scene.type !== 'RECTANGLE' && scene.type !== 'ELLIPSE' && scene.type !== 'VECTOR' && scene.type !== 'LINE' && !clipped) {
         return reject(at, scene.type);
       }
       const transform = multiply(toCanvas, scene.absoluteTransform);
@@ -151,14 +152,10 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         if (textUnits > EXCHANGE_LIMITS.textUnits || runs > EXCHANGE_LIMITS.runs) throw new GateError('export.text-size', at);
         return { ...leaf, kind: 'text', text };
       }
-      const main = onePaint(scene.fills, at + '/fill');
+      if (scene.type === 'FRAME') return reject(at, 'frame without supported text clipping');
+      const main = scene.type === 'LINE' ? undefined : onePaint(scene.fills, at + '/fill');
       const outline = solid(onePaint(scene.strokes, at + '/stroke'), at + '/stroke');
-      if (outline && (scene.strokeAlign !== 'CENTER' || typeof scene.strokeWeight !== 'number' ||
-          scene.dashPattern.length || (scene.strokeJoin !== 'MITER' && scene.strokeJoin !== 'ROUND'))) {
-        return reject(at, 'stroke placement, joins or dash');
-      }
-      const stroke = outline && { ...outline, width: scene.strokeWeight as number,
-        ...(scene.strokeJoin === 'ROUND' && { join: 'ROUND' as const }) };
+      const stroke = outline && readStroke(scene, outline, at + '/stroke');
       if (scene.type === 'RECTANGLE' && (typeof scene.cornerRadius !== 'number' || scene.cornerSmoothing)) return reject(at, 'corners');
       if (scene.type === 'ELLIPSE' && (scene.arcData.innerRadius ||
         scene.arcData.endingAngle - scene.arcData.startingAngle < 2 * Math.PI - 1e-5)) return reject(at, 'elliptical arc');
@@ -182,7 +179,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         gradient = readGradient(main, leaf.w, leaf.h, at + '/gradient');
       } else fill = solid(main, at + '/fill');
       return {
-        ...leaf, kind: scene.type === 'ELLIPSE' ? 'ellipse' : vector ? 'vector' : 'rect',
+        ...leaf, kind: scene.type === 'ELLIPSE' ? 'ellipse' : scene.type === 'LINE' ? 'line' : vector ? 'vector' : 'rect',
         ...(vector && { vector }),
         ...(scene.type === 'RECTANGLE' && { corner: scene.cornerRadius as number }),
         ...curved, ...(image && { image }), ...(fill && { fill }), ...(gradient && { gradient }), ...(stroke && { stroke }),

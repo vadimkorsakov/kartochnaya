@@ -17,7 +17,7 @@ export function projectCatalogueGeometry(layer, path, report, usage = { vectorCo
   const { vectorD, vectorParts, vectorLine, vectorViewBox: box } = layer;
   const contour = typeof vectorD === 'string' && vectorD.length <= 256
     ? shapes.get(vectorD.trim().replace(/[\t\n\r ]+/g, ' ')) : undefined;
-  if (vectorLine || layer.pathNodes?.length || layer.inkTool) {
+  if (layer.pathNodes?.length || layer.inkTool) {
     report.error('layer.vector', path);
     return;
   }
@@ -29,7 +29,7 @@ export function projectCatalogueGeometry(layer, path, report, usage = { vectorCo
     report.error('geometry.corner', path + '/corner');
     return;
   }
-  if (!contour || vectorParts?.length) return projectPath(layer, path, report, usage);
+  if (vectorLine || !contour || vectorParts?.length) return projectPath(layer, path, report, usage);
   const rounded = contour.type === 'rect' && layer.vectorRoundable && layer.corner > 0;
   const bounds = rounded && box ? box : contour;
   const radius = rounded ? vectorCornerRadius(box, layer.w, layer.h, layer.corner) : contour.radius ?? 0;
@@ -89,6 +89,24 @@ function projectPath(layer, path, report, usage) {
     return;
   }
   usage.vectorCommands += commands.length;
+  if (layer.vectorLine) {
+    if ([layer.vectorCapStart, layer.vectorCapEnd].some(cap => cap && cap !== 'none')) {
+      report.error('geometry.line-head', path + '/vectorCapStart');
+      return;
+    }
+    const [start, end] = commands;
+    if (commands.length !== 2 || start[0] !== 'M' || end[0] !== 'L') {
+      report.error('geometry.line-path', at);
+      return;
+    }
+    const [dx, dy] = start.slice(1);
+    const x = end[1] - dx, y = end[2] - dy, w = Math.hypot(x, y);
+    if (w < .01) {
+      report.error('geometry.line-path', at);
+      return;
+    }
+    return { type: 'line', w, h: 0, dx, dy, direction: [x / w, y / w] };
+  }
   const { x, y, w, h } = vectorBounds(commands);
   if (w < .01 || h < .01) {
     report.error('vector.bounds', at);

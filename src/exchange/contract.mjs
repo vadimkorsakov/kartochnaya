@@ -6,7 +6,7 @@ export const EXCHANGE_FORMAT = 'kartochnaya-figma-exchange';
 export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
 export const TYPOGRAPHY_VERSION = Object.freeze({ major: 1, minor: 1 });
 export const GRAPHICS_VERSION = Object.freeze({ major: 1, minor: 2 });
-const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient'];
+const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style'];
 const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
 const PROFILE_CAPABILITIES = [...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
 const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...PROFILE_CAPABILITIES]);
@@ -20,6 +20,8 @@ export function typographyEnvelope(documents, capabilities = []) {
   const requiredCapabilities = new Set(capabilities);
   function visit(node) {
     if (node.kind === 'group') node.children.forEach(visit);
+    if (node.kind === 'line') requiredCapabilities.add('shape.line');
+    if (node.stroke && (node.stroke.dash || node.stroke.cap || node.stroke.join === 'BEVEL')) requiredCapabilities.add('paint.stroke-style');
     if (node.gradient) requiredCapabilities.add('paint.gradient');
     if (node.kind === 'vector') requiredCapabilities.add('shape.vector-path');
     if (node.quadraticCorners) requiredCapabilities.add('shape.quadratic-corners');
@@ -144,7 +146,7 @@ const definitions = {
   slide: record({
     id, name, ...dimensions, background: ref('solid'), nodes: array(ref('node')), ...metadata,
   }, ['id', 'name', 'width', 'height', 'nodes']),
-  node: { oneOf: [ref('group'), ref('rect'), ref('ellipse'), ref('vector'), ref('textNode')] },
+  node: { oneOf: [ref('group'), ref('rect'), ref('ellipse'), ref('vector'), ref('line'), ref('textNode')] },
   group: record({
     kind: { const: 'group' }, ...common, children: array(ref('node')),
     w: false, h: false, transform: false, opacity: false, text: false, image: false, fill: false, gradient: false, stroke: false,
@@ -165,6 +167,10 @@ const definitions = {
     ...record({ data: string(VECTOR_LIMITS.bytes, 1), winding: enumeration('EVENODD', 'NONZERO') }, ['data', 'winding']),
     additionalProperties: false,
   },
+  line: record({
+    kind: { const: 'line' }, ...leaf, h: { const: 0 }, stroke: ref('stroke'),
+    fill: false, gradient: false, image: false, vector: false, corner: false, quadraticCorners: false, children: false, text: false,
+  }, leafKeys),
   textNode: record({
     kind: { const: 'text' }, ...leaf, text: ref('text'), children: false, image: false, corner: false,
     quadraticCorners: false, vector: false, fill: false, gradient: false, stroke: false,
@@ -185,7 +191,9 @@ const definitions = {
     additionalProperties: false,
   },
   stroke: record({
-    color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1), width: number(0, 4096), join: { const: 'ROUND' },
+    color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1), width: number(0, 4096), join: enumeration('ROUND', 'BEVEL'),
+    cap: enumeration('ROUND', 'SQUARE'),
+    dash: enumeration('DASHED', 'DOTTED'), dashProfile: enumeration('SHAPE', 'VECTOR'),
   }, ['color', 'opacity', 'width']),
   image: record({
     id: assetId, mode: enumeration('FIT', 'FILL', 'CROP'), transform: ref('matrix'),
@@ -281,7 +289,7 @@ function shape(schema, value, path, context) {
   if (schema.oneOf) {
     objectValue(value, path);
     const kind = value.kind === 'text' ? 'textNode' : value.kind;
-    if (!['group', 'rect', 'ellipse', 'vector', 'textNode'].includes(kind) || value.kind === 'textNode') {
+    if (!['group', 'rect', 'ellipse', 'vector', 'line', 'textNode'].includes(kind) || value.kind === 'textNode') {
       fail('node.kind-unsupported', path + '/kind');
     }
     return shape(definitions[kind], value, path, context);

@@ -181,7 +181,7 @@ test('mixed unsupported input never produces partial bytes and reports object ad
     ['paint.unsupported', '/document/elements/2/fillType'],
     ['vector.path', '/document/elements/3/vectorD'],
     ['layer.mask-or-link', '/document/elements/5'],
-    ['layer.effects', '/document/elements/6'],
+    ['layer.effects', '/document/elements/6/effects'],
     ['layer.blend', '/document/elements/6/blendMode'],
   ]) assert.ok(issues.some(i => i.every((value, j) => value === diagnostic[j])), diagnostic.join(' '));
 });

@@ -1,3 +1,4 @@
+import { readEffect, supportsEffects } from './effects.ts';
 import { cropFields } from '../../../src/exchange/image-crop.mjs';
 import { readStroke } from './stroke.ts';
 import { colorHex, gradientInBox, isGradientPaint, readGradient } from './gradient.ts';
@@ -5,7 +6,7 @@ import { readEditableVector, samePaints } from './vector.ts';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
 import { VECTOR_LIMITS } from '../../../src/exchange/vector-path.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
-import { checkpoint, GateError, inverse, multiply, rigid, SERIES_FRAME, TEMPLATE_FRAME, type AbortSignal, type Document, type ImageRef, type Node, type Solid, type Text, type TextStyle } from './model.ts';
+import { checkpoint, GateError, inverse, multiply, rigid, SERIES_FRAME, TEMPLATE_FRAME, type AbortSignal, type Diagnostic, type Document, type ImageRef, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
 import { exportFontChecks } from './fonts.ts';
 import { CLIP_TEXT_BOX, clipChild } from './text-box.ts';
 import { readLists } from './lists.ts';
@@ -103,10 +104,10 @@ function textSegments(node: TextNode, path: string) {
   return segments;
 }
 
-function checkAppearance(node: SceneNode, path: string) {
+function checkAppearance(node: SceneNode, path: string, effectsSupported = false) {
   if (('isMask' in node && node.isMask) ||
       ('blendMode' in node && node.blendMode !== 'NORMAL' && node.blendMode !== 'PASS_THROUGH') ||
-      ('effects' in node && node.effects.some(effect => effect.visible === true))) reject(path, 'mask, blend or effects');
+      (!effectsSupported && 'effects' in node && node.effects.some(effect => effect.visible === true))) reject(path, 'mask, blend or effects');
 }
 
 export async function exportPackage(api: PluginAPI, selection: readonly SceneNode[], signal: AbortSignal, hashStats?: Sha256Stats,
@@ -120,6 +121,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
   }
   const fonts = exportFontChecks(api);
   const hashes = new Map<string, number>();
+  const diagnostics: (Diagnostic & { severity: 'warning' })[] = [];
   let count = 0, textUnits = 0, runs = 0, imageReferences = 0, vectorEdges = 0;
   let documentList: Document[] = selection.map((frame, index) => {
     const path = '/frames/' + index;
@@ -139,7 +141,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
     };
     const readLayer = (scene: SceneNode, at: string, depth: number): Node => {
       if (++count > LIMITS.nodes || depth > EXCHANGE_LIMITS.groupDepth) throw new GateError('export.node-budget', at);
-      checkAppearance(scene, at);
+      checkAppearance(scene, at, supportsEffects(scene));
       const common = { id: scene.id, name: scene.name, locked: scene.locked, visible: scene.visible };
       if (scene.type === 'GROUP') {
         if (scene.opacity !== 1 || !scene.children.length) return reject(at, 'group opacity or empty group');
@@ -198,12 +200,24 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       } else if (isGradientPaint(main)) {
         gradient = readGradient(main, leaf.w, leaf.h, at + '/gradient');
       } else fill = solid(main, at + '/fill');
-      return {
+      const shape: Shape = {
         ...leaf, kind: scene.type === 'ELLIPSE' ? 'ellipse' : scene.type === 'LINE' ? 'line' : vector ? 'vector' : 'rect',
         ...(vector && { vector }),
         ...(scene.type === 'RECTANGLE' && { corner: scene.cornerRadius as number }),
         ...curved, ...(image && { image }), ...(fill && { fill }), ...(gradient && { gradient }), ...(stroke && { stroke }),
       };
+      if (supportsEffects(scene)) {
+        const ancestors = scene.parent?.type === 'GROUP' ? scene.parent.absoluteTransform : frame.absoluteTransform;
+        const axesMatch = [frame.absoluteTransform, ancestors].every(matrix =>
+          Math.abs(matrix[0][0] - 1) < 1e-5 && Math.abs(matrix[1][1] - 1) < 1e-5 &&
+          Math.abs(matrix[0][1]) < 1e-5 && Math.abs(matrix[1][0]) < 1e-5);
+        const effect = readEffect(scene.effects, shape, at + '/effects', axesMatch);
+        if (effect) {
+          shape.effect = effect;
+          if (effect.radius > 0) diagnostics.push({ severity: 'warning', code: 'effect.soft-edge', path: at + '/effects' });
+        }
+      }
+      return shape;
     };
     const background = solid(onePaint(frame.fills, path + '/background'), path + '/background');
     return { id: frame.id, name: frame.name, kind: frame.getPluginData(TEMPLATE_FRAME) === '1' ? 'template' : 'card', slides: [{
@@ -279,7 +293,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
   const time = Date.now();
   const encoded = encoder.encode({
     format: EXCHANGE_FORMAT, ...typographyEnvelope(documentList, [...capabilities]), createdAt: new Date().toISOString(),
-    producer: { id: 'figma', version: 'f2.1' }, diagnostics: [],
+    producer: { id: 'figma', version: 'f2.1' }, diagnostics,
     documents: documentList,
   });
   const readbackStarted = Date.now();

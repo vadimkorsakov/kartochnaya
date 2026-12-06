@@ -3,6 +3,7 @@ import { clamp } from '../../core/primitives.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
 import { projectTextLayer } from './kartochnaya-text.mjs';
 import { projectImageLayer, materializeImages } from './kartochnaya-raster.mjs';
+import { projectEffect } from './kartochnaya-effects.mjs';
 import { projectGradient } from './kartochnaya-gradient.mjs';
 import { projectCatalogueGeometry } from './catalogue-geometry.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
@@ -163,8 +164,9 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   if (layer.layerMaskSrc || layer.clipped || layer.clipBaseId || layer.pathBoundary?.sourceId || layer.erasePaths?.length) {
     report.error('layer.mask-or-link', path);
   }
+  const effectShape = ['rect', 'circle', 'vector'].includes(type);
   if (layer.isFxRegion || layer.mobileGlow || layer.mobileBackground || layer.mobileArcRadius ||
-      (layer.effects != null && (!Array.isArray(layer.effects) || layer.effects.some(effect => effect?.enabled !== false)))) {
+      (layer.effects != null && (!Array.isArray(layer.effects) || (!effectShape && layer.effects.some(effect => effect?.enabled !== false))))) {
     report.error('layer.effects', path);
   }
   if (layer.blendMode && layer.blendMode !== 'normal' && layer.blendMode !== 'source-over') {
@@ -249,6 +251,10 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   }
   if (imagePaint && opacity > 0 && opacity < 1 && result.stroke?.opacity > 0) {
     report.warn('paint.opacity-overlap', path);
+  }
+  if (effectShape && Array.isArray(layer.effects) && layer.effects.length) {
+    const effect = projectEffect(layer.effects, result, path, report);
+    if (effect) result.effect = effect;
   }
   return result;
 }

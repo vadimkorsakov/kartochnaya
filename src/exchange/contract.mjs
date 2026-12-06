@@ -6,7 +6,8 @@ export const EXCHANGE_FORMAT = 'kartochnaya-figma-exchange';
 export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
 export const TYPOGRAPHY_VERSION = Object.freeze({ major: 1, minor: 1 });
 export const GRAPHICS_VERSION = Object.freeze({ major: 1, minor: 2 });
-const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style', 'image.crop', 'image.paint-opacity'];
+export const EFFECT_RADIUS_LIMIT = 42;
+const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style', 'image.crop', 'image.paint-opacity', 'effect.basic'];
 const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
 const PROFILE_CAPABILITIES = [...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
 const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...PROFILE_CAPABILITIES]);
@@ -24,6 +25,7 @@ export function typographyEnvelope(documents, capabilities = []) {
     if (node.image?.opacity !== undefined) requiredCapabilities.add('image.paint-opacity');
     if (node.kind === 'line') requiredCapabilities.add('shape.line');
     if (node.stroke && (node.stroke.dash || node.stroke.cap || node.stroke.join === 'BEVEL')) requiredCapabilities.add('paint.stroke-style');
+    if (node.effect) requiredCapabilities.add('effect.basic');
     if (node.gradient) requiredCapabilities.add('paint.gradient');
     if (node.kind === 'vector') requiredCapabilities.add('shape.vector-path');
     if (node.quadraticCorners) requiredCapabilities.add('shape.quadratic-corners');
@@ -83,7 +85,7 @@ const leaf = {
   transform: ref('matrix'), opacity: number(0, 1),
 };
 const leafKeys = [...commonKeys, 'w', 'h', 'transform', 'opacity'];
-const graphic = { ...leaf, fill: ref('solid'), gradient: ref('gradient'), stroke: ref('stroke'), image: ref('image') };
+const graphic = { ...leaf, effect: ref('effect'), fill: ref('solid'), gradient: ref('gradient'), stroke: ref('stroke'), image: ref('image') };
 const style = {
   font: record({ family: id, style: id }, ['family', 'style']),
   size: number(0.01, 4096),
@@ -151,7 +153,7 @@ const definitions = {
   node: { oneOf: [ref('group'), ref('rect'), ref('ellipse'), ref('vector'), ref('line'), ref('textNode')] },
   group: record({
     kind: { const: 'group' }, ...common, children: array(ref('node')),
-    w: false, h: false, transform: false, opacity: false, text: false, image: false, fill: false, gradient: false, stroke: false,
+    w: false, h: false, transform: false, opacity: false, effect: false, text: false, image: false, fill: false, gradient: false, stroke: false,
     corner: false, quadraticCorners: false, vector: false,
   }, [...commonKeys, 'children']),
   rect: record({
@@ -171,14 +173,22 @@ const definitions = {
   },
   line: record({
     kind: { const: 'line' }, ...leaf, h: { const: 0 }, stroke: ref('stroke'),
-    fill: false, gradient: false, image: false, vector: false, corner: false, quadraticCorners: false, children: false, text: false,
+    fill: false, gradient: false, image: false, effect: false, vector: false, corner: false, quadraticCorners: false, children: false, text: false,
   }, leafKeys),
   textNode: record({
     kind: { const: 'text' }, ...leaf, text: ref('text'), children: false, image: false, corner: false,
-    quadraticCorners: false, vector: false, fill: false, gradient: ref('gradient'), stroke: false,
+    quadraticCorners: false, vector: false, fill: false, gradient: ref('gradient'), effect: false, stroke: false,
   }, [...leafKeys, 'text']),
   matrix: array(matrixRow, 2, 2),
   solid: record({ color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1) }, ['color', 'opacity']),
+  effect: {
+    ...record({
+      kind: enumeration('LAYER_BLUR', 'DROP_SHADOW'), radius: number(0, EFFECT_RADIUS_LIMIT),
+      offset: array(number(-500, 500), 2, 2), opacity: number(0, 1),
+      color: pattern('^#[a-fA-F0-9]{6}', 7),
+    }, ['kind', 'radius']),
+    additionalProperties: false,
+  },
   gradient: {
     ...record({
       mode: enumeration('LINEAR', 'RADIAL'), opacity: number(0, 1),

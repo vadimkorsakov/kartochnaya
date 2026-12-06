@@ -1,3 +1,4 @@
+import { writeEffect } from './effects.ts';
 import { strokeDashPattern } from '../../../src/core/stroke-pattern.mjs';
 import type { ShapeNode } from './stroke.ts';
 import { asDiagnostic, fontKey, GateError, inverse, multiply, SERIES_FRAME, TEMPLATE_FRAME, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
@@ -78,6 +79,7 @@ function writeShape(node: ShapeNode, item: Shape, imageHashes: Plan['images'], p
     node.dashPattern = strokeDashPattern(item.stroke.dash?.toLowerCase(), item.stroke.width, item.stroke.dashProfile?.toLowerCase());
     node.strokeWeight = item.stroke.width;
   }
+  if (item.effect) node.effects = [writeEffect(item.effect)];
   if (item.image) node.fills = [{
     type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)!,
     ...(item.image.transform && { imageTransform: inverse(item.image.transform) }),

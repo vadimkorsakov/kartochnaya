@@ -148,7 +148,7 @@ export function checkDocuments(input, assets, context, rejectUnused) {
     documents: documents.length, slides: 0, nodes: 0, textUnits: 0, runs: 0,
     assets: 0, assetBytes: 0, imagePixels: 0, imageReferences: 0, referencedAssetBytes: 0, referencedImagePixels: 0,
   };
-  let vectorCommands = 0;
+  let vectorCommands = 0, effects = 0;
   const docIds = new Set(), referenced = new Set();
   function visit(nodes, path, ids, depth) {
     for (const [index, node] of nodes.entries()) {
@@ -178,6 +178,16 @@ export function checkDocuments(input, assets, context, rejectUnused) {
         }
       }
       if (node.stroke?.join === 'ROUND') requireProfileCapability(context, 'shape.round-stroke-join', at + '/stroke/join');
+      if (node.effect) {
+        const path = at + '/effect';
+        requireProfileCapability(context, 'effect.basic', path);
+        cap(++effects, 32, path, 'effects');
+        const { kind, offset, opacity, color } = node.effect;
+        if (kind === 'DROP_SHADOW') {
+          if (!offset || opacity === undefined || !color || node.opacity !== 1 || node.fill?.opacity !== 1 ||
+              node.image || node.gradient || (node.stroke && node.stroke.opacity !== 1)) fail('effect.shadow', path);
+        } else if (offset || opacity !== undefined || color) fail('effect.blur', path);
+      }
       if (node.gradient) {
         const path = at + '/gradient';
         requireProfileCapability(context, 'paint.gradient', path);

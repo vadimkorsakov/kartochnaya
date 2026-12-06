@@ -27,6 +27,8 @@ export type Shape = Leaf & {
     width: number; join?: 'ROUND' | 'BEVEL'; cap?: 'ROUND' | 'SQUARE';
     dash?: 'DASHED' | 'DOTTED'; dashProfile?: 'SHAPE' | 'VECTOR';
   };
+  effect?: { kind: 'LAYER_BLUR'; radius: number } |
+    { kind: 'DROP_SHADOW'; radius: number; offset: [number, number]; color: string; opacity: number };
   vector?: { data: string; winding: WindingRule };
   corner?: number; quadraticCorners?: [number, number]; image?: ImageRef;
 };

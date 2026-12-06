@@ -135,3 +135,36 @@ test('gradient text remains editable and preserves range styles in a clipped tex
   node.setRangeFills(0, 8, [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }]);
   await assert.rejects(() => exportPackage(host.api, [frame], signal), { code: 'export.unsupported' });
 });
+
+test('simple effect parameters round-trip through native effects without flattening shapes', async () => {
+  const shape = { type: 'rect', visible: true, x: 7, y: 8, w: 56, h: 38, fillType: 'solid', fill: '#334455' };
+  const doc = {
+    id: 'fx', title: 'Effects', type: 'template', width: 120, height: 100,
+    elements: [
+      { ...shape, id: 'shadow', name: 'Shadow', effects: [{ type: 'dropShadow', radius: 4, color: '#424455', x: -3, y: 6, opacity: 37, spread: 0 }] },
+      { ...shape, id: 'blur', name: 'Blur', effects: [{ type: 'layerBlur', radius: 6.5 }] },
+    ],
+  };
+  const encoded = await encodeKartochnayaSnapshotWithImages(doc, { createdAt: '2026-12-01T00:00:00.000Z' });
+  assert.equal(encoded.ok, true, JSON.stringify(encoded.diagnostics));
+  const host = mockHost();
+  const plan = await planImport(host.api, encoded.bytes, signal, () => {});
+  assert.equal(applyImport(host.api, plan, '', () => true, []).count, 1);
+  const [frame] = host.api.currentPage.children;
+  const [shadow, blur] = frame.children;
+  assert.equal(shadow.type, 'RECTANGLE');
+  assert.equal(shadow.effects[0].radius, 8);
+  assert.equal(blur.effects[0].radius, 13);
+  shadow.effects = [{ ...shadow.effects[0], radius: 10, offset: { x: 2, y: -7 } }];
+  const exported = await exportPackage(host.api, [frame], signal);
+  const review = await planKartochnayaImport(exported.bytes);
+  let id = 0;
+  const [editor] = await stageKartochnayaDocuments(review, { projectId: 'target', generateId: () => 'fx-' + ++id });
+  assert.deepEqual(editor.elements[0].effects[0], {
+    id: 'exchange-effect', enabled: true, radius: 5, opacity: 37, type: 'dropShadow', color: '#424455', x: 2, y: -7, spread: 0,
+  });
+  assert.equal(editor.elements[1].effects[0].radius, 6.5);
+  assert.equal(review.diagnostics.filter(item => item.code === 'effect.soft-edge').length, 2);
+  shadow.effects[0].spread = 7;
+  await assert.rejects(() => exportPackage(host.api, [frame], signal), { code: 'export.effect' });
+});

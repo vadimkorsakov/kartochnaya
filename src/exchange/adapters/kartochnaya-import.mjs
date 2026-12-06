@@ -5,6 +5,7 @@ import { normalizeParagraphRuns } from '../../model/paragraph-style.mjs';
 import { normalizeRuns, underlineDefaults } from '../../model/rich-text.mjs';
 import { decodeExchange } from '../index.mjs';
 import { cap, fail } from '../data.mjs';
+import { nativeEffect } from './kartochnaya-effects.mjs';
 import { nativeGradient } from './kartochnaya-gradient.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
 
@@ -150,6 +151,7 @@ function projectCanvas(slide, path, required, warn, assets) {
       fillType: item.image ? 'image' : item.fill ? 'solid' : 'none',
       ...(item.fill && { fill: item.fill.color, fillOpacity: percent(item.fill) }),
       ...(item.gradient && nativeGradient(item.gradient)),
+      ...(item.effect && { effects: [nativeEffect(item.effect)] }),
       ...(item.stroke && {
         stroke: item.stroke.color, strokeOpacity: percent(item.stroke), strokeWidth: item.stroke.width,
         strokeStyle: item.stroke.dash?.toLowerCase() ?? 'solid',

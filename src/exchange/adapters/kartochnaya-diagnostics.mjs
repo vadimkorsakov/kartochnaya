@@ -31,16 +31,26 @@ const messages = {
   'text.paragraph': 'У списка есть параметры, которые нельзя перенести в Figma.',
   'layer.mask-or-link': 'Слой использует маску или ссылку на другой слой.',
   'layer.effects': 'У слоя есть эффекты, которые нельзя перенести.',
+  'layer.blend': 'Режим наложения слоя не входит в профиль обмена.',
   'layer.unsupported': 'Этот тип слоя ещё не поддерживается при обмене.',
   'layer.vector': 'Произвольные векторные контуры не входят в профиль обмена.',
+  'geometry.vector-view-box': 'У контура недопустимые границы исходной области.',
+  'geometry.vector-corners': 'Эту геометрию углов нельзя точно перенести в Figma.',
+  'geometry.minimum-ellipse': 'Эллипс меньше минимального размера для обратного импорта.',
   'paint.unsupported': 'Тип заливки слоя не поддерживается.',
+  'paint.stroke-style': 'Для обмена доступна сплошная обводка.',
   'paint.opacity-overlap': 'В зоне пересечения заливки и обводки полупрозрачность может выглядеть иначе.',
   'image.transcoded': 'Изображение WebP преобразовано в PNG.',
   'zip.crc': 'Контрольная сумма архива не совпадает. Запросите файл заново.',
   'zip.sha256': 'Содержимое архива не совпадает с заявленным. Запросите файл заново.',
 };
 
-export function describeExchangeDiagnostic({ code, detail }) {
+export function describeExchangeDiagnostic(entry) {
+  const message = describe(entry);
+  return entry.layerName ? `«${entry.layerName}» — ${message}` : message;
+}
+
+function describe({ code, detail }) {
   if (messages[code]) return messages[code];
   if (code === 'limit.exceeded') {
     if (detail === 'editorStoredBytes' || detail === 'editorWorkingBytes') return 'Пакет слишком велик после разворачивания изображений. Уменьшите изображения или экспортируйте меньше холстов.';

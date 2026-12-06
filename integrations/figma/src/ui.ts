@@ -75,6 +75,8 @@ const explanations: Record<string, string> = {
   'projection.crop': 'Кадрирование CROP пока не поддерживается.',
   'projection.affine': 'Преобразование содержит масштаб или сдвиг осей.',
   'projection.host-transform': 'Figma изменила размеры или координаты при создании слоя.',
+  'projection.vector-corners': 'Figma изменила контур скруглённых углов.',
+  'export.unsupported': 'Свойства слоя выходят за пределы профиля обмена.',
   'projection.order': 'Порядок слоёв в Figma отличается от пакета.',
   'rollback.complete': 'Все узлы этой операции удалены.',
   'rollback.remaining': 'Откат неполный. Указан ID оставшегося узла.',
@@ -91,7 +93,6 @@ const explanations: Record<string, string> = {
   'export.font-descriptor': 'Некорректное семейство, начертание или значения осей шрифта.',
   'export.font-axes': 'Изменённые оси вариативного шрифта выходят за профиль .kartofx.',
   'export.font-axes-unverified': 'Figma не подтвердила параметры именованного начертания.',
-  'export.unsupported': 'В выделении есть свойство вне диагностического профиля F2.',
   'dev.text-selection': 'Выберите один текстовый слой внутри тестовой карточки.',
   'dev.text-report-size': 'Отчёт выбранного слоя превышает диагностический лимит.',
   ...(__F2_DEV__ && { 'dev.sha256-mismatch': 'Реализации SHA‑256 вернули разные хеши. Сравнение остановлено.' }),
@@ -109,20 +110,21 @@ const setStatus = (text: string, error = false) => {
 };
 
 function showDiagnostics(diagnostics: Diagnostic[]) {
-  const groups = new Map<string, Map<string, number>>();
-  for (const { code, path, detail } of diagnostics) {
-    const group = groups.get(code) ?? new Map<string, number>();
+  const groups = new Map<string, { code: string; layerName?: string; rows: Map<string, number> }>();
+  for (const { code, path, detail, layerName } of diagnostics) {
+    const key = JSON.stringify([code, layerName]);
+    const group = groups.get(key) ?? { code, layerName, rows: new Map<string, number>() };
     const row = [path, detail].filter(Boolean).join(' · ');
-    group.set(row, (group.get(row) ?? 0) + 1);
-    groups.set(code, group);
+    group.rows.set(row, (group.rows.get(row) ?? 0) + 1);
+    groups.set(key, group);
   }
-  element('diagnostics').replaceChildren(...Array.from(groups, ([code, objects]) => {
+  element('diagnostics').replaceChildren(...Array.from(groups.values(), ({ code, layerName, rows }) => {
     const details = node('details');
-    const count = [...objects.values()].reduce((sum, n) => sum + n, 0);
+    const count = [...rows.values()].reduce((sum, n) => sum + n, 0);
     const title = explanations[code] ?? 'Диагностика пакета';
-    details.append(node('summary', title + ' (' + count + ')'), node('code', code));
+    details.append(node('summary', (layerName ? `«${layerName}» — ` : '') + title + ' (' + count + ')'), node('code', code));
     const list = node('ul');
-    for (const [object, copies] of objects) {
+    for (const [object, copies] of rows) {
       if (object) list.append(node('li', object + (copies > 1 ? ' × ' + copies : '')));
     }
     details.append(list);

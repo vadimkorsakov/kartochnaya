@@ -1,5 +1,5 @@
 import { byteView, cap, childPath, dataArray, dataEntries, fail, hasOwn, snapshotJson, warn } from './data.mjs';
-import { checkTypographyUsage, readShape, requireTypography } from './contract.mjs';
+import { checkProfileUsage, readShape, requireProfileCapability } from './contract.mjs';
 import { inspectImage } from './images.mjs';
 import { sha256Hex } from './zip.mjs';
 
@@ -80,7 +80,7 @@ function splitsSurrogate(text, offset) {
 
 function checkUnderline(style, path, context) {
   if (!style.underline) return;
-  requireTypography(context, 'text.underline', path + '/underline');
+  requireProfileCapability(context, 'text.underline', path + '/underline');
   if (style.decoration !== 'UNDERLINE' || (!style.underline.pattern && !style.underline.color)) {
     fail('text.underline', path + '/underline');
   }
@@ -94,7 +94,7 @@ function checkText(text, path, usage, context) {
   cap(runs.length, limits.runsPerLayer, path + '/runs', 'runsPerLayer');
   cap(usage.runs += runs.length, limits.runs, path + '/runs', 'runs');
   checkUnderline(base, path + '/base', context);
-  if (text.clip) requireTypography(context, 'text.clip', path + '/clip');
+  if (text.clip) requireProfileCapability(context, 'text.clip', path + '/clip');
   let previous = 0;
   for (const [index, run] of runs.entries()) {
     const { start, end } = run;
@@ -105,7 +105,7 @@ function checkText(text, path, usage, context) {
     previous = end;
   }
   if (!paragraphs) return;
-  requireTypography(context, 'text.lists', path + '/paragraphs');
+  requireProfileCapability(context, 'text.lists', path + '/paragraphs');
   cap(runs.length + paragraphs.length, limits.runsPerLayer, path + '/paragraphs', 'runsPerLayer');
   cap(usage.runs += paragraphs.length, limits.runs, path + '/paragraphs', 'runs');
   if (value.includes('\r')) fail('text.paragraph-range', path + '/paragraphs');
@@ -159,6 +159,14 @@ export function checkDocuments(input, assets, context, rejectUnused) {
       }
       checkMatrix(node.transform, at + '/transform');
       if (node.corner > Math.min(node.w, node.h) / 2) fail('geometry.corner', at + '/corner');
+      if (node.quadraticCorners) {
+        const [x, y] = node.quadraticCorners;
+        if (!(node.corner > 0) || !(Math.min(x, y) > 0) || Math.max(x, y) !== 1 || node.image) {
+          fail('geometry.vector-corners', at + '/quadraticCorners');
+        }
+        requireProfileCapability(context, 'shape.quadratic-corners', at + '/quadraticCorners');
+      }
+      if (node.stroke?.join === 'ROUND') requireProfileCapability(context, 'shape.round-stroke-join', at + '/stroke/join');
       if (node.text) checkText(node.text, at + '/text', usage, context);
       if (node.image) checkImage(node.image, at + '/image', assets, referenced, usage, limits);
     }
@@ -175,7 +183,7 @@ export function checkDocuments(input, assets, context, rejectUnused) {
       visit(slide.nodes, at + '/nodes', new Set(), 0);
     }
   }
-  checkTypographyUsage(context);
+  checkProfileUsage(context);
   for (const id of [...assets.keys()].sort()) {
     if (referenced.has(id)) continue;
     const path = '/assets/' + id;

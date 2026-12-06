@@ -42,6 +42,7 @@ function inspectWebP(bytes, path) {
   if (bytes.length < 20 || tag(0) !== 0x52494646 || tag(8) !== 0x57454250 ||
       view.getUint32(4, true) !== bytes.length - 8) bad();
   let width, height, canvasWidth, canvasHeight, alpha = false, alphaChunk = false, extended = false, frames = 0;
+  let expectsColorProfile = false, hasColorProfile = false;
   for (let at = 12, sections = 0; at < bytes.length;) {
     cap(++sections, limits.imageSections, path, 'imageSections');
     if (at + 8 > bytes.length) bad();
@@ -55,13 +56,21 @@ function inspectWebP(bytes, path) {
         if (at !== 12 || size !== 10) bad();
         const flags = bytes[start];
         if (flags & 2) fail('image.webp-animation', path);
-        if (flags & ~16 || bytes[start + 1] || bytes[start + 2] || bytes[start + 3]) fail('image.webp-profile', path);
+        if (flags & ~(0x10 | 0x20) || bytes[start + 1] || bytes[start + 2] || bytes[start + 3]) fail('image.webp-profile', path);
         alpha = Boolean(flags & 16);
+        expectsColorProfile = Boolean(flags & 0x20);
         canvasWidth = 1 + (view.getUint32(start + 3, true) >>> 8);
         canvasHeight = 1 + (view.getUint32(start + 6, true) >>> 8);
         extended = true;
         break;
       }
+      case 0x49434350: // ICCP
+        // Chromium's Canvas WebP encoder embeds an sRGB profile. The browser
+        // uses it while decoding, then the adapter emits PNG pixels in sRGB.
+        if (!expectsColorProfile || hasColorProfile || alphaChunk || size < 132 ||
+            view.getUint32(start) !== size || tag(start + 36) !== 0x61637370) fail('image.webp-profile', path);
+        hasColorProfile = true;
+        break;
       case 0x414c5048: // ALPH
         if (!extended || !alpha || alphaChunk || size < 2 || (bytes[start] & 0xc3) > 1 || (bytes[start] & 0x30) > 0x10) bad();
         alphaChunk = true;
@@ -91,7 +100,8 @@ function inspectWebP(bytes, path) {
     }
     at = next;
   }
-  if (!width || !height || frames !== 1 || (extended && (width !== canvasWidth || height !== canvasHeight))) bad();
+  if (!width || !height || frames !== 1 || hasColorProfile !== expectsColorProfile ||
+      (extended && (width !== canvasWidth || height !== canvasHeight))) bad();
   cap(width, limits.imageDimension, path, 'imageDimension');
   cap(height, limits.imageDimension, path, 'imageDimension');
   cap(width * height, limits.imagePixels, path, 'imagePixels');

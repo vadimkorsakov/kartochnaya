@@ -130,9 +130,11 @@ function projectCanvas(slide, path, required, warn) {
     elements.push({
       ...base, type: item.kind === 'ellipse' ? 'circle' : item.image ? 'image' : 'rect',
       corner: item.corner ?? 0,
+      ...(item.quadraticCorners && { quadraticCorners: item.quadraticCorners }),
       fillType: item.image ? 'image' : item.fill ? 'solid' : 'none',
       ...(item.fill && { fill: item.fill.color, fillOpacity: percent(item.fill) }),
       ...(item.stroke && { stroke: item.stroke.color, strokeOpacity: percent(item.stroke), strokeWidth: item.stroke.width, strokeStyle: 'solid' }),
+      ...(item.stroke?.join === 'ROUND' && { strokeJoin: 'round' }),
       ...(item.image && { imageAssetId: item.image.id, imageFit: item.image.mode.toLowerCase(), cropX: 0, cropY: 0, cropZoom: 1, cropRotation: 0 }),
     });
   }

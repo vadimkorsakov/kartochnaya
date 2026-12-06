@@ -52,6 +52,12 @@ export function vectorPathTransform(box,w,h){
  return [sx,0,0,sy,-box.x*sx,-box.y*sy];
 }
 
+export function vectorCornerRadius(box,w,h,corner){
+ if(!box)return Math.min(49,corner/Math.max(1,Math.min(w,h))*100);
+ const radius=corner*Math.min(box.w/Math.max(1,w),box.h/Math.max(1,h));
+ return Math.min(radius,Math.min(box.w,box.h)/2);
+}
+
 // Sampled SVG contour points (text-on-path, boundary text) use the same
 // local frame as Path2D, including the viewBox translation for new vectors.
 export function vectorPointInFrame(box,x,y){

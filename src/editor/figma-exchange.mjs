@@ -21,6 +21,7 @@ export function installFigmaExchange({
   const status = get('figmaExchangeStatus');
   const title = get('figmaExchangeTitle');
   const summary = get('figmaExchangeItems');
+  const issues = get('figmaExchangeIssues');
   const details = get('figmaExchangeDetails');
   const messages = get('figmaExchangeMessages');
   const fontFields = get('figmaExchangeFonts');
@@ -39,13 +40,14 @@ export function installFigmaExchange({
   };
 
   function showDiagnostics(diagnostics) {
+    issues.replaceChildren();
     messages.replaceChildren();
-    details.hidden = !diagnostics.length;
+    issues.hidden = details.hidden = !diagnostics.length;
     details.querySelector('summary').textContent = 'Подробности проверки (' + diagnostics.length + ')';
-    details.open = diagnostics.length < 5 || diagnostics.some(entry => entry.severity === 'error');
+    details.open = false;
     for (const entry of diagnostics) {
-      const row = item(messages, 'li', describeExchangeDiagnostic(entry));
-      item(row, 'small', [entry.code, entry.path, entry.detail].filter(Boolean).join(' · '));
+      item(issues, 'li', describeExchangeDiagnostic(entry));
+      item(messages, 'li', [entry.layerName, entry.code, entry.path, entry.detail].filter(Boolean).join(' · '));
     }
   }
 
@@ -201,7 +203,7 @@ export function installFigmaExchange({
       if (!current(session)) return;
       showDiagnostics(result.diagnostics);
       if (!result.ok) {
-        status.textContent = describeExchangeDiagnostic(result.diagnostics.find(entry => entry.severity === 'error') ?? { code: 'export.failure' });
+        status.textContent = 'Экспорт остановлен. Проверьте сообщения о слоях и документе.';
         cancel.textContent = 'Закрыть';
         return;
       }

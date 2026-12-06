@@ -2371,5 +2371,6 @@ html,body{background:#1e1f27!important;}
 #figmaExchangeDialog .backup-content:has(ul:empty):not(:has(details:not([hidden]),#figmaExchangeDestination:not([hidden]),#figmaExchangeFonts:not(:empty))){display:none}
 #figmaExchangeDialog .backup-content li{margin-block:5px;overflow-wrap:anywhere}
 #figmaExchangeDialog label{display:block;min-height:0;margin-top:12px}
-#figmaExchangeDialog #figmaExchangeMessages small{display:block;color:#cdb3ee}
+#figmaExchangeDialog #figmaExchangeMessages {color:#cdb3ee;overflow-wrap:anywhere}
+#figmaExchangeDialog #figmaExchangeIssues {overflow-wrap:anywhere}
 #figmaExchangeDialog .backup-header,#figmaExchangeDialog .backup-content,#figmaExchangeDialog .backup-status,#figmaExchangeDialog .backup-actions{padding-inline:16px}

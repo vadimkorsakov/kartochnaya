@@ -8,6 +8,7 @@ import { decodeRaster } from './raster.ts';
 import type { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { LIMITS, PNG_BYTES } from './protocol.ts';
 import { tick } from './preflight.ts';
+import { readQuadraticRectangle } from './quadratic-rectangle.ts';
 
 const reject = (path: string, detail?: string): never => { throw new GateError('export.unsupported', path, detail); };
 const hex = ({ r, g, b }: RGB) => '#' + [r, g, b].map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join('');
@@ -116,6 +117,14 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         !Number.isInteger(frame.height)) return reject(path, 'frame clipping, visibility, opacity, layout, stroke, corner or dimensions');
     const toCanvas = inverse(frame.absoluteTransform);
     const visit = (scene: SceneNode, at: string, depth: number): Node => {
+      try {
+        return readLayer(scene, at, depth);
+      } catch (error) {
+        if (error instanceof GateError) error.layerName ??= scene.name;
+        throw error;
+      }
+    };
+    const readLayer = (scene: SceneNode, at: string, depth: number): Node => {
       if (++count > LIMITS.nodes || depth > EXCHANGE_LIMITS.groupDepth) throw new GateError('export.node-budget', at);
       checkAppearance(scene, at);
       const common = { id: scene.id, name: scene.name, locked: scene.locked, visible: scene.visible };
@@ -124,7 +133,9 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         return { ...common, kind: 'group', children: scene.children.map((child, i) => visit(child, at + '/children/' + i, depth + 1)) };
       }
       const clipped = scene.type === 'FRAME' && scene.getPluginData(CLIP_TEXT_BOX) === '1';
-      if (scene.type !== 'TEXT' && scene.type !== 'RECTANGLE' && scene.type !== 'ELLIPSE' && !clipped) return reject(at, scene.type);
+      if (scene.type !== 'TEXT' && scene.type !== 'RECTANGLE' && scene.type !== 'ELLIPSE' && scene.type !== 'VECTOR' && !clipped) {
+        return reject(at, scene.type);
+      }
       const transform = multiply(toCanvas, scene.absoluteTransform);
       if (!rigid(transform)) return reject(at, 'affine');
       const leaf = { ...common, w: scene.width, h: scene.height, transform, opacity: scene.opacity };
@@ -141,11 +152,16 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       const main = onePaint(scene.fills, at + '/fill');
       const outline = solid(onePaint(scene.strokes, at + '/stroke'), at + '/stroke');
       if (outline && (scene.strokeAlign !== 'CENTER' || typeof scene.strokeWeight !== 'number' ||
-          scene.dashPattern.length || scene.strokeJoin !== 'MITER')) return reject(at, 'stroke placement, joins or dash');
-      const stroke = outline && { ...outline, width: scene.strokeWeight as number };
+          scene.dashPattern.length || (scene.strokeJoin !== 'MITER' && scene.strokeJoin !== 'ROUND'))) {
+        return reject(at, 'stroke placement, joins or dash');
+      }
+      const stroke = outline && { ...outline, width: scene.strokeWeight as number,
+        ...(scene.strokeJoin === 'ROUND' && { join: 'ROUND' as const }) };
       if (scene.type === 'RECTANGLE' && (typeof scene.cornerRadius !== 'number' || scene.cornerSmoothing)) return reject(at, 'corners');
       if (scene.type === 'ELLIPSE' && (scene.arcData.innerRadius ||
         scene.arcData.endingAngle - scene.arcData.startingAngle < 2 * Math.PI - 1e-5)) return reject(at, 'elliptical arc');
+      const curved = scene.type === 'VECTOR' ? readQuadraticRectangle(scene, Boolean(main)) : undefined;
+      if (scene.type === 'VECTOR' && (!curved || main?.type === 'IMAGE')) return reject(at, 'vector contour or paint');
       let image, fill;
       if (main?.type === 'IMAGE') {
         if (!main.imageHash || (main.scaleMode !== 'FIT' && main.scaleMode !== 'FILL') ||
@@ -158,9 +174,9 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         image = { id: main.imageHash, mode: main.scaleMode };
       } else fill = solid(main, at + '/fill');
       return {
-        ...leaf, kind: scene.type === 'RECTANGLE' ? 'rect' : 'ellipse',
+        ...leaf, kind: scene.type === 'ELLIPSE' ? 'ellipse' : 'rect',
         ...(scene.type === 'RECTANGLE' && { corner: scene.cornerRadius as number }),
-        ...(image && { image }), ...(fill && { fill }), ...(stroke && { stroke }),
+        ...curved, ...(image && { image }), ...(fill && { fill }), ...(stroke && { stroke }),
       };
     };
     const background = solid(onePaint(frame.fills, path + '/background'), path + '/background');

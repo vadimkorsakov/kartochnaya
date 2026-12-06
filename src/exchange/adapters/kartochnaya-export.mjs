@@ -3,6 +3,7 @@ import { clamp } from '../../core/primitives.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
 import { projectTextLayer } from './kartochnaya-text.mjs';
 import { projectImageLayer, materializeImages } from './kartochnaya-raster.mjs';
+import { projectCatalogueGeometry } from './catalogue-geometry.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
 import {
   EXCHANGE_FORMAT, EXCHANGE_LIMITS, ExchangeError, encodeExchange, normalizeExchange, typographyEnvelope,
@@ -136,7 +137,17 @@ function affine({ x, y, w, h, rotation = 0, flipX, flipY }) {
 }
 
 function projectLayer(layer, path, report, fonts, textUsage, sources) {
-  const type = layer.type;
+  const { x, y, w, h, rotation, flipX, flipY } = layer;
+  if (![x, y, w, h].every(Number.isFinite) || !(w >= .01 && h >= .01) ||
+      (rotation != null && !Number.isFinite(rotation)) ||
+      [flipX, flipY].some(value => value != null && typeof value !== 'boolean')) {
+    report.error('geometry.invalid', path);
+    return;
+  }
+  const vector = layer.type === 'vector';
+  const geometry = vector ? projectCatalogueGeometry(layer, path, report) : layer;
+  if (!geometry) return;
+  const { type } = geometry;
   const raster = sources && type === 'raster';
   const photo = sources && type === 'image';
   // The actual editor stores ellipses (even non-circular ones) as 'circle'.
@@ -145,35 +156,40 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     const code = type === 'ellipse' ? 'layer.legacy-ellipse' : 'layer.unsupported';
     report.error(code, path + '/type', typeof type === 'string' ? type.slice(0, 100) : undefined);
   }
-  if (layer.vectorD || layer.vectorParts?.length || layer.vectorId || layer.pathNodes?.length || layer.inkTool) {
+  if (!vector && (layer.vectorD || layer.vectorParts?.length || layer.vectorId || layer.pathNodes?.length || layer.inkTool)) {
     report.error('layer.vector', path);
   }
-  if (layer.layerMaskSrc || layer.clipped || layer.clipBaseId || layer.pathBoundary?.sourceId) report.error('layer.mask-or-link', path);
+  if (layer.layerMaskSrc || layer.clipped || layer.clipBaseId || layer.pathBoundary?.sourceId || layer.erasePaths?.length) {
+    report.error('layer.mask-or-link', path);
+  }
   if (layer.isFxRegion || layer.mobileGlow || layer.mobileBackground || layer.mobileArcRadius ||
       (layer.effects != null && (!Array.isArray(layer.effects) || layer.effects.some(effect => effect?.enabled !== false)))) {
     report.error('layer.effects', path);
   }
-  if (layer.blendMode && layer.blendMode !== 'source-over') report.error('layer.blend', path + '/blendMode');
+  if (layer.blendMode && layer.blendMode !== 'normal' && layer.blendMode !== 'source-over') {
+    report.error('layer.blend', path + '/blendMode');
+  }
   const paint = layer.fillType ?? 'solid';
-  const imagePaint = raster || sources && paint === 'image' && (photo || type === 'rect' || type === 'circle');
+  const imagePaint = raster || sources && !vector && !layer.quadraticCorners &&
+    paint === 'image' && (photo || type === 'rect' || type === 'circle');
   if (!imagePaint && paint !== 'solid' && paint !== 'none') report.error('paint.unsupported', path + '/fillType');
 
-  const { x, y, w, h, rotation, flipX, flipY } = layer;
-  if (![x, y, w, h].every(Number.isFinite) || !(w >= .01 && h >= .01) ||
-      (rotation != null && !Number.isFinite(rotation)) ||
-      [flipX, flipY].some(value => value != null && typeof value !== 'boolean')) {
-    report.error('geometry.invalid', path);
-    return;
-  }
-  if (type === 'circle' && Math.min(w, h) < 2) {
+  if (type === 'circle' && Math.min(geometry.w, geometry.h) < 2) {
     report.error('geometry.minimum-ellipse', path, 'Canvas radius floor is 1 px');
   }
 
   const opacity = guardedAlpha(layer.opacity, path + '/opacity', report);
+  const transform = affine(layer);
+  if (vector) {
+    // Translate the contour's origin in layer coordinates, retaining the
+    // rotation and reflection about the original layer frame.
+    for (const axis of transform) axis[2] += axis[0] * geometry.dx + axis[1] * geometry.dy;
+  }
   const result = {
     ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : type === 'text' ? 'text' : 'rect',
-    w, h, transform: affine(layer), opacity,
+    w: geometry.w, h: geometry.h, transform, opacity,
   };
+  if (vector) result.visible = layer.visible === true;
   if (type === 'text') {
     const text = projectTextLayer(layer, path, report, fonts, textUsage, (style, at) =>
       solid(style.textColor, guardedAlpha(style.fillOpacity, at + '/fillOpacity', report), at + '/textColor', report, true));
@@ -196,16 +212,19 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   if (width > 0) {
     if (layer.strokeStyle && layer.strokeStyle !== 'solid') report.error('paint.stroke-style', path + '/strokeStyle');
     result.stroke = {
-      ...solid(layer.stroke || '#ffffff', guardedAlpha(layer.strokeOpacity, path + '/strokeOpacity', report), path + '/stroke', report),
+      ...solid(layer.stroke || (vector ? '#111111' : '#ffffff'),
+        guardedAlpha(layer.strokeOpacity, path + '/strokeOpacity', report), path + '/stroke', report),
       width,
+      ...((vector || layer.strokeJoin === 'round') && { join: 'ROUND' }),
     };
     if (opacity > 0 && opacity < 1 && result.fill?.opacity > 0 && result.stroke.opacity > 0) {
       report.warn('paint.opacity-overlap', path);
     }
   }
-  if ((type === 'rect' || photo) && layer.corner != null) {
-    if (!Number.isFinite(layer.corner)) report.error('geometry.corner', path + '/corner');
-    else result.corner = clamp(layer.corner, 0, Math.min(w, h) / 2);
+  if ((type === 'rect' || photo) && geometry.corner != null) {
+    if (!Number.isFinite(geometry.corner)) report.error('geometry.corner', path + '/corner');
+    else result.corner = clamp(geometry.corner, 0, Math.min(geometry.w, geometry.h) / 2);
+    if (type === 'rect' && result.corner > 0 && geometry.quadraticCorners) result.quadraticCorners = geometry.quadraticCorners;
   }
   if (imagePaint && opacity > 0 && opacity < 1 && result.stroke?.opacity > 0) {
     report.warn('paint.opacity-overlap', path);

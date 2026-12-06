@@ -21,7 +21,7 @@ type Operation = {
   hashStats?: Sha256Stats; started: number; waitingSince?: number; waitingMs: number;
   plan?: Plan; revision: number; ready: boolean; warnings: Diagnostic[]; metrics: Metric[]; count: number;
 };
-const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detail }) => ({ code, path, detail }));
+const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detail, layerName }) => ({ code, path, detail, layerName }));
 
 export function controller(api: PluginAPI, dev: boolean) {
   let session = '', lastRequest = 0, active: Operation | undefined, closed = false;

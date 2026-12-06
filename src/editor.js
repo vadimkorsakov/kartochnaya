@@ -25,7 +25,7 @@ import { prepareProjectImport } from './model/project-integrity.mjs';
 import { remapCanvasGraph, remapDocumentGraph, selectCanvasGraph, canvasGraphIds } from './model/canvas-graph.mjs';
 import { toLocal, boundsOf, handleCoords, gradientLocalPoint, gradientDocPoint } from './core/geometry.mjs';
 import { validateShapeCatalog } from './core/shape-catalog.mjs';
-import { measureVectorArtwork, tightVectorPlacement, vectorPathTransform, vectorPointInFrame } from './core/vector-geometry.mjs';
+import { measureVectorArtwork, tightVectorPlacement, vectorCornerRadius, vectorPathTransform, vectorPointInFrame } from './core/vector-geometry.mjs';
 import { html, clamp, fmt } from './core/primitives.mjs';
 import { rgbHex, hexRgb, relativeLuminance, hsvRGB, rgbHSV, rgbHSL, hslRGB, normalizeHex, cpFormatValues } from './core/colors.mjs';
 import { readImageResource } from './render/image-resource.mjs';
@@ -90,7 +90,7 @@ function svgRoundRectD(radius,box){
 }
 function makeVectorPath(e){
  let d=e.vectorD || SHAPE_INDEX.get(e.vectorId)?.d || '';
- if(e.vectorRoundable && e.corner>0){const box=e.vectorViewBox;const radius=box?e.corner*Math.min(box.w/Math.max(1,e.w),box.h/Math.max(1,e.h)):e.corner/Math.max(1,Math.min(e.w,e.h))*100;d=svgRoundRectD(radius,box)}
+ if(e.vectorRoundable && e.corner>0){const box=e.vectorViewBox;d=svgRoundRectD(vectorCornerRadius(box,e.w,e.h,e.corner),box)}
  const key=d+'|'+e.w+'|'+e.h+'|'+(e.vectorParts?JSON.stringify(e.vectorParts):'')+'|'+(e.vectorViewBox?JSON.stringify(e.vectorViewBox):'');
  if(vectorPathCache.has(key))return vectorPathCache.get(key);
  const p=new Path2D(),norm=new DOMMatrix(vectorPathTransform(e.vectorViewBox,e.w,e.h));if(e.vectorParts?.length){for(const part of e.vectorParts){try{p.addPath(new Path2D(part.d),norm.multiply(new DOMMatrix(part.matrix)))}catch(ex){console.warn('SVG часть пропущена',ex)}}}else p.addPath(new Path2D(d),norm);
@@ -4652,7 +4652,13 @@ async function buildFigmaPackage(signal){
   createdAt:new Date().toISOString(),validatePixels:validateBrowserRaster,transcodeWebP:transcodeBrowserWebP,signal,
   strictFontFaces:true,resolveFontFace:face=>faces.get(exchangeStyleKey(face)),
  });
- return {...result,diagnostics:[...result.diagnostics,...warnings],name:niceName(doc.title)+'.kartofx'};
+ const diagnostics=[...result.diagnostics,...warnings].map(entry=>{
+  const index=/^\/document\/elements\/(\d+)(?:\/|$)/.exec(entry.path)?.[1];
+  if(index===undefined)return entry;
+  const name=doc.elements[index]?.name;
+  return {...entry,layerName:typeof name==='string'&&name.trim()?name.slice(0,320):'Слой '+(Number(index)+1)};
+ });
+ return {...result,diagnostics,name:niceName(doc.title)+'.kartofx'};
 }
 
 async function saveFigmaDocuments(target,documents,initial,signal,begin){

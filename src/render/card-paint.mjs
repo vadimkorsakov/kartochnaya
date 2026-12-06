@@ -1,6 +1,7 @@
 import { clamp } from '../core/primitives.mjs';
 import { readGradientStops, readGradientGeometry } from '../core/gradient-model.mjs';
 import { paintHorizontalTextPass, hasHorizontalTextStroke } from './text-stroke.mjs';
+import { quadraticRectangle } from '../core/quadratic-rectangle.mjs';
 
 export function pathFor(c, e, begin = true) {
   const { w, h } = e;
@@ -139,7 +140,15 @@ export function pathFor(c, e, begin = true) {
       break;
     default: {
       const r = clamp(e.corner || 0, 0, Math.min(w, h) / 2);
-      if (typeof c.roundRect === 'function') c.roundRect(0, 0, w, h, r);
+      if (e.type === 'rect' && Array.isArray(e.quadraticCorners) && r > 0) {
+        const segments = quadraticRectangle(w, h, r, e.quadraticCorners);
+        c.moveTo(segments[0].start.x, segments[0].start.y);
+        for (const { control, end } of segments) {
+          if (control) c.quadraticCurveTo(control.x, control.y, end.x, end.y);
+          else c.lineTo(end.x, end.y);
+        }
+        c.closePath();
+      } else if (typeof c.roundRect === 'function') c.roundRect(0, 0, w, h, r);
       else c.rect(0, 0, w, h);
     }
   }
@@ -206,7 +215,7 @@ export function paintShape(c, e, imageInside) {
  if (e.strokeWidth > 0) {
   pathFor(c, e);
   c.lineCap = e.inkTool ? 'round' : 'butt';
-  c.lineJoin = e.inkTool ? 'round' : 'miter';
+  c.lineJoin = e.inkTool || e.strokeJoin === 'round' ? 'round' : 'miter';
   c.lineWidth = e.strokeWidth;
   c.strokeStyle = hexAlpha(e.stroke, e.strokeOpacity ?? 100);
   if (e.strokeStyle === 'dashed') c.setLineDash([e.strokeWidth * 4, e.strokeWidth * 2]);

@@ -3,6 +3,16 @@ import { GateError, type Gradient, type Matrix } from './model.ts';
 
 export const colorHex = ({ r, g, b }: RGB) => '#' + [r, g, b].map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join('');
 
+export function isGradientPaint(paint: Paint | undefined): paint is GradientPaint {
+  return paint?.type === 'GRADIENT_LINEAR' || paint?.type === 'GRADIENT_RADIAL' ||
+    paint?.type === 'GRADIENT_ANGULAR' || paint?.type === 'GRADIENT_DIAMOND';
+}
+
+export function gradientInBox(gradient: Gradient, w: number, h: number, newW: number, newH: number): Gradient {
+  const scale = ([x, y]: Gradient['start']): Gradient['start'] => [x * w / newW, y * h / newH];
+  return { ...gradient, start: scale(gradient.start), end: scale(gradient.end) };
+}
+
 export function writeGradient(gradient: Gradient, w: number, h: number): GradientPaint {
   const channel = (color: string, offset: number) => parseInt(color.slice(offset, offset + 2), 16) / 255;
   return {

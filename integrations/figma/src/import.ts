@@ -4,7 +4,7 @@ import { asDiagnostic, fontKey, GateError, inverse, multiply, SERIES_FRAME, TEMP
 import { observeNamedFace } from './fonts.ts';
 import { CLIP_TEXT_BOX, measureTextBox } from './text-box.ts';
 import { assignListText, writeLists } from './lists.ts';
-import { writeGradient } from './gradient.ts';
+import { gradientInBox, writeGradient } from './gradient.ts';
 import { readEditableVector, writeEditableVector } from './vector.ts';
 import { readQuadraticRectangle, writeQuadraticRectangle } from './quadratic-rectangle.ts';
 import type { Plan } from './preflight.ts';
@@ -21,7 +21,7 @@ function height(style: TextStyle): LineHeight {
   return style.lineHeight === 'auto' ? { unit: 'AUTO' } : { unit: 'PERCENT', value: style.lineHeight * 100 };
 }
 
-function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['fonts']['resolved']) {
+function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['fonts']['resolved'], hasGradient: boolean) {
   const { base } = text;
   const baseFace = fonts.get(fontKey(base.font))!;
   node.fontName = baseFace;
@@ -46,7 +46,7 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
     node.setRangeFontName(start, end, face);
     observeNamedFace(api, face, node.getRangeFontName(start, end));
     node.setRangeFontSize(start, end, run.size);
-    node.setRangeFills(start, end, run.fill ? [paint(run.fill)] : []);
+    if (!hasGradient) node.setRangeFills(start, end, run.fill ? [paint(run.fill)] : []);
     node.setRangeLineHeight(start, end, height(run));
     node.setRangeLetterSpacing(start, end, { unit: 'PIXELS', value: run.letterSpacing });
     node.setRangeTextDecoration(start, end, run.decoration);
@@ -168,7 +168,7 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
           injected('append');
           node = leaf;
           if (item.kind === 'text' && leaf.type === 'TEXT') {
-            writeText(api, leaf, item.text, plan.fonts.resolved);
+            writeText(api, leaf, item.text, plan.fonts.resolved, Boolean(item.gradient));
             const measure = Boolean(item.text.value) && (plan.measureFixedText || item.text.clip);
             const overflow = measure && measureTextBox(leaf, item.w, item.h, item.text.vertical);
             if (item.text.clip || overflow) {
@@ -189,6 +189,10 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
             } else {
               leaf.resize(item.w, item.h);
               leaf.textAlignVertical = item.text.vertical;
+            }
+            if (item.gradient) {
+              const gradient = gradientInBox(item.gradient, item.w, item.h, leaf.width, leaf.height);
+              leaf.fills = [writeGradient(gradient, leaf.width, leaf.height)];
             }
           } else writeShape(leaf as ShapeNode, item as Shape, plan.images, at);
           node.relativeTransform = item.transform;

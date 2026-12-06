@@ -30,7 +30,7 @@ export type Shape = Leaf & {
   vector?: { data: string; winding: WindingRule };
   corner?: number; quadraticCorners?: [number, number]; image?: ImageRef;
 };
-export type Node = (Common & { kind: 'group'; children: Node[] }) | Shape | (Leaf & { kind: 'text'; text: Text });
+export type Node = (Common & { kind: 'group'; children: Node[] }) | Shape | (Leaf & { kind: 'text'; text: Text; gradient?: Gradient });
 export type Slide = { id: string; name: string; width: number; height: number; background?: Solid; nodes: Node[] };
 export const TEMPLATE_FRAME = 'kartofx-template';
 export const SERIES_FRAME = 'kartofx-series';

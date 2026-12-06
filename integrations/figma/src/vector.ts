@@ -1,4 +1,5 @@
 import { printVectorPath, VECTOR_LIMITS } from '../../../src/exchange/vector-path.mjs';
+import { isGradientPaint } from './gradient.ts';
 import { GateError, type Shape } from './model.ts';
 
 type Command = [string, ...number[]];
@@ -15,7 +16,26 @@ export function samePaints(local: readonly Paint[], global: readonly Paint[]) {
     if (paint.type === 'SOLID' && whole.type === 'SOLID') {
       return paint.color.r === whole.color.r && paint.color.g === whole.color.g && paint.color.b === whole.color.b;
     }
-    return JSON.stringify(paint) === JSON.stringify(whole);
+    const equalMatrix = (a: Transform | undefined, b: Transform | undefined) =>
+      a ? a.every((row, i) => row.every((value, j) => value === b?.[i][j])) : !b;
+    if (isGradientPaint(paint) && isGradientPaint(whole)) {
+      return equalMatrix(paint.gradientTransform, whole.gradientTransform) &&
+        paint.gradientStops.length === whole.gradientStops.length && paint.gradientStops.every((stop, j) => {
+          const other = whole.gradientStops[j], { r, g, b, a } = stop.color;
+          return stop.position === other.position && r === other.color.r && g === other.color.g &&
+            b === other.color.b && a === other.color.a;
+        });
+    }
+    if (paint.type === 'IMAGE' && whole.type === 'IMAGE') {
+      return paint.imageHash === whole.imageHash && paint.scaleMode === whole.scaleMode &&
+        (paint.rotation ?? 0) === (whole.rotation ?? 0) && equalMatrix(paint.imageTransform, whole.imageTransform) &&
+        (paint.scalingFactor ?? 1) === (whole.scalingFactor ?? 1) &&
+        [...Object.keys(paint.filters ?? {}), ...Object.keys(whole.filters ?? {})].every(key => {
+          const field = key as keyof ImageFilters;
+          return (paint.filters?.[field] ?? 0) === (whole.filters?.[field] ?? 0);
+        });
+    }
+    return false;
   });
 }
 

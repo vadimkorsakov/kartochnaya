@@ -173,7 +173,7 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   const paint = type === 'line' ? 'none' : layer.fillType ?? 'solid';
   const imagePaint = raster || sources && !geometry.quadraticCorners &&
     paint === 'image' && (photo || type === 'rect' || type === 'circle' || type === 'vector');
-  const gradient = paint === 'gradient' && ['rect', 'circle', 'vector'].includes(type);
+  const gradient = paint === 'gradient' && ['rect', 'circle', 'vector', 'text'].includes(type);
   if (!imagePaint && !gradient && paint !== 'solid' && paint !== 'none') report.error('paint.unsupported', path + '/fillType');
 
   if (type === 'circle' && Math.min(geometry.w, geometry.h) < 2) {
@@ -201,6 +201,9 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   };
   if (geometry.vector) result.vector = geometry.vector;
   if (vector) result.visible = layer.visible === true;
+  if (gradient) {
+    result.gradient = projectGradient(layer, geometry, guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report), path, report);
+  }
   if (type === 'text') {
     const text = projectTextLayer(layer, path, report, fonts, textUsage, (style, at) =>
       solid(style.textColor, guardedAlpha(style.fillOpacity, at + '/fillOpacity', report), at + '/textColor', report, true));
@@ -212,8 +215,6 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     const imageOpacity = raster ? 1 : guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report);
     projectImageLayer(layer, result, geometry, imageOpacity, path, report, sources);
     if (raster) return result; // The raster painter stretches pixels and skips shape fills, corners and strokes.
-  } else if (gradient) {
-    result.gradient = projectGradient(layer, geometry, guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report), path, report);
   } else if (paint === 'solid') {
     result.fill = solid(layer.fill || '#eeeeee', guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report),
       path + '/fill', report, true);

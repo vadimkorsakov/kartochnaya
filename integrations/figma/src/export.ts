@@ -1,7 +1,7 @@
 import { cropFields } from '../../../src/exchange/image-crop.mjs';
 import { readStroke } from './stroke.ts';
-import { colorHex, readGradient } from './gradient.ts';
-import { readEditableVector } from './vector.ts';
+import { colorHex, gradientInBox, isGradientPaint, readGradient } from './gradient.ts';
+import { readEditableVector, samePaints } from './vector.ts';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
 import { VECTOR_LIMITS } from '../../../src/exchange/vector-path.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
@@ -40,7 +40,7 @@ const TEXT_FIELDS = [
 
 type ExportFont = ReturnType<typeof exportFontChecks>['read'];
 
-function readText(api: PluginAPI, node: TextNode, path: string, readFont: ExportFont): Text {
+function readText(api: PluginAPI, node: TextNode, path: string, readFont: ExportFont, gradient?: GradientPaint): Text {
   if (node.hasMissingFont || node.textTruncation !== 'DISABLED' || node.paragraphSpacing || node.paragraphIndent ||
       node.strokes.length || node.textAutoResize !== 'NONE' || node.hangingPunctuation || node.hangingList ||
       (node.leadingTrim && node.leadingTrim !== 'NONE')) reject(path, 'text font, sizing, paragraph, stroke or truncation');
@@ -53,7 +53,10 @@ function readText(api: PluginAPI, node: TextNode, path: string, readFont: Export
     const { fontName, fontSize, lineHeight, letterSpacing, textDecoration, textCase } = data;
     const font = readFont(fontName, at + '/font');
     if (textCase !== 'ORIGINAL' && textCase !== 'UPPER' && textCase !== 'LOWER') return reject(path, 'text case');
-    const fill = solid(onePaint(data.fills, path), path);
+    if (gradient && (textDecoration !== 'NONE' || !samePaints(data.fills, [gradient]))) {
+      return reject(at + '/fill', 'mixed text gradients or gradient with decoration');
+    }
+    const fill = !gradient && solid(onePaint(data.fills, at + '/fill'), at + '/fill');
     const pattern = data.textDecorationStyle;
     const paint = data.textDecorationColor?.value;
     const color = paint && paint !== 'AUTO' && solid(onePaint([paint], path), path);
@@ -152,12 +155,16 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       if (scene.type === 'TEXT' || clipped) {
         const body = scene.type === 'FRAME' ? clipChild(scene, at) : scene;
         checkAppearance(body, at);
-        const text = readText(api, body, at, fonts.read);
+        const fill = typeof body.fills === 'symbol' ? undefined : onePaint(body.fills, at + '/fill');
+        const gradient = isGradientPaint(fill) ? fill : undefined;
+        const text = readText(api, body, at, fonts.read, gradient);
+        const projected = gradient && gradientInBox(readGradient(gradient, body.width, body.height, at + '/gradient'),
+          body.width, body.height, leaf.w, leaf.h);
         if (clipped) text.clip = true;
         textUnits += text.value.length;
         runs += text.runs.length + (text.paragraphs?.length ?? 0);
         if (textUnits > EXCHANGE_LIMITS.textUnits || runs > EXCHANGE_LIMITS.runs) throw new GateError('export.text-size', at);
-        return { ...leaf, kind: 'text', text };
+        return { ...leaf, kind: 'text', text, ...(projected && { gradient: projected }) };
       }
       if (scene.type === 'FRAME') return reject(at, 'frame without supported text clipping');
       const main = scene.type === 'LINE' ? undefined : onePaint(scene.fills, at + '/fill');
@@ -188,8 +195,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         }
         image = { id: main.imageHash, mode: main.scaleMode, ...(transform && { transform }),
           ...((main.opacity ?? 1) !== 1 && { opacity: main.opacity }) };
-      } else if (main && (main.type === 'GRADIENT_LINEAR' || main.type === 'GRADIENT_RADIAL' ||
-          main.type === 'GRADIENT_ANGULAR' || main.type === 'GRADIENT_DIAMOND')) {
+      } else if (isGradientPaint(main)) {
         gradient = readGradient(main, leaf.w, leaf.h, at + '/gradient');
       } else fill = solid(main, at + '/fill');
       return {

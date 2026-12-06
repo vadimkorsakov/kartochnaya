@@ -126,7 +126,7 @@ function projectCanvas(slide, path, required, warn, assets) {
     const base = { ...common, ...geometry, groupId: parentId, opacity: item.opacity * 100 };
     if (item.kind === 'text') {
       inspectText(item.text, at + '/text', required, warn);
-      elements.push({ ...base, type: 'text', exchangeText: item.text });
+      elements.push({ ...base, type: 'text', exchangeText: item.text, exchangeGradient: item.gradient });
       return;
     }
     if (item.kind === 'ellipse' && Math.min(item.w, item.h) < 2) fail('import.ellipse-size', at);
@@ -318,8 +318,8 @@ export async function stageKartochnayaDocuments(plan, {
   const docs = source.documents.map(({ title, type, slides }, index) => {
     const staged = slides.map(({ label, canvas }, s) => ({
       ...canvas, id: 'exchange-slide-' + s, label, createdAt: now,
-      elements: canvas.elements.map(({ exchangeText, ...element }) => exchangeText ?
-        { ...element, ...nativeText(exchangeText, resolved) } : element),
+      elements: canvas.elements.map(({ exchangeText, exchangeGradient, ...element }) => exchangeText ?
+        { ...element, ...nativeText(exchangeText, resolved), ...(exchangeGradient && nativeGradient(exchangeGradient)) } : element),
     }));
     const root = Object.fromEntries(slideFields.map(key => [key, staged[0][key]]));
     const localId = 'exchange-document-' + index;

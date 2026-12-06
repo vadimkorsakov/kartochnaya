@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { encodeKartochnayaSnapshotWithImages } from '../../../src/exchange/adapters/kartochnaya-export.mjs';
 import { exchangeFontKey, planKartochnayaImport, stageKartochnayaDocuments } from '../../../src/exchange/adapters/kartochnaya-import.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
-import { EXCHANGE_LIMITS } from '../../../src/exchange/index.mjs';
+import { decodeExchange, EXCHANGE_LIMITS } from '../../../src/exchange/index.mjs';
 import { bytes, combined } from '../../../scripts/figma-f5a/fixtures.mjs';
 import { exportPackage } from '../src/export.ts';
 import { applyImport } from '../src/import.ts';
@@ -86,4 +86,52 @@ test('edited live Figma properties return through a template round-trip into an 
   assert.equal(changedText.fillOpacity, 40);
   assert.ok(Math.abs(changedText.lineHeight * changedText.fontSize - text.lineHeight.value) < 1e-8);
   assert.equal(JSON.stringify(combined), prior);
+});
+
+
+test('gradient text remains editable and preserves range styles in a clipped text box', async () => {
+  const local = {
+    id: 'gradient-text', title: 'Gradient text', type: 'template', width: 400, height: 300,
+    elements: [{
+      id: 'text', type: 'text', name: 'Gradient', visible: true, x: 15, y: 25, w: 240, h: 55,
+      text: 'Gradient 👩‍🚀\nSecond line', fontFamily: 'Arial', fontSize: 24, lineHeight: 1.15,
+      textRuns: [{ start: 0, end: 8, style: { fontWeight: '700' } }], exchangeTextClip: true,
+      fillType: 'gradient', gradientMode: 'linear', fillOpacity: 70,
+      gradientStart: { x: .1, y: .2 }, gradientEnd: { x: .8, y: .9 },
+      gradientStops: [{ pos: 0, color: '#6633cc', alpha: 30 }, { pos: 100, color: '#22cc55', alpha: 100 }],
+    }],
+  };
+  const encoded = await encodeKartochnayaSnapshotWithImages(local, { createdAt: '2026-12-01T00:00:00.000Z' });
+  assert.equal(encoded.ok, true, JSON.stringify(encoded.diagnostics));
+  const host = mockHost({ fontNames: fonts });
+  host.faults.textNaturalHeight = () => 110;
+  const native = await planImport(host.api, encoded.bytes, signal, () => {});
+  assert.deepEqual((await native.fonts.check([], signal)).missing, []);
+  assert.equal(applyImport(host.api, native, '', () => true, []).count, 1);
+  const [frame] = host.api.currentPage.children;
+  const [clip] = frame.children, [node] = clip.children;
+  assert.equal(node.type, 'TEXT');
+  assert.equal(node.height, 110);
+  assert.equal(node.fills[0].type, 'GRADIENT_LINEAR');
+  assert.equal(node.fills[0].opacity, .7);
+  assert.equal(node.getRangeFontName(0, 8).style, 'Bold');
+  const exported = await exportPackage(host.api, [frame], signal);
+  const [leaf] = decodeExchange(exported.bytes).value.documents[0].slides[0].nodes;
+  assert.equal(leaf.kind, 'text');
+  assert.equal(leaf.text.value, local.elements[0].text);
+  assert.ok(Math.abs(leaf.gradient.end[1] - .9) < 1e-10);
+  const review = await planKartochnayaImport(exported.bytes);
+  const faces = new Map(fonts.map(face => [exchangeFontKey(face), {
+    family: face.family, weight: face.style === 'Bold' ? 700 : 400, style: 'normal',
+  }]));
+  let id = 0;
+  const [editor] = await stageKartochnayaDocuments(review, {
+    projectId: 'target-project', generateId: () => 'copy-' + ++id, faces,
+  });
+  assert.equal(editor.elements[0].fillType, 'gradient');
+  assert.equal(editor.elements[0].fillOpacity, 70);
+  assert.equal(editor.elements[0].gradientStops[0].alpha, 30);
+  assert.equal(editor.elements[0].text, local.elements[0].text);
+  node.setRangeFills(0, 8, [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }]);
+  await assert.rejects(() => exportPackage(host.api, [frame], signal), { code: 'export.unsupported' });
 });

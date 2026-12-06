@@ -181,7 +181,10 @@ export function checkDocuments(input, assets, context, rejectUnused) {
       if (node.gradient) {
         const path = at + '/gradient';
         requireProfileCapability(context, 'paint.gradient', path);
-        if (node.fill || node.image) fail('gradient.paint-stack', path);
+        if (node.fill || node.image || node.text &&
+            [node.text.base, ...node.text.runs].some(style => style.fill || style.decoration !== 'NONE')) {
+          fail('gradient.paint-stack', path);
+        }
         if (gradientLength(node.gradient, node.w, node.h) < GRADIENT_MIN_LENGTH) fail('gradient.axis', path);
         if (node.gradient.stops.some((stop, i, stops) => i > 0 && stop.position < stops[i - 1].position)) {
           fail('gradient.order', path + '/stops');

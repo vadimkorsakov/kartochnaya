@@ -175,7 +175,7 @@ const definitions = {
   }, leafKeys),
   textNode: record({
     kind: { const: 'text' }, ...leaf, text: ref('text'), children: false, image: false, corner: false,
-    quadraticCorners: false, vector: false, fill: false, gradient: false, stroke: false,
+    quadraticCorners: false, vector: false, fill: false, gradient: ref('gradient'), stroke: false,
   }, [...leafKeys, 'text']),
   matrix: array(matrixRow, 2, 2),
   solid: record({ color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1) }, ['color', 'opacity']),

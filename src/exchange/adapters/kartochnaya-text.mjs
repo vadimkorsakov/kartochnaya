@@ -61,6 +61,7 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
   const baseCase = resolveTextCase(layer.textCase);
   const styleOf = (style, mode, text, at) => {
     if (style.strokeWidth > 0) report.error('text.stroke', at);
+    if (layer.fillType === 'gradient' && (style.underline || style.strikethrough)) report.error('text.gradient-decoration', at);
     if (style.baselineShift !== 'normal') report.error('text.baseline-shift', at);
     let underline;
     if (solid && style.underline) {

@@ -175,12 +175,30 @@ try {
   const pngPromise = page.waitForEvent('download');
   await ui.getByRole('button', { name: 'Скачать PNG', exact: true }).click();
   assert.deepEqual(await readFile(await (await pngPromise).path()), contents.get('/sample.png'));
+  await page.evaluate(() => {
+    const first = host.api.createFrame(), second = host.api.createFrame();
+    first.name = 'Первый';
+    second.name = 'Второй';
+    second.resize(140, 180);
+    host.select([second, first]);
+  });
+  await ui.locator('#exportMode').selectOption('series');
+  assert.match(await ui.locator('#exportFrames li').first().textContent(), /^Первый/);
+  await ui.getByRole('button', { name: 'Второй выше' }).click();
+  await ui.locator('#exportSeriesName').fill('Серия из выбранных фреймов');
+  await ui.locator('#export').click();
+  await wait('Файл готов');
+  const seriesPromise = page.waitForEvent('download');
+  await ui.getByRole('button', { name: 'Скачать .kartofx', exact: true }).click();
+  const seriesPayload = await readFile(await (await seriesPromise).path());
+  const [series] = decodeExchange(new Uint8Array(seriesPayload)).value.documents;
+  assert.equal(series.name, 'Серия из выбранных фреймов');
+  assert.deepEqual(series.slides.map(slide => slide.name), ['Второй', 'Первый']);
   await page.evaluate(() => host.select([]));
   await ui.locator('#download').waitFor({ state: 'hidden' });
-  await ui.getByRole('button', { name: 'Подготовить .kartofx' }).click();
-  await wait('Выберите от одного');
-  assert.ok(await ui.locator('#download').isHidden());
-  scenarios.push('real downloads and no stale download on context/error');
+  assert.ok(await ui.locator('#export').isDisabled());
+  assert.ok(await ui.locator('#exportSelectionHelp').isVisible());
+  scenarios.push('real downloads, explicit frame order and no stale download on context');
 
   await page.evaluate(() => host.select([host.nodes.find(node => node.type === 'TEXT' && !node.removed)]));
   await ui.locator('#inspect').click();

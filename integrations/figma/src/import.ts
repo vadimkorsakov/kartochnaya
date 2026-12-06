@@ -1,6 +1,6 @@
 import { strokeDashPattern } from '../../../src/core/stroke-pattern.mjs';
 import type { ShapeNode } from './stroke.ts';
-import { asDiagnostic, fontKey, GateError, inverse, multiply, TEMPLATE_FRAME, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
+import { asDiagnostic, fontKey, GateError, inverse, multiply, SERIES_FRAME, TEMPLATE_FRAME, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
 import { observeNamedFace } from './fonts.ts';
 import { CLIP_TEXT_BOX, measureTextBox } from './text-box.ts';
 import { assignListText, writeLists } from './lists.ts';
@@ -124,15 +124,27 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
   try {
     requireCurrent();
     const center = api.viewport.center;
+    const slides = plan.documents.flatMap(({ kind, name, slides }) => {
+      const series = kind === 'card' && slides.length > 1
+        ? JSON.stringify({ key: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2), name }) : '';
+      return slides.map(slide => ({ kind, slide, series }));
+    });
+    const rowHeight = Math.max(...slides.map(({ slide }) => slide.height));
     let x = center.x;
-    const slides = plan.documents.flatMap(({ kind, slides }) => slides.map(slide => ({ kind, slide })));
-    for (const [index, { kind, slide }] of slides.entries()) {
+    for (const child of api.currentPage.children) {
+      const bounds = ('absoluteRenderBounds' in child ? child.absoluteRenderBounds : null) ?? child.absoluteBoundingBox;
+      if (bounds && bounds.y <= center.y + rowHeight + 80 && bounds.y + bounds.height >= center.y - 80) {
+        x = Math.max(x, bounds.x + bounds.width + 80);
+      }
+    }
+    for (const [index, { kind, slide, series }] of slides.entries()) {
       requireCurrent();
       path = '/canvases/' + index;
       const frame = remember(api.createFrame());
       frame.resize(slide.width, slide.height);
       frame.name = slide.name;
       if (kind === 'template') frame.setPluginData(TEMPLATE_FRAME, '1');
+      if (series) frame.setPluginData(SERIES_FRAME, series);
       frame.fills = slide.background ? [paint(slide.background)] : [];
       frame.clipsContent = true;
       frame.x = x;

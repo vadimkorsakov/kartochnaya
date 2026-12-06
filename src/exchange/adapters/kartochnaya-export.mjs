@@ -37,7 +37,7 @@ function collect() {
   };
 }
 
-function selectedCanvas(snapshot, slideIndex, report) {
+function selectedCanvas(snapshot, slideIndex, report, allSlides) {
   const wrapped = record(snapshot) && (Object.hasOwn(snapshot, 'format') || Object.hasOwn(snapshot, 'document'));
   const document = wrapped && snapshot.format === 'kartochnaya-v1' ? snapshot.document : wrapped ? null : snapshot;
   const path = '/document';
@@ -93,7 +93,7 @@ function selectedCanvas(snapshot, slideIndex, report) {
     report.error('snapshot.title', path + '/title');
     return;
   }
-  if (slides.length > 1) report.warn('snapshot.single-canvas', path + '/slides', String(index + 1) + '/' + slides.length);
+  if (slides.length > 1 && !allSlides) report.warn('snapshot.single-canvas', path + '/slides', String(index + 1) + '/' + slides.length);
   const slideId = meta?.id ?? (slides.length ? document.id + '.slide-' + (index + 1) : document.id);
   return {
     document, kind, title, name, slideId, canvasPath, width, height, elements, groups,
@@ -252,8 +252,7 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   return result;
 }
 
-function groupTree(elements, groups, path, report, fonts, sources) {
-  const textUsage = { units: 0, sourceRuns: 0, runs: 0, vectorCommands: 0 };
+function groupTree(elements, groups, path, report, fonts, sources, textUsage) {
   const root = [];
   const byGroup = new Map(), ids = new Set();
   const reserve = (entry, at) => {
@@ -328,34 +327,47 @@ function groupTree(elements, groups, path, report, fonts, sources) {
   return root;
 }
 
-function projectSnapshot(snapshot, { createdAt, slideIndex, resolveFontFace, strictFontFaces } = {}, sources) {
+function projectSnapshot(snapshot, { createdAt, slideIndex, allSlides = false, resolveFontFace, strictFontFaces } = {}, sources) {
   const report = collect();
-  const canvas = selectedCanvas(snapshot, slideIndex, report);
-  if (!canvas) return { report };
-  const { document, kind, title, name, slideId, canvasPath, width, height, elements, groups } = canvas;
-
-  // Reuse the current model's canvas limits and shape checks on the selected
-  // scope. Its tolerant link warnings are handled by the adapter's strict graph.
-  const model = { id: document.id, width, height, elements, groups };
-  const integrity = analyzeProject({ id: 'snapshot' }, [model]);
-  for (const { code, path } of integrity.errors) {
-    report.error('snapshot.' + code, canvasPath, path.slice(0, 200));
+  const active = selectedCanvas(snapshot, slideIndex, report, allSlides);
+  if (!active) return { report };
+  const { document, kind, title } = active;
+  const canvases = allSlides && kind === 'card' && document.slides?.length > 1
+    ? document.slides.map((_, index) => selectedCanvas(snapshot, index, report, true)) : [active];
+  if (report.failed()) return { report };
+  const nodeLimit = sources ? FIGMA_EXCHANGE_LIMITS.nodes : EXCHANGE_LIMITS.nodes;
+  if (canvases.reduce((count, canvas) => count + canvas.elements.length + canvas.groups.length, 0) > nodeLimit) {
+    report.error('graph.node-budget', '/document/slides');
+    return { report };
   }
+
   const custom = new Set();
   if (Array.isArray(snapshot.fonts)) {
     for (const font of snapshot.fonts) {
       if (typeof font?.family === 'string') custom.add(font.family.toLowerCase());
     }
   }
-  const nodes = groupTree(elements, groups, canvasPath, report, { custom, resolve: resolveFontFace, strict: strictFontFaces }, sources);
-  const background = solid(canvas.background, guardedAlpha(canvas.backgroundAlpha, canvasPath + '/backgroundAlpha', report),
-    canvasPath + '/background', report);
-  const documents = [{ id: document.id, name: title, kind, slides: [{ id: slideId, name, width, height, background, nodes }] }];
+  const fonts = { custom, resolve: resolveFontFace, strict: strictFontFaces };
+  const textUsage = { units: 0, sourceRuns: 0, runs: 0, vectorCommands: 0 };
+  const slides = canvases.map(canvas => {
+    const { name, slideId, canvasPath, width, height, elements, groups } = canvas;
+    // The tolerant editor validator is supplemented by strict graph checks.
+    const model = { id: document.id, width, height, elements, groups };
+    const integrity = analyzeProject({ id: 'snapshot' }, [model]);
+    for (const { code, path } of integrity.errors) {
+      report.error('snapshot.' + code, canvasPath, path.slice(0, 200));
+    }
+    const nodes = groupTree(elements, groups, canvasPath, report, fonts, sources, textUsage);
+    const background = solid(canvas.background, guardedAlpha(canvas.backgroundAlpha, canvasPath + '/backgroundAlpha', report),
+      canvasPath + '/background', report);
+    return { id: slideId, name, width, height, background, nodes };
+  });
+  const documents = [{ id: document.id, name: title, kind, slides }];
   return {
     report,
     value: {
       format: EXCHANGE_FORMAT, ...typographyEnvelope(documents), createdAt,
-      producer: { id: 'kartochnaya', version: sources ? 'f5a.1' : 'f4a.1' }, diagnostics: report.result(),
+      producer: { id: 'kartochnaya', version: sources ? 'f6-ext' : 'f4a.1' }, diagnostics: report.result(),
       documents, assets: [],
     },
   };
@@ -394,7 +406,10 @@ export async function encodeKartochnayaSnapshotWithImages(snapshot, options = {}
     Object.assign(value, typographyEnvelope(value.documents, [...value.requiredCapabilities, ...imageCapabilities]));
     value.diagnostics = report.result();
     const result = encodeExchange(value, { limits: FIGMA_EXCHANGE_LIMITS });
-    return { ok: true, ...result, diagnostics: [...value.diagnostics, ...result.warnings] };
+    return {
+      ok: true, ...result, diagnostics: [...value.diagnostics, ...result.warnings],
+      slides: value.documents[0].slides.map(({ name, width, height }) => ({ name, width, height })),
+    };
   } catch (error) {
     if (!(error instanceof ExchangeError)) throw error;
     return { ok: false, diagnostics: [...report.result(), error.diagnostic] };

@@ -36,6 +36,8 @@ code, #report { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere;
 #fonts input { width: 100%; }
 .fontRow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 [hidden] { display: none !important; }
+.frame-list { max-height: 9rem; overflow: auto; }
+.frame-list button { margin-left: .3rem; padding: 0 .4rem; }
 </style>
 </head>
 <body>
@@ -59,7 +61,13 @@ code, #report { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere;
 </section>
 <section aria-labelledby="export-title">
   <h2 id="export-title">Экспорт из Figma</h2>
-  <p class="muted">Выберите поддерживаемые фреймы в документе.</p>
+  <p id="exportSelectionHelp" class="muted">Выберите поддерживаемые фреймы в документе.</p>
+  <div id="exportChoices" class="row" hidden>
+    <label>Режим <select id="exportMode"><option value="one">Один фрейм</option><option value="documents">Отдельные документы</option><option value="series">Одна серия</option></select></label>
+    <label id="exportFrameField">Фрейм <select id="exportFrame"></select></label>
+    <label id="exportSeriesField" hidden>Название серии <input id="exportSeriesName" type="text" maxlength="200"></label>
+  </div>
+  <ol id="exportFrames" class="frame-list" hidden></ol>
   <div class="row">
     <button id="export" type="button" disabled>Подготовить .kartofx</button>
     <button id="png" type="button" disabled>Подготовить PNG</button>

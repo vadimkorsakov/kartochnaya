@@ -124,7 +124,7 @@ for (const [directory, qa] of [['dist', true], ['dist-no-qa', false]]) {
     }
 
     send('hello');
-    assert.deepEqual(messages, [{ kind: 'welcome', dev: qa, v: 1, session, request: 0, seq: 0 }]);
+    assert.deepEqual(messages, [{ kind: 'welcome', dev: qa, frames: [], v: 1, session, request: 0, seq: 0 }]);
     const fixture = encodeKartochnayaSnapshot(native, { createdAt });
     assert.equal(fixture.ok, true, JSON.stringify(fixture.diagnostics));
     const frame = await importPackage(fixture.bytes);

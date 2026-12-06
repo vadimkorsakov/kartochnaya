@@ -1,3 +1,4 @@
+import { chooseFrames, previewFrames } from './frame-selection.ts';
 import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { asDiagnostic, checkpoint, GateError, type Diagnostic } from './model.ts';
 import { applyImport } from './import.ts';
@@ -155,7 +156,8 @@ export function controller(api: PluginAPI, dev: boolean) {
         op.count = 1;
         sending(op, png, 'png');
       } else {
-        const result = await exportPackage(api, selection, op.signal, op.hashStats);
+        const frames = chooseFrames(api.currentPage, selection, message.frameIds);
+        const result = await exportPackage(api, frames, op.signal, op.hashStats, { series: message.series, name: message.name });
         op.count = result.count;
         op.metrics = [
           { name: 'export-read-ms', value: result.readMs }, { name: 'export-raster-ms', value: result.rasterMs },
@@ -172,7 +174,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     if (message.kind === 'hello') {
       if (!session && message.request === 0 && message.seq === 0) {
         session = message.session;
-        post({ kind: 'welcome', dev }, 0, 0);
+        post({ kind: 'welcome', dev, frames: previewFrames(api.currentPage) }, 0, 0);
       }
       return;
     }
@@ -257,7 +259,7 @@ export function controller(api: PluginAPI, dev: boolean) {
 
   function changed() {
     if (active && !current(active)) cancel(active, 'operation.context');
-    if (session) post({ kind: 'context' }, 0, 0);
+    if (session) post({ kind: 'context', frames: previewFrames(api.currentPage) }, 0, 0);
   }
   api.on('currentpagechange', changed);
   api.on('selectionchange', changed);

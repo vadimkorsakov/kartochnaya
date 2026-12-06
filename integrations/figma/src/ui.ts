@@ -82,6 +82,7 @@ const explanations: Record<string, string> = {
   'export.crop': 'Кадрирование использует скос, неравномерный или недопустимый масштаб.',
   'export.stroke': 'Используйте обводку по центру, базовый стык и поддерживаемый ритм штрихов.',
   'export.vector': 'Сеть контура использует неподдерживаемые области, узлы или обводку.',
+  'export.series-template': 'Экспортируйте шаблоны отдельными документами.',
   'export.unsupported': 'Свойства слоя выходят за пределы профиля обмена.',
   'projection.order': 'Порядок слоёв в Figma отличается от пакета.',
   'rollback.complete': 'Все узлы этой операции удалены.',
@@ -138,11 +139,78 @@ function showDiagnostics(diagnostics: Diagnostic[]) {
   }));
 }
 
+const exportMode = element<HTMLSelectElement>('exportMode');
+const exportFrame = element<HTMLSelectElement>('exportFrame');
+const exportSeriesName = element<HTMLInputElement>('exportSeriesName');
+let selectedFrames: { id: string; name: string; width: number; height: number }[] | undefined;
+
+function exportFrames() {
+  const frames = selectedFrames ?? [];
+  if (exportMode.value !== 'one') return frames;
+  return frames.filter(frame => frame.id === exportFrame.value).slice(0, 1);
+}
+
+function showSelection() {
+  const count = selectedFrames?.length ?? 0;
+  element('exportChoices').hidden = count < 2;
+  element('exportSelectionHelp').hidden = count > 0;
+  element('exportFrameField').hidden = exportMode.value !== 'one';
+  element('exportSeriesField').hidden = exportMode.value !== 'series';
+  const display = element('exportFrames');
+  display.hidden = !count;
+  display.replaceChildren();
+  const frames = exportFrames();
+  for (const [index, frame] of frames.entries()) {
+    const name = frame.name || 'Без названия';
+    const row = node('li', name + ' · ' + frame.width + ' × ' + frame.height);
+    if (exportMode.value !== 'one') {
+      for (const delta of [-1, 1]) {
+        const button = node('button', delta < 0 ? '↑' : '↓');
+        const target = index + delta;
+        button.type = 'button';
+        button.disabled = Boolean(current) || target < 0 || target >= frames.length;
+        button.setAttribute('aria-label', name + (delta < 0 ? ' выше' : ' ниже'));
+        button.onclick = () => {
+          [frames[index], frames[target]] = [frames[target], frames[index]];
+          clearDownload();
+          showSelection();
+        };
+        row.append(button);
+      }
+    }
+    display.append(row);
+  }
+  controls();
+}
+
+function setSelection(frames: typeof selectedFrames) {
+  const last = exportFrame.value;
+  selectedFrames = frames;
+  exportFrame.replaceChildren(...(frames ?? []).map(({ id, name }) => {
+    const option = node('option', name || 'Без названия');
+    option.value = id;
+    return option;
+  }));
+  if (frames?.some(frame => frame.id === last)) exportFrame.value = last;
+  if ((frames?.length ?? 0) < 2) exportMode.value = 'one';
+  showSelection();
+}
+
+for (const control of [exportMode, exportFrame, exportSeriesName]) control.addEventListener('change', () => {
+  clearDownload();
+  showSelection();
+});
+
 function controls() {
   const op = current;
   const awaitingDecision = op?.state === 'ready';
   file.disabled = !connected || (!!op && !awaitingDecision);
-  exportButton.disabled = png.disabled = !connected || !!op;
+  const selectionReady = selectedFrames === undefined || selectedFrames.length > 0;
+  exportButton.disabled = !connected || !!op || !selectionReady ||
+    (exportMode.value === 'documents' && (selectedFrames?.length ?? 0) > 16);
+  png.disabled = !connected || !!op || (selectedFrames !== undefined && selectedFrames.length !== 1);
+  exportMode.disabled = exportFrame.disabled = exportSeriesName.disabled = !!op;
+  if (op) element('exportFrames').querySelectorAll('button').forEach(button => { button.disabled = true; });
   if (probe) probe.disabled = !connected || !!op;
   if (inspect) inspect.disabled = !connected || !!op;
   if (shaBenchmark) shaBenchmark.disabled = !dev || !!op;
@@ -270,6 +338,7 @@ function terminal(op: Operation, message: string, diagnostics: Diagnostic[] = []
   op.signal.abort();
   current = undefined;
   if (error) clearDownload();
+  showSelection();
   setStatus(message, error);
   showDiagnostics(diagnostics);
   controls();
@@ -403,11 +472,12 @@ function receive(message: Event) {
     dev = message.dev && Boolean(probe);
     if (dev) element('dev').hidden = false;
     setStatus('Готово к работе.');
-    controls();
+    setSelection(message.frames);
     return;
   }
   if (message.kind === 'context' && message.request === 0 && message.seq === 0) {
     clearDownload();
+    setSelection(message.frames);
     return;
   }
   const op = current;
@@ -582,7 +652,12 @@ cancel.addEventListener('click', () => { if (current) requestCancel(current); })
 function startExport(format: 'kartofx' | 'png') {
   if (current || !connected) return;
   const op = begin(format, 'exporting');
-  send(op, { kind: 'export', format });
+  const series = format === 'kartofx' && exportMode.value === 'series';
+  send(op, { kind: 'export', format,
+    frameIds: format === 'kartofx' && selectedFrames ? exportFrames().map(frame => frame.id) : undefined,
+    series: format === 'kartofx' ? series : undefined,
+    name: series ? exportSeriesName.value.trim() || undefined : undefined,
+  });
   watchdog(op, PREFLIGHT_MS);
 }
 exportButton.addEventListener('click', () => startExport('kartofx'));

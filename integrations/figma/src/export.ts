@@ -5,7 +5,7 @@ import { readEditableVector } from './vector.ts';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
 import { VECTOR_LIMITS } from '../../../src/exchange/vector-path.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
-import { checkpoint, GateError, inverse, multiply, rigid, TEMPLATE_FRAME, type AbortSignal, type Document, type ImageRef, type Node, type Solid, type Text, type TextStyle } from './model.ts';
+import { checkpoint, GateError, inverse, multiply, rigid, SERIES_FRAME, TEMPLATE_FRAME, type AbortSignal, type Document, type ImageRef, type Node, type Solid, type Text, type TextStyle } from './model.ts';
 import { exportFontChecks } from './fonts.ts';
 import { CLIP_TEXT_BOX, clipChild } from './text-box.ts';
 import { readLists } from './lists.ts';
@@ -106,9 +106,15 @@ function checkAppearance(node: SceneNode, path: string) {
       ('effects' in node && node.effects.some(effect => effect.visible === true))) reject(path, 'mask, blend or effects');
 }
 
-export async function exportPackage(api: PluginAPI, selection: readonly SceneNode[], signal: AbortSignal, hashStats?: Sha256Stats) {
+export async function exportPackage(api: PluginAPI, selection: readonly SceneNode[], signal: AbortSignal, hashStats?: Sha256Stats,
+  { series = false, name }: { series?: boolean; name?: string } = {}) {
   const started = Date.now();
-  if (!selection.length || selection.length > EXCHANGE_LIMITS.documents) throw new GateError('export.selection');
+  if (!selection.length || selection.length > (series ? EXCHANGE_LIMITS.slides : EXCHANGE_LIMITS.documents)) {
+    throw new GateError('export.selection');
+  }
+  if (series && selection.some(frame => frame.getPluginData(TEMPLATE_FRAME) === '1')) {
+    throw new GateError('export.series-template');
+  }
   const fonts = exportFontChecks(api);
   const hashes = new Map<string, number>();
   let count = 0, textUnits = 0, runs = 0, imageReferences = 0, vectorEdges = 0;
@@ -199,6 +205,20 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       ...(background && { background }), nodes: frame.children.map((child, i) => visit(child, path + '/nodes/' + i, 0)),
     }] };
   });
+
+  if (series) {
+    const [first] = documentList;
+    const metadata = selection.map(frame => frame.getPluginData(SERIES_FRAME));
+    let title = first.name;
+    const [hint] = metadata;
+    if (hint && hint.length <= 2048 && metadata.every(value => value === hint)) {
+      try {
+        const { name: savedName } = JSON.parse(hint);
+        if (typeof savedName === 'string' && savedName.length <= 200) title = savedName;
+      } catch { /* An explicit series remains available with its first frame name. */ }
+    }
+    documentList = [{ ...first, name: name?.trim() || title, slides: documentList.flatMap(doc => doc.slides) }];
+  }
 
   await fonts.verify();
   checkpoint(signal);

@@ -13,7 +13,7 @@ const errorText = {
 
 export function installFigmaExchange({
   getProjects, getFonts, getProjectId, getContext, getReservedIds, generateId,
-  createExport, saveDocuments, publishDocuments, openDocument, download, report,
+  createExport, exportSlideCount, saveDocuments, publishDocuments, openDocument, download, report,
 }) {
   const get = id => document.getElementById(id);
   const dialog = get('figmaExchangeDialog');
@@ -21,6 +21,8 @@ export function installFigmaExchange({
   const status = get('figmaExchangeStatus');
   const title = get('figmaExchangeTitle');
   const summary = get('figmaExchangeItems');
+  const scope = get('figmaExchangeScope');
+  const scopeSelect = get('figmaExchangeScopeSelect');
   const issues = get('figmaExchangeIssues');
   const details = get('figmaExchangeDetails');
   const messages = get('figmaExchangeMessages');
@@ -75,7 +77,7 @@ export function installFigmaExchange({
     summary.replaceChildren();
     fontFields.replaceChildren();
     showDiagnostics([]);
-    destination.hidden = confirm.hidden = true;
+    destination.hidden = confirm.hidden = scope.hidden = true;
     close.disabled = cancel.disabled = project.disabled = false;
     cancel.textContent = 'Отмена';
     confirm.onclick = null;
@@ -88,7 +90,7 @@ export function installFigmaExchange({
     active?.controller.abort();
     active = undefined;
     confirm.onclick = null;
-    project.onchange = null;
+    project.onchange = scopeSelect.onchange = null;
     fontFields.replaceChildren();
     dialog.close();
   }
@@ -195,26 +197,42 @@ export function installFigmaExchange({
     } catch (error) { showFailure(session, error); }
   }
 
-  async function exportFile() {
+  function exportFile() {
     const session = reset('Экспорт в Figma', 'Подготавливаем активный холст…');
     if (!session) return;
-    try {
-      const result = await createExport(session.controller.signal);
-      if (!current(session)) return;
-      showDiagnostics(result.diagnostics);
-      if (!result.ok) {
-        status.textContent = 'Экспорт остановлен. Проверьте сообщения о слоях и документе.';
-        cancel.textContent = 'Закрыть';
-        return;
-      }
-      status.textContent = result.name + ' готов к скачиванию.';
-      confirm.disabled = confirm.hidden = false;
-      confirm.textContent = 'Скачать .kartofx';
-      confirm.onclick = () => {
-        download(new Blob([result.bytes], { type: 'application/zip' }), result.name);
-        dismiss();
-      };
-    } catch (error) { showFailure(session, error); }
+    scope.hidden = exportSlideCount() < 2;
+    scopeSelect.value = 'current';
+    const prepare = async () => {
+      const allSlides = scopeSelect.value === 'series';
+      scopeSelect.disabled = confirm.hidden = true;
+      status.textContent = allSlides ? 'Подготавливаем всю серию…' : 'Подготавливаем активный холст…';
+      summary.replaceChildren();
+      showDiagnostics([]);
+      cancel.textContent = 'Отмена';
+      try {
+        const result = await createExport(session.controller.signal, allSlides);
+        if (!current(session)) return;
+        showDiagnostics(result.diagnostics);
+        if (!result.ok) {
+          status.textContent = 'Экспорт остановлен. Проверьте сообщения о слоях и документе.';
+          cancel.textContent = 'Закрыть';
+          return;
+        }
+        for (const { name, width, height } of result.slides) {
+          item(summary, 'li', name + ' · ' + width + ' × ' + height);
+        }
+        status.textContent = result.name + ' готов к скачиванию.';
+        confirm.disabled = confirm.hidden = false;
+        confirm.textContent = 'Скачать .kartofx';
+        confirm.onclick = () => {
+          download(new Blob([result.bytes], { type: 'application/zip' }), result.name);
+          dismiss();
+        };
+      } catch (error) { showFailure(session, error); }
+      finally { if (current(session)) scopeSelect.disabled = false; }
+    };
+    scopeSelect.onchange = prepare;
+    void prepare();
   }
 
   input.onchange = () => {

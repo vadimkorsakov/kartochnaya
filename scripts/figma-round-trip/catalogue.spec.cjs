@@ -352,3 +352,76 @@ test('manual photo crop and original PNG pixels survive the exchange', async ({ 
   expect(edited.documents[0].slides[0].nodes[0].image.transform)
     .not.toEqual(source.documents[0].slides[0].nodes[0].image.transform);
 });
+
+
+test('whole series uses the live canvas and preserves order, dimensions and independent edits', async ({ page }) => {
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { mockHost } = await import('../../integrations/figma/test/host.mjs');
+  const { chooseFrames } = require('../../integrations/figma/src/frame-selection.ts');
+  const { planImport } = require('../../integrations/figma/src/preflight.ts');
+  const { applyImport } = require('../../integrations/figma/src/import.ts');
+  const { exportPackage } = require('../../integrations/figma/src/export.ts');
+  await openHome(page);
+  await createDocument(page, 'Серия из трёх');
+  await insert(page, 'basic2');
+  await page.locator('#newCardBtn').click();
+  for (const [width, shape] of [[420, 'abstract7'], [480, 'basic1']]) {
+    await page.locator('#seriesSidebarAdd').click();
+    await page.locator('#seriesCreateBlank').click();
+    await inspectorNumber(page, '_docWidth', width);
+    await insert(page, shape);
+  }
+  const input = await exportedDocument(page);
+  expect(input.activeSlideIndex).toBe(2);
+  await openExport(page);
+  const scope = page.locator('#figmaExchangeScopeSelect');
+  await expect(scope).toBeVisible();
+  await scope.selectOption('series');
+  await expect(page.locator('#figmaExchangeItems li')).toHaveCount(3);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать .kartofx' }).click(),
+  ]);
+  const bytes = await readFile(await download.path());
+  const sent = decodeExchange(bytes).value.documents[0];
+  expect(sent.slides.map(slide => slide.width)).toEqual([input.slides[0].width, 420, 480]);
+  expect(sent.slides.map(slide => slide.nodes.map(node => node.kind))).toEqual([['ellipse'], ['vector'], ['rect']]);
+  expect((await exportedDocument(page)).activeSlideIndex).toBe(2);
+
+  const host = mockHost(), { api } = host;
+  const sentinel = host.sentinel();
+  sentinel.x = 100;
+  sentinel.y = 120;
+  const signal = { aborted: false };
+  const plan = await planImport(api, bytes, signal, () => {});
+  expect(applyImport(api, plan, '', () => true, [])).toMatchObject({ count: 3 });
+  const [, first, second, third] = api.currentPage.children;
+  expect(first.x).toBeGreaterThan(sentinel.x + sentinel.width);
+  expect(second.x).toBeGreaterThan(first.x + first.width);
+  const added = api.createFrame();
+  added.name = 'Новая карточка Figma';
+  added.resize(280, 300);
+  second.children[0].name = 'Изменено в Figma';
+  const selection = [third, added, first, second];
+  expect(chooseFrames(api.currentPage, selection)).toEqual([first, second, third, added]);
+  const ordered = chooseFrames(api.currentPage, selection, [second.id, first.id, added.id, third.id]);
+  expect(decodeExchange((await exportPackage(api, ordered, signal)).bytes).value.documents).toHaveLength(4);
+  const returned = await exportPackage(api, ordered, signal, undefined, { series: true, name: 'Четыре из Figma' });
+  await importPackage(page, returned.bytes);
+  const output = await exportedDocument(page);
+  expect(output).toMatchObject({ title: 'Четыре из Figma', type: 'card', activeSlideIndex: 0 });
+  expect(output.id).not.toBe(input.id);
+  expect(output.elements).toEqual(output.slides[0].elements);
+  expect(output.slides.map(slide => slide.width)).toEqual([420, input.slides[0].width, 280, 480]);
+  expect(output.slides[0].elements[0].name).toBe('Изменено в Figma');
+  expect(output.slides[2].label).toBe(added.name);
+  expect((await records(page, 'docs')).find(doc => doc.id === input.id).slides).toEqual(input.slides);
+  await page.reload();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  await page.getByRole('button', { name: 'Карточки', exact: true }).click();
+  await openLibraryDocument(page, output.id);
+  await page.locator('#seriesSidebarList [data-side-slide="2"]').click();
+  await insert(page, 'basic0');
+  expect((await exportedDocument(page)).elements).toHaveLength(1);
+  await page.locator('#seriesSidebarList [data-side-slide="0"]').click();
+  expect((await exportedDocument(page)).elements[0].name).toBe('Изменено в Figma');
+});

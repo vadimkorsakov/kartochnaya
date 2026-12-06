@@ -42,6 +42,46 @@ test('current template exports real paint and dimensions, including three indepe
   assert.deepEqual(refs(decoded.value.diagnostics), [['paint.opacity-overlap', '/document/elements/0']]);
 });
 
+test('stored catalogue contours retain their bounds even without a tight viewBox', () => {
+  const source = structuredClone(fixtures.empty.document);
+  const saved = {
+    id: 'legacy-square', type: 'vector', vectorId: 'basic0', vectorD: 'M 7 7 H 93 V 93 H 7 Z',
+    visible: true, x: 10, y: 30, w: 200, h: 100, rotation: 90, flipX: true,
+    fillType: 'none', stroke: '#22336c', strokeWidth: 6, strokeOpacity: 32, opacity: 60,
+  };
+  source.elements = [saved, { ...saved, id: 'offset-view-box', vectorViewBox: { x: 0, y: 2, w: 100, h: 50 } }];
+  const before = structuredClone(source);
+  const [legacy, offset] = canvas(decodeExchange(packed(freeze(source)).bytes).value).nodes;
+  assert.deepEqual(source, before);
+  assert.deepEqual([legacy.w, legacy.h, offset.w, offset.h], [172, 86, 172, 172]);
+  for (const [node, x, y] of [[legacy, 153, 166], [offset, 150, 166]]) {
+    approximate(node.transform[0][2], x);
+    approximate(node.transform[1][2], y);
+    approximate(node.transform[0][1], -1);
+    approximate(node.transform[1][0], -1);
+    assert.equal(node.kind, 'rect');
+    assert.equal(node.fill, undefined);
+    assert.equal(node.opacity, .6);
+    assert.deepEqual(node.stroke, { color: '#22336c', width: 6, opacity: .32, join: 'ROUND' });
+  }
+});
+
+test('identical catalogue IDs do not authorize modified, multipart or over-rounded paths', () => {
+  const source = structuredClone(fixtures.empty.document);
+  const square = { type: 'vector', vectorId: 'basic0', vectorD: 'M 7 7 H 93 V 93 H 7 Z',
+    w: 120, h: 120, x: 0, y: 0, vectorRoundable: true, corner: 0, visible: true };
+  source.elements = [
+    { ...square, id: 'changed-path', vectorD: 'M 7 7 H 93 V 93 H 7 Z M 30 30 H 70 V 70 H 30 Z', corner: 10 },
+    { ...square, id: 'changed-parts', vectorParts: [{ d: 'M 1 1 L 20 20' }] },
+    { ...square, id: 'legacy-over-round', corner: 58 },
+  ];
+  assert.deepEqual(refs(encodeKartochnayaSnapshot(source, options).diagnostics), [
+    ['layer.vector', '/document/elements/0'],
+    ['layer.vector', '/document/elements/1'],
+    ['geometry.vector-corners', '/document/elements/2/corner'],
+  ]);
+});
+
 test('mirrors, active root authority, explicit inactive canvas, and no model writes or extra fields', () => {
   const source = structuredClone(fixtures.geometry);
   source.document.slides[1].width = 13;

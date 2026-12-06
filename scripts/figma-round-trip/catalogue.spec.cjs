@@ -1,0 +1,208 @@
+const { readFile } = require('node:fs/promises');
+const {
+  test, expect, openHome, createDocument, canvasPoint, exportedDocument, exportPNG, records, openLibraryDocument, fixturePath,
+} = require('../../tests/helpers');
+
+const shapes = [
+  { id: 'basic0', name: 'Квадрат', nodeType: 'RECTANGLE', kind: 'rect' },
+  { id: 'basic1', name: 'Скруглённый квадрат', nodeType: 'VECTOR', kind: 'rect' },
+  { id: 'basic2', name: 'Круг', nodeType: 'ELLIPSE', kind: 'ellipse' },
+];
+
+async function insert(page, id) {
+  await page.locator('#dockShapes').click();
+  await page.locator(`[data-tray-shape="${id}"]`).click();
+  await expect(page.locator('#shapeTray')).toBeHidden();
+}
+
+async function inspectorNumber(page, key, value) {
+  const field = page.locator(`#inspector input[data-key="${key}"]`);
+  await field.fill(String(value));
+  await field.press('Enter');
+}
+
+async function openExport(page) {
+  await page.locator('#libraryBtn').click();
+  await page.getByRole('button', { name: 'Экспорт в Figma' }).click();
+}
+
+async function downloadPackage(page) {
+  await openExport(page);
+  const button = page.getByRole('button', { name: 'Скачать .kartofx' });
+  await expect(button).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  expect(await download.failure()).toBeNull();
+  return readFile(await download.path());
+}
+
+async function importPackage(page, bytes) {
+  await page.locator('#brandHomeBtn').click();
+  const [file] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#projectFigmaImportBtn').click()]);
+  await file.setFiles({ name: 'return.kartofx', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
+  await page.getByRole('button', { name: 'Создать копии' }).click();
+  await page.getByRole('button', { name: 'Открыть документ' }).click();
+}
+
+for (const shape of shapes) {
+  test(`${shape.name} from the catalogue stays editable across the exchange`, async ({ page }) => {
+    const { decodeExchange } = await import('../../src/exchange/index.mjs');
+    const { mockHost } = await import('../../integrations/figma/test/host.mjs');
+    const { planImport } = require('../../integrations/figma/src/preflight.ts');
+    const { applyImport } = require('../../integrations/figma/src/import.ts');
+    const { exportPackage } = require('../../integrations/figma/src/export.ts');
+    await openHome(page);
+    await createDocument(page, shape.name);
+    await insert(page, shape.id);
+    await inspectorNumber(page, 'w', 150);
+    await inspectorNumber(page, 'rotation', 23);
+    await inspectorNumber(page, 'strokeWidth', 6);
+    await page.locator('#inspector select[data-key="flipX"]').selectOption('true');
+    if (shape.id === 'basic1') await inspectorNumber(page, 'corner', 19);
+    const source = await exportedDocument(page);
+    expect(source.elements[0]).toMatchObject({ type: 'vector', vectorId: shape.id, w: 150, rotation: 23, flipX: true });
+
+    // Reopen the user's saved layer before exporting, using the same UI command.
+    await page.locator('#brandHomeBtn').click();
+    await expect(page.locator('#homeScreen')).toBeVisible();
+    await openHome(page);
+    await openLibraryDocument(page, source.id);
+    const { image: original } = await exportPNG(page);
+    const bytes = await downloadPackage(page);
+    const sent = decodeExchange(bytes).value;
+    const [leaf] = sent.documents[0].slides[0].nodes;
+    expect(sent.assets).toHaveLength(0);
+    expect(leaf).toMatchObject({ kind: shape.kind, w: 150, name: shape.name, stroke: { width: 6, join: 'ROUND' } });
+    expect(leaf.transform[0][0]).toBeCloseTo(-Math.cos(23 * Math.PI / 180), 12);
+    expect(leaf.transform[1][0]).toBeCloseTo(-Math.sin(23 * Math.PI / 180), 12);
+    if (shape.id === 'basic1') {
+      expect(leaf.corner).toBeCloseTo(19 * source.elements[0].h / 150, 9);
+      expect(leaf.quadraticCorners).toEqual([1, 1]);
+    }
+    expect((await exportedDocument(page)).elements).toEqual(source.elements);
+
+    const { api } = mockHost();
+    const signal = { aborted: false };
+    const plan = await planImport(api, bytes, signal, () => {});
+    expect(applyImport(api, plan, '', () => true, [])).toMatchObject({ count: 1 });
+    const [frame] = api.currentPage.children;
+    const [node] = frame.children;
+    expect(node.type).toBe(shape.nodeType);
+    expect(node.strokeJoin).toBe('ROUND');
+    frame.name = shape.name + ' · Figma';
+    const returned = await exportPackage(api, [frame], signal);
+    await importPackage(page, returned.bytes);
+    const { image: copy } = await exportPNG(page);
+    let differentPixels = 0;
+    for (let i = 0; i < original.data.length; i += 4) {
+      if (Math.abs(original.data[i] - copy.data[i]) > 12) differentPixels++;
+    }
+    expect(differentPixels).toBeLessThan(80); // Allow antialiasing on two equivalent path implementations.
+
+    // Change editable properties in the Figma adapter and through the editor inspector.
+    node.fills = [{ type: 'SOLID', color: { r: .2, g: .4, b: .6 }, opacity: .7 }];
+    node.opacity = .8;
+    const editedInFigma = await exportPackage(api, [frame], signal);
+    if (shape.id === 'basic1') {
+      node.vectorNetwork.segments[1].tangentStart.x += 3;
+      await expect(exportPackage(api, [frame], signal)).rejects.toMatchObject({
+        code: 'export.unsupported', layerName: shape.name, detail: 'vector contour or paint',
+      });
+    }
+    await importPackage(page, editedInFigma.bytes);
+    const imported = await exportedDocument(page);
+    const [layer] = imported.elements;
+    expect(layer).toMatchObject({ fill: '#336699', fillOpacity: 70, opacity: 80, strokeJoin: 'round' });
+    expect(layer.id).not.toBe(source.elements[0].id);
+    await page.locator(`#layers [data-sort="${layer.id}"] .layer-name`).click();
+    await inspectorNumber(page, 'w', 160);
+    if (shape.id === 'basic1') await inspectorNumber(page, 'corner', 25);
+    const final = decodeExchange(await downloadPackage(page)).value;
+    expect(final.documents[0].slides[0].nodes[0]).toMatchObject({ w: 160, opacity: .8,
+      fill: { color: '#336699', opacity: .7 }, ...(shape.id === 'basic1' && { corner: 25, quadraticCorners: [1, 1] }) });
+    expect((await records(page, 'docs')).find(doc => doc.id === source.id).elements).toEqual(source.elements);
+  });
+}
+
+test('a catalogue contour outside the profile names the layer and keeps codes in details', async ({ page }) => {
+  await openHome(page);
+  await createDocument(page, 'Проверка диагностики');
+  await insert(page, 'basic3');
+  const name = page.locator('#inspector input[data-key="name"]');
+  await name.fill('Мой контур');
+  await name.press('Enter');
+  await openExport(page);
+  await expect(page.locator('#figmaExchangeIssues')).toContainText('Мой контур');
+  await expect(page.locator('#figmaExchangeIssues')).not.toContainText('layer.vector');
+  await expect(page.locator('#figmaExchangeMessages')).toBeHidden();
+  await page.locator('#figmaExchangeDetails summary').click();
+  await expect(page.locator('#figmaExchangeMessages')).toContainText('layer.vector · /document/elements/0');
+  await expect(page.locator('#figmaExchangeConfirm')).toBeHidden();
+});
+
+test('active card canvas exports UI-created text, photo and group properties', async ({ page }) => {
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  await openHome(page);
+  await page.locator('#fontInput').setInputFiles(fixturePath('fonts/NimbusSans-Regular.otf'));
+  await expect.poll(async () => (await records(page, 'fonts')).length).toBe(1);
+  await createDocument(page, 'Аудит обмена');
+  await insert(page, 'basic2');
+  await page.locator('#newCardBtn').click();
+  await page.locator('#seriesSidebarAdd').click();
+  await page.locator('#seriesCreateBlank').click();
+
+  const content = 'First item\nSecond item';
+  await page.keyboard.press('t');
+  const start = await canvasPoint(page, 32, 36);
+  const end = await canvasPoint(page, 260, 112);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 5 });
+  await page.mouse.up();
+  const textBox = page.locator('#inlineWysiwyg:visible,#inlineText:visible');
+  await textBox.pressSequentially('First item');
+  await textBox.press('Enter');
+  await textBox.pressSequentially('Second item');
+  await textBox.press('Control+Enter');
+  await expect(textBox).toBeHidden();
+  await page.locator('#inspector [data-font-open]').click();
+  await page.locator('#inspector [data-font-option="Nimbus Sans"]').click();
+  await page.locator('#inspector [data-list-kind="bullet"]').click();
+  // The list gallery opens after applying the standard marker.
+  await page.locator('#listStylePanel').press('Escape');
+  const [photo] = await Promise.all([
+    page.waitForEvent('filechooser'), page.locator('.dock-tool[data-add="image"]').click(),
+  ]);
+  await photo.setFiles(fixturePath('sample.png'));
+  await page.locator('#inspector select[data-key="imageFit"]').selectOption('fit');
+  await insert(page, 'basic0');
+  const source = await exportedDocument(page);
+  const [text, image, square] = source.elements;
+  expect(source).toMatchObject({ type: 'card', activeSlideIndex: 1 });
+  expect(source.slides[0].elements[0].vectorId).toBe('basic2');
+  const starts = [0, text.text.indexOf('\n') + 1];
+  expect(text).toMatchObject({ type: 'text', text: content, fontFamily: 'Nimbus Sans',
+    paragraphRuns: starts.map(start => ({ start, style: { listKind: 'bullet' } })) });
+  expect(image).toMatchObject({ type: 'image', imageFit: 'fit' });
+  await page.locator(`#layers [data-sort="${image.id}"] .layer-name`).click({ modifiers: ['Control'] });
+  await page.keyboard.press('Control+g');
+  const groupRow = page.locator('#layers [data-group-id]');
+  await expect(groupRow).toHaveCount(1);
+  await groupRow.getByRole('button', { name: 'Заблокировать группу' }).click();
+  await groupRow.getByRole('button', { name: 'Скрыть группу' }).click();
+  const grouped = await exportedDocument(page);
+  const { value } = decodeExchange(await downloadPackage(page));
+  expect(value.documents).toHaveLength(1);
+  expect(value.documents[0].slides).toHaveLength(1);
+  expect(value.documents[0].slides[0].background).toEqual({ color: source.background, opacity: 1 });
+  expect(value.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'snapshot.single-canvas' })]));
+  const [textNode, group] = value.documents[0].slides[0].nodes;
+  expect(textNode).toMatchObject({ id: text.id, kind: 'text', text: {
+    value: text.text, base: { font: { family: 'Nimbus Sans', style: 'Regular' } },
+    paragraphs: starts.map(start => ({ start, list: 'UNORDERED' })),
+  } });
+  expect(group).toMatchObject({ id: grouped.groups[0].id, kind: 'group', locked: true, visible: false, children: [
+    { id: image.id, kind: 'rect', image: { mode: 'FIT' } }, { id: square.id, kind: 'rect' },
+  ] });
+  expect(value.assets).toHaveLength(1);
+  expect(value.assets[0]).toMatchObject({ mime: 'image/png' });
+});

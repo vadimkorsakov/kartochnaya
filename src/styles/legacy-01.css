@@ -2366,3 +2366,11 @@ html,body{background:#1e1f27!important;}
  #mobilePropertyUI .mp-effect-grid{grid-template-columns:repeat(7,minmax(0,1fr))}
  #mobilePropertyUI .mp-text-number:has(.mp-spacing-reset){grid-template-columns:minmax(78px,100px) minmax(0,1fr) 56px 40px}
 }
+
+#figmaExchangeDialog{width:min(580px,calc(100% - 24px));height:auto;max-height:calc(100dvh - 24px)}
+#figmaExchangeDialog .backup-content:has(ul:empty):not(:has(details:not([hidden]),#figmaExchangeDestination:not([hidden]),#figmaExchangeFonts:not(:empty))){display:none}
+#figmaExchangeDialog .backup-content li{margin-block:5px;overflow-wrap:anywhere}
+#figmaExchangeDialog label{display:block;min-height:0;margin-top:12px}
+#figmaExchangeDialog #figmaExchangeMessages {color:#cdb3ee;overflow-wrap:anywhere}
+#figmaExchangeDialog #figmaExchangeIssues {overflow-wrap:anywhere}
+#figmaExchangeDialog .backup-header,#figmaExchangeDialog .backup-content,#figmaExchangeDialog .backup-status,#figmaExchangeDialog .backup-actions{padding-inline:16px}

@@ -13,6 +13,15 @@ export function verifyClassicJavaScript(code) {
   new vm.Script(code, { filename: 'kartochnaya.bundle.js' });
 }
 
+async function rasterNotices() {
+  const sources = ['../node_modules/jpeg-js/LICENSE', '../node_modules/pako/LICENSE', './exchange/licenses/Apache-2.0.txt'];
+  const [jpeg, pako, apache] = await Promise.all(sources.map(file => readFile(new URL(file, import.meta.url), 'utf8')));
+  return '\n/*!\n' + [
+    'jpeg-js 0.4.4', jpeg, 'pako 2.1.0', pako,
+    'jpeg-js/lib/decoder.js · Copyright 2011 notmasteryet · Apache-2.0', apache,
+  ].map(text => text.trim()).join('\n\n').replaceAll('*/', '* /') + '\n*/\n';
+}
+
 export async function bundleJavaScript(directory = sourceRoot, { transformEditor } = {}) {
   const result = await build({
     entryPoints: ['editor.js'],
@@ -40,7 +49,8 @@ export async function bundleJavaScript(directory = sourceRoot, { transformEditor
       throw new Error('Unresolved JavaScript source marker');
     }
   }
-  const code = result.outputFiles[0].text;
+  const containsRasterDecoder = Object.keys(result.metafile.inputs).some(path => path.endsWith('/jpeg-js/lib/decoder.js'));
+  const code = result.outputFiles[0].text + (containsRasterDecoder ? await rasterNotices() : '');
   verifyClassicJavaScript(code);
   return { code: Buffer.from(code), metafile: result.metafile };
 }

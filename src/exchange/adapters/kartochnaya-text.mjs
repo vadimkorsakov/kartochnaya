@@ -21,7 +21,7 @@ function getFace(style, fonts, path, report) {
   const key = weight + ':' + fontStyle;
   const custom = fonts.custom.has(family.toLowerCase());
   const face = fonts.resolve?.({ family, weight, style: fontStyle, custom }) ??
-    (!custom ? builtinFaces.get(family)?.[key] : undefined);
+    (!custom && !fonts.strict ? builtinFaces.get(family)?.[key] : undefined);
   if (typeof face !== 'string' || !face.trim() || face.length > 200 || family.length > 200) {
     report.error('text.face-unresolved', path, (family + ' / ' + key).slice(0, 200));
     return { family, style: '' };
@@ -121,7 +121,8 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
   }
   const align = ({ __proto__: null, center: 'CENTER', right: 'RIGHT', justify: 'JUSTIFIED' })[layer.textAlign] ?? 'LEFT';
   const vertical = ({ __proto__: null, middle: 'CENTER', bottom: 'BOTTOM' })[layer.verticalAlign] ?? 'TOP';
-  return { value, base, runs, align, vertical, ...(paragraphs.length && { paragraphs }) };
+  return { value, base, runs, align, vertical, ...(layer.exchangeTextClip === true && { clip: true }),
+    ...(paragraphs.length && { paragraphs }) };
 }
 
 function projectLists(layer, value, path, report) {

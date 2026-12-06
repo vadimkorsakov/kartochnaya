@@ -160,6 +160,34 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
       get() { return fontName; },
       set(value) { fontName = resolveFace(value); },
     });
+    if (type === 'VECTOR') {
+      Object.defineProperty(node, 'vectorPaths', {
+        set([path]) {
+          const tokens = path.data.split(' ');
+          const point = () => ({ x: Number(tokens.shift()), y: Number(tokens.shift()) });
+          if (tokens.shift() !== 'M') throw new Error('Expected initial vector vertex');
+          const vertices = [point()], segments = [];
+          for (let command = tokens.shift(); command !== 'Z'; command = tokens.shift()) {
+            if (command !== 'L' && command !== 'Q') throw new Error('Unexpected vector command');
+            const control = command === 'Q' ? point() : undefined;
+            const end = point(), first = vertices[0], start = vertices.length - 1;
+            const segment = { start, end: end.x === first.x && end.y === first.y ? 0 : vertices.length };
+            const tangent = p => ({ x: (control.x - p.x) * 2 / 3, y: (control.y - p.y) * 2 / 3 });
+            if (control) {
+              segment.tangentStart = tangent(vertices[start]);
+              segment.tangentEnd = tangent(end);
+            }
+            segments.push(segment);
+            if (segment.end) vertices.push(end);
+          }
+          node.vectorNetwork = { vertices, segments, regions: [{
+            windingRule: path.windingRule, loops: [segments.map((_, i) => i)],
+            get fills() { return node.fills; },
+          }] };
+          node.resize(Math.max(...vertices.map(p => p.x)), Math.max(...vertices.map(p => p.y)));
+        },
+      });
+    }
     nodes.push(node);
     if (parent) parent.children.splice(index, 0, node);
     return node;
@@ -181,7 +209,7 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
     showUI() {}, get currentPage() { return page; },
     on(type, callback) { handlers.set(type, callback); },
     createFrame: () => create('FRAME'), createRectangle: () => create('RECTANGLE'),
-    createEllipse: () => create('ELLIPSE'), createText: () => create('TEXT'),
+    createEllipse: () => create('ELLIPSE'), createText: () => create('TEXT'), createVector: () => create('VECTOR'),
     async listAvailableFontsAsync() { stats.fontsLists++; return fonts; },
     async loadFontAsync(font) {
       stats.loads.push(font);

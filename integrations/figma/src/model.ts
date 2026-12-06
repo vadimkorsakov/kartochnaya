@@ -18,18 +18,20 @@ type Common = { id: string; name: string; visible: boolean; locked: boolean };
 type Leaf = Common & { w: number; h: number; transform: Matrix; opacity: number };
 export type ImageRef = { id: string; mode: 'FIT' | 'FILL' | 'CROP'; transform?: Matrix };
 export type Shape = Leaf & {
-  kind: 'rect' | 'ellipse'; fill?: Solid; stroke?: Solid & { width: number }; corner?: number; image?: ImageRef;
+  kind: 'rect' | 'ellipse'; fill?: Solid; stroke?: Solid & { width: number; join?: 'ROUND' };
+  corner?: number; quadraticCorners?: [number, number]; image?: ImageRef;
 };
 export type Node = (Common & { kind: 'group'; children: Node[] }) | Shape | (Leaf & { kind: 'text'; text: Text });
 export type Slide = { id: string; name: string; width: number; height: number; background?: Solid; nodes: Node[] };
+export const TEMPLATE_FRAME = 'kartofx-template';
 export type Document = { id: string; name: string; kind: 'card' | 'template'; slides: Slide[] };
 export type Asset = { id: string; mime: 'image/png' | 'image/jpeg'; bytes: Uint8Array; width: number; height: number };
-export type Diagnostic = { code: string; path: string; detail?: string };
+export type Diagnostic = { code: string; path: string; detail?: string; layerName?: string };
 export type Packet = { producer: { id: string; version: string }; documents: Document[]; assets: Asset[]; diagnostics: Diagnostic[] };
 export const fontKey = ({ family, style }: Font) => JSON.stringify([family, style]);
 
 export class GateError extends Error {
-  constructor(public code: string, public path = '', public detail?: string) { super(code); }
+  constructor(public code: string, public path = '', public detail?: string, public layerName?: string) { super(code); }
 }
 
 export function asDiagnostic(error: unknown, fallback = 'host.failure'): Diagnostic {
@@ -42,6 +44,7 @@ export function asDiagnostic(error: unknown, fallback = 'host.failure'): Diagnos
       code: error.code.slice(0, 80),
       path: 'path' in error && typeof error.path === 'string' ? error.path.slice(0, 512) : '',
       ...('detail' in error && typeof error.detail === 'string' ? { detail: error.detail.slice(0, 320) } : {}),
+      ...('layerName' in error && typeof error.layerName === 'string' ? { layerName: error.layerName.slice(0, 320) } : {}),
     };
   }
   return { code: fallback, path: '' };

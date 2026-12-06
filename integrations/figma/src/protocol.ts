@@ -49,7 +49,9 @@ const bytes = (v: unknown): v is Uint8Array => probeBytes(v) && v.length <= CHUN
 const font = object({ family: length(200, 1), style: length(200, 1) });
 const mapping = object({ from: font, to: font });
 const missing = object({ face: font, reason: equal('family', 'style', 'load') });
-const diagnostic = object({ code: pattern(/^[a-z][a-z0-9.-]{0,79}$/), path: length(512), detail: optional(length(320)) });
+const diagnostic = object({
+  code: pattern(/^[a-z][a-z0-9.-]{0,79}$/), path: length(512), detail: optional(length(320)), layerName: optional(length(320)),
+});
 const summary = object({
   documents: array(object({ name: length(400), slides: array(object({
     name: length(400), width: integer(1, 8192), height: integer(1, 8192),

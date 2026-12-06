@@ -4,7 +4,8 @@ export const EXCHANGE_FORMAT = 'kartochnaya-figma-exchange';
 export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
 export const TYPOGRAPHY_VERSION = Object.freeze({ major: 1, minor: 1 });
 const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
-const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...TYPOGRAPHY_CAPABILITIES]);
+const PROFILE_CAPABILITIES = [...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join'];
+const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...PROFILE_CAPABILITIES]);
 
 function hasUnderline(text) {
   return Boolean(text.base.underline || text.runs.some(run => run.underline));
@@ -15,24 +16,26 @@ export function typographyEnvelope(documents, capabilities = []) {
   const requiredCapabilities = new Set(capabilities);
   function visit(node) {
     if (node.kind === 'group') node.children.forEach(visit);
+    if (node.quadraticCorners) requiredCapabilities.add('shape.quadratic-corners');
+    if (node.stroke?.join === 'ROUND') requiredCapabilities.add('shape.round-stroke-join');
     if (node.kind !== 'text') return;
     if (node.text.clip) requiredCapabilities.add('text.clip');
     if (node.text.paragraphs) requiredCapabilities.add('text.lists');
     if (hasUnderline(node.text)) requiredCapabilities.add('text.underline');
   }
   for (const document of documents) for (const slide of document.slides) slide.nodes.forEach(visit);
-  const version = TYPOGRAPHY_CAPABILITIES.some(capability => requiredCapabilities.has(capability)) ? TYPOGRAPHY_VERSION : EXCHANGE_VERSION;
+  const version = PROFILE_CAPABILITIES.some(capability => requiredCapabilities.has(capability)) ? TYPOGRAPHY_VERSION : EXCHANGE_VERSION;
   return { version, minReader: version, requiredCapabilities: [...requiredCapabilities] };
 }
 
-export function requireTypography(context, capability, path) {
+export function requireProfileCapability(context, capability, path) {
   if (!context.capabilities.has(capability)) fail('capability.required', path, capability);
-  context.usedTypography.add(capability);
+  context.usedProfileCapabilities.add(capability);
 }
 
-export function checkTypographyUsage(context) {
-  for (const capability of TYPOGRAPHY_CAPABILITIES) {
-    if (context.capabilities.has(capability) && !context.usedTypography.has(capability)) {
+export function checkProfileUsage(context) {
+  for (const capability of PROFILE_CAPABILITIES) {
+    if (context.capabilities.has(capability) && !context.usedProfileCapabilities.has(capability)) {
       fail('capability.unused', '/requiredCapabilities', capability);
     }
   }
@@ -133,19 +136,24 @@ const definitions = {
   node: { oneOf: [ref('group'), ref('rect'), ref('ellipse'), ref('textNode')] },
   group: record({
     kind: { const: 'group' }, ...common, children: array(ref('node')),
-    w: false, h: false, transform: false, opacity: false, text: false, image: false, fill: false, stroke: false, corner: false,
+    w: false, h: false, transform: false, opacity: false, text: false, image: false, fill: false, stroke: false,
+    corner: false, quadraticCorners: false,
   }, [...commonKeys, 'children']),
   rect: record({
-    kind: { const: 'rect' }, ...graphic, corner: number(0, 25_000), children: false, text: false,
+    kind: { const: 'rect' }, ...graphic, corner: number(0, 25_000), quadraticCorners: array(number(0, 1), 2, 2),
+    children: false, text: false,
   }, leafKeys),
-  ellipse: record({ kind: { const: 'ellipse' }, ...graphic, children: false, text: false, corner: false }, leafKeys),
+  ellipse: record({
+    kind: { const: 'ellipse' }, ...graphic, children: false, text: false, corner: false, quadraticCorners: false,
+  }, leafKeys),
   textNode: record({
-    kind: { const: 'text' }, ...leaf, text: ref('text'), children: false, image: false, corner: false, fill: false, stroke: false,
+    kind: { const: 'text' }, ...leaf, text: ref('text'), children: false, image: false, corner: false,
+    quadraticCorners: false, fill: false, stroke: false,
   }, [...leafKeys, 'text']),
   matrix: array(matrixRow, 2, 2),
   solid: record({ color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1) }, ['color', 'opacity']),
   stroke: record({
-    color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1), width: number(0, 4096),
+    color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1), width: number(0, 4096), join: { const: 'ROUND' },
   }, ['color', 'opacity', 'width']),
   image: record({
     id: assetId, mode: enumeration('FIT', 'FILL', 'CROP'), transform: ref('matrix'),
@@ -321,13 +329,13 @@ export function checkEnvelope(envelope, context) {
     if (seen.has(capability)) fail('capability.duplicate', path);
     seen.add(capability);
   }
-  const needsTypography = TYPOGRAPHY_CAPABILITIES.some(capability => seen.has(capability));
-  if (needsTypography && (minReader.minor < TYPOGRAPHY_VERSION.minor || version.minor < TYPOGRAPHY_VERSION.minor)) {
+  const needsProfile = PROFILE_CAPABILITIES.some(capability => seen.has(capability));
+  if (needsProfile && (minReader.minor < TYPOGRAPHY_VERSION.minor || version.minor < TYPOGRAPHY_VERSION.minor)) {
     fail('capability.version', '/requiredCapabilities');
   }
-  if (!needsTypography && minReader.minor === TYPOGRAPHY_VERSION.minor) fail('version.unsupported', '/version');
+  if (!needsProfile && minReader.minor === TYPOGRAPHY_VERSION.minor) fail('version.unsupported', '/version');
   context.capabilities = seen;
-  context.usedTypography = new Set();
+  context.usedProfileCapabilities = new Set();
   requiredCapabilities.sort();
   cap(diagnostics.length + context.warnings.length, context.limits.diagnostics, '/diagnostics', 'diagnostics');
 }

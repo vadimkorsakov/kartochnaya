@@ -1,0 +1,229 @@
+import { planKartochnayaImport, stageKartochnayaDocuments, exchangeFontKey } from '../exchange/adapters/kartochnaya-import.mjs';
+import { describeExchangeDiagnostic } from '../exchange/adapters/kartochnaya-diagnostics.mjs';
+import { createBrowserExchangeFonts } from '../exchange/adapters/browser-fonts.mjs';
+import { validateBrowserRaster } from '../exchange/adapters/browser-raster.mjs';
+
+const MiB = 1024 ** 2;
+const errorText = {
+  ConstraintError: 'Занят идентификатор нового документа. Повторите импорт.',
+  QuotaExceededError: 'В браузере недостаточно места для новых документов.',
+  AbortError: 'Браузер прервал сохранение. Попробуйте ещё раз.',
+  InvalidStateError: 'Хранилище закрыто. Перезагрузите приложение и повторите импорт.',
+};
+
+export function installFigmaExchange({
+  getProjects, getFonts, getProjectId, getContext, getReservedIds, generateId,
+  createExport, saveDocuments, publishDocuments, openDocument, download, report,
+}) {
+  const get = id => document.getElementById(id);
+  const dialog = get('figmaExchangeDialog');
+  const input = get('figmaExchangeInput');
+  const status = get('figmaExchangeStatus');
+  const title = get('figmaExchangeTitle');
+  const summary = get('figmaExchangeItems');
+  const issues = get('figmaExchangeIssues');
+  const details = get('figmaExchangeDetails');
+  const messages = get('figmaExchangeMessages');
+  const fontFields = get('figmaExchangeFonts');
+  const destination = get('figmaExchangeDestination');
+  const project = get('figmaExchangeProject');
+  const close = get('figmaExchangeClose');
+  const cancel = get('figmaExchangeCancel');
+  const confirm = get('figmaExchangeConfirm');
+  let active;
+  const current = session => active === session && !session.controller.signal.aborted;
+  const item = (parent, tag, text) => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    parent.append(node);
+    return node;
+  };
+
+  function showDiagnostics(diagnostics) {
+    issues.replaceChildren();
+    messages.replaceChildren();
+    issues.hidden = details.hidden = !diagnostics.length;
+    details.querySelector('summary').textContent = 'Подробности проверки (' + diagnostics.length + ')';
+    details.open = false;
+    for (const entry of diagnostics) {
+      item(issues, 'li', describeExchangeDiagnostic(entry));
+      item(messages, 'li', [entry.layerName, entry.code, entry.path, entry.detail].filter(Boolean).join(' · '));
+    }
+  }
+
+  function showFailure(session, error) {
+    if (!current(session)) return;
+    if (error.diagnostic) {
+      showDiagnostics([error.diagnostic]);
+      status.textContent = describeExchangeDiagnostic(error.diagnostic);
+    } else {
+      status.textContent = errorText[error.name] ?? 'Операцию не удалось завершить. Попробуйте ещё раз.';
+      showDiagnostics([{ severity: 'error', code: error.name || 'Error', detail: error.message }]);
+    }
+    cancel.textContent = 'Закрыть';
+    close.disabled = cancel.disabled = false;
+    confirm.hidden = true;
+    session.phase = 'failed';
+  }
+
+  function reset(operation, text) {
+    if (active) return;
+    const session = { controller: new AbortController(), phase: 'preparing', context: getContext() };
+    active = session;
+    title.textContent = operation;
+    status.textContent = text;
+    summary.replaceChildren();
+    fontFields.replaceChildren();
+    showDiagnostics([]);
+    destination.hidden = confirm.hidden = true;
+    close.disabled = cancel.disabled = project.disabled = false;
+    cancel.textContent = 'Отмена';
+    confirm.onclick = null;
+    dialog.showModal();
+    return session;
+  }
+
+  function dismiss() {
+    if (active?.phase === 'commit') return;
+    active?.controller.abort();
+    active = undefined;
+    confirm.onclick = null;
+    project.onchange = null;
+    fontFields.replaceChildren();
+    dialog.close();
+  }
+  close.onclick = cancel.onclick = dismiss;
+  dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
+  window.addEventListener('pagehide', dismiss);
+
+  async function importFile(file) {
+    const session = reset('Импорт из Figma', 'Проверяем файл…');
+    if (!session) return;
+    const { signal } = session.controller;
+    try {
+      // Draw the progress state before synchronous ZIP validation.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const plan = await planKartochnayaImport(file, {
+        signal, validatePixels: validateBrowserRaster, progress(phase, count, total) {
+          if (current(session) && phase === 'pixels') status.textContent = `Проверяем изображения ${count} из ${total}…`;
+        },
+      });
+      if (!current(session)) return;
+      status.textContent = 'Проверяем шрифты…';
+      const catalog = createBrowserExchangeFonts(getFonts());
+      const faces = new Map(), missing = [];
+      await Promise.all(plan.requiredFonts.map(async font => {
+        const match = await catalog.resolve(font);
+        if (match) faces.set(exchangeFontKey(font), match);
+      }));
+      for (const font of plan.requiredFonts) if (!faces.has(exchangeFontKey(font))) missing.push(font);
+      const choices = missing.length ? await catalog.choices() : [];
+      if (!current(session)) return;
+      for (const { title, type, slides } of plan.documents) {
+        const dims = slides.map(({ label, width, height }) => (slides.length > 1 ? label + ' · ' : '') + width + ' × ' + height);
+        item(summary, 'li', (type === 'card' ? 'Карточка' : 'Шаблон') + ' «' + (title || 'Без названия') + '» · ' + dims.join(', '));
+      }
+      showDiagnostics([...plan.diagnostics, ...missing.map(font => ({
+        severity: 'warning', code: 'import.font-missing', path: font.path, detail: font.family + ' / ' + font.style,
+      }))]);
+      project.replaceChildren();
+      for (const { id, name } of getProjects()) {
+        const option = item(project, 'option', name);
+        option.value = id;
+      }
+      project.value = getProjectId();
+      destination.hidden = false;
+      const selections = missing.map(font => {
+        const row = item(fontFields, 'label', 'Замена для ' + font.family + ' / ' + font.style);
+        const select = item(row, 'select', '');
+        item(select, 'option', 'Выберите начертание').value = '';
+        choices.forEach(({ family, face }, i) => { item(select, 'option', family + ' / ' + face).value = String(i); });
+        return { font, select };
+      });
+      function updateConfirm() {
+        confirm.disabled = !project.value || selections.some(({ select }) => !select.value);
+      }
+      project.onchange = updateConfirm;
+      for (const { select } of selections) select.onchange = updateConfirm;
+      session.phase = 'review';
+      confirm.hidden = false;
+      confirm.textContent = 'Создать копии';
+      updateConfirm();
+      status.textContent = (missing.length ? 'Выберите замену для недоступных начертаний. ' : '') +
+        (missing.length && !choices.length ? 'Загрузите нужный шрифт в разделе «Мои шрифты» и откройте файл снова. ' : '') +
+        `Размер после подготовки — до ${(plan.estimate.storedBytes / MiB).toFixed(1)} МиБ.`;
+
+      confirm.onclick = async () => {
+        if (!current(session) || session.phase !== 'review' || confirm.disabled) return;
+        session.phase = 'staging';
+        confirm.disabled = project.disabled = true;
+        for (const { font, select } of selections) {
+          select.disabled = true;
+          faces.set(exchangeFontKey(font), choices[Number(select.value)]);
+        }
+        try {
+          const selected = project.value;
+          const target = getProjects().find(entry => entry.id === selected);
+          if (!target) throw Object.assign(new Error('Проект недоступен'), { diagnostic: { code: 'import.destination', path: '/project' } });
+          const { id, createdAt, name } = target;
+          status.textContent = 'Подготавливаем редактируемые копии…';
+          await new Promise(resolve => setTimeout(resolve, 0));
+          const documents = await stageKartochnayaDocuments(plan, {
+            signal, projectId: id, generateId, reservedIds: getReservedIds(), faces,
+            progress(phase, count, total) {
+              if (current(session)) status.textContent = `Подготавливаем изображения ${count} из ${total}…`;
+            },
+          });
+          if (!current(session)) return;
+          status.textContent = 'Проверяем проект и сохраняем текущие изменения…';
+          await saveDocuments({ id, createdAt }, documents, session.context, signal, () => {
+            session.phase = 'commit';
+            close.disabled = cancel.disabled = true;
+            status.textContent = 'Сохраняем копии в хранилище…';
+          });
+          session.phase = 'saved';
+          publishDocuments(documents);
+          status.textContent = `Создано документов — ${documents.length}. Проект «${name}».`;
+          close.disabled = cancel.disabled = false;
+          cancel.textContent = 'Готово';
+          confirm.disabled = false;
+          confirm.textContent = documents.length > 1 ? 'Открыть первый документ' : 'Открыть документ';
+          confirm.onclick = () => { dismiss(); openDocument(documents[0]); };
+        } catch (error) { showFailure(session, error); }
+
+      };
+    } catch (error) { showFailure(session, error); }
+  }
+
+  async function exportFile() {
+    const session = reset('Экспорт в Figma', 'Подготавливаем активный холст…');
+    if (!session) return;
+    try {
+      const result = await createExport(session.controller.signal);
+      if (!current(session)) return;
+      showDiagnostics(result.diagnostics);
+      if (!result.ok) {
+        status.textContent = 'Экспорт остановлен. Проверьте сообщения о слоях и документе.';
+        cancel.textContent = 'Закрыть';
+        return;
+      }
+      status.textContent = result.name + ' готов к скачиванию.';
+      confirm.disabled = confirm.hidden = false;
+      confirm.textContent = 'Скачать .kartofx';
+      confirm.onclick = () => {
+        download(new Blob([result.bytes], { type: 'application/zip' }), result.name);
+        dismiss();
+      };
+    } catch (error) { showFailure(session, error); }
+  }
+
+  input.onchange = () => {
+    const file = input.files[0];
+    input.value = '';
+    if (file) void importFile(file);
+  };
+  return {
+    chooseFile() { if (!active) input.click(); },
+    exportFile() { if (!active) void exportFile(); else report('Операция с Figma уже открыта'); },
+  };
+}

@@ -81,7 +81,12 @@ async function assertSourceContracts(directory = sourceRoot) {
     if (complete.has(file)) return;
     const input = metafile.inputs[file];
     assert.ok(input, `Unresolved build input: ${file}`);
-    assert.equal(input.format, 'esm', `Real ESM input: ${file}`);
+    // The pinned JPEG pixel decoder is a bundled, dependency-free CommonJS leaf.
+    // The editor and every other input still use the static ESM graph.
+    if (/(^|\/)node_modules\/jpeg-js\/lib\/decoder\.js$/.test(file)) {
+      assert.equal(input.format, 'cjs');
+      assert.deepEqual(input.imports, []);
+    } else assert.equal(input.format, 'esm', `Real ESM input: ${file}`);
     active.add(file);
     for (const edge of input.imports) {
       assert.ok(!edge.external, `External dependency: ${edge.path}`);

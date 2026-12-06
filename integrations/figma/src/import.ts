@@ -1,7 +1,8 @@
-import { asDiagnostic, fontKey, GateError, inverse, multiply, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
+import { asDiagnostic, fontKey, GateError, inverse, multiply, TEMPLATE_FRAME, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
 import { observeNamedFace } from './fonts.ts';
 import { CLIP_TEXT_BOX, measureTextBox } from './text-box.ts';
 import { assignListText, writeLists } from './lists.ts';
+import { readQuadraticRectangle, writeQuadraticRectangle } from './quadratic-rectangle.ts';
 import type { Plan } from './preflight.ts';
 import type { Fault, Metric } from './protocol.ts';
 
@@ -58,16 +59,27 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
   if (node.characters !== text.value) throw new GateError('projection.text-value');
 }
 
-function writeShape(node: RectangleNode | EllipseNode, item: Shape, imageHashes: Plan['images']) {
-  node.resize(item.w, item.h);
+function writeShape(node: RectangleNode | EllipseNode | VectorNode, item: Shape, imageHashes: Plan['images'], path: string) {
+  if (node.type === 'VECTOR') {
+    writeQuadraticRectangle(node, { ...item, corner: item.corner!, quadraticCorners: item.quadraticCorners! });
+  } else node.resize(item.w, item.h);
   if (node.type === 'RECTANGLE' && item.corner !== undefined) node.cornerRadius = item.corner;
   node.fills = item.fill ? [paint(item.fill)] : [];
+  node.strokes = [];
   if (item.stroke) {
     node.strokes = [paint(item.stroke)];
     node.strokeAlign = 'CENTER';
+    node.strokeJoin = item.stroke.join ?? 'MITER';
     node.strokeWeight = item.stroke.width;
   }
   if (item.image) node.fills = [{ type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)! }];
+  if (node.type === 'VECTOR') {
+    const observed = readQuadraticRectangle(node, Boolean(item.fill));
+    const expected = item.quadraticCorners!;
+    if (!observed || [item.w, item.h].some((size, axis) =>
+      Math.abs(observed.corner * observed.quadraticCorners[axis] - item.corner! * expected[axis]) *
+        size / Math.min(item.w, item.h) > .001)) throw new GateError('projection.vector-corners', path, undefined, item.name);
+  }
 }
 
 function projectionMatches(expected: Matrix, actual: Matrix, w: number, h: number) {
@@ -102,13 +114,14 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
     requireCurrent();
     const center = api.viewport.center;
     let x = center.x;
-    const slides = plan.documents.flatMap(document => document.slides);
-    for (const [index, slide] of slides.entries()) {
+    const slides = plan.documents.flatMap(({ kind, slides }) => slides.map(slide => ({ kind, slide })));
+    for (const [index, { kind, slide }] of slides.entries()) {
       requireCurrent();
       path = '/canvases/' + index;
       const frame = remember(api.createFrame());
       frame.resize(slide.width, slide.height);
       frame.name = slide.name;
+      if (kind === 'template') frame.setPluginData(TEMPLATE_FRAME, '1');
       frame.fills = slide.background ? [paint(slide.background)] : [];
       frame.clipsContent = true;
       frame.x = x;
@@ -127,7 +140,7 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
           node = group;
         } else {
           const leaf = remember(item.kind === 'text' ? api.createText() :
-            item.kind === 'ellipse' ? api.createEllipse() : api.createRectangle());
+            item.kind === 'ellipse' ? api.createEllipse() : item.quadraticCorners ? api.createVector() : api.createRectangle());
           frame.appendChild(leaf);
           injected('append');
           node = leaf;
@@ -154,7 +167,7 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
               leaf.resize(item.w, item.h);
               leaf.textAlignVertical = item.text.vertical;
             }
-          } else writeShape(leaf as RectangleNode | EllipseNode, item as Shape, plan.images);
+          } else writeShape(leaf as RectangleNode | EllipseNode | VectorNode, item as Shape, plan.images, at);
           node.relativeTransform = item.transform;
           node.opacity = item.opacity;
           expected.push({ path: at, spec: item, node });
@@ -170,7 +183,7 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
       for (const { path, spec, node } of expected) {
         if (Math.abs(node.width - spec.w) > 0.02 || Math.abs(node.height - spec.h) > 0.02 ||
             !projectionMatches(spec.transform, multiply(toCanvas, node.absoluteTransform), spec.w, spec.h)) {
-          throw new GateError('projection.host-transform', path);
+          throw new GateError('projection.host-transform', path, undefined, spec.name);
         }
       }
     }

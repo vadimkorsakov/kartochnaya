@@ -23,6 +23,7 @@ if (!relay.contentWindow.relay) await new Promise(resolve => relay.addEventListe
 const events = [], sent = [];
 const host = mockHost({ imageBytes: binary, send: message => {
   events.push({ ...message, bytes: message.bytes?.length });
+  if (window.holdBenchmark && message.kind === 'sha-benchmark-result') { window.heldBenchmark = message; return; }
   if (window.dropAck && message.kind === 'ack') { window.dropAck = false; return; }
   relay.contentWindow.relay(frame.contentWindow, message);
 }});
@@ -42,6 +43,10 @@ window.addEventListener('message', evt => {
   if (evt.source === frame.contentWindow && payload) {
     sent.push({ ...payload, bytes: payload.bytes?.length });
     figma.ui.onmessage(payload);
+    if (payload.kind === 'cancel' && window.heldBenchmark) {
+      relay.contentWindow.relay(frame.contentWindow, window.heldBenchmark);
+      window.heldBenchmark = undefined;
+    }
   }
 });
 frame.src = '/ui.html';
@@ -172,22 +177,109 @@ try {
   assert.ok(await ui.locator('#download').isHidden());
   scenarios.push('real downloads and no stale download on context/error');
 
-  for (const mib of [1, 4, 8, 16, 24]) {
+  await page.evaluate(() => host.select([host.nodes.find(node => node.type === 'TEXT' && !node.removed)]));
+  await ui.locator('#inspect').click();
+  await wait('Диагностика текстового слоя готова');
+  const inspection = JSON.parse(await ui.locator('#report').textContent());
+  assert.equal(inspection.uniformFont.family, 'Inter');
+  assert.ok(inspection.utf16Units > 0);
+  assert.ok(inspection.ranges.every(item => !Object.hasOwn(item, 'characters')));
+  scenarios.push('read-only diagnostics for selected text');
+
+  const beforeBenchmark = await page.evaluate(() => host.stats.creates);
+  await ui.locator('#performance-mode').selectOption('short');
+  const run = ui.getByRole('button', { name: 'Запустить benchmark' });
+  await page.evaluate(() => { window.holdBenchmark = true; });
+  await run.click();
+  await page.waitForFunction(() => Boolean(window.heldBenchmark));
+  await ui.getByRole('button', { name: 'Отменить' }).click();
+  await wait('Операция отменена');
+  assert.match(await ui.locator('#sha-report').inputValue(), /Операция отменена/);
+  await page.evaluate(() => { window.holdBenchmark = false; });
+  const sentBeforeBenchmark = await page.evaluate(() => sent.length);
+  await ui.locator('#performance-mode').selectOption('full');
+  await run.click();
+  await wait('Benchmark завершён');
+  const shaReport = await ui.getByRole('textbox', { name: 'Отчёт производительности' }).inputValue();
+  assert.match(shaReport, /SHA-256 66d1eaa2ad16db81f230a6bdb3eb2e11743254d61354fe2648412d77bf51b7e0/);
+  assert.match(shaReport, /Web Crypto=present/);
+  assert.equal(shaReport.split('\n').filter(line => line.includes('медиана') && line.includes('min/max')).length, 6);
+  assert.equal(shaReport.split('Целостность · SHA-256 совпал в обоих направлениях').length - 1, 3);
+  assert.match(shaReport, /F6.1 Desktop · 25343 мс/);
+  const pipeline = await page.evaluate(at => sent.slice(at)
+    .filter(({ kind }) => kind === 'sha-benchmark' || kind === 'start')
+    .map(({ kind, size, action, probeChunk, bytes }) => [kind, size, action ?? null, probeChunk ?? null, bytes ?? null]), sentBeforeBenchmark);
+  const expectedSizes = [1, 8, 24].map(mib => mib * 1024 ** 2);
+  assert.deepEqual(pipeline, [
+    ...expectedSizes.map(size => ['sha-benchmark', size, null, null, null]),
+    ...expectedSizes.map(size => ['start', size, 'probe', null, null]),
+  ]);
+  assert.equal(await page.evaluate(() => host.stats.creates), beforeBenchmark);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await ui.getByRole('button', { name: 'Скопировать отчёт' }).click();
+  await ui.getByRole('button', { name: 'Скопировано', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), shaReport);
+  scenarios.push('full host SHA and three default-profile echo runs with copy, cancel and retry');
+
+  const fixtureMetrics = [];
+  for (const [fixture, assets, total] of [['png-jpeg', 2, 3803], ['assets-8mib', 3, 8300004], ['assets-18mib', 6, 18886680]]) {
+    await choose(fixture);
+    await wait('Подтвердите импорт');
+    await apply.click();
+    await wait('Создано фреймов: 1');
+    const importing = await ui.locator('#report').textContent();
+    assert.match(importing, new RegExp('Host SHA-256 \\| вызовов ' + (assets + 2)));
+    assert.ok(importing.includes('zip-asset | ' + assets + ' выз. | ' + total + ' Б'));
+    await page.evaluate(() => host.select([host.api.currentPage.children.at(-1)]));
+    await ui.getByRole('button', { name: 'Подготовить .kartofx' }).click();
+    await wait('Файл готов');
+    const exporting = await ui.locator('#report').textContent();
+    assert.match(exporting, new RegExp('Host SHA-256 \\| вызовов ' + (2 * assets + 3)));
+    for (const purpose of ['asset-identity', 'zip-asset']) {
+      assert.ok(exporting.includes(purpose + ' | ' + assets + ' выз. | ' + total + ' Б'));
+    }
+    const match = exporting.split('\n').find(line => line.startsWith('Host SHA-256'));
+    assert.ok(match.endsWith('повторов по digest ' + (assets + 1)));
+    const copy = await ui.locator('#sha-report').inputValue();
+    assert.ok(copy.includes(importing) && copy.includes(exporting));
+    fixtureMetrics.push(fixture + '\nИмпорт\n' + importing + '\nЭкспорт\n' + exporting);
+  }
+  const environment = 'Chromium ' + browser.version() + ', bundled iframe UI and sandbox with mock Figma host';
+  await writeFile(new URL('../dist/sha-benchmark-chromium.txt', import.meta.url),
+    environment + '\n' + shaReport + '\n\n' + fixtureMetrics.join('\n\n') + '\n');
+  scenarios.push('small and large real import/export commands with SHA purpose and byte measurements on mock API');
+
+  const benchmark = process.env.FIGMA_TRANSPORT_BENCHMARK === '1';
+  const sizes = benchmark ? [0.0625, 0.25, 1, 5, 10, 24] : [1, 4, 8, 16, 24];
+  async function probeOnce(mib, chunkKiB) {
     await ui.locator('#size').selectOption(String(mib));
+    await ui.locator('#chunk').selectOption(String(chunkKiB));
     await ui.getByRole('button', { name: 'Проверить', exact: true }).click();
     await wait('Передача проверена');
     const report = await ui.locator('#report').textContent();
     assert.match(report, new RegExp('Байты в каждом направлении ' + mib * 1024 ** 2));
     assert.match(report, /SHA-256 [a-f0-9]{64}/);
-    metrics.push({ mib, report });
+    assert.ok(report.includes('Порции всего ' + 2 * Math.ceil(mib * 1024 / chunkKiB) + '\n'));
+    return report;
+  }
+  for (const mib of sizes) {
+    const chunks = benchmark ? [128, 256, 512, 1024] : [mib === 8 ? 512 : 128];
+    const repetitions = benchmark ? 7 : 1;
+    if (benchmark) for (const chunk of chunks) await probeOnce(mib, chunk);
+    for (let run = 0; run < repetitions; run++) {
+      for (let at = 0; at < chunks.length; at++) {
+        const chunkKiB = chunks[(run + at) % chunks.length];
+        metrics.push({ mib, chunkKiB, run: run + 1, report: await probeOnce(mib, chunkKiB) });
+      }
+    }
   }
   assert.deepEqual(errors, []);
   await writeFile(new URL('../dist/browser-measurements.json', import.meta.url), JSON.stringify({
-    environment: 'Chromium ' + browser.version() + ', bundled iframe UI and sandbox with mock Figma host',
+    environment,
     scenarios,
     metrics,
   }, null, 2) + '\n');
-  console.log('F2 Chromium integration: ' + scenarios.length + ' scenarios, 1/4/8/16/24 MiB probes');
+  console.log('F2 Chromium integration: ' + scenarios.length + ' scenarios, ' + metrics.length + ' transport samples');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

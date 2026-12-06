@@ -1,17 +1,24 @@
+import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { asDiagnostic, checkpoint, GateError, type Diagnostic } from './model.ts';
 import { applyImport } from './import.ts';
+import { inspectText } from './qa-text.ts';
+import { runShaBenchmark } from './qa-sha.ts';
 import { exportPackage, exportPng } from './export.ts';
 import { contextKey, planImport, type Plan } from './preflight.ts';
 import {
-  command, IDLE_MS, nextChunk, PREFLIGHT_MS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
-  type Command, type EventBody, type Mapping, type Metric,
+  CHUNK, command, IDLE_MS, nextChunk, PREFLIGHT_MS, PROBE_SIZES, SHA_BENCHMARK_TIMEOUT_MS, sha256Hex, Transfer, VERSION,
+  type ChunkSize, type Command, type EventBody, type Mapping, type Metric,
 } from './protocol.ts';
+
+declare const __F2_DEV__: boolean;
 
 type Operation = {
   request: number; context: string; inputSeq: number; outputSeq: number; timer?: ReturnType<typeof setTimeout>;
-  state: 'receiving' | 'preflight' | 'review' | 'applying' | 'exporting' | 'sending';
-  signal: { aborted: boolean }; cancelReason?: string; running: boolean; action: 'import' | 'export' | 'probe';
+  state: 'receiving' | 'preflight' | 'review' | 'applying' | 'exporting' | 'sending' | 'benchmarking';
+  signal: { aborted: boolean }; cancelReason?: string; running: boolean; action: 'import' | 'export' | 'probe' | 'benchmark';
   input?: Transfer; output?: { bytes: Uint8Array; sha: string; offset: number };
+  probe?: { chunk: ChunkSize; appendMs: number; sliceMs: number; hashMs: number };
+  hashStats?: Sha256Stats; started: number; waitingSince?: number; waitingMs: number;
   plan?: Plan; revision: number; ready: boolean; warnings: Diagnostic[]; metrics: Metric[]; count: number;
 };
 const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detail }) => ({ code, path, detail }));
@@ -23,7 +30,15 @@ export function controller(api: PluginAPI, dev: boolean) {
   };
   const emit = (op: Operation, body: EventBody) => post(body, op.request, op.outputSeq++);
   const current = (op: Operation) => !closed && active === op &&
-    (op.action === 'probe' || op.context === contextKey(api));
+    (op.action === 'probe' || op.action === 'benchmark' || op.context === contextKey(api));
+  const measurements = (op: Operation) => op.hashStats ? {
+    hashes: op.hashStats.snapshot(),
+    metrics: [...op.metrics, { name: 'host-active-ms' as const, value: Math.max(0, (op.waitingSince ?? Date.now()) - op.started - op.waitingMs) }],
+  } : { metrics: op.metrics, hashes: undefined };
+  const endReview = (op: Operation) => {
+    if (op.waitingSince !== undefined) op.waitingMs += Date.now() - op.waitingSince;
+    op.waitingSince = undefined;
+  };
   const terminate = (op: Operation, body: EventBody) => {
     if (active !== op) return;
     clearTimeout(op.timer);
@@ -32,8 +47,11 @@ export function controller(api: PluginAPI, dev: boolean) {
     active = undefined;
     emit(op, body);
   };
-  const fail = (op: Operation, error: unknown) => terminate(op, {
-    kind: 'error', diagnostics: wire([asDiagnostic(op.cancelReason ? new GateError(op.cancelReason) : error)]), metrics: op.metrics,
+  type Completion = Omit<Extract<EventBody, { kind: 'error' }>, 'metrics' | 'hashes'> |
+    Omit<Extract<EventBody, { kind: 'done' }>, 'metrics' | 'hashes'>;
+  const finish = (op: Operation, body: Completion) => terminate(op, { ...body, ...measurements(op) });
+  const fail = (op: Operation, error: unknown) => finish(op, {
+    kind: 'error', diagnostics: wire([asDiagnostic(op.cancelReason ? new GateError(op.cancelReason) : error)]),
   });
   const cancel = (op: Operation, reason: string) => {
     if (op.state === 'applying') return;
@@ -51,9 +69,9 @@ export function controller(api: PluginAPI, dev: boolean) {
     checkpoint(op.signal);
     if (!current(op)) throw new GateError('operation.context');
   };
-  const process = async (op: Operation, run: () => Promise<void>) => {
+  const process = async (op: Operation, run: () => Promise<void>, timeout = PREFLIGHT_MS) => {
     op.running = true;
-    timer(op, PREFLIGHT_MS);
+    timer(op, timeout);
     try { await run(); }
     catch (error) { fail(op, error); }
     finally { op.running = false; }
@@ -69,46 +87,81 @@ export function controller(api: PluginAPI, dev: boolean) {
     op.state = 'review';
     op.ready = !missing.length;
     timer(op, 10 * 60_000);
-    emit(op, { kind: 'review', revision: ++op.revision, summary: plan.summary, diagnostics: wire(op.warnings), metrics: op.metrics, missing });
+    op.waitingSince = Date.now();
+    emit(op, { kind: 'review', revision: ++op.revision, summary: plan.summary, diagnostics: wire(op.warnings), ...measurements(op), missing });
   };
-  const sending = (op: Operation, bytes: Uint8Array, format: 'png' | 'kartofx' | 'probe') => {
+  const sending = (op: Operation, bytes: Uint8Array, format: 'png' | 'kartofx' | 'probe', verifiedSha?: string) => {
     demandContext(op);
-    const sha = sha256Hex(bytes);
+    const sha = verifiedSha ?? sha256Hex(bytes, op.hashStats, 'transport-send');
     op.output = { bytes, sha, offset: 0 };
     op.state = 'sending';
     timer(op);
     emit(op, { kind: 'download', format, size: bytes.length, sha });
   };
 
-  function start(message: Extract<Command, { kind: 'start' | 'export' }>) {
+  function start(message: Extract<Command, { kind: 'start' | 'export' | 'inspect' | 'sha-benchmark' }>) {
     if (active || message.seq !== 0 || message.request <= lastRequest) return;
     lastRequest = message.request;
     const upload = message.kind === 'start';
+    const benchmark = message.kind === 'sha-benchmark';
     const op: Operation = {
-      request: message.request, inputSeq: 1, outputSeq: 0, action: upload ? message.action : 'export',
-      context: contextKey(api), state: upload ? 'receiving' : 'exporting',
-      signal: { aborted: false }, running: false, revision: 0, ready: false, warnings: [], metrics: [], count: 0,
+      request: message.request, inputSeq: 1, outputSeq: 0, action: upload ? message.action : benchmark ? 'benchmark' : 'export',
+      context: benchmark ? '' : contextKey(api), state: upload ? 'receiving' : benchmark ? 'benchmarking' : 'exporting',
+      signal: { aborted: false }, running: false, started: Date.now(), waitingMs: 0,
+      hashStats: dev && !benchmark && message.kind !== 'inspect' && !(upload && message.action === 'probe') ? new Sha256Stats() : undefined,
+      revision: 0, ready: false, warnings: [], metrics: [], count: 0,
     };
     active = op;
     if (upload) {
       if (message.action === 'probe' && (!dev || !PROBE_SIZES.includes(message.size))) throw new GateError('dev.probe');
-      op.input = new Transfer(message.size, message.sha);
+      if (message.action !== 'probe' && message.probeChunk !== undefined) throw new GateError('transport.profile');
+      if (message.action === 'probe') op.probe = { chunk: message.probeChunk ?? CHUNK, appendMs: 0, sliceMs: 0, hashMs: 0 };
+      op.input = new Transfer(message.size, message.sha, op.probe?.chunk);
       timer(op);
       emit(op, { kind: 'ack', offset: 0 });
       return;
     }
+    if (message.kind === 'sha-benchmark') {
+      if (typeof __F2_DEV__ === 'undefined' || __F2_DEV__) {
+        if (dev) {
+          void process(op, async () => {
+            const report = await runShaBenchmark(message.size, () => demandContext(op),
+              (done, total) => emit(op, { kind: 'sha-benchmark-progress', done, total }));
+            demandContext(op);
+            terminate(op, { kind: 'sha-benchmark-result', report });
+          }, SHA_BENCHMARK_TIMEOUT_MS);
+          return;
+        }
+      }
+      throw new GateError('dev.disabled');
+    }
     const selection = [...api.currentPage.selection];
     void process(op, async () => {
       progress(op, 'exporting', 0, 1);
+      if (message.kind === 'inspect') {
+        if (typeof __F2_DEV__ === 'undefined' || __F2_DEV__) {
+          if (dev) {
+            const report = await inspectText(api);
+            demandContext(op);
+            if (report.length > 24_000) throw new GateError('dev.text-report-size');
+            terminate(op, { kind: 'inspection', report });
+            return;
+          }
+        }
+        throw new GateError('dev.disabled');
+      }
       if (message.format === 'png') {
         const png = await exportPng(selection, op.signal);
         op.count = 1;
         sending(op, png, 'png');
       } else {
-        const { bytes, encodeMs, count } = await exportPackage(api, selection, op.signal);
-        op.count = count;
-        op.metrics = [{ name: 'encode-ms', value: encodeMs }];
-        sending(op, bytes, 'kartofx');
+        const result = await exportPackage(api, selection, op.signal, op.hashStats);
+        op.count = result.count;
+        op.metrics = [
+          { name: 'export-read-ms', value: result.readMs }, { name: 'export-raster-ms', value: result.rasterMs },
+          { name: 'encode-ms', value: result.encodeMs }, { name: 'readback-ms', value: result.readbackMs },
+        ];
+        sending(op, result.bytes, 'kartofx');
       }
     });
   }
@@ -125,7 +178,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     }
     if (!session || message.session !== session || message.request === 0) return;
     try {
-      if (message.kind === 'start' || message.kind === 'export') {
+      if (message.kind === 'start' || message.kind === 'export' || message.kind === 'inspect' || message.kind === 'sha-benchmark') {
         start(message);
         return;
       }
@@ -137,18 +190,24 @@ export function controller(api: PluginAPI, dev: boolean) {
       }
       if (message.seq !== op.inputSeq++) throw new GateError('transport.sequence');
       demandContext(op);
-      if (message.kind === 'chunk' && op.state === 'receiving' && op.input) {
+      if ((message.kind === 'chunk' && (!op.probe || op.probe.chunk === CHUNK) ||
+           message.kind === 'probe-chunk' && op.probe && op.probe.chunk !== CHUNK) && op.state === 'receiving' && op.input) {
+        const start = op.probe ? Date.now() : 0;
         op.input.append(message.offset, message.bytes);
+        if (op.probe) op.probe.appendMs += Date.now() - start;
         timer(op);
         emit(op, { kind: 'ack', offset: op.input.offset });
       } else if (message.kind === 'finish' && op.state === 'receiving' && op.input) {
-        const bytes = op.input.finish();
+        const start = op.probe ? Date.now() : 0;
+        const input = op.input;
+        const bytes = input.finish(op.hashStats);
+        if (op.probe) op.probe.hashMs += Date.now() - start;
         op.input = undefined;
-        if (op.action === 'probe') sending(op, bytes, 'probe');
+        if (op.action === 'probe') sending(op, bytes, 'probe', input.sha);
         else {
           op.state = 'preflight';
           void process(op, async () => {
-            const plan = await planImport(api, bytes, op.signal, (phase, done, total) => progress(op, phase, done, total));
+            const plan = await planImport(api, bytes, op.signal, (phase, done, total) => progress(op, phase, done, total), op.hashStats);
             demandContext(op);
             op.plan = plan;
             await review(op, plan, []);
@@ -156,28 +215,37 @@ export function controller(api: PluginAPI, dev: boolean) {
         }
       } else if (message.kind === 'map' && op.state === 'review' && op.plan) {
         const plan = op.plan;
+        endReview(op);
         op.state = 'preflight';
         op.ready = false;
         void process(op, () => review(op, plan, message.mappings));
       } else if (message.kind === 'apply' && op.state === 'review' && op.ready && op.plan &&
           message.revision === op.revision && (!op.warnings.length || message.acceptWarnings) && (!message.fault || dev)) {
         const plan = op.plan;
+        endReview(op);
         op.state = 'applying';
         clearTimeout(op.timer);
         progress(op, 'applying', 0, plan.summary.nodes);
         const result = applyImport(api, plan, message.fault, () => current(op), op.metrics);
-        if (result.failed) terminate(op, { kind: 'error', diagnostics: wire(result.diagnostics), metrics: op.metrics });
-        else terminate(op, { kind: 'done', count: result.count, diagnostics: wire(op.warnings), metrics: op.metrics });
+        if (result.failed) finish(op, { kind: 'error', diagnostics: wire(result.diagnostics) });
+        else finish(op, { kind: 'done', count: result.count, diagnostics: wire(op.warnings) });
       } else if (message.kind === 'pull' && op.state === 'sending' && op.output) {
         const output = op.output;
         if (message.offset !== output.offset) throw new GateError('transport.sequence');
-        const bytes = nextChunk(output.bytes, output.offset);
+        const start = op.probe ? Date.now() : 0;
+        const bytes = nextChunk(output.bytes, output.offset, op.probe?.chunk);
+        if (op.probe) op.probe.sliceMs += Date.now() - start;
         output.offset += bytes.length;
         timer(op);
-        emit(op, { kind: 'data', offset: message.offset, bytes });
+        emit(op, { kind: op.probe && op.probe.chunk !== CHUNK ? 'probe-data' : 'data', offset: message.offset, bytes });
       } else if (message.kind === 'received' && op.state === 'sending' && op.output &&
           op.output.offset === op.output.bytes.length && op.output.sha === message.sha) {
-        terminate(op, { kind: 'done', count: op.count, diagnostics: wire(op.warnings), metrics: op.metrics });
+        if (op.probe) op.metrics.push(
+          { name: 'probe-host-hash-ms', value: op.probe.hashMs },
+          { name: 'probe-host-append-ms', value: op.probe.appendMs },
+          { name: 'probe-host-slice-ms', value: op.probe.sliceMs },
+        );
+        finish(op, { kind: 'done', count: op.count, diagnostics: wire(op.warnings) });
       } else throw new GateError('operation.stage');
     } catch (error) {
       if (active?.request === message.request) {

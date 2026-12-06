@@ -1,8 +1,7 @@
-import { bytesToHex } from '@noble/hashes/utils.js';
-import { sha256 } from '@noble/hashes/sha2.js';
+import { sha256Hex } from './sha256.mjs';
 import { cap, childPath, fail } from './data.mjs';
 
-export const sha256Hex = bytes => bytesToHex(sha256(bytes));
+export { sha256Hex };
 
 const crcTable = Uint32Array.from({ length: 256 }, (_, byte) => {
   let crc = byte;
@@ -124,9 +123,9 @@ export function inspectZip(bytes, limits) {
   return entries;
 }
 
-export function checkedPayload(entry, hash) {
+export function checkedPayload(entry, hash, hashStats, purpose) {
   if (crc32(entry.bytes) !== entry.crc) fail('zip.crc', entry.address);
-  if (hash !== undefined && sha256Hex(entry.bytes) !== hash) fail('zip.sha256', entry.address);
+  if (hash !== undefined && sha256Hex(entry.bytes, hashStats, purpose) !== hash) fail('zip.sha256', entry.address);
   return entry.bytes;
 }
 

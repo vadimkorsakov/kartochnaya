@@ -3,20 +3,23 @@ import { checkTypographyUsage, readShape, requireTypography } from './contract.m
 import { inspectImage } from './images.mjs';
 import { sha256Hex } from './zip.mjs';
 
-export function inputParts(input, context) {
+export function inputParts(input, context, staged = false) {
   const keys = dataEntries(input, '', context.limits.objectKeys);
   const envelope = Object.create(null);
   let documents, assets;
   for (const [key, value] of keys) {
     if (key === 'documents') documents = value;
-    else if (key === 'assets') assets = value;
+    else if (key === 'assets') {
+      if (staged) fail('value.unexpected-assets', '/assets');
+      assets = value;
+    }
     else envelope[key] = value;
   }
   return {
     envelope: snapshotJson(envelope, '', context),
     documents: dataArray(documents, '/documents', context.limits.documents, 'documents')
       .map((doc, index) => snapshotJson(doc, '/documents/' + index, context, 'documentBytes')),
-    assets: dataArray(assets, '/assets', context.limits.assets, 'assets'),
+    assets: staged ? [] : dataArray(assets, '/assets', context.limits.assets, 'assets'),
   };
 }
 
@@ -30,7 +33,7 @@ export function readAsset(input, context, path, assets, verifiedHash) {
   const { limits } = context;
   const bytes = byteView(input.bytes, path + '/bytes', limits.assetBytes, 'assetBytes');
   if (!bytes.length) fail('value.bytes', path + '/bytes');
-  const id = verifiedHash ?? sha256Hex(bytes);
+  const id = verifiedHash ?? sha256Hex(bytes, context.hashStats, 'asset-identity');
   const existing = assets.get(id);
   if (existing && !sameBytes(existing.bytes, bytes)) fail('image.hash-collision', path);
   const image = existing ?? { id, ...inspectImage(bytes, limits, path), bytes: bytes.slice() };
@@ -91,6 +94,7 @@ function checkText(text, path, usage, context) {
   cap(runs.length, limits.runsPerLayer, path + '/runs', 'runsPerLayer');
   cap(usage.runs += runs.length, limits.runs, path + '/runs', 'runs');
   checkUnderline(base, path + '/base', context);
+  if (text.clip) requireTypography(context, 'text.clip', path + '/clip');
   let previous = 0;
   for (const [index, run] of runs.entries()) {
     const { start, end } = run;

@@ -1,3 +1,4 @@
+import type { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 import { asDiagnostic, checkpoint, fontKey, GateError, rigid, type AbortSignal, type Diagnostic, type Font, type Node, type Packet } from './model.ts';
 import { decodeRaster } from './raster.ts';
@@ -96,19 +97,20 @@ export class FontPlan {
 }
 
 export type Plan = {
-  documents: Packet['documents']; images: ReadonlyMap<string, string>; fonts: FontPlan;
+  documents: Packet['documents']; measureFixedText: boolean; images: ReadonlyMap<string, string>; fonts: FontPlan;
   summary: Summary; diagnostics: Diagnostic[]; metrics: Metric[];
 };
 
-export async function planImport(api: PluginAPI, bytes: Uint8Array, signal: AbortSignal, progress: Progress): Promise<Plan> {
+export async function planImport(api: PluginAPI, bytes: Uint8Array, signal: AbortSignal, progress: Progress, hashStats?: Sha256Stats): Promise<Plan> {
   writable(api);
   checkpoint(signal);
   progress('preflight', 0, 1);
   let start = Date.now();
-  const result = decodeExchange(bytes, { limits: LIMITS });
+  const result = decodeExchange(bytes, { limits: LIMITS, hashStats });
   const packet = result.value as Packet;
   const metrics: Metric[] = [{ name: 'decode-ms', value: elapsed(start) }];
   const faces = new Map<string, Font>();
+  let firstList: string | undefined;
   const diagnostics = [...packet.diagnostics, ...result.warnings].map(diagnostic =>
     asDiagnostic(new GateError(diagnostic.code, diagnostic.path, diagnostic.detail)));
   const visit = (item: Node & { extensions?: { kartochnaya?: { clipBaseHint?: string; boundarySourceHint?: string } } }, path: string) => {
@@ -121,6 +123,7 @@ export async function planImport(api: PluginAPI, bytes: Uint8Array, signal: Abor
     }
     if (!rigid(item.transform)) throw new GateError('projection.affine', path);
     if (item.kind === 'text') {
+      if (item.text.paragraphs && firstList === undefined) firstList = path;
       for (const { font } of [item.text.base, ...item.text.runs]) {
         if (font.family.length > 200 || font.style.length > 200) throw new GateError('font.name-size', path);
         faces.set(fontKey(font), font);
@@ -133,6 +136,7 @@ export async function planImport(api: PluginAPI, bytes: Uint8Array, signal: Abor
   };
   packet.documents.forEach((document, d) => document.slides.forEach((slide, s) =>
     slide.nodes.forEach((node, n) => visit(node, '/documents/' + d + '/slides/' + s + '/nodes/' + n))));
+  if (firstList) diagnostics.push({ code: 'projection.list-markers', path: firstList });
   if (diagnostics.length > 176) throw new GateError('diagnostics.budget');
 
   const assets = packet.assets;
@@ -163,7 +167,7 @@ export async function planImport(api: PluginAPI, bytes: Uint8Array, signal: Abor
   }
   metrics.push({ name: 'host-image-ms', value: elapsed(start) });
   return {
-    documents: packet.documents, images, fonts: new FontPlan(api, faces), diagnostics, metrics,
+    documents: packet.documents, measureFixedText: packet.producer.id === 'kartochnaya', images, fonts: new FontPlan(api, faces), diagnostics, metrics,
     summary: {
       documents: packet.documents.map(({ name, slides }) => ({
         name, slides: slides.map(({ name, width, height }) => ({ name, width, height })),

@@ -7,6 +7,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "build": "npm run typecheck && node build.mjs",
     "test": "node --experimental-transform-types --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "test:startup": "npm run build && node build.mjs --no-qa && npm run fixtures && node --test test/startup.test.mjs",
     "test:browser": "node test/browser.mjs",
     "fixtures": "node fixtures.mjs"
   },
@@ -18,6 +19,7 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
+    "fast-sha256": "1.3.0",
     "jpeg-js": "0.4.4",
     "pako": "2.1.0"
   }

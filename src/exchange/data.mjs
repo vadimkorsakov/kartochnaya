@@ -72,8 +72,8 @@ export function warn(context, code, path, detail) {
   warnings.push({ severity: 'warning', code, path, ...(detail === undefined ? {} : { detail }) });
 }
 
-export function contextFor(limits) {
-  return { limits, warnings: [], json: { values: 0, bytes: 0 }, metadataBytes: 0 };
+export function contextFor(limits, hashStats = undefined) {
+  return { limits, hashStats, warnings: [], json: { values: 0, bytes: 0 }, metadataBytes: 0 };
 }
 
 export function dataEntries(value, path, max) {

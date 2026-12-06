@@ -1,4 +1,7 @@
 import { formatListCounter, listCounterStyles, validateListMarker } from './list-presets.mjs';
+import { textParagraphs } from './text-paragraphs.mjs';
+
+export { textParagraphs };
 
 export const paragraphListDefaults = {
   listKind: 'none', listMarker: '•', listCounterStyle: 'decimal-dot', listStart: null, listIndent: 0, listGap: 8,
@@ -27,17 +30,6 @@ function cleanStyle(style = {}) {
   }
   if (result.listKind !== 'ordered') delete result.listStart;
   return result;
-}
-
-export function textParagraphs(text) {
-  const paragraphs = [];
-  let start = 0;
-  for (let lf = text.indexOf('\n'); lf !== -1; lf = text.indexOf('\n', start)) {
-    paragraphs.push({start, end:lf > start && text[lf - 1] === '\r' ? lf - 1 : lf, nextStart:lf + 1});
-    start = lf + 1;
-  }
-  paragraphs.push({start, end:text.length, nextStart:text.length});
-  return paragraphs;
 }
 
 /** One sparse record per source paragraph, including an empty final paragraph. */

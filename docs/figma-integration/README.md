@@ -26,3 +26,6 @@
 
 - [F6 · Стабилизация и повторная приёмка Figma Desktop](21-figma-stabilization.md)
 - [F6.3 · Финальная приёмка Figma Desktop](23-figma-final-qa.md) · [SHA‑256](24-figma-production-sha256.md) · [План слияния](25-figma-merge-plan.md)
+
+- [F6-import · Production Round-trip MVP](26-figma-round-trip-mvp.md)
+- [Единая приёмка F6-import в Figma Desktop](27-round-trip-desktop-qa.md)

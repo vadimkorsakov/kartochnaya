@@ -22,6 +22,7 @@ export type Shape = Leaf & {
 };
 export type Node = (Common & { kind: 'group'; children: Node[] }) | Shape | (Leaf & { kind: 'text'; text: Text });
 export type Slide = { id: string; name: string; width: number; height: number; background?: Solid; nodes: Node[] };
+export const TEMPLATE_FRAME = 'kartofx-template';
 export type Document = { id: string; name: string; kind: 'card' | 'template'; slides: Slide[] };
 export type Asset = { id: string; mime: 'image/png' | 'image/jpeg'; bytes: Uint8Array; width: number; height: number };
 export type Diagnostic = { code: string; path: string; detail?: string };

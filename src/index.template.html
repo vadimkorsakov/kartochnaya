@@ -18,7 +18,7 @@
   <button id="documentTabsMenuToggle" class="document-tabs-menu-toggle" type="button" aria-haspopup="dialog" aria-controls="documentTabsMenu" aria-expanded="false"><span id="documentTabsMenuType" aria-hidden="true"></span><span id="documentTabsMenuLabel">Документы</span><span aria-hidden="true">▾</span></button>
   <div id="documentTabsScroll" class="document-tabs-scroll" role="tablist" aria-label="Документы"></div><button id="documentTabsPlus" class="document-tabs-plus" type="button" aria-label="Открыть или создать макет" title="Открыть или создать макет">+</button><div class="document-tabs-end"></div>
 </nav>
-<section id="documentTabsMenu" class="document-tabs-menu hidden" role="dialog" aria-label="Открытые документы"><header><strong>Открытые документы</strong><button id="documentTabsMenuClose" type="button" aria-label="Закрыть список документов">×</button></header><ul id="documentTabsMenuList"></ul><button id="documentTabsMenuAdd" type="button">+ Открыть или создать документ</button><button id="documentTabsMenuSettings" type="button">Настройки</button></section>
+<section id="documentTabsMenu" class="document-tabs-menu hidden" role="dialog" aria-label="Открытые документы"><header><strong>Открытые документы</strong><button id="documentTabsMenuClose" type="button" aria-label="Закрыть список документов">×</button></header><ul id="documentTabsMenuList"></ul><button id="documentTabsMenuAdd" type="button">+ Открыть или создать документ</button><button id="documentTabsMenuFigma" class="hidden" type="button">Экспорт в Figma</button><button id="documentTabsMenuSettings" type="button">Настройки</button></section>
 <div id="app">
   <header class="topbar">
     <button type="button" class="brand" id="brandHomeBtn" title="Открыть главную страницу"><span class="brand-mark">▣</span><span class="brand-word">КАРТОЧНАЯ</span></button>
@@ -217,7 +217,7 @@
     <main class="home-main" id="homeMain">
       <section class="home-pane" id="homeWorkspacePane">
 <div class="project-hub" id="libraryDialog" aria-label="Проекты">
- <div class="home-pane-heading"><div><div class="eyebrow">ВАШЕ РАБОЧЕЕ ПРОСТРАНСТВО</div><h1>Проекты</h1><p>Создавай шаблоны, выпускай карточки и собирай ресурсы в одном месте.</p></div><div class="home-shortcuts"><button class="btn btn-primary" id="createProjectBtn" type="button" title="Создать новый проект">+ Проект</button><button class="btn btn-outline" id="projectJsonImportBtn" type="button" title="Импортировать JSON как отдельный проект после восстановления хранилища">Импорт проекта JSON</button><button class="btn btn-outline" type="button" data-home-action="export-backup">⇩ ZIP-копия</button></div></div>
+ <div class="home-pane-heading"><div><div class="eyebrow">ВАШЕ РАБОЧЕЕ ПРОСТРАНСТВО</div><h1>Проекты</h1><p>Создавай шаблоны, выпускай карточки и собирай ресурсы в одном месте.</p></div><div class="home-shortcuts"><button class="btn btn-primary" id="createProjectBtn" type="button" title="Создать новый проект">+ Проект</button><button class="btn btn-outline" id="projectJsonImportBtn" type="button" title="Импортировать JSON как отдельный проект после восстановления хранилища">Импорт проекта JSON</button><button class="btn btn-outline" id="projectFigmaImportBtn" type="button">Импорт из Figma</button><button class="btn btn-outline" type="button" data-home-action="export-backup">⇩ ZIP-копия</button></div></div>
  <div class="project-hub-top"><div class="project-chooser" id="projectChooser"></div></div>
  <div class="project-hub-heading"><div class="project-hub-title"><div class="eyebrow">ТЕКУЩИЙ ПРОЕКТ</div><div class="project-hub-title-row"><h3 id="activeProjectName">Мой проект</h3><div class="project-hub-cover-actions" role="group" aria-label="Управление текущим проектом"><button id="projectRenameBtn" class="project-icon-action" type="button" title="Переименовать проект" aria-label="Переименовать проект"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l11-11a2.1 2.1 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg></button><button id="projectCoverBtn" class="project-icon-action" type="button" title="Сменить обложку проекта" aria-label="Сменить обложку проекта"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4"/><circle cx="9" cy="9" r="1.6" fill="currentColor" stroke="none"/><path d="m3 17 6-5 4 4 3-3 5 4"/></svg></button><button id="projectDeleteBtn" class="project-icon-action project-icon-danger" type="button" title="Удалить текущий проект" aria-label="Удалить текущий проект"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5h18M9 3h6M5.5 6.5l1.1 14h10.8l1.1-14M10 10v7M14 10v7"/></svg></button></div></div></div></div>
  <div class="tabs project-tabs"><button class="tab active" data-filter="template">Шаблоны</button><button class="tab" data-filter="card">Карточки</button><button class="tab" data-filter="resource">Ресурсы</button></div>
@@ -291,6 +291,18 @@
   <div class="dialog-header"><div><div class="eyebrow">СТРУКТУРА КАРТОЧКИ</div><h2>Слои</h2></div><button class="iconbtn dialog-close">×</button></div>
   <div class="muted">Слои теперь открываются снизу в редакторе.</div>
 </div>
+<dialog id="figmaExchangeDialog" class="backup-dialog" aria-labelledby="figmaExchangeTitle">
+ <header class="backup-header"><h2 id="figmaExchangeTitle"></h2><button class="backup-close" id="figmaExchangeClose" type="button" aria-label="Закрыть">×</button></header>
+ <div class="backup-content">
+  <ul id="figmaExchangeItems"></ul>
+  <div id="figmaExchangeDestination" hidden><label for="figmaExchangeProject">Проект назначения</label><select id="figmaExchangeProject"></select></div>
+  <div id="figmaExchangeFonts"></div>
+  <details id="figmaExchangeDetails" hidden><summary>Подробности проверки</summary><ul id="figmaExchangeMessages"></ul></details>
+ </div>
+ <p class="backup-status" id="figmaExchangeStatus" role="status" aria-live="polite"></p>
+ <footer class="backup-actions"><button class="btn btn-outline" id="figmaExchangeCancel" type="button">Отмена</button><button class="btn btn-primary" id="figmaExchangeConfirm" type="button" hidden></button></footer>
+</dialog>
+<input id="figmaExchangeInput" type="file" accept=".kartofx" hidden>
 <div class="toast" id="toast"></div>
 <input type="file" accept="image/*" id="imageInput" hidden>
 <input type="file" accept=".ttf,.otf,.woff,.woff2,font/*" id="fontInput" multiple hidden><input type="file" id="fontFolderInput" webkitdirectory directory multiple hidden>

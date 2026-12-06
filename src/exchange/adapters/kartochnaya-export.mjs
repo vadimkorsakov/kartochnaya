@@ -289,7 +289,7 @@ function groupTree(elements, groups, path, report, fonts, sources) {
   return root;
 }
 
-function project(snapshot, { createdAt, slideIndex, resolveFontFace } = {}, sources) {
+function projectSnapshot(snapshot, { createdAt, slideIndex, resolveFontFace, strictFontFaces } = {}, sources) {
   const report = collect();
   const canvas = selectedCanvas(snapshot, slideIndex, report);
   if (!canvas) return { report };
@@ -308,7 +308,7 @@ function project(snapshot, { createdAt, slideIndex, resolveFontFace } = {}, sour
       if (typeof font?.family === 'string') custom.add(font.family.toLowerCase());
     }
   }
-  const nodes = groupTree(elements, groups, canvasPath, report, { custom, resolve: resolveFontFace }, sources);
+  const nodes = groupTree(elements, groups, canvasPath, report, { custom, resolve: resolveFontFace, strict: strictFontFaces }, sources);
   const background = solid(canvas.background, guardedAlpha(canvas.backgroundAlpha, canvasPath + '/backgroundAlpha', report),
     canvasPath + '/background', report);
   const documents = [{ id: document.id, name: title, kind, slides: [{ id: slideId, name, width, height, background, nodes }] }];
@@ -323,7 +323,7 @@ function project(snapshot, { createdAt, slideIndex, resolveFontFace } = {}, sour
 }
 
 function checked(snapshot, options, output) {
-  const { report, value } = project(snapshot, options);
+  const { report, value } = projectSnapshot(snapshot, options);
   if (report.failed()) return { ok: false, diagnostics: report.result() };
   try {
     const result = output(value);
@@ -347,7 +347,7 @@ export function encodeKartochnayaSnapshot(snapshot, options) {
 /** Encode one selected canvas with bounded local raster processing. */
 export async function encodeKartochnayaSnapshotWithImages(snapshot, options = {}) {
   const sources = new Map();
-  const { report, value } = project(snapshot, options, sources);
+  const { report, value } = projectSnapshot(snapshot, options, sources);
   if (report.failed()) return { ok: false, diagnostics: report.result() };
   try {
     value.assets = await materializeImages(sources, options, report);

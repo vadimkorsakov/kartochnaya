@@ -4668,7 +4668,8 @@ async function buildFigmaPackage(signal, allSlides){
   if(!match)return entry;
   const [,slide,index]=match,canvas=slide===undefined?doc:doc.slides?.[slide];
   const name=canvas?.elements?.[index]?.name;
-  return {...entry,layerName:typeof name==='string'&&name.trim()?name.slice(0,320):'Слой '+(Number(index)+1)};
+  return {...entry,layerType:canvas?.elements?.[index]?.type,
+   layerName:typeof name==='string'&&name.trim()?name.slice(0,320):'Слой '+(Number(index)+1)};
  });
  return {...result,diagnostics,name:niceName(doc.title)+'.kartofx'};
 }

@@ -47,9 +47,26 @@ export function installFigmaExchange({
     issues.hidden = details.hidden = !diagnostics.length;
     details.querySelector('summary').textContent = 'Подробности проверки (' + diagnostics.length + ')';
     details.open = false;
+    const groups = new Map();
+    const layerTypes = { rect: 'прямоугольник', circle: 'эллипс', ellipse: 'эллипс', text: 'текст',
+      vector: 'вектор', line: 'линия', image: 'фото', raster: 'растр', group: 'группа' };
     for (const entry of diagnostics) {
-      item(issues, 'li', describeExchangeDiagnostic(entry));
-      item(messages, 'li', [entry.layerName, entry.code, entry.path, entry.detail].filter(Boolean).join(' · '));
+      const reason = describeExchangeDiagnostic({ ...entry, layerName: undefined });
+      const heading = entry.severity === 'warning' ? 'Предупреждение' : 'Отказ';
+      const label = entry.layerName && ('«' + entry.layerName + '»' +
+        (layerTypes[entry.layerType] ? ' (' + layerTypes[entry.layerType] + ')' : ''));
+      const key = heading + ' · ' + reason;
+      const group = groups.get(key) ?? { heading, reason, layers: new Set(), count: 0 };
+      group.count++;
+      if (label) group.layers.add(label);
+      groups.set(key, group);
+      item(messages, 'li', [label, entry.code, entry.path, entry.detail].filter(Boolean).join(' · '));
+    }
+    for (const { heading, reason, layers, count } of groups.values()) {
+      const names = [...layers].slice(0, 3).join(', ');
+      const remaining = layers.size - 3;
+      item(issues, 'li', heading + ' · ' + (names ? names + (remaining > 0 ? ' и ещё ' + remaining : '') + '. ' : '') +
+        reason + (count > 1 ? ' (' + count + ')' : ''));
     }
   }
 

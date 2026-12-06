@@ -4,7 +4,7 @@ import { analyzeProject } from '../../model/project-integrity.mjs';
 import { normalizeParagraphRuns } from '../../model/paragraph-style.mjs';
 import { normalizeRuns, underlineDefaults } from '../../model/rich-text.mjs';
 import { decodeExchange } from '../index.mjs';
-import { cap, fail } from '../data.mjs';
+import { cap, ExchangeError, fail } from '../data.mjs';
 import { nativeEffect } from './kartochnaya-effects.mjs';
 import { nativeGradient } from './kartochnaya-gradient.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
@@ -109,6 +109,17 @@ function projectCanvas(slide, path, required, warn, assets) {
   if (slide.width > 5000 || slide.height > 5000) fail('import.canvas-size', path);
   const groups = [], elements = [];
   function visit(item, at, parentId) {
+    try {
+      project(item, at, parentId);
+    } catch (error) {
+      if (error instanceof ExchangeError && !error.diagnostic.layerName) {
+        error.diagnostic.layerName = item.name || undefined;
+        error.diagnostic.layerType = item.kind;
+      }
+      throw error;
+    }
+  }
+  function project(item, at, parentId) {
     const common = { id: item.id, name: item.name, visible: item.visible, locked: item.locked };
     if (item.extensions?.kartochnaya?.clipBaseHint || item.extensions?.kartochnaya?.boundarySourceHint) {
       warn('import.source-hint', at);

@@ -145,14 +145,14 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     return;
   }
   const vector = layer.type === 'vector';
-  const geometry = vector ? projectCatalogueGeometry(layer, path, report) : layer;
+  const geometry = vector ? projectCatalogueGeometry(layer, path, report, textUsage) : layer;
   if (!geometry) return;
   const { type } = geometry;
   const raster = sources && type === 'raster';
   const photo = sources && type === 'image';
   // The actual editor stores ellipses (even non-circular ones) as 'circle'.
   // The legacy alias falls through to a rectangle in today's painter.
-  if (!raster && !photo && !['rect', 'circle', 'text'].includes(type)) {
+  if (!raster && !photo && !['rect', 'circle', 'text', 'vector'].includes(type)) {
     const code = type === 'ellipse' ? 'layer.legacy-ellipse' : 'layer.unsupported';
     report.error(code, path + '/type', typeof type === 'string' ? type.slice(0, 100) : undefined);
   }
@@ -186,9 +186,10 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     for (const axis of transform) axis[2] += axis[0] * geometry.dx + axis[1] * geometry.dy;
   }
   const result = {
-    ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : type === 'text' ? 'text' : 'rect',
+    ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : type === 'text' || type === 'vector' ? type : 'rect',
     w: geometry.w, h: geometry.h, transform, opacity,
   };
+  if (geometry.vector) result.vector = geometry.vector;
   if (vector) result.visible = layer.visible === true;
   if (type === 'text') {
     const text = projectTextLayer(layer, path, report, fonts, textUsage, (style, at) =>
@@ -233,7 +234,7 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
 }
 
 function groupTree(elements, groups, path, report, fonts, sources) {
-  const textUsage = { units: 0, sourceRuns: 0, runs: 0 };
+  const textUsage = { units: 0, sourceRuns: 0, runs: 0, vectorCommands: 0 };
   const root = [];
   const byGroup = new Map(), ids = new Set();
   const reserve = (entry, at) => {

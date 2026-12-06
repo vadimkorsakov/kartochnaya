@@ -1,11 +1,11 @@
-import { EXCHANGE_FORMAT, EXCHANGE_VERSION, TYPOGRAPHY_VERSION, checkEnvelope, readShape } from './contract.mjs';
+import { EXCHANGE_FORMAT, EXCHANGE_VERSION, TYPOGRAPHY_VERSION, GRAPHICS_VERSION, checkEnvelope, readShape } from './contract.mjs';
 import {
   byteView, cap, contextFor, fail, limitsFor, parseJson, utf8Encode,
 } from './data.mjs';
 import { checkDocuments, inputAssets, inputParts, readAsset } from './model.mjs';
 import { checkedPayload, inspectZip, sha256Hex, writeZip } from './zip.mjs';
 
-export { EXCHANGE_FORMAT, EXCHANGE_VERSION, TYPOGRAPHY_VERSION, exchangeSchema, typographyEnvelope } from './contract.mjs';
+export { EXCHANGE_FORMAT, EXCHANGE_VERSION, TYPOGRAPHY_VERSION, GRAPHICS_VERSION, exchangeSchema, typographyEnvelope } from './contract.mjs';
 export { EXCHANGE_LIMITS, ExchangeError } from './data.mjs';
 
 function finish(envelope, { documents, assets, usage }, context) {
@@ -82,7 +82,7 @@ function writeExchange({ value, warnings, usage }, context) {
   const { limits, hashStats } = context;
   const { documents, assets, ...envelope } = value;
   const entries = new Map([['manifest.json', null]]);
-  const writtenVersion = envelope.minReader.minor === TYPOGRAPHY_VERSION.minor ? TYPOGRAPHY_VERSION : EXCHANGE_VERSION;
+  const writtenVersion = [EXCHANGE_VERSION, TYPOGRAPHY_VERSION, GRAPHICS_VERSION][envelope.minReader.minor];
   const manifest = {
     ...envelope,
     version: { ...writtenVersion },

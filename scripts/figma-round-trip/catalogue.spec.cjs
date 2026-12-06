@@ -7,6 +7,7 @@ const shapes = [
   { id: 'basic0', name: 'Квадрат', nodeType: 'RECTANGLE', kind: 'rect' },
   { id: 'basic1', name: 'Скруглённый квадрат', nodeType: 'VECTOR', kind: 'rect' },
   { id: 'basic2', name: 'Круг', nodeType: 'ELLIPSE', kind: 'ellipse' },
+  { id: 'abstract7', name: 'Цветок с квадратным окном', nodeType: 'VECTOR', kind: 'vector' },
 ];
 
 async function insert(page, id) {
@@ -71,7 +72,8 @@ for (const shape of shapes) {
     const sent = decodeExchange(bytes).value;
     const [leaf] = sent.documents[0].slides[0].nodes;
     expect(sent.assets).toHaveLength(0);
-    expect(leaf).toMatchObject({ kind: shape.kind, w: 150, name: shape.name, stroke: { width: 6, join: 'ROUND' } });
+    expect(leaf.w).toBeCloseTo(150, 2);
+    expect(leaf).toMatchObject({ kind: shape.kind, name: shape.name, stroke: { width: 6, join: 'ROUND' } });
     expect(leaf.transform[0][0]).toBeCloseTo(-Math.cos(23 * Math.PI / 180), 12);
     expect(leaf.transform[1][0]).toBeCloseTo(-Math.sin(23 * Math.PI / 180), 12);
     if (shape.id === 'basic1') {
@@ -88,6 +90,10 @@ for (const shape of shapes) {
     const [node] = frame.children;
     expect(node.type).toBe(shape.nodeType);
     expect(node.strokeJoin).toBe('ROUND');
+    if (shape.kind === 'vector') {
+      expect(node.vectorNetwork.regions[0].loops).toHaveLength(2);
+      expect(node.vectorNetwork.regions[0].windingRule).toBe('EVENODD');
+    }
     frame.name = shape.name + ' · Figma';
     const returned = await exportPackage(api, [frame], signal);
     await importPackage(page, returned.bytes);
@@ -104,9 +110,10 @@ for (const shape of shapes) {
     const editedInFigma = await exportPackage(api, [frame], signal);
     if (shape.id === 'basic1') {
       node.vectorNetwork.segments[1].tangentStart.x += 3;
-      await expect(exportPackage(api, [frame], signal)).rejects.toMatchObject({
-        code: 'export.unsupported', layerName: shape.name, detail: 'vector contour or paint',
-      });
+      const adjusted = decodeExchange((await exportPackage(api, [frame], signal)).bytes).value.documents[0].slides[0].nodes[0];
+      expect(adjusted.kind).toBe('vector');
+      expect(adjusted.vector.data).toContain('C ');
+      expect(adjusted.quadraticCorners).toBeUndefined();
     }
     await importPackage(page, editedInFigma.bytes);
     const imported = await exportedDocument(page);
@@ -117,7 +124,8 @@ for (const shape of shapes) {
     await inspectorNumber(page, 'w', 160);
     if (shape.id === 'basic1') await inspectorNumber(page, 'corner', 25);
     const final = decodeExchange(await downloadPackage(page)).value;
-    expect(final.documents[0].slides[0].nodes[0]).toMatchObject({ w: 160, opacity: .8,
+    expect(final.documents[0].slides[0].nodes[0].w).toBeCloseTo(160, 2);
+    expect(final.documents[0].slides[0].nodes[0]).toMatchObject({ opacity: .8,
       fill: { color: '#336699', opacity: .7 }, ...(shape.id === 'basic1' && { corner: 25, quadraticCorners: [1, 1] }) });
     expect((await records(page, 'docs')).find(doc => doc.id === source.id).elements).toEqual(source.elements);
   });
@@ -126,7 +134,7 @@ for (const shape of shapes) {
 test('a catalogue contour outside the profile names the layer and keeps codes in details', async ({ page }) => {
   await openHome(page);
   await createDocument(page, 'Проверка диагностики');
-  await insert(page, 'basic3');
+  await insert(page, 'line12');
   const name = page.locator('#inspector input[data-key="name"]');
   await name.fill('Мой контур');
   await name.press('Enter');

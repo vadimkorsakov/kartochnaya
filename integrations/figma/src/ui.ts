@@ -76,6 +76,7 @@ const explanations: Record<string, string> = {
   'projection.affine': 'Преобразование содержит масштаб или сдвиг осей.',
   'projection.host-transform': 'Figma изменила размеры или координаты при создании слоя.',
   'projection.vector-corners': 'Figma изменила контур скруглённых углов.',
+  'export.vector': 'Сеть контура использует неподдерживаемые области, узлы или обводку.',
   'export.unsupported': 'Свойства слоя выходят за пределы профиля обмена.',
   'projection.order': 'Порядок слоёв в Figma отличается от пакета.',
   'rollback.complete': 'Все узлы этой операции удалены.',

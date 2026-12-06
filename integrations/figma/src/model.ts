@@ -18,7 +18,8 @@ type Common = { id: string; name: string; visible: boolean; locked: boolean };
 type Leaf = Common & { w: number; h: number; transform: Matrix; opacity: number };
 export type ImageRef = { id: string; mode: 'FIT' | 'FILL' | 'CROP'; transform?: Matrix };
 export type Shape = Leaf & {
-  kind: 'rect' | 'ellipse'; fill?: Solid; stroke?: Solid & { width: number; join?: 'ROUND' };
+  kind: 'rect' | 'ellipse' | 'vector'; fill?: Solid; stroke?: Solid & { width: number; join?: 'ROUND' };
+  vector?: { data: string; winding: WindingRule };
   corner?: number; quadraticCorners?: [number, number]; image?: ImageRef;
 };
 export type Node = (Common & { kind: 'group'; children: Node[] }) | Shape | (Leaf & { kind: 'text'; text: Text });

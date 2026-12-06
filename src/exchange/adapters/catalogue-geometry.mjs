@@ -1,4 +1,7 @@
-import { vectorCornerRadius, vectorPathTransform } from '../../core/vector-geometry.mjs';
+import { svgRoundRectD, vectorCornerRadius, vectorPathTransform } from '../../core/vector-geometry.mjs';
+
+import { ExchangeError } from '../data.mjs';
+import { parseVectorPath, printVectorPath, vectorBounds, VECTOR_LIMITS } from '../vector-path.mjs';
 
 // Recognize the stored contours, including those from before tight viewBoxes.
 // The catalogue can be customized, so an ID is insufficient evidence.
@@ -10,11 +13,11 @@ const shapes = new Map([
     { type: 'circle', x: 6, y: 6, w: 88, h: 88 }],
 ]);
 
-export function projectCatalogueGeometry(layer, path, report) {
+export function projectCatalogueGeometry(layer, path, report, usage = { vectorCommands: 0 }) {
   const { vectorD, vectorParts, vectorLine, vectorViewBox: box } = layer;
   const contour = typeof vectorD === 'string' && vectorD.length <= 256
     ? shapes.get(vectorD.trim().replace(/[\t\n\r ]+/g, ' ')) : undefined;
-  if (!contour || vectorLine || vectorParts?.length || layer.pathNodes?.length || layer.inkTool) {
+  if (vectorLine || layer.pathNodes?.length || layer.inkTool) {
     report.error('layer.vector', path);
     return;
   }
@@ -26,6 +29,7 @@ export function projectCatalogueGeometry(layer, path, report) {
     report.error('geometry.corner', path + '/corner');
     return;
   }
+  if (!contour || vectorParts?.length) return projectPath(layer, path, report, usage);
   const rounded = contour.type === 'rect' && layer.vectorRoundable && layer.corner > 0;
   const bounds = rounded && box ? box : contour;
   const radius = rounded ? vectorCornerRadius(box, layer.w, layer.h, layer.corner) : contour.radius ?? 0;
@@ -40,5 +44,58 @@ export function projectCatalogueGeometry(layer, path, report) {
     type: contour.type, w, h, dx: bounds.x * sx + tx, dy: bounds.y * sy + ty,
     corner: fraction * Math.min(w, h),
     ...(radius > 0 && { quadraticCorners: [Math.min(bounds.w, bounds.h) / bounds.w, Math.min(bounds.w, bounds.h) / bounds.h] }),
+  };
+}
+
+function projectPath(layer, path, report, usage) {
+  const box = layer.vectorViewBox;
+  const [sx, , , sy, tx, ty] = vectorPathTransform(box, layer.w, layer.h);
+  const d = layer.vectorRoundable && layer.corner > 0
+    ? svgRoundRectD(vectorCornerRadius(box, layer.w, layer.h, layer.corner), box) : layer.vectorD;
+  const parts = layer.vectorParts?.length ? layer.vectorParts : [{ d }];
+  const at = path + '/vectorD';
+  if (!Array.isArray(parts) || parts.length > VECTOR_LIMITS.parts) {
+    report.error('vector.complexity', at);
+    return;
+  }
+  if (usage.vectorCommands >= VECTOR_LIMITS.totalCommands) {
+    report.error('vector.complexity', at);
+    return;
+  }
+  const commands = [];
+  let size = 0;
+  try {
+    for (const part of parts) {
+      const matrix = part?.matrix ?? [1, 0, 0, 1, 0, 0];
+      if (!Array.isArray(matrix) || matrix.length !== 6 || matrix.some(n => !Number.isFinite(n) || Math.abs(n) > 1e7)) {
+        report.error('geometry.vector-matrix', path + '/vectorParts');
+        return;
+      }
+      const [a, b, c, d, x, y] = matrix;
+      size += part?.d?.length ?? 0;
+      if (size > VECTOR_LIMITS.bytes) {
+        report.error('vector.path-size', at);
+        return;
+      }
+      commands.push(...parseVectorPath(part?.d, at, [sx * a, sy * b, sx * c, sy * d, sx * x + tx, sy * y + ty]));
+      if (commands.length > VECTOR_LIMITS.commands || usage.vectorCommands + commands.length > VECTOR_LIMITS.totalCommands) {
+        report.error('vector.complexity', at);
+        return;
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof ExchangeError)) throw error;
+    report.error(error.diagnostic.code, at);
+    return;
+  }
+  usage.vectorCommands += commands.length;
+  const { x, y, w, h } = vectorBounds(commands);
+  if (w < .01 || h < .01) {
+    report.error('vector.bounds', at);
+    return;
+  }
+  return {
+    type: 'vector', w, h, dx: x, dy: y,
+    vector: { data: printVectorPath(commands, x, y), winding: layer.vectorFillRule === 'nonzero' ? 'NONZERO' : 'EVENODD' },
   };
 }

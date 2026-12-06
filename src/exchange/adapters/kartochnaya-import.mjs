@@ -128,8 +128,12 @@ function projectCanvas(slide, path, required, warn) {
       warn('paint.opacity-overlap', at);
     }
     elements.push({
-      ...base, type: item.kind === 'ellipse' ? 'circle' : item.image ? 'image' : 'rect',
+      ...base, type: item.kind === 'ellipse' ? 'circle' : item.kind === 'vector' ? 'vector' : item.image ? 'image' : 'rect',
       corner: item.corner ?? 0,
+      ...(item.vector && {
+        vectorD: item.vector.data, vectorFillRule: item.vector.winding.toLowerCase(),
+        vectorViewBox: { x: 0, y: 0, w: item.w, h: item.h },
+      }),
       ...(item.quadraticCorners && { quadraticCorners: item.quadraticCorners }),
       fillType: item.image ? 'image' : item.fill ? 'solid' : 'none',
       ...(item.fill && { fill: item.fill.color, fillOpacity: percent(item.fill) }),

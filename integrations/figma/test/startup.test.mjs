@@ -4,14 +4,17 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import vm from 'node:vm';
-import { transformSync } from 'esbuild';
+import { buildSync } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 import { encodeKartochnayaSnapshot } from '../../../src/exchange/adapters/kartochnaya-export.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 import { createdAt } from '../../../scripts/figma-f4a/fixtures.mjs';
 import { expectedParagraphs, listSource, native } from '../../../scripts/figma-f4b/fixtures.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url));
-const hostModule = transformSync(read('./host.mjs').toString('utf8'), { format: 'cjs' }).code;
+const hostModule = buildSync({
+  entryPoints: [fileURLToPath(new URL('./host.mjs', import.meta.url))], bundle: true, write: false, format: 'cjs',
+}).outputFiles[0].text;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const chunkSize = 128 * 1024;
 const session = 'a'.repeat(32);

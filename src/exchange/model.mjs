@@ -1,3 +1,4 @@
+import { parseVectorPath, vectorBounds, VECTOR_LIMITS } from './vector-path.mjs';
 import { byteView, cap, childPath, dataArray, dataEntries, fail, hasOwn, snapshotJson, warn } from './data.mjs';
 import { checkProfileUsage, readShape, requireProfileCapability } from './contract.mjs';
 import { inspectImage } from './images.mjs';
@@ -146,6 +147,7 @@ export function checkDocuments(input, assets, context, rejectUnused) {
     documents: documents.length, slides: 0, nodes: 0, textUnits: 0, runs: 0,
     assets: 0, assetBytes: 0, imagePixels: 0, imageReferences: 0, referencedAssetBytes: 0, referencedImagePixels: 0,
   };
+  let vectorCommands = 0;
   const docIds = new Set(), referenced = new Set();
   function visit(nodes, path, ids, depth) {
     for (const [index, node] of nodes.entries()) {
@@ -167,6 +169,25 @@ export function checkDocuments(input, assets, context, rejectUnused) {
         requireProfileCapability(context, 'shape.quadratic-corners', at + '/quadraticCorners');
       }
       if (node.stroke?.join === 'ROUND') requireProfileCapability(context, 'shape.round-stroke-join', at + '/stroke/join');
+      if (node.kind === 'vector') {
+        const path = at + '/vector';
+        requireProfileCapability(context, 'shape.vector-path', path);
+        const commands = parseVectorPath(node.vector.data, path + '/data', undefined, true);
+        cap(vectorCommands += commands.length, VECTOR_LIMITS.totalCommands, path, 'vectorCommands');
+        const { x, y, w, h } = vectorBounds(commands);
+        if (w < .01 || h < .01 || Math.max(Math.abs(x), Math.abs(y), Math.abs(w - node.w), Math.abs(h - node.h)) > .025) {
+          fail('vector.bounds', path);
+        }
+        // Canvas synthesizes a closing edge for fill. Figma's vector networks
+        // require closed regions, so require explicit closure on painted paths.
+        if (node.fill || node.image) {
+          for (let i = 1; i <= commands.length; i++) {
+            if ((i === commands.length || commands[i][0] === 'M') && commands[i - 1][0] !== 'Z') {
+              fail('vector.open-fill', path);
+            }
+          }
+        }
+      }
       if (node.text) checkText(node.text, at + '/text', usage, context);
       if (node.image) checkImage(node.image, at + '/image', assets, referenced, usage, limits);
     }

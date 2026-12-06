@@ -2,6 +2,7 @@ import { asDiagnostic, fontKey, GateError, inverse, multiply, TEMPLATE_FRAME, ty
 import { observeNamedFace } from './fonts.ts';
 import { CLIP_TEXT_BOX, measureTextBox } from './text-box.ts';
 import { assignListText, writeLists } from './lists.ts';
+import { readEditableVector, writeEditableVector } from './vector.ts';
 import { readQuadraticRectangle, writeQuadraticRectangle } from './quadratic-rectangle.ts';
 import type { Plan } from './preflight.ts';
 import type { Fault, Metric } from './protocol.ts';
@@ -60,9 +61,9 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
 }
 
 function writeShape(node: RectangleNode | EllipseNode | VectorNode, item: Shape, imageHashes: Plan['images'], path: string) {
-  if (node.type === 'VECTOR') {
-    writeQuadraticRectangle(node, { ...item, corner: item.corner!, quadraticCorners: item.quadraticCorners! });
-  } else node.resize(item.w, item.h);
+  if (node.type !== 'VECTOR') node.resize(item.w, item.h);
+  else if (item.vector) writeEditableVector(node, { ...item, vector: item.vector });
+  else writeQuadraticRectangle(node, { ...item, corner: item.corner!, quadraticCorners: item.quadraticCorners! });
   if (node.type === 'RECTANGLE' && item.corner !== undefined) node.cornerRadius = item.corner;
   node.fills = item.fill ? [paint(item.fill)] : [];
   node.strokes = [];
@@ -73,7 +74,8 @@ function writeShape(node: RectangleNode | EllipseNode | VectorNode, item: Shape,
     node.strokeWeight = item.stroke.width;
   }
   if (item.image) node.fills = [{ type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)! }];
-  if (node.type === 'VECTOR') {
+  if (node.type === 'VECTOR' && item.vector) readEditableVector(node, Boolean(item.fill || item.image), path);
+  if (node.type === 'VECTOR' && item.quadraticCorners) {
     const observed = readQuadraticRectangle(node, Boolean(item.fill));
     const expected = item.quadraticCorners!;
     if (!observed || [item.w, item.h].some((size, axis) =>
@@ -140,7 +142,7 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
           node = group;
         } else {
           const leaf = remember(item.kind === 'text' ? api.createText() :
-            item.kind === 'ellipse' ? api.createEllipse() : item.quadraticCorners ? api.createVector() : api.createRectangle());
+            item.kind === 'ellipse' ? api.createEllipse() : item.kind === 'vector' || item.quadraticCorners ? api.createVector() : api.createRectangle());
           frame.appendChild(leaf);
           injected('append');
           node = leaf;

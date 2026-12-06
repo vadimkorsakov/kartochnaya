@@ -1,3 +1,5 @@
+import { parseVectorPath, vectorBounds } from '../../../src/exchange/vector-path.mjs';
+
 const identity = () => [[1, 0, 0], [0, 1, 0]];
 const multiply = (a, b) => a.map(([x, y, z]) => [
   x * b[0][0] + y * b[1][0], x * b[0][1] + y * b[1][1], x * b[0][2] + y * b[1][2] + z,
@@ -163,28 +165,41 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
     if (type === 'VECTOR') {
       Object.defineProperty(node, 'vectorPaths', {
         set([path]) {
-          const tokens = path.data.split(' ');
-          const point = () => ({ x: Number(tokens.shift()), y: Number(tokens.shift()) });
-          if (tokens.shift() !== 'M') throw new Error('Expected initial vector vertex');
-          const vertices = [point()], segments = [];
-          for (let command = tokens.shift(); command !== 'Z'; command = tokens.shift()) {
-            if (command !== 'L' && command !== 'Q') throw new Error('Unexpected vector command');
-            const control = command === 'Q' ? point() : undefined;
-            const end = point(), first = vertices[0], start = vertices.length - 1;
-            const segment = { start, end: end.x === first.x && end.y === first.y ? 0 : vertices.length };
-            const tangent = p => ({ x: (control.x - p.x) * 2 / 3, y: (control.y - p.y) * 2 / 3 });
-            if (control) {
-              segment.tangentStart = tangent(vertices[start]);
-              segment.tangentEnd = tangent(end);
+          const commands = parseVectorPath(path.data);
+          const vertices = [], segments = [], loops = [];
+          let start, current, loop;
+          for (const [command, ...values] of commands) {
+            if (command === 'M') {
+              start = current = vertices.length;
+              vertices.push({ x: values[0], y: values[1] });
+              loop = [];
+              continue;
             }
+            if (command === 'Z') {
+              if (current !== start) {
+                loop.push(segments.length);
+                segments.push({ start: current, end: start });
+              }
+              loops.push(loop);
+              continue;
+            }
+            const [x, y] = values.slice(-2);
+            const end = x === vertices[start].x && y === vertices[start].y ? start : vertices.length;
+            const segment = { start: current, end };
+            if (command === 'C') {
+              segment.tangentStart = { x: values[0] - vertices[current].x, y: values[1] - vertices[current].y };
+              segment.tangentEnd = { x: values[2] - x, y: values[3] - y };
+            }
+            if (end === vertices.length) vertices.push({ x, y });
+            loop.push(segments.length);
             segments.push(segment);
-            if (segment.end) vertices.push(end);
+            current = end;
           }
-          node.vectorNetwork = { vertices, segments, regions: [{
-            windingRule: path.windingRule, loops: [segments.map((_, i) => i)],
-            get fills() { return node.fills; },
+          node.vectorNetwork = { vertices, segments, regions: path.windingRule === 'NONE' ? [] : [{
+            windingRule: path.windingRule, loops, get fills() { return node.fills; },
           }] };
-          node.resize(Math.max(...vertices.map(p => p.x)), Math.max(...vertices.map(p => p.y)));
+          const { w, h } = vectorBounds(commands);
+          node.resize(w, h);
         },
       });
     }

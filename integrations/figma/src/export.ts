@@ -1,4 +1,6 @@
+import { readEditableVector } from './vector.ts';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
+import { VECTOR_LIMITS } from '../../../src/exchange/vector-path.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
 import { checkpoint, GateError, inverse, multiply, rigid, TEMPLATE_FRAME, type AbortSignal, type Document, type Node, type Solid, type Text, type TextStyle } from './model.ts';
 import { exportFontChecks } from './fonts.ts';
@@ -107,7 +109,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
   if (!selection.length || selection.length > EXCHANGE_LIMITS.documents) throw new GateError('export.selection');
   const fonts = exportFontChecks(api);
   const hashes = new Map<string, number>();
-  let count = 0, textUnits = 0, runs = 0, imageReferences = 0;
+  let count = 0, textUnits = 0, runs = 0, imageReferences = 0, vectorEdges = 0;
   let documentList: Document[] = selection.map((frame, index) => {
     const path = '/frames/' + index;
     if (frame.type !== 'FRAME') return reject(path, frame.type);
@@ -160,8 +162,11 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       if (scene.type === 'RECTANGLE' && (typeof scene.cornerRadius !== 'number' || scene.cornerSmoothing)) return reject(at, 'corners');
       if (scene.type === 'ELLIPSE' && (scene.arcData.innerRadius ||
         scene.arcData.endingAngle - scene.arcData.startingAngle < 2 * Math.PI - 1e-5)) return reject(at, 'elliptical arc');
+      if (scene.type === 'VECTOR' && (vectorEdges += scene.vectorNetwork.segments.length) > VECTOR_LIMITS.totalCommands) {
+        throw new GateError('export.vector', at + '/vector', 'document vector budget');
+      }
       const curved = scene.type === 'VECTOR' ? readQuadraticRectangle(scene, Boolean(main)) : undefined;
-      if (scene.type === 'VECTOR' && (!curved || main?.type === 'IMAGE')) return reject(at, 'vector contour or paint');
+      const vector = scene.type === 'VECTOR' && !curved ? readEditableVector(scene, Boolean(main), at + '/vector') : undefined;
       let image, fill;
       if (main?.type === 'IMAGE') {
         if (!main.imageHash || (main.scaleMode !== 'FIT' && main.scaleMode !== 'FILL') ||
@@ -174,7 +179,8 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         image = { id: main.imageHash, mode: main.scaleMode };
       } else fill = solid(main, at + '/fill');
       return {
-        ...leaf, kind: scene.type === 'ELLIPSE' ? 'ellipse' : 'rect',
+        ...leaf, kind: scene.type === 'ELLIPSE' ? 'ellipse' : vector ? 'vector' : 'rect',
+        ...(vector && { vector }),
         ...(scene.type === 'RECTANGLE' && { corner: scene.cornerRadius as number }),
         ...curved, ...(image && { image }), ...(fill && { fill }), ...(stroke && { stroke }),
       };

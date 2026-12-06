@@ -1,9 +1,9 @@
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile, readdir } from 'node:fs/promises';
 import { encodeKartochnayaSnapshotWithImages } from '../../src/exchange/adapters/kartochnaya-export.mjs';
 import { decodeRaster } from '../../src/exchange/raster-pixels.mjs';
+import { sha256Hex } from '../../src/exchange/zip.mjs';
 import { combined, bytes } from '../figma-f5a/fixtures.mjs';
 import { native } from '../figma-f4b/fixtures.mjs';
 
@@ -29,7 +29,7 @@ for (const [name, document] of [['mixed.kartofx', initial], ['typography.kartofx
   const result = await encodeKartochnayaSnapshotWithImages(document, {
     createdAt: '2026-12-01T00:00:00.000Z',
     validatePixels: decodeRaster,
-    transcodeWebP: asset => Promise.resolve(bytes(asset.width === 48 ? 'opaque.png' : 'alpha.png')),
+    transcodeWebP: asset => Promise.resolve(bytes(asset.id === sha256Hex(bytes('opaque.webp')) ? 'opaque.png' : 'alpha.png')),
   });
   if (!result.ok) throw Error(JSON.stringify(result.diagnostics));
   await writeFile(path('fixtures/' + name), result.bytes);
@@ -39,6 +39,7 @@ for (const name of ['minimal.kartofx', 'invalid-crc.kartofx']) {
 }
 for (const name of ['main.js', 'ui.html']) await put('integrations/figma/dist/' + name, 'plugin/' + name);
 for (const name of ['fast-sha256', 'pako', 'jpeg-js']) await put('integrations/figma/node_modules/' + name + '/LICENSE', 'licenses/' + name + '.txt');
+await put('scripts/exchange/licenses/Apache-2.0.txt', 'licenses/Apache-2.0.txt');
 await put('scripts/figma-f5a/images/opaque.png', 'fixtures/replacement.png');
 await put('docs/figma-integration/27-round-trip-desktop-qa.md', 'README.md');
 await writeFile(path('HEAD.txt'), execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root }));

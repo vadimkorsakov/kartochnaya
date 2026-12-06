@@ -1,11 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { planKartochnayaImport, stageKartochnayaDocuments } from '../../src/exchange/adapters/kartochnaya-import.mjs';
 import { decodeRaster } from '../../src/exchange/raster-pixels.mjs';
+import { decodeExchange, encodeExchange } from '../../src/exchange/index.mjs';
 
 const names = ['10-layers', '1000-layers', 'assets-8mib', 'assets-18mib'];
 const samples = [];
+let large;
 for (const name of names) {
   const bytes = await readFile(new URL('../../integrations/figma/dist/fixtures/' + name + '.kartofx', import.meta.url));
+  if (name === 'assets-18mib') large = bytes;
   let decoded = 0, id = 0;
   const start = performance.now();
   try {
@@ -21,5 +24,16 @@ for (const name of names) {
     if (name !== 'assets-18mib' || error.diagnostic?.detail !== 'editorStoredBytes' || decoded !== 0) throw error;
     samples.push({ name, archiveBytes: bytes.length, decoded, error: error.diagnostic, planMs: Math.round(performance.now() - start) });
   }
+}
+const { value } = decodeExchange(large);
+const mirrored = encodeExchange({ ...value, documents: value.documents.map(doc => ({ ...doc, kind: 'card' })) }).bytes;
+const startMirror = performance.now();
+try {
+  await planKartochnayaImport(mirrored, { validatePixels() { throw Error('Oversized card reached decode'); } });
+  throw Error('Oversized mirrored card was accepted');
+} catch (error) {
+  if (error.diagnostic?.detail !== 'editorStoredBytes') throw error;
+  samples.push({ name: 'assets-18mib-with-card-mirror', archiveBytes: mirrored.length, decoded: 0,
+    error: error.diagnostic, planMs: Math.round(performance.now() - startMirror) });
 }
 process.stdout.write(JSON.stringify(samples, null, 2) + '\n');

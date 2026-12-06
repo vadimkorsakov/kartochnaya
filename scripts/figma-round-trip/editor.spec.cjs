@@ -19,10 +19,16 @@ async function fixture(kind = 'card', title = incoming, family = 'Nimbus Sans') 
       { ...base, start: 0, end: 6, size: 27, fill: { color: '#b02027', opacity: 1 }, decoration: 'UNDERLINE',
         underline: { pattern: 'DOTTED' } },
     ], paragraphs: [{ start: 0, end: 12, list: 'UNORDERED' }], clip: true, vertical: 'TOP', align: 'LEFT' }};
+  const image = await readFile(path.join(root, 'tests/fixtures/sample.png'));
+  const { sha256Hex } = await import('../../src/exchange/zip.mjs');
+  const { fill, ...shape } = rect;
+  const photo = { ...shape, id: 'photo', name: 'Current Figma photo', transform: transform(145, 130),
+    image: { id: sha256Hex(image), mode: 'FIT' } };
   const documents = [{ id: 'incoming', name: title, kind, slides: [{ id: 'frame', name: title, width: 320, height: 240,
-    background: { color: '#ffffff', opacity: 1 }, nodes: [rect, layer] }] }];
-  return Buffer.from(encodeExchange({ format: EXCHANGE_FORMAT, ...typographyEnvelope(documents),
-    producer: { id: 'figma', version: 'test' }, createdAt: '2026-12-01T00:00:00.000Z', diagnostics: [], documents, assets: [] }).bytes);
+    background: { color: '#ffffff', opacity: 1 }, nodes: [rect, layer, photo] }] }];
+  return Buffer.from(encodeExchange({ format: EXCHANGE_FORMAT, ...typographyEnvelope(documents, ['raster.png']),
+    producer: { id: 'figma', version: 'test' }, createdAt: '2026-12-01T00:00:00.000Z', diagnostics: [], documents,
+    assets: [{ bytes: image }] }).bytes);
 }
 
 async function chooseFile(page, buffer) {
@@ -56,6 +62,9 @@ test('library imports into another project, persists and edits a clipped native 
   expect(copy.elements[1].text).toContain('Скрытая строка');
   expect(copy.elements[1].textRuns[0].style.fontSize).toBe(27);
   expect(copy.elements[1].exchangeTextClip).toBe(true);
+  expect(copy.elements[2].imageFit).toBe('fit');
+  expect(copy.elements[2].imageSrc).toBe('data:image/png;base64,' +
+    (await readFile(path.join(root, 'tests/fixtures/sample.png'))).toString('base64'));
   expect((await records(page, 'docs')).find(doc => doc.id === old[0].id)).toEqual(old[0]);
   await page.locator('#figmaExchangeConfirm').click();
   await expect(page.locator('#projectTitle')).toContainText(incoming);
@@ -90,7 +99,9 @@ test('library imports into another project, persists and edits a clipped native 
   expect(download.suggestedFilename()).toMatch(/\.kartofx$/);
   expect(await download.failure()).toBeNull();
   const { decodeExchange } = await import('../../src/exchange/index.mjs');
-  const [doc] = decodeExchange(new Uint8Array(await readFile(await download.path()))).value.documents;
+  const { documents: [doc], assets } = decodeExchange(new Uint8Array(await readFile(await download.path()))).value;
+  expect(doc.slides[0].nodes[2].image.mode).toBe('FIT');
+  expect(Buffer.from(assets[0].bytes)).toEqual(await readFile(path.join(root, 'tests/fixtures/sample.png')));
   expect(doc.kind).toBe('card');
   expect(doc.slides[0].nodes[1].text.value).toContain(change);
   expect(doc.slides[0].nodes[1].text.value).toContain('Скрытая строка');

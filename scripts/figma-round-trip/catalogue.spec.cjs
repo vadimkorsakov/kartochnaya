@@ -1,4 +1,6 @@
-const { readFile } = require('node:fs/promises');
+const { mkdir, readFile, writeFile } = require('node:fs/promises');
+const { resolve, join } = require('node:path');
+const { PNG } = require('pngjs');
 const {
   test, expect, openHome, createDocument, canvasPoint, exportedDocument, exportPNG, records, openLibraryDocument, fixturePath,
 } = require('../../tests/helpers');
@@ -9,6 +11,23 @@ const shapes = [
   { id: 'basic2', name: 'Круг', nodeType: 'ELLIPSE', kind: 'ellipse' },
   { id: 'abstract7', name: 'Цветок с квадратным окном', nodeType: 'VECTOR', kind: 'vector' },
 ];
+
+const captureEnabled = info => info.project.name === 'chromium' && process.env.KARTOFX_CAPTURE_QA === '1';
+
+async function capture(info, name, bytes, original, returned) {
+  if (!captureEnabled(info)) return;
+  const root = resolve(__dirname, '../../test-results/figma-round-trip-evidence');
+  await Promise.all(['fixtures', 'renders'].map(directory => mkdir(join(root, directory), { recursive: true })));
+  await writeFile(join(root, 'fixtures', name + '.kartofx'), bytes);
+  if (original) {
+    const png = PNG.sync.write(original);
+    await writeFile(join(root, 'renders', name + '-source.png'), png);
+    if (returned) {
+      await writeFile(join(root, 'renders', name + '-expected.png'), png);
+      await writeFile(join(root, 'renders', name + '-returned.png'), PNG.sync.write(returned));
+    }
+  }
+}
 
 async function insert(page, id) {
   await page.locator('#dockShapes').click();
@@ -45,7 +64,7 @@ async function importPackage(page, bytes) {
 }
 
 for (const shape of shapes) {
-  test(`${shape.name} from the catalogue stays editable across the exchange`, async ({ page }) => {
+  test(`${shape.name} from the catalogue stays editable across the exchange`, async ({ page }, info) => {
     const { decodeExchange } = await import('../../src/exchange/index.mjs');
     const { mockHost } = await import('../../integrations/figma/test/host.mjs');
     const { planImport } = require('../../integrations/figma/src/preflight.ts');
@@ -102,6 +121,7 @@ for (const shape of shapes) {
     for (let i = 0; i < original.data.length; i += 4) {
       if (Math.abs(original.data[i] - copy.data[i]) > 12) differentPixels++;
     }
+    await capture(info, 'A-' + shape.id, bytes, original, copy);
     expect(differentPixels).toBeLessThan(80); // Allow antialiasing on two equivalent path implementations.
 
     // Change editable properties in the Figma adapter and through the editor inspector.
@@ -147,7 +167,7 @@ test('a catalogue contour outside the profile names the layer and keeps codes in
   await expect(page.locator('#figmaExchangeConfirm')).toBeHidden();
 });
 
-test('active card canvas exports UI-created text, photo and group properties', async ({ page }) => {
+test('active card canvas exports UI-created text, photo and group properties', async ({ page }, info) => {
   const { decodeExchange } = await import('../../src/exchange/index.mjs');
   await openHome(page);
   await page.locator('#fontInput').setInputFiles(fixturePath('fonts/NimbusSans-Regular.otf'));
@@ -213,10 +233,30 @@ test('active card canvas exports UI-created text, photo and group properties', a
   ] });
   expect(value.assets).toHaveLength(1);
   expect(value.assets[0]).toMatchObject({ mime: 'image/png' });
+  if (captureEnabled(info)) {
+    await groupRow.getByRole('button', { name: 'Показать группу' }).click();
+    await insert(page, 'abstract7');
+    await inspectorNumber(page, 'w', 73);
+    await inspectorNumber(page, 'h', 68);
+    await inspectorNumber(page, 'x', 217);
+    await inspectorNumber(page, 'y', 161);
+    await page.locator('#inspector [data-fill-open="fill"]').click();
+    await page.locator('#fillPopover [data-fill-mode="gradient"]').click();
+    await page.locator('#fillPopover [data-fill-close]').click();
+    await page.locator('#exportBtn').click();
+    await page.locator('#seriesCheckNone').click();
+    await page.locator('[data-series-export="1"]').check();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'), page.locator('#seriesExportConfirm').click(),
+    ]);
+    const original = PNG.sync.read(await readFile(await download.path()));
+    await capture(info, 'F-ui-card', await downloadPackage(page), original);
+  }
+
 });
 
 
-test('gradient stops, opacity and hole survive a compound vector round-trip', async ({ page }) => {
+test('gradient stops, opacity and hole survive a compound vector round-trip', async ({ page }, info) => {
   const { decodeExchange } = await import('../../src/exchange/index.mjs');
   const { mockHost } = await import('../../integrations/figma/test/host.mjs');
   const { planImport } = require('../../integrations/figma/src/preflight.ts');
@@ -253,6 +293,7 @@ test('gradient stops, opacity and hole survive a compound vector round-trip', as
   const { image: copy } = await exportPNG(page);
   let different = 0;
   for (let i = 0; i < original.data.length; i++) if (Math.abs(original.data[i] - copy.data[i]) > 5) different++;
+  await capture(info, 'B-ui-gradient', bytes, original, copy);
   expect(different).toBeLessThan(80);
   const [layer] = (await exportedDocument(page)).elements;
   expect(layer).toMatchObject({ fillType: 'gradient', gradientMode: 'radial', vectorFillRule: 'evenodd' });
@@ -266,7 +307,7 @@ test('gradient stops, opacity and hole survive a compound vector round-trip', as
 });
 
 
-test('stock dotted line stays a native line and keeps its current axis and stroke', async ({ page }) => {
+test('stock dotted line stays a native line and keeps its current axis and stroke', async ({ page }, info) => {
   const { decodeExchange } = await import('../../src/exchange/index.mjs');
   const { mockHost } = await import('../../integrations/figma/test/host.mjs');
   const { planImport } = require('../../integrations/figma/src/preflight.ts');
@@ -292,6 +333,7 @@ test('stock dotted line stays a native line and keeps its current axis and strok
   const { image: copy } = await exportPNG(page);
   let different = 0;
   for (let i = 0; i < original.data.length; i++) if (Math.abs(original.data[i] - copy.data[i]) > 5) different++;
+  await capture(info, 'B-ui-line', bytes, original, copy);
   expect(different).toBeLessThan(80);
   const [layer] = (await exportedDocument(page)).elements;
   expect(layer).toMatchObject({ type: 'vector', vectorLine: true, strokeStyle: 'dotted', strokeWidth: 6 });
@@ -305,7 +347,7 @@ test('stock dotted line stays a native line and keeps its current axis and strok
 });
 
 
-test('manual photo crop and original PNG pixels survive the exchange', async ({ page }) => {
+test('manual photo crop and original PNG pixels survive the exchange', async ({ page }, info) => {
   const { decodeExchange } = await import('../../src/exchange/index.mjs');
   const { mockHost } = await import('../../integrations/figma/test/host.mjs');
   const { planImport } = require('../../integrations/figma/src/preflight.ts');
@@ -344,6 +386,7 @@ test('manual photo crop and original PNG pixels survive the exchange', async ({ 
   const { image: copy } = await exportPNG(page);
   let different = 0;
   for (let i = 0; i < original.data.length; i++) if (Math.abs(original.data[i] - copy.data[i]) > 12) different++;
+  await capture(info, 'C-ui-crop', bytes, original, copy);
   expect(different).toBeLessThan(80);
   await page.locator('#layers [data-sort] .layer-name').click();
   await inspectorNumber(page, 'cropX', -5);
@@ -354,7 +397,7 @@ test('manual photo crop and original PNG pixels survive the exchange', async ({ 
 });
 
 
-test('whole series uses the live canvas and preserves order, dimensions and independent edits', async ({ page }) => {
+test('whole series uses the live canvas and preserves order, dimensions and independent edits', async ({ page }, info) => {
   const { decodeExchange } = await import('../../src/exchange/index.mjs');
   const { mockHost } = await import('../../integrations/figma/test/host.mjs');
   const { chooseFrames } = require('../../integrations/figma/src/frame-selection.ts');
@@ -382,6 +425,7 @@ test('whole series uses the live canvas and preserves order, dimensions and inde
     page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать .kartofx' }).click(),
   ]);
   const bytes = await readFile(await download.path());
+  await capture(info, 'E-ui-series', bytes);
   const sent = decodeExchange(bytes).value.documents[0];
   expect(sent.slides.map(slide => slide.width)).toEqual([input.slides[0].width, 420, 480]);
   expect(sent.slides.map(slide => slide.nodes.map(node => node.kind))).toEqual([['ellipse'], ['vector'], ['rect']]);
@@ -406,6 +450,7 @@ test('whole series uses the live canvas and preserves order, dimensions and inde
   const ordered = chooseFrames(api.currentPage, selection, [second.id, first.id, added.id, third.id]);
   expect(decodeExchange((await exportPackage(api, ordered, signal)).bytes).value.documents).toHaveLength(4);
   const returned = await exportPackage(api, ordered, signal, undefined, { series: true, name: 'Четыре из Figma' });
+  await capture(info, 'E-returned-series', returned.bytes);
   await importPackage(page, returned.bytes);
   const output = await exportedDocument(page);
   expect(output).toMatchObject({ title: 'Четыре из Figma', type: 'card', activeSlideIndex: 0 });

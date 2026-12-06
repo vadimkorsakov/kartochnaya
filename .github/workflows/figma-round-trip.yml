@@ -11,7 +11,8 @@ on:
       - 'src/index.template.html'
       - 'src/storage/exchange-import.mjs'
       - 'scripts/figma-round-trip/**'
-      - 'docs/figma-integration/27-round-trip-desktop-qa.md'
+      - 'docs/figma-integration/*round-trip*.md'
+      - 'docs/figma-integration/*desktop-qa*.md'
       - 'tests/*exchange*.test.mjs'
       - 'package*.json'
 
@@ -26,6 +27,7 @@ jobs:
   round-trip:
     runs-on: ubuntu-latest
     env:
+      KARTOFX_CAPTURE_QA: '1'
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/ms-playwright
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +44,9 @@ jobs:
       - run: npm ci --prefix integrations/figma
       - run: npm run test:startup --prefix integrations/figma
       - run: npm test --prefix integrations/figma
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium firefox
+      - run: npx playwright test -c scripts/figma-round-trip/playwright.config.cjs
       - name: Assemble Desktop QA and record import timings
         run: |
           node scripts/figma-round-trip/package.mjs
@@ -58,9 +63,6 @@ jobs:
           name: figma-round-trip-perf
           path: dist/figma-round-trip-perf.json
           if-no-files-found: error
-      - run: npm run build
-      - run: npx playwright install --with-deps chromium firefox
-      - run: npx playwright test -c scripts/figma-round-trip/playwright.config.cjs
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

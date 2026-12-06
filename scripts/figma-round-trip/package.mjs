@@ -1,16 +1,17 @@
-import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { encodeKartochnayaSnapshotWithImages } from '../../src/exchange/adapters/kartochnaya-export.mjs';
 import { decodeRaster } from '../../src/exchange/raster-pixels.mjs';
 import { sha256Hex } from '../../src/exchange/zip.mjs';
 import { combined, bytes } from '../figma-f5a/fixtures.mjs';
+import { extendedFixtures } from './extended-fixtures.mjs';
 import { native } from '../figma-f4b/fixtures.mjs';
 
 const root = new URL('../../', import.meta.url);
 const target = new URL('dist/figma-round-trip-qa/', root);
 const path = name => new URL(name, target);
-for (const name of ['', 'fixtures/', 'plugin/', 'licenses/']) await mkdir(path(name), { recursive: true });
+for (const name of ['', 'fixtures/', 'plugin/', 'licenses/', 'fonts/']) await mkdir(path(name), { recursive: true });
 const put = (source, dest) => copyFile(new URL(source, root), path(dest));
 const initial = structuredClone(combined);
 initial.document.id = 'round-trip-mixed';
@@ -37,11 +38,24 @@ for (const [name, document] of [['mixed.kartofx', initial], ['typography.kartofx
 for (const name of ['minimal.kartofx', 'invalid-crc.kartofx']) {
   await put('integrations/figma/dist/fixtures/' + name, 'fixtures/' + name);
 }
-for (const name of ['main.js', 'ui.html']) await put('integrations/figma/dist/' + name, 'plugin/' + name);
+for (const name of ['main.js', 'ui.html', 'manifest.template.json']) await put('integrations/figma/dist/' + name, 'plugin/' + name);
 for (const name of ['fast-sha256', 'pako', 'jpeg-js']) await put('integrations/figma/node_modules/' + name + '/LICENSE', 'licenses/' + name + '.txt');
 await put('scripts/exchange/licenses/Apache-2.0.txt', 'licenses/Apache-2.0.txt');
 await put('scripts/figma-f5a/images/opaque.png', 'fixtures/replacement.png');
-await put('docs/figma-integration/27-round-trip-desktop-qa.md', 'README.md');
+await put('tests/fixtures/fonts/NimbusSans-Regular.otf', 'fonts/NimbusSans-Regular.otf');
+await put('tests/fixtures/fonts/NimbusSans-LICENSE.txt', 'licenses/NimbusSans-LICENSE.txt');
+await extendedFixtures((name, data) => writeFile(path(name), data));
+await put('docs/figma-integration/29-extended-desktop-qa.md', 'README.md');
+await put('docs/figma-integration/28-extended-round-trip.md', 'COMPATIBILITY.md');
+if (process.env.KARTOFX_CAPTURE_QA === '1') {
+  const evidence = new URL('test-results/figma-round-trip-evidence/', root);
+  for (const name of ['fixtures/E-ui-series.kartofx', 'fixtures/E-returned-series.kartofx',
+    'fixtures/F-ui-card.kartofx', 'renders/A-abstract7-returned.png', 'renders/B-ui-gradient-returned.png',
+    'renders/B-ui-line-returned.png', 'renders/C-ui-crop-returned.png', 'renders/F-ui-card-source.png']) {
+    await readFile(new URL(name, evidence));
+  }
+  await cp(evidence, target, { recursive: true });
+}
 await writeFile(path('HEAD.txt'), execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root }));
 const files = (await readdir(target, { recursive: true, withFileTypes: true }))
   .filter(entry => entry.isFile() && entry.name !== 'SHA256SUMS')

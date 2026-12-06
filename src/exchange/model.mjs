@@ -183,7 +183,7 @@ export function checkDocuments(input, assets, context, rejectUnused) {
         requireProfileCapability(context, 'effect.basic', path);
         cap(++effects, 32, path, 'effects');
         const { kind, offset, opacity, color } = node.effect;
-        if (kind === 'DROP_SHADOW') {
+        if (kind !== 'LAYER_BLUR') {
           if (!offset || opacity === undefined || !color || node.opacity !== 1 || node.fill?.opacity !== 1 ||
               node.image || node.gradient || (node.stroke && node.stroke.opacity !== 1)) fail('effect.shadow', path);
         } else if (offset || opacity !== undefined || color) fail('effect.blur', path);

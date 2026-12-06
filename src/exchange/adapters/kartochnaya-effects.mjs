@@ -6,7 +6,7 @@ export function projectEffect(effects, node, path, report) {
   if (!active.length) return;
   const [effect] = active;
   const at = path + '/effects';
-  if (active.length !== 1 || !effect || effect.maskSrc || !['layerBlur', 'dropShadow'].includes(effect.type)) {
+  if (active.length !== 1 || !effect || effect.maskSrc || !['layerBlur', 'dropShadow', 'innerShadow'].includes(effect.type)) {
     report.error('layer.effects', at);
     return;
   }
@@ -26,12 +26,12 @@ export function projectEffect(effects, node, path, report) {
     report.error('effect.shadow', at);
     return;
   }
-  return { kind: 'DROP_SHADOW', radius, offset: [x, y], opacity, color };
+  return { kind: effect.type === 'innerShadow' ? 'INNER_SHADOW' : 'DROP_SHADOW', radius, offset: [x, y], opacity, color };
 }
 
 export function nativeEffect(effect) {
   const value = { id: 'exchange-effect', enabled: true, radius: effect.radius };
   if (effect.kind === 'LAYER_BLUR') return { ...value, type: 'layerBlur' };
   const [x, y] = effect.offset;
-  return { ...value, type: 'dropShadow', x, y, spread: 0, color: effect.color, opacity: effect.opacity * 100 };
+  return { ...value, type: effect.kind === 'INNER_SHADOW' ? 'innerShadow' : 'dropShadow', x, y, spread: 0, color: effect.color, opacity: effect.opacity * 100 };
 }

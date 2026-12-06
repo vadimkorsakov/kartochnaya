@@ -183,7 +183,7 @@ const definitions = {
   solid: record({ color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1) }, ['color', 'opacity']),
   effect: {
     ...record({
-      kind: enumeration('LAYER_BLUR', 'DROP_SHADOW'), radius: number(0, EFFECT_RADIUS_LIMIT),
+      kind: enumeration('LAYER_BLUR', 'DROP_SHADOW', 'INNER_SHADOW'), radius: number(0, EFFECT_RADIUS_LIMIT),
       offset: array(number(-500, 500), 2, 2), opacity: number(0, 1),
       color: pattern('^#[a-fA-F0-9]{6}', 7),
     }, ['kind', 'radius']),

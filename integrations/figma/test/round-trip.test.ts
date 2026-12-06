@@ -143,6 +143,7 @@ test('simple effect parameters round-trip through native effects without flatten
     elements: [
       { ...shape, id: 'shadow', name: 'Shadow', effects: [{ type: 'dropShadow', radius: 4, color: '#424455', x: -3, y: 6, opacity: 37, spread: 0 }] },
       { ...shape, id: 'blur', name: 'Blur', effects: [{ type: 'layerBlur', radius: 6.5 }] },
+      { ...shape, id: 'inner-shadow', name: 'Inner Shadow', effects: [{ type: 'innerShadow', radius: 0, x: -10, y: 4, opacity: 48, spread: 0 }] },
     ],
   };
   const encoded = await encodeKartochnayaSnapshotWithImages(doc, { createdAt: '2026-12-01T00:00:00.000Z' });
@@ -151,10 +152,11 @@ test('simple effect parameters round-trip through native effects without flatten
   const plan = await planImport(host.api, encoded.bytes, signal, () => {});
   assert.equal(applyImport(host.api, plan, '', () => true, []).count, 1);
   const [frame] = host.api.currentPage.children;
-  const [shadow, blur] = frame.children;
+  const [shadow, blur, inner] = frame.children;
   assert.equal(shadow.type, 'RECTANGLE');
   assert.equal(shadow.effects[0].radius, 8);
   assert.equal(blur.effects[0].radius, 13);
+  assert.deepEqual(inner.effects[0].offset, { x: 10, y: -4 });
   shadow.effects = [{ ...shadow.effects[0], radius: 10, offset: { x: 2, y: -7 } }];
   const exported = await exportPackage(host.api, [frame], signal);
   const review = await planKartochnayaImport(exported.bytes);
@@ -164,6 +166,9 @@ test('simple effect parameters round-trip through native effects without flatten
     id: 'exchange-effect', enabled: true, radius: 5, opacity: 37, type: 'dropShadow', color: '#424455', x: 2, y: -7, spread: 0,
   });
   assert.equal(editor.elements[1].effects[0].radius, 6.5);
+  assert.equal(editor.elements[2].effects[0].type, 'innerShadow');
+  assert.equal(editor.elements[2].effects[0].x, -10);
+  assert.equal(editor.elements[2].effects[0].y, 4);
   assert.equal(review.diagnostics.filter(item => item.code === 'effect.soft-edge').length, 2);
   shadow.effects[0].spread = 7;
   await assert.rejects(() => exportPackage(host.api, [frame], signal), { code: 'export.effect' });

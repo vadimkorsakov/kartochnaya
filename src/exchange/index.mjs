@@ -1,11 +1,11 @@
-import { EXCHANGE_FORMAT, EXCHANGE_VERSION, checkEnvelope, readShape } from './contract.mjs';
+import { EXCHANGE_FORMAT, EXCHANGE_VERSION, TYPOGRAPHY_VERSION, checkEnvelope, readShape } from './contract.mjs';
 import {
   byteView, cap, contextFor, fail, limitsFor, parseJson, utf8Encode,
 } from './data.mjs';
 import { checkDocuments, inputAssets, inputParts, readAsset } from './model.mjs';
 import { checkedPayload, inspectZip, sha256Hex, writeZip } from './zip.mjs';
 
-export { EXCHANGE_FORMAT, EXCHANGE_VERSION, exchangeSchema } from './contract.mjs';
+export { EXCHANGE_FORMAT, EXCHANGE_VERSION, TYPOGRAPHY_VERSION, exchangeSchema, typographyEnvelope } from './contract.mjs';
 export { EXCHANGE_LIMITS, ExchangeError } from './data.mjs';
 
 function finish(envelope, { documents, assets, usage }, context) {
@@ -54,10 +54,11 @@ export function encodeExchange(input, { limits: overrides } = {}) {
   const { documents, assets, ...envelope } = value;
   const entries = new Map([['manifest.json', null]]);
   const context = contextFor(limits);
+  const writtenVersion = envelope.minReader.minor === TYPOGRAPHY_VERSION.minor ? TYPOGRAPHY_VERSION : EXCHANGE_VERSION;
   const manifest = {
     ...envelope,
-    version: { ...EXCHANGE_VERSION },
-    minReader: { ...EXCHANGE_VERSION },
+    version: { ...writtenVersion },
+    minReader: { ...writtenVersion },
     documents: documents.map((document, index) => {
       const path = 'documents/d' + String(index + 1).padStart(4, '0') + '.json';
       const bytes = writeJson(document, '/documents/' + index, limits.documentBytes, 'documentBytes', context);

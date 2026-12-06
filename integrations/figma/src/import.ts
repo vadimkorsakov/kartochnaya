@@ -25,7 +25,11 @@ function writeText(node: TextNode, text: Text, w: number, h: number, fonts: Plan
   node.lineHeight = height(base);
   node.letterSpacing = { unit: 'PIXELS', value: base.letterSpacing };
   node.textDecoration = base.decoration;
-  if (base.decoration === 'UNDERLINE') node.textDecorationSkipInk = false;
+  if (base.decoration === 'UNDERLINE') {
+    node.textDecorationSkipInk = false;
+    if (base.underline?.pattern) node.textDecorationStyle = base.underline.pattern;
+    if (base.underline?.color) node.textDecorationColor = { value: paint(base.underline.color) };
+  }
   node.textCase = base.textCase ?? 'ORIGINAL';
   for (const run of text.runs) {
     const { start, end } = run;
@@ -35,8 +39,21 @@ function writeText(node: TextNode, text: Text, w: number, h: number, fonts: Plan
     node.setRangeLineHeight(start, end, height(run));
     node.setRangeLetterSpacing(start, end, { unit: 'PIXELS', value: run.letterSpacing });
     node.setRangeTextDecoration(start, end, run.decoration);
-    if (run.decoration === 'UNDERLINE') node.setRangeTextDecorationSkipInk(start, end, false);
+    if (run.decoration === 'UNDERLINE') {
+      node.setRangeTextDecorationSkipInk(start, end, false);
+      if (run.underline || base.underline) {
+        node.setRangeTextDecorationStyle(start, end, run.underline?.pattern ?? 'SOLID');
+        node.setRangeTextDecorationColor(start, end, { value: run.underline?.color ? paint(run.underline.color) : 'AUTO' });
+      }
+    }
     node.setRangeTextCase(start, end, run.textCase ?? 'ORIGINAL');
+  }
+  if (text.paragraphs) node.hangingList = false;
+  for (const { start, end, list } of text.paragraphs ?? []) {
+    node.setRangeListOptions(start, end, { type: list });
+    node.setRangeListSpacing(start, end, 0);
+    const applied = node.getRangeListOptions(start, end);
+    if (typeof applied === 'symbol' || applied.type !== list) throw new GateError('projection.list');
   }
   node.resize(w, h);
   if (node.characters !== text.value) throw new GateError('projection.text-value');

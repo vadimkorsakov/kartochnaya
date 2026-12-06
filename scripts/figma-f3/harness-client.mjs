@@ -21,6 +21,8 @@ const messages = {
   'layer.effects': 'Слой содержит эффекты.',
   'layer.blend': 'Режим наложения вне профиля F3.',
   'paint.unsupported': 'Эта заливка вне поддерживаемого профиля.',
+  'text.paragraph': 'Параметры абзаца вне профиля Figma.',
+  'text.decoration': 'Комбинация или метрики декорации вне профиля Figma.',
   'image.data-url': 'Изображение должно быть встроенным PNG, JPEG или WebP.',
   'image.base64': 'Повреждённые данные изображения.',
   'image.transcoded': 'WebP преобразован в PNG.',

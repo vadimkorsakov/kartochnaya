@@ -46,7 +46,7 @@ export const unsupported = snapshot('unsupported-text', [
   text('case-expansion', { text: 'Straße', textCase: 'upper' }),
   text('baseline', { baselineShift: 'sub' }),
   text('typography', { text: '3/4', typography: { enabled: true, rules: { fractions: true } } }),
-  text('list', { text: 'Один\nДва', paragraphRuns: [{ start: 0, style: { listKind: 'bullet' } }] }),
+  text('list', { text: 'Один\nДва', paragraphRuns: [{ start: 0, style: { listKind: 'bullet', listMarker: '★' } }] }),
 ]);
 
 export const mappings = [

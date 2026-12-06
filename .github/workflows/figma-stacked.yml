@@ -1,0 +1,79 @@
+name: Figma stacked development
+on:
+  pull_request:
+    branches:
+      - codex/figma-nightly-integration
+      - codex/f4a-figma-native-text
+      - codex/f5a-figma-raster
+
+permissions:
+  contents: read
+
+concurrency:
+  group: figma-stacked-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            integrations/figma/package-lock.json
+            research/figma-integration/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix integrations/figma
+      - run: npm run test:source
+      - run: npm run test:unit
+      - run: npm run test:exchange
+      - run: npm run build
+      - run: npm run build:verify
+      - name: Verify the development and no-QA plugins
+        run: |
+          npm run build --prefix integrations/figma
+          npm run fixtures --prefix integrations/figma
+          npm test --prefix integrations/figma
+          cd integrations/figma
+          node build.mjs --no-qa
+          ! grep -F 'dev.fault' dist-no-qa/main.js
+          ! grep -F 'id="fault"' dist-no-qa/ui.html
+      - name: Regress the F0 adapter, Desktop fixture and messaging
+        working-directory: research/figma-integration
+        run: |
+          npm ci
+          node fixtures/generate.mjs decode fixtures/figma-desktop.f0.json dist/acceptance
+          FIGMA_F0_ACCEPTANCE_DIR="$PWD/dist/acceptance" npm test
+          npm run build
+      - name: Test F2, F3 and F4a in the browser
+        run: |
+          if command -v google-chrome >/dev/null; then
+            export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
+          else
+            npx playwright install --with-deps chromium
+          fi
+          npx playwright install --with-deps firefox
+          npm run test:browser --prefix integrations/figma
+          npm run test:exchange:browser
+          node scripts/figma-f3/build-harness.mjs
+          npx playwright test -c scripts/figma-f3/playwright.config.cjs
+      - name: Check the staged PR diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch origin "$BASE_SHA"
+          git diff --check "$BASE_SHA" HEAD
+      - name: Stage F4a instructions and combined development plugin
+        run: bash scripts/figma-f4a/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figma-f4a-text
+          path: dist/figma-f4a-text/
+          if-no-files-found: error
+          retention-days: 30

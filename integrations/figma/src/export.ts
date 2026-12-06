@@ -25,12 +25,14 @@ function solid(paint: Paint | undefined, path: string): Solid | undefined {
 
 const TEXT_FIELDS = [
   'fontName', 'fontSize', 'fills', 'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
-  'listOptions', 'indentation', 'textDecorationStyle', 'hyperlink',
+  'listOptions', 'indentation', 'textDecorationStyle', 'hyperlink', 'openTypeFeatures',
+  'textDecorationThickness', 'textDecorationOffset', 'textDecorationColor', 'textDecorationSkipInk',
 ] as const;
 
 function readText(node: TextNode, path: string): Text {
   if (node.hasMissingFont || node.textTruncation !== 'DISABLED' || node.paragraphSpacing || node.paragraphIndent ||
-      node.strokes.length || node.textAutoResize !== 'NONE') reject(path, 'text font, sizing, paragraph, stroke or truncation');
+      node.strokes.length || node.textAutoResize !== 'NONE' || node.hangingPunctuation || node.hangingList ||
+      (node.leadingTrim && node.leadingTrim !== 'NONE')) reject(path, 'text font, sizing, paragraph, stroke or truncation');
   if (node.characters.length > EXCHANGE_LIMITS.textUnitsPerLayer) throw new GateError('export.text-size', path);
   const segments = node.getStyledTextSegments([...TEXT_FIELDS]);
   if (segments.length > EXCHANGE_LIMITS.runsPerLayer) throw new GateError('export.text-size', path);
@@ -49,7 +51,12 @@ function readText(node: TextNode, path: string): Text {
   };
   const runs = segments.map(segment => {
     if (segment.listOptions.type !== 'NONE' || segment.indentation || segment.hyperlink ||
-        segment.textDecorationStyle && segment.textDecorationStyle !== 'SOLID') reject(path, 'text lists, links or decoration');
+        Object.keys(segment.openTypeFeatures ?? {}).length ||
+        segment.textDecorationStyle && segment.textDecorationStyle !== 'SOLID' ||
+        segment.textDecorationThickness && segment.textDecorationThickness.unit !== 'AUTO' ||
+        segment.textDecorationOffset && segment.textDecorationOffset.unit !== 'AUTO' ||
+        segment.textDecorationColor && segment.textDecorationColor.value !== 'AUTO' ||
+        segment.textDecorationSkipInk) reject(path, 'text lists, links or decoration');
     return { start: segment.start, end: segment.end, ...style(segment) };
   });
   const first = segments[0];

@@ -1,6 +1,7 @@
 import { normalizeHex } from '../../core/colors.mjs';
 import { clamp } from '../../core/primitives.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
+import { projectTextLayer } from './kartochnaya-text.mjs';
 import {
   EXCHANGE_FORMAT, EXCHANGE_LIMITS, EXCHANGE_VERSION, ExchangeError, encodeExchange, normalizeExchange,
 } from '../index.mjs';
@@ -132,11 +133,11 @@ function affine({ x, y, w, h, rotation = 0, flipX, flipY }) {
   return [[a, b, x + (w - a * w - b * h) / 2], [c, d, y + (h - c * w - d * h) / 2]];
 }
 
-function projectLayer(layer, path, report) {
+function projectLayer(layer, path, report, fonts, textUsage) {
   const type = layer.type;
   // The actual editor stores ellipses (even non-circular ones) as 'circle'.
   // The legacy alias falls through to a rectangle in today's painter.
-  if (!['rect', 'circle'].includes(type)) {
+  if (!['rect', 'circle', 'text'].includes(type)) {
     const code = type === 'ellipse' ? 'layer.legacy-ellipse' : 'layer.unsupported';
     report.error(code, path + '/type', typeof type === 'string' ? type.slice(0, 100) : undefined);
   }
@@ -165,9 +166,15 @@ function projectLayer(layer, path, report) {
 
   const opacity = guardedAlpha(layer.opacity, path + '/opacity', report);
   const result = {
-    ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : 'rect',
+    ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : type,
     w, h, transform: affine(layer), opacity,
   };
+  if (type === 'text') {
+    const text = projectTextLayer(layer, path, report, fonts, textUsage, (style, at) =>
+      solid(style.textColor, guardedAlpha(style.fillOpacity, at + '/fillOpacity', report), at + '/textColor', report, true));
+    // paintElement skips a layer unless the saved visibility flag is true.
+    return text && { ...result, visible: layer.visible === true, text };
+  }
   if (paint === 'solid') {
     result.fill = solid(layer.fill || '#eeeeee', guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report),
       path + '/fill', report, true);
@@ -191,7 +198,8 @@ function projectLayer(layer, path, report) {
   return result;
 }
 
-function groupTree(elements, groups, path, report) {
+function groupTree(elements, groups, path, report, fonts) {
+  const textUsage = { units: 0, sourceRuns: 0, runs: 0 };
   const root = [];
   const byGroup = new Map(), ids = new Set();
   const reserve = (entry, at) => {
@@ -221,7 +229,7 @@ function groupTree(elements, groups, path, report) {
         report.warn('group.legacy-label', at + '/groupId');
       } else report.error('group.missing', at + '/groupId');
     }
-    const node = projectLayer(layer, at, report);
+    const node = projectLayer(layer, at, report, fonts, textUsage);
     if (node) layers.push({ node, groupId: layer.groupId || null, index: i });
   }
   if (byGroup.size + layers.length > EXCHANGE_LIMITS.nodes) report.error('graph.node-budget', path);
@@ -266,7 +274,7 @@ function groupTree(elements, groups, path, report) {
   return root;
 }
 
-function project(snapshot, { createdAt, slideIndex } = {}) {
+function project(snapshot, { createdAt, slideIndex, resolveFontFace } = {}) {
   const report = collect();
   const canvas = selectedCanvas(snapshot, slideIndex, report);
   if (!canvas) return { report };
@@ -279,14 +287,20 @@ function project(snapshot, { createdAt, slideIndex } = {}) {
   for (const { code, path } of integrity.errors) {
     report.error('snapshot.' + code, canvasPath, path.slice(0, 200));
   }
-  const nodes = groupTree(elements, groups, canvasPath, report);
+  const custom = new Set();
+  if (Array.isArray(snapshot.fonts)) {
+    for (const font of snapshot.fonts) {
+      if (typeof font?.family === 'string') custom.add(font.family.toLowerCase());
+    }
+  }
+  const nodes = groupTree(elements, groups, canvasPath, report, { custom, resolve: resolveFontFace });
   const background = solid(canvas.background, guardedAlpha(canvas.backgroundAlpha, canvasPath + '/backgroundAlpha', report),
     canvasPath + '/background', report);
   return {
     report,
     value: {
       format: EXCHANGE_FORMAT, version: EXCHANGE_VERSION, minReader: EXCHANGE_VERSION, createdAt,
-      producer: { id: 'kartochnaya', version: 'f3.1' }, requiredCapabilities: [], diagnostics: report.result(),
+      producer: { id: 'kartochnaya', version: 'f4a.1' }, requiredCapabilities: [], diagnostics: report.result(),
       documents: [{ id: document.id, name: title, kind, slides: [{ id: slideId, name, width, height, background, nodes }] }],
       assets: [],
     },

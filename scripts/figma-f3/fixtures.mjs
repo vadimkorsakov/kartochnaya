@@ -77,7 +77,7 @@ const legacy = {
 const empty = doc('empty', 'F3 · Пустой холст', canvas('empty', { width: 108, height: 94, backgroundAlpha: 0 }));
 const unsupported = doc('unsupported', 'F3 · Ограничения', canvas('unsupported', { elements: [
   layer('supported'),
-  layer('text', { type: 'text', text: 'Тестовый текст', fontFamily: 'Arial', fontSize: 22 }),
+  layer('text', { type: 'text', text: 'Тестовый текст', fontFamily: 'Arial', fontSize: 22, autoFontSize: true }),
   layer('image', { type: 'image', imageSrc: 'data:image/png;base64,', fillType: 'image' }),
   layer('vector', { type: 'vector', vectorD: 'M 0 0 L 10 0 L 10 10 Z' }),
   layer('gradient', { fillType: 'gradient', fill2: '#da4326' }),

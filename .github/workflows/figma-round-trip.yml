@@ -1,0 +1,69 @@
+name: Figma round-trip
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/figma-round-trip.yml'
+      - 'integrations/figma/**'
+      - 'src/editor.js'
+      - 'src/editor/figma-exchange.mjs'
+      - 'src/exchange/**'
+      - 'src/index.template.html'
+      - 'src/storage/exchange-import.mjs'
+      - 'scripts/figma-round-trip/**'
+      - 'docs/figma-integration/27-round-trip-desktop-qa.md'
+      - 'tests/*exchange*.test.mjs'
+      - 'package*.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: figma-round-trip-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  round-trip:
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/ms-playwright
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            integrations/figma/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix integrations/figma
+      - run: npm run test:startup --prefix integrations/figma
+      - run: npm test --prefix integrations/figma
+      - name: Assemble Desktop QA and record import timings
+        run: |
+          node scripts/figma-round-trip/package.mjs
+          node scripts/figma-round-trip/measure.mjs > dist/figma-round-trip-perf.json
+          (cd dist/figma-round-trip-qa && sha256sum --quiet -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figma-round-trip-qa
+          path: |
+            dist/figma-round-trip-qa/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figma-round-trip-perf
+          path: dist/figma-round-trip-perf.json
+          if-no-files-found: error
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium firefox
+      - run: npx playwright test -c scripts/figma-round-trip/playwright.config.cjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: figma-round-trip-browser-diagnostics
+          path: test-results/figma-round-trip/
+          if-no-files-found: ignore

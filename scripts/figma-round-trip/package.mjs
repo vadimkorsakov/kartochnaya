@@ -1,0 +1,51 @@
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { encodeKartochnayaSnapshotWithImages } from '../../src/exchange/adapters/kartochnaya-export.mjs';
+import { decodeRaster } from '../../src/exchange/raster-pixels.mjs';
+import { combined, bytes } from '../figma-f5a/fixtures.mjs';
+import { native } from '../figma-f4b/fixtures.mjs';
+
+const root = new URL('../../', import.meta.url);
+const target = new URL('dist/figma-round-trip-qa/', root);
+const path = name => new URL(name, target);
+for (const name of ['', 'fixtures/', 'plugin/', 'licenses/']) await mkdir(path(name), { recursive: true });
+const put = (source, dest) => copyFile(new URL(source, root), path(dest));
+const initial = structuredClone(combined);
+initial.document.id = 'round-trip-mixed';
+initial.document.title = 'Round-trip · Фигуры, текст и фото';
+initial.document.type = 'card';
+initial.document.groups = [
+  { id: 'frames', name: 'Фигуры и фото', visible: true, locked: false, parentId: null },
+  { id: 'photos', name: 'Фото', visible: true, locked: false, parentId: 'frames' },
+];
+for (const [i, layer] of initial.document.elements.entries()) if (i >= 3) layer.groupId = i < 6 ? 'photos' : 'frames';
+const typography = structuredClone(native);
+typography.document.title = 'Round-trip · Списки и подчёркивание';
+typography.document.elements[0].h = 60;
+typography.document.elements[0].exchangeTextClip = true;
+for (const [name, document] of [['mixed.kartofx', initial], ['typography.kartofx', typography]]) {
+  const result = await encodeKartochnayaSnapshotWithImages(document, {
+    createdAt: '2026-12-01T00:00:00.000Z',
+    validatePixels: decodeRaster,
+    transcodeWebP: asset => Promise.resolve(bytes(asset.width === 48 ? 'opaque.png' : 'alpha.png')),
+  });
+  if (!result.ok) throw Error(JSON.stringify(result.diagnostics));
+  await writeFile(path('fixtures/' + name), result.bytes);
+}
+for (const name of ['minimal.kartofx', 'invalid-crc.kartofx']) {
+  await put('integrations/figma/dist/fixtures/' + name, 'fixtures/' + name);
+}
+for (const name of ['main.js', 'ui.html']) await put('integrations/figma/dist/' + name, 'plugin/' + name);
+for (const name of ['fast-sha256', 'pako', 'jpeg-js']) await put('integrations/figma/node_modules/' + name + '/LICENSE', 'licenses/' + name + '.txt');
+await put('scripts/figma-f5a/images/opaque.png', 'fixtures/replacement.png');
+await put('docs/figma-integration/27-round-trip-desktop-qa.md', 'README.md');
+await writeFile(path('HEAD.txt'), execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root }));
+const files = (await readdir(target, { recursive: true, withFileTypes: true }))
+  .filter(entry => entry.isFile() && entry.name !== 'SHA256SUMS')
+  .map(entry => entry.parentPath.slice(target.pathname.length).replace(/^\//, '') + '/' + entry.name)
+  .map(name => name.replace(/^\//, '')).sort();
+const hashes = [];
+for (const name of files) hashes.push(createHash('sha256').update(await readFile(path(name))).digest('hex') + '  ' + name);
+await writeFile(path('SHA256SUMS'), hashes.join('\n') + '\n');

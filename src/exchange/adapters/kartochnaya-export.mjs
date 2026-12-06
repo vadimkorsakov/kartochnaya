@@ -3,6 +3,7 @@ import { clamp } from '../../core/primitives.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
 import { projectTextLayer } from './kartochnaya-text.mjs';
 import { projectImageLayer, materializeImages } from './kartochnaya-raster.mjs';
+import { projectGradient } from './kartochnaya-gradient.mjs';
 import { projectCatalogueGeometry } from './catalogue-geometry.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
 import {
@@ -172,7 +173,8 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   const paint = layer.fillType ?? 'solid';
   const imagePaint = raster || sources && !vector && !layer.quadraticCorners &&
     paint === 'image' && (photo || type === 'rect' || type === 'circle');
-  if (!imagePaint && paint !== 'solid' && paint !== 'none') report.error('paint.unsupported', path + '/fillType');
+  const gradient = paint === 'gradient' && ['rect', 'circle', 'vector'].includes(type);
+  if (!imagePaint && !gradient && paint !== 'solid' && paint !== 'none') report.error('paint.unsupported', path + '/fillType');
 
   if (type === 'circle' && Math.min(geometry.w, geometry.h) < 2) {
     report.error('geometry.minimum-ellipse', path, 'Canvas radius floor is 1 px');
@@ -204,6 +206,8 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     const imageOpacity = guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report);
     if (imageOpacity !== 1 && (layer.strokeWidth ?? 0) > 0) report.error('image.opacity-with-stroke', path);
     result.opacity *= imageOpacity;
+  } else if (gradient) {
+    result.gradient = projectGradient(layer, geometry, guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report), path, report);
   } else if (paint === 'solid') {
     result.fill = solid(layer.fill || '#eeeeee', guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report),
       path + '/fill', report, true);
@@ -218,7 +222,7 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
       width,
       ...((vector || layer.strokeJoin === 'round') && { join: 'ROUND' }),
     };
-    if (opacity > 0 && opacity < 1 && result.fill?.opacity > 0 && result.stroke.opacity > 0) {
+    if (opacity > 0 && opacity < 1 && (result.fill ?? result.gradient)?.opacity > 0 && result.stroke.opacity > 0) {
       report.warn('paint.opacity-overlap', path);
     }
   }

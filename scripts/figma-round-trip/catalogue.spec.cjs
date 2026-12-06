@@ -214,3 +214,53 @@ test('active card canvas exports UI-created text, photo and group properties', a
   expect(value.assets).toHaveLength(1);
   expect(value.assets[0]).toMatchObject({ mime: 'image/png' });
 });
+
+
+test('gradient stops, opacity and hole survive a compound vector round-trip', async ({ page }) => {
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { mockHost } = await import('../../integrations/figma/test/host.mjs');
+  const { planImport } = require('../../integrations/figma/src/preflight.ts');
+  const { applyImport } = require('../../integrations/figma/src/import.ts');
+  const { exportPackage } = require('../../integrations/figma/src/export.ts');
+  await openHome(page);
+  await createDocument(page, 'Составной контур и градиент');
+  await insert(page, 'abstract7');
+  await inspectorNumber(page, 'w', 170);
+  await inspectorNumber(page, 'rotation', 17);
+  await page.locator('#inspector select[data-key="flipX"]').selectOption('true');
+  await page.locator('#inspector [data-fill-open="fill"]').click();
+  await page.locator('#fillPopover [data-fill-mode="gradient"]').click();
+  await page.locator('#cpGradientMode').selectOption('radial');
+  const { gradientStops } = (await exportedDocument(page)).elements[0];
+  const alpha = page.locator(`[data-stop-alpha="${gradientStops[0].id}"]`);
+  await alpha.fill('40');
+  await alpha.press('Tab');
+  await page.locator('#fillPopover [data-fill-close]').click();
+  const { image: original } = await exportPNG(page);
+  const bytes = await downloadPackage(page);
+  const sent = decodeExchange(bytes).value.documents[0].slides[0].nodes[0];
+  expect(sent).toMatchObject({ kind: 'vector', gradient: { mode: 'RADIAL' } });
+  expect(sent.gradient.stops[0].opacity).toBe(.4);
+  const { api } = mockHost();
+  const signal = { aborted: false };
+  const plan = await planImport(api, bytes, signal, () => {});
+  expect(applyImport(api, plan, '', () => true, [])).toMatchObject({ count: 1 });
+  const [frame] = api.currentPage.children;
+  const [node] = frame.children;
+  expect(node.fills[0]).toMatchObject({ type: 'GRADIENT_RADIAL' });
+  const returned = await exportPackage(api, [frame], signal);
+  await importPackage(page, returned.bytes);
+  const { image: copy } = await exportPNG(page);
+  let different = 0;
+  for (let i = 0; i < original.data.length; i++) if (Math.abs(original.data[i] - copy.data[i]) > 5) different++;
+  expect(different).toBeLessThan(80);
+  const [layer] = (await exportedDocument(page)).elements;
+  expect(layer).toMatchObject({ fillType: 'gradient', gradientMode: 'radial', vectorFillRule: 'evenodd' });
+  expect(layer.gradientStops.map(({ pos, color, alpha }) => [pos, color, alpha])).toEqual(
+    sent.gradient.stops.map(({ position, color, opacity }) => [position * 100, color, opacity * 100]));
+  await page.locator('#layers [data-sort] .layer-name').click();
+  await inspectorNumber(page, 'w', 180);
+  const resized = decodeExchange(await downloadPackage(page)).value.documents[0].slides[0].nodes[0];
+  expect(resized.gradient.mode).toBe('RADIAL');
+  expect(resized.w).toBeCloseTo(180, 2);
+});

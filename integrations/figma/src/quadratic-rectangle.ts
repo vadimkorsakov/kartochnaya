@@ -1,4 +1,5 @@
 import { quadraticRectangle } from '../../../src/core/quadratic-rectangle.mjs';
+import { samePaints } from './vector.ts';
 import type { Shape } from './model.ts';
 
 type Point = { x: number; y: number };
@@ -22,19 +23,11 @@ export function readQuadraticRectangle(node: VectorNode, hasPaint: boolean): Cor
   // Figma includes the effective node fill on its region. Refuse a distinct
   // region paint, extra loops or regions, and allow outlines without a region.
   if ((hasPaint && regions.length !== 1) || regions.length > 1) return;
-  const visible = (paints: ReadonlyArray<Paint>) => paints.filter(paint => paint.visible !== false);
-  const samePaint = (left: Paint, right: Paint) => left.type === 'SOLID' && right.type === 'SOLID' &&
-    (left.blendMode ?? 'NORMAL') === (right.blendMode ?? 'NORMAL') && (left.opacity ?? 1) === (right.opacity ?? 1) &&
-    left.color.r === right.color.r && left.color.g === right.color.g && left.color.b === right.color.b;
   for (const { loops, fills, fillStyleId } of regions) {
     if (fillStyleId || loops.length !== 1 ||
         loops[0].length !== segments.length || new Set(loops[0]).size !== segments.length ||
         loops[0].some(index => !segments[index])) return;
-    if (fills) {
-      if (typeof node.fills === 'symbol') return;
-      const local = visible(fills), global = visible(node.fills);
-      if (local.length !== global.length || local.some((paint, i) => !samePaint(paint, global[i]))) return;
-    }
+    if (fills && (typeof node.fills === 'symbol' || !samePaints(fills, node.fills))) return;
   }
   const epsilon = Math.min(.001, Math.min(w, h) * .0001);
   const same = (left: Point, right: Point) => Math.abs(left.x - right.x) <= epsilon && Math.abs(left.y - right.y) <= epsilon;

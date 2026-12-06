@@ -1,3 +1,4 @@
+import { gradientLength, GRADIENT_MIN_LENGTH } from './gradients.mjs';
 import { parseVectorPath, vectorBounds, VECTOR_LIMITS } from './vector-path.mjs';
 import { byteView, cap, childPath, dataArray, dataEntries, fail, hasOwn, snapshotJson, warn } from './data.mjs';
 import { checkProfileUsage, readShape, requireProfileCapability } from './contract.mjs';
@@ -169,6 +170,15 @@ export function checkDocuments(input, assets, context, rejectUnused) {
         requireProfileCapability(context, 'shape.quadratic-corners', at + '/quadraticCorners');
       }
       if (node.stroke?.join === 'ROUND') requireProfileCapability(context, 'shape.round-stroke-join', at + '/stroke/join');
+      if (node.gradient) {
+        const path = at + '/gradient';
+        requireProfileCapability(context, 'paint.gradient', path);
+        if (node.fill || node.image) fail('gradient.paint-stack', path);
+        if (gradientLength(node.gradient, node.w, node.h) < GRADIENT_MIN_LENGTH) fail('gradient.axis', path);
+        if (node.gradient.stops.some((stop, i, stops) => i > 0 && stop.position < stops[i - 1].position)) {
+          fail('gradient.order', path + '/stops');
+        }
+      }
       if (node.kind === 'vector') {
         const path = at + '/vector';
         requireProfileCapability(context, 'shape.vector-path', path);
@@ -180,7 +190,7 @@ export function checkDocuments(input, assets, context, rejectUnused) {
         }
         // Canvas synthesizes a closing edge for fill. Figma's vector networks
         // require closed regions, so require explicit closure on painted paths.
-        if (node.fill || node.image) {
+        if (node.fill || node.gradient || node.image) {
           for (let i = 1; i <= commands.length; i++) {
             if ((i === commands.length || commands[i][0] === 'M') && commands[i - 1][0] !== 'Z') {
               fail('vector.open-fill', path);

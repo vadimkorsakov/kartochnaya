@@ -4,6 +4,7 @@ import { normalizeParagraphRuns } from '../../model/paragraph-style.mjs';
 import { normalizeRuns, underlineDefaults } from '../../model/rich-text.mjs';
 import { decodeExchange } from '../index.mjs';
 import { cap, fail } from '../data.mjs';
+import { nativeGradient } from './kartochnaya-gradient.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
 
 const MiB = 1024 ** 2;
@@ -124,7 +125,7 @@ function projectCanvas(slide, path, required, warn) {
     }
     if (item.kind === 'ellipse' && Math.min(item.w, item.h) < 2) fail('import.ellipse-size', at);
     if (item.image && (item.fill || item.image.mode === 'CROP')) fail('import.image-paint', at + '/image');
-    if (item.opacity > 0 && item.opacity < 1 && (item.image || item.fill?.opacity > 0) && item.stroke?.opacity > 0 && item.stroke.width > 0) {
+    if (item.opacity > 0 && item.opacity < 1 && (item.image || (item.fill ?? item.gradient)?.opacity > 0) && item.stroke?.opacity > 0 && item.stroke.width > 0) {
       warn('paint.opacity-overlap', at);
     }
     elements.push({
@@ -137,6 +138,7 @@ function projectCanvas(slide, path, required, warn) {
       ...(item.quadraticCorners && { quadraticCorners: item.quadraticCorners }),
       fillType: item.image ? 'image' : item.fill ? 'solid' : 'none',
       ...(item.fill && { fill: item.fill.color, fillOpacity: percent(item.fill) }),
+      ...(item.gradient && nativeGradient(item.gradient)),
       ...(item.stroke && { stroke: item.stroke.color, strokeOpacity: percent(item.stroke), strokeWidth: item.stroke.width, strokeStyle: 'solid' }),
       ...(item.stroke?.join === 'ROUND' && { strokeJoin: 'round' }),
       ...(item.image && { imageAssetId: item.image.id, imageFit: item.image.mode.toLowerCase(), cropX: 0, cropY: 0, cropZoom: 1, cropRotation: 0 }),

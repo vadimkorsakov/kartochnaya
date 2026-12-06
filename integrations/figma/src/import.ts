@@ -2,6 +2,7 @@ import { asDiagnostic, fontKey, GateError, inverse, multiply, TEMPLATE_FRAME, ty
 import { observeNamedFace } from './fonts.ts';
 import { CLIP_TEXT_BOX, measureTextBox } from './text-box.ts';
 import { assignListText, writeLists } from './lists.ts';
+import { writeGradient } from './gradient.ts';
 import { readEditableVector, writeEditableVector } from './vector.ts';
 import { readQuadraticRectangle, writeQuadraticRectangle } from './quadratic-rectangle.ts';
 import type { Plan } from './preflight.ts';
@@ -65,7 +66,7 @@ function writeShape(node: RectangleNode | EllipseNode | VectorNode, item: Shape,
   else if (item.vector) writeEditableVector(node, { ...item, vector: item.vector });
   else writeQuadraticRectangle(node, { ...item, corner: item.corner!, quadraticCorners: item.quadraticCorners! });
   if (node.type === 'RECTANGLE' && item.corner !== undefined) node.cornerRadius = item.corner;
-  node.fills = item.fill ? [paint(item.fill)] : [];
+  node.fills = item.gradient ? [writeGradient(item.gradient, item.w, item.h)] : item.fill ? [paint(item.fill)] : [];
   node.strokes = [];
   if (item.stroke) {
     node.strokes = [paint(item.stroke)];
@@ -74,9 +75,9 @@ function writeShape(node: RectangleNode | EllipseNode | VectorNode, item: Shape,
     node.strokeWeight = item.stroke.width;
   }
   if (item.image) node.fills = [{ type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)! }];
-  if (node.type === 'VECTOR' && item.vector) readEditableVector(node, Boolean(item.fill || item.image), path);
+  if (node.type === 'VECTOR' && item.vector) readEditableVector(node, Boolean(item.fill || item.gradient || item.image), path);
   if (node.type === 'VECTOR' && item.quadraticCorners) {
-    const observed = readQuadraticRectangle(node, Boolean(item.fill));
+    const observed = readQuadraticRectangle(node, Boolean(item.fill || item.gradient));
     const expected = item.quadraticCorners!;
     if (!observed || [item.w, item.h].some((size, axis) =>
       Math.abs(observed.corner * observed.quadraticCorners[axis] - item.corner! * expected[axis]) *

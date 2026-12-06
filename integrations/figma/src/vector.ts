@@ -5,7 +5,7 @@ type Command = [string, ...number[]];
 type Vector = NonNullable<Shape['vector']>;
 const zero = { x: 0, y: 0 };
 
-function samePaints(local: readonly Paint[], global: readonly Paint[]) {
+export function samePaints(local: readonly Paint[], global: readonly Paint[]) {
   const visible = (paints: readonly Paint[]) => paints.filter(paint => paint.visible !== false);
   const a = visible(local), b = visible(global);
   return a.length === b.length && a.every((paint, i) => {
@@ -100,6 +100,6 @@ export function readEditableVector(node: VectorNode, hasPaint: boolean, path: st
 }
 
 export function writeEditableVector(node: VectorNode, item: Shape & { vector: Vector }) {
-  const hasPaint = Boolean(item.fill || item.image);
+  const hasPaint = Boolean(item.fill || item.gradient || item.image);
   node.vectorPaths = [{ windingRule: hasPaint ? item.vector.winding : 'NONE', data: item.vector.data }];
 }

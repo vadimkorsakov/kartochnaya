@@ -1,11 +1,12 @@
 import { cap, childPath, fail, hasOwn, stringBytes, warn } from './data.mjs';
+import { GRADIENT_STOP_LIMIT } from './gradients.mjs';
 import { VECTOR_LIMITS } from './vector-path.mjs';
 
 export const EXCHANGE_FORMAT = 'kartochnaya-figma-exchange';
 export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
 export const TYPOGRAPHY_VERSION = Object.freeze({ major: 1, minor: 1 });
 export const GRAPHICS_VERSION = Object.freeze({ major: 1, minor: 2 });
-const GRAPHICS_CAPABILITIES = ['shape.vector-path'];
+const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient'];
 const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
 const PROFILE_CAPABILITIES = [...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
 const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...PROFILE_CAPABILITIES]);
@@ -19,6 +20,7 @@ export function typographyEnvelope(documents, capabilities = []) {
   const requiredCapabilities = new Set(capabilities);
   function visit(node) {
     if (node.kind === 'group') node.children.forEach(visit);
+    if (node.gradient) requiredCapabilities.add('paint.gradient');
     if (node.kind === 'vector') requiredCapabilities.add('shape.vector-path');
     if (node.quadraticCorners) requiredCapabilities.add('shape.quadratic-corners');
     if (node.stroke?.join === 'ROUND') requiredCapabilities.add('shape.round-stroke-join');
@@ -77,7 +79,7 @@ const leaf = {
   transform: ref('matrix'), opacity: number(0, 1),
 };
 const leafKeys = [...commonKeys, 'w', 'h', 'transform', 'opacity'];
-const graphic = { ...leaf, fill: ref('solid'), stroke: ref('stroke'), image: ref('image') };
+const graphic = { ...leaf, fill: ref('solid'), gradient: ref('gradient'), stroke: ref('stroke'), image: ref('image') };
 const style = {
   font: record({ family: id, style: id }, ['family', 'style']),
   size: number(0.01, 4096),
@@ -145,7 +147,7 @@ const definitions = {
   node: { oneOf: [ref('group'), ref('rect'), ref('ellipse'), ref('vector'), ref('textNode')] },
   group: record({
     kind: { const: 'group' }, ...common, children: array(ref('node')),
-    w: false, h: false, transform: false, opacity: false, text: false, image: false, fill: false, stroke: false,
+    w: false, h: false, transform: false, opacity: false, text: false, image: false, fill: false, gradient: false, stroke: false,
     corner: false, quadraticCorners: false, vector: false,
   }, [...commonKeys, 'children']),
   rect: record({
@@ -165,10 +167,23 @@ const definitions = {
   },
   textNode: record({
     kind: { const: 'text' }, ...leaf, text: ref('text'), children: false, image: false, corner: false,
-    quadraticCorners: false, vector: false, fill: false, stroke: false,
+    quadraticCorners: false, vector: false, fill: false, gradient: false, stroke: false,
   }, [...leafKeys, 'text']),
   matrix: array(matrixRow, 2, 2),
   solid: record({ color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1) }, ['color', 'opacity']),
+  gradient: {
+    ...record({
+      mode: enumeration('LINEAR', 'RADIAL'), opacity: number(0, 1),
+      start: array(number(-1000, 1000), 2, 2), end: array(number(-1000, 1000), 2, 2),
+      stops: array(ref('gradientStop'), 2, GRADIENT_STOP_LIMIT),
+    }, ['mode', 'opacity', 'start', 'end', 'stops']),
+    additionalProperties: false,
+  },
+  gradientStop: {
+    ...record({ position: number(0, 1), color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1) },
+      ['position', 'color', 'opacity']),
+    additionalProperties: false,
+  },
   stroke: record({
     color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1), width: number(0, 4096), join: { const: 'ROUND' },
   }, ['color', 'opacity', 'width']),

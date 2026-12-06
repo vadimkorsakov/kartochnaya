@@ -1,3 +1,4 @@
+import { colorHex, readGradient } from './gradient.ts';
 import { readEditableVector } from './vector.ts';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
 import { VECTOR_LIMITS } from '../../../src/exchange/vector-path.mjs';
@@ -13,7 +14,6 @@ import { tick } from './preflight.ts';
 import { readQuadraticRectangle } from './quadratic-rectangle.ts';
 
 const reject = (path: string, detail?: string): never => { throw new GateError('export.unsupported', path, detail); };
-const hex = ({ r, g, b }: RGB) => '#' + [r, g, b].map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join('');
 
 function onePaint(paints: readonly Paint[] | PluginAPI['mixed'], path: string): Paint | undefined {
   if (typeof paints === 'symbol') return reject(path, 'mixed paints');
@@ -27,7 +27,7 @@ function onePaint(paints: readonly Paint[] | PluginAPI['mixed'], path: string): 
 function solid(paint: Paint | undefined, path: string): Solid | undefined {
   if (!paint) return undefined;
   if (paint.type !== 'SOLID') return reject(path, paint.type);
-  return { color: hex(paint.color), opacity: paint.opacity ?? 1 };
+  return { color: colorHex(paint.color), opacity: paint.opacity ?? 1 };
 }
 
 const TEXT_FIELDS = [
@@ -167,7 +167,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       }
       const curved = scene.type === 'VECTOR' ? readQuadraticRectangle(scene, Boolean(main)) : undefined;
       const vector = scene.type === 'VECTOR' && !curved ? readEditableVector(scene, Boolean(main), at + '/vector') : undefined;
-      let image, fill;
+      let image, fill, gradient;
       if (main?.type === 'IMAGE') {
         if (!main.imageHash || (main.scaleMode !== 'FIT' && main.scaleMode !== 'FILL') ||
             (main.opacity ?? 1) !== 1 || main.rotation ||
@@ -177,12 +177,15 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
           throw new GateError('export.asset-budget', at);
         }
         image = { id: main.imageHash, mode: main.scaleMode };
+      } else if (main && (main.type === 'GRADIENT_LINEAR' || main.type === 'GRADIENT_RADIAL' ||
+          main.type === 'GRADIENT_ANGULAR' || main.type === 'GRADIENT_DIAMOND')) {
+        gradient = readGradient(main, leaf.w, leaf.h, at + '/gradient');
       } else fill = solid(main, at + '/fill');
       return {
         ...leaf, kind: scene.type === 'ELLIPSE' ? 'ellipse' : vector ? 'vector' : 'rect',
         ...(vector && { vector }),
         ...(scene.type === 'RECTANGLE' && { corner: scene.cornerRadius as number }),
-        ...curved, ...(image && { image }), ...(fill && { fill }), ...(stroke && { stroke }),
+        ...curved, ...(image && { image }), ...(fill && { fill }), ...(gradient && { gradient }), ...(stroke && { stroke }),
       };
     };
     const background = solid(onePaint(frame.fills, path + '/background'), path + '/background');

@@ -2,6 +2,10 @@ import { ExchangeError } from '../../../src/exchange/index.mjs';
 
 export type Matrix = [[number, number, number], [number, number, number]];
 export type Solid = { color: string; opacity: number };
+export type Gradient = {
+  mode: 'LINEAR' | 'RADIAL'; start: [number, number]; end: [number, number]; opacity: number;
+  stops: (Solid & { position: number })[];
+};
 export type Font = { family: string; style: string };
 export type TextStyle = {
   font: Font; size: number; fill?: Solid; lineHeight: 'auto' | number; letterSpacing: number;
@@ -18,7 +22,7 @@ type Common = { id: string; name: string; visible: boolean; locked: boolean };
 type Leaf = Common & { w: number; h: number; transform: Matrix; opacity: number };
 export type ImageRef = { id: string; mode: 'FIT' | 'FILL' | 'CROP'; transform?: Matrix };
 export type Shape = Leaf & {
-  kind: 'rect' | 'ellipse' | 'vector'; fill?: Solid; stroke?: Solid & { width: number; join?: 'ROUND' };
+  kind: 'rect' | 'ellipse' | 'vector'; fill?: Solid; gradient?: Gradient; stroke?: Solid & { width: number; join?: 'ROUND' };
   vector?: { data: string; winding: WindingRule };
   corner?: number; quadraticCorners?: [number, number]; image?: ImageRef;
 };

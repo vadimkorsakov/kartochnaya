@@ -31,6 +31,7 @@ jobs:
             package-lock.json
             research/figma-integration/package-lock.json
       - run: npm ci
+      - run: npm ci --prefix integrations/figma
       - run: node --test tests/kartochnaya-exchange-export.test.mjs
       - run: npm run test:exchange
       - name: Regress the F0 adapter, Desktop fixture and messaging

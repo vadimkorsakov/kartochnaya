@@ -51,7 +51,7 @@ jobs:
           node fixtures/generate.mjs decode fixtures/figma-desktop.f0.json dist/acceptance
           FIGMA_F0_ACCEPTANCE_DIR="$PWD/dist/acceptance" npm test
           npm run build
-      - name: Test F2, F3 and F4a in the browser
+      - name: Test F2 through F5a in the browser
         run: |
           if command -v google-chrome >/dev/null; then
             export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
@@ -75,5 +75,14 @@ jobs:
         with:
           name: figma-f4a-text
           path: dist/figma-f4a-text/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Stage F5a instructions and combined development plugin
+        run: bash scripts/figma-f5a/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figma-f5a-raster
+          path: dist/figma-f5a-raster/
           if-no-files-found: error
           retention-days: 30

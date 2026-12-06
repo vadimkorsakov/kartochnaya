@@ -1,17 +1,15 @@
 import { EXCHANGE_LIMITS } from '../../../src/exchange/index.mjs';
 import { sha256Hex } from '../../../src/exchange/zip.mjs';
 import { GateError } from './model.ts';
+import { FIGMA_EXCHANGE_LIMITS } from '../../../src/exchange/adapters/figma-profile.mjs';
 
 export const VERSION = 1;
 export const CHUNK = 128 * 1024;
-export const MAX_BYTES = 24 * 1024 ** 2;
+export const MAX_BYTES = FIGMA_EXCHANGE_LIMITS.archiveBytes;
 export const PNG_BYTES = 8 * 1024 ** 2;
 export const IDLE_MS = 15_000;
 export const PREFLIGHT_MS = 60_000;
-export const LIMITS = {
-  archiveBytes: MAX_BYTES, nodes: 1500, diagnostics: 128,
-  imageDimension: 4096, imagePixels: 8 * 1024 ** 2,
-};
+export const LIMITS = FIGMA_EXCHANGE_LIMITS;
 if (MAX_BYTES > EXCHANGE_LIMITS.archiveBytes) throw new Error('archive budget');
 export const FONT_FACES = 48;
 export const PROBE_SIZES = [1, 4, 8, 16, 24].map(mib => mib * 1024 ** 2);

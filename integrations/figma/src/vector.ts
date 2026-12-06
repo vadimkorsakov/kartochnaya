@@ -123,3 +123,23 @@ export function writeEditableVector(node: VectorNode, item: Shape & { vector: Ve
   const hasPaint = Boolean(item.fill || item.gradient || item.image);
   node.vectorPaths = [{ windingRule: hasPaint ? item.vector.winding : 'NONE', data: item.vector.data }];
 }
+
+/** Polygon and star dimensions are the axes of the generating ellipse. */
+export function readParametricVector(node: PolygonNode | StarNode, path: string) {
+  const count = node.pointCount;
+  const inner = node.type === 'STAR' ? node.innerRadius : 1;
+  if (!Number.isInteger(count) || count < 3 || count > 128 ||
+      !Number.isFinite(inner) || inner <= 0 || inner > 1 || node.cornerRadius !== 0 || node.cornerSmoothing) {
+    throw new GateError('export.vector', path, 'point count, corner or inner radius', node.name);
+  }
+  const points = Array.from({ length: node.type === 'STAR' ? 2 * count : count }, (_, i) => {
+    const theta = -Math.PI / 2 + i * Math.PI * (node.type === 'STAR' ? 1 : 2) / count;
+    const r = i % 2 ? inner : 1;
+    return [Math.cos(theta) * r * node.width / 2, Math.sin(theta) * r * node.height / 2];
+  });
+  const minX = Math.min(...points.map(([x]) => x)), minY = Math.min(...points.map(([, y]) => y));
+  const w = Math.max(...points.map(([x]) => x)) - minX, h = Math.max(...points.map(([, y]) => y)) - minY;
+  const commands: Command[] = points.map(([x, y], i) => [i === 0 ? 'M' : 'L', x - minX, y - minY]);
+  commands.push(['Z']);
+  return { w, h, vector: { data: printVectorPath(commands), winding: 'NONZERO' as const } };
+}

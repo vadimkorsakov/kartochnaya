@@ -3,7 +3,7 @@ import { GateError, type Shape, type Solid } from './model.ts';
 
 export type ShapeNode = RectangleNode | EllipseNode | VectorNode | LineNode;
 
-export function readStroke(node: ShapeNode, outline: Solid, path: string): NonNullable<Shape['stroke']> {
+export function readStroke(node: ShapeNode | PolygonNode | StarNode, outline: Solid, path: string): NonNullable<Shape['stroke']> {
   const { strokeAlign, strokeWeight, strokeJoin, strokeCap = 'NONE', dashPattern } = node;
   const reject = (part: string): never => { throw new GateError('export.stroke', path, part); };
   if (strokeAlign !== 'CENTER' || typeof strokeWeight !== 'number') return reject('placement or nonuniform width');

@@ -168,3 +168,24 @@ test('simple effect parameters round-trip through native effects without flatten
   shadow.effects[0].spread = 7;
   await assert.rejects(() => exportPackage(host.api, [frame], signal), { code: 'export.effect' });
 });
+
+test('reprojects the actual contour bounds of native polygons and stars', async () => {
+  const host = mockHost();
+  const frame = host.api.createFrame();
+  const polygon = host.api.createRectangle(), star = host.api.createRectangle();
+  Object.assign(polygon, { type: 'POLYGON', pointCount: 3, width: 160, height: 90 });
+  Object.assign(star, { type: 'STAR', pointCount: 5, innerRadius: .47, width: 160, height: 90 });
+  frame.appendChild(polygon);
+  frame.appendChild(star);
+  const pkg = await exportPackage(host.api, [frame], signal);
+  const [triangle, pentagram] = decodeExchange(pkg.bytes).value.documents[0].slides[0].nodes;
+  assert.equal(triangle.kind, 'vector');
+  assert.ok(Math.abs(triangle.w - 138.564) < .001);
+  assert.ok(Math.abs(triangle.h - 67.5) < .001);
+  assert.ok(Math.abs(pentagram.w - 152.169) < .001);
+  assert.ok(Math.abs(pentagram.h - 81.4058) < .001);
+  assert.match(pentagram.vector.data, /L 98\.185[\d.]* 27\.889/);
+  star.innerRadius = .33;
+  const edited = await exportPackage(host.api, [frame], signal);
+  assert.notEqual(decodeExchange(edited.bytes).value.documents[0].slides[0].nodes[1].vector.data, pentagram.vector.data);
+});

@@ -2,7 +2,7 @@ import { readEffect, supportsEffects } from './effects.ts';
 import { cropFields } from '../../../src/exchange/image-crop.mjs';
 import { readStroke } from './stroke.ts';
 import { colorHex, gradientInBox, isGradientPaint, readGradient } from './gradient.ts';
-import { readEditableVector, samePaints } from './vector.ts';
+import { readEditableVector, readParametricVector, samePaints } from './vector.ts';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
 import { VECTOR_LIMITS } from '../../../src/exchange/vector-path.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
@@ -148,7 +148,8 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         return { ...common, kind: 'group', children: scene.children.map((child, i) => visit(child, at + '/children/' + i, depth + 1)) };
       }
       const clipped = scene.type === 'FRAME' && scene.getPluginData(CLIP_TEXT_BOX) === '1';
-      if (scene.type !== 'TEXT' && scene.type !== 'RECTANGLE' && scene.type !== 'ELLIPSE' && scene.type !== 'VECTOR' && scene.type !== 'LINE' && !clipped) {
+      if (scene.type !== 'TEXT' && scene.type !== 'RECTANGLE' && scene.type !== 'ELLIPSE' && scene.type !== 'VECTOR' && scene.type !== 'LINE' &&
+          scene.type !== 'POLYGON' && scene.type !== 'STAR' && !clipped) {
         return reject(at, scene.type);
       }
       const transform = multiply(toCanvas, scene.absoluteTransform);
@@ -179,10 +180,12 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         throw new GateError('export.vector', at + '/vector', 'document vector budget');
       }
       const curved = scene.type === 'VECTOR' ? readQuadraticRectangle(scene, Boolean(main)) : undefined;
-      const vector = scene.type === 'VECTOR' && !curved ? readEditableVector(scene, Boolean(main), at + '/vector') : undefined;
+      const parametric = scene.type === 'POLYGON' || scene.type === 'STAR' ? readParametricVector(scene, at + '/vector') : undefined;
+      const vector = scene.type === 'VECTOR' && !curved ? readEditableVector(scene, Boolean(main), at + '/vector') : parametric?.vector;
       let image: ImageRef | undefined;
       let fill, gradient;
       if (main?.type === 'IMAGE') {
+        if (parametric) return reject(at + '/image', 'photo on a parametrically bounded shape');
         if (!main.imageHash || main.scaleMode === 'TILE' || main.rotation ||
             Object.values(main.filters ?? {}).some(value => value !== 0)) return reject(at + '/image', 'image paint parameters');
         hashes.set(main.imageHash, (hashes.get(main.imageHash) ?? 0) + 1);
@@ -199,9 +202,11 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
           ...((main.opacity ?? 1) !== 1 && { opacity: main.opacity }) };
       } else if (isGradientPaint(main)) {
         gradient = readGradient(main, leaf.w, leaf.h, at + '/gradient');
+        if (parametric) gradient = gradientInBox(gradient, leaf.w, leaf.h, parametric.w, parametric.h);
       } else fill = solid(main, at + '/fill');
       const shape: Shape = {
         ...leaf, kind: scene.type === 'ELLIPSE' ? 'ellipse' : scene.type === 'LINE' ? 'line' : vector ? 'vector' : 'rect',
+        ...(parametric && { w: parametric.w, h: parametric.h }),
         ...(vector && { vector }),
         ...(scene.type === 'RECTANGLE' && { corner: scene.cornerRadius as number }),
         ...curved, ...(image && { image }), ...(fill && { fill }), ...(gradient && { gradient }), ...(stroke && { stroke }),

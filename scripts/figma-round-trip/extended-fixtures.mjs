@@ -102,6 +102,43 @@ Object.assign(emoji.elements[0], {
   gradientStops: [{ pos: 0, color: '#202020', alpha: 50 }, { pos: 100, color: '#6f6f6f', alpha: 100 }],
 });
 
+const recovery = {
+  id: 'f7-recovery', type: 'card', title: 'F7 · Семантика фигур и текста', width: 640, height: 440,
+  background: '#f4f1ff',
+  elements: [
+    { ...catalogueLayer(flatten.find(shape => shape.id === 'abstract7'), 0), x: 20, y: 30, w: 105, h: 105 },
+    { ...catalogueLayer(flatten.find(shape => shape.id === 'basic1'), 1), x: 170, y: 30, w: 125, h: 105 },
+    { ...catalogueLayer(flatten.find(shape => shape.id === 'line12'), 2), x: 355, y: 40, w: 210, h: 60 },
+    { id: 'editable', name: 'Типографика и список', type: 'text', visible: true, x: 24, y: 170, w: 555, h: 108,
+      text: '1/2 · 9.30 · 👩‍🚀 ✈️\nСвой маркер', fontFamily: 'Roboto', fontSize: 24, lineHeight: 1.15,
+      textColor: '#171b27', fillType: 'solid', typography: { enabled: true, rules: { fractions: true, timeColon: true } },
+      textRuns: [{ start: 0, end: 3, style: { baselineShift: 'super' } }],
+      paragraphRuns: [{ start: '1/2 · 9.30 · 👩‍🚀 ✈️\n'.length,
+        style: { listKind: 'bullet', listMarker: '🔹', listMarkerScale: 140, listMarkerColor: '#5f42d4', listGap: 16 } }] },
+    { id: 'autofit', name: 'Автоподбор · 29 px', type: 'text', visible: true, x: 24, y: 310, w: 550, h: 85,
+      text: 'Редактируемый размер', fontFamily: 'Roboto', fontSize: 29, lineHeight: 1.15, exchangeAutoFit: true,
+      textColor: '#5f42d4', fillType: 'solid', underline: true, underlineDetails: { thickness: 2, offset: 4 } },
+  ],
+};
+
+const effectStack = {
+  id: 'f7-effects', type: 'card', title: 'F7 · Сочетание тени и размытия', width: 430, height: 220,
+  elements: [
+    { ...effects.elements[0], id: 'translucent', name: 'Полупрозрачная тень и размытие', rotation: 0, opacity: 70,
+      effects: [{ type: 'dropShadow', color: '#25104e', opacity: 60, x: 8, y: 8, radius: 5 }, { type: 'layerBlur', radius: 3 }] },
+    { ...editedEffects.elements[0], id: 'spread', name: 'Непрозрачная тень со Spread', rotation: 0, x: 240 },
+  ],
+};
+
+const seriesRecovery = {
+  ...recovery, id: 'series-f7', title: 'F8 · Каталог, фото и типографика', activeSlideIndex: 0,
+  slides: [
+    { id: 'F7-slide-one', label: 'Фигуры и текст' },
+    { id: 'F7-slide-two', label: 'Кадрирование', width: images.width, height: images.height,
+      background: '#eef0f4', backgroundAlpha: 90, elements: images.elements },
+  ],
+};
+
 function missingFaces() {
   const base = { font: { family: 'Nimbus Sans', style: 'Regular' }, size: 28, lineHeight: 1.2, letterSpacing: 0,
     decoration: 'NONE', fill: { color: '#14182c', opacity: 1 } };
@@ -128,7 +165,7 @@ function autoDiagnostic() {
     w: 250, h: 130, transform: [[1, 0, 20], [0, 1, 20]],
     text: { value: 'Inter 20\nInter 32', base, runs: [{ ...base, start: 9, end: 17, size: 32 }], align: 'LEFT', vertical: 'TOP' },
   };
-  const documents = [{ id: 'auto', name: 'AUTO · диагностический пример', kind: 'card',
+  const documents = [{ id: 'auto', name: 'AUTO · нативные метрики', kind: 'card',
     slides: [{ id: 'auto', name: 'AUTO', width: 310, height: 180, nodes: [layer] }] }];
   return encodeExchange({ format: EXCHANGE_FORMAT, ...typographyEnvelope(documents), createdAt,
     producer: { id: 'figma', version: 'desktop-qa' }, documents, assets: [], diagnostics: [] }).bytes;
@@ -145,13 +182,14 @@ function unknownCapability(bytes) {
 
 export async function extendedFixtures(write) {
   for (const [prefix, doc] of [['A-catalogue', catalogueFixture], ['B-paints', paints], ['C-images', images],
-    ['D-text-gradient', typography], ['P2-effects', effects], ['QA-03-emoji', emoji], ['QA-05-edited-effects', editedEffects]]) {
-    const result = await encodeKartochnayaSnapshotWithImages(doc, { createdAt, validatePixels: decodeRaster });
+    ['D-text-gradient', typography], ['P2-effects', effects], ['QA-03-emoji', emoji], ['QA-05-edited-effects', editedEffects],
+    ['F7-recovery', recovery], ['G-effect-stack', effectStack], ['H-series-f7', seriesRecovery]]) {
+    const result = await encodeKartochnayaSnapshotWithImages(doc, { createdAt, allSlides: true, validatePixels: decodeRaster });
     if (!result.ok) throw Error(prefix + ': ' + JSON.stringify(result.diagnostics));
     await write('fixtures/' + prefix + '.kartofx', result.bytes);
   }
   const auto = autoDiagnostic();
-  await write('fixtures/D-auto-diagnostic.kartofx', auto);
+  await write('fixtures/F-auto.kartofx', auto);
   await write('fixtures/QA-04-roboto.kartofx', missingFaces());
   await write('fixtures/G-unknown-capability.kartofx', unknownCapability(auto));
   await write('catalogue-status.json', JSON.stringify(catalogueStatus, null, 2) + '\n');

@@ -58,10 +58,25 @@ const manifest = {
   name: dev ? 'КАРТОЧНАЯ · QA' : 'КАРТОЧНАЯ', id: 'REPLACE_WITH_FIGMA_ASSIGNED_ID', api: '1.0.0', main: 'main.js', ui: 'ui.html',
   editorType: ['figma'], documentAccess: 'dynamic-page', networkAccess: { allowedDomains: ['none'] },
 };
+const legalFiles = [
+  ['fast-sha256 1.3.0', 'node_modules/fast-sha256/LICENSE'],
+  ['pako 2.1.0', 'node_modules/pako/LICENSE'],
+  ['jpeg-js 0.4.4', 'node_modules/jpeg-js/LICENSE'],
+  ['jpeg-js decoder · Copyright 2011 notmasteryet · Apache-2.0', '../../scripts/exchange/licenses/Apache-2.0.txt'],
+  ['@noble/hashes 2.0.1', '../../node_modules/@noble/hashes/LICENSE'],
+];
+async function notice(files) {
+  const sections = await Promise.all(files.map(async ([name, path]) => name + '\n' +
+    (await readFile(new URL(path, import.meta.url), 'utf8')).trim()));
+  return '\n/*!\n' + sections.join('\n\n').replaceAll('*/', '* /') + '\n*/\n';
+}
+const [mainNotice, uiNotice] = await Promise.all([
+  notice(dev ? legalFiles : legalFiles.slice(0, -1)), notice(legalFiles.slice(1)),
+]);
 await Promise.all([
-  writeFile(new URL('main.js', out), stamp(sandbox.outputFiles[0].text)),
+  writeFile(new URL('main.js', out), stamp(sandbox.outputFiles[0].text) + mainNotice),
   writeFile(new URL('HEAD.txt', out), identity.sha + '\n'),
   writeFile(new URL('build.json', out), JSON.stringify({ ...identity, signature }, null, 2) + '\n'),
-  writeFile(new URL('ui.html', out), template.replace('/* SCRIPT */', () => script)),
+  writeFile(new URL('ui.html', out), template.replace('/* SCRIPT */', () => script + uiNotice.replace(/<\/script/gi, '<\\/script'))),
   writeFile(new URL('manifest.template.json', out), JSON.stringify(manifest, null, 2) + '\n'),
 ]);

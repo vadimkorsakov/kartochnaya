@@ -12,6 +12,9 @@ on:
       - 'src/storage/exchange-import.mjs'
       - 'scripts/figma-round-trip/**'
       - 'docs/figma-integration/*round-trip*.md'
+      - 'docs/figma-integration/*final-*.md'
+      - 'docs/figma-integration/*community-release.md'
+      - 'scripts/build-revision.mjs'
       - 'docs/figma-integration/*desktop-qa*.md'
       - 'tests/*exchange*.test.mjs'
       - 'package*.json'
@@ -47,11 +50,19 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium firefox
       - run: npx playwright test -c scripts/figma-round-trip/playwright.config.cjs
+      - run: npm run test:browser --prefix integrations/figma -- --preview-production
       - name: Assemble Desktop QA and record import timings
         run: |
           node scripts/figma-round-trip/package.mjs
           node scripts/figma-round-trip/measure.mjs > dist/figma-round-trip-perf.json
+          node scripts/figma-round-trip/production.mjs
           (cd dist/figma-round-trip-qa && sha256sum --quiet -c SHA256SUMS)
+          (cd dist/figma-production && sha256sum --quiet -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figma-production
+          path: dist/figma-production/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: figma-round-trip-qa

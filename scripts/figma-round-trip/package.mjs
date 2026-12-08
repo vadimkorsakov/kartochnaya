@@ -1,5 +1,5 @@
-import { copyFile, cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { writeInventory } from './inventory.mjs';
 import { encodeKartochnayaSnapshotWithImages } from '../../src/exchange/adapters/kartochnaya-export.mjs';
 import { decodeRaster } from '../../src/exchange/raster-pixels.mjs';
 import { sha256Hex } from '../../src/exchange/zip.mjs';
@@ -45,23 +45,21 @@ await put('tests/fixtures/fonts/NimbusSans-Regular.otf', 'fonts/NimbusSans-Regul
 await put('tests/fixtures/fonts/NimbusSans-LICENSE.txt', 'licenses/NimbusSans-LICENSE.txt');
 await put('src/assets/fonts/Roboto-OFL.txt', 'licenses/Roboto-OFL.txt');
 await extendedFixtures((name, data) => writeFile(path(name), data));
-await put('docs/figma-integration/30-targeted-desktop-qa.md', 'README.md');
+await put('docs/figma-integration/33-final-desktop-qa.md', 'README.md');
 await put('docs/figma-integration/31-desktop-qa-findings.md', 'FINDINGS.md');
-await put('docs/figma-integration/28-extended-round-trip.md', 'COMPATIBILITY.md');
+await put('docs/figma-integration/32-final-compatibility.md', 'COMPATIBILITY.md');
+await put('docs/figma-integration/34-community-release.md', 'RELEASE.md');
+await put('scripts/figma-round-trip/observations/f7-f9-figma-api.json', 'figma-api-observations.json');
+await put('node_modules/@noble/hashes/LICENSE', 'licenses/noble-hashes.txt');
 if (process.env.KARTOFX_CAPTURE_QA === '1') {
   const evidence = new URL('test-results/figma-round-trip-evidence/', root);
   for (const name of ['fixtures/E-ui-series.kartofx', 'fixtures/E-returned-series.kartofx',
     'fixtures/F-ui-card.kartofx', 'renders/A-abstract7-returned.png', 'renders/B-ui-gradient-returned.png',
-    'renders/B-ui-line-returned.png', 'renders/C-ui-crop-returned.png', 'renders/F-ui-card-source.png']) {
+    'renders/B-ui-line-returned.png', 'renders/C-ui-crop-returned.png', 'renders/F-ui-card-source.png',
+    'renders/F9-preview-import.png', 'renders/F9-preview-export.png']) {
     await readFile(new URL(name, evidence));
   }
   await cp(evidence, target, { recursive: true });
 }
 await put('integrations/figma/dist/HEAD.txt', 'HEAD.txt');
-const files = (await readdir(target, { recursive: true, withFileTypes: true }))
-  .filter(entry => entry.isFile() && entry.name !== 'SHA256SUMS')
-  .map(entry => entry.parentPath.slice(target.pathname.length).replace(/^\//, '') + '/' + entry.name)
-  .map(name => name.replace(/^\//, '')).sort();
-const hashes = [];
-for (const name of files) hashes.push(createHash('sha256').update(await readFile(path(name))).digest('hex') + '  ' + name);
-await writeFile(path('SHA256SUMS'), hashes.join('\n') + '\n');
+await writeInventory(target);

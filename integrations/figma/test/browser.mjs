@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
 import { build } from 'esbuild';
@@ -7,9 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 
 const file = name => new URL('../dist/fixtures/' + name + '.kartofx', import.meta.url).pathname;
+const productionPreview = process.argv.includes('--preview-production');
+const bundleDir = productionPreview ? '../dist-no-qa/' : '../dist/';
 const contents = new Map(await Promise.all([
-  ['/bundle.js', new URL('../dist/main.js', import.meta.url)],
-  ['/ui.html', new URL('../dist/ui.html', import.meta.url)],
+  ['/bundle.js', new URL(bundleDir + 'main.js', import.meta.url)],
+  ['/ui.html', new URL(bundleDir + 'ui.html', import.meta.url)],
   ['/sample.png', new URL('../../../tests/fixtures/sample.png', import.meta.url)],
 ].map(async ([route, path]) => [route, await readFile(path)])));
 const { outputFiles } = await build({
@@ -18,7 +20,7 @@ const { outputFiles } = await build({
 contents.set('/host.mjs', Buffer.from(outputFiles[0].contents));
 const pageHtml = `<!doctype html><meta charset=utf-8>
 <iframe id="relay" src="/relay.html" hidden></iframe>
-<iframe id="plugin" title="Plugin" width="378" height="610"></iframe>
+<iframe id="plugin" title="Plugin" width="390" height="520"></iframe>
 <script type="module">
 import { mockHost } from '/host.mjs';
 const binary = new Uint8Array(await (await fetch('/sample.png')).arrayBuffer());
@@ -80,6 +82,43 @@ try {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto('http://127.0.0.1:' + server.address().port);
+  if (productionPreview) await captureProduction(page, errors);
+  else await verifyExchange(page, errors);
+} finally {
+  await browser?.close();
+  await new Promise(resolve => server.close(resolve));
+}
+
+async function captureProduction(page, errors) {
+  const ui = page.frameLocator('#plugin');
+  const output = new URL('../../../test-results/figma-round-trip-evidence/renders/', import.meta.url);
+  await mkdir(output, { recursive: true });
+  const capture = name => page.locator('#plugin').screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
+  await ui.locator('#status').filter({ hasText: 'Готово к работе' }).waitFor();
+  assert.match(await ui.locator('#build-info').textContent(), /Production$/);
+  assert.equal(await ui.locator('#dev').count(), 0);
+  await ui.locator('#file').setInputFiles(file('minimal'));
+  await ui.locator('#status').filter({ hasText: 'Подтвердите импорт' }).waitFor();
+  await capture('F9-preview-import');
+  await ui.locator('#cancel').click();
+  await ui.locator('#status').filter({ hasText: 'Операция отменена' }).waitFor();
+  await page.evaluate(() => {
+    const frames = ['Обложка', 'Материалы', 'Контакты'].map((name, index) => {
+      const frame = host.api.createFrame();
+      frame.name = name;
+      frame.resize(420 + 40 * index, 320 + 20 * index);
+      return frame;
+    });
+    host.select(frames);
+  });
+  await ui.locator('#mode-export').click();
+  await ui.locator('#exportMode').selectOption('series');
+  await ui.locator('#exportSeriesName').fill('Карточки');
+  await capture('F9-preview-export');
+  assert.deepEqual(errors, []);
+}
+
+async function verifyExchange(page, errors) {
   const ui = page.frameLocator('#plugin');
   const status = ui.getByRole('status', { name: '', exact: true }).first();
   const wait = text => ui.locator('#status').filter({ hasText: text }).waitFor();
@@ -95,9 +134,11 @@ try {
   await wait('Готово к работе');
   assert.match(await ui.locator('#build-info').textContent(), /v1\.0\.0 · (?:[a-f0-9]{8}|local\/unknown) · QA/);
   await page.setViewportSize({ width: 315, height: 390 });
+  await page.locator('#plugin').evaluate(iframe => { iframe.width = '295'; iframe.height = '365'; });
   assert.equal(await ui.locator('body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
   assert.ok(await apply.isVisible());
   await page.setViewportSize({ width: 430, height: 660 });
+  await page.locator('#plugin').evaluate(iframe => { iframe.width = '390'; iframe.height = '520'; });
   // The actual host replies come from the relay iframe, rather than UI's parent.
   assert.ok(await status.count());
   await ui.locator('#file').focus();
@@ -331,7 +372,4 @@ try {
     metrics,
   }, null, 2) + '\n');
   console.log('F2 Chromium integration: ' + scenarios.length + ' scenarios, ' + metrics.length + ' transport samples');
-} finally {
-  await browser?.close();
-  await new Promise(resolve => server.close(resolve));
 }

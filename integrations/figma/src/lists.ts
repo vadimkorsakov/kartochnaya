@@ -63,7 +63,7 @@ function listType(node: TextNode, start: number, end: number): TextListOptions['
   return typeof applied === 'symbol' ? 'MIXED' : applied?.type ?? 'UNKNOWN';
 }
 
-type Listing = { paragraphs: NonNullable<Text['paragraphs']>; boundaries: number[] };
+type Listing = { paragraphs: NonNullable<Text['paragraphs']>; boundaries: number[]; issue?: GateError };
 
 function readWithIndex(node: TextNode, mode: Indexing, path: string): Listing {
   const value = node.characters;
@@ -71,28 +71,45 @@ function readWithIndex(node: TextNode, mode: Indexing, path: string): Listing {
   const paragraphs: Listing['paragraphs'] = [];
   const boundaries: number[] = [];
   let previous: TextListOptions['type'] = 'NONE';
-  if (!value.length || listType(node, 0, index(value.length)) === 'NONE') return { paragraphs, boundaries };
-  if (value.includes('\r')) throw new GateError('export.unsupported', path, 'list line endings');
+  if (!value.length) return { paragraphs, boundaries };
+  const endIndex = index(value.length);
+  const hasList = listType(node, 0, endIndex) !== 'NONE';
+  if (!hasList && node.getRangeIndentation(0, endIndex) === 0) return { paragraphs, boundaries };
+  if (hasList && value.includes('\r')) throw new GateError('export.unsupported', path, 'list line endings');
+  let issue: GateError | undefined;
   for (const { start, end, nextStart } of textParagraphs(value)) {
     if (start === nextStart) continue;
     const a = index(start), b = index(start === end ? nextStart : end);
     const list = listType(node, a, b);
     if (list === 'MIXED' || list === 'UNKNOWN') throw new GateError('export.list-ranges', path, String(start));
+    // Both native paragraph getters can use scalar indices. StyledTextSegment
+    // may report indentation -1 (mixed) for the corresponding UTF-16 range.
+    const indentation = node.getRangeIndentation(a, b);
+    if (indentation !== (list === 'NONE' ? 0 : 1)) {
+      issue ??= new GateError('export.unsupported', path + '/paragraphs/' + start + '/indentation',
+        'indentation = ' + (typeof indentation === 'symbol' ? 'mixed' : indentation) +
+        ' · UTF-16 [' + start + ', ' + (start === end ? nextStart : end) + ')');
+    }
     if (list !== previous && start) boundaries.push(start);
     if (list !== 'NONE') {
       if (start === end || node.getRangeListSpacing(a, b) !== 0) {
-        throw new GateError('export.unsupported', path, 'empty list item or nonzero list spacing at ' + start);
+        const detail = start === end ? 'empty list item' : 'listSpacing = ' + String(node.getRangeListSpacing(a, b));
+        issue ??= new GateError('export.unsupported', path + '/paragraphs/' + start, detail + ' · UTF-16 [' + start + ', ' + end + ')');
       }
       paragraphs.push({ start, end, list });
     }
     previous = list;
   }
-  return { paragraphs, boundaries };
+  return { paragraphs, boundaries, issue };
 }
 
 export function readLists(api: PluginAPI, node: TextNode, path: string) {
+  const checked = ({ paragraphs, issue }: Listing) => {
+    if (issue) throw issue;
+    return paragraphs;
+  };
   const calibrated = hostIndexing.get(api);
-  if (!hasSupplementary(node.characters) || calibrated) return readWithIndex(node, calibrated ?? 'utf16', path).paragraphs;
+  if (!hasSupplementary(node.characters) || calibrated) return checked(readWithIndex(node, calibrated ?? 'utf16', path));
 
   // A read-only export can run in a fresh session. The styled segment boundaries
   // are always UTF-16 even on the host that uses scalar indexes for list calls.
@@ -112,8 +129,9 @@ export function readLists(api: PluginAPI, node: TextNode, path: string) {
     }
   }
   if (options.length === 1 ||
-      (options.length === 2 && JSON.stringify(options[0].paragraphs) === JSON.stringify(options[1].paragraphs))) {
-    return options[0].paragraphs;
+      (options.length === 2 && options[0].issue?.detail === options[1].issue?.detail &&
+        JSON.stringify(options[0].paragraphs) === JSON.stringify(options[1].paragraphs))) {
+    return checked(options[0]);
   }
   throw new GateError('export.list-ranges', path, 'native Unicode paragraph boundaries are ambiguous');
 }

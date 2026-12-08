@@ -116,6 +116,13 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
         const a = nativeOffset(this.characters, start), b = nativeOffset(this.characters, end);
         return this.listRanges.find(range => range.start <= a && b <= range.end)?.listSpacing ?? 0;
       },
+      getRangeIndentation(start, end) {
+        const a = nativeOffset(this.characters, start), b = nativeOffset(this.characters, end);
+        const listOptions = this.getRangeListOptions(start, end);
+        if (typeof listOptions === 'symbol') return mixed;
+        const range = this.listRanges.find(range => range.start <= a && b <= range.end);
+        return range?.indentation ?? (listOptions.type === 'NONE' ? 0 : 1);
+      },
       getStyledTextSegments(fields) {
         const styles = ['fontName', 'fontSize', 'fills', 'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
           'textDecorationSkipInk', 'textDecorationStyle', 'textDecorationColor'];
@@ -128,7 +135,14 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
           const end = points[index + 1];
           const run = this.runs.find(run => run.start <= start && end <= run.end);
           const list = this.listRanges.find(range => range.start <= start && end <= range.end);
-          return { ...base, listOptions: { type: 'NONE' }, indentation: 0, ...run, ...list, start, end };
+          const listOptions = list?.listOptions ?? { type: 'NONE' };
+          const indentation = list?.indentation ?? (listOptions.type === 'NONE' ? 0 : 1);
+          const segment = { ...base, ...run, listOptions, indentation, start, end };
+          if (segment.textDecoration === 'STRIKETHROUGH') {
+            segment.textDecorationStyle = 'SOLID';
+            segment.textDecorationColor = { value: 'AUTO' };
+          }
+          return segment;
         });
       },
     };

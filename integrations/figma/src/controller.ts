@@ -159,6 +159,7 @@ export function controller(api: PluginAPI, dev: boolean) {
         const frames = chooseFrames(api.currentPage, selection, message.frameIds);
         const result = await exportPackage(api, frames, op.signal, op.hashStats, { series: message.series, name: message.name });
         op.count = result.count;
+        op.warnings = result.diagnostics;
         op.metrics = [
           { name: 'export-read-ms', value: result.readMs }, { name: 'export-raster-ms', value: result.rasterMs },
           { name: 'encode-ms', value: result.encodeMs }, { name: 'readback-ms', value: result.readbackMs },

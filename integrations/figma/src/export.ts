@@ -35,16 +35,25 @@ function solid(paint: Paint | undefined, path: string): Solid | undefined {
 
 const TEXT_FIELDS = [
   'fontName', 'fontSize', 'fills', 'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
-  'indentation', 'textDecorationStyle', 'hyperlink', 'openTypeFeatures',
+  'textDecorationStyle', 'hyperlink', 'openTypeFeatures',
   'textDecorationThickness', 'textDecorationOffset', 'textDecorationColor', 'textDecorationSkipInk',
 ] as const;
 
 type ExportFont = ReturnType<typeof exportFontChecks>['read'];
+type ExportWarning = Diagnostic & { severity: 'warning' };
 
-function readText(api: PluginAPI, node: TextNode, path: string, readFont: ExportFont, gradient?: GradientPaint): Text {
-  if (node.hasMissingFont || node.textTruncation !== 'DISABLED' || node.paragraphSpacing || node.paragraphIndent ||
-      node.strokes.length || node.textAutoResize !== 'NONE' || node.hangingPunctuation || node.hangingList ||
-      (node.leadingTrim && node.leadingTrim !== 'NONE')) reject(path, 'text font, sizing, paragraph, stroke or truncation');
+function readText(api: PluginAPI, node: TextNode, path: string, readFont: ExportFont,
+  warnings: ExportWarning[], gradient?: GradientPaint): Text {
+  const checks = [
+    ['hasMissingFont', node.hasMissingFont, false], ['textTruncation', node.textTruncation, 'DISABLED'],
+    ['paragraphSpacing', node.paragraphSpacing, 0], ['paragraphIndent', node.paragraphIndent, 0],
+    ['strokes', node.strokes.length, 0], ['textAutoResize', node.textAutoResize, 'NONE'],
+    ['hangingPunctuation', Boolean(node.hangingPunctuation), false], ['hangingList', Boolean(node.hangingList), false],
+    ['leadingTrim', node.leadingTrim ?? 'NONE', 'NONE'],
+  ];
+  for (const [field, actual, expected] of checks) {
+    if (actual !== expected && actual !== undefined) reject(path + '/' + field, field + ' = ' + String(actual));
+  }
   const segments = textSegments(node, path);
   type Style = Pick<StyledTextSegment, 'fontName' | 'fontSize' | 'fills' | 'lineHeight' | 'letterSpacing' |
     'textDecoration' | 'textCase'> &
@@ -53,7 +62,7 @@ function readText(api: PluginAPI, node: TextNode, path: string, readFont: Export
   const style = (data: Style, at: string): TextStyle => {
     const { fontName, fontSize, lineHeight, letterSpacing, textDecoration, textCase } = data;
     const font = readFont(fontName, at + '/font');
-    if (textCase !== 'ORIGINAL' && textCase !== 'UPPER' && textCase !== 'LOWER') return reject(path, 'text case');
+    if (textCase !== 'ORIGINAL' && textCase !== 'UPPER' && textCase !== 'LOWER') return reject(at + '/textCase', 'textCase = ' + textCase);
     if (gradient && (textDecoration !== 'NONE' || !samePaints(data.fills, [gradient]))) {
       return reject(at + '/fill', 'mixed text gradients or gradient with decoration');
     }
@@ -74,11 +83,27 @@ function readText(api: PluginAPI, node: TextNode, path: string, readFont: Export
     };
   };
   const runs = segments.map((segment, index) => {
-    if (segment.indentation || segment.hyperlink || Object.keys(segment.openTypeFeatures ?? {}).length ||
-        (segment.textDecorationThickness && segment.textDecorationThickness.unit !== 'AUTO') ||
-        (segment.textDecorationOffset && segment.textDecorationOffset.unit !== 'AUTO') ||
-        segment.textDecorationSkipInk) reject(path, 'text indent, spacing, links or decoration');
-    return { start: segment.start, end: segment.end, ...style(segment, path + '/runs/' + index) };
+    const at = path + '/runs/' + index;
+    const { start, end, textDecoration } = segment;
+    const detail = (field: string, value: unknown) =>
+      field + ' = ' + (JSON.stringify(value) ?? 'undefined').slice(0, 180) + ' · UTF-16 [' + start + ', ' + end + ')';
+    const check = (field: keyof typeof segment, unsupported: boolean) => {
+      if (unsupported) reject(at + '/' + field, detail(field, segment[field]));
+    };
+    check('hyperlink', Boolean(segment.hyperlink));
+    check('openTypeFeatures', Object.keys(segment.openTypeFeatures ?? {}).length > 0);
+    check('textDecorationThickness', !!segment.textDecorationThickness && segment.textDecorationThickness.unit !== 'AUTO');
+    check('textDecorationOffset', !!segment.textDecorationOffset && segment.textDecorationOffset.unit !== 'AUTO');
+    if (textDecoration === 'STRIKETHROUGH') {
+      check('textDecorationStyle', !!segment.textDecorationStyle && segment.textDecorationStyle !== 'SOLID');
+      check('textDecorationColor', !!segment.textDecorationColor && segment.textDecorationColor.value !== 'AUTO');
+    }
+    if (textDecoration !== 'NONE' && segment.textDecorationSkipInk &&
+        !warnings.some(warning => warning.code === 'text.decoration-skip-ink' && warning.path.startsWith(path + '/runs/'))) {
+      warnings.push({ severity: 'warning', code: 'text.decoration-skip-ink', path: at + '/textDecorationSkipInk',
+        layerName: node.name, detail: detail('textDecorationSkipInk', true) });
+    }
+    return { start, end, ...style(segment, at) };
   });
   const first = segments[0];
   const base = first ? style(first, path + '/base') :
@@ -121,7 +146,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
   }
   const fonts = exportFontChecks(api);
   const hashes = new Map<string, number>();
-  const diagnostics: (Diagnostic & { severity: 'warning' })[] = [];
+  const diagnostics: ExportWarning[] = [];
   let count = 0, textUnits = 0, runs = 0, imageReferences = 0, vectorEdges = 0;
   let documentList: Document[] = selection.map((frame, index) => {
     const path = '/frames/' + index;
@@ -160,7 +185,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         checkAppearance(body, at);
         const fill = typeof body.fills === 'symbol' ? undefined : onePaint(body.fills, at + '/fill');
         const gradient = isGradientPaint(fill) ? fill : undefined;
-        const text = readText(api, body, at, fonts.read, gradient);
+        const text = readText(api, body, at, fonts.read, diagnostics, gradient);
         const projected = gradient && gradientInBox(readGradient(gradient, body.width, body.height, at + '/gradient'),
           body.width, body.height, leaf.w, leaf.h);
         if (clipped) text.clip = true;
@@ -296,14 +321,20 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
     ...slide, nodes: slide.nodes.map((node, n) => rekey(node, '/documents/' + d + '/slides/' + s + '/nodes/' + n)),
   })) }));
   const time = Date.now();
+  if (diagnostics.length > LIMITS.diagnostics) {
+    const omitted = diagnostics.length - LIMITS.diagnostics + 1;
+    diagnostics.length = LIMITS.diagnostics - 1;
+    diagnostics.push({ severity: 'warning', code: 'import.more-warnings', path: '', detail: String(omitted) });
+  }
   const encoded = encoder.encode({
     format: EXCHANGE_FORMAT, ...typographyEnvelope(documentList, [...capabilities]), createdAt: new Date().toISOString(),
-    producer: { id: 'figma', version: 'f2.1' }, diagnostics,
+    producer: { id: 'figma', version: 'f2.1' },
+    diagnostics: diagnostics.map(({ severity, code, path, detail }) => ({ severity, code, path, ...(detail && { detail }) })),
     documents: documentList,
   });
   const readbackStarted = Date.now();
   decodeExchange(encoded.bytes, { limits: LIMITS, hashStats });
-  return { bytes: encoded.bytes, count: documentList.length, readMs, rasterMs: time - rasterStarted,
+  return { bytes: encoded.bytes, count: documentList.length, diagnostics, readMs, rasterMs: time - rasterStarted,
     encodeMs: readbackStarted - time, readbackMs: Date.now() - readbackStarted };
 }
 

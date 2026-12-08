@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { expectedParagraphs, listSource, native } from '../../../scripts/figma-f4b/fixtures.mjs';
 import { encodeKartochnayaSnapshot } from '../../../src/exchange/adapters/kartochnaya-export.mjs';
+import { exchangeFontKey, planKartochnayaImport, stageKartochnayaDocuments } from '../../../src/exchange/adapters/kartochnaya-import.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 import { exportPackage } from '../src/export.ts';
 import { applyImport } from '../src/import.ts';
@@ -42,12 +43,31 @@ test('F4b creates native lists and decorations, and diagnostically exports curre
   list.characters += 'Новый абзац';
   list.setRangeListOptions(expectedParagraphs[0].start, expectedParagraphs[0].end, { type: 'ORDERED' });
   deco.setRangeTextDecorationStyle(5, 11, 'WAVY');
-  const output = decodeExchange((await exportPackage(h.api, [frame], signal)).bytes).value;
+  deco.setRangeTextDecorationSkipInk(5, 11, true);
+  const exported = await exportPackage(h.api, [frame], signal);
+  assert.ok(exported.diagnostics.some(warning => warning.code === 'text.decoration-skip-ink' &&
+    warning.detail?.includes('UTF-16 [5, 11)')));
+  const output = decodeExchange(exported.bytes).value;
   const [liveList, liveDeco] = output.documents[0].slides[0].nodes;
   assert.equal(liveList.text.value, listSource + 'Новый абзац');
   assert.deepEqual(liveList.text.paragraphs, [{ ...expectedParagraphs[0], list: 'ORDERED' }, ...expectedParagraphs.slice(1)]);
   assert.equal(liveDeco.text.runs.find(run => run.start === 5).underline.pattern, 'WAVY');
   assert.equal(h.stats.commits, 1);
+  const review = await planKartochnayaImport(exported.bytes);
+  const faces = new Map(['Regular', 'Bold'].map((style, i) => [exchangeFontKey({ family: 'Arial', style }),
+    { family: 'Arial', weight: i ? 700 : 400, style: 'normal' }]));
+  let id = 0;
+  const [copy] = await stageKartochnayaDocuments(review, { projectId: 'target', generateId: () => 'copy-' + ++id, faces });
+  const back = encodeKartochnayaSnapshot(copy, { createdAt: '2026-12-04T00:00:00.000Z' });
+  assert.equal(back.ok, true, JSON.stringify(back.diagnostics));
+  const [returnedList, returnedDeco] = decodeExchange(back.bytes).value.documents[0].slides[0].nodes;
+  assert.equal(returnedList.text.value, liveList.text.value);
+  assert.deepEqual(returnedList.text.paragraphs, liveList.text.paragraphs);
+  assert.equal(returnedDeco.text.runs.find(run => run.start === 5).underline.pattern, 'WAVY');
+  list.listRanges[0].indentation = 2;
+  await assert.rejects(exportPackage(h.api, [frame], signal), error => error.code === 'export.unsupported' &&
+    error.path.endsWith('/indentation') && error.layerName === list.name && error.detail.includes('indentation = 2'));
+  delete list.listRanges[0].indentation;
   list.setRangeListSpacing(expectedParagraphs[0].start, expectedParagraphs[0].end, 15);
   await assert.rejects(exportPackage(h.api, [frame], signal), error => error.code === 'export.unsupported');
 });

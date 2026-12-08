@@ -839,8 +839,31 @@ async function saveDocumentSnapshot(rec){
  workspaceBarrier.track(pending.promise,{store:'docs',write:true});
  return pending.promise;
 }
-// Boolean barrier: false keeps destructive callers from discarding unsaved memory.
-async function flushSave(){if(replacementSealed)return false;clearTimeout(app.saveTimer);app.saveTimer=null;if(!app.doc)return true;if(app.historyPreviewOriginal){toast('Выйди из предпросмотра истории перед этим действием');return false}const state=saveState(app.doc.id);if(app.db&&!state.pending&&state.saved===JSON.stringify(app.doc)){state.error=null;refreshSaveStatus();return true}boundarySyncDoc(app.doc);syncCurrentSlide();syncAutoCardTitle();const doc=app.doc,rec=mobileTextConfirmedDocument(doc);const ok=await saveDocumentSnapshot(rec);return ok&&app.doc===doc&&JSON.stringify(mobileTextConfirmedDocument(doc))===JSON.stringify(rec)}
+async function flushSaveResult(){
+ if(replacementSealed)return 'context';
+ clearTimeout(app.saveTimer);app.saveTimer=null;
+ const doc=app.doc;
+ if(!doc)return 'saved';
+ if(app.historyPreviewOriginal)return 'history';
+ const db=app.db,state=saveState(doc.id);
+ if(db&&!state.pending&&state.saved===JSON.stringify(doc)){state.error=null;refreshSaveStatus();return 'saved'}
+ boundarySyncDoc(doc);syncCurrentSlide(doc);syncAutoCardTitle(doc);
+ const rec=mobileTextConfirmedDocument(doc),key=JSON.stringify(rec);
+ const ok=await saveDocumentSnapshot(rec);
+ if(app.doc!==doc||app.db!==db||replacementSealed)return 'context';
+ if(app.historyPreviewOriginal)return 'history';
+ if(!ok)return state.error||!db?'write':'context';
+ if(state.pending||state.saved!==key||JSON.stringify(mobileTextConfirmedDocument(doc))!==key)return 'changed';
+ return 'saved';
+}
+// Boolean barrier for existing callers. Import uses the same barrier with a
+// bounded retry and retains the reason so it can guide recovery.
+async function flushSave({onResult}={}){
+ const result=await flushSaveResult();
+ if(onResult)onResult(result);
+ else if(result==='history')toast('Выйди из предпросмотра истории перед этим действием');
+ return result==='saved';
+}
 function saveSoon(){if(replacementSealed||!app.doc||app.historyPreviewOriginal)return;const state=saveState(app.doc.id);state.revision++;refreshSaveStatus();clearTimeout(app.saveTimer);app.saveTimer=setTimeout(()=>{void flushSave()},420)}
 function add(type){inkStop();closeToolPopovers();app.handTool=false;app.spaceDown=false;$('#stageScroller').classList.remove('hand-mode');toolDockState();if(app.penTool)setPenMode(false);if(app.marqueeTool||app.insertTool)activateMove();if(!app.doc)return;if(type==='image'){app.pendingImage={kind:'new'};$('#imageInput').click();return}const e=defaultElement(type);app.doc.elements.push(e);app.selected=e.id;app.selectedIds=[e.id];commit();refreshLayers();refreshInspector();refreshMobileTools()}
 
@@ -4685,9 +4708,30 @@ async function saveFigmaDocuments(target,documents,initial,signal,begin){
  };
  checkCurrent();
  if(projectOperation)exchangeFail('import.context','/project');
- if(!await flushSave())exchangeFail('import.flush','/document');
+ let saved=false,reason;
+ for(let attempt=0;attempt<2;attempt++){
+  checkCurrent();
+  if(app.mobileRichText||app.editingId||mobileTextGesture)
+   exchangeFail('import.flush-editing','/document');
+  saved=await flushSave({onResult:result=>{reason=result}});
+  checkCurrent();
+  if(saved||reason!=='changed')break;
+ }
+ if(reason==='changed')saveSoon();
+ if(!saved)exchangeFail('import.flush-'+reason,'/document',reason==='write'&&app.doc?saveState(app.doc.id).error?.name:undefined);
+ // Switching tabs starts a flush without awaiting it. Honor any outstanding
+ // writes for those documents before the import opens a new transaction.
+ for(const {doc} of documentTabSession.tabs){
+  if(doc===app.doc)continue;
+  const state=documentSaves.get(doc.id);
+  if(state?.pending)await state.pending.promise;
+  checkCurrent();
+  if(state?.error)exchangeFail('import.flush-tab','/document',doc.title);
+ }
  checkCurrent();
  if(projectOperation)exchangeFail('import.context','/project');
+ if(app.mobileRichText||app.editingId||mobileTextGesture)
+  exchangeFail('import.flush-editing','/document');
  const existing=new Set([...app.docs.flatMap(canvasGraphIds),...documentTabSession.tabs.flatMap(tab=>canvasGraphIds(tab.doc))]);
  if(documents.some(doc=>canvasGraphIds(doc).some(id=>existing.has(id))))
   throw new DOMException('Идентификатор уже используется','ConstraintError');

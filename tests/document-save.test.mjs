@@ -15,6 +15,8 @@ const saving = 'let mobileTextGesture=null;\n'+committedRead+source.slice(
   source.indexOf("const documentSaves="),
   source.indexOf("function add(type)"),
 );
+const exchangeSaving = source.slice(source.indexOf('async function saveFigmaDocuments('),
+  source.indexOf('const figmaExchange=installFigmaExchange('));
 const A = { id: "x", projectId: "p", text: "A" },
   B = { ...A, text: "B" },
   C = { ...A, text: "C" };
@@ -31,7 +33,7 @@ async function harness() {
     status = { textContent: "" };
   let hold = false,
     fail = false;
-  const app = { db, docs: [], doc: structuredClone(A) };
+  const app = { db, docs: [], doc: structuredClone(A), projects: [{ id: 'p', createdAt: 1 }] };
   const ctx = vm.createContext({
     app,
     JSON,
@@ -42,12 +44,23 @@ async function harness() {
     clearTimeout,
     setTimeout,
     replacementSealed: false,
+    replacementFrozen: false,
+    projectOperation: false,
     deletingProjectId: null,
     deletedProjectIds: new Set(),
     boundarySyncDoc() {},
     syncCurrentSlide() {},
     syncAutoCardTitle() {},
     toast() {},
+    workspaceInstances: { writable: () => true },
+    documentTabSession: { tabs: [] },
+    figmaContext: () => ({ doc: app.doc, db: app.db }),
+    canvasGraphIds: doc => [doc.id],
+    exchangeFail: code => { throw Object.assign(new Error(code), { code }); },
+    commitExchangeDocuments: (db, target, docs, checkCurrent) => {
+      checkCurrent();
+      return runStoreRequest(db, 'docs', 'readwrite', store => store.add(docs[0]));
+    },
     $: () => status,
     dbOp: async (store, mode, fn) => {
       calls.push(structuredClone(app.doc));
@@ -57,8 +70,8 @@ async function harness() {
     },
   });
   vm.runInContext(
-    saving +
-      ";globalThis.api={saveState,saveDocumentSnapshot,flushSave,saveSoon,refreshSaveStatus};",
+    saving + exchangeSaving +
+      ";globalThis.api={saveState,saveDocumentSnapshot,flushSave,saveSoon,refreshSaveStatus,saveFigmaDocuments};",
     ctx,
   );
   const api = ctx.api;
@@ -82,6 +95,8 @@ async function harness() {
       gates.splice(0).forEach((f) => f());
     },
     fail: (v) => (fail = v),
+    importCopy: id => api.saveFigmaDocuments(app.projects[0], [{ ...A, id }], ctx.figmaContext(), { aborted: false }, () => {}),
+    all: () => runStoreRequest(db, "docs", "readonly", (s) => s.getAll()),
     read: () => runStoreRequest(db, "docs", "readonly", (s) => s.get("x")),
   };
 }
@@ -91,6 +106,30 @@ test("confirmed identical snapshots cause no second transaction", async () => {
   assert.equal(await h.api.flushSave(), true);
   assert.equal(h.calls.length, 1);
   assert.deepEqual(await h.read(), A);
+});
+test("Figma import confirms the changed in-memory snapshot before creating a copy", async () => {
+  const h = await harness();
+  h.hold();
+  const importing = h.importCopy('first');
+  assert.equal(h.calls.length, 1);
+  h.app.doc.text = 'changed while the first write was pending';
+  h.release();
+  await importing;
+  await h.importCopy('second');
+  assert.equal(h.calls.length, 2);
+  assert.deepEqual((await h.all()).map(doc => doc.id), ['first', 'second', 'x']);
+  assert.equal((await h.read()).text, h.app.doc.text);
+});
+
+test("Figma import exposes a write failure and makes no copy before explicit retry", async () => {
+  const h = await harness();
+  h.fail(true);
+  await assert.rejects(h.importCopy('first'), { code: 'import.flush-write' });
+  assert.deepEqual(await h.all(), []);
+  assert.equal(h.calls.length, 1);
+  h.fail(false);
+  await h.importCopy('second');
+  assert.deepEqual((await h.all()).map(doc => doc.id), ['second', 'x']);
 });
 test("A → A pending snapshot deduplicates and waits for confirmation", async () => {
   const h = await harness();

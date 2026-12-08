@@ -14,7 +14,7 @@ export const SHADOW_RADIUS_LIMIT = 125;
 export const SHADOW_SPREAD_LIMIT = 40;
 const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style', 'image.crop', 'image.paint-opacity', 'effect.basic', 'effect.extended'];
 const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
-const ADVANCED_CAPABILITIES = ['shape.line-markers'];
+const ADVANCED_CAPABILITIES = ['shape.line-markers', 'text.auto-line-height', 'text.underline-metrics', 'effect.stack', 'effect.alpha-shadow'];
 const PROFILE_CAPABILITIES = [...ADVANCED_CAPABILITIES, ...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
 const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...PROFILE_CAPABILITIES]);
 
@@ -32,10 +32,11 @@ export function typographyEnvelope(documents, capabilities = []) {
     if (node.kind === 'line') requiredCapabilities.add('shape.line');
     if (node.markers) requiredCapabilities.add('shape.line-markers');
     if (node.stroke && (node.stroke.dash || node.stroke.cap || node.stroke.join === 'BEVEL')) requiredCapabilities.add('paint.stroke-style');
-    if (node.effect) {
+    if (node.effects) requiredCapabilities.add('effect.stack');
+    for (const effect of node.effects ?? (node.effect ? [node.effect] : [])) {
       requiredCapabilities.add('effect.basic');
-      if (node.effect.radius > EFFECT_RADIUS_LIMIT || node.effect.spread !== undefined)
-        requiredCapabilities.add('effect.extended');
+      if (effect.radius > EFFECT_RADIUS_LIMIT || effect.spread !== undefined) requiredCapabilities.add('effect.extended');
+      if (effect.kind === 'DROP_SHADOW' && translucentShadowSource(node)) requiredCapabilities.add('effect.alpha-shadow');
     }
     if (node.gradient) requiredCapabilities.add('paint.gradient');
     if (node.kind === 'vector') requiredCapabilities.add('shape.vector-path');
@@ -43,12 +44,20 @@ export function typographyEnvelope(documents, capabilities = []) {
     if (node.stroke?.join === 'ROUND') requiredCapabilities.add('shape.round-stroke-join');
     if (node.kind !== 'text') return;
     if (node.text.clip) requiredCapabilities.add('text.clip');
+    if ([node.text.base, ...node.text.runs].some(style => style.lineHeight === 'auto')) requiredCapabilities.add('text.auto-line-height');
     if (node.text.paragraphs) requiredCapabilities.add('text.lists');
     if (hasUnderline(node.text)) requiredCapabilities.add('text.underline');
+    if ([node.text.base, ...node.text.runs].some(style => style.underline?.thickness !== undefined || style.underline?.offset !== undefined)) {
+      requiredCapabilities.add('text.underline-metrics');
+    }
   }
   for (const document of documents) for (const slide of document.slides) slide.nodes.forEach(visit);
   const version = profileVersion(requiredCapabilities);
   return { version, minReader: version, requiredCapabilities: [...requiredCapabilities] };
+}
+
+export function translucentShadowSource(node) {
+  return node.opacity !== 1 || node.fill?.opacity !== 1 || Boolean(node.stroke && node.stroke.opacity !== 1);
 }
 
 function profileVersion(capabilities) {
@@ -97,7 +106,7 @@ const leaf = {
   transform: ref('matrix'), opacity: number(0, 1),
 };
 const leafKeys = [...commonKeys, 'w', 'h', 'transform', 'opacity'];
-const graphic = { ...leaf, effect: ref('effect'), fill: ref('solid'), gradient: ref('gradient'), stroke: ref('stroke'), image: ref('image') };
+const graphic = { ...leaf, effect: ref('effect'), effects: array(ref('effect'), 2, 4), fill: ref('solid'), gradient: ref('gradient'), stroke: ref('stroke'), image: ref('image') };
 const style = {
   font: record({ family: id, style: id, variationSettings: false }, ['family', 'style']),
   size: number(0.01, 4096),
@@ -166,7 +175,7 @@ const definitions = {
   node: { oneOf: [ref('group'), ref('rect'), ref('ellipse'), ref('vector'), ref('line'), ref('textNode')] },
   group: record({
     kind: { const: 'group' }, ...common, children: array(ref('node')),
-    w: false, h: false, transform: false, opacity: false, effect: false, text: false, image: false, fill: false, gradient: false, stroke: false,
+    w: false, h: false, transform: false, opacity: false, effect: false, effects: false, text: false, image: false, fill: false, gradient: false, stroke: false,
     corner: false, quadraticCorners: false, vector: false,
   }, [...commonKeys, 'children']),
   rect: record({
@@ -186,7 +195,7 @@ const definitions = {
   },
   line: record({
     kind: { const: 'line' }, ...leaf, h: { const: 0 }, stroke: ref('stroke'), markers: ref('lineMarkers'),
-    fill: false, gradient: false, image: false, effect: false, vector: false, corner: false, quadraticCorners: false, children: false, text: false,
+    fill: false, gradient: false, image: false, effect: false, effects: false, vector: false, corner: false, quadraticCorners: false, children: false, text: false,
   }, leafKeys),
   lineMarkers: {
     ...record({
@@ -198,7 +207,7 @@ const definitions = {
   },
   textNode: record({
     kind: { const: 'text' }, ...leaf, text: ref('text'), children: false, image: false, corner: false,
-    quadraticCorners: false, vector: false, fill: false, gradient: ref('gradient'), effect: false, stroke: false,
+    quadraticCorners: false, vector: false, fill: false, gradient: ref('gradient'), effect: false, effects: false, stroke: false,
   }, [...leafKeys, 'text']),
   matrix: array(matrixRow, 2, 2),
   solid: record({ color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1) }, ['color', 'opacity']),
@@ -243,7 +252,7 @@ const definitions = {
     additionalProperties: false,
   },
   underline: {
-    ...record({ pattern: enumeration('DOTTED', 'WAVY'), color: ref('solid') }, []),
+    ...record({ pattern: enumeration('DOTTED', 'WAVY'), color: ref('solid'), thickness: number(.5, 32), offset: number(-32, 64) }, []),
     additionalProperties: false,
     minProperties: 1,
   },

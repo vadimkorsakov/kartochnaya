@@ -3,8 +3,9 @@ import { restoreCatalogue } from './catalogue-recovery.mjs';
 import { cropFields } from '../image-crop.mjs';
 import { canvasGraphIds, remapDocumentGraph } from '../../model/canvas-graph.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
+import { normalizeTypography } from '../../model/text-typography.mjs';
 import { normalizeParagraphRuns } from '../../model/paragraph-style.mjs';
-import { normalizeRuns, underlineDefaults } from '../../model/rich-text.mjs';
+import { applyTextStyle, normalizeRuns, underlineDefaults } from '../../model/rich-text.mjs';
 import { decodeExchange } from '../index.mjs';
 import { cap, ExchangeError, fail } from '../data.mjs';
 import { nativeEffect } from './kartochnaya-effects.mjs';
@@ -49,7 +50,7 @@ export function projectExchangeAffine(transform, w, h, path = '') {
   return { x, y, w, h, rotation: theta * 180 / Math.PI, flipX: false, flipY };
 }
 
-function nativeText(text, faces) {
+function nativeText(text, faces, recovery) {
   const styleOf = style => ({
     ...faces.get(exchangeFontKey(style.font)),
     fontSize: style.size,
@@ -62,12 +63,14 @@ function nativeText(text, faces) {
     textCase: (style.textCase ?? 'ORIGINAL').toLowerCase(),
     underlineDetails: {
       style: style.underline?.pattern?.toLowerCase() ?? 'solid',
+      thickness: style.underline?.thickness ?? 'auto',
+      offset: style.underline?.offset ?? 'auto',
       color: style.underline?.color?.color ?? 'inherit',
       opacity: style.underline?.color ? percent(style.underline.color) : 'inherit',
     },
   });
   const base = styleOf(text.base);
-  const sameUnderline = (a, b) => a.style === b.style && a.color === b.color && a.opacity === b.opacity;
+  const sameUnderline = (a, b) => Object.keys(underlineDefaults).every(key => a[key] === b[key]);
   const runs = text.runs.map(({ start, end, ...style }) => {
     const patch = {};
     for (const [key, value] of Object.entries(styleOf(style))) {
@@ -80,8 +83,8 @@ function nativeText(text, faces) {
   const paragraphRuns = normalizeParagraphRuns(text.value, text.paragraphs?.map(({ start, end, list }) => ({
     start, end, style: { listKind: list === 'ORDERED' ? 'ordered' : 'bullet' },
   })));
-  return {
-    ...base, fillType: 'solid', text: text.value, autoFontSize: false,
+  let native = {
+    ...base, fillType: 'solid', text: text.value, autoFontSize: recovery?.autoFit === true,
     textAlign: ({ LEFT: 'left', CENTER: 'center', RIGHT: 'right', JUSTIFIED: 'justify' })[text.align],
     verticalAlign: ({ TOP: 'top', CENTER: 'middle', BOTTOM: 'bottom' })[text.vertical],
     ...(text.clip && { exchangeTextClip: true }),
@@ -89,15 +92,23 @@ function nativeText(text, faces) {
     ...(textRuns.some(run => run.style.fontSize !== undefined) && { textRunsBaseFontSize: base.fontSize }),
     ...(paragraphRuns.length && { paragraphRuns }),
   };
+  if (recovery?.typography) native.typography = normalizeTypography(recovery.typography);
+  if (recovery?.paragraphs) native.paragraphRuns = normalizeParagraphRuns(text.value, recovery.paragraphs);
+  for (const [facet, style] of [['baseline', 'baselineShift'], ['textCase', 'textCase']]) {
+    const ranges = recovery?.[facet];
+    if (!ranges || ranges.some(([start, end], i) => end > text.value.length || i > 0 && start < ranges[i - 1][1])) continue;
+    for (const [start, end, value] of ranges) native = applyTextStyle(native, start, end, { [style]: value }, { preserveOverrides: true });
+  }
+  return native;
 }
 
 function inspectText(text, path, required, warn) {
   if (text.value.includes('\r')) fail('import.text-line-ending', path + '/value');
   if (text.paragraphs?.length) warn('import.list-markers', path + '/paragraphs');
   if (!text.clip && text.value) warn('import.text-fixed-box', path);
+  if ([text.base, ...text.runs].some(style => style.lineHeight === 'auto')) warn('import.text-auto-metrics', path);
   for (const [index, style] of [text.base, ...text.runs].entries()) {
     const at = index === 0 ? path + '/base' : path + '/runs/' + (index - 1);
-    if (style.lineHeight === 'auto') fail('import.text-auto-line-height', at + '/lineHeight');
     if (style.textCase !== 'ORIGINAL' && /[^\x00-\x7f\u0400-\u045f]/u.test(
       text.value.slice(style.start ?? 0, style.end ?? text.value.length).replace(/[^\p{Cased}]/gu, '')
     )) fail('import.text-case', at + '/textCase');
@@ -143,7 +154,7 @@ function projectCanvas(slide, path, required, warn, assets) {
     const recovery = packetRecovery(item);
     if (item.kind === 'text') {
       inspectText(item.text, at + '/text', required, warn);
-      elements.push({ ...base, type: 'text', exchangeText: item.text, exchangeGradient: item.gradient, exchangeAutoFit: recovery.autoFit === true });
+      elements.push({ ...base, type: 'text', exchangeText: item.text, exchangeGradient: item.gradient, exchangeRecovery: recovery });
       return;
     }
     if (item.kind === 'ellipse' && Math.min(item.w, item.h) < 2) fail('import.ellipse-size', at);
@@ -178,7 +189,7 @@ function projectCanvas(slide, path, required, warn, assets) {
       fillType: item.image ? 'image' : item.fill ? 'solid' : 'none',
       ...(item.fill && { fill: item.fill.color, fillOpacity: percent(item.fill) }),
       ...(item.gradient && nativeGradient(item.gradient)),
-      ...(item.effect && { effects: [nativeEffect(item.effect)] }),
+      ...(item.effects || item.effect ? { effects: (item.effects ?? [item.effect]).map(nativeEffect) } : {}),
       ...(item.stroke && {
         stroke: item.stroke.color, strokeOpacity: percent(item.stroke), strokeWidth: item.stroke.width,
         strokeStyle: item.stroke.dash?.toLowerCase() ?? 'solid',
@@ -347,8 +358,8 @@ export async function stageKartochnayaDocuments(plan, {
   const docs = source.documents.map(({ title, type, slides }, index) => {
     const staged = slides.map(({ label, canvas }, s) => ({
       ...canvas, id: 'exchange-slide-' + s, label, createdAt: now,
-      elements: canvas.elements.map(({ exchangeText, exchangeGradient, exchangeAutoFit, ...element }) => exchangeText ?
-        { ...element, ...nativeText(exchangeText, resolved), autoFontSize: exchangeAutoFit === true, ...(exchangeGradient && nativeGradient(exchangeGradient)) } : element),
+      elements: canvas.elements.map(({ exchangeText, exchangeGradient, exchangeRecovery, ...element }) => exchangeText ?
+        { ...element, ...nativeText(exchangeText, resolved, exchangeRecovery), ...(exchangeGradient && nativeGradient(exchangeGradient)) } : element),
     }));
     const root = Object.fromEntries(slideFields.map(key => [key, staged[0][key]]));
     const localId = 'exchange-document-' + index;

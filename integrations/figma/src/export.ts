@@ -1,7 +1,7 @@
 import { markerHint } from './marked-line.ts';
 import { recoveryWriter } from '../../../src/exchange/recovery.mjs';
 import { recoverNative } from './recovery.ts';
-import { readEffect, supportsEffects } from './effects.ts';
+import { readEffects, supportsEffects } from './effects.ts';
 import { cropFields } from '../../../src/exchange/image-crop.mjs';
 import { readStroke } from './stroke.ts';
 import { colorHex, gradientInBox, isGradientPaint, readGradient } from './gradient.ts';
@@ -50,17 +50,20 @@ function readText(api: PluginAPI, node: TextNode, path: string, readFont: Export
   const checks: [string, unknown, unknown][] = [
     ['hasMissingFont', node.hasMissingFont, false], ['textTruncation', node.textTruncation, 'DISABLED'],
     ['paragraphSpacing', node.paragraphSpacing, 0], ['paragraphIndent', node.paragraphIndent, 0],
-    ['strokes', node.strokes.length, 0], ['textAutoResize', node.textAutoResize, 'NONE'],
+    ['strokes', node.strokes.length, 0],
     ['hangingPunctuation', Boolean(node.hangingPunctuation), false], ['hangingList', Boolean(node.hangingList), false],
     ['leadingTrim', node.leadingTrim ?? 'NONE', 'NONE'],
   ];
   for (const [field, actual, expected] of checks) {
     if (actual !== expected && actual !== undefined) reject(path + '/' + field, field + ' = ' + String(actual));
   }
+  if (node.textAutoResize !== 'NONE' && node.textAutoResize !== undefined) {
+    warnings.push({ severity: 'warning', code: 'text.fixed-box', path, layerName: node.name });
+  }
   const segments = textSegments(node, path);
   type Style = Pick<StyledTextSegment, 'fontName' | 'fontSize' | 'fills' | 'lineHeight' | 'letterSpacing' |
     'textDecoration' | 'textCase'> &
-    Partial<Pick<StyledTextSegment, 'textDecorationStyle' | 'textDecorationColor'>>;
+    Partial<Pick<StyledTextSegment, 'textDecorationStyle' | 'textDecorationColor' | 'textDecorationThickness' | 'textDecorationOffset'>>;
 
   const style = (data: Style, at: string): TextStyle => {
     const { fontName, fontSize, lineHeight, letterSpacing, textDecoration, textCase } = data;
@@ -73,10 +76,20 @@ function readText(api: PluginAPI, node: TextNode, path: string, readFont: Export
     const pattern = data.textDecorationStyle;
     const paint = data.textDecorationColor?.value;
     const color = paint && paint !== 'AUTO' && solid(onePaint([paint], path), path);
+    const pixels = (metric: TextDecorationOffset | TextDecorationThickness | null | undefined, field: string, low: number, high: number) => {
+      if (!metric || metric.unit === 'AUTO') return;
+      const value = metric.unit === 'PIXELS' ? metric.value : metric.value * fontSize / 100;
+      if (!Number.isFinite(value) || value < low || value > high) return reject(at + '/underline/' + field, String(value));
+      return value;
+    };
+    const thickness = textDecoration === 'UNDERLINE' ? pixels(data.textDecorationThickness, 'thickness', .5, 32) : undefined;
+    const offset = textDecoration === 'UNDERLINE' ? pixels(data.textDecorationOffset, 'offset', -32, 64) : undefined;
     const underline = textDecoration === 'UNDERLINE' &&
-      (pattern === 'DOTTED' || pattern === 'WAVY' || color) ? {
+      (pattern === 'DOTTED' || pattern === 'WAVY' || color || thickness !== undefined || offset !== undefined) ? {
         ...(pattern && pattern !== 'SOLID' && { pattern }),
         ...(color && { color }),
+      ...(thickness !== undefined && { thickness }),
+      ...(offset !== undefined && { offset }),
       } : undefined;
     return {
       font, size: fontSize, ...(fill && { fill }),
@@ -95,9 +108,9 @@ function readText(api: PluginAPI, node: TextNode, path: string, readFont: Export
     };
     check('hyperlink', Boolean(segment.hyperlink));
     check('openTypeFeatures', Object.keys(segment.openTypeFeatures ?? {}).length > 0);
-    check('textDecorationThickness', !!segment.textDecorationThickness && segment.textDecorationThickness.unit !== 'AUTO');
-    check('textDecorationOffset', !!segment.textDecorationOffset && segment.textDecorationOffset.unit !== 'AUTO');
     if (textDecoration === 'STRIKETHROUGH') {
+      check('textDecorationThickness', !!segment.textDecorationThickness && segment.textDecorationThickness.unit !== 'AUTO');
+      check('textDecorationOffset', !!segment.textDecorationOffset && segment.textDecorationOffset.unit !== 'AUTO');
       check('textDecorationStyle', !!segment.textDecorationStyle && segment.textDecorationStyle !== 'SOLID');
       check('textDecorationColor', !!segment.textDecorationColor && segment.textDecorationColor.value !== 'AUTO');
     }
@@ -115,6 +128,8 @@ function readText(api: PluginAPI, node: TextNode, path: string, readFont: Export
       typeof node.textDecoration !== 'symbol' && typeof node.textCase !== 'symbol'
       ? style({ fontName: node.fontName, fontSize: node.fontSize, fills: [...node.fills], lineHeight: node.lineHeight,
           letterSpacing: node.letterSpacing, textDecoration: node.textDecoration, textCase: node.textCase,
+          textDecorationThickness: typeof node.textDecorationThickness === 'symbol' ? undefined : node.textDecorationThickness,
+          textDecorationOffset: typeof node.textDecorationOffset === 'symbol' ? undefined : node.textDecorationOffset,
           textDecorationStyle: typeof node.textDecorationStyle === 'symbol' ? reject(path, 'mixed empty decoration') : node.textDecorationStyle,
           textDecorationColor: typeof node.textDecorationColor === 'symbol' ? reject(path, 'mixed empty decoration') : node.textDecorationColor }, path + '/base')
       : reject(path, 'mixed empty text');
@@ -259,9 +274,17 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         const axesMatch = [frame.absoluteTransform, ancestors].every(matrix =>
           Math.abs(matrix[0][0] - 1) < 1e-5 && Math.abs(matrix[1][1] - 1) < 1e-5 &&
           Math.abs(matrix[0][1]) < 1e-5 && Math.abs(matrix[1][0]) < 1e-5);
-        const effect = readEffect(scene.effects, shape, at + '/effects', axesMatch);
-        if (effect) {
-          shape.effect = effect;
+        const effects = readEffects(scene.effects, shape, at + '/effects', axesMatch);
+        if (effects.length === 1) shape.effect = effects[0];
+        else if (effects.length > 1) {
+          shape.effects = effects;
+          diagnostics.push({ severity: 'warning', code: 'effect.stack-projection', path: at + '/effects', layerName: scene.name });
+        }
+        for (const effect of effects) {
+          if (effect.kind === 'DROP_SHADOW' && (shape.opacity !== 1 || shape.fill?.opacity !== 1 ||
+              shape.stroke && shape.stroke.opacity !== 1)) {
+            diagnostics.push({ severity: 'warning', code: 'effect.alpha-shadow', path: at + '/effects', layerName: scene.name });
+          }
           if (effect.radius > 0) diagnostics.push({ severity: 'warning', code: 'effect.soft-edge', path: at + '/effects', layerName: scene.name });
           if ('spread' in effect && effect.spread)
             diagnostics.push({ severity: 'warning', code: 'effect.spread-edge', path: at + '/effects/spread', layerName: scene.name });

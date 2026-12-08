@@ -42,6 +42,8 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
     node.textDecorationSkipInk = false;
     if (base.underline?.pattern) node.textDecorationStyle = base.underline.pattern;
     if (base.underline?.color) node.textDecorationColor = { value: paint(base.underline.color) };
+    if (base.underline?.thickness !== undefined) node.textDecorationThickness = { unit: 'PIXELS', value: base.underline.thickness };
+    if (base.underline?.offset !== undefined) node.textDecorationOffset = { unit: 'PIXELS', value: base.underline.offset };
   }
   node.textCase = base.textCase ?? 'ORIGINAL';
   for (const run of text.runs) {
@@ -59,6 +61,10 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
       if (run.underline || base.underline) {
         node.setRangeTextDecorationStyle(start, end, run.underline?.pattern ?? 'SOLID');
         node.setRangeTextDecorationColor(start, end, { value: run.underline?.color ? paint(run.underline.color) : 'AUTO' });
+        node.setRangeTextDecorationThickness(start, end, run.underline?.thickness === undefined
+          ? { unit: 'AUTO' } : { unit: 'PIXELS', value: run.underline.thickness });
+        node.setRangeTextDecorationOffset(start, end, run.underline?.offset === undefined
+          ? { unit: 'AUTO' } : { unit: 'PIXELS', value: run.underline.offset });
       }
     }
     node.setRangeTextCase(start, end, run.textCase ?? 'ORIGINAL');
@@ -82,7 +88,7 @@ function writeShape(node: ShapeNode, item: Shape, imageHashes: Plan['images'], p
     node.dashPattern = strokeDashPattern(item.stroke.dash?.toLowerCase(), item.stroke.width, item.stroke.dashProfile?.toLowerCase());
     node.strokeWeight = item.stroke.width;
   }
-  if (item.effect) node.effects = [writeEffect(item.effect)];
+  if (item.effects || item.effect) node.effects = (item.effects ?? [item.effect!]).map(writeEffect);
   if (item.image) node.fills = [{
     type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)!,
     ...(item.image.transform && { imageTransform: inverse(item.image.transform) }),

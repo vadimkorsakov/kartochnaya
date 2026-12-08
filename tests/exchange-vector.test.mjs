@@ -1,6 +1,5 @@
 import { BUILTIN_SHAPE_SECTIONS } from '../src/core/builtin-shapes.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { decodeExchange, encodeExchange, typographyEnvelope } from '../src/exchange/index.mjs';
 import { encodeKartochnayaSnapshot } from '../src/exchange/adapters/kartochnaya-export.mjs';

@@ -21,7 +21,7 @@ export function restoreCatalogue(item, hint) {
     vectorId: shape.id, vectorD: shape.d,
     ...(shape.parts && { vectorParts: structuredClone(shape.parts) }),
     vectorLine: shape.mode === 'line', vectorRoundable: hint.roundable,
-    vectorFillRule: hint.winding, ...(hint.box && { vectorViewBox: { ...hint.box } }),
+    vectorFillRule: hint.winding, vectorViewBox: hint.box ? { ...hint.box } : undefined,
     corner: hint.corner, w: hint.w, h: hint.h,
   };
   let valid = true;

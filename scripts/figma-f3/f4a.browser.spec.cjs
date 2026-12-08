@@ -75,7 +75,7 @@ for (const name of ['mixed', 'missing', 'unsupported']) {
         .toEqual(source.document.elements.filter(layer => layer.type === 'text').map(layer => layer.text));
     } else {
       await expect(bundle.locator('#download')).toBeDisabled();
-      await expect(bundle.locator('[data-code="text.paragraph"]')).toHaveCount(1);
+      await expect(bundle.locator('[data-code="text.paragraph-recovery"]')).toHaveCount(1);
     }
     const metric = await measurements(bundle, source.document.elements);
     if (name === 'mixed') {

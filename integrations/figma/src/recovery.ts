@@ -33,33 +33,45 @@ function nativeShape(node: SceneNode) {
   }
 }
 
-function nativeText(api: PluginAPI, node: SceneNode) {
+function nativeText(api: PluginAPI, node: SceneNode, key: typeof RECOVERY_FIELDS[number]) {
   const text = node.type === 'FRAME' ? clipChild(node, '') : node.type === 'TEXT' ? node : undefined;
   if (!text || !text.characters.length || text.characters.length > EXCHANGE_LIMITS.textUnitsPerLayer) return;
+  if (key === 'paragraphs') return [text.characters, text.paragraphSpacing, text.paragraphIndent, text.listSpacing,
+    readLists(api, text, '')];
   const segments = text.getStyledTextSegments(['fontName', 'fontSize', 'lineHeight', 'letterSpacing', 'textCase']);
   if (segments.length > EXCHANGE_LIMITS.runsPerLayer) return;
   const runs = metricRuns(text.characters, segments.map(segment => ({
     ...segment, font: segment.fontName, size: segment.fontSize,
     lineHeight: JSON.stringify(segment.lineHeight), letterSpacing: JSON.stringify(segment.letterSpacing),
   })));
+  if (key !== 'autoFit') return [text.characters, runs];
   return [node.type, node.width, node.height, text.width, text.height, text.characters, runs, text.textAutoResize,
     text.textAlignHorizontal, text.textAlignVertical, text.paragraphSpacing, text.paragraphIndent, text.listSpacing,
     readLists(api, text, '')];
 }
 
 function dependency(api: PluginAPI, node: SceneNode, key: typeof RECOVERY_FIELDS[number]) {
-  return key === 'shape' ? nativeShape(node) : nativeText(api, node);
+  return key === 'shape' ? nativeShape(node) : nativeText(api, node, key);
+}
+
+function nativeGuard(api: PluginAPI, node: SceneNode, key: typeof RECOVERY_FIELDS[number], value: unknown) {
+  const projection = dependency(api, node, key);
+  if (projection !== undefined) return recoveryFingerprint([projection, value]);
 }
 
 export function nativeRecoveryWriter(api: PluginAPI) {
   let total = 0;
   return (node: SceneNode, values: Record<string, unknown>) => {
     try {
-      const entries = Object.fromEntries(RECOVERY_FIELDS.flatMap(key => {
-        if (values[key] === undefined) return [];
-        const guard = recoveryFingerprint(dependency(api, node, key));
-        return guard ? [[key, { guard, value: values[key] }]] : [];
-      }));
+      const entries: Record<string, { guard: string; value: unknown }> = {};
+      for (const key of RECOVERY_FIELDS) {
+        if (values[key] === undefined) continue;
+        const guard = nativeGuard(api, node, key, values[key]);
+        if (guard) {
+          entries[key] = { guard, value: values[key] };
+          if (JSON.stringify(entries).length > MAX_METADATA) delete entries[key];
+        }
+      }
       if (!Object.keys(entries).length) return false;
       const data = JSON.stringify(entries);
       if (data.length > MAX_METADATA || total + data.length > EXCHANGE_LIMITS.metadataBytes * .75) return false;
@@ -77,7 +89,7 @@ export function recoverNative(api: PluginAPI, node: SceneNode) {
     const entries = readRecoveryEntries(node.getPluginData(KEY));
     return Object.fromEntries(Object.entries(entries).flatMap(([key, { guard, value }]) => {
       try {
-        return recoveryFingerprint(dependency(api, node, key as typeof RECOVERY_FIELDS[number])) === guard ? [[key, value]] : [];
+        return nativeGuard(api, node, key as typeof RECOVERY_FIELDS[number], value) === guard ? [[key, value]] : [];
       } catch {
         return [];
       }

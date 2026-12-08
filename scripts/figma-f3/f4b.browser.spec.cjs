@@ -33,7 +33,7 @@ for (const name of ['native', 'limitations']) {
     await bundle.goto(harnessURL);
     await bundle.locator('#file').setInputFiles({ name: name + '.json', mimeType: 'application/json', buffer: json });
     const good = name === 'native';
-    await expect(bundle.locator('#status')).toContainText(good ? 'Пакет готов' : 'Холст отклонён');
+    await expect(bundle.locator('#status')).toContainText('Пакет готов');
     let bytes, decoded;
     if (good) {
       bytes = await download(bundle, '#download');
@@ -45,9 +45,10 @@ for (const name of ['native', 'limitations']) {
       expect(deco.text.runs[0].underline.pattern).toBe('DOTTED');
       expect(decoded.value.version.minor).toBe(1);
     } else {
-      await expect(bundle.locator('#download')).toBeDisabled();
-      await expect(bundle.locator('[data-code="text.paragraph"]')).toHaveCount(4);
-      await expect(bundle.locator('[data-code="text.decoration"]')).not.toHaveCount(0);
+      await expect(bundle.locator('[data-code="text.paragraph-recovery"]')).toHaveCount(4);
+      bytes = await download(bundle, '#download');
+      decoded = decodeExchange(bytes);
+      expect(decoded.manifest.requiredCapabilities).toContain('text.underline-metrics');
     }
     expect(JSON.parse(await download(page, '#jsonExportBtn')).document).toEqual(source.document);
     if (info.project.name !== 'chromium') return;
@@ -55,7 +56,7 @@ for (const name of ['native', 'limitations']) {
     const write = (extension, data) => writeFile(join(fixtures.artifact, name + extension), data);
     const pretty = value => JSON.stringify(value, null, 2) + '\n';
     const result = encodeKartochnayaSnapshot(source, { createdAt: '2026-12-04T00:00:00.000Z' });
-    expect(result.ok).toBe(good);
+    expect(result.ok).toBe(true);
     await Promise.all([write('.json', json), write('.png', png), write('.diagnostics.json', pretty(result.diagnostics)),
       ...(decoded ? [write('.kartofx', bytes), write('.manifest.json', pretty(decoded.manifest)),
         write('.expected.json', pretty(decoded.value.documents[0].slides[0].nodes))] : []),

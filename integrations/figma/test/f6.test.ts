@@ -213,7 +213,7 @@ test('F4b-QA-01/02 rolls back if the host insists on inheriting a list into plai
   assert.deepEqual(host.api.currentPage.children, []);
 });
 
-test('F4b-QA-03 reports native marker fidelity and preserves strict refusal of custom color, alpha and gap', async () => {
+test('F4b-QA-03 reports native marker fidelity and carries custom color, alpha and gap for recovery', async () => {
   const host = mockHost({ fontNames: textFonts });
   const plan = await importPlan(host, encode(native));
   assert.deepEqual(plan.diagnostics.map(item => item.code), ['projection.list-markers']);
@@ -221,8 +221,8 @@ test('F4b-QA-03 reports native marker fidelity and preserves strict refusal of c
     const changed = structuredClone(native);
     Object.assign(changed.document.elements[0].paragraphRuns[0].style, extra);
     const result = encodeKartochnayaSnapshot(changed, { createdAt });
-    assert.equal(result.ok, false);
-    assert.ok(result.diagnostics.some(item => item.code === 'text.paragraph'));
+    assert.equal(result.ok, true);
+    assert.ok(result.diagnostics.some(item => item.code === 'text.paragraph-recovery'));
   }
 });
 

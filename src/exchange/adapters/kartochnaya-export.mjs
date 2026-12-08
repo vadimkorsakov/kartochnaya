@@ -5,7 +5,7 @@ import { clamp } from '../../core/primitives.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
 import { projectTextLayer } from './kartochnaya-text.mjs';
 import { projectImageLayer, materializeImages } from './kartochnaya-raster.mjs';
-import { projectEffect } from './kartochnaya-effects.mjs';
+import { projectEffects } from './kartochnaya-effects.mjs';
 import { projectGradient } from './kartochnaya-gradient.mjs';
 import { projectCatalogueGeometry } from './catalogue-geometry.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
@@ -210,13 +210,16 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     result.gradient = projectGradient(layer, geometry, guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report), path, report);
   }
   if (type === 'text') {
+    const recovery = {};
     const text = projectTextLayer(layer, path, report, fonts, textUsage, (style, at) =>
-      solid(style.textColor, guardedAlpha(style.fillOpacity, at + '/fillOpacity', report), at + '/textColor', report, true));
+      solid(style.textColor, guardedAlpha(style.fillOpacity, at + '/fillOpacity', report), at + '/textColor', report, true), recovery);
     // paintElement skips a layer unless the saved visibility flag is true.
     if (!text) return;
     const node = { ...result, visible: layer.visible === true, text };
-    if (layer.exchangeAutoFit === true && text.value && !textUsage.writeRecovery(node, { autoFit: true })) {
-      report.warn('text.fixed-export', path);
+    if (layer.exchangeAutoFit === true && text.value) recovery.autoFit = true;
+    if (Object.keys(recovery).length) {
+      const accepted = textUsage.writeRecovery(node, recovery);
+      if (accepted.length !== Object.keys(recovery).length) report.warn('text.recovery-budget', path);
     }
     return node;
   }
@@ -261,8 +264,9 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     report.warn('paint.opacity-overlap', path);
   }
   if (effectShape && Array.isArray(layer.effects) && layer.effects.length) {
-    const effect = projectEffect(layer.effects, result, path, report);
-    if (effect) result.effect = effect;
+    const effects = projectEffects(layer.effects, result, path, report);
+    if (effects.length === 1) result.effect = effects[0];
+    else if (effects.length > 1) result.effects = effects;
   }
   if (vector) textUsage.writeRecovery(result, { shape: cataloguePayload(layer) });
   return result;

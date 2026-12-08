@@ -138,7 +138,7 @@ for (const shape of shapes) {
     await importPackage(page, editedInFigma.bytes);
     const imported = await exportedDocument(page);
     const [layer] = imported.elements;
-    expect(layer).toMatchObject({ fill: '#336699', fillOpacity: 70, opacity: 80, strokeJoin: 'round' });
+    expect(layer).toMatchObject({ type: 'vector', vectorId: shape.id, fill: '#336699', fillOpacity: 70, opacity: 80, strokeJoin: 'round' });
     expect(layer.id).not.toBe(source.elements[0].id);
     await page.locator(`#layers [data-sort="${layer.id}"] .layer-name`).click();
     await inspectorNumber(page, 'w', 160);
@@ -146,7 +146,11 @@ for (const shape of shapes) {
     const final = decodeExchange(await downloadPackage(page)).value;
     expect(final.documents[0].slides[0].nodes[0].w).toBeCloseTo(160, 2);
     expect(final.documents[0].slides[0].nodes[0]).toMatchObject({ opacity: .8,
-      fill: { color: '#336699', opacity: .7 }, ...(shape.id === 'basic1' && { corner: 25, quadraticCorners: [1, 1] }) });
+      fill: { color: '#336699', opacity: .7 }, ...(shape.id === 'basic1' && { quadraticCorners: [1, 1] }) });
+    if (shape.id === 'basic1') {
+      expect((await exportedDocument(page)).elements[0].corner).toBe(25);
+      expect(final.documents[0].slides[0].nodes[0].corner).toBeCloseTo(25 * layer.h / 160, 9);
+    }
     expect((await records(page, 'docs')).find(doc => doc.id === source.id).elements).toEqual(source.elements);
   });
 }
@@ -399,7 +403,7 @@ test('stock dotted line stays a native line and keeps its current axis and strok
   await capture(info, 'B-ui-line', bytes, original, copy);
   expect(different).toBeLessThan(80);
   const [layer] = (await exportedDocument(page)).elements;
-  expect(layer).toMatchObject({ type: 'vector', vectorLine: true, strokeStyle: 'dotted', strokeWidth: 6 });
+  expect(layer).toMatchObject({ type: 'vector', vectorLine: true, vectorId: 'line2', strokeStyle: 'dotted', strokeWidth: 6 });
   await page.locator('#layers [data-sort] .layer-name').click();
   await inspectorNumber(page, 'rotation', 24);
   const edited = decodeExchange(await downloadPackage(page)).value.documents[0].slides[0].nodes[0];

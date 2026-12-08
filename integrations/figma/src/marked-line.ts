@@ -1,6 +1,6 @@
 import { recoveryFingerprint } from '../../../src/exchange/recovery.mjs';
 import { strokeDashPattern } from '../../../src/core/stroke-pattern.mjs';
-import { multiply, type LineMarker, type LineMarkers, type Matrix, type Shape } from './model.ts';
+import { inverse, multiply, type LineMarker, type LineMarkers, type Matrix, type Shape } from './model.ts';
 import { writeEditableVector } from './vector.ts';
 
 const MARKED_LINE = 'kartofx-marked-line-v1';
@@ -8,10 +8,12 @@ type Part = LineNode | VectorNode | RectangleNode | EllipseNode;
 
 function readParts(group: GroupNode) {
   if (group.children.length < 2 || group.children.length > 3 || group.children[0].type !== 'LINE') return;
+  const toShaft = inverse(group.children[0].absoluteTransform);
   return group.children.map(node => {
     if (node.type !== 'LINE' && node.type !== 'RECTANGLE' && node.type !== 'ELLIPSE' && node.type !== 'VECTOR') return null;
+    const transform = multiply(toShaft, node.absoluteTransform).map(row => row.map(n => Math.round(n * 1000) / 1000));
     return [
-      node.type, node.relativeTransform, node.width, node.height, node.visible, node.opacity, node.blendMode,
+      node.type, transform, node.width, node.height, node.visible, node.opacity, node.blendMode,
       node.isMask, node.effects, node.fills, node.strokes, node.strokeAlign, node.strokeJoin, node.strokeCap,
       node.strokeWeight, node.dashPattern,
       ...(node.type === 'VECTOR' ? [node.vectorNetwork] : node.type === 'RECTANGLE'
@@ -30,7 +32,7 @@ export function markerHint(group: GroupNode): LineMarkers | undefined {
         typeof markers.outline !== 'boolean' || !Number.isFinite(markers.height) || markers.height < .01 || markers.height > 50_000 ||
         group.children.length !== 1 + Number(markers.start !== 'none') + Number(markers.end !== 'none')) return;
     const parts = readParts(group);
-    if (parts?.every(Boolean) && hash === recoveryFingerprint(parts)) {
+    if (parts?.every(Boolean) && hash === recoveryFingerprint([parts, { start: markers.start, end: markers.end, outline: markers.outline, height: markers.height }])) {
       const { start, end, outline, height } = markers;
       return { start, end, outline, height };
     }
@@ -91,8 +93,13 @@ export function writeMarkedLine(api: PluginAPI, frame: FrameNode, item: Shape, m
   if (markers.start !== 'none') parts.push(marker(markers.start, 0, -1));
   if (markers.end !== 'none') parts.push(marker(markers.end, item.w, 1));
   const group = own(api.group(parts, frame));
-  group.relativeTransform = multiply(item.transform, group.relativeTransform as Matrix);
-  const hash = recoveryFingerprint(readParts(group));
-  if (hash) group.setPluginData(MARKED_LINE, JSON.stringify({ hash, markers }));
+  const toFrame = inverse(frame.absoluteTransform);
+  const shaftMatrix = multiply(toFrame, shaft.absoluteTransform);
+  const groupMatrix = multiply(toFrame, group.absoluteTransform);
+  group.relativeTransform = multiply(multiply(item.transform, inverse(shaftMatrix)), groupMatrix) as Matrix;
+  try {
+    const hash = recoveryFingerprint([readParts(group), markers]);
+    if (hash) group.setPluginData(MARKED_LINE, JSON.stringify({ hash, markers }));
+  } catch { /* The parts still form an editable native group. */ }
   return { group, shaft };
 }

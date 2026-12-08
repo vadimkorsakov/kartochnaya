@@ -1,7 +1,7 @@
 import { EXCHANGE_LIMITS, utf8Encode } from './data.mjs';
 import { sha256Hex } from './sha256.mjs';
 
-export const RECOVERY_FIELDS = Object.freeze(['shape', 'autoFit']);
+export const RECOVERY_FIELDS = Object.freeze(['shape', 'autoFit', 'typography', 'baseline', 'textCase', 'paragraphs']);
 const maxRecovery = 1500;
 const maxFingerprintBytes = 512 * 1024;
 const hashPattern = /^[a-f0-9]{64}$/;
@@ -20,8 +20,29 @@ function shapePayload(value) {
       finite(value.box.w, .01, 2000) && finite(value.box.h, .01, 2000));
 }
 
+const textCases = ['original', 'upper', 'lower', 'title', 'sentence'];
+const baselines = ['normal', 'super', 'sub'];
+const typographyFlags = ['quotes', 'nestedQuotes', 'emDash', 'minus', 'multiply', 'marks', 'fractions', 'nbsp', 'timeColon'];
+const nbspFlags = ['shortWords', 'particles', 'units', 'initials', 'dates', 'designations', 'dash'];
+const flags = (value, allowed) => keys(value, allowed) && Object.values(value).every(flag => typeof flag === 'boolean');
+const offset = value => Number.isSafeInteger(value) && finite(value, 0, 64_000);
+const rangeList = (value, allowed) => Array.isArray(value) && value.length > 0 && value.length <= 32 &&
+  value.every(entry => Array.isArray(entry) && entry.length === 3 && offset(entry[0]) && offset(entry[1]) &&
+    entry[1] > entry[0] && allowed.includes(entry[2]));
+const paragraphFields = ['listKind', 'listMarker', 'listCounterStyle', 'listStart', 'listIndent', 'listGap',
+  'listItemSpacing', 'listMarkerScale', 'listMarkerColor', 'listMarkerOpacity'];
+const paragraphStyle = value => keys(value, paragraphFields) && Object.values(value).every(part =>
+  finite(part, 0, 999999) || typeof part === 'string' && part.length <= 48);
+const paragraphList = value => Array.isArray(value) && value.length > 0 && value.length <= 32 &&
+  value.every(entry => keys(entry, ['start', 'style']) && offset(entry.start) && paragraphStyle(entry.style));
+
 function validPayload(key, value) {
   if (key === 'shape') return shapePayload(value);
+  if (key === 'typography') return keys(value, ['enabled', 'rules', 'nbspRules']) && value.enabled === true &&
+    flags(value.rules, typographyFlags) && flags(value.nbspRules, nbspFlags);
+  if (key === 'baseline') return rangeList(value, baselines);
+  if (key === 'textCase') return rangeList(value, textCases);
+  if (key === 'paragraphs') return paragraphList(value);
   return key === 'autoFit' && value === true;
 }
 
@@ -81,17 +102,25 @@ function packetFacet(node, key) {
   if (key === 'shape' && ['rect', 'ellipse', 'vector', 'line'].includes(node.kind)) {
     return [node.kind, node.w, node.h, node.corner, node.quadraticCorners, node.vector, node.markers];
   }
-  if (key === 'autoFit' && node.kind === 'text' && node.text.value.length) {
-    const { text } = node;
+  if (node.kind !== 'text' || !node.text.value.length) return;
+  const { text } = node;
+  if (key === 'autoFit') {
     return [node.w, node.h, text.value, textMetrics(text), text.align, text.vertical, Boolean(text.clip), text.paragraphs ?? []];
   }
+  if (key === 'paragraphs') return [text.value, text.paragraphs ?? []];
+  if (key === 'typography' || key === 'baseline' || key === 'textCase') return [text.value, textMetrics(text)];
+}
+
+function packetGuard(node, key, value) {
+  const projection = packetFacet(node, key);
+  if (projection !== undefined) return recoveryFingerprint([projection, value]);
 }
 
 export function packetRecovery(node) {
   const metadata = node.extensions?.kartochnaya;
   if (metadata?.version !== 2) return {};
   return Object.fromEntries(Object.entries(readRecoveryEntries(metadata.recovery)).flatMap(([key, { guard, value }]) =>
-    recoveryFingerprint(packetFacet(node, key)) === guard ? [[key, value]] : []));
+    packetGuard(node, key, value) === guard ? [[key, value]] : []));
 }
 
 export function recoveryWriter() {
@@ -100,17 +129,20 @@ export function recoveryWriter() {
     const entries = {};
     for (const key of RECOVERY_FIELDS) {
       if (!validPayload(key, values[key])) continue;
-      const guard = recoveryFingerprint(packetFacet(node, key));
-      if (guard) entries[key] = { guard, value: values[key] };
+      const guard = packetGuard(node, key, values[key]);
+      if (guard) {
+        entries[key] = { guard, value: values[key] };
+        if (JSON.stringify(entries).length > maxRecovery) delete entries[key];
+      }
     }
-    if (!Object.keys(entries).length) return false;
+    if (!Object.keys(entries).length) return [];
     const recovery = JSON.stringify(entries);
-    if (recovery.length > maxRecovery) return false;
+    if (recovery.length > maxRecovery) return [];
     const extensions = { kartochnaya: { version: 2, recovery } };
     const size = utf8Encode(JSON.stringify({ extensions })).length;
-    if (size > EXCHANGE_LIMITS.metadataBytesPerObject || total + size > EXCHANGE_LIMITS.metadataBytes * .75) return false;
+    if (size > EXCHANGE_LIMITS.metadataBytesPerObject || total + size > EXCHANGE_LIMITS.metadataBytes * .75) return [];
     node.extensions = extensions;
     total += size;
-    return true;
+    return Object.keys(entries);
   };
 }

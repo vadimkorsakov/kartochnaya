@@ -125,7 +125,7 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
       },
       getStyledTextSegments(fields) {
         const styles = ['fontName', 'fontSize', 'fills', 'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
-          'textDecorationSkipInk', 'textDecorationStyle', 'textDecorationColor'];
+          'textDecorationSkipInk', 'textDecorationStyle', 'textDecorationColor', 'textDecorationThickness', 'textDecorationOffset'];
         const base = Object.fromEntries(styles.map(name => [name, this[name]]));
         const fontRanges = fields?.length === 1 && fields[0] === 'listOptions' ? [] : this.runs;
         const listRanges = !fields || fields.includes('listOptions') || fields.includes('listSpacing') ? this.listRanges : [];
@@ -151,6 +151,7 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
       ['LetterSpacing', 'letterSpacing'], ['TextDecoration', 'textDecoration'], ['TextCase', 'textCase'],
       ['TextDecorationSkipInk', 'textDecorationSkipInk'],
       ['TextDecorationStyle', 'textDecorationStyle'], ['TextDecorationColor', 'textDecorationColor'],
+      ['TextDecorationThickness', 'textDecorationThickness'], ['TextDecorationOffset', 'textDecorationOffset'],
     ]) {
       node['setRange' + part] = function (start, end, value) {
         if (faults.textRange) throw new Error('range setter refused');

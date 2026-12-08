@@ -1,3 +1,4 @@
+import { translucentShadowSource } from './contract.mjs';
 import { gradientLength, GRADIENT_MIN_LENGTH } from './gradients.mjs';
 import { parseVectorPath, vectorBounds, VECTOR_LIMITS } from './vector-path.mjs';
 import { byteView, cap, childPath, dataArray, dataEntries, fail, hasOwn, snapshotJson, warn } from './data.mjs';
@@ -83,7 +84,7 @@ function splitsSurrogate(text, offset) {
 function checkUnderline(style, path, context) {
   if (!style.underline) return;
   requireProfileCapability(context, 'text.underline', path + '/underline');
-  if (style.decoration !== 'UNDERLINE' || (!style.underline.pattern && !style.underline.color)) {
+  if (style.decoration !== 'UNDERLINE' || (!style.underline.pattern && !style.underline.color && style.underline.thickness === undefined && style.underline.offset === undefined)) {
     fail('text.underline', path + '/underline');
   }
 }
@@ -96,6 +97,12 @@ function checkText(text, path, usage, context) {
   cap(runs.length, limits.runsPerLayer, path + '/runs', 'runsPerLayer');
   cap(usage.runs += runs.length, limits.runs, path + '/runs', 'runs');
   checkUnderline(base, path + '/base', context);
+  if (context.profileMinor >= 3 && [base, ...runs].some(style => style.lineHeight === 'auto')) {
+    requireProfileCapability(context, 'text.auto-line-height', path + '/base/lineHeight');
+  }
+  if ([base, ...runs].some(style => style.underline?.thickness !== undefined || style.underline?.offset !== undefined)) {
+    requireProfileCapability(context, 'text.underline-metrics', path + '/base/underline');
+  }
   if (text.clip) requireProfileCapability(context, 'text.clip', path + '/clip');
   let previous = 0;
   for (const [index, run] of runs.entries()) {
@@ -184,18 +191,25 @@ export function checkDocuments(input, assets, context, rejectUnused) {
         }
       }
       if (node.stroke?.join === 'ROUND') requireProfileCapability(context, 'shape.round-stroke-join', at + '/stroke/join');
-      if (node.effect) {
-        const path = at + '/effect';
+      if (node.effects) {
+        requireProfileCapability(context, 'effect.stack', at + '/effects');
+        if (node.effect || node.effects.filter(effect => effect.kind === 'LAYER_BLUR').length > 1) fail('effect.stack', at + '/effects');
+      }
+      for (const [index, effect] of (node.effects ?? (node.effect ? [node.effect] : [])).entries()) {
+        const path = node.effects ? at + '/effects/' + index : at + '/effect';
         requireProfileCapability(context, 'effect.basic', path);
         cap(++effects, 32, path, 'effects');
-        const { kind, radius, offset, opacity, color, spread } = node.effect;
+        const { kind, radius, offset, opacity, color, spread } = effect;
         if (radius > EFFECT_RADIUS_LIMIT || spread !== undefined)
           requireProfileCapability(context, 'effect.extended', path);
         if (kind !== 'LAYER_BLUR') {
           if (radius > SHADOW_RADIUS_LIMIT) fail('effect.radius', path + '/radius');
           if (spread !== undefined && kind !== 'DROP_SHADOW') fail('effect.spread', path + '/spread');
-          if (!offset || opacity === undefined || !color || node.opacity !== 1 || node.fill?.opacity !== 1 ||
-              node.image || node.gradient || (node.stroke && node.stroke.opacity !== 1)) fail('effect.shadow', path);
+          if (!offset || opacity === undefined || !color || !node.fill || node.image || node.gradient) fail('effect.shadow', path);
+          if (translucentShadowSource(node)) {
+            if (kind !== 'DROP_SHADOW' || spread !== undefined) fail('effect.shadow', path);
+            requireProfileCapability(context, 'effect.alpha-shadow', path);
+          }
         } else if (offset || opacity !== undefined || color || spread !== undefined) fail('effect.blur', path);
       }
       if (node.gradient) {

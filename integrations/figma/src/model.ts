@@ -10,7 +10,7 @@ export type Font = { family: string; style: string };
 export type TextStyle = {
   font: Font; size: number; fill?: Solid; lineHeight: 'auto' | number; letterSpacing: number;
   decoration: 'NONE' | 'UNDERLINE' | 'STRIKETHROUGH'; textCase?: 'ORIGINAL' | 'UPPER' | 'LOWER';
-  underline?: { pattern?: 'DOTTED' | 'WAVY'; color?: Solid };
+  underline?: { pattern?: 'DOTTED' | 'WAVY'; color?: Solid; thickness?: number; offset?: number };
 };
 export type Text = {
   value: string; base: TextStyle; runs: (TextStyle & { start: number; end: number })[];
@@ -34,6 +34,7 @@ export type Shape = Leaf & {
   };
   effect?: { kind: 'LAYER_BLUR'; radius: number } |
     { kind: 'DROP_SHADOW' | 'INNER_SHADOW'; radius: number; offset: [number, number]; color: string; opacity: number; spread?: number };
+  effects?: NonNullable<Shape['effect']>[];
   markers?: LineMarkers;
   vector?: { data: string; winding: WindingRule };
   corner?: number; quadraticCorners?: [number, number]; image?: ImageRef;

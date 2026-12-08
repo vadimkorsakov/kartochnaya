@@ -348,7 +348,7 @@ function inspectorNumericTextStyle(e,key,fallback){
   else values.push(resolveRichTextStyle(layer)[key]);
  }
  const first=values[0]??fallback;
- return values.every(value=>Math.abs(value-first)<1e-6)?first:null;
+ return values.every(value=>value===first||Math.abs(value-first)<1e-6)?first:null;
 }
 function fontSizeField(e,label='Размер, px'){
  const size=inspectorFontSize(e);
@@ -360,7 +360,7 @@ function letterSpacingField(e){
 }
 function lineHeightField(e){
  const value=inspectorLineHeight(e);
- return `<label>Интерлиньяж<input data-key="lineHeight" type="number" value="${value===null?'':fmt(value)}" min=".05" step=".05"${value===null?' placeholder="Mixed"':''}></label>`;
+ return `<label>Интерлиньяж<input data-key="lineHeight" type="number" value="${typeof value==='number'?fmt(value):''}" min=".05" step=".05"${value===null?' placeholder="Mixed"':value==='auto'?' placeholder="Авто"':''}></label>`;
 }
 // Effective font weight/style may differ from the base layer after a range edit.
 function inspectorFontVariant(e){
@@ -425,7 +425,7 @@ function syncInspectorFontFamily(){
  const heightInput=$('#inspector [data-key="lineHeight"]');
  if(heightInput&&document.activeElement!==heightInput&&heightInput!==inspectorEditingControl){
   const value=inspectorLineHeight(e);
-  heightInput.value=value===null?'':fmt(value);heightInput.placeholder=value===null?'Mixed':'';
+  heightInput.value=typeof value==='number'?fmt(value):'';heightInput.placeholder=value===null?'Mixed':value==='auto'?'Авто':'';
  }
  const variantSelect=$('#inspector select[data-key="fontVariant"]');
  if(variantSelect&&document.activeElement!==variantSelect&&variantSelect!==inspectorEditingControl){
@@ -2564,13 +2564,13 @@ function openInlineText(){const e=active();if(!e||e.type!=='text'||isLayerLocked
  // for replacement. Never collapse that selection in this deferred open frame.
  if(document.activeElement!==editor){editor.focus();editor.setSelectionRange(editor.value.length,editor.value.length)}
  v41KeyboardViewport();requestAnimationFrame(revealInlineText)})}
-function positionInlineText(){const e=app.doc?.elements.find(x=>x.id===app.editingId),editor=$('#inlineText');if(!e)return;editor.style.setProperty('--v41-text-color',e.textColor||e.fill||'#f3f2fc');const host=$('#canvasHost'),hostRect=host.getBoundingClientRect(),canvasRect=canvas.getBoundingClientRect();const parent=editor.offsetParent||host,pr=parent.getBoundingClientRect();const px=(canvasRect.left-pr.left)+(e.x*app.zoom),py=(canvasRect.top-pr.top)+(e.y*app.zoom);editor.style.left=px+'px';editor.style.top=py+'px';editor.style.width=e.w*app.zoom+'px';editor.style.height=Math.max(24,e.h*app.zoom)+'px';editor.style.font=fontString(e).replace(String(e.fontSize||24)+'px',String((e.fontSize||24)*app.zoom)+'px');editor.style.fontFamily='"'+(e.fontFamily||'Arial')+'"';editor.style.fontWeight=e.fontWeight||'400';editor.style.fontSize=e.fontSize*app.zoom+'px';editor.style.lineHeight=String(e.lineHeight||1.15);editor.style.letterSpacing=(e.letterSpacing||0)*app.zoom+'px';editor.style.color=e.textColor||'#000';editor.style.textAlign=e.textAlign||'left';editor.style.writingMode=e.textMode==='vertical'?'vertical-lr':'horizontal-tb';editor.style.textOrientation=e.textMode==='vertical'?'upright':'mixed';editor.style.whiteSpace='pre-wrap';editor.style.overflowWrap=e.autoFontSize&&supportsHorizontalTextLayout(e)?'normal':'';editor.style.transform=e.textMode==='vertical'?'none':'rotate('+(e.rotation||0)+'deg)';editor.classList.toggle('vertical-wysiwyg',e.textMode==='vertical');
+function positionInlineText(){const e=app.doc?.elements.find(x=>x.id===app.editingId),editor=$('#inlineText');if(!e)return;editor.style.setProperty('--v41-text-color',e.textColor||e.fill||'#f3f2fc');const host=$('#canvasHost'),hostRect=host.getBoundingClientRect(),canvasRect=canvas.getBoundingClientRect();const parent=editor.offsetParent||host,pr=parent.getBoundingClientRect();const px=(canvasRect.left-pr.left)+(e.x*app.zoom),py=(canvasRect.top-pr.top)+(e.y*app.zoom);editor.style.left=px+'px';editor.style.top=py+'px';editor.style.width=e.w*app.zoom+'px';editor.style.height=Math.max(24,e.h*app.zoom)+'px';editor.style.font=fontString(e).replace(String(e.fontSize||24)+'px',String((e.fontSize||24)*app.zoom)+'px');editor.style.fontFamily='"'+(e.fontFamily||'Arial')+'"';editor.style.fontWeight=e.fontWeight||'400';editor.style.fontSize=e.fontSize*app.zoom+'px';editor.style.lineHeight=e.lineHeight==='auto'?'normal':String(e.lineHeight||1.15);editor.style.letterSpacing=(e.letterSpacing||0)*app.zoom+'px';editor.style.color=e.textColor||'#000';editor.style.textAlign=e.textAlign||'left';editor.style.writingMode=e.textMode==='vertical'?'vertical-lr':'horizontal-tb';editor.style.textOrientation=e.textMode==='vertical'?'upright':'mixed';editor.style.whiteSpace='pre-wrap';editor.style.overflowWrap=e.autoFontSize&&supportsHorizontalTextLayout(e)?'normal':'';editor.style.transform=e.textMode==='vertical'?'none':'rotate('+(e.rotation||0)+'deg)';editor.classList.toggle('vertical-wysiwyg',e.textMode==='vertical');
  if(!e.textMode||e.textMode==='horizontal'){
   editor.style.width=Math.max(1,e.w)+'px';editor.style.height=Math.max(1,e.h)+'px';
   editor.style.minWidth='0';editor.style.minHeight='0';
   const display=editor.classList.contains('hidden')?e:richTextEngine.displaySample(e);
   editor.style.font=fontString(display);editor.style.fontKerning='normal';
-  editor.style.lineHeight=String(e.lineHeight||1.15);editor.style.letterSpacing=(e.letterSpacing||0)+'px';
+  editor.style.lineHeight=e.lineHeight==='auto'?'normal':String(e.lineHeight||1.15);editor.style.letterSpacing=(e.letterSpacing||0)+'px';
   editor.style.transformOrigin='0 0';
   // Translate around the layer centre before applying rotation and document zoom.
   const angle=(e.rotation||0)*Math.PI/180,dx=e.w/2,dy=e.h/2;
@@ -8383,7 +8383,7 @@ for(const root of [$('#inspector'),$('#fxPopover'),$('#fxMenu'),$('#fxChooser'),
   if(field.dataset.key==='lineHeight'&&['ArrowUp','ArrowDown'].includes(ev.key)&&field.value===''&&active()?.type==='text'){
    ev.preventDefault();ev.stopPropagation();
    const base=inlineStyleRange()?inlineSelectionStyle().lineHeight:resolveRichTextStyle(active()).lineHeight;
-   field.value=String(Number(Math.max(Number(field.min)||.05,base+(ev.key==='ArrowUp'?1:-1)*(Number(field.step)||.05)).toFixed(8)));
+   field.value=String(Number(Math.max(Number(field.min)||.05,(base==='auto'?1.15:base)+(ev.key==='ArrowUp'?1:-1)*(Number(field.step)||.05)).toFixed(8)));
    field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));return;
   }
   if(ev.key!=='Enter')return;

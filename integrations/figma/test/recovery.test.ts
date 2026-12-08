@@ -79,3 +79,56 @@ test('native text metric changes invalidate autofit independently of its positio
   text.fontSize = 25;
   assert.equal((await recovery()).autoFit, undefined);
 });
+
+test('preserves special typography and native underline ranges without replacing source Unicode', async () => {
+  const { limitations } = await import('../../../scripts/figma-f4b/fixtures.mjs');
+  const { exchangeFontKey, stageKartochnayaDocuments } = await import('../../../src/exchange/adapters/kartochnaya-import.mjs');
+  const { api } = mockHost({ fontNames: [{ family: 'Arial', style: 'Regular' }] });
+  const doc = structuredClone(limitations.document);
+  Object.assign(doc.elements[5], { text: '1/2 · 9.30 · 👩‍🚀', typography: { enabled: true, rules: { fractions: true, timeColon: true } } });
+  const frame = await apply(api, encode(doc));
+  const result = await exportPackage(api, [frame], signal);
+  const plan = await planKartochnayaImport(result.bytes);
+  const faces = new Map(plan.requiredFonts.map(font => [exchangeFontKey(font),
+    { family: 'Arial', weight: '400', style: 'normal' }]));
+  let id = 0;
+  const [returned] = await stageKartochnayaDocuments(plan, { projectId: 'target', generateId: () => 'copy-' + ++id, faces });
+  const layers = returned.elements;
+  assert.equal(layers[0].paragraphRuns[0].style.listStart, 4);
+  assert.equal(layers[1].paragraphRuns[0].style.listMarker, '🔹');
+  assert.equal(layers[2].paragraphRuns[0].style.listIndent, 21);
+  assert.equal(layers[3].paragraphRuns[0].style.listKind, 'bullet');
+  assert.equal(layers[4].underlineDetails.offset, 4);
+  assert.equal(layers[4].underlineDetails.thickness, 2);
+  assert.equal(layers[5].text, doc.elements[5].text);
+  assert.equal(layers[5].typography.rules.fractions, true);
+  assert.equal(layers[5].textRuns[0].style.baselineShift, 'sub');
+});
+
+test('native resizing and mixed AUTO leading return semantic text and preserve compatible effect stacks', async () => {
+  const { api } = mockHost({ fontNames: [{ family: 'Arial', style: 'Regular' }] });
+  const frame = await apply(api, encode({
+    id: 'advanced', title: 'Advanced', width: 400, height: 240, type: 'card', elements: [
+      { type: 'text', id: 'text', name: 'Auto', x: 10, y: 10, w: 175, h: 85, visible: true,
+        text: 'Auto\n\nLeading', fillType: 'solid', textColor: '#171b27', fontFamily: 'Arial', fontSize: 24, lineHeight: 'auto',
+        textRuns: [{ start: 6, end: 13, style: { fontSize: 30, lineHeight: 1.15 } }] },
+      { type: 'rect', id: 'shape', name: 'Effects', x: 215, y: 10, w: 120, h: 85, visible: true,
+        fill: '#ab92fb', fillType: 'solid', opacity: 70, effects: [
+          { type: 'dropShadow', radius: 8, x: 4, y: 6 }, { type: 'layerBlur', radius: 4 },
+        ] },
+    ],
+  }));
+  const [text, shape] = frame.children;
+  assert.equal(shape.effects.length, 2);
+  text.textAutoResize = 'HEIGHT';
+  const exported = await exportPackage(api, [frame], signal);
+  const decoded = decodeExchange(exported.bytes);
+  const [textItem, shapeItem] = decoded.value.documents[0].slides[0].nodes;
+  assert.equal(textItem.text.base.lineHeight, 'auto');
+  assert.ok(textItem.text.runs.some(run => run.lineHeight === 1.15));
+  assert.deepEqual(shapeItem.effects.map(effect => effect.kind), ['DROP_SHADOW', 'LAYER_BLUR']);
+  assert.ok(exported.diagnostics.some(warning => warning.code === 'text.fixed-box'));
+  assert.ok(decoded.manifest.requiredCapabilities.includes('text.auto-line-height'));
+  assert.ok(decoded.manifest.requiredCapabilities.includes('effect.alpha-shadow'));
+  assert.ok(decoded.manifest.requiredCapabilities.includes('effect.stack'));
+});

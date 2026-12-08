@@ -57,7 +57,7 @@ for (const value of modes) element('mode-' + value).addEventListener('click', ()
     element('mode-' + key).setAttribute('aria-pressed', String(key === mode));
   }
   showDiagnostics([]);
-  setStatus(mode === 'import' ? 'Выберите файл .kartofx.' : 'Выберите фреймы для экспорта.');
+  setStatus(mode === 'import' ? 'Выберите файл .kartofx.' : selectionStatus());
   controls();
 });
 const session = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -249,6 +249,11 @@ function showSelection() {
     display.append(row);
   }
   controls();
+}
+
+function selectionStatus() {
+  const count = selectedFrames?.length ?? 0;
+  return count ? 'Выбрано фреймов: ' + count + '.' : 'Выберите фреймы для экспорта.';
 }
 
 function setSelection(frames: typeof selectedFrames) {
@@ -575,6 +580,7 @@ function receive(message: Event) {
   if (message.kind === 'context' && message.request === 0 && message.seq === 0) {
     clearDownload();
     setSelection(message.frames);
+    if (!current && mode === 'export') setStatus(selectionStatus());
     return;
   }
   const op = current;

@@ -13,7 +13,7 @@ cd dist/figma-production
 sha256sum -c SHA256SUMS
 ```
 
-В артефакте `figma-production` находятся `main.js`, `ui.html`, `manifest.template.json`, `HEAD.txt`, `build.json`, лицензии и инструкции. `build.json` содержит версию, полный Git SHA, тип и подпись пары файлов. Отдельный артефакт `figma-round-trip-qa` включает инструменты QA, сценарии и контрольные изображения.
+В артефакте `figma-production` находятся `main.js`, `ui.html`, `manifest.template.json`, `HEAD.txt`, `build.json`, лицензии и инструкции. `build.json` содержит версию, полный Git SHA, тип и подпись пары файлов. В каталоге `previews/` находятся снимки реального production-интерфейса с тестовыми данными. Отдельный артефакт `figma-round-trip-qa` включает инструменты QA, сценарии и контрольные изображения.
 
 ## Установка поверх текущей регистрации
 
@@ -29,7 +29,7 @@ sha256sum -c SHA256SUMS
 4. Перед отправкой проверьте актуальные требования Figma к формату материалов, тарифам, проверке, юридическим декларациям и правам на публикацию.
 5. После одобрения проверьте листинг и запуск в Desktop и Web, а также импорт и скачивание небольшого пакета на Starter. Используйте отдельные файлы и рабочий пример без конфиденциальных данных.
 
-[Manifest](https://developers.figma.com/docs/plugins/manifest/) · [Figma Community](https://help.figma.com/hc/en-us/categories/1500000377402-Figma-Community) · [Community Guidelines](https://www.figma.com/community-guidelines/)
+[Manifest](https://developers.figma.com/docs/plugins/manifest/) · [Официальный пример манифеста](https://github.com/figma/plugin-samples/blob/main/create-rects-shapes/manifest.json) · [Figma Community](https://help.figma.com/hc/en-us/categories/1500000377402-Figma-Community) · [Community Guidelines](https://www.figma.com/community-guidelines/)
 
 ## Описание для Community
 

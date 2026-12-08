@@ -23,7 +23,7 @@ header { background: #151822; color: #fff; padding: 11px 14px; display: flex; ga
   border-radius: 8px; background: #a48bff; color: #161527; font-size: 19px; }
 h1 { margin: 0; font-size: 13px; letter-spacing: .08em; }
 #build-info { color: #ded6f7; white-space: nowrap; }
-header button { background: #292d39; color: white; border-color: #5a586a; min-height: 34px; }
+header button { background: #292d39; color: white; border-color: #5a586a; min-width: 34px; min-height: 34px; padding: 3px 7px; font-size: 19px; }
 main { min-height: 0; padding: 12px 14px; overflow: auto; overscroll-behavior: contain; }
 nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--panel);
   border: 1px solid var(--stroke); border-radius: var(--radius); padding: 4px; margin-bottom: 12px; }
@@ -75,7 +75,7 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
 <header>
   <div class="brand"><span class="brand-mark" aria-hidden="true">▣</span><h1>КАРТОЧНАЯ</h1></div>
   <small id="build-info"></small>
-  <button id="copy-build" type="button" aria-label="Скопировать диагностику" title="Скопировать диагностику">Копировать</button>
+  <button id="copy-build" type="button" aria-label="Скопировать диагностику" title="Скопировать диагностику"><span aria-hidden="true">⧉</span></button>
 </header>
 <main>
 <nav aria-label="Направление обмена">

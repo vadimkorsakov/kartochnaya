@@ -277,7 +277,7 @@ export function installFigmaExchange({
         for (const { name, width, height } of result.slides) {
           item(summary, 'li', name + ' · ' + width + ' × ' + height);
         }
-        status.textContent = result.name + ' готов к скачиванию.';
+        status.textContent = result.name + ' · ' + formatExchangeSize(result.bytes.byteLength) + ' · Готово к скачиванию.';
         confirm.disabled = confirm.hidden = false;
         confirm.textContent = 'Скачать .kartofx';
         confirm.onclick = () => {

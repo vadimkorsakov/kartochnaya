@@ -157,7 +157,7 @@ function missingFaces() {
     producer: { id: 'figma', version: 'desktop-qa' }, documents, assets: [], diagnostics: [] }).bytes;
 }
 
-function autoDiagnostic() {
+export function autoLeadingPackage() {
   const base = { font: { family: 'Inter', style: 'Regular' }, size: 20, lineHeight: 'auto', letterSpacing: 0,
     decoration: 'NONE', fill: { color: '#120f23', opacity: 1 } };
   const layer = {
@@ -188,7 +188,7 @@ export async function extendedFixtures(write) {
     if (!result.ok) throw Error(prefix + ': ' + JSON.stringify(result.diagnostics));
     await write('fixtures/' + prefix + '.kartofx', result.bytes);
   }
-  const auto = autoDiagnostic();
+  const auto = autoLeadingPackage();
   await write('fixtures/F-auto.kartofx', auto);
   await write('fixtures/QA-04-roboto.kartofx', missingFaces());
   await write('fixtures/G-unknown-capability.kartofx', unknownCapability(auto));

@@ -52,10 +52,25 @@ const densePlan = await planKartochnayaImport(dense.bytes);
 const stageStarted = performance.now();
 let denseId = 0;
 const staged = await stageKartochnayaDocuments(densePlan, { projectId: 'perf', generateId: () => 'dense-' + ++denseId });
+const stagedAt = performance.now();
+const { value: nativeOnly } = decodeExchange(dense.bytes);
+let recoveryNodes = 0, recoveryBytes = 0;
+function omitRecovery(nodes) {
+  for (const node of nodes) {
+    if (node.extensions?.kartochnaya?.version === 2) {
+      recoveryNodes++;
+      recoveryBytes += Buffer.byteLength(JSON.stringify(node.extensions));
+      delete node.extensions;
+    }
+    if (node.kind === 'group') omitRecovery(node.children);
+  }
+}
+for (const doc of nativeOnly.documents) for (const slide of doc.slides) omitRecovery(slide.nodes);
+const archiveBytesWithoutRecovery = encodeExchange(nativeOnly).bytes.length;
 samples.push({
   name: 'eight-canvases-with-catalogue-contours', ...densePlan.estimate, nodes: dense.usage.nodes, slides: dense.usage.slides,
-  storedJsonBytes: Buffer.byteLength(JSON.stringify(staged)),
+  storedJsonBytes: Buffer.byteLength(JSON.stringify(staged)), recoveryNodes, recoveryBytes, archiveBytesWithoutRecovery,
   encodeMs: Math.round(planStarted - encodeStarted), planMs: Math.round(stageStarted - planStarted),
-  stageMs: Math.round(performance.now() - stageStarted),
+  stageMs: Math.round(stagedAt - stageStarted),
 });
 process.stdout.write(JSON.stringify(samples, null, 2) + '\n');

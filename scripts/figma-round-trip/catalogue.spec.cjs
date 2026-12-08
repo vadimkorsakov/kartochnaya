@@ -56,7 +56,7 @@ async function downloadPackage(page) {
 }
 
 async function importPackage(page, bytes) {
-  await page.locator('#brandHomeBtn').click();
+  if (!await page.locator('#homeScreen').isVisible()) await page.locator('#brandHomeBtn').click();
   const [file] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#projectFigmaImportBtn').click()]);
   await file.setFiles({ name: 'return.kartofx', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
   await page.getByRole('button', { name: 'Импортировать', exact: true }).click();
@@ -166,6 +166,26 @@ test('a UI-created outlined line exports with independently declared markers', a
   expect(result.value.documents[0].slides[0].nodes[0]).toMatchObject({
     kind: 'line', markers: { start: 'square', end: 'square', outline: true },
   });
+});
+
+test('AUTO survives the product import, library reload, and re-export', async ({ page }) => {
+  const { autoLeadingPackage } = await import('./extended-fixtures.mjs');
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  await openHome(page);
+  await importPackage(page, autoLeadingPackage());
+  const imported = await exportedDocument(page);
+  expect(imported.elements[0].lineHeight).toBe('auto');
+  await page.locator('#brandHomeBtn').click();
+  await openHome(page);
+  await page.getByRole('button', { name: 'Карточки', exact: true }).click();
+  await openLibraryDocument(page, imported.id);
+  const bytes = await downloadPackage(page);
+  await expect(page.locator('#figmaExchangeStatus')).toContainText('КиБ');
+  const { value, manifest } = decodeExchange(bytes);
+  expect(manifest.requiredCapabilities).toContain('text.auto-line-height');
+  const [layer] = value.documents[0].slides[0].nodes;
+  expect(layer.text.base.lineHeight).toBe('auto');
+  expect(layer.text.runs.some(run => run.size === 32 && run.lineHeight === 'auto')).toBe(true);
 });
 
 test('active card canvas round-trips a UI-created list, photo and group', async ({ page }, info) => {

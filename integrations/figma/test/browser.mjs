@@ -263,9 +263,9 @@ async function verifyExchange(page, errors) {
   assert.equal(series.name, 'Серия из выбранных фреймов');
   assert.deepEqual(series.slides.map(slide => slide.name), ['Второй', 'Первый']);
   await page.evaluate(() => host.select([]));
-  await ui.locator('#download').waitFor({ state: 'hidden' });
+  await ui.locator('#exportSelectionHelp').waitFor({ state: 'visible' });
   assert.ok(await ui.locator('#export').isDisabled());
-  assert.ok(await ui.locator('#exportSelectionHelp').isVisible());
+  assert.ok(await ui.locator('#download').isHidden());
   scenarios.push('real downloads, explicit frame order and no stale download on context');
 
   await page.evaluate(() => host.select([host.nodes.find(node => node.type === 'TEXT' && !node.removed)]));

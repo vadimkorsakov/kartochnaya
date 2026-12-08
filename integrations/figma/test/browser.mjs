@@ -33,6 +33,11 @@ const host = mockHost({ imageBytes: binary, send: message => {
   relay.contentWindow.relay(frame.contentWindow, message);
 }});
 window.figma = host.api;
+const available = host.api.listAvailableFontsAsync;
+host.api.listAvailableFontsAsync = async () => [
+  ...await available(),
+  ...(window.offerRoboto ? ['Regular', 'Bold', 'Italic'].map(style => ({ fontName: { family: 'Roboto', style } })) : []),
+];
 window.__html__ = '';
 window.host = host;
 window.events = events;
@@ -117,19 +122,29 @@ try {
   await choose('missing-font');
   await wait('Укажите замену');
   assert.ok(await apply.isDisabled());
-  const family = ui.getByRole('textbox', { name: 'Семейство замены' });
-  const style = ui.getByRole('textbox', { name: 'Начертание' });
-  await family.nth(0).fill('Inter');
-  await family.nth(1).fill('Inter');
-  await style.nth(0).fill('Bold');
-  await style.nth(1).fill('Italic');
-  await ui.getByRole('button', { name: 'Проверить подстановки' }).click();
+  for (const style of ['Bold', 'Italic']) {
+    const from = 'F2 Acceptance Missing Face / ' + style;
+    await ui.getByRole('searchbox', { name: 'Поиск замены для ' + from, exact: true }).fill('Inter ' + style);
+    await ui.getByRole('combobox', { name: from, exact: true }).selectOption({ label: 'Inter / ' + style });
+  }
   await wait('Подтвердите импорт');
   assert.ok(await apply.isDisabled());
   await ui.getByRole('checkbox').check();
   await apply.click();
   await wait('Создано фреймов: 1');
   scenarios.push('per-face mapping, warning acknowledgement');
+
+  await page.evaluate(() => { window.offerRoboto = true; });
+  await choose('missing-font');
+  await wait('Подтвердите импорт');
+  assert.match(await ui.locator('#diagnostics').textContent(), /Roboto \/ Bold/);
+  assert.match(await ui.locator('#diagnostics').textContent(), /Roboto \/ Italic/);
+  await ui.getByRole('checkbox').check();
+  assert.equal(await apply.isEnabled(), true);
+  await apply.click();
+  await wait('Создано фреймов: 1');
+  assert.equal(await page.evaluate(() => host.api.currentPage.children.at(-1).children[0].getRangeFontName(9, 15).family), 'Roboto');
+  scenarios.push('automatic verified fallback without a second check');
 
   await choose('minimal');
   await wait('Подтвердите импорт');

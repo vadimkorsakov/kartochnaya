@@ -59,7 +59,7 @@ async function importPackage(page, bytes) {
   await page.locator('#brandHomeBtn').click();
   const [file] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#projectFigmaImportBtn').click()]);
   await file.setFiles({ name: 'return.kartofx', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
-  await page.getByRole('button', { name: 'Создать копии' }).click();
+  await page.getByRole('button', { name: 'Импортировать', exact: true }).click();
   await page.getByRole('button', { name: 'Открыть документ' }).click();
 }
 
@@ -167,7 +167,7 @@ test('a catalogue contour outside the profile names the layer and keeps codes in
   await expect(page.locator('#figmaExchangeConfirm')).toBeHidden();
 });
 
-test('active card canvas exports UI-created text, photo and group properties', async ({ page }, info) => {
+test('active card canvas round-trips a UI-created list, photo and group', async ({ page }, info) => {
   const { decodeExchange } = await import('../../src/exchange/index.mjs');
   await openHome(page);
   await page.locator('#fontInput').setInputFiles(fixturePath('fonts/NimbusSans-Regular.otf'));
@@ -218,7 +218,8 @@ test('active card canvas exports UI-created text, photo and group properties', a
   await groupRow.getByRole('button', { name: 'Заблокировать группу' }).click();
   await groupRow.getByRole('button', { name: 'Скрыть группу' }).click();
   const grouped = await exportedDocument(page);
-  const { value } = decodeExchange(await downloadPackage(page));
+  const outgoing = await downloadPackage(page);
+  const { value } = decodeExchange(outgoing);
   expect(value.documents).toHaveLength(1);
   expect(value.documents[0].slides).toHaveLength(1);
   expect(value.documents[0].slides[0].background).toEqual({ color: source.background, opacity: 1 });
@@ -252,9 +253,74 @@ test('active card canvas exports UI-created text, photo and group properties', a
     const original = PNG.sync.read(await readFile(await download.path()));
     await capture(info, 'F-ui-card', await downloadPackage(page), original);
   }
-
+  const { mockHost } = await import('../../integrations/figma/test/host.mjs');
+  const { inspectImage } = await import('../../src/exchange/images.mjs');
+  const { EXCHANGE_LIMITS } = await import('../../src/exchange/index.mjs');
+  const { planImport } = require('../../integrations/figma/src/preflight.ts');
+  const { applyImport } = require('../../integrations/figma/src/import.ts');
+  const { exportPackage } = require('../../integrations/figma/src/export.ts');
+  const { api } = mockHost({ fontNames: [{ family: 'Roboto', style: 'Regular' }],
+    imageDimensions: bytes => inspectImage(bytes, EXCHANGE_LIMITS, '/asset') });
+  const signal = { aborted: false };
+  const plan = await planImport(api, outgoing, signal, () => {});
+  expect((await plan.fonts.check([], signal)).substitutions).toEqual([
+    { from: { family: 'Nimbus Sans', style: 'Regular' }, to: { family: 'Roboto', style: 'Regular' } },
+  ]);
+  expect(applyImport(api, plan, '', () => true, [])).toMatchObject({ count: 1 });
+  const [frame] = api.currentPage.children;
+  const [nativeText] = frame.children;
+  const body = nativeText.type === 'FRAME' ? nativeText.children[0] : nativeText;
+  body.characters += ' edited';
+  body.listRanges.at(-1).end = body.characters.length;
+  const edited = await exportPackage(api, [frame], signal);
+  await importPackage(page, edited.bytes);
+  const returned = decodeExchange(await downloadPackage(page)).value;
+  expect(returned.documents[0].slides[0].nodes[0].text).toMatchObject({
+    value: content + ' edited', base: { font: { family: 'Roboto', style: 'Regular' } },
+    paragraphs: starts.map(start => ({ start, list: 'UNORDERED' })),
+  });
+  const previous = (await records(page, 'docs')).find(doc => doc.id === source.id);
+  expect(previous.elements[0].text).toBe(content);
+  expect(previous.elements[0].fontFamily).toBe('Nimbus Sans');
 });
 
+
+test('a shadow added in the inspector stays editable after Figma radius, color and offset changes', async ({ page }) => {
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { mockHost } = await import('../../integrations/figma/test/host.mjs');
+  const { planImport } = require('../../integrations/figma/src/preflight.ts');
+  const { applyImport } = require('../../integrations/figma/src/import.ts');
+  const { exportPackage } = require('../../integrations/figma/src/export.ts');
+  await openHome(page);
+  await createDocument(page, 'Тень из инспектора');
+  await insert(page, 'basic0');
+  await page.locator('#inspector [data-fx-show]').click();
+  await page.locator('#fxChooser [data-fx-add="dropShadow"]').click();
+  await page.locator('#fxPopover [data-fx-close]').click();
+  const original = await downloadPackage(page);
+  const { api } = mockHost();
+  const signal = { aborted: false };
+  const plan = await planImport(api, original, signal, () => {});
+  expect(applyImport(api, plan, '', () => true, [])).toMatchObject({ count: 1 });
+  const [frame] = api.currentPage.children;
+  const [shape] = frame.children;
+  shape.effects = [{ ...shape.effects[0], radius: 92, offset: { x: -30, y: 17 },
+    spread: 10, color: { r: .4, g: .2, b: .6, a: .65 } }];
+  const edited = await exportPackage(api, [frame], signal);
+  await importPackage(page, edited.bytes);
+  const imported = await exportedDocument(page);
+  const [layer] = imported.elements;
+  expect(layer.effects[0]).toMatchObject({ type: 'dropShadow', radius: 46, x: -30, y: 17, spread: 10, color: '#663399', opacity: 65 });
+  await page.locator(`#layers [data-sort="${layer.id}"] .layer-name`).click();
+  await page.locator('#inspector [data-fx-open]').click();
+  const radius = page.locator('#fxPopover input[type="number"][data-fx-key="radius"]');
+  await expect(radius).toHaveValue('46');
+  await radius.fill('63');
+  await radius.press('Tab');
+  await page.locator('#fxPopover [data-fx-close]').click();
+  const returned = decodeExchange(await downloadPackage(page)).value;
+  expect(returned.documents[0].slides[0].nodes[0].effect).toMatchObject({ radius: 63, offset: [-30, 17], spread: 10 });
+});
 
 test('gradient stops, opacity and hole survive a compound vector round-trip', async ({ page }, info) => {
   const { decodeExchange } = await import('../../src/exchange/index.mjs');

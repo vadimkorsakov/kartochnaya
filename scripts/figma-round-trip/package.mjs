@@ -44,8 +44,10 @@ await put('scripts/exchange/licenses/Apache-2.0.txt', 'licenses/Apache-2.0.txt')
 await put('scripts/figma-f5a/images/opaque.png', 'fixtures/replacement.png');
 await put('tests/fixtures/fonts/NimbusSans-Regular.otf', 'fonts/NimbusSans-Regular.otf');
 await put('tests/fixtures/fonts/NimbusSans-LICENSE.txt', 'licenses/NimbusSans-LICENSE.txt');
+await put('src/assets/fonts/Roboto-OFL.txt', 'licenses/Roboto-OFL.txt');
 await extendedFixtures((name, data) => writeFile(path(name), data));
-await put('docs/figma-integration/29-extended-desktop-qa.md', 'README.md');
+await put('docs/figma-integration/30-targeted-desktop-qa.md', 'README.md');
+await put('docs/figma-integration/31-desktop-qa-findings.md', 'FINDINGS.md');
 await put('docs/figma-integration/28-extended-round-trip.md', 'COMPATIBILITY.md');
 if (process.env.KARTOFX_CAPTURE_QA === '1') {
   const evidence = new URL('test-results/figma-round-trip-evidence/', root);

@@ -119,13 +119,18 @@ test('mobile file chooser handles bad packages, cancellation, repeat template im
   await page.locator('#figmaExchangeClose').click();
   const source = await fixture('template', 'Шаблон из Figma', 'Missing Face Fixture');
   await chooseFile(page, source);
-  await expect(page.locator('#figmaExchangeFonts')).toContainText('Missing Face Fixture');
-  await expect(page.locator('#figmaExchangeConfirm')).toBeDisabled();
+  await expect(page.locator('#figmaExchangeIssues')).toContainText('Missing Face Fixture / Regular → Roboto / Regular');
+  await ready(page);
   await page.locator('#figmaExchangeCancel').click();
   expect((await records(page, 'docs')).length).toBe(count);
   for (let i = 0; i < 2; i++) {
     await chooseFile(page, source);
-    await page.locator('#figmaExchangeFonts select').selectOption({ label: 'Nimbus Sans / Regular' });
+    await ready(page);
+    if (i === 0) {
+      await page.locator('#figmaExchangeFonts summary').click();
+      await page.getByRole('searchbox', { name: 'Поиск шрифта для замены' }).fill('Nimbus');
+      await page.locator('#figmaExchangeFonts select').selectOption({ label: 'Nimbus Sans / Regular' });
+    }
     await save(page);
     if (i === 0) await page.locator('#figmaExchangeCancel').click();
   }
@@ -133,7 +138,8 @@ test('mobile file chooser handles bad packages, cancellation, repeat template im
   expect(copies).toHaveLength(2);
   expect(new Set(copies.map(doc => doc.id)).size).toBe(2);
   expect(new Set(copies.map(doc => doc.elements[1].id)).size).toBe(2);
-  expect(copies.every(doc => doc.type === 'template' && doc.elements[1].fontFamily === 'Nimbus Sans')).toBe(true);
+  expect(copies.every(doc => doc.type === 'template')).toBe(true);
+  expect(copies.map(doc => doc.elements[1].fontFamily).sort()).toEqual(['Nimbus Sans', 'Roboto']);
   await page.getByRole('button', { name: 'Открыть документ' }).click();
   await page.locator('#documentTabsMenuToggle').click();
   await page.getByRole('button', { name: 'Экспорт в Figma' }).click();
@@ -141,4 +147,116 @@ test('mobile file chooser handles bad packages, cancellation, repeat template im
   const { decodeExchange } = await import('../../src/exchange/index.mjs');
   const { value } = decodeExchange(new Uint8Array(await readFile(await download.path())));
   expect(value.documents[0].kind).toBe('template');
+  expect(value.documents[0].slides[0].nodes[1].text.base.font).toEqual({ family: 'Roboto', style: 'Regular' });
+});
+
+test('mobile import and re-export use bundled Roboto offline', async ({ page, context }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openHome(page);
+  if (info.project.name !== 'standalone') {
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    await context.setOffline(true);
+    await page.reload();
+  } else {
+    await context.setOffline(true);
+  }
+  const { encodeExchange, decodeExchange } = await import('../../src/exchange/index.mjs');
+  const source = decodeExchange(await fixture('template', 'Шрифты без сети', 'Nimbus offline')).value;
+  const { text } = source.documents[0].slides[0].nodes[1];
+  text.runs[0].font = { family: 'Other missing', style: 'Bold Italic' };
+  text.runs.push({ ...text.base, start: 6, end: 7, font: { family: 'Other missing', style: 'Medium' } });
+  const original = encodeExchange(source).bytes;
+  await chooseFile(page, Buffer.from(original));
+  await expect(page.locator('#figmaExchangeIssues')).toContainText('Other missing / Bold Italic → Roboto / Bold Italic');
+  await expect(page.locator('#figmaExchangeIssues')).toContainText('Other missing / Medium → Roboto / Medium');
+  await save(page);
+  await page.getByRole('button', { name: 'Открыть документ' }).click();
+  await page.locator('#documentTabsMenuToggle').click();
+  await page.getByRole('button', { name: 'Экспорт в Figma' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать .kartofx' }).click()]);
+  const output = decodeExchange(await readFile(await download.path())).value;
+  const updated = output.documents[0].slides[0].nodes[1].text;
+  expect(updated.runs.slice(0, 2).map(run => run.font)).toEqual([
+    { family: 'Roboto', style: 'Bold Italic' }, { family: 'Roboto', style: 'Medium' },
+  ]);
+  expect(updated.value).toBe(text.value);
+  expect(updated.paragraphs).toEqual(text.paragraphs);
+  expect(decodeExchange(original).value.documents[0].slides[0].nodes[1].text.base.font.family).toBe('Nimbus offline');
+});
+
+test('image copies survive repeated import from open document tabs without reload', async ({ page }) => {
+  const { extendedFixtures } = await import('./extended-fixtures.mjs');
+  let images;
+  await extendedFixtures((name, bytes) => {
+    if (name === 'fixtures/C-images.kartofx') images = Buffer.from(bytes);
+  });
+  await openHome(page);
+  const baseline = await records(page, 'docs');
+  await openLibraryDocument(page, baseline[0].id);
+  await page.locator('#brandHomeBtn').click();
+  await chooseFile(page, images);
+  await save(page);
+  await page.getByRole('button', { name: 'Открыть документ' }).click();
+  const first = (await records(page, 'docs')).find(doc => doc.title === 'FIT, FILL и Crop');
+  await page.locator(`#layers [data-sort="${first.elements[2].id}"] .layer-name`).click();
+  const x = page.locator('#inspector input[data-key="x"]');
+  await x.fill('285');
+  await x.press('Enter');
+  await page.locator('#brandHomeBtn').click();
+  await chooseFile(page, images);
+  await ready(page);
+  await page.locator('#figmaExchangeCancel').click();
+  expect((await records(page, 'docs')).length).toBe(baseline.length + 1);
+  for (let i = 0; i < 2; i++) {
+    await chooseFile(page, images);
+    await save(page);
+    await page.locator('#figmaExchangeCancel').click();
+  }
+  const docs = await records(page, 'docs');
+  const copies = docs.filter(doc => doc.title === first.title);
+  expect(copies).toHaveLength(3);
+  expect(new Set(copies.map(doc => doc.id)).size).toBe(3);
+  expect(copies.find(doc => doc.id === first.id).elements[2].x).toBe(285);
+  expect(copies.every(doc => doc.elements[2].imageSrc === first.elements[2].imageSrc)).toBe(true);
+  for (const original of baseline) expect(docs.find(doc => doc.id === original.id).elements).toEqual(original.elements);
+});
+
+test('gradient PNG preserves native emoji paint and UTF-16 ranges after import', async ({ page }) => {
+  await openHome(page);
+  const colorGlyphs = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    ctx.font = '56px Roboto';
+    ctx.fillText('👩‍🚀 ✈️', 0, 64);
+    const { data } = ctx.getImageData(0, 0, 160, 80);
+    return data.some((value, i) => i % 4 === 0 && data[i + 3] > 128 &&
+      Math.max(value, data[i + 1], data[i + 2]) - Math.min(value, data[i + 1], data[i + 2]) > 18);
+  });
+  const { encodeKartochnayaSnapshotWithImages } = await import('../../src/exchange/adapters/kartochnaya-export.mjs');
+  const value = 'A 👩‍🚀 ✈️\nGradient';
+  const local = { id: 'gradient', title: 'Emoji', type: 'template', width: 320, height: 230, background: '#ffffff',
+    elements: [{ id: 'emoji', name: 'Emoji', type: 'text', visible: true, x: 16, y: 16, w: 285, h: 180,
+      text: value, fontFamily: 'Roboto', fontSize: 56, lineHeight: 1.2,
+      textRuns: [{ start: 2, end: 7, style: { fontWeight: '700' } }],
+      fillType: 'gradient', fillOpacity: 83, gradientMode: 'linear',
+      gradientStart: { x: 0, y: 0 }, gradientEnd: { x: 1, y: 0 },
+      gradientStops: [{ pos: 0, color: '#202020', alpha: 50 }, { pos: 100, color: '#6f6f6f', alpha: 80 }],
+    }] };
+  const original = await encodeKartochnayaSnapshotWithImages(local, { createdAt: '2026-12-01T00:00:00.000Z' });
+  expect(original.ok, JSON.stringify(original.diagnostics)).toBe(true);
+  await chooseFile(page, Buffer.from(original.bytes));
+  await save(page);
+  await page.getByRole('button', { name: 'Открыть документ' }).click();
+  const { image } = await exportPNG(page, local.width, local.height);
+  let chroma = 0, gray = 0;
+  for (let i = 0; i < image.data.length; i += 4) {
+    const [r, g, b] = image.data.subarray(i, i + 3);
+    if (Math.max(r, g, b) - Math.min(r, g, b) > 18) chroma++;
+    if (r === g && r === b && r < 215) gray++;
+  }
+  expect(gray).toBeGreaterThan(50);
+  if (colorGlyphs) expect(chroma).toBeGreaterThan(50);
+  const [copy] = (await records(page, 'docs')).filter(doc => doc.title === 'Emoji');
+  expect(copy.elements[0].text).toBe(value);
+  expect(copy.elements[0].textRuns.some(run => run.start === 2 && run.end === 7)).toBe(true);
 });

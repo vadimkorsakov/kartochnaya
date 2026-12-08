@@ -44,7 +44,7 @@ type ExportWarning = Diagnostic & { severity: 'warning' };
 
 function readText(api: PluginAPI, node: TextNode, path: string, readFont: ExportFont,
   warnings: ExportWarning[], gradient?: GradientPaint): Text {
-  const checks = [
+  const checks: [string, unknown, unknown][] = [
     ['hasMissingFont', node.hasMissingFont, false], ['textTruncation', node.textTruncation, 'DISABLED'],
     ['paragraphSpacing', node.paragraphSpacing, 0], ['paragraphIndent', node.paragraphIndent, 0],
     ['strokes', node.strokes.length, 0], ['textAutoResize', node.textAutoResize, 'NONE'],

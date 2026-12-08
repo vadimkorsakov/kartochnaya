@@ -91,6 +91,39 @@ const effects = {
       fillType: 'solid', fill: '#fcb886', effects: [{ type: 'innerShadow', radius: 0, x: -8, y: 0, opacity: 50 }] }],
 };
 
+const editedEffects = structuredClone(effects);
+editedEffects.id = 'effects-edited';
+editedEffects.title = 'QA-05 · Правки радиуса, смещения и расширения';
+Object.assign(editedEffects.elements[0].effects[0], { radius: 46, x: -35, y: 36, spread: 13, opacity: 80 });
+editedEffects.elements[1].effects[0].radius = 120;
+Object.assign(editedEffects.elements[2].effects[0], { radius: 18, x: 35, y: -36 });
+
+const emoji = structuredClone(typography);
+emoji.id = 'emoji-gradient';
+emoji.title = 'QA-03 · ZWJ и variation selector в градиенте';
+Object.assign(emoji.elements[0], {
+  fontFamily: 'Roboto', fontSize: 44, text: 'Шрифт 👩‍🚀 ✈️\nГрадиент', textRuns: [{ start: 6, end: 11, style: { fontWeight: '700' } }],
+  gradientStops: [{ pos: 0, color: '#202020', alpha: 50 }, { pos: 100, color: '#6f6f6f', alpha: 100 }],
+});
+
+function missingFaces() {
+  const base = { font: { family: 'Nimbus Sans', style: 'Regular' }, size: 28, lineHeight: 1.2, letterSpacing: 0,
+    decoration: 'NONE', fill: { color: '#14182c', opacity: 1 } };
+  const value = 'Regular\nBold Italic\nMedium';
+  const layer = {
+    id: 'roboto', name: 'Недоступные семейства', kind: 'text', visible: true, locked: false, opacity: 1,
+    w: 340, h: 160, transform: [[1, 0, 20], [0, 1, 20]],
+    text: { value, base, align: 'LEFT', vertical: 'TOP', runs: [
+      { ...base, start: 8, end: 19, font: { family: 'QA unavailable face', style: 'Bold Italic' } },
+      { ...base, start: 20, end: 26, font: { family: 'QA unavailable face', style: 'Medium' } },
+    ] },
+  };
+  const documents = [{ id: 'roboto-fallback', name: 'QA-04 · Подстановки Roboto', kind: 'card',
+    slides: [{ id: 'roboto-slide', name: 'Подстановки', width: 380, height: 200, nodes: [layer] }] }];
+  return encodeExchange({ format: EXCHANGE_FORMAT, ...typographyEnvelope(documents), createdAt,
+    producer: { id: 'figma', version: 'desktop-qa' }, documents, assets: [], diagnostics: [] }).bytes;
+}
+
 function autoDiagnostic() {
   const base = { font: { family: 'Inter', style: 'Regular' }, size: 20, lineHeight: 'auto', letterSpacing: 0,
     decoration: 'NONE', fill: { color: '#120f23', opacity: 1 } };
@@ -116,13 +149,14 @@ function unknownCapability(bytes) {
 
 export async function extendedFixtures(write) {
   for (const [prefix, doc] of [['A-catalogue', catalogueFixture], ['B-paints', paints], ['C-images', images],
-    ['D-text-gradient', typography], ['P2-effects', effects]]) {
+    ['D-text-gradient', typography], ['P2-effects', effects], ['QA-03-emoji', emoji], ['QA-05-edited-effects', editedEffects]]) {
     const result = await encodeKartochnayaSnapshotWithImages(doc, { createdAt, validatePixels: decodeRaster });
     if (!result.ok) throw Error(prefix + ': ' + JSON.stringify(result.diagnostics));
     await write('fixtures/' + prefix + '.kartofx', result.bytes);
   }
   const auto = autoDiagnostic();
   await write('fixtures/D-auto-diagnostic.kartofx', auto);
+  await write('fixtures/QA-04-roboto.kartofx', missingFaces());
   await write('fixtures/G-unknown-capability.kartofx', unknownCapability(auto));
   await write('catalogue-status.json', JSON.stringify(catalogueStatus, null, 2) + '\n');
 }

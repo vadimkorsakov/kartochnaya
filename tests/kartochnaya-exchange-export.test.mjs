@@ -66,20 +66,25 @@ test('stored catalogue contours retain their bounds even without a tight viewBox
   }
 });
 
-test('identical catalogue IDs do not authorize modified, multipart or over-rounded paths', () => {
+test('catalogue IDs preserve actual modified or multipart geometry and reject over-rounded legacy paths', () => {
   const source = structuredClone(fixtures.empty.document);
   const square = { type: 'vector', vectorId: 'basic0', vectorD: 'M 7 7 H 93 V 93 H 7 Z',
     w: 120, h: 120, x: 0, y: 0, vectorRoundable: true, corner: 0, visible: true };
   source.elements = [
-    { ...square, id: 'changed-path', vectorD: 'M 7 7 H 93 V 93 H 7 Z M 30 30 H 70 V 70 H 30 Z', corner: 10 },
-    { ...square, id: 'changed-parts', vectorParts: [{ d: 'M 1 1 L 20 20' }] },
+    { ...square, id: 'changed-path', vectorD: 'M 7 7 H 93 V 93 H 7 Z M 30 30 H 70 V 70 H 30 Z' },
+    { ...square, id: 'changed-parts', vectorParts: [{ d: 'M 1 1 L 20 20 L 30 1 Z' }] },
     { ...square, id: 'legacy-over-round', corner: 58 },
   ];
   assert.deepEqual(refs(encodeKartochnayaSnapshot(source, options).diagnostics), [
-    ['layer.vector', '/document/elements/0'],
-    ['layer.vector', '/document/elements/1'],
     ['geometry.vector-corners', '/document/elements/2/corner'],
   ]);
+  source.elements.pop();
+  const result = decodeExchange(packed(source).bytes).value;
+  const [changed, multipart] = canvas(result).nodes;
+  assert.equal(changed.kind, 'vector');
+  assert.match(changed.vector.data, /Z M /);
+  assert.equal(multipart.kind, 'vector');
+  assert.equal(multipart.w, 34.8);
 });
 
 test('mirrors, active root authority, explicit inactive canvas, and no model writes or extra fields', () => {
@@ -174,10 +179,9 @@ test('mixed unsupported input never produces partial bytes and reports object ad
   for (const diagnostic of [
     ['text.auto-fit', '/document/elements/1/autoFontSize'],
     ['paint.unsupported', '/document/elements/2/fillType'],
-    ['layer.vector', '/document/elements/3'],
-    ['paint.unsupported', '/document/elements/4/fillType'],
+    ['vector.path', '/document/elements/3/vectorD'],
     ['layer.mask-or-link', '/document/elements/5'],
-    ['layer.effects', '/document/elements/6'],
+    ['layer.effects', '/document/elements/6/effects'],
     ['layer.blend', '/document/elements/6/blendMode'],
   ]) assert.ok(issues.some(i => i.every((value, j) => value === diagnostic[j])), diagnostic.join(' '));
 });
@@ -194,7 +198,7 @@ test('rejects invalid graphs, missing parents, unsupported ellipse alias, empty 
     ['geometry.minimum-ellipse', doc => { doc.elements[2].w = 1; }],
     ['snapshot.invalid-canvas', doc => { doc.width = 5001; }],
     ['layer.mask-or-link', doc => { doc.elements[0].pathBoundary = { sourceId: 'private' }; }],
-    ['paint.stroke-style', doc => { doc.elements[1].strokeStyle = 'dotted'; }],
+    ['paint.stroke-style', doc => { doc.elements[1].strokeStyle = 'custom'; }],
   ]) {
     const source = structuredClone(fixtures.geometry);
     change(source.document);

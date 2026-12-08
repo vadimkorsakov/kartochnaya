@@ -1,7 +1,12 @@
-import { asDiagnostic, fontKey, GateError, inverse, multiply, TEMPLATE_FRAME, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
+import { writeEffect } from './effects.ts';
+import { strokeDashPattern } from '../../../src/core/stroke-pattern.mjs';
+import type { ShapeNode } from './stroke.ts';
+import { asDiagnostic, fontKey, GateError, inverse, multiply, SERIES_FRAME, TEMPLATE_FRAME, type Diagnostic, type Matrix, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
 import { observeNamedFace } from './fonts.ts';
 import { CLIP_TEXT_BOX, measureTextBox } from './text-box.ts';
 import { assignListText, writeLists } from './lists.ts';
+import { gradientInBox, writeGradient } from './gradient.ts';
+import { readEditableVector, writeEditableVector } from './vector.ts';
 import { readQuadraticRectangle, writeQuadraticRectangle } from './quadratic-rectangle.ts';
 import type { Plan } from './preflight.ts';
 import type { Fault, Metric } from './protocol.ts';
@@ -17,7 +22,7 @@ function height(style: TextStyle): LineHeight {
   return style.lineHeight === 'auto' ? { unit: 'AUTO' } : { unit: 'PERCENT', value: style.lineHeight * 100 };
 }
 
-function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['fonts']['resolved']) {
+function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['fonts']['resolved'], hasGradient: boolean) {
   const { base } = text;
   const baseFace = fonts.get(fontKey(base.font))!;
   node.fontName = baseFace;
@@ -42,7 +47,7 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
     node.setRangeFontName(start, end, face);
     observeNamedFace(api, face, node.getRangeFontName(start, end));
     node.setRangeFontSize(start, end, run.size);
-    node.setRangeFills(start, end, run.fill ? [paint(run.fill)] : []);
+    if (!hasGradient) node.setRangeFills(start, end, run.fill ? [paint(run.fill)] : []);
     node.setRangeLineHeight(start, end, height(run));
     node.setRangeLetterSpacing(start, end, { unit: 'PIXELS', value: run.letterSpacing });
     node.setRangeTextDecoration(start, end, run.decoration);
@@ -59,22 +64,30 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
   if (node.characters !== text.value) throw new GateError('projection.text-value');
 }
 
-function writeShape(node: RectangleNode | EllipseNode | VectorNode, item: Shape, imageHashes: Plan['images'], path: string) {
-  if (node.type === 'VECTOR') {
-    writeQuadraticRectangle(node, { ...item, corner: item.corner!, quadraticCorners: item.quadraticCorners! });
-  } else node.resize(item.w, item.h);
+function writeShape(node: ShapeNode, item: Shape, imageHashes: Plan['images'], path: string) {
+  if (node.type !== 'VECTOR') node.resize(item.w, item.h);
+  else if (item.vector) writeEditableVector(node, { ...item, vector: item.vector });
+  else writeQuadraticRectangle(node, { ...item, corner: item.corner!, quadraticCorners: item.quadraticCorners! });
   if (node.type === 'RECTANGLE' && item.corner !== undefined) node.cornerRadius = item.corner;
-  node.fills = item.fill ? [paint(item.fill)] : [];
+  if (node.type !== 'LINE') node.fills = item.gradient ? [writeGradient(item.gradient, item.w, item.h)] : item.fill ? [paint(item.fill)] : [];
   node.strokes = [];
   if (item.stroke) {
     node.strokes = [paint(item.stroke)];
     node.strokeAlign = 'CENTER';
     node.strokeJoin = item.stroke.join ?? 'MITER';
+    node.strokeCap = item.stroke.cap ?? 'NONE';
+    node.dashPattern = strokeDashPattern(item.stroke.dash?.toLowerCase(), item.stroke.width, item.stroke.dashProfile?.toLowerCase());
     node.strokeWeight = item.stroke.width;
   }
-  if (item.image) node.fills = [{ type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)! }];
-  if (node.type === 'VECTOR') {
-    const observed = readQuadraticRectangle(node, Boolean(item.fill));
+  if (item.effect) node.effects = [writeEffect(item.effect)];
+  if (item.image) node.fills = [{
+    type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)!,
+    ...(item.image.transform && { imageTransform: inverse(item.image.transform) }),
+    ...(item.image.opacity !== undefined && { opacity: item.image.opacity }),
+  }];
+  if (node.type === 'VECTOR' && item.vector) readEditableVector(node, Boolean(item.fill || item.gradient || item.image), path);
+  if (node.type === 'VECTOR' && item.quadraticCorners) {
+    const observed = readQuadraticRectangle(node, Boolean(item.fill || item.gradient));
     const expected = item.quadraticCorners!;
     if (!observed || [item.w, item.h].some((size, axis) =>
       Math.abs(observed.corner * observed.quadraticCorners[axis] - item.corner! * expected[axis]) *
@@ -113,15 +126,27 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
   try {
     requireCurrent();
     const center = api.viewport.center;
+    const slides = plan.documents.flatMap(({ kind, name, slides }) => {
+      const series = kind === 'card' && slides.length > 1
+        ? JSON.stringify({ key: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2), name }) : '';
+      return slides.map(slide => ({ kind, slide, series }));
+    });
+    const rowHeight = Math.max(...slides.map(({ slide }) => slide.height));
     let x = center.x;
-    const slides = plan.documents.flatMap(({ kind, slides }) => slides.map(slide => ({ kind, slide })));
-    for (const [index, { kind, slide }] of slides.entries()) {
+    for (const child of api.currentPage.children) {
+      const bounds = ('absoluteRenderBounds' in child ? child.absoluteRenderBounds : null) ?? child.absoluteBoundingBox;
+      if (bounds && bounds.y <= center.y + rowHeight + 80 && bounds.y + bounds.height >= center.y - 80) {
+        x = Math.max(x, bounds.x + bounds.width + 80);
+      }
+    }
+    for (const [index, { kind, slide, series }] of slides.entries()) {
       requireCurrent();
       path = '/canvases/' + index;
       const frame = remember(api.createFrame());
       frame.resize(slide.width, slide.height);
       frame.name = slide.name;
       if (kind === 'template') frame.setPluginData(TEMPLATE_FRAME, '1');
+      if (series) frame.setPluginData(SERIES_FRAME, series);
       frame.fills = slide.background ? [paint(slide.background)] : [];
       frame.clipsContent = true;
       frame.x = x;
@@ -140,12 +165,12 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
           node = group;
         } else {
           const leaf = remember(item.kind === 'text' ? api.createText() :
-            item.kind === 'ellipse' ? api.createEllipse() : item.quadraticCorners ? api.createVector() : api.createRectangle());
+            item.kind === 'ellipse' ? api.createEllipse() : item.kind === 'line' ? api.createLine() : item.kind === 'vector' || item.quadraticCorners ? api.createVector() : api.createRectangle());
           frame.appendChild(leaf);
           injected('append');
           node = leaf;
           if (item.kind === 'text' && leaf.type === 'TEXT') {
-            writeText(api, leaf, item.text, plan.fonts.resolved);
+            writeText(api, leaf, item.text, plan.fonts.resolved, Boolean(item.gradient));
             const measure = Boolean(item.text.value) && (plan.measureFixedText || item.text.clip);
             const overflow = measure && measureTextBox(leaf, item.w, item.h, item.text.vertical);
             if (item.text.clip || overflow) {
@@ -167,7 +192,11 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
               leaf.resize(item.w, item.h);
               leaf.textAlignVertical = item.text.vertical;
             }
-          } else writeShape(leaf as RectangleNode | EllipseNode | VectorNode, item as Shape, plan.images, at);
+            if (item.gradient) {
+              const gradient = gradientInBox(item.gradient, item.w, item.h, leaf.width, leaf.height);
+              leaf.fills = [writeGradient(gradient, leaf.width, leaf.height)];
+            }
+          } else writeShape(leaf as ShapeNode, item as Shape, plan.images, at);
           node.relativeTransform = item.transform;
           node.opacity = item.opacity;
           expected.push({ path: at, spec: item, node });

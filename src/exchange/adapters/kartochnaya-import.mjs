@@ -1,9 +1,12 @@
+import { cropFields } from '../image-crop.mjs';
 import { canvasGraphIds, remapDocumentGraph } from '../../model/canvas-graph.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
 import { normalizeParagraphRuns } from '../../model/paragraph-style.mjs';
 import { normalizeRuns, underlineDefaults } from '../../model/rich-text.mjs';
 import { decodeExchange } from '../index.mjs';
-import { cap, fail } from '../data.mjs';
+import { cap, ExchangeError, fail } from '../data.mjs';
+import { nativeEffect } from './kartochnaya-effects.mjs';
+import { nativeGradient } from './kartochnaya-gradient.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
 
 const MiB = 1024 ** 2;
@@ -102,10 +105,21 @@ function inspectText(text, path, required, warn) {
   }
 }
 
-function projectCanvas(slide, path, required, warn) {
+function projectCanvas(slide, path, required, warn, assets) {
   if (slide.width > 5000 || slide.height > 5000) fail('import.canvas-size', path);
   const groups = [], elements = [];
   function visit(item, at, parentId) {
+    try {
+      project(item, at, parentId);
+    } catch (error) {
+      if (error instanceof ExchangeError && !error.diagnostic.layerName) {
+        error.diagnostic.layerName = item.name || undefined;
+        error.diagnostic.layerType = item.kind;
+      }
+      throw error;
+    }
+  }
+  function project(item, at, parentId) {
     const common = { id: item.id, name: item.name, visible: item.visible, locked: item.locked };
     if (item.extensions?.kartochnaya?.clipBaseHint || item.extensions?.kartochnaya?.boundarySourceHint) {
       warn('import.source-hint', at);
@@ -115,27 +129,52 @@ function projectCanvas(slide, path, required, warn) {
       item.children.forEach((child, i) => visit(child, at + '/children/' + i, item.id));
       return;
     }
-    const geometry = projectExchangeAffine(item.transform, item.w, item.h, at + '/transform');
+    const line = item.kind === 'line';
+    // The editor selects a line through a nonzero rectangle. Its path runs
+    // through the middle while the packet and Figma use a zero-height axis.
+    const lineHeight = 1;
+    const transform = line ? item.transform.map(([a, b, t]) => [a, b, t - b * lineHeight / 2]) : item.transform;
+    const geometry = projectExchangeAffine(transform, item.w, line ? lineHeight : item.h, at + '/transform');
     const base = { ...common, ...geometry, groupId: parentId, opacity: item.opacity * 100 };
     if (item.kind === 'text') {
       inspectText(item.text, at + '/text', required, warn);
-      elements.push({ ...base, type: 'text', exchangeText: item.text });
+      elements.push({ ...base, type: 'text', exchangeText: item.text, exchangeGradient: item.gradient });
       return;
     }
     if (item.kind === 'ellipse' && Math.min(item.w, item.h) < 2) fail('import.ellipse-size', at);
-    if (item.image && (item.fill || item.image.mode === 'CROP')) fail('import.image-paint', at + '/image');
-    if (item.opacity > 0 && item.opacity < 1 && (item.image || item.fill?.opacity > 0) && item.stroke?.opacity > 0 && item.stroke.width > 0) {
+    if (item.image && item.fill) fail('import.image-paint', at + '/image');
+    const crop = item.image?.mode === 'CROP' && cropFields(item.image.transform, item.w, item.h, assets.get(item.image.id));
+    if (item.image?.mode === 'CROP' && !crop) fail('image.crop-projection', at + '/image/transform');
+    if (item.opacity > 0 && item.opacity < 1 && (item.image || (item.fill ?? item.gradient)?.opacity > 0) && item.stroke?.opacity > 0 && item.stroke.width > 0) {
       warn('paint.opacity-overlap', at);
     }
     elements.push({
-      ...base, type: item.kind === 'ellipse' ? 'circle' : item.image ? 'image' : 'rect',
+      ...base, type: item.kind === 'ellipse' ? 'circle' : (line || item.kind === 'vector') ? 'vector' : item.image ? 'image' : 'rect',
       corner: item.corner ?? 0,
+      ...(line && {
+        vectorLine: true, vectorD: 'M 0 0 L 1 0', vectorViewBox: { x: 0, y: -.5, w: 1, h: 1 },
+      }),
+      ...(item.vector && {
+        vectorD: item.vector.data, vectorFillRule: item.vector.winding.toLowerCase(),
+        vectorViewBox: { x: 0, y: 0, w: item.w, h: item.h },
+      }),
       ...(item.quadraticCorners && { quadraticCorners: item.quadraticCorners }),
       fillType: item.image ? 'image' : item.fill ? 'solid' : 'none',
       ...(item.fill && { fill: item.fill.color, fillOpacity: percent(item.fill) }),
-      ...(item.stroke && { stroke: item.stroke.color, strokeOpacity: percent(item.stroke), strokeWidth: item.stroke.width, strokeStyle: 'solid' }),
-      ...(item.stroke?.join === 'ROUND' && { strokeJoin: 'round' }),
-      ...(item.image && { imageAssetId: item.image.id, imageFit: item.image.mode.toLowerCase(), cropX: 0, cropY: 0, cropZoom: 1, cropRotation: 0 }),
+      ...(item.gradient && nativeGradient(item.gradient)),
+      ...(item.effect && { effects: [nativeEffect(item.effect)] }),
+      ...(item.stroke && {
+        stroke: item.stroke.color, strokeOpacity: percent(item.stroke), strokeWidth: item.stroke.width,
+        strokeStyle: item.stroke.dash?.toLowerCase() ?? 'solid',
+        strokeJoin: item.stroke.join?.toLowerCase() ?? 'miter',
+        strokeCap: item.stroke.cap?.toLowerCase() ?? 'butt',
+        ...(item.stroke.dashProfile && { strokeDashProfile: item.stroke.dashProfile.toLowerCase() }),
+      }),
+      ...(item.image && {
+        imageAssetId: item.image.id, imageFit: item.image.mode.toLowerCase(),
+        fillOpacity: (item.image.opacity ?? 1) * 100,
+        ...(crop || { cropX: 0, cropY: 0, cropZoom: 1, cropRotation: 0 }),
+      }),
     });
   }
   slide.nodes.forEach((node, i) => visit(node, path + '/nodes/' + i, null));
@@ -191,13 +230,14 @@ export async function planKartochnayaImport(input, { signal, validatePixels, pro
     if (warnings.length < 176) warnings.push(diagnostic(code, path));
     else if (warnings.length === 176) warnings.push(diagnostic('import.more-warnings', '/documents'));
   };
+  const assets = decoded.value.assets;
+  const assetById = new Map(assets.map(asset => [asset.id, asset]));
   const documents = decoded.value.documents.map((doc, d) => ({
     title: doc.name, type: doc.kind, slides: doc.slides.map((slide, s) => ({
       label: slide.name,
-      canvas: projectCanvas(slide, '/documents/' + d + '/slides/' + s, required, warn),
+      canvas: projectCanvas(slide, '/documents/' + d + '/slides/' + s, required, warn, assetById),
     })),
   }));
-  const assets = decoded.value.assets;
   const sourceIds = new Set(decoded.value.documents.flatMap(doc => [
     doc.id, ...doc.slides.map(slide => slide.id),
   ]));
@@ -291,8 +331,8 @@ export async function stageKartochnayaDocuments(plan, {
   const docs = source.documents.map(({ title, type, slides }, index) => {
     const staged = slides.map(({ label, canvas }, s) => ({
       ...canvas, id: 'exchange-slide-' + s, label, createdAt: now,
-      elements: canvas.elements.map(({ exchangeText, ...element }) => exchangeText ?
-        { ...element, ...nativeText(exchangeText, resolved) } : element),
+      elements: canvas.elements.map(({ exchangeText, exchangeGradient, ...element }) => exchangeText ?
+        { ...element, ...nativeText(exchangeText, resolved), ...(exchangeGradient && nativeGradient(exchangeGradient)) } : element),
     }));
     const root = Object.fromEntries(slideFields.map(key => [key, staged[0][key]]));
     const localId = 'exchange-document-' + index;

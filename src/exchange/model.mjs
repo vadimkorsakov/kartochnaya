@@ -1,5 +1,7 @@
+import { gradientLength, GRADIENT_MIN_LENGTH } from './gradients.mjs';
+import { parseVectorPath, vectorBounds, VECTOR_LIMITS } from './vector-path.mjs';
 import { byteView, cap, childPath, dataArray, dataEntries, fail, hasOwn, snapshotJson, warn } from './data.mjs';
-import { checkProfileUsage, readShape, requireProfileCapability } from './contract.mjs';
+import { checkProfileUsage, EFFECT_RADIUS_LIMIT, readShape, requireProfileCapability, SHADOW_RADIUS_LIMIT } from './contract.mjs';
 import { inspectImage } from './images.mjs';
 import { sha256Hex } from './zip.mjs';
 
@@ -146,6 +148,7 @@ export function checkDocuments(input, assets, context, rejectUnused) {
     documents: documents.length, slides: 0, nodes: 0, textUnits: 0, runs: 0,
     assets: 0, assetBytes: 0, imagePixels: 0, imageReferences: 0, referencedAssetBytes: 0, referencedImagePixels: 0,
   };
+  let vectorCommands = 0, effects = 0;
   const docIds = new Set(), referenced = new Set();
   function visit(nodes, path, ids, depth) {
     for (const [index, node] of nodes.entries()) {
@@ -166,9 +169,68 @@ export function checkDocuments(input, assets, context, rejectUnused) {
         }
         requireProfileCapability(context, 'shape.quadratic-corners', at + '/quadraticCorners');
       }
+      if (node.kind === 'line') requireProfileCapability(context, 'shape.line', at + '/kind');
+      if (node.stroke) {
+        const { dash, dashProfile, cap, join, width } = node.stroke;
+        if (dash || cap || join === 'BEVEL') requireProfileCapability(context, 'paint.stroke-style', at + '/stroke');
+        if (Boolean(dash) !== Boolean(dashProfile) || (dash === 'DOTTED' && cap !== 'ROUND') || (dash && !width)) {
+          fail('stroke.dash', at + '/stroke');
+        }
+      }
       if (node.stroke?.join === 'ROUND') requireProfileCapability(context, 'shape.round-stroke-join', at + '/stroke/join');
+      if (node.effect) {
+        const path = at + '/effect';
+        requireProfileCapability(context, 'effect.basic', path);
+        cap(++effects, 32, path, 'effects');
+        const { kind, radius, offset, opacity, color, spread } = node.effect;
+        if (radius > EFFECT_RADIUS_LIMIT || spread !== undefined)
+          requireProfileCapability(context, 'effect.extended', path);
+        if (kind !== 'LAYER_BLUR') {
+          if (radius > SHADOW_RADIUS_LIMIT) fail('effect.radius', path + '/radius');
+          if (spread !== undefined && kind !== 'DROP_SHADOW') fail('effect.spread', path + '/spread');
+          if (!offset || opacity === undefined || !color || node.opacity !== 1 || node.fill?.opacity !== 1 ||
+              node.image || node.gradient || (node.stroke && node.stroke.opacity !== 1)) fail('effect.shadow', path);
+        } else if (offset || opacity !== undefined || color || spread !== undefined) fail('effect.blur', path);
+      }
+      if (node.gradient) {
+        const path = at + '/gradient';
+        requireProfileCapability(context, 'paint.gradient', path);
+        if (node.fill || node.image || node.text &&
+            [node.text.base, ...node.text.runs].some(style => style.fill || style.decoration !== 'NONE')) {
+          fail('gradient.paint-stack', path);
+        }
+        if (gradientLength(node.gradient, node.w, node.h) < GRADIENT_MIN_LENGTH) fail('gradient.axis', path);
+        if (node.gradient.stops.some((stop, i, stops) => i > 0 && stop.position < stops[i - 1].position)) {
+          fail('gradient.order', path + '/stops');
+        }
+      }
+      if (node.kind === 'vector') {
+        const path = at + '/vector';
+        requireProfileCapability(context, 'shape.vector-path', path);
+        const commands = parseVectorPath(node.vector.data, path + '/data', undefined, true);
+        cap(vectorCommands += commands.length, VECTOR_LIMITS.totalCommands, path, 'vectorCommands');
+        const { x, y, w, h } = vectorBounds(commands);
+        if (w < .01 || h < .01 || Math.max(Math.abs(x), Math.abs(y), Math.abs(w - node.w), Math.abs(h - node.h)) > .025) {
+          fail('vector.bounds', path);
+        }
+        // Canvas synthesizes a closing edge for fill. Figma's vector networks
+        // require closed regions, so require explicit closure on painted paths.
+        if (node.fill || node.gradient || node.image) {
+          for (let i = 1; i <= commands.length; i++) {
+            if ((i === commands.length || commands[i][0] === 'M') && commands[i - 1][0] !== 'Z') {
+              fail('vector.open-fill', path);
+            }
+          }
+        }
+      }
       if (node.text) checkText(node.text, at + '/text', usage, context);
-      if (node.image) checkImage(node.image, at + '/image', assets, referenced, usage, limits);
+      if (node.image) {
+        // CROP matrices were reserved by v1.0. New writers declare the
+        // capability while the common reader still accepts earlier packets.
+        if (node.image.mode === 'CROP' && context.profileMinor >= 2) requireProfileCapability(context, 'image.crop', at + '/image');
+        if (node.image.opacity !== undefined) requireProfileCapability(context, 'image.paint-opacity', at + '/image/opacity');
+        checkImage(node.image, at + '/image', assets, referenced, usage, limits);
+      }
     }
   }
   for (const [i, doc] of documents.entries()) {

@@ -64,3 +64,9 @@ export function vectorPointInFrame(box,x,y){
  if(!box)return {x:x/100,y:y/100};
  return {x:(x-box.x)/box.w,y:(y-box.y)/box.h};
 }
+
+export function svgRoundRectD(radius,box){
+ if(!box){const r=Math.max(0,Math.min(49,radius));return `M ${7+r} 7 H ${93-r} Q 93 7 93 ${7+r} V ${93-r} Q 93 93 ${93-r} 93 H ${7+r} Q 7 93 7 ${93-r} V ${7+r} Q 7 7 ${7+r} 7 Z`}
+ const {x,y,w,h}=box,r=Math.min(Math.max(radius,0),Math.min(w,h)/2),right=x+w,bottom=y+h;
+ return `M ${x+r} ${y} H ${right-r} Q ${right} ${y} ${right} ${y+r} V ${bottom-r} Q ${right} ${bottom} ${right-r} ${bottom} H ${x+r} Q ${x} ${bottom} ${x} ${bottom-r} V ${y+r} Q ${x} ${y} ${x+r} ${y} Z`;
+}

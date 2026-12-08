@@ -58,6 +58,9 @@ const summary = object({
   }), 64) }), 16),
   nodes: integer(0, 1500), assets: integer(0, 128),
 });
+const frames = optional(array(object({ id: length(200, 1), name: length(200),
+  width: integer(0, 1_000_000), height: integer(0, 1_000_000) }), 64));
+export type FramePreview = NonNullable<Type<typeof frames>>;
 const metric = object({
   name: equal('host-active-ms', 'export-read-ms', 'export-raster-ms', 'readback-ms', 'decode-ms', 'pixel-ms', 'host-image-ms', 'font-ms', 'font-loads', 'apply-ms', 'rollback-ms', 'encode-ms', 'probe-host-hash-ms', 'probe-host-append-ms', 'probe-host-slice-ms'),
   value: integer(0, 3_600_000),
@@ -84,19 +87,21 @@ const commands = [
   message('probe-chunk', { offset: position, bytes: probeBytes }),
   message('finish', {}),
   message('map', { mappings: array(mapping, FONT_FACES) }),
+  message('font-search', { from: font, query: length(100) }),
   message('apply', { revision: counter, acceptWarnings: equal(true, false), fault: equal('', 'first', 'append', 'group', 'commit') }),
   message('cancel', {}),
   message('inspect', {}),
   ...(typeof __F2_DEV__ === 'undefined' || __F2_DEV__ ? [
     message('sha-benchmark', { size: equal(...SHA_BENCHMARK_SIZES) }),
   ] : []),
-  message('export', { format: equal('kartofx', 'png') }),
+  message('export', { format: equal('kartofx', 'png'), frameIds: optional(array(length(200, 1), 64)),
+    series: optional(equal(true, false)), name: optional(length(200)) }),
   message('pull', { offset: position }),
   message('received', { sha: hash }),
 ] as const;
 const events = [
-  message('welcome', { dev: equal(true, false) }),
-  message('context', {}),
+  message('welcome', { dev: equal(true, false), frames }),
+  message('context', { frames }),
   message('inspection', { report: length(24_000, 1) }),
   ...(typeof __F2_DEV__ === 'undefined' || __F2_DEV__ ? [
     message('sha-benchmark-progress', { done: integer(0, 6), total: integer(6, 6) }),
@@ -105,7 +110,8 @@ const events = [
   message('ack', { offset: position }),
   message('progress', { phase: equal('preflight', 'pixels', 'images', 'fonts', 'applying', 'exporting'), done: counter, total: counter }),
   message('review', { revision: counter, summary, diagnostics: array(diagnostic, 224),
-    metrics: array(metric, 16), hashes, missing: array(missing, FONT_FACES) }),
+    metrics: array(metric, 16), hashes, missing: array(missing, FONT_FACES), substitutions: array(mapping, FONT_FACES) }),
+  message('font-choices', { from: font, query: length(100), choices: array(font, 60) }),
   message('download', { size: positive, sha: hash, format: equal('kartofx', 'png', 'probe') }),
   message('data', { offset: position, bytes }),
   message('probe-data', { offset: position, bytes: probeBytes }),

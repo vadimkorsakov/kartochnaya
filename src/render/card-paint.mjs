@@ -1,3 +1,4 @@
+import { strokeDashPattern } from '../core/stroke-pattern.mjs';
 import { clamp } from '../core/primitives.mjs';
 import { readGradientStops, readGradientGeometry } from '../core/gradient-model.mjs';
 import { paintHorizontalTextPass, hasHorizontalTextStroke } from './text-stroke.mjs';
@@ -214,15 +215,11 @@ export function paintShape(c, e, imageInside) {
  }
  if (e.strokeWidth > 0) {
   pathFor(c, e);
-  c.lineCap = e.inkTool ? 'round' : 'butt';
-  c.lineJoin = e.inkTool || e.strokeJoin === 'round' ? 'round' : 'miter';
+  c.lineCap = e.inkTool || e.strokeStyle === 'dotted' ? 'round' : e.strokeCap ?? 'butt';
+  c.lineJoin = e.inkTool ? 'round' : e.strokeJoin ?? 'miter';
   c.lineWidth = e.strokeWidth;
   c.strokeStyle = hexAlpha(e.stroke, e.strokeOpacity ?? 100);
-  if (e.strokeStyle === 'dashed') c.setLineDash([e.strokeWidth * 4, e.strokeWidth * 2]);
-  else if (e.strokeStyle === 'dotted') {
-   c.setLineDash([Math.max(1, e.strokeWidth * .1), e.strokeWidth * 2]);
-   c.lineCap = 'round';
-  }
+  c.setLineDash(strokeDashPattern(e.strokeStyle, e.strokeWidth, e.strokeDashProfile ?? 'shape'));
   c.stroke();
  }
 }

@@ -1,4 +1,5 @@
 import { exchangeFontKey } from './kartochnaya-import.mjs';
+import { robotoFaceName } from '../font-fallback.mjs';
 
 const regular = ['Regular', '400', 'normal'];
 const bold = ['Bold', '700', 'normal'];
@@ -12,6 +13,25 @@ const localFamilies = new Map([
   ['Tahoma', regularBold], ['Impact', [regular]],
 ]);
 const key = (family, face) => exchangeFontKey({ family: family.toLowerCase(), style: face.toLowerCase() });
+
+function robotoSource(fontSet, style) {
+  return [...fontSet].find(face => face.family.replaceAll('"', '').toLowerCase() === 'roboto' &&
+    face.style === style && face.weight === '100 900');
+}
+
+async function loadRobotoSource(face) {
+  if (!face) return false;
+  try { return (await face.load()).status === 'loaded'; }
+  catch { return false; }
+}
+
+export async function loadBundledRoboto(fontSet = document.fonts) {
+  await Promise.all(['normal', 'italic'].map(style => loadRobotoSource(robotoSource(fontSet, style))));
+}
+
+export function isBundledRobotoReady(family, style, fontSet = document.fonts) {
+  return family.toLowerCase() === 'roboto' && robotoSource(fontSet, style)?.status === 'loaded';
+}
 
 export function createBrowserExchangeFonts(records, fontSet = document.fonts) {
   const available = new Map();
@@ -32,6 +52,17 @@ export function createBrowserExchangeFonts(records, fontSet = document.fonts) {
           return font.status === 'loaded';
         } catch { return false; }
       });
+    }
+  }
+  for (const style of ['normal', 'italic']) {
+    const source = robotoSource(fontSet, style);
+    if (!source) continue;
+    for (let value = 100; value <= 900; value += 100) {
+      const weight = String(value);
+      if (records.some(record => record.family.toLowerCase() === 'roboto' &&
+        String(record.weight) === weight && record.style === style)) continue;
+      const face = robotoFaceName(weight, style);
+      add('Roboto', [face, weight, style], () => loadRobotoSource(source));
     }
   }
   for (const record of records) {

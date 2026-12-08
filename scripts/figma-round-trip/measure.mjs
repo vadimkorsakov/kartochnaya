@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { planKartochnayaImport, stageKartochnayaDocuments } from '../../src/exchange/adapters/kartochnaya-import.mjs';
 import { decodeRaster } from '../../src/exchange/raster-pixels.mjs';
+import { catalogueFixture, createdAt } from './extended-fixtures.mjs';
+import { encodeKartochnayaSnapshotWithImages } from '../../src/exchange/adapters/kartochnaya-export.mjs';
 import { decodeExchange, encodeExchange } from '../../src/exchange/index.mjs';
 
 const names = ['10-layers', '1000-layers', 'assets-8mib', 'assets-18mib'];
@@ -36,4 +38,24 @@ try {
   samples.push({ name: 'assets-18mib-with-card-mirror', archiveBytes: mirrored.length, decoded: 0,
     error: error.diagnostic, planMs: Math.round(performance.now() - startMirror) });
 }
+const { elements, width, height } = catalogueFixture;
+const slides = Array.from({ length: 8 }, (_, index) => ({
+  id: 'performance-slide-' + index, label: 'Catalogue ' + (index + 1), width: width - index, height,
+  elements: elements.map(element => ({ ...element, id: element.id + '-' + index })),
+}));
+const series = { ...catalogueFixture, ...slides[0], id: 'performance-series', slides, activeSlideIndex: 0 };
+const encodeStarted = performance.now();
+const dense = await encodeKartochnayaSnapshotWithImages(series, { createdAt, allSlides: true });
+if (!dense.ok) throw Error(JSON.stringify(dense.diagnostics));
+const planStarted = performance.now();
+const densePlan = await planKartochnayaImport(dense.bytes);
+const stageStarted = performance.now();
+let denseId = 0;
+const staged = await stageKartochnayaDocuments(densePlan, { projectId: 'perf', generateId: () => 'dense-' + ++denseId });
+samples.push({
+  name: 'eight-canvases-with-catalogue-contours', ...densePlan.estimate, nodes: dense.usage.nodes, slides: dense.usage.slides,
+  storedJsonBytes: Buffer.byteLength(JSON.stringify(staged)),
+  encodeMs: Math.round(planStarted - encodeStarted), planMs: Math.round(stageStarted - planStarted),
+  stageMs: Math.round(performance.now() - stageStarted),
+});
 process.stdout.write(JSON.stringify(samples, null, 2) + '\n');

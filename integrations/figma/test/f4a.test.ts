@@ -5,7 +5,9 @@ import { encodeKartochnayaSnapshot } from '../../../src/exchange/adapters/kartoc
 import { createdAt, mixed, missing } from '../../../scripts/figma-f4a/fixtures.mjs';
 import { exportPackage } from '../src/export.ts';
 import { applyImport } from '../src/import.ts';
-import { planImport } from '../src/preflight.ts';
+import { FontPlan, planImport } from '../src/preflight.ts';
+import { exportFontChecks } from '../src/fonts.ts';
+import { fontKey } from '../src/model.ts';
 import { mockHost } from './host.mjs';
 
 const signal = { aborted: false };
@@ -81,4 +83,36 @@ test('F4a requires an explicit substitute for the missing face and rolls back a 
   assert.deepEqual(failure.diagnostics.map(item => item.code), ['projection.host-error', 'rollback.complete']);
   assert.deepEqual(host.api.currentPage.children, [sentinel, frame]);
   assert.equal(host.stats.commits, 1);
+});
+
+test('missing faces use loadable Roboto styles and retain explicit overrides', async () => {
+  const roboto = ['Regular', 'Italic', 'Bold', 'Bold Italic', 'Black Italic', 'Medium'].map(style => ({ family: 'Roboto', style }));
+  const original = fonts[0];
+  const needed = [original, { family: 'Nimbus Sans', style: 'Regular' }, { family: 'Missing', style: 'Bold' },
+    { family: 'Missing', style: 'Italic' }, { family: 'Missing', style: 'Bold Italic' }, { family: 'Other', style: 'Semi Bold' }];
+  const host = mockHost({ fontNames: [...roboto, original] });
+  host.faults.load = face => {
+    if (face.family === 'Roboto' && face.style === 'Bold Italic') throw new Error('font load failed');
+  };
+  const plan = new FontPlan(host.api, new Map(needed.map(font => [fontKey(font), font])));
+  const result = await plan.check([], signal);
+  assert.deepEqual(result.missing, []);
+  assert.deepEqual(result.substitutions.map(({ to }) => to.style), ['Regular', 'Bold', 'Italic', 'Black Italic', 'Bold']);
+  assert.deepEqual(plan.resolved.get(fontKey(original)), original);
+  assert.deepEqual(plan.search('roboto medium'), [roboto.at(-1)]);
+  const from = needed[5], to = roboto.at(-1)!;
+  assert.deepEqual((await plan.check([{ from, to }], signal)).substitutions.at(-1), { from, to });
+  const unavailable = new FontPlan(mockHost({ fontNames: [original] }).api, new Map([[fontKey(from), from]]));
+  assert.deepEqual((await unavailable.check([], signal)).missing.map(entry => entry.face), [from]);
+});
+
+test('reopened Roboto text accepts only confirmed named face axes', async () => {
+  const face = { family: 'Roboto', style: 'Bold Italic' };
+  const host = mockHost({ fontNames: [face] });
+  const named = exportFontChecks(host.api);
+  named.read({ ...face, variationSettings: { wght: 700, wdth: 100 } }, '/font');
+  await named.verify();
+  const altered = exportFontChecks(host.api);
+  altered.read({ ...face, variationSettings: { wght: 725, wdth: 100 } }, '/font');
+  await assert.rejects(altered.verify(), { code: 'export.font-axes' });
 });

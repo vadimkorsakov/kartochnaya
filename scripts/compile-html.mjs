@@ -10,6 +10,7 @@ export const slots = [
   { marker: '{{KARTOCHNAYA:LEGACY_01_CSS}}', file: 'styles/legacy-01.css', opening: '<style>', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:LEGACY_02_CSS}}', file: 'styles/legacy-02.css', opening: '<style id="v044-fixes">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:MOBILE_RICH_TEXT_CSS}}', file: 'editor/mobile-rich-text/view.css', opening: '<style id="mobile-rich-text-style">', closing: '</style>' },
+  { marker: '{{KARTOCHNAYA:ROBOTO_CSS}}', file: 'styles/roboto.css', opening: '<style id="roboto-style">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:EDITOR_JS}}', file: 'editor.js', opening: '<script>', closing: '</script>' },
 ];
 
@@ -63,6 +64,17 @@ async function embedIcons(template, directory) {
   return Buffer.from(expanded);
 }
 
+async function embedRoboto(css, directory) {
+  let content = css.toString('utf8');
+  for (const [name, marker] of [['roboto', 'ROBOTO'], ['roboto-italic', 'ROBOTO_ITALIC']]) {
+    const bytes = await readFile(resolve(directory, 'assets/fonts', name + '.woff2'));
+    if (bytes.toString('ascii', 0, 4) !== 'wOF2') throw Error('Invalid WOFF2 font ' + name);
+    content = content.replace('__KARTOCHNAYA_FONT_' + marker + '__', 'data:font/woff2;base64,' + bytes.toString('base64'));
+  }
+  const license = await readFile(resolve(directory, 'assets/fonts/Roboto-OFL.txt'), 'utf8');
+  return Buffer.from('/*\n' + license.trim() + '\n*/\n' + content);
+}
+
 export async function compileHTML(directory = sourceRoot, options = {}) {
   const template = await embedIcons(await readFile(resolve(directory, 'index.template.html')), directory);
   const chunks = [];
@@ -70,7 +82,7 @@ export async function compileHTML(directory = sourceRoot, options = {}) {
   // The pinned pre-M2.2.1 profiling snapshots predate the mobile editor CSS slot.
   // Normal builds always require every current slot; unexpected legacy markers still fail closed.
   const templateSlots = options.historicalProfile === true
-    ? slots.filter(slot => slot.file !== 'editor/mobile-rich-text/view.css') : slots;
+    ? slots.filter(slot => !['editor/mobile-rich-text/view.css', 'styles/roboto.css'].includes(slot.file)) : slots;
   for (const { marker, file, opening, closing } of templateSlots) {
     const token = Buffer.from(marker);
     const offset = template.indexOf(token);
@@ -83,7 +95,9 @@ export async function compileHTML(directory = sourceRoot, options = {}) {
     }
     const literal = template.subarray(cursor, offset);
     if (literal.includes(Buffer.from('{{KARTOCHNAYA:'))) throw new Error('Unexpected source marker');
-    chunks.push(literal, file === 'editor.js' ? await compileJavaScript(directory, options) : await readFile(resolve(directory, file)));
+    let content = file === 'editor.js' ? await compileJavaScript(directory, options) : await readFile(resolve(directory, file));
+    if (file === 'styles/roboto.css') content = await embedRoboto(content, directory);
+    chunks.push(literal, content);
     cursor = offset + token.length;
   }
   const tail = template.subarray(cursor);

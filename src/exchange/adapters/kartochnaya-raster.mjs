@@ -1,3 +1,4 @@
+import { cropFields, cropTransform } from '../image-crop.mjs';
 import { byteView, cap, EXCHANGE_LIMITS, fail } from '../data.mjs';
 import { inspectImage } from '../images.mjs';
 import { sha256Hex } from '../zip.mjs';
@@ -131,22 +132,36 @@ function trackBudget(usage, asset, references, unique, path) {
 const usage = () => ({ assets: 0, bytes: 0, pixels: 0, references: 0, referencedBytes: 0, referencedPixels: 0 });
 const checkpoint = (signal, path) => { if (signal?.aborted) fail('image.aborted', path); };
 
-export function projectImageLayer(layer, result, path, report, sources) {
+export function projectImageLayer(layer, result, geometry, opacity, path, report, sources) {
   const raster = layer.type === 'raster';
   const key = raster ? 'rasterSrc' : 'imageSrc';
   const source = layer[key];
   const mode = raster ? 'fill' : layer.imageFit || 'fill';
-  if (!['fit', 'fill'].includes(mode) || !raster && ((layer.cropRotation ?? 0) !== 0 ||
-      mode === 'fill' && ((layer.cropZoom ?? 1) !== 1 || (layer.cropX ?? 0) !== 0 || (layer.cropY ?? 0) !== 0))) {
+  const crop = {
+    mode, w: layer.w, h: layer.h, zoom: layer.cropZoom ?? 1,
+    x: mode === 'fit' ? 0 : layer.cropX ?? 0, y: mode === 'fit' ? 0 : layer.cropY ?? 0,
+    rotation: layer.cropRotation ?? 0, flipX: layer.cropFlipX ?? false, flipY: layer.cropFlipY ?? false,
+  };
+  if (!['fit', 'fill', 'crop'].includes(mode) || !raster &&
+      (![crop.x, crop.y, crop.zoom, crop.rotation].every(Number.isFinite) ||
+        [crop.flipX, crop.flipY].some(value => typeof value !== 'boolean'))) {
     report.error('image.transform', path + '/imageFit');
+    return;
   }
   if (typeof source !== 'string' || !source.length) {
     report.error('image.missing', path + '/' + key);
     return;
   }
-  const image = { id: '', mode: mode === 'fit' ? 'FIT' : 'FILL' };
+  const reframe = Math.max(Math.abs(geometry.dx ?? 0), Math.abs(geometry.dy ?? 0),
+    Math.abs(geometry.w - layer.w), Math.abs(geometry.h - layer.h)) > 1e-8;
+  const manual = !raster && (reframe || mode === 'crop' || crop.rotation !== 0 || crop.flipX || crop.flipY ||
+    mode === 'fill' && (crop.zoom !== 1 || crop.x !== 0 || crop.y !== 0));
+  const image = {
+    id: '', mode: manual ? 'CROP' : mode.toUpperCase(),
+    ...(opacity !== 1 && { opacity }),
+  };
   const entry = sources.get(source) ?? { path: path + '/' + key, refs: [] };
-  entry.refs.push({ image, ...(raster && { stretched: [layer.w, layer.h] }) });
+  entry.refs.push({ image, path, ...(raster && { stretched: [layer.w, layer.h] }), ...(manual && { crop, geometry }) });
   sources.set(source, entry);
   result.image = image;
 }
@@ -162,9 +177,13 @@ export async function materializeImages(sources, { validatePixels, transcodeWebP
     const id = sha256Hex(bytes);
     const entry = pending.get(id);
     trackBudget(input, { bytes, ...info }, refs.length, !entry, path);
-    for (const { stretched } of refs) {
+    for (const { stretched, image, crop, geometry, path: layerPath } of refs) {
       if (stretched && Math.abs(stretched[0] * info.height - stretched[1] * info.width) > 1e-6) {
         fail('image.raster-stretch', path);
+      }
+      if (crop) {
+        image.transform = cropTransform(crop, geometry, info);
+        if (!cropFields(image.transform, geometry.w, geometry.h, info)) fail('image.crop-projection', layerPath + '/imageFit');
       }
     }
     if (entry) entry.refs.push(...refs);

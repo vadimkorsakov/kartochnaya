@@ -2,15 +2,20 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 
 const file = name => new URL('../dist/fixtures/' + name + '.kartofx', import.meta.url).pathname;
 const contents = new Map(await Promise.all([
   ['/bundle.js', new URL('../dist/main.js', import.meta.url)],
   ['/ui.html', new URL('../dist/ui.html', import.meta.url)],
-  ['/host.mjs', new URL('host.mjs', import.meta.url)],
   ['/sample.png', new URL('../../../tests/fixtures/sample.png', import.meta.url)],
 ].map(async ([route, path]) => [route, await readFile(path)])));
+const { outputFiles } = await build({
+  entryPoints: [fileURLToPath(new URL('host.mjs', import.meta.url))], bundle: true, write: false, format: 'esm',
+});
+contents.set('/host.mjs', Buffer.from(outputFiles[0].contents));
 const pageHtml = `<!doctype html><meta charset=utf-8>
 <iframe id="relay" src="/relay.html" hidden></iframe>
 <iframe id="plugin" title="Plugin" width="378" height="610"></iframe>
@@ -28,6 +33,11 @@ const host = mockHost({ imageBytes: binary, send: message => {
   relay.contentWindow.relay(frame.contentWindow, message);
 }});
 window.figma = host.api;
+const available = host.api.listAvailableFontsAsync;
+host.api.listAvailableFontsAsync = async () => [
+  ...await available(),
+  ...(window.offerRoboto ? ['Regular', 'Bold', 'Italic'].map(style => ({ fontName: { family: 'Roboto', style } })) : []),
+];
 window.__html__ = '';
 window.host = host;
 window.events = events;
@@ -112,19 +122,29 @@ try {
   await choose('missing-font');
   await wait('Укажите замену');
   assert.ok(await apply.isDisabled());
-  const family = ui.getByRole('textbox', { name: 'Семейство замены' });
-  const style = ui.getByRole('textbox', { name: 'Начертание' });
-  await family.nth(0).fill('Inter');
-  await family.nth(1).fill('Inter');
-  await style.nth(0).fill('Bold');
-  await style.nth(1).fill('Italic');
-  await ui.getByRole('button', { name: 'Проверить подстановки' }).click();
+  for (const style of ['Bold', 'Italic']) {
+    const from = 'F2 Acceptance Missing Face / ' + style;
+    await ui.getByRole('searchbox', { name: 'Поиск замены для ' + from, exact: true }).fill('Inter ' + style);
+    await ui.getByRole('combobox', { name: from, exact: true }).selectOption({ label: 'Inter / ' + style });
+  }
   await wait('Подтвердите импорт');
   assert.ok(await apply.isDisabled());
   await ui.getByRole('checkbox').check();
   await apply.click();
   await wait('Создано фреймов: 1');
   scenarios.push('per-face mapping, warning acknowledgement');
+
+  await page.evaluate(() => { window.offerRoboto = true; });
+  await choose('missing-font');
+  await wait('Подтвердите импорт');
+  assert.match(await ui.locator('#diagnostics').textContent(), /Roboto \/ Bold/);
+  assert.match(await ui.locator('#diagnostics').textContent(), /Roboto \/ Italic/);
+  await ui.getByRole('checkbox').check();
+  assert.equal(await apply.isEnabled(), true);
+  await apply.click();
+  await wait('Создано фреймов: 1');
+  assert.equal(await page.evaluate(() => host.api.currentPage.children.at(-1).children[0].getRangeFontName(9, 15).family), 'Roboto');
+  scenarios.push('automatic verified fallback without a second check');
 
   await choose('minimal');
   await wait('Подтвердите импорт');
@@ -170,12 +190,30 @@ try {
   const pngPromise = page.waitForEvent('download');
   await ui.getByRole('button', { name: 'Скачать PNG', exact: true }).click();
   assert.deepEqual(await readFile(await (await pngPromise).path()), contents.get('/sample.png'));
+  await page.evaluate(() => {
+    const first = host.api.createFrame(), second = host.api.createFrame();
+    first.name = 'Первый';
+    second.name = 'Второй';
+    second.resize(140, 180);
+    host.select([second, first]);
+  });
+  await ui.locator('#exportMode').selectOption('series');
+  assert.match(await ui.locator('#exportFrames li').first().textContent(), /^Первый/);
+  await ui.getByRole('button', { name: 'Второй выше' }).click();
+  await ui.locator('#exportSeriesName').fill('Серия из выбранных фреймов');
+  await ui.locator('#export').click();
+  await wait('Файл готов');
+  const seriesPromise = page.waitForEvent('download');
+  await ui.getByRole('button', { name: 'Скачать .kartofx', exact: true }).click();
+  const seriesPayload = await readFile(await (await seriesPromise).path());
+  const [series] = decodeExchange(new Uint8Array(seriesPayload)).value.documents;
+  assert.equal(series.name, 'Серия из выбранных фреймов');
+  assert.deepEqual(series.slides.map(slide => slide.name), ['Второй', 'Первый']);
   await page.evaluate(() => host.select([]));
   await ui.locator('#download').waitFor({ state: 'hidden' });
-  await ui.getByRole('button', { name: 'Подготовить .kartofx' }).click();
-  await wait('Выберите от одного');
-  assert.ok(await ui.locator('#download').isHidden());
-  scenarios.push('real downloads and no stale download on context/error');
+  assert.ok(await ui.locator('#export').isDisabled());
+  assert.ok(await ui.locator('#exportSelectionHelp').isVisible());
+  scenarios.push('real downloads, explicit frame order and no stale download on context');
 
   await page.evaluate(() => host.select([host.nodes.find(node => node.type === 'TEXT' && !node.removed)]));
   await ui.locator('#inspect').click();

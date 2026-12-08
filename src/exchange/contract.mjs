@@ -1,10 +1,19 @@
 import { cap, childPath, fail, hasOwn, stringBytes, warn } from './data.mjs';
+import { GRADIENT_STOP_LIMIT } from './gradients.mjs';
+import { VECTOR_LIMITS } from './vector-path.mjs';
 
 export const EXCHANGE_FORMAT = 'kartochnaya-figma-exchange';
 export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
 export const TYPOGRAPHY_VERSION = Object.freeze({ major: 1, minor: 1 });
+export const GRAPHICS_VERSION = Object.freeze({ major: 1, minor: 2 });
+export const EFFECT_RADIUS_LIMIT = 42;
+export const LAYER_BLUR_RADIUS_LIMIT = 300;
+// Figma clamps a shadow radius to 250, equivalent to Canvas blur(125px).
+export const SHADOW_RADIUS_LIMIT = 125;
+export const SHADOW_SPREAD_LIMIT = 40;
+const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style', 'image.crop', 'image.paint-opacity', 'effect.basic', 'effect.extended'];
 const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
-const PROFILE_CAPABILITIES = [...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join'];
+const PROFILE_CAPABILITIES = [...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
 const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...PROFILE_CAPABILITIES]);
 
 function hasUnderline(text) {
@@ -16,6 +25,17 @@ export function typographyEnvelope(documents, capabilities = []) {
   const requiredCapabilities = new Set(capabilities);
   function visit(node) {
     if (node.kind === 'group') node.children.forEach(visit);
+    if (node.image?.mode === 'CROP') requiredCapabilities.add('image.crop');
+    if (node.image?.opacity !== undefined) requiredCapabilities.add('image.paint-opacity');
+    if (node.kind === 'line') requiredCapabilities.add('shape.line');
+    if (node.stroke && (node.stroke.dash || node.stroke.cap || node.stroke.join === 'BEVEL')) requiredCapabilities.add('paint.stroke-style');
+    if (node.effect) {
+      requiredCapabilities.add('effect.basic');
+      if (node.effect.radius > EFFECT_RADIUS_LIMIT || node.effect.spread !== undefined)
+        requiredCapabilities.add('effect.extended');
+    }
+    if (node.gradient) requiredCapabilities.add('paint.gradient');
+    if (node.kind === 'vector') requiredCapabilities.add('shape.vector-path');
     if (node.quadraticCorners) requiredCapabilities.add('shape.quadratic-corners');
     if (node.stroke?.join === 'ROUND') requiredCapabilities.add('shape.round-stroke-join');
     if (node.kind !== 'text') return;
@@ -24,8 +44,13 @@ export function typographyEnvelope(documents, capabilities = []) {
     if (hasUnderline(node.text)) requiredCapabilities.add('text.underline');
   }
   for (const document of documents) for (const slide of document.slides) slide.nodes.forEach(visit);
-  const version = PROFILE_CAPABILITIES.some(capability => requiredCapabilities.has(capability)) ? TYPOGRAPHY_VERSION : EXCHANGE_VERSION;
+  const version = profileVersion(requiredCapabilities);
   return { version, minReader: version, requiredCapabilities: [...requiredCapabilities] };
+}
+
+function profileVersion(capabilities) {
+  if (GRAPHICS_CAPABILITIES.some(capability => capabilities.has(capability))) return GRAPHICS_VERSION;
+  return PROFILE_CAPABILITIES.some(capability => capabilities.has(capability)) ? TYPOGRAPHY_VERSION : EXCHANGE_VERSION;
 }
 
 export function requireProfileCapability(context, capability, path) {
@@ -68,9 +93,9 @@ const leaf = {
   transform: ref('matrix'), opacity: number(0, 1),
 };
 const leafKeys = [...commonKeys, 'w', 'h', 'transform', 'opacity'];
-const graphic = { ...leaf, fill: ref('solid'), stroke: ref('stroke'), image: ref('image') };
+const graphic = { ...leaf, effect: ref('effect'), fill: ref('solid'), gradient: ref('gradient'), stroke: ref('stroke'), image: ref('image') };
 const style = {
-  font: record({ family: id, style: id }, ['family', 'style']),
+  font: record({ family: id, style: id, variationSettings: false }, ['family', 'style']),
   size: number(0.01, 4096),
   fill: ref('solid'),
   letterSpacing: number(-4096, 4096),
@@ -133,30 +158,65 @@ const definitions = {
   slide: record({
     id, name, ...dimensions, background: ref('solid'), nodes: array(ref('node')), ...metadata,
   }, ['id', 'name', 'width', 'height', 'nodes']),
-  node: { oneOf: [ref('group'), ref('rect'), ref('ellipse'), ref('textNode')] },
+  node: { oneOf: [ref('group'), ref('rect'), ref('ellipse'), ref('vector'), ref('line'), ref('textNode')] },
   group: record({
     kind: { const: 'group' }, ...common, children: array(ref('node')),
-    w: false, h: false, transform: false, opacity: false, text: false, image: false, fill: false, stroke: false,
-    corner: false, quadraticCorners: false,
+    w: false, h: false, transform: false, opacity: false, effect: false, text: false, image: false, fill: false, gradient: false, stroke: false,
+    corner: false, quadraticCorners: false, vector: false,
   }, [...commonKeys, 'children']),
   rect: record({
     kind: { const: 'rect' }, ...graphic, corner: number(0, 25_000), quadraticCorners: array(number(0, 1), 2, 2),
-    children: false, text: false,
+    children: false, text: false, vector: false,
   }, leafKeys),
   ellipse: record({
-    kind: { const: 'ellipse' }, ...graphic, children: false, text: false, corner: false, quadraticCorners: false,
+    kind: { const: 'ellipse' }, ...graphic, children: false, text: false, corner: false, quadraticCorners: false, vector: false,
+  }, leafKeys),
+  vector: record({
+    kind: { const: 'vector' }, ...graphic, vector: ref('vectorPath'),
+    corner: false, quadraticCorners: false, children: false, text: false,
+  }, [...leafKeys, 'vector']),
+  vectorPath: {
+    ...record({ data: string(VECTOR_LIMITS.bytes, 1), winding: enumeration('EVENODD', 'NONZERO') }, ['data', 'winding']),
+    additionalProperties: false,
+  },
+  line: record({
+    kind: { const: 'line' }, ...leaf, h: { const: 0 }, stroke: ref('stroke'),
+    fill: false, gradient: false, image: false, effect: false, vector: false, corner: false, quadraticCorners: false, children: false, text: false,
   }, leafKeys),
   textNode: record({
     kind: { const: 'text' }, ...leaf, text: ref('text'), children: false, image: false, corner: false,
-    quadraticCorners: false, fill: false, stroke: false,
+    quadraticCorners: false, vector: false, fill: false, gradient: ref('gradient'), effect: false, stroke: false,
   }, [...leafKeys, 'text']),
   matrix: array(matrixRow, 2, 2),
   solid: record({ color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1) }, ['color', 'opacity']),
+  effect: {
+    ...record({
+      kind: enumeration('LAYER_BLUR', 'DROP_SHADOW', 'INNER_SHADOW'), radius: number(0, LAYER_BLUR_RADIUS_LIMIT),
+      offset: array(number(-500, 500), 2, 2), opacity: number(0, 1),
+      color: pattern('^#[a-fA-F0-9]{6}', 7), spread: integer(1, SHADOW_SPREAD_LIMIT),
+    }, ['kind', 'radius']),
+    additionalProperties: false,
+  },
+  gradient: {
+    ...record({
+      mode: enumeration('LINEAR', 'RADIAL'), opacity: number(0, 1),
+      start: array(number(-1000, 1000), 2, 2), end: array(number(-1000, 1000), 2, 2),
+      stops: array(ref('gradientStop'), 2, GRADIENT_STOP_LIMIT),
+    }, ['mode', 'opacity', 'start', 'end', 'stops']),
+    additionalProperties: false,
+  },
+  gradientStop: {
+    ...record({ position: number(0, 1), color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1) },
+      ['position', 'color', 'opacity']),
+    additionalProperties: false,
+  },
   stroke: record({
-    color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1), width: number(0, 4096), join: { const: 'ROUND' },
+    color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1), width: number(0, 4096), join: enumeration('ROUND', 'BEVEL'),
+    cap: enumeration('ROUND', 'SQUARE'),
+    dash: enumeration('DASHED', 'DOTTED'), dashProfile: enumeration('SHAPE', 'VECTOR'),
   }, ['color', 'opacity', 'width']),
   image: record({
-    id: assetId, mode: enumeration('FIT', 'FILL', 'CROP'), transform: ref('matrix'),
+    id: assetId, mode: enumeration('FIT', 'FILL', 'CROP'), transform: ref('matrix'), opacity: number(0, 1),
   }, ['id', 'mode']),
   text: record({
     value: string(64_000), base: ref('style'), runs: array(ref('run')),
@@ -184,7 +244,7 @@ const patterns = new Map();
 export function exchangeSchema() {
   const schema = {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    $id: 'urn:kartochnaya:figma-exchange:schema:1.1',
+    $id: 'urn:kartochnaya:figma-exchange:schema:1.2',
     title: 'КАРТОЧНАЯ ↔ Figma Exchange v1 ZIP JSON entries',
     anyOf: [ref('manifest'), ref('document')],
     $defs: definitions,
@@ -249,7 +309,7 @@ function shape(schema, value, path, context) {
   if (schema.oneOf) {
     objectValue(value, path);
     const kind = value.kind === 'text' ? 'textNode' : value.kind;
-    if (!['group', 'rect', 'ellipse', 'textNode'].includes(kind) || value.kind === 'textNode') {
+    if (!['group', 'rect', 'ellipse', 'vector', 'line', 'textNode'].includes(kind) || value.kind === 'textNode') {
       fail('node.kind-unsupported', path + '/kind');
     }
     return shape(definitions[kind], value, path, context);
@@ -318,8 +378,8 @@ export function readShape(kind, value, path, context) {
 export function checkEnvelope(envelope, context) {
   const { version, minReader, createdAt, requiredCapabilities, diagnostics } = envelope;
   if (version.major !== EXCHANGE_VERSION.major || minReader.major !== version.major ||
-      minReader.minor > version.minor || minReader.minor > TYPOGRAPHY_VERSION.minor) fail('version.unsupported', '/version');
-  if (version.minor > TYPOGRAPHY_VERSION.minor) warn(context, 'version.minor-forward', '/version');
+      minReader.minor > version.minor || minReader.minor > GRAPHICS_VERSION.minor) fail('version.unsupported', '/version');
+  if (version.minor > GRAPHICS_VERSION.minor) warn(context, 'version.minor-forward', '/version');
   const date = new Date(createdAt);
   if (!Number.isFinite(date.valueOf()) || date.toISOString() !== createdAt) fail('value.timestamp', '/createdAt');
   const seen = new Set();
@@ -329,12 +389,11 @@ export function checkEnvelope(envelope, context) {
     if (seen.has(capability)) fail('capability.duplicate', path);
     seen.add(capability);
   }
-  const needsProfile = PROFILE_CAPABILITIES.some(capability => seen.has(capability));
-  if (needsProfile && (minReader.minor < TYPOGRAPHY_VERSION.minor || version.minor < TYPOGRAPHY_VERSION.minor)) {
-    fail('capability.version', '/requiredCapabilities');
-  }
-  if (!needsProfile && minReader.minor === TYPOGRAPHY_VERSION.minor) fail('version.unsupported', '/version');
+  const profile = profileVersion(seen);
+  if (minReader.minor < profile.minor) fail('capability.version', '/requiredCapabilities');
+  if (minReader.minor > profile.minor) fail('version.unsupported', '/version');
   context.capabilities = seen;
+  context.profileMinor = minReader.minor;
   context.usedProfileCapabilities = new Set();
   requiredCapabilities.sort();
   cap(diagnostics.length + context.warnings.length, context.limits.diagnostics, '/diagnostics', 'diagnostics');

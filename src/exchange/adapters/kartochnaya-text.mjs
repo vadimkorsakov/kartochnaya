@@ -4,6 +4,7 @@ import { resolveTextCase, textGraphemes } from '../../model/text-case.mjs';
 import { normalizeTypography } from '../../model/text-typography.mjs';
 import { resolveRichTextStyle, richTextSpans, supportsHorizontalTextLayout } from '../../render/rich-text-layout.mjs';
 import { EXCHANGE_LIMITS } from '../data.mjs';
+import { robotoFaceName } from '../font-fallback.mjs';
 
 const coreFaces = Object.freeze({
   '400:normal': 'Regular', '400:italic': 'Italic',
@@ -20,8 +21,9 @@ function getFace(style, fonts, path, report) {
   const weight = fontWeight === 'normal' ? '400' : fontWeight === 'bold' ? '700' : fontWeight;
   const key = weight + ':' + fontStyle;
   const custom = fonts.custom.has(family.toLowerCase());
+  const builtin = family === 'Roboto' ? robotoFaceName(weight, fontStyle) : builtinFaces.get(family)?.[key];
   const face = fonts.resolve?.({ family, weight, style: fontStyle, custom }) ??
-    (!custom && !fonts.strict ? builtinFaces.get(family)?.[key] : undefined);
+    (!custom && !fonts.strict ? builtin : undefined);
   if (typeof face !== 'string' || !face.trim() || face.length > 200 || family.length > 200) {
     report.error('text.face-unresolved', path, (family + ' / ' + key).slice(0, 200));
     return { family, style: '' };
@@ -61,6 +63,7 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
   const baseCase = resolveTextCase(layer.textCase);
   const styleOf = (style, mode, text, at) => {
     if (style.strokeWidth > 0) report.error('text.stroke', at);
+    if (layer.fillType === 'gradient' && (style.underline || style.strikethrough)) report.error('text.gradient-decoration', at);
     if (style.baselineShift !== 'normal') report.error('text.baseline-shift', at);
     let underline;
     if (solid && style.underline) {

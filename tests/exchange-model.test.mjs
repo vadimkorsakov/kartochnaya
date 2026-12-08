@@ -8,6 +8,8 @@ import {
   EXCHANGE_FORMAT, EXCHANGE_VERSION, ExchangeError, decodeExchange, encodeExchange, exchangeSchema,
   normalizeExchange, validateExchange,
 } from '../src/exchange/index.mjs';
+import { writeZip } from '../src/exchange/zip.mjs';
+import { EXCHANGE_LIMITS } from '../src/exchange/data.mjs';
 
 const png = readFileSync(new URL('./fixtures/sample.png', import.meta.url));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -61,6 +63,28 @@ test('minimal template, empty node list, formal schema, and exact STORE/JSON rou
   }
   schema.$defs.document.required.length = 0;
   assert.ok(exchangeSchema().$defs.document.required.length > 0);
+});
+
+test('explicit font axes are rejected before a missing face can be substituted', () => {
+  const packet = changed(value => { slide(value).nodes = [texter()]; });
+  const encoded = encodeExchange(packet);
+  const files = new Map(Object.entries(unzipSync(encoded.bytes)));
+  const encoder = new TextEncoder(), decoder = new TextDecoder();
+  const [entry] = encoded.manifest.documents;
+  const document = JSON.parse(decoder.decode(files.get(entry.path)));
+  const font = document.slides[0].nodes[0].text.base.font;
+  font.family = 'Unavailable Font';
+  font.variationSettings = { wght: 725 };
+  const data = encoder.encode(JSON.stringify(document));
+  files.set(entry.path, data);
+  const manifest = JSON.parse(decoder.decode(files.get('manifest.json')));
+  manifest.documents[0].bytes = data.byteLength;
+  manifest.documents[0].sha256 = sha(data);
+  files.set('manifest.json', encoder.encode(JSON.stringify(manifest)));
+  const archive = writeZip(files, EXCHANGE_LIMITS);
+  assert.throws(() => decodeExchange(archive), error =>
+    error.diagnostic?.code === 'value.unexpected-field' &&
+    error.diagnostic.path.endsWith('/text/base/font/variationSettings'));
 });
 
 test('fixture parity includes accepted Figma Desktop edits, native contents, series and F0 template', () => {

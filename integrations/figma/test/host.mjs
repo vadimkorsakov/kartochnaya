@@ -1,3 +1,5 @@
+import { parseVectorPath, vectorBounds } from '../../../src/exchange/vector-path.mjs';
+
 const identity = () => [[1, 0, 0], [0, 1, 0]];
 const multiply = (a, b) => a.map(([x, y, z]) => [
   x * b[0][0] + y * b[1][0], x * b[0][1] + y * b[1][1], x * b[0][2] + y * b[1][2] + z,
@@ -30,7 +32,7 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
     const node = {
       type, id: 'n:' + ++sequence, name: type, visible: true, locked: false, removed: false,
       parent, children: [], width: 100, height: 100, relativeTransform: identity(),
-      opacity: 1, fills: [], strokes: [], strokeAlign: 'CENTER', strokeWeight: 1, strokeJoin: 'MITER', dashPattern: [],
+      opacity: 1, fills: [], strokes: [], strokeAlign: 'CENTER', strokeWeight: 1, strokeJoin: 'MITER', strokeCap: 'NONE', dashPattern: [],
       cornerRadius: 0, cornerSmoothing: 0, layoutMode: 'NONE', effects: [], blendMode: 'NORMAL',
       arcData: { startingAngle: 0, endingAngle: 2 * Math.PI, innerRadius: 0 }, clipsContent: true,
       characters: '', fontName: { family: 'Inter', style: 'Regular' }, fontSize: 12, letterSpacing: { unit: 'PIXELS', value: 0 },
@@ -114,6 +116,13 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
         const a = nativeOffset(this.characters, start), b = nativeOffset(this.characters, end);
         return this.listRanges.find(range => range.start <= a && b <= range.end)?.listSpacing ?? 0;
       },
+      getRangeIndentation(start, end) {
+        const a = nativeOffset(this.characters, start), b = nativeOffset(this.characters, end);
+        const listOptions = this.getRangeListOptions(start, end);
+        if (typeof listOptions === 'symbol') return mixed;
+        const range = this.listRanges.find(range => range.start <= a && b <= range.end);
+        return range?.indentation ?? (listOptions.type === 'NONE' ? 0 : 1);
+      },
       getStyledTextSegments(fields) {
         const styles = ['fontName', 'fontSize', 'fills', 'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
           'textDecorationSkipInk', 'textDecorationStyle', 'textDecorationColor'];
@@ -126,7 +135,14 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
           const end = points[index + 1];
           const run = this.runs.find(run => run.start <= start && end <= run.end);
           const list = this.listRanges.find(range => range.start <= start && end <= range.end);
-          return { ...base, listOptions: { type: 'NONE' }, indentation: 0, ...run, ...list, start, end };
+          const listOptions = list?.listOptions ?? { type: 'NONE' };
+          const indentation = list?.indentation ?? (listOptions.type === 'NONE' ? 0 : 1);
+          const segment = { ...base, ...run, listOptions, indentation, start, end };
+          if (segment.textDecoration === 'STRIKETHROUGH') {
+            segment.textDecorationStyle = 'SOLID';
+            segment.textDecorationColor = { value: 'AUTO' };
+          }
+          return segment;
         });
       },
     };
@@ -163,28 +179,41 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
     if (type === 'VECTOR') {
       Object.defineProperty(node, 'vectorPaths', {
         set([path]) {
-          const tokens = path.data.split(' ');
-          const point = () => ({ x: Number(tokens.shift()), y: Number(tokens.shift()) });
-          if (tokens.shift() !== 'M') throw new Error('Expected initial vector vertex');
-          const vertices = [point()], segments = [];
-          for (let command = tokens.shift(); command !== 'Z'; command = tokens.shift()) {
-            if (command !== 'L' && command !== 'Q') throw new Error('Unexpected vector command');
-            const control = command === 'Q' ? point() : undefined;
-            const end = point(), first = vertices[0], start = vertices.length - 1;
-            const segment = { start, end: end.x === first.x && end.y === first.y ? 0 : vertices.length };
-            const tangent = p => ({ x: (control.x - p.x) * 2 / 3, y: (control.y - p.y) * 2 / 3 });
-            if (control) {
-              segment.tangentStart = tangent(vertices[start]);
-              segment.tangentEnd = tangent(end);
+          const commands = parseVectorPath(path.data);
+          const vertices = [], segments = [], loops = [];
+          let start, current, loop;
+          for (const [command, ...values] of commands) {
+            if (command === 'M') {
+              start = current = vertices.length;
+              vertices.push({ x: values[0], y: values[1] });
+              loop = [];
+              continue;
             }
+            if (command === 'Z') {
+              if (current !== start) {
+                loop.push(segments.length);
+                segments.push({ start: current, end: start });
+              }
+              loops.push(loop);
+              continue;
+            }
+            const [x, y] = values.slice(-2);
+            const end = x === vertices[start].x && y === vertices[start].y ? start : vertices.length;
+            const segment = { start: current, end };
+            if (command === 'C') {
+              segment.tangentStart = { x: values[0] - vertices[current].x, y: values[1] - vertices[current].y };
+              segment.tangentEnd = { x: values[2] - x, y: values[3] - y };
+            }
+            if (end === vertices.length) vertices.push({ x, y });
+            loop.push(segments.length);
             segments.push(segment);
-            if (segment.end) vertices.push(end);
+            current = end;
           }
-          node.vectorNetwork = { vertices, segments, regions: [{
-            windingRule: path.windingRule, loops: [segments.map((_, i) => i)],
-            get fills() { return node.fills; },
+          node.vectorNetwork = { vertices, segments, regions: path.windingRule === 'NONE' ? [] : [{
+            windingRule: path.windingRule, loops, get fills() { return node.fills; },
           }] };
-          node.resize(Math.max(...vertices.map(p => p.x)), Math.max(...vertices.map(p => p.y)));
+          const { w, h } = vectorBounds(commands);
+          node.resize(w, h);
         },
       });
     }
@@ -209,7 +238,7 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
     showUI() {}, get currentPage() { return page; },
     on(type, callback) { handlers.set(type, callback); },
     createFrame: () => create('FRAME'), createRectangle: () => create('RECTANGLE'),
-    createEllipse: () => create('ELLIPSE'), createText: () => create('TEXT'), createVector: () => create('VECTOR'),
+    createLine: () => create('LINE'), createEllipse: () => create('ELLIPSE'), createText: () => create('TEXT'), createVector: () => create('VECTOR'),
     async listAvailableFontsAsync() { stats.fontsLists++; return fonts; },
     async loadFontAsync(font) {
       stats.loads.push(font);

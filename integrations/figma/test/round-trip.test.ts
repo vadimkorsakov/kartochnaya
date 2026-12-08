@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { encodeKartochnayaSnapshotWithImages } from '../../../src/exchange/adapters/kartochnaya-export.mjs';
 import { exchangeFontKey, planKartochnayaImport, stageKartochnayaDocuments } from '../../../src/exchange/adapters/kartochnaya-import.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
-import { EXCHANGE_LIMITS } from '../../../src/exchange/index.mjs';
+import { decodeExchange, EXCHANGE_LIMITS } from '../../../src/exchange/index.mjs';
 import { bytes, combined } from '../../../scripts/figma-f5a/fixtures.mjs';
 import { exportPackage } from '../src/export.ts';
 import { applyImport } from '../src/import.ts';
@@ -86,4 +86,125 @@ test('edited live Figma properties return through a template round-trip into an 
   assert.equal(changedText.fillOpacity, 40);
   assert.ok(Math.abs(changedText.lineHeight * changedText.fontSize - text.lineHeight.value) < 1e-8);
   assert.equal(JSON.stringify(combined), prior);
+});
+
+
+test('gradient text remains editable and preserves range styles in a clipped text box', async () => {
+  const local = {
+    id: 'gradient-text', title: 'Gradient text', type: 'template', width: 400, height: 300,
+    elements: [{
+      id: 'text', type: 'text', name: 'Gradient', visible: true, x: 15, y: 25, w: 240, h: 55,
+      text: 'Gradient 👩‍🚀\nSecond line', fontFamily: 'Arial', fontSize: 24, lineHeight: 1.15,
+      textRuns: [{ start: 0, end: 8, style: { fontWeight: '700' } }], exchangeTextClip: true,
+      fillType: 'gradient', gradientMode: 'linear', fillOpacity: 70,
+      gradientStart: { x: .1, y: .2 }, gradientEnd: { x: .8, y: .9 },
+      gradientStops: [{ pos: 0, color: '#6633cc', alpha: 30 }, { pos: 100, color: '#22cc55', alpha: 100 }],
+    }],
+  };
+  const encoded = await encodeKartochnayaSnapshotWithImages(local, { createdAt: '2026-12-01T00:00:00.000Z' });
+  assert.equal(encoded.ok, true, JSON.stringify(encoded.diagnostics));
+  const host = mockHost({ fontNames: fonts });
+  host.faults.textNaturalHeight = () => 110;
+  const native = await planImport(host.api, encoded.bytes, signal, () => {});
+  assert.deepEqual((await native.fonts.check([], signal)).missing, []);
+  assert.equal(applyImport(host.api, native, '', () => true, []).count, 1);
+  const [frame] = host.api.currentPage.children;
+  const [clip] = frame.children, [node] = clip.children;
+  assert.equal(node.type, 'TEXT');
+  assert.equal(node.height, 110);
+  assert.equal(node.fills[0].type, 'GRADIENT_LINEAR');
+  assert.equal(node.fills[0].opacity, .7);
+  assert.equal(node.getRangeFontName(0, 8).style, 'Bold');
+  const exported = await exportPackage(host.api, [frame], signal);
+  const [leaf] = decodeExchange(exported.bytes).value.documents[0].slides[0].nodes;
+  assert.equal(leaf.kind, 'text');
+  assert.equal(leaf.text.value, local.elements[0].text);
+  assert.ok(Math.abs(leaf.gradient.end[1] - .9) < 1e-10);
+  const review = await planKartochnayaImport(exported.bytes);
+  const faces = new Map(fonts.map(face => [exchangeFontKey(face), {
+    family: face.family, weight: face.style === 'Bold' ? 700 : 400, style: 'normal',
+  }]));
+  let id = 0;
+  const [editor] = await stageKartochnayaDocuments(review, {
+    projectId: 'target-project', generateId: () => 'copy-' + ++id, faces,
+  });
+  assert.equal(editor.elements[0].fillType, 'gradient');
+  assert.equal(editor.elements[0].fillOpacity, 70);
+  assert.equal(editor.elements[0].gradientStops[0].alpha, 30);
+  assert.equal(editor.elements[0].text, local.elements[0].text);
+  node.setRangeFills(0, 8, [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }]);
+  await assert.rejects(() => exportPackage(host.api, [frame], signal), { code: 'export.unsupported' });
+});
+
+test('simple effect parameters round-trip through native effects without flattening shapes', async () => {
+  const shape = { type: 'rect', visible: true, x: 7, y: 8, w: 56, h: 38, fillType: 'solid', fill: '#334455' };
+  const doc = {
+    id: 'fx', title: 'Effects', type: 'template', width: 120, height: 100,
+    elements: [
+      { ...shape, id: 'shadow', name: 'Shadow', effects: [{ type: 'dropShadow', radius: 4, color: '#424455', x: -3, y: 6, opacity: 37, spread: 0 }] },
+      { ...shape, id: 'blur', name: 'Blur', effects: [{ type: 'layerBlur', radius: 6.5 }] },
+      { ...shape, id: 'inner-shadow', name: 'Inner Shadow', effects: [{ type: 'innerShadow', radius: 0, x: -10, y: 4, opacity: 48, spread: 0 }] },
+    ],
+  };
+  const encoded = await encodeKartochnayaSnapshotWithImages(doc, { createdAt: '2026-12-01T00:00:00.000Z' });
+  assert.equal(encoded.ok, true, JSON.stringify(encoded.diagnostics));
+  const host = mockHost();
+  const plan = await planImport(host.api, encoded.bytes, signal, () => {});
+  assert.equal(applyImport(host.api, plan, '', () => true, []).count, 1);
+  const [frame] = host.api.currentPage.children;
+  const [shadow, blur, inner] = frame.children;
+  assert.equal(shadow.type, 'RECTANGLE');
+  assert.equal(shadow.effects[0].radius, 8);
+  assert.equal(blur.effects[0].radius, 13);
+  assert.deepEqual(inner.effects[0].offset, { x: 10, y: -4 });
+  shadow.effects = [{ ...shadow.effects[0], radius: 92, offset: { x: 2, y: -7 },
+    color: { r: 0.2, g: 0.4, b: 0.6, a: .8 }, spread: 13 }];
+  blur.effects = [{ ...blur.effects[0], radius: 240 }];
+  inner.effects = [{ ...inner.effects[0], radius: 36, offset: { x: -35, y: 36 } }];
+  const exported = await exportPackage(host.api, [frame], signal);
+  const packet = decodeExchange(exported.bytes).value;
+  assert.ok(packet.requiredCapabilities.includes('effect.extended'));
+  assert.ok(exported.diagnostics.some(warning => warning.code === 'effect.spread-edge' && warning.layerName === 'Shadow'));
+  const review = await planKartochnayaImport(exported.bytes);
+  let id = 0;
+  const [editor] = await stageKartochnayaDocuments(review, { projectId: 'target', generateId: () => 'fx-' + ++id });
+  assert.deepEqual(editor.elements[0].effects[0], {
+    id: 'exchange-effect', enabled: true, radius: 46, opacity: 80, type: 'dropShadow', color: '#336699', x: 2, y: -7, spread: 13,
+  });
+  assert.equal(editor.elements[1].effects[0].radius, 120);
+  assert.equal(editor.elements[2].effects[0].type, 'innerShadow');
+  assert.equal(editor.elements[2].effects[0].radius, 18);
+  assert.equal(editor.elements[2].effects[0].x, 35);
+  assert.equal(editor.elements[2].effects[0].y, -36);
+  assert.equal(review.diagnostics.filter(item => item.code === 'effect.soft-edge').length, 3);
+  const repacked = await encodeKartochnayaSnapshotWithImages(editor, { createdAt: '2026-12-01T00:00:00.000Z' });
+  assert.equal(repacked.ok, true, JSON.stringify(repacked.diagnostics));
+  assert.deepEqual(decodeExchange(repacked.bytes).value.documents[0].slides[0].nodes.map(node => node.effect),
+    packet.documents[0].slides[0].nodes.map(node => node.effect));
+  inner.effects[0].spread = 7;
+  await assert.rejects(() => exportPackage(host.api, [frame], signal), { code: 'export.effect-spread', layerName: 'Inner Shadow' });
+  inner.effects[0].spread = 0;
+  blur.effects[0].radius = 601;
+  await assert.rejects(() => exportPackage(host.api, [frame], signal), { code: 'export.effect-radius', layerName: 'Blur' });
+});
+
+test('reprojects the actual contour bounds of native polygons and stars', async () => {
+  const host = mockHost();
+  const frame = host.api.createFrame();
+  const polygon = host.api.createRectangle(), star = host.api.createRectangle();
+  Object.assign(polygon, { type: 'POLYGON', pointCount: 3, width: 160, height: 90 });
+  Object.assign(star, { type: 'STAR', pointCount: 5, innerRadius: .47, width: 160, height: 90 });
+  frame.appendChild(polygon);
+  frame.appendChild(star);
+  const pkg = await exportPackage(host.api, [frame], signal);
+  const [triangle, pentagram] = decodeExchange(pkg.bytes).value.documents[0].slides[0].nodes;
+  assert.equal(triangle.kind, 'vector');
+  assert.ok(Math.abs(triangle.w - 138.564) < .001);
+  assert.ok(Math.abs(triangle.h - 67.5) < .001);
+  assert.ok(Math.abs(pentagram.w - 152.169) < .001);
+  assert.ok(Math.abs(pentagram.h - 81.4058) < .001);
+  assert.match(pentagram.vector.data, /L 98\.185[\d.]* 27\.889/);
+  star.innerRadius = .33;
+  const edited = await exportPackage(host.api, [frame], signal);
+  assert.notEqual(decodeExchange(edited.bytes).value.documents[0].slides[0].nodes[1].vector.data, pentagram.vector.data);
 });

@@ -1,5 +1,6 @@
 import type { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
+import { robotoFallbacks } from '../../../src/exchange/font-fallback.mjs';
 import { asDiagnostic, checkpoint, fontKey, GateError, rigid, type AbortSignal, type Diagnostic, type Font, type Node, type Packet } from './model.ts';
 import { decodeRaster } from './raster.ts';
 import { FONT_FACES, LIMITS, type Mapping, type Metric, type Missing, type Summary } from './protocol.ts';
@@ -21,6 +22,7 @@ export function contextKey(api: PluginAPI) {
 export class FontPlan {
   private available?: Map<string, Font>;
   private loaded = new Map<string, boolean>();
+  private automatic = new Map<string, Font>();
   readonly missing = new Map<string, Missing>();
   readonly resolved = new Map<string, Font>();
   loads = 0;
@@ -43,15 +45,23 @@ export class FontPlan {
     return this.loaded.get(key);
   }
 
-  async check(mappings: Mapping[], signal: AbortSignal): Promise<{ missing: Missing[]; diagnostics: Diagnostic[] }> {
+  search(query: string) {
+    const words = query.toLowerCase().trim().split(/\s+/);
+    return [...this.available?.values() ?? []].filter(({ family, style }) =>
+      words.every(word => (family + ' ' + style).toLowerCase().includes(word))).slice(0, 60);
+  }
+
+  async check(mappings: Mapping[], signal: AbortSignal): Promise<{ missing: Missing[]; diagnostics: Diagnostic[]; substitutions: Mapping[] }> {
     if (!this.requested.size) {
       if (mappings.length) throw new GateError('font.mapping');
-      return { missing: [], diagnostics: [] };
+      return { missing: [], diagnostics: [], substitutions: [] };
     }
     if (!this.available) {
       const inventory = await this.api.listAvailableFontsAsync();
       checkpoint(signal);
-      this.available = new Map(inventory.map(({ fontName: { family, style } }) => {
+      this.available = new Map(inventory.filter(({ fontName }) =>
+        fontName.family.length > 0 && fontName.family.length <= 200 &&
+        fontName.style.length > 0 && fontName.style.length <= 200).map(({ fontName: { family, style } }) => {
         const font = { family, style };
         return [fontKey(font), font];
       }));
@@ -71,6 +81,7 @@ export class FontPlan {
     }
     const missing: Missing[] = [];
     const diagnostics: Diagnostic[] = [];
+    const substitutions: Mapping[] = [];
     this.resolved.clear();
     for (const [key, face] of this.requested) {
       const absent = this.missing.get(key);
@@ -78,7 +89,15 @@ export class FontPlan {
         this.resolved.set(key, face);
         continue;
       }
-      const substitute = selected.get(key);
+      let substitute = selected.get(key);
+      if (!substitute) {
+        substitute = this.automatic.get(key);
+        if (!substitute) for (const candidate of robotoFallbacks(face.style, [...this.available.values()]) as Font[]) {
+          if (!await this.ensure(candidate, signal)) continue;
+          this.automatic.set(key, substitute = candidate);
+          break;
+        }
+      }
       if (!substitute) {
         missing.push(absent);
         continue;
@@ -89,10 +108,11 @@ export class FontPlan {
         continue;
       }
       this.resolved.set(key, substitute);
+      substitutions.push({ from: face, to: substitute });
       diagnostics.push({ code: 'font.substituted', path: '', detail:
         (face.family + ' / ' + face.style + ' → ' + substitute.family + ' / ' + substitute.style).slice(0, 320) });
     }
-    return { missing, diagnostics };
+    return { missing, diagnostics, substitutions };
   }
 }
 
@@ -130,7 +150,6 @@ export async function planImport(api: PluginAPI, bytes: Uint8Array, signal: Abor
         if (faces.size > FONT_FACES) throw new GateError('font.face-budget', path);
       }
     } else {
-      if (item.image?.mode === 'CROP') throw new GateError('projection.crop', path);
       if (item.image && item.fill) throw new GateError('projection.paint-stack', path);
     }
   };

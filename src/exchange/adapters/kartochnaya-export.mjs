@@ -3,6 +3,8 @@ import { clamp } from '../../core/primitives.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
 import { projectTextLayer } from './kartochnaya-text.mjs';
 import { projectImageLayer, materializeImages } from './kartochnaya-raster.mjs';
+import { projectEffect } from './kartochnaya-effects.mjs';
+import { projectGradient } from './kartochnaya-gradient.mjs';
 import { projectCatalogueGeometry } from './catalogue-geometry.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
 import {
@@ -36,7 +38,7 @@ function collect() {
   };
 }
 
-function selectedCanvas(snapshot, slideIndex, report) {
+function selectedCanvas(snapshot, slideIndex, report, allSlides) {
   const wrapped = record(snapshot) && (Object.hasOwn(snapshot, 'format') || Object.hasOwn(snapshot, 'document'));
   const document = wrapped && snapshot.format === 'kartochnaya-v1' ? snapshot.document : wrapped ? null : snapshot;
   const path = '/document';
@@ -92,7 +94,7 @@ function selectedCanvas(snapshot, slideIndex, report) {
     report.error('snapshot.title', path + '/title');
     return;
   }
-  if (slides.length > 1) report.warn('snapshot.single-canvas', path + '/slides', String(index + 1) + '/' + slides.length);
+  if (slides.length > 1 && !allSlides) report.warn('snapshot.single-canvas', path + '/slides', String(index + 1) + '/' + slides.length);
   const slideId = meta?.id ?? (slides.length ? document.id + '.slide-' + (index + 1) : document.id);
   return {
     document, kind, title, name, slideId, canvasPath, width, height, elements, groups,
@@ -145,14 +147,14 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     return;
   }
   const vector = layer.type === 'vector';
-  const geometry = vector ? projectCatalogueGeometry(layer, path, report) : layer;
+  const geometry = vector ? projectCatalogueGeometry(layer, path, report, textUsage) : layer;
   if (!geometry) return;
   const { type } = geometry;
   const raster = sources && type === 'raster';
   const photo = sources && type === 'image';
   // The actual editor stores ellipses (even non-circular ones) as 'circle'.
   // The legacy alias falls through to a rectangle in today's painter.
-  if (!raster && !photo && !['rect', 'circle', 'text'].includes(type)) {
+  if (!raster && !photo && !['rect', 'circle', 'text', 'vector', 'line'].includes(type)) {
     const code = type === 'ellipse' ? 'layer.legacy-ellipse' : 'layer.unsupported';
     report.error(code, path + '/type', typeof type === 'string' ? type.slice(0, 100) : undefined);
   }
@@ -162,17 +164,19 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   if (layer.layerMaskSrc || layer.clipped || layer.clipBaseId || layer.pathBoundary?.sourceId || layer.erasePaths?.length) {
     report.error('layer.mask-or-link', path);
   }
+  const effectShape = ['rect', 'circle', 'vector'].includes(type);
   if (layer.isFxRegion || layer.mobileGlow || layer.mobileBackground || layer.mobileArcRadius ||
-      (layer.effects != null && (!Array.isArray(layer.effects) || layer.effects.some(effect => effect?.enabled !== false)))) {
+      (layer.effects != null && (!Array.isArray(layer.effects) || (!effectShape && layer.effects.some(effect => effect?.enabled !== false))))) {
     report.error('layer.effects', path);
   }
   if (layer.blendMode && layer.blendMode !== 'normal' && layer.blendMode !== 'source-over') {
     report.error('layer.blend', path + '/blendMode');
   }
-  const paint = layer.fillType ?? 'solid';
-  const imagePaint = raster || sources && !vector && !layer.quadraticCorners &&
-    paint === 'image' && (photo || type === 'rect' || type === 'circle');
-  if (!imagePaint && paint !== 'solid' && paint !== 'none') report.error('paint.unsupported', path + '/fillType');
+  const paint = type === 'line' ? 'none' : layer.fillType ?? 'solid';
+  const imagePaint = raster || sources && !geometry.quadraticCorners &&
+    paint === 'image' && (photo || type === 'rect' || type === 'circle' || type === 'vector');
+  const gradient = paint === 'gradient' && ['rect', 'circle', 'vector', 'text'].includes(type);
+  if (!imagePaint && !gradient && paint !== 'solid' && paint !== 'none') report.error('paint.unsupported', path + '/fillType');
 
   if (type === 'circle' && Math.min(geometry.w, geometry.h) < 2) {
     report.error('geometry.minimum-ellipse', path, 'Canvas radius floor is 1 px');
@@ -183,13 +187,25 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   if (vector) {
     // Translate the contour's origin in layer coordinates, retaining the
     // rotation and reflection about the original layer frame.
-    for (const axis of transform) axis[2] += axis[0] * geometry.dx + axis[1] * geometry.dy;
+    for (const axis of transform) {
+      const [a, b] = axis;
+      axis[2] += a * geometry.dx + b * geometry.dy;
+      if (geometry.direction) {
+        const [u, v] = geometry.direction;
+        axis[0] = a * u + b * v;
+        axis[1] = -a * v + b * u;
+      }
+    }
   }
   const result = {
-    ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : type === 'text' ? 'text' : 'rect',
+    ...common(layer, path, report), kind: type === 'circle' ? 'ellipse' : photo || raster || type === 'rect' ? 'rect' : type,
     w: geometry.w, h: geometry.h, transform, opacity,
   };
+  if (geometry.vector) result.vector = geometry.vector;
   if (vector) result.visible = layer.visible === true;
+  if (gradient) {
+    result.gradient = projectGradient(layer, geometry, guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report), path, report);
+  }
   if (type === 'text') {
     const text = projectTextLayer(layer, path, report, fonts, textUsage, (style, at) =>
       solid(style.textColor, guardedAlpha(style.fillOpacity, at + '/fillOpacity', report), at + '/textColor', report, true));
@@ -198,11 +214,9 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   }
   if (imagePaint) {
     result.visible = layer.visible === true;
-    projectImageLayer(layer, result, path, report, sources);
+    const imageOpacity = raster ? 1 : guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report);
+    projectImageLayer(layer, result, geometry, imageOpacity, path, report, sources);
     if (raster) return result; // The raster painter stretches pixels and skips shape fills, corners and strokes.
-    const imageOpacity = guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report);
-    if (imageOpacity !== 1 && (layer.strokeWidth ?? 0) > 0) report.error('image.opacity-with-stroke', path);
-    result.opacity *= imageOpacity;
   } else if (paint === 'solid') {
     result.fill = solid(layer.fill || '#eeeeee', guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report),
       path + '/fill', report, true);
@@ -210,14 +224,23 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   const width = layer.strokeWidth ?? 0;
   if (!Number.isFinite(width) || width < 0) report.error('geometry.stroke-width', path + '/strokeWidth');
   if (width > 0) {
-    if (layer.strokeStyle && layer.strokeStyle !== 'solid') report.error('paint.stroke-style', path + '/strokeStyle');
+    const style = layer.strokeStyle ?? 'solid';
+    const join = layer.strokeJoin ?? (vector ? 'round' : 'miter');
+    const cap = style === 'dotted' ? 'round' : layer.strokeCap ?? (type === 'line' ? 'round' : 'butt');
+    const profile = layer.strokeDashProfile ?? (vector ? 'vector' : 'shape');
+    if (!['solid', 'dashed', 'dotted'].includes(style)) report.error('paint.stroke-style', path + '/strokeStyle');
+    if (!['miter', 'round', 'bevel'].includes(join)) report.error('paint.stroke-join', path + '/strokeJoin');
+    if (!['butt', 'round', 'square'].includes(cap)) report.error('paint.stroke-cap', path + '/strokeCap');
+    if (!['shape', 'vector'].includes(profile)) report.error('paint.stroke-style', path + '/strokeDashProfile');
     result.stroke = {
       ...solid(layer.stroke || (vector ? '#111111' : '#ffffff'),
         guardedAlpha(layer.strokeOpacity, path + '/strokeOpacity', report), path + '/stroke', report),
       width,
-      ...((vector || layer.strokeJoin === 'round') && { join: 'ROUND' }),
+      ...(join !== 'miter' && { join: join.toUpperCase() }),
+      ...(cap !== 'butt' && { cap: cap.toUpperCase() }),
+      ...(style !== 'solid' && { dash: style.toUpperCase(), dashProfile: profile.toUpperCase() }),
     };
-    if (opacity > 0 && opacity < 1 && result.fill?.opacity > 0 && result.stroke.opacity > 0) {
+    if (opacity > 0 && opacity < 1 && (result.fill ?? result.gradient)?.opacity > 0 && result.stroke.opacity > 0) {
       report.warn('paint.opacity-overlap', path);
     }
   }
@@ -229,11 +252,14 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   if (imagePaint && opacity > 0 && opacity < 1 && result.stroke?.opacity > 0) {
     report.warn('paint.opacity-overlap', path);
   }
+  if (effectShape && Array.isArray(layer.effects) && layer.effects.length) {
+    const effect = projectEffect(layer.effects, result, path, report);
+    if (effect) result.effect = effect;
+  }
   return result;
 }
 
-function groupTree(elements, groups, path, report, fonts, sources) {
-  const textUsage = { units: 0, sourceRuns: 0, runs: 0 };
+function groupTree(elements, groups, path, report, fonts, sources, textUsage) {
   const root = [];
   const byGroup = new Map(), ids = new Set();
   const reserve = (entry, at) => {
@@ -308,34 +334,47 @@ function groupTree(elements, groups, path, report, fonts, sources) {
   return root;
 }
 
-function projectSnapshot(snapshot, { createdAt, slideIndex, resolveFontFace, strictFontFaces } = {}, sources) {
+function projectSnapshot(snapshot, { createdAt, slideIndex, allSlides = false, resolveFontFace, strictFontFaces } = {}, sources) {
   const report = collect();
-  const canvas = selectedCanvas(snapshot, slideIndex, report);
-  if (!canvas) return { report };
-  const { document, kind, title, name, slideId, canvasPath, width, height, elements, groups } = canvas;
-
-  // Reuse the current model's canvas limits and shape checks on the selected
-  // scope. Its tolerant link warnings are handled by the adapter's strict graph.
-  const model = { id: document.id, width, height, elements, groups };
-  const integrity = analyzeProject({ id: 'snapshot' }, [model]);
-  for (const { code, path } of integrity.errors) {
-    report.error('snapshot.' + code, canvasPath, path.slice(0, 200));
+  const active = selectedCanvas(snapshot, slideIndex, report, allSlides);
+  if (!active) return { report };
+  const { document, kind, title } = active;
+  const canvases = allSlides && kind === 'card' && document.slides?.length > 1
+    ? document.slides.map((_, index) => selectedCanvas(snapshot, index, report, true)) : [active];
+  if (report.failed()) return { report };
+  const nodeLimit = sources ? FIGMA_EXCHANGE_LIMITS.nodes : EXCHANGE_LIMITS.nodes;
+  if (canvases.reduce((count, canvas) => count + canvas.elements.length + canvas.groups.length, 0) > nodeLimit) {
+    report.error('graph.node-budget', '/document/slides');
+    return { report };
   }
+
   const custom = new Set();
   if (Array.isArray(snapshot.fonts)) {
     for (const font of snapshot.fonts) {
       if (typeof font?.family === 'string') custom.add(font.family.toLowerCase());
     }
   }
-  const nodes = groupTree(elements, groups, canvasPath, report, { custom, resolve: resolveFontFace, strict: strictFontFaces }, sources);
-  const background = solid(canvas.background, guardedAlpha(canvas.backgroundAlpha, canvasPath + '/backgroundAlpha', report),
-    canvasPath + '/background', report);
-  const documents = [{ id: document.id, name: title, kind, slides: [{ id: slideId, name, width, height, background, nodes }] }];
+  const fonts = { custom, resolve: resolveFontFace, strict: strictFontFaces };
+  const textUsage = { units: 0, sourceRuns: 0, runs: 0, vectorCommands: 0 };
+  const slides = canvases.map(canvas => {
+    const { name, slideId, canvasPath, width, height, elements, groups } = canvas;
+    // The tolerant editor validator is supplemented by strict graph checks.
+    const model = { id: document.id, width, height, elements, groups };
+    const integrity = analyzeProject({ id: 'snapshot' }, [model]);
+    for (const { code, path } of integrity.errors) {
+      report.error('snapshot.' + code, canvasPath, path.slice(0, 200));
+    }
+    const nodes = groupTree(elements, groups, canvasPath, report, fonts, sources, textUsage);
+    const background = solid(canvas.background, guardedAlpha(canvas.backgroundAlpha, canvasPath + '/backgroundAlpha', report),
+      canvasPath + '/background', report);
+    return { id: slideId, name, width, height, background, nodes };
+  });
+  const documents = [{ id: document.id, name: title, kind, slides }];
   return {
     report,
     value: {
       format: EXCHANGE_FORMAT, ...typographyEnvelope(documents), createdAt,
-      producer: { id: 'kartochnaya', version: sources ? 'f5a.1' : 'f4a.1' }, diagnostics: report.result(),
+      producer: { id: 'kartochnaya', version: sources ? 'f6-ext' : 'f4a.1' }, diagnostics: report.result(),
       documents, assets: [],
     },
   };
@@ -371,10 +410,13 @@ export async function encodeKartochnayaSnapshotWithImages(snapshot, options = {}
   try {
     value.assets = await materializeImages(sources, options, report);
     const imageCapabilities = new Set(value.assets.map(asset => asset.mime === 'image/png' ? 'raster.png' : 'raster.jpeg'));
-    value.requiredCapabilities.push(...imageCapabilities);
+    Object.assign(value, typographyEnvelope(value.documents, [...value.requiredCapabilities, ...imageCapabilities]));
     value.diagnostics = report.result();
     const result = encodeExchange(value, { limits: FIGMA_EXCHANGE_LIMITS });
-    return { ok: true, ...result, diagnostics: [...value.diagnostics, ...result.warnings] };
+    return {
+      ok: true, ...result, diagnostics: [...value.diagnostics, ...result.warnings],
+      slides: value.documents[0].slides.map(({ name, width, height }) => ({ name, width, height })),
+    };
   } catch (error) {
     if (!(error instanceof ExchangeError)) throw error;
     return { ok: false, diagnostics: [...report.result(), error.diagnostic] };

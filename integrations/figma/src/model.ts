@@ -2,6 +2,10 @@ import { ExchangeError } from '../../../src/exchange/index.mjs';
 
 export type Matrix = [[number, number, number], [number, number, number]];
 export type Solid = { color: string; opacity: number };
+export type Gradient = {
+  mode: 'LINEAR' | 'RADIAL'; start: [number, number]; end: [number, number]; opacity: number;
+  stops: (Solid & { position: number })[];
+};
 export type Font = { family: string; style: string };
 export type TextStyle = {
   font: Font; size: number; fill?: Solid; lineHeight: 'auto' | number; letterSpacing: number;
@@ -16,14 +20,22 @@ export type Text = {
 };
 type Common = { id: string; name: string; visible: boolean; locked: boolean };
 type Leaf = Common & { w: number; h: number; transform: Matrix; opacity: number };
-export type ImageRef = { id: string; mode: 'FIT' | 'FILL' | 'CROP'; transform?: Matrix };
+export type ImageRef = { id: string; mode: 'FIT' | 'FILL' | 'CROP'; transform?: Matrix; opacity?: number };
 export type Shape = Leaf & {
-  kind: 'rect' | 'ellipse'; fill?: Solid; stroke?: Solid & { width: number; join?: 'ROUND' };
+  kind: 'rect' | 'ellipse' | 'vector' | 'line'; fill?: Solid; gradient?: Gradient;
+  stroke?: Solid & {
+    width: number; join?: 'ROUND' | 'BEVEL'; cap?: 'ROUND' | 'SQUARE';
+    dash?: 'DASHED' | 'DOTTED'; dashProfile?: 'SHAPE' | 'VECTOR';
+  };
+  effect?: { kind: 'LAYER_BLUR'; radius: number } |
+    { kind: 'DROP_SHADOW' | 'INNER_SHADOW'; radius: number; offset: [number, number]; color: string; opacity: number; spread?: number };
+  vector?: { data: string; winding: WindingRule };
   corner?: number; quadraticCorners?: [number, number]; image?: ImageRef;
 };
-export type Node = (Common & { kind: 'group'; children: Node[] }) | Shape | (Leaf & { kind: 'text'; text: Text });
+export type Node = (Common & { kind: 'group'; children: Node[] }) | Shape | (Leaf & { kind: 'text'; text: Text; gradient?: Gradient });
 export type Slide = { id: string; name: string; width: number; height: number; background?: Solid; nodes: Node[] };
 export const TEMPLATE_FRAME = 'kartofx-template';
+export const SERIES_FRAME = 'kartofx-series';
 export type Document = { id: string; name: string; kind: 'card' | 'template'; slides: Slide[] };
 export type Asset = { id: string; mime: 'image/png' | 'image/jpeg'; bytes: Uint8Array; width: number; height: number };
 export type Diagnostic = { code: string; path: string; detail?: string; layerName?: string };

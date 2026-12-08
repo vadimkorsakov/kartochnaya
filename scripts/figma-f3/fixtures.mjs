@@ -79,7 +79,7 @@ const unsupported = doc('unsupported', 'F3 · Ограничения', canvas('u
   layer('supported'),
   layer('text', { type: 'text', text: 'Тестовый текст', fontFamily: 'Arial', fontSize: 22, autoFontSize: true }),
   layer('image', { type: 'image', imageSrc: 'data:image/png;base64,', fillType: 'image' }),
-  layer('vector', { type: 'vector', vectorD: 'M 0 0 L 10 0 L 10 10 Z' }),
+  layer('vector', { type: 'vector', vectorD: 'M 0 0 L 10 0 L NaN 10 Z' }),
   layer('gradient', { fillType: 'gradient', fill2: '#da4326' }),
   layer('mask', { x: 119, clipped: true, clipBaseId: 'supported' }),
   layer('fx', { y: 112, effects: [{ type: 'shadow', enabled: true, radius: 5 }], blendMode: 'multiply' }),

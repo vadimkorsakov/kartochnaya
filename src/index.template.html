@@ -11,6 +11,7 @@
   <title>Карточная · v0.45</title>
 <style id="v044-fixes">{{KARTOCHNAYA:LEGACY_02_CSS}}</style>
 <style id="mobile-rich-text-style">{{KARTOCHNAYA:MOBILE_RICH_TEXT_CSS}}</style>
+<style id="roboto-style">{{KARTOCHNAYA:ROBOTO_CSS}}</style>
 </head>
 <body>
 <nav id="documentTabs" class="document-tabs-bar" aria-label="Открытые макеты">
@@ -294,7 +295,8 @@
 <dialog id="figmaExchangeDialog" class="backup-dialog" aria-labelledby="figmaExchangeTitle">
  <header class="backup-header"><h2 id="figmaExchangeTitle"></h2><button class="backup-close" id="figmaExchangeClose" type="button" aria-label="Закрыть">×</button></header>
  <div class="backup-content">
-  <ul id="figmaExchangeItems"></ul>
+  <div id="figmaExchangeScope" hidden><label for="figmaExchangeScopeSelect">Холсты для экспорта</label><select id="figmaExchangeScopeSelect"><option value="current">Текущая карточка</option><option value="series">Вся серия</option></select></div>
+ <ul id="figmaExchangeItems"></ul>
   <div id="figmaExchangeDestination" hidden><label for="figmaExchangeProject">Проект назначения</label><select id="figmaExchangeProject"></select></div>
   <div id="figmaExchangeFonts"></div>
   <ul id="figmaExchangeIssues" hidden></ul>

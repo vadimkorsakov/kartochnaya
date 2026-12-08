@@ -21,7 +21,8 @@ async function openSelectedTextAndFonts(page){
  await page.locator('#mobilePropertyUI [data-mp-action=expand]').tap();
  const list=page.locator('#mobilePropertyUI .mp-font-scroll');
  await expect(list).toBeVisible();
- await expect(list.locator('.mp-font-row')).toHaveCount(9);
+ await expect(list.locator('.mp-font-row')).toHaveCount(10);
+ await expect(list.locator('[data-mp-font="Roboto"]')).toBeVisible();
  return list;
 }
 const top=list=>list.evaluate(el=>el.scrollTop);
@@ -57,7 +58,7 @@ test('changing the category and font search resets the mobile list scroll to its
  expect(await top(list)).toBe(0);
 
  await page.locator('#mobilePropertyUI [data-mp-font-category]').selectOption('all');
- await expect(list.locator('.mp-font-row')).toHaveCount(9);
+ await expect(list.locator('.mp-font-row')).toHaveCount(10);
  expect(await top(list)).toBe(0);
  await list.evaluate(el=>{el.scrollTop=el.scrollHeight});
  expect(await top(list)).toBeGreaterThan(0);

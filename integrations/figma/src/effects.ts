@@ -1,4 +1,4 @@
-import { EFFECT_RADIUS_LIMIT } from '../../../src/exchange/contract.mjs';
+import { LAYER_BLUR_RADIUS_LIMIT, SHADOW_RADIUS_LIMIT, SHADOW_SPREAD_LIMIT } from '../../../src/exchange/contract.mjs';
 import { colorHex } from './gradient.ts';
 import { GateError, type Shape } from './model.ts';
 
@@ -10,26 +10,40 @@ export function readEffect(effects: readonly Effect[], item: Shape, path: string
   const visible = effects.filter(effect => effect.visible);
   if (!visible.length) return;
   const [effect] = visible;
-  if (visible.length !== 1 || (effect.type !== 'DROP_SHADOW' && effect.type !== 'INNER_SHADOW' && effect.type !== 'LAYER_BLUR')) {
-    throw new GateError('export.effect', path, 'effect stack or type');
-  }
+  const reject = (reason: string, field: string, detail: string): never => {
+    throw new GateError('export.effect-' + reason, field ? path + '/' + field : path, detail);
+  };
+  if (visible.length !== 1) reject('stack', '', 'active = ' + visible.length + ' · max 1');
+  if (effect.type !== 'DROP_SHADOW' && effect.type !== 'INNER_SHADOW' && effect.type !== 'LAYER_BLUR')
+    return reject('type', 'type', effect.type);
   const radius = effect.radius / 2;
-  if (!Number.isFinite(radius) || radius < 0 || radius > EFFECT_RADIUS_LIMIT) throw new GateError('export.effect', path, 'blur radius');
+  const limit = effect.type === 'LAYER_BLUR' ? LAYER_BLUR_RADIUS_LIMIT : SHADOW_RADIUS_LIMIT;
+  if (!Number.isFinite(radius) || radius < 0 || radius > limit)
+    reject('radius', 'radius', effect.radius + ' px · Figma 0–' + limit * 2 + ' px');
   if (effect.type !== 'DROP_SHADOW' && effect.type !== 'INNER_SHADOW') {
-    if (effect.blurType === 'PROGRESSIVE') throw new GateError('export.effect', path, 'progressive blur');
+    if (effect.blurType === 'PROGRESSIVE') reject('blur', 'blurType', effect.blurType);
     return { kind: 'LAYER_BLUR', radius };
   }
-  if (!ancestorAxesMatch || effect.blendMode !== 'NORMAL' || effect.spread ||
-      item.opacity !== 1 || item.fill?.opacity !== 1 || (item.stroke && item.stroke.opacity !== 1) ||
-      Math.max(Math.abs(effect.offset.x), Math.abs(effect.offset.y)) > 500) {
-    throw new GateError('export.effect', path, 'shadow spread, paint or coordinates');
-  }
+  const spread = effect.spread ?? 0;
+  const spreadLimit = effect.type === 'DROP_SHADOW' ? SHADOW_SPREAD_LIMIT : 0;
+  if (!Number.isInteger(spread) || spread < 0 || spread > spreadLimit)
+    reject('spread', 'spread', spread + ' px · 0–' + spreadLimit + ' px (целые)');
+  if (effect.blendMode !== 'NORMAL') reject('blend', 'blendMode', effect.blendMode);
+  if (!ancestorAxesMatch) reject('transform', '', 'parent axes ≠ canvas axes');
+  if (item.opacity !== 1 || item.fill?.opacity !== 1 || (item.stroke && item.stroke.opacity !== 1))
+    reject('silhouette', '', 'layer=' + item.opacity + ', fill=' + (item.fill?.opacity ?? 'non-solid') +
+      ', stroke=' + (item.stroke?.opacity ?? 'none') + ' · 1');
+  const { x, y } = effect.offset;
+  if (![x, y].every(Number.isFinite) || Math.max(Math.abs(x), Math.abs(y)) > 500)
+    reject('offset', 'offset', 'X=' + x + ', Y=' + y + ' px · ±500 px');
+  if (!Number.isFinite(effect.color.a) || effect.color.a < 0 || effect.color.a > 1)
+    reject('alpha', 'color/a', effect.color.a + ' · 0–1');
   // Canvas subtracts the source translated against the inner offset.
   // Figma translates it in the opposite direction before subtraction.
   const sign = effect.type === 'INNER_SHADOW' ? -1 : 1;
   return {
     kind: effect.type, radius, offset: [sign * effect.offset.x, sign * effect.offset.y],
-    color: colorHex(effect.color), opacity: effect.color.a,
+    color: colorHex(effect.color), opacity: effect.color.a, ...(spread && { spread }),
   };
 }
 
@@ -40,7 +54,7 @@ export function writeEffect(effect: EffectSpec): Effect {
   const sign = effect.kind === 'INNER_SHADOW' ? -1 : 1;
   const channel = (offset: number) => parseInt(effect.color.slice(offset, offset + 2), 16) / 255;
   return {
-    type: effect.kind, radius, visible: true, offset: { x: sign * x, y: sign * y }, spread: 0, blendMode: 'NORMAL',
+    type: effect.kind, radius, visible: true, offset: { x: sign * x, y: sign * y }, spread: effect.spread ?? 0, blendMode: 'NORMAL',
     ...(effect.kind === 'DROP_SHADOW' && { showShadowBehindNode: true }),
     color: { r: channel(1), g: channel(3), b: channel(5), a: effect.opacity },
   };

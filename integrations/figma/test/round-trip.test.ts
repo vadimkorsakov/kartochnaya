@@ -157,21 +157,35 @@ test('simple effect parameters round-trip through native effects without flatten
   assert.equal(shadow.effects[0].radius, 8);
   assert.equal(blur.effects[0].radius, 13);
   assert.deepEqual(inner.effects[0].offset, { x: 10, y: -4 });
-  shadow.effects = [{ ...shadow.effects[0], radius: 10, offset: { x: 2, y: -7 } }];
+  shadow.effects = [{ ...shadow.effects[0], radius: 92, offset: { x: 2, y: -7 },
+    color: { r: 0.2, g: 0.4, b: 0.6, a: .8 }, spread: 13 }];
+  blur.effects = [{ ...blur.effects[0], radius: 240 }];
+  inner.effects = [{ ...inner.effects[0], radius: 36, offset: { x: -35, y: 36 } }];
   const exported = await exportPackage(host.api, [frame], signal);
+  const packet = decodeExchange(exported.bytes).value;
+  assert.ok(packet.requiredCapabilities.includes('effect.extended'));
+  assert.ok(exported.diagnostics.some(warning => warning.code === 'effect.spread-edge' && warning.layerName === 'Shadow'));
   const review = await planKartochnayaImport(exported.bytes);
   let id = 0;
   const [editor] = await stageKartochnayaDocuments(review, { projectId: 'target', generateId: () => 'fx-' + ++id });
   assert.deepEqual(editor.elements[0].effects[0], {
-    id: 'exchange-effect', enabled: true, radius: 5, opacity: 37, type: 'dropShadow', color: '#424455', x: 2, y: -7, spread: 0,
+    id: 'exchange-effect', enabled: true, radius: 46, opacity: 80, type: 'dropShadow', color: '#336699', x: 2, y: -7, spread: 13,
   });
-  assert.equal(editor.elements[1].effects[0].radius, 6.5);
+  assert.equal(editor.elements[1].effects[0].radius, 120);
   assert.equal(editor.elements[2].effects[0].type, 'innerShadow');
-  assert.equal(editor.elements[2].effects[0].x, -10);
-  assert.equal(editor.elements[2].effects[0].y, 4);
-  assert.equal(review.diagnostics.filter(item => item.code === 'effect.soft-edge').length, 2);
-  shadow.effects[0].spread = 7;
-  await assert.rejects(() => exportPackage(host.api, [frame], signal), { code: 'export.effect' });
+  assert.equal(editor.elements[2].effects[0].radius, 18);
+  assert.equal(editor.elements[2].effects[0].x, 35);
+  assert.equal(editor.elements[2].effects[0].y, -36);
+  assert.equal(review.diagnostics.filter(item => item.code === 'effect.soft-edge').length, 3);
+  const repacked = await encodeKartochnayaSnapshotWithImages(editor, { createdAt: '2026-12-01T00:00:00.000Z' });
+  assert.equal(repacked.ok, true, JSON.stringify(repacked.diagnostics));
+  assert.deepEqual(decodeExchange(repacked.bytes).value.documents[0].slides[0].nodes.map(node => node.effect),
+    packet.documents[0].slides[0].nodes.map(node => node.effect));
+  inner.effects[0].spread = 7;
+  await assert.rejects(() => exportPackage(host.api, [frame], signal), { code: 'export.effect-spread', layerName: 'Inner Shadow' });
+  inner.effects[0].spread = 0;
+  blur.effects[0].radius = 601;
+  await assert.rejects(() => exportPackage(host.api, [frame], signal), { code: 'export.effect-radius', layerName: 'Blur' });
 });
 
 test('reprojects the actual contour bounds of native polygons and stars', async () => {

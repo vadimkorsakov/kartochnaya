@@ -1,7 +1,7 @@
 import { gradientLength, GRADIENT_MIN_LENGTH } from './gradients.mjs';
 import { parseVectorPath, vectorBounds, VECTOR_LIMITS } from './vector-path.mjs';
 import { byteView, cap, childPath, dataArray, dataEntries, fail, hasOwn, snapshotJson, warn } from './data.mjs';
-import { checkProfileUsage, readShape, requireProfileCapability } from './contract.mjs';
+import { checkProfileUsage, EFFECT_RADIUS_LIMIT, readShape, requireProfileCapability, SHADOW_RADIUS_LIMIT } from './contract.mjs';
 import { inspectImage } from './images.mjs';
 import { sha256Hex } from './zip.mjs';
 
@@ -182,11 +182,15 @@ export function checkDocuments(input, assets, context, rejectUnused) {
         const path = at + '/effect';
         requireProfileCapability(context, 'effect.basic', path);
         cap(++effects, 32, path, 'effects');
-        const { kind, offset, opacity, color } = node.effect;
+        const { kind, radius, offset, opacity, color, spread } = node.effect;
+        if (radius > EFFECT_RADIUS_LIMIT || spread !== undefined)
+          requireProfileCapability(context, 'effect.extended', path);
         if (kind !== 'LAYER_BLUR') {
+          if (radius > SHADOW_RADIUS_LIMIT) fail('effect.radius', path + '/radius');
+          if (spread !== undefined && kind !== 'DROP_SHADOW') fail('effect.spread', path + '/spread');
           if (!offset || opacity === undefined || !color || node.opacity !== 1 || node.fill?.opacity !== 1 ||
               node.image || node.gradient || (node.stroke && node.stroke.opacity !== 1)) fail('effect.shadow', path);
-        } else if (offset || opacity !== undefined || color) fail('effect.blur', path);
+        } else if (offset || opacity !== undefined || color || spread !== undefined) fail('effect.blur', path);
       }
       if (node.gradient) {
         const path = at + '/gradient';

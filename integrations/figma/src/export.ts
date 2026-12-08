@@ -244,7 +244,9 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         const effect = readEffect(scene.effects, shape, at + '/effects', axesMatch);
         if (effect) {
           shape.effect = effect;
-          if (effect.radius > 0) diagnostics.push({ severity: 'warning', code: 'effect.soft-edge', path: at + '/effects' });
+          if (effect.radius > 0) diagnostics.push({ severity: 'warning', code: 'effect.soft-edge', path: at + '/effects', layerName: scene.name });
+          if ('spread' in effect && effect.spread)
+            diagnostics.push({ severity: 'warning', code: 'effect.spread-edge', path: at + '/effects/spread', layerName: scene.name });
         }
       }
       return shape;

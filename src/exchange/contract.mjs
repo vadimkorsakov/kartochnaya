@@ -7,7 +7,11 @@ export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
 export const TYPOGRAPHY_VERSION = Object.freeze({ major: 1, minor: 1 });
 export const GRAPHICS_VERSION = Object.freeze({ major: 1, minor: 2 });
 export const EFFECT_RADIUS_LIMIT = 42;
-const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style', 'image.crop', 'image.paint-opacity', 'effect.basic'];
+export const LAYER_BLUR_RADIUS_LIMIT = 300;
+// Figma clamps a shadow radius to 250, equivalent to Canvas blur(125px).
+export const SHADOW_RADIUS_LIMIT = 125;
+export const SHADOW_SPREAD_LIMIT = 40;
+const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style', 'image.crop', 'image.paint-opacity', 'effect.basic', 'effect.extended'];
 const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
 const PROFILE_CAPABILITIES = [...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
 const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...PROFILE_CAPABILITIES]);
@@ -25,7 +29,11 @@ export function typographyEnvelope(documents, capabilities = []) {
     if (node.image?.opacity !== undefined) requiredCapabilities.add('image.paint-opacity');
     if (node.kind === 'line') requiredCapabilities.add('shape.line');
     if (node.stroke && (node.stroke.dash || node.stroke.cap || node.stroke.join === 'BEVEL')) requiredCapabilities.add('paint.stroke-style');
-    if (node.effect) requiredCapabilities.add('effect.basic');
+    if (node.effect) {
+      requiredCapabilities.add('effect.basic');
+      if (node.effect.radius > EFFECT_RADIUS_LIMIT || node.effect.spread !== undefined)
+        requiredCapabilities.add('effect.extended');
+    }
     if (node.gradient) requiredCapabilities.add('paint.gradient');
     if (node.kind === 'vector') requiredCapabilities.add('shape.vector-path');
     if (node.quadraticCorners) requiredCapabilities.add('shape.quadratic-corners');
@@ -183,9 +191,9 @@ const definitions = {
   solid: record({ color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1) }, ['color', 'opacity']),
   effect: {
     ...record({
-      kind: enumeration('LAYER_BLUR', 'DROP_SHADOW', 'INNER_SHADOW'), radius: number(0, EFFECT_RADIUS_LIMIT),
+      kind: enumeration('LAYER_BLUR', 'DROP_SHADOW', 'INNER_SHADOW'), radius: number(0, LAYER_BLUR_RADIUS_LIMIT),
       offset: array(number(-500, 500), 2, 2), opacity: number(0, 1),
-      color: pattern('^#[a-fA-F0-9]{6}', 7),
+      color: pattern('^#[a-fA-F0-9]{6}', 7), spread: integer(1, SHADOW_SPREAD_LIMIT),
     }, ['kind', 'radius']),
     additionalProperties: false,
   },

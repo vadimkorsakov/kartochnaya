@@ -83,10 +83,21 @@ try {
   const ui = page.frameLocator('#plugin');
   const status = ui.getByRole('status', { name: '', exact: true }).first();
   const wait = text => ui.locator('#status').filter({ hasText: text }).waitFor();
-  const choose = name => ui.locator('#file').setInputFiles(file(name));
+  const selectMode = async mode => {
+    const button = ui.locator('#mode-' + mode);
+    if (await button.getAttribute('aria-pressed') !== 'true') await button.click();
+  };
+  const showImport = () => selectMode('import');
+  const showExport = () => selectMode('export');
+  const choose = async name => { await showImport(); await ui.locator('#file').setInputFiles(file(name)); };
   const apply = ui.getByRole('button', { name: 'Импортировать', exact: true });
   const metrics = [], scenarios = [];
   await wait('Готово к работе');
+  assert.match(await ui.locator('#build-info').textContent(), /v1\.0\.0 · (?:[a-f0-9]{8}|local\/unknown) · QA/);
+  await page.setViewportSize({ width: 315, height: 390 });
+  assert.equal(await ui.locator('body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  assert.ok(await apply.isVisible());
+  await page.setViewportSize({ width: 430, height: 660 });
   // The actual host replies come from the relay iframe, rather than UI's parent.
   assert.ok(await status.count());
   await ui.locator('#file').focus();
@@ -177,6 +188,7 @@ try {
   scenarios.push('rollback, duplicate click and retry');
 
   await page.evaluate(() => host.select([host.api.currentPage.children.at(-1)]));
+  await showExport();
   await ui.getByRole('button', { name: 'Подготовить .kartofx' }).click();
   await wait('Файл готов');
   const packagePromise = page.waitForEvent('download');
@@ -269,6 +281,7 @@ try {
     assert.match(importing, new RegExp('Host SHA-256 \\| вызовов ' + (assets + 2)));
     assert.ok(importing.includes('zip-asset | ' + assets + ' выз. | ' + total + ' Б'));
     await page.evaluate(() => host.select([host.api.currentPage.children.at(-1)]));
+    await showExport();
     await ui.getByRole('button', { name: 'Подготовить .kartofx' }).click();
     await wait('Файл готов');
     const exporting = await ui.locator('#report').textContent();

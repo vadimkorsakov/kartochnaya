@@ -5,48 +5,88 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>КАРТОЧНАЯ · Figma</title>
 <style>
-:root { color-scheme: light dark; font: 13px/1.45 Inter, system-ui, sans-serif; color: var(--figma-color-text, CanvasText); background: var(--figma-color-bg, Canvas); }
+:root {
+  color-scheme: light; font: 13px/1.45 Inter, system-ui, sans-serif;
+  --bg: #eef0f4; --panel: #fff; --ink: #171b27; --muted: #565d6e; --stroke: #dce0e8;
+  --accent: #5f42d4; --tint: #f4f1ff; --danger: #a1263c; --radius: 12px;
+  color: var(--ink); background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --bg: #151822; --panel: #242431; --ink: #f4f0ff; --muted: #c3bdd5;
+    --stroke: #524d64; --accent: #aa96ff; --tint: #302546; --danger: #ffb1ba; }
+}
 * { box-sizing: border-box; }
-body { margin: 0; padding: 16px; }
-h1 { margin: 0 0 12px; font-size: 19px; letter-spacing: -.025em; }
-h2 { margin: 0 0 8px; font-size: 14px; }
-section + section, details.dev { margin-top: 16px; border-top: 1px solid var(--figma-color-border, #8885); padding-top: 13px; }
+body { margin: 0; min-width: 0; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+header { background: #151822; color: #fff; padding: 11px 14px; display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.brand-mark { display: grid; place-items: center; width: 27px; height: 27px;
+  border-radius: 8px; background: #a48bff; color: #161527; font-size: 19px; }
+h1 { margin: 0; font-size: 13px; letter-spacing: .08em; }
+#build-info { color: #ded6f7; white-space: nowrap; }
+header button { background: #292d39; color: white; border-color: #5a586a; min-height: 34px; }
+main { min-height: 0; padding: 12px 14px; overflow: auto; overscroll-behavior: contain; }
+nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--panel);
+  border: 1px solid var(--stroke); border-radius: var(--radius); padding: 4px; margin-bottom: 12px; }
+nav button { border-color: transparent; background: transparent; }
+nav [aria-pressed=true] { color: var(--accent); background: var(--tint); }
+.panel { background: var(--panel); border: 1px solid var(--stroke); border-radius: var(--radius); padding: 12px; }
+h2 { margin: 0 0 8px; font-size: 15px; }
 p { margin: 5px 0; }
 fieldset { border: 0; padding: 0; margin: 8px 0; min-width: 0; }
 legend { padding: 0; }
-button, select, input { font: inherit; }
-button, select, input[type=text] { padding: 6px 9px; border: 1px solid var(--figma-color-border, #8888); border-radius: 6px; background: var(--figma-color-bg, Canvas); color: inherit; }
+button, select, input, textarea { font: inherit; max-width: 100%; }
+button, select, input[type=text], input[type=search] {
+  min-height: 40px; padding: 6px 10px; border: 1px solid var(--stroke); border-radius: 8px;
+  background: var(--panel); color: inherit; font-weight: 600; overflow-wrap: anywhere;
+}
 button:enabled, summary { cursor: pointer; }
 button:disabled, input:disabled { opacity: .55; }
-button.primary { background: var(--figma-color-bg-brand, #0d64e8); color: var(--figma-color-text-onbrand, #fff); border: 1px solid transparent; }
-:focus-visible { outline: 2px solid var(--figma-color-border-selected, #0d64e8); outline-offset: 2px; }
-input[type=file] { max-width: 100%; }
-#picker { display: block; padding: 9px; border: 1px dashed var(--figma-color-border-strong, #888); border-radius: 6px; }
-#picker.over { border-color: var(--figma-color-border-selected, #0d64e8); background: var(--figma-color-bg-selected, #4588ee22); }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 8px; }
-.muted { color: var(--figma-color-text-secondary, currentColor); }
-#status[data-error] { color: var(--figma-color-text-danger, #c23838); }
-#status { overflow-wrap: anywhere; min-height: 1.45em; }
+button.primary, input::file-selector-button { background: #5f42d4; color: #fff; border: 1px solid transparent; }
+:focus-visible { outline: 2px solid #9876ff; outline-offset: 2px; }
+input[type=file] { display: block; width: 100%; margin-top: 8px; }
+input::file-selector-button { padding: 8px 10px; min-height: 38px; border-radius: 8px; cursor: pointer; }
+input[type=checkbox], progress { accent-color: var(--accent); }
+#picker { display: block; padding: 10px; border: 1px dashed var(--accent); border-radius: 8px; background: var(--tint); }
+#picker.over { outline: 2px solid var(--accent); outline-offset: -2px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.muted, #build-message { color: var(--muted); }
+footer { padding: 8px 14px 10px; border-top: 1px solid var(--stroke); background: var(--panel); }
+footer .row { margin-top: 6px; }
+footer .primary { margin-left: auto; }
+#status[data-error] { color: var(--danger); }
+#status { overflow-wrap: anywhere; min-height: 1.45em; max-height: 4.5em; overflow-y: auto; }
 #progress { width: 100%; height: 7px; }
-#diagnostics, #review { margin-top: 8px; overflow-wrap: anywhere; }
+#diagnostics, #review, details.dev { margin-top: 9px; overflow-wrap: anywhere; }
 #diagnostics ul, #canvases { margin: 4px 0 7px; padding-left: 18px; }
-code, #report { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
-.dev textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; font: 11px/1.5 ui-monospace, monospace; }
-#fonts label { display: grid; gap: 2px; min-width: 0; }
+#diagnostics details { background: var(--panel); border-radius: 8px; padding: 6px 8px; margin: 4px 0; }
+#diagnostics .font-notice { background: var(--tint); padding: 8px; border-radius: 8px; }
+code, #report, textarea { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
+textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
+#fonts label, #exportChoices label { display: grid; gap: 3px; min-width: 0; }
 #fonts input, #fonts select { width: 100%; }
 [hidden] { display: none !important; }
-.frame-list { max-height: 9rem; overflow: auto; }
-.frame-list button { margin-left: .3rem; padding: 0 .4rem; }
+.frame-list { margin: 8px 0 0; padding-left: 25px; }
+.frame-list li { padding: 5px 0; overflow-wrap: anywhere; }
+.frame-list button { margin-left: .3rem; padding: 0 .4rem; min-width: 32px; min-height: 32px; }
+.dev .row { margin-block: 8px; }
 </style>
 </head>
 <body>
-<h1>КАРТОЧНАЯ</h1>
-<div class="row"><small id="build-info"></small><button id="copy-build" type="button">Скопировать диагностику</button></div>
+<header>
+  <div class="brand"><span class="brand-mark" aria-hidden="true">▣</span><h1>КАРТОЧНАЯ</h1></div>
+  <small id="build-info"></small>
+  <button id="copy-build" type="button" aria-label="Скопировать диагностику" title="Скопировать диагностику">Копировать</button>
+</header>
+<main>
+<nav aria-label="Направление обмена">
+  <button id="mode-import" type="button" aria-pressed="true" aria-controls="import-panel">Импорт в Figma</button>
+  <button id="mode-export" type="button" aria-pressed="false" aria-controls="export-panel">Экспорт из Figma</button>
+</nav>
 <p id="build-message" role="status" hidden></p>
 <textarea id="build-details" aria-label="Диагностика сборки" rows="4" readonly hidden></textarea>
-<section aria-labelledby="import-title">
-  <h2 id="import-title">Импорт из КАРТОЧНОЙ</h2>
-  <label id="picker">Выберите или перетащите файл .kartofx<br>
+<section id="import-panel" class="panel" aria-labelledby="import-title">
+  <h2 id="import-title">Файл КАРТОЧНОЙ</h2>
+  <label id="picker">Перетащите файл .kartofx или выберите его
     <input id="file" type="file" accept=".kartofx" disabled>
   </label>
   <div id="review" hidden>
@@ -55,31 +95,18 @@ code, #report { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere;
     <div id="fonts"></div>
     <p><label id="consent" hidden><input id="accept" type="checkbox"> Принимаю перечисленные предупреждения</label></p>
   </div>
-  <div class="row">
-    <button id="apply" type="button" class="primary" disabled>Импортировать</button>
-    <button id="cancel" type="button" disabled>Отменить</button>
-  </div>
 </section>
-<section aria-labelledby="export-title">
-  <h2 id="export-title">Экспорт из Figma</h2>
-  <p id="exportSelectionHelp" class="muted">Выберите поддерживаемые фреймы в документе.</p>
+<section id="export-panel" class="panel" aria-labelledby="export-title" hidden>
+  <h2 id="export-title">Выбранные фреймы</h2>
+  <p id="exportSelectionHelp" class="muted">Выберите фреймы на странице Figma. Здесь появятся их названия и размеры.</p>
   <div id="exportChoices" class="row" hidden>
     <label>Режим <select id="exportMode"><option value="one">Один фрейм</option><option value="documents">Отдельные документы</option><option value="series">Одна серия</option></select></label>
     <label id="exportFrameField">Фрейм <select id="exportFrame"></select></label>
     <label id="exportSeriesField" hidden>Название серии <input id="exportSeriesName" type="text" maxlength="200"></label>
   </div>
   <ol id="exportFrames" class="frame-list" hidden></ol>
-  <div class="row">
-    <button id="export" type="button" disabled>Подготовить .kartofx</button>
-    <button id="png" type="button" disabled>Подготовить PNG</button>
-    <button id="download" type="button" class="primary" hidden>Скачать</button>
-  </div>
 </section>
-<section aria-label="Состояние операции">
-  <p id="status" role="status" aria-live="polite">Подключение к Figma…</p>
-  <progress id="progress" aria-label="Прогресс операции" hidden></progress>
-  <div id="diagnostics"></div>
-</section>
+<div id="diagnostics" aria-label="Результаты проверки"></div>
 <!-- DEV_START -->
 <details id="dev" class="dev" hidden>
   <summary>Проверки разработчика</summary>
@@ -114,6 +141,18 @@ code, #report { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere;
   <button id="sha-copy" type="button" hidden>Скопировать отчёт</button>
 </details>
 <!-- DEV_END -->
+</main>
+<footer>
+  <p id="status" role="status" aria-live="polite">Подключение к Figma…</p>
+  <progress id="progress" aria-label="Прогресс операции" hidden></progress>
+  <div class="row">
+    <button id="cancel" type="button" disabled hidden>Отменить</button>
+    <button id="apply" type="button" class="primary" disabled>Импортировать</button>
+    <button id="png" type="button" disabled hidden>Подготовить PNG</button>
+    <button id="export" type="button" class="primary" disabled hidden>Подготовить .kartofx</button>
+    <button id="download" type="button" class="primary" hidden>Скачать</button>
+  </div>
+</footer>
 <script>/* SCRIPT */</script>
 </body>
 </html>

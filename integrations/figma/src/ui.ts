@@ -47,6 +47,19 @@ const shaCopy = __F2_DEV__ ? element<HTMLButtonElement>('sha-copy') : null;
 const status = element('status');
 const progress = element<HTMLProgressElement>('progress');
 const review = element('review');
+const modes = ['import', 'export'] as const;
+let mode: typeof modes[number] = 'import';
+for (const value of modes) element('mode-' + value).addEventListener('click', () => {
+  if (current || mode === value) return;
+  mode = value;
+  for (const key of modes) {
+    element(key + '-panel').hidden = key !== mode;
+    element('mode-' + key).setAttribute('aria-pressed', String(key === mode));
+  }
+  showDiagnostics([]);
+  setStatus(mode === 'import' ? 'Выберите файл .kartofx.' : 'Выберите фреймы для экспорта.');
+  controls();
+});
 const session = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 
 type Format = 'kartofx' | 'png' | 'probe';
@@ -89,7 +102,7 @@ const explanations: Record<string, string> = {
   'operation.cancelled': 'Операция отменена.',
   'operation.context': 'Страница или выделение изменились. Запустите проверку заново.',
   'operation.timeout': 'Истекло время операции.',
-  'font.substituted': 'Недоступные начертания будут заменены.',
+  'font.substituted': 'Подстановка шрифтов',
   'font.substitute-unavailable': 'Указанное начертание не удалось загрузить.',
   'value.unexpected-field': 'Свойство пакета выходит за профиль обмена.',
   'import.more-warnings': 'У пакета есть дополнительные предупреждения.',
@@ -113,6 +126,11 @@ const explanations: Record<string, string> = {
   'export.effect-alpha': 'Задайте непрозрачность цвета тени от 0 до 100%.',
   'effect.soft-edge': 'Мягкий край эффекта может отличаться в Figma и КАРТОЧНОЙ.',
   'effect.spread-edge': 'Форма края расширенной тени может отличаться в Figma и КАРТОЧНОЙ.',
+  'text.typography-recovery': 'Правила типографики сохранятся для возврата. В Figma виден исходный редактируемый текст.',
+  'text.case-recovery': 'Регистр сохранится для возврата. В Figma виден исходный регистр.',
+  'text.baseline-recovery': 'Индексы сохранятся для возврата. В Figma текст будет стоять на обычной базовой линии.',
+  'text.paragraph-recovery': 'Figma покажет нативный список со своими маркерами. Настройки КАРТОЧНОЙ сохранятся для возврата.',
+  'text.recovery-budget': 'Часть настроек текста превышает лимит восстановления. Нативный текст доступен.',
   'text.decoration-skip-ink': 'В КАРТОЧНОЙ линия декорации может проходить поверх глифов.',
   'export.crop': 'Кадрирование использует скос, неравномерный или недопустимый масштаб.',
   'export.stroke': 'Используйте обводку по центру, базовый стык и поддерживаемый ритм штрихов.',
@@ -162,9 +180,15 @@ function showDiagnostics(diagnostics: Diagnostic[]) {
   }
   element('diagnostics').replaceChildren(...Array.from(groups.values(), ({ code, layerName, rows }) => {
     const details = node('details');
-    details.open = code === 'font.substituted';
+    if (code === 'font.substituted') {
+      const notice = node('div');
+      notice.className = 'font-notice';
+      notice.append(node('strong', explanations[code]));
+      for (const label of rows.keys()) notice.append(node('p', label));
+      return notice;
+    }
     const count = [...rows.values()].reduce((sum, n) => sum + n, 0);
-    const title = explanations[code] ?? 'Диагностика пакета';
+    const title = explanations[code] ?? 'Не удалось перенести свойство слоя или пакета.';
     details.append(node('summary', (layerName ? `«${layerName}» — ` : '') + title + ' (' + count + ')'), node('code', code));
     const list = node('ul');
     for (const [object, copies] of rows) {
@@ -210,6 +234,10 @@ function showSelection() {
           [frames[index], frames[target]] = [frames[target], frames[index]];
           clearDownload();
           showSelection();
+          const buttons = display.children[target]?.querySelectorAll('button');
+          const preferred = buttons?.[delta < 0 ? 0 : 1];
+          const alternate = buttons?.[delta < 0 ? 1 : 0];
+          (preferred?.disabled ? alternate : preferred)?.focus();
         };
         row.append(button);
       }
@@ -253,8 +281,13 @@ function controls() {
   apply.disabled = !awaitingDecision || Boolean(op?.review?.missing.length ||
     (op?.review?.diagnostics.length && !accept.checked));
   cancel.disabled = !op || op.state === 'cancel-pending' || op.state === 'applying';
+  cancel.hidden = !op;
+  apply.hidden = mode !== 'import';
+  exportButton.hidden = mode !== 'export' || Boolean(readyFile);
+  png.hidden = mode !== 'export' || Boolean(readyFile);
+  for (const tab of modes) element<HTMLButtonElement>('mode-' + tab).disabled = Boolean(op);
   review.hidden = !awaitingDecision;
-  download.hidden = !readyFile;
+  download.hidden = mode !== 'export' || !readyFile;
   progress.hidden = !op || awaitingDecision || op.state === 'cancel-pending';
 }
 
@@ -721,6 +754,10 @@ download.addEventListener('click', () => {
   document.body.append(a);
   a.click();
   a.remove();
+  clearDownload();
+  controls();
+  exportButton.focus();
+  setStatus('Скачивание началось.');
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 inspect?.addEventListener('click', () => {

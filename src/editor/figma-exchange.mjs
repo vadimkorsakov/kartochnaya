@@ -4,7 +4,11 @@ import { createBrowserExchangeFonts } from '../exchange/adapters/browser-fonts.m
 import { validateBrowserRaster } from '../exchange/adapters/browser-raster.mjs';
 import { robotoFallbacks } from '../exchange/font-fallback.mjs';
 
-const MiB = 1024 ** 2;
+function formatExchangeSize(bytes) {
+  const mib = bytes / 1024 ** 2;
+  const format = new Intl.NumberFormat('ru', { maximumFractionDigits: 1 });
+  return mib < .1 ? format.format(bytes / 1024) + ' КиБ' : format.format(mib) + ' МиБ';
+}
 const errorText = {
   ConstraintError: 'Занят идентификатор нового документа. Повторите импорт.',
   QuotaExceededError: 'В браузере недостаточно места для новых документов.',
@@ -205,7 +209,7 @@ export function installFigmaExchange({
       confirm.textContent = 'Импортировать';
       updateConfirm();
       status.textContent = (missing.length && !choices.length ? 'Загрузите шрифт в разделе «Мои шрифты» и откройте файл снова. ' : '') +
-        `Размер после подготовки — до ${(plan.estimate.storedBytes / MiB).toFixed(1)} МиБ.`;
+        `Размер после подготовки — до ${formatExchangeSize(plan.estimate.storedBytes)}.`;
 
       confirm.onclick = async () => {
         if (!current(session) || session.phase !== 'review' || confirm.disabled) return;

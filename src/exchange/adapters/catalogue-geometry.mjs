@@ -90,10 +90,6 @@ function projectPath(layer, path, report, usage) {
   }
   usage.vectorCommands += commands.length;
   if (layer.vectorLine) {
-    if ([layer.vectorCapStart, layer.vectorCapEnd].some(cap => cap && cap !== 'none')) {
-      report.error('geometry.line-head', path + '/vectorCapStart');
-      return;
-    }
     const [start, end] = commands;
     if (commands.length !== 2 || start[0] !== 'M' || end[0] !== 'L') {
       report.error('geometry.line-path', at);
@@ -105,7 +101,19 @@ function projectPath(layer, path, report, usage) {
       report.error('geometry.line-path', at);
       return;
     }
-    return { type: 'line', w, h: 0, dx, dy, direction: [x / w, y / w] };
+    const capStart = layer.vectorCapStart || 'none', capEnd = layer.vectorCapEnd || 'none';
+    let markers;
+    if (capStart !== 'none' || capEnd !== 'none') {
+      // The editor paints caps at 7% and 93% of its box on the horizontal axis.
+      if (![capStart, capEnd].every(cap => ['none', 'arrow', 'bar', 'circle', 'diamond', 'square'].includes(cap)) ||
+          Math.abs(dx - .07 * layer.w) > .01 || Math.abs(dy - .5 * layer.h) > .01 ||
+          Math.abs(w - .86 * layer.w) > .01 || Math.abs(y) > .01 || x <= 0) {
+        report.error('geometry.line-head', path + '/vectorCapStart');
+        return;
+      }
+      markers = { start: capStart, end: capEnd, outline: Boolean(layer.vectorOutlineCaps), height: layer.h };
+    }
+    return { type: 'line', w, h: 0, dx, dy, direction: [x / w, y / w], markers };
   }
   const { x, y, w, h } = vectorBounds(commands);
   if (w < .01 || h < .01) {

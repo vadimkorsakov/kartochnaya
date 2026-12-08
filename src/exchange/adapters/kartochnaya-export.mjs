@@ -1,3 +1,5 @@
+import { recoveryWriter } from '../recovery.mjs';
+import { cataloguePayload } from './catalogue-recovery.mjs';
 import { normalizeHex } from '../../core/colors.mjs';
 import { clamp } from '../../core/primitives.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
@@ -202,6 +204,7 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     w: geometry.w, h: geometry.h, transform, opacity,
   };
   if (geometry.vector) result.vector = geometry.vector;
+  if (geometry.markers && layer.strokeWidth > 0) result.markers = geometry.markers;
   if (vector) result.visible = layer.visible === true;
   if (gradient) {
     result.gradient = projectGradient(layer, geometry, guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report), path, report);
@@ -210,7 +213,12 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     const text = projectTextLayer(layer, path, report, fonts, textUsage, (style, at) =>
       solid(style.textColor, guardedAlpha(style.fillOpacity, at + '/fillOpacity', report), at + '/textColor', report, true));
     // paintElement skips a layer unless the saved visibility flag is true.
-    return text && { ...result, visible: layer.visible === true, text };
+    if (!text) return;
+    const node = { ...result, visible: layer.visible === true, text };
+    if (layer.exchangeAutoFit === true && text.value && !textUsage.writeRecovery(node, { autoFit: true })) {
+      report.warn('text.fixed-export', path);
+    }
+    return node;
   }
   if (imagePaint) {
     result.visible = layer.visible === true;
@@ -256,6 +264,7 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     const effect = projectEffect(layer.effects, result, path, report);
     if (effect) result.effect = effect;
   }
+  if (vector) textUsage.writeRecovery(result, { shape: cataloguePayload(layer) });
   return result;
 }
 
@@ -355,7 +364,7 @@ function projectSnapshot(snapshot, { createdAt, slideIndex, allSlides = false, r
     }
   }
   const fonts = { custom, resolve: resolveFontFace, strict: strictFontFaces };
-  const textUsage = { units: 0, sourceRuns: 0, runs: 0, vectorCommands: 0 };
+  const textUsage = { units: 0, sourceRuns: 0, runs: 0, vectorCommands: 0, writeRecovery: recoveryWriter() };
   const slides = canvases.map(canvas => {
     const { name, slideId, canvasPath, width, height, elements, groups } = canvas;
     // The tolerant editor validator is supplemented by strict graph checks.

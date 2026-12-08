@@ -1,3 +1,6 @@
+import { packetRecovery } from '../../../src/exchange/recovery.mjs';
+import { writeMarkedLine } from './marked-line.ts';
+import { nativeRecoveryWriter } from './recovery.ts';
 import { writeEffect } from './effects.ts';
 import { strokeDashPattern } from '../../../src/core/stroke-pattern.mjs';
 import type { ShapeNode } from './stroke.ts';
@@ -139,6 +142,7 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
         x = Math.max(x, bounds.x + bounds.width + 80);
       }
     }
+    const storeRecovery = nativeRecoveryWriter(api);
     for (const [index, { kind, slide, series }] of slides.entries()) {
       requireCurrent();
       path = '/canvases/' + index;
@@ -152,7 +156,7 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
       frame.x = x;
       frame.y = center.y;
       x += slide.width + 80;
-      const expected: { path: string; spec: Exclude<Node, { kind: 'group' }>; node: SceneNode }[] = [];
+      const expected: { path: string; spec: Exclude<Node, { kind: 'group' }>; node: SceneNode; recoveryNode?: SceneNode }[] = [];
       const create = (item: Node, at: string): SceneNode => {
         path = at;
         let node: SceneNode;
@@ -163,6 +167,13 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
           injected('group');
           if (!sameChildren(group, children)) throw new GateError('projection.order', at);
           node = group;
+        } else if (item.kind === 'line' && item.markers && item.stroke) {
+          const { group, shaft } = writeMarkedLine(api, frame, item, item.markers, item.stroke, remember, paint(item.stroke));
+          node = group;
+          injected('append');
+          injected('group');
+          node.opacity = item.opacity;
+          expected.push({ path: at, spec: item, node: shaft, recoveryNode: group });
         } else {
           const leaf = remember(item.kind === 'text' ? api.createText() :
             item.kind === 'ellipse' ? api.createEllipse() : item.kind === 'line' ? api.createLine() : item.kind === 'vector' || item.quadraticCorners ? api.createVector() : api.createRectangle());
@@ -209,11 +220,12 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
       const top = slide.nodes.map((item, i) => create(item, '/canvases/' + index + '/nodes/' + i));
       if (!sameChildren(frame, top)) throw new GateError('projection.order', '/canvases/' + index);
       const toCanvas = inverse(frame.absoluteTransform);
-      for (const { path, spec, node } of expected) {
+      for (const { path, spec, node, recoveryNode } of expected) {
         if (Math.abs(node.width - spec.w) > 0.02 || Math.abs(node.height - spec.h) > 0.02 ||
             !projectionMatches(spec.transform, multiply(toCanvas, node.absoluteTransform), spec.w, spec.h)) {
           throw new GateError('projection.host-transform', path, undefined, spec.name);
         }
+        if (spec.extensions?.kartochnaya?.version === 2) storeRecovery(recoveryNode ?? node, packetRecovery(spec));
       }
     }
     requireCurrent();

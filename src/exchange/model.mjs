@@ -170,6 +170,12 @@ export function checkDocuments(input, assets, context, rejectUnused) {
         requireProfileCapability(context, 'shape.quadratic-corners', at + '/quadraticCorners');
       }
       if (node.kind === 'line') requireProfileCapability(context, 'shape.line', at + '/kind');
+      if (node.markers) {
+        requireProfileCapability(context, 'shape.line-markers', at + '/markers');
+        if (node.kind !== 'line' || !node.stroke?.width || node.markers.start === 'none' && node.markers.end === 'none') {
+          fail('geometry.line-head', at + '/markers');
+        }
+      }
       if (node.stroke) {
         const { dash, dashProfile, cap, join, width } = node.stroke;
         if (dash || cap || join === 'BEVEL') requireProfileCapability(context, 'paint.stroke-style', at + '/stroke');

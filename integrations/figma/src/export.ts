@@ -1,3 +1,6 @@
+import { markerHint } from './marked-line.ts';
+import { recoveryWriter } from '../../../src/exchange/recovery.mjs';
+import { recoverNative } from './recovery.ts';
 import { readEffect, supportsEffects } from './effects.ts';
 import { cropFields } from '../../../src/exchange/image-crop.mjs';
 import { readStroke } from './stroke.ts';
@@ -147,6 +150,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
   const fonts = exportFontChecks(api);
   const hashes = new Map<string, number>();
   const diagnostics: ExportWarning[] = [];
+  const writeRecovery = recoveryWriter();
   let count = 0, textUnits = 0, runs = 0, imageReferences = 0, vectorEdges = 0;
   let documentList: Document[] = selection.map((frame, index) => {
     const path = '/frames/' + index;
@@ -169,6 +173,18 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       checkAppearance(scene, at, supportsEffects(scene));
       const common = { id: scene.id, name: scene.name, locked: scene.locked, visible: scene.visible };
       if (scene.type === 'GROUP') {
+        const markers = markerHint(scene);
+        const shaft = scene.children[0];
+        if (markers && shaft?.type === 'LINE') {
+          const outline = solid(onePaint(shaft.strokes, at + '/stroke'), at + '/stroke');
+          const transform = multiply(toCanvas, shaft.absoluteTransform);
+          if (outline && rigid(transform)) {
+            const item: Shape = { ...common, kind: 'line', w: shaft.width, h: 0, opacity: scene.opacity, transform,
+              markers, stroke: readStroke(shaft, outline, at + '/stroke') };
+            writeRecovery(item, recoverNative(api, scene));
+            return item;
+          }
+        }
         if (scene.opacity !== 1 || !scene.children.length) return reject(at, 'group opacity or empty group');
         return { ...common, kind: 'group', children: scene.children.map((child, i) => visit(child, at + '/children/' + i, depth + 1)) };
       }
@@ -192,7 +208,9 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         textUnits += text.value.length;
         runs += text.runs.length + (text.paragraphs?.length ?? 0);
         if (textUnits > EXCHANGE_LIMITS.textUnits || runs > EXCHANGE_LIMITS.runs) throw new GateError('export.text-size', at);
-        return { ...leaf, kind: 'text', text, ...(projected && { gradient: projected }) };
+        const item = { ...leaf, kind: 'text' as const, text, ...(projected && { gradient: projected }) };
+        writeRecovery(item, recoverNative(api, scene));
+        return item;
       }
       if (scene.type === 'FRAME') return reject(at, 'frame without supported text clipping');
       const main = scene.type === 'LINE' ? undefined : onePaint(scene.fills, at + '/fill');
@@ -249,6 +267,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
             diagnostics.push({ severity: 'warning', code: 'effect.spread-edge', path: at + '/effects/spread', layerName: scene.name });
         }
       }
+      writeRecovery(shape, recoverNative(api, scene));
       return shape;
     };
     const background = solid(onePaint(frame.fills, path + '/background'), path + '/background');

@@ -119,7 +119,7 @@ export function readEditableVector(node: VectorNode, hasPaint: boolean, path: st
   return { data: printVectorPath(commands), winding: first?.windingRule ?? 'NONZERO' };
 }
 
-export function writeEditableVector(node: VectorNode, item: Shape & { vector: Vector }) {
+export function writeEditableVector(node: VectorNode, item: Pick<Shape, 'fill' | 'gradient' | 'image'> & { vector: Vector }) {
   const hasPaint = Boolean(item.fill || item.gradient || item.image);
   node.vectorPaths = [{ windingRule: hasPaint ? item.vector.winding : 'NONE', data: item.vector.data }];
 }

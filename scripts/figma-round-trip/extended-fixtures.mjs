@@ -1,3 +1,4 @@
+import { BUILTIN_SHAPE_SECTIONS } from '../../src/core/builtin-shapes.mjs';
 import { readFile } from 'node:fs/promises';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, encodeExchange, typographyEnvelope } from '../../src/exchange/index.mjs';
 import { encodeKartochnayaSnapshotWithImages } from '../../src/exchange/adapters/kartochnaya-export.mjs';
@@ -6,17 +7,15 @@ import { bytes } from '../figma-f5a/fixtures.mjs';
 import { decodeRaster } from '../../src/exchange/raster-pixels.mjs';
 
 export const createdAt = '2026-12-06T00:00:00.000Z';
-const catalogueContent = await readFile(new URL('../../src/editor.js', import.meta.url), 'utf8');
-const sections = JSON.parse(catalogueContent.match(/^let SHAPE_SECTIONS = (.*);$/m)[1]);
+const sections = BUILTIN_SHAPE_SECTIONS;
 const flatten = sections.flatMap(({ name, shapes }) => shapes.map(shape => ({ ...shape, section: name })));
-const hasMarkers = shape => shape.mode === 'line' && [shape.capStart, shape.capEnd].some(cap => cap !== 'none');
 
 function catalogueLayer(shape, index) {
   const line = shape.mode === 'line';
   return {
     id: 'catalogue-' + shape.id, name: shape.name, type: 'vector',
     vectorId: shape.id, vectorD: shape.d, vectorParts: shape.parts, vectorLine: line,
-    vectorCapStart: shape.capStart, vectorCapEnd: shape.capEnd,
+    vectorCapStart: shape.capStart, vectorCapEnd: shape.capEnd, vectorOutlineCaps: shape.outlineCaps,
     vectorRoundable: ['basic0', 'basic1', 'flow2'].includes(shape.id), corner: shape.id === 'basic1' ? 12 : 0,
     x: 10 + index % 12 * 96, y: 10 + Math.floor(index / 12) * 92, w: 80, h: line ? 30 : 76,
     visible: true, locked: false, fillType: line ? 'none' : 'solid', fill: '#8371d4',
@@ -24,15 +23,12 @@ function catalogueLayer(shape, index) {
   };
 }
 
-export const catalogueStatus = flatten.map(({ id, name, section, ...shape }) => {
-  const supported = !hasMarkers(shape);
-  return { id, name, section, supported, ...(supported ? {} : { diagnostic: 'geometry.line-head' }) };
-});
+export const catalogueStatus = flatten.map(({ id, name, section }) => ({ id, name, section, supported: true }));
 
 export const catalogueFixture = {
   id: 'catalogue', type: 'card', title: 'Каталог КАРТОЧНОЙ', width: 1160,
-  height: Math.ceil(catalogueStatus.filter(shape => shape.supported).length / 12) * 92 + 20,
-  elements: flatten.filter(shape => !hasMarkers(shape)).map(catalogueLayer),
+  height: Math.ceil(catalogueStatus.length / 12) * 92 + 20,
+  elements: flatten.map(catalogueLayer),
 };
 
 const paints = {

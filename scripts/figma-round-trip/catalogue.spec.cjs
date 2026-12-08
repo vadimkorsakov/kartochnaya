@@ -151,20 +151,17 @@ for (const shape of shapes) {
   });
 }
 
-test('a catalogue contour outside the profile names the layer and keeps codes in details', async ({ page }) => {
+test('a UI-created outlined line exports with independently declared markers', async ({ page }) => {
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
   await openHome(page);
-  await createDocument(page, 'Проверка диагностики');
+  await createDocument(page, 'Линия с контурами');
   await insert(page, 'line12');
-  const name = page.locator('#inspector input[data-key="name"]');
-  await name.fill('Мой контур');
-  await name.press('Enter');
-  await openExport(page);
-  await expect(page.locator('#figmaExchangeIssues')).toContainText('Мой контур');
-  await expect(page.locator('#figmaExchangeIssues')).not.toContainText('geometry.line-head');
-  await expect(page.locator('#figmaExchangeMessages')).toBeHidden();
-  await page.locator('#figmaExchangeDetails summary').click();
-  await expect(page.locator('#figmaExchangeMessages')).toContainText('geometry.line-head · /document/elements/0/vectorCapStart');
-  await expect(page.locator('#figmaExchangeConfirm')).toBeHidden();
+  const bytes = await downloadPackage(page);
+  const result = decodeExchange(bytes);
+  expect(result.manifest.requiredCapabilities).toContain('shape.line-markers');
+  expect(result.value.documents[0].slides[0].nodes[0]).toMatchObject({
+    kind: 'line', markers: { start: 'square', end: 'square', outline: true },
+  });
 });
 
 test('active card canvas round-trips a UI-created list, photo and group', async ({ page }, info) => {

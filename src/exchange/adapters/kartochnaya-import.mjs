@@ -1,3 +1,5 @@
+import { packetRecovery } from '../recovery.mjs';
+import { restoreCatalogue } from './catalogue-recovery.mjs';
 import { cropFields } from '../image-crop.mjs';
 import { canvasGraphIds, remapDocumentGraph } from '../../model/canvas-graph.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
@@ -132,13 +134,16 @@ function projectCanvas(slide, path, required, warn, assets) {
     const line = item.kind === 'line';
     // The editor selects a line through a nonzero rectangle. Its path runs
     // through the middle while the packet and Figma use a zero-height axis.
-    const lineHeight = 1;
-    const transform = line ? item.transform.map(([a, b, t]) => [a, b, t - b * lineHeight / 2]) : item.transform;
-    const geometry = projectExchangeAffine(transform, item.w, line ? lineHeight : item.h, at + '/transform');
+    const lineHeight = item.markers?.height ?? 1;
+    const lineWidth = item.markers ? item.w / .86 : item.w;
+    const transform = line ? item.transform.map(([a, b, t]) =>
+      [a, b, t - b * lineHeight / 2 - (item.markers ? a * lineWidth * .07 : 0)]) : item.transform;
+    const geometry = projectExchangeAffine(transform, lineWidth, line ? lineHeight : item.h, at + '/transform');
     const base = { ...common, ...geometry, groupId: parentId, opacity: item.opacity * 100 };
+    const recovery = packetRecovery(item);
     if (item.kind === 'text') {
       inspectText(item.text, at + '/text', required, warn);
-      elements.push({ ...base, type: 'text', exchangeText: item.text, exchangeGradient: item.gradient });
+      elements.push({ ...base, type: 'text', exchangeText: item.text, exchangeGradient: item.gradient, exchangeAutoFit: recovery.autoFit === true });
       return;
     }
     if (item.kind === 'ellipse' && Math.min(item.w, item.h) < 2) fail('import.ellipse-size', at);
@@ -148,17 +153,28 @@ function projectCanvas(slide, path, required, warn, assets) {
     if (item.opacity > 0 && item.opacity < 1 && (item.image || (item.fill ?? item.gradient)?.opacity > 0) && item.stroke?.opacity > 0 && item.stroke.width > 0) {
       warn('paint.opacity-overlap', at);
     }
+    let semantic = restoreCatalogue(item, recovery.shape);
+    let restoredGeometry;
+    if (semantic) {
+      try { restoredGeometry = projectExchangeAffine(semantic.transform, semantic.fields.w, semantic.fields.h, at + '/transform'); }
+      catch { semantic = undefined; }
+    }
     elements.push({
       ...base, type: item.kind === 'ellipse' ? 'circle' : (line || item.kind === 'vector') ? 'vector' : item.image ? 'image' : 'rect',
       corner: item.corner ?? 0,
       ...(line && {
         vectorLine: true, vectorD: 'M 0 0 L 1 0', vectorViewBox: { x: 0, y: -.5, w: 1, h: 1 },
       }),
+      ...(item.markers && {
+        vectorD: 'M 7 50 L 93 50', vectorViewBox: undefined,
+        vectorCapStart: item.markers.start, vectorCapEnd: item.markers.end, vectorOutlineCaps: item.markers.outline,
+      }),
       ...(item.vector && {
         vectorD: item.vector.data, vectorFillRule: item.vector.winding.toLowerCase(),
         vectorViewBox: { x: 0, y: 0, w: item.w, h: item.h },
       }),
-      ...(item.quadraticCorners && { quadraticCorners: item.quadraticCorners }),
+      ...(item.quadraticCorners && !semantic && { quadraticCorners: item.quadraticCorners }),
+      ...(semantic && { ...restoredGeometry, ...semantic.fields, type: 'vector' }),
       fillType: item.image ? 'image' : item.fill ? 'solid' : 'none',
       ...(item.fill && { fill: item.fill.color, fillOpacity: percent(item.fill) }),
       ...(item.gradient && nativeGradient(item.gradient)),
@@ -331,8 +347,8 @@ export async function stageKartochnayaDocuments(plan, {
   const docs = source.documents.map(({ title, type, slides }, index) => {
     const staged = slides.map(({ label, canvas }, s) => ({
       ...canvas, id: 'exchange-slide-' + s, label, createdAt: now,
-      elements: canvas.elements.map(({ exchangeText, exchangeGradient, ...element }) => exchangeText ?
-        { ...element, ...nativeText(exchangeText, resolved), ...(exchangeGradient && nativeGradient(exchangeGradient)) } : element),
+      elements: canvas.elements.map(({ exchangeText, exchangeGradient, exchangeAutoFit, ...element }) => exchangeText ?
+        { ...element, ...nativeText(exchangeText, resolved), autoFontSize: exchangeAutoFit === true, ...(exchangeGradient && nativeGradient(exchangeGradient)) } : element),
     }));
     const root = Object.fromEntries(slideFields.map(key => [key, staged[0][key]]));
     const localId = 'exchange-document-' + index;

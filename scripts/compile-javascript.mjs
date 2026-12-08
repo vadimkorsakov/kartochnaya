@@ -38,9 +38,10 @@ export async function bundleJavaScript(directory = sourceRoot, { transformEditor
     banner: { js: '"use strict";' },
     // esbuild escapes HTML-sensitive sequences inside strings/templates/regexes.
     supported: { 'inline-script': true },
-    define: { __KARTOCHNAYA_EDITOR_BUILD__: JSON.stringify([
-      buildRevision(directory), buildType === 'netlify' ? 'Netlify PWA' : 'Standalone / PWA',
-    ]) },
+    define: {
+      __KARTOCHNAYA_EDITOR_SHA__: JSON.stringify(buildRevision(directory)),
+      __KARTOCHNAYA_EDITOR_TYPE__: JSON.stringify(buildType === 'netlify' ? 'Netlify PWA' : 'Standalone / PWA'),
+    },
     write: false, metafile: true, logLevel: 'silent',
   });
   if (result.warnings.length) throw new Error(result.warnings.map(w => w.text).join('\n'));

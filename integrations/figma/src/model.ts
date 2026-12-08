@@ -18,9 +18,14 @@ export type Text = {
   clip?: true;
   paragraphs?: { start: number; end: number; list: 'ORDERED' | 'UNORDERED' }[];
 };
-type Common = { id: string; name: string; visible: boolean; locked: boolean };
+type Common = {
+  id: string; name: string; visible: boolean; locked: boolean;
+  extensions?: { kartochnaya?: { version: number; recovery?: string; clipBaseHint?: string; boundarySourceHint?: string } };
+};
 type Leaf = Common & { w: number; h: number; transform: Matrix; opacity: number };
 export type ImageRef = { id: string; mode: 'FIT' | 'FILL' | 'CROP'; transform?: Matrix; opacity?: number };
+export type LineMarker = 'none' | 'arrow' | 'bar' | 'circle' | 'diamond' | 'square';
+export type LineMarkers = { start: LineMarker; end: LineMarker; outline: boolean; height: number };
 export type Shape = Leaf & {
   kind: 'rect' | 'ellipse' | 'vector' | 'line'; fill?: Solid; gradient?: Gradient;
   stroke?: Solid & {
@@ -29,6 +34,7 @@ export type Shape = Leaf & {
   };
   effect?: { kind: 'LAYER_BLUR'; radius: number } |
     { kind: 'DROP_SHADOW' | 'INNER_SHADOW'; radius: number; offset: [number, number]; color: string; opacity: number; spread?: number };
+  markers?: LineMarkers;
   vector?: { data: string; winding: WindingRule };
   corner?: number; quadraticCorners?: [number, number]; image?: ImageRef;
 };

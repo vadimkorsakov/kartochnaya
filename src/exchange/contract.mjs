@@ -6,6 +6,7 @@ export const EXCHANGE_FORMAT = 'kartochnaya-figma-exchange';
 export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
 export const TYPOGRAPHY_VERSION = Object.freeze({ major: 1, minor: 1 });
 export const GRAPHICS_VERSION = Object.freeze({ major: 1, minor: 2 });
+export const ADVANCED_VERSION = Object.freeze({ major: 1, minor: 3 });
 export const EFFECT_RADIUS_LIMIT = 42;
 export const LAYER_BLUR_RADIUS_LIMIT = 300;
 // Figma clamps a shadow radius to 250, equivalent to Canvas blur(125px).
@@ -13,7 +14,8 @@ export const SHADOW_RADIUS_LIMIT = 125;
 export const SHADOW_SPREAD_LIMIT = 40;
 const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style', 'image.crop', 'image.paint-opacity', 'effect.basic', 'effect.extended'];
 const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
-const PROFILE_CAPABILITIES = [...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
+const ADVANCED_CAPABILITIES = ['shape.line-markers'];
+const PROFILE_CAPABILITIES = [...ADVANCED_CAPABILITIES, ...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
 const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...PROFILE_CAPABILITIES]);
 
 function hasUnderline(text) {
@@ -28,6 +30,7 @@ export function typographyEnvelope(documents, capabilities = []) {
     if (node.image?.mode === 'CROP') requiredCapabilities.add('image.crop');
     if (node.image?.opacity !== undefined) requiredCapabilities.add('image.paint-opacity');
     if (node.kind === 'line') requiredCapabilities.add('shape.line');
+    if (node.markers) requiredCapabilities.add('shape.line-markers');
     if (node.stroke && (node.stroke.dash || node.stroke.cap || node.stroke.join === 'BEVEL')) requiredCapabilities.add('paint.stroke-style');
     if (node.effect) {
       requiredCapabilities.add('effect.basic');
@@ -49,6 +52,7 @@ export function typographyEnvelope(documents, capabilities = []) {
 }
 
 function profileVersion(capabilities) {
+  if (ADVANCED_CAPABILITIES.some(capability => capabilities.has(capability))) return ADVANCED_VERSION;
   if (GRAPHICS_CAPABILITIES.some(capability => capabilities.has(capability))) return GRAPHICS_VERSION;
   return PROFILE_CAPABILITIES.some(capability => capabilities.has(capability)) ? TYPOGRAPHY_VERSION : EXCHANGE_VERSION;
 }
@@ -151,6 +155,7 @@ const definitions = {
     textSha256: assetId,
     autoFontSize: bool,
   }, ['version']),
+  kartochnayaRecoveryExtension: record({ version: { const: 2 }, recovery: string(1500, 1) }, ['version', 'recovery']),
   figmaExtension: record({ version: { const: 1 }, origin: hintId }, ['version']),
   document: record({
     id, name, kind: enumeration('card', 'template'), slides: array(ref('slide'), 1), ...metadata,
@@ -180,9 +185,17 @@ const definitions = {
     additionalProperties: false,
   },
   line: record({
-    kind: { const: 'line' }, ...leaf, h: { const: 0 }, stroke: ref('stroke'),
+    kind: { const: 'line' }, ...leaf, h: { const: 0 }, stroke: ref('stroke'), markers: ref('lineMarkers'),
     fill: false, gradient: false, image: false, effect: false, vector: false, corner: false, quadraticCorners: false, children: false, text: false,
   }, leafKeys),
+  lineMarkers: {
+    ...record({
+      start: enumeration('none', 'arrow', 'bar', 'circle', 'diamond', 'square'),
+      end: enumeration('none', 'arrow', 'bar', 'circle', 'diamond', 'square'),
+      outline: bool, height: number(.01, 50_000),
+    }, ['start', 'end', 'outline', 'height']),
+    additionalProperties: false,
+  },
   textNode: record({
     kind: { const: 'text' }, ...leaf, text: ref('text'), children: false, image: false, corner: false,
     quadraticCorners: false, vector: false, fill: false, gradient: ref('gradient'), effect: false, stroke: false,
@@ -244,12 +257,14 @@ const patterns = new Map();
 export function exchangeSchema() {
   const schema = {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    $id: 'urn:kartochnaya:figma-exchange:schema:1.2',
+    $id: 'urn:kartochnaya:figma-exchange:schema:1.3',
     title: 'КАРТОЧНАЯ ↔ Figma Exchange v1 ZIP JSON entries',
     anyOf: [ref('manifest'), ref('document')],
     $defs: definitions,
   };
-  return JSON.parse(JSON.stringify(schema));
+  const result = JSON.parse(JSON.stringify(schema));
+  result.$defs.extensions.properties.kartochnaya = { oneOf: [ref('kartochnayaExtension'), ref('kartochnayaRecoveryExtension')] };
+  return result;
 }
 
 function metadataBudget(value, path, context) {
@@ -282,6 +297,11 @@ function extensionFields(value, path, context) {
     }
     objectValue(entry, next);
     if (!Number.isSafeInteger(entry.version) || entry.version < 1) fail('extension.version', next + '/version');
+    if (key === 'kartochnaya' && entry.version === 2) {
+      if (typeof entry.recovery === 'string' && entry.recovery.length <= 1500) out[key] = { version: 2, recovery: entry.recovery };
+      else warn(context, 'extension.recovery-invalid', next);
+      continue;
+    }
     if (entry.version > 1) {
       warn(context, 'extension.version-unknown', next);
       continue;
@@ -378,8 +398,8 @@ export function readShape(kind, value, path, context) {
 export function checkEnvelope(envelope, context) {
   const { version, minReader, createdAt, requiredCapabilities, diagnostics } = envelope;
   if (version.major !== EXCHANGE_VERSION.major || minReader.major !== version.major ||
-      minReader.minor > version.minor || minReader.minor > GRAPHICS_VERSION.minor) fail('version.unsupported', '/version');
-  if (version.minor > GRAPHICS_VERSION.minor) warn(context, 'version.minor-forward', '/version');
+      minReader.minor > version.minor || minReader.minor > ADVANCED_VERSION.minor) fail('version.unsupported', '/version');
+  if (version.minor > ADVANCED_VERSION.minor) warn(context, 'version.minor-forward', '/version');
   const date = new Date(createdAt);
   if (!Number.isFinite(date.valueOf()) || date.toISOString() !== createdAt) fail('value.timestamp', '/createdAt');
   const seen = new Set();

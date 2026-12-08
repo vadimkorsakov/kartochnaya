@@ -25,7 +25,7 @@ const selectSandboxHash = {
   name: 'figma-sandbox-sha256',
   setup(build) {
     if (!dev) {
-      build.onResolve({ filter: /^\.\/qa-(sha|text)\.ts$/ }, args => ({ path: args.path, namespace: 'disabled-qa' }));
+      build.onResolve({ filter: /^\.\/qa-(sha|text)\.ts$/ }, args => ({ path: args.path.includes('sha') ? 'benchmark' : 'inspection', namespace: 'disabled-qa' }));
       build.onLoad({ filter: /.*/, namespace: 'disabled-qa' }, () => ({
         contents: 'export const runShaBenchmark = undefined, inspectText = undefined;',
       }));

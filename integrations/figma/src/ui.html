@@ -41,6 +41,9 @@ code, #report { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere;
 </head>
 <body>
 <h1>КАРТОЧНАЯ</h1>
+<div class="row"><small id="build-info"></small><button id="copy-build" type="button">Скопировать диагностику</button></div>
+<p id="build-message" role="status" hidden></p>
+<textarea id="build-details" aria-label="Диагностика сборки" rows="4" readonly hidden></textarea>
 <section aria-labelledby="import-title">
   <h2 id="import-title">Импорт из КАРТОЧНОЙ</h2>
   <label id="picker">Выберите или перетащите файл .kartofx<br>

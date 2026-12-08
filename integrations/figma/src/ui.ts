@@ -1,3 +1,4 @@
+import { pluginBuildInfo, sameBuild, type BuildInfo } from './build-info.ts';
 import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 import { decodeBrowserRaster } from './browser-raster.ts';
@@ -11,6 +12,26 @@ import {
 declare const __F2_DEV__: boolean;
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const build = pluginBuildInfo(__F2_DEV__);
+let mainBuild: BuildInfo | undefined;
+const buildType = build.type === 'qa' ? 'QA' : 'Production';
+element('build-info').textContent = `v${build.version} · ${build.sha.slice(0, build.sha === 'local/unknown' ? undefined : 8)} · ${buildType}`;
+element('copy-build').addEventListener('click', async () => {
+  const details = element<HTMLTextAreaElement>('build-details');
+  const message = element('build-message');
+  details.value = JSON.stringify({ ui: build, main: mainBuild ?? null, protocol: VERSION }, null, 2);
+  try {
+    await navigator.clipboard.writeText(details.value);
+    details.hidden = true;
+    message.textContent = 'Диагностика скопирована.';
+  } catch {
+    details.hidden = false;
+    details.focus();
+    details.select();
+    message.textContent = 'Скопируйте выделенную диагностику.';
+  }
+  message.hidden = false;
+});
 const file = element<HTMLInputElement>('file');
 const accept = element<HTMLInputElement>('accept');
 const apply = element<HTMLButtonElement>('apply');
@@ -48,7 +69,7 @@ const exchangeReports = new Map<Operation['scope'], string>();
 const f61EchoMs = new Map([[1, 1068], [8, 8554], [24, 25343]]);
 
 let current: Operation | undefined;
-let request = 0, connected = false, dev = false;
+let request = 0, connected = false, dev = false, buildMismatch = false;
 let queued: File | undefined;
 const isActive = (op: Operation) => current === op;
 let readyFile: { blob: Blob; name: string } | undefined;
@@ -499,7 +520,14 @@ const phaseText = { preflight: 'Проверка пакета в Figma', pixels:
 
 function receive(message: Event) {
   if (message.session !== session) return;
-  if (!connected && message.kind === 'welcome' && message.request === 0 && message.seq === 0) {
+  if (!connected && (message.kind === 'welcome' || message.kind === 'build-mismatch') &&
+      message.request === 0 && message.seq === 0) {
+    mainBuild = message.build;
+    if (message.kind === 'build-mismatch' || !sameBuild(build, mainBuild)) {
+      buildMismatch = true;
+      setStatus('Версии main.js и ui.html различаются. Установите оба файла из одной сборки и откройте плагин заново.', true);
+      return;
+    }
     connected = true;
     dev = message.dev && Boolean(probe);
     if (dev) element('dev').hidden = false;
@@ -776,5 +804,5 @@ probe?.addEventListener('click', () => {
   if (chunk) startEcho(size, chunk);
 });
 
-parent.postMessage({ pluginMessage: { v: VERSION, session, request: 0, seq: 0, kind: 'hello' } }, '*');
-window.setTimeout(() => { if (!connected) setStatus('Figma не ответила. Откройте плагин заново.', true); }, IDLE_MS);
+parent.postMessage({ pluginMessage: { v: VERSION, session, request: 0, seq: 0, kind: 'hello', build } }, '*');
+window.setTimeout(() => { if (!connected && !buildMismatch) setStatus('Figma не ответила. Проверьте, что main.js и ui.html взяты из одной сборки, и откройте плагин заново.', true); }, IDLE_MS);

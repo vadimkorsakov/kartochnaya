@@ -1,5 +1,4 @@
 import { copyFile, cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { encodeKartochnayaSnapshotWithImages } from '../../src/exchange/adapters/kartochnaya-export.mjs';
 import { decodeRaster } from '../../src/exchange/raster-pixels.mjs';
@@ -38,7 +37,7 @@ for (const [name, document] of [['mixed.kartofx', initial], ['typography.kartofx
 for (const name of ['minimal.kartofx', 'invalid-crc.kartofx']) {
   await put('integrations/figma/dist/fixtures/' + name, 'fixtures/' + name);
 }
-for (const name of ['main.js', 'ui.html', 'manifest.template.json']) await put('integrations/figma/dist/' + name, 'plugin/' + name);
+for (const name of ['main.js', 'ui.html', 'manifest.template.json', 'build.json', 'HEAD.txt']) await put('integrations/figma/dist/' + name, 'plugin/' + name);
 for (const name of ['fast-sha256', 'pako', 'jpeg-js']) await put('integrations/figma/node_modules/' + name + '/LICENSE', 'licenses/' + name + '.txt');
 await put('scripts/exchange/licenses/Apache-2.0.txt', 'licenses/Apache-2.0.txt');
 await put('scripts/figma-f5a/images/opaque.png', 'fixtures/replacement.png');
@@ -58,7 +57,7 @@ if (process.env.KARTOFX_CAPTURE_QA === '1') {
   }
   await cp(evidence, target, { recursive: true });
 }
-await writeFile(path('HEAD.txt'), execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root }));
+await put('integrations/figma/dist/HEAD.txt', 'HEAD.txt');
 const files = (await readdir(target, { recursive: true, withFileTypes: true }))
   .filter(entry => entry.isFile() && entry.name !== 'SHA256SUMS')
   .map(entry => entry.parentPath.slice(target.pathname.length).replace(/^\//, '') + '/' + entry.name)

@@ -38,6 +38,13 @@ const object = <S extends Record<string, Guard<unknown>>>(schema: S): Guard<{ [K
       Object.entries(schema).every(([key, guard]) => guard(value[key]));
   };
 
+const build = object({
+  version: pattern(/^\d{1,8}\.\d{1,8}\.\d{1,8}$/),
+  sha: pattern(/^(?:[a-f0-9]{40}|local\/unknown)$/),
+  type: equal('qa', 'production'),
+  signature: pattern(/^[a-f0-9]{64}$/),
+});
+
 const position = integer(0, MAX_BYTES);
 const counter = integer(0, 1_000_000_000);
 const positive = integer(1, MAX_BYTES);
@@ -81,7 +88,7 @@ const envelope = { v: equal(VERSION), session: sessionId, request: counter, seq:
 const message = <K extends string, S extends Record<string, Guard<unknown>>>(kind: K, schema: S) =>
   object({ ...envelope, kind: equal(kind), ...schema });
 const commands = [
-  message('hello', {}),
+  message('hello', { build: optional(build) }),
   message('start', { action: equal('import', 'probe'), size: positive, sha: hash, probeChunk: optional(equal(...PROBE_CHUNKS)) }),
   message('chunk', { offset: position, bytes }),
   message('probe-chunk', { offset: position, bytes: probeBytes }),
@@ -100,7 +107,8 @@ const commands = [
   message('received', { sha: hash }),
 ] as const;
 const events = [
-  message('welcome', { dev: equal(true, false), frames }),
+  message('welcome', { build, dev: equal(true, false), frames }),
+  message('build-mismatch', { build }),
   message('context', { frames }),
   message('inspection', { report: length(24_000, 1) }),
   ...(typeof __F2_DEV__ === 'undefined' || __F2_DEV__ ? [

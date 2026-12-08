@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import test from 'node:test';
+import { pluginBuildInfo } from '../src/build-info.ts';
 import { controller } from '../src/controller.ts';
 import { SHA_BENCHMARK_TIMEOUT_MS, sha256Hex } from '../src/protocol.ts';
 import { shaBenchmarkImplementations } from '../src/qa-sha.ts';
@@ -60,7 +61,7 @@ test('QA benchmark rejects stale sessions and invalid sizes, stops on cancel or 
   const send = (request: number, kind: string, fields = {}) =>
     handle({ v: 1, session, request, seq: 0, kind, ...fields });
   const size = input().length;
-  send(0, 'hello');
+  send(0, 'hello', { build: pluginBuildInfo(true) });
   send(1, 'sha-benchmark', { size: size + 1 });
   send(1, 'sha-benchmark', { size, session: 'b'.repeat(32) });
   assert.deepEqual(messages.map(message => message.kind), ['welcome']);

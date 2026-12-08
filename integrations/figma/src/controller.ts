@@ -1,3 +1,4 @@
+import { pluginBuildInfo, sameBuild } from './build-info.ts';
 import { chooseFrames, previewFrames } from './frame-selection.ts';
 import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { asDiagnostic, checkpoint, fontKey, GateError, type Diagnostic } from './model.ts';
@@ -25,6 +26,7 @@ type Operation = {
 const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detail, layerName }) => ({ code, path, detail, layerName }));
 
 export function controller(api: PluginAPI, dev: boolean) {
+  const build = pluginBuildInfo(dev);
   let session = '', lastRequest = 0, active: Operation | undefined, closed = false;
   const post = (body: EventBody, request: number, seq: number) => {
     if (!closed) api.ui.postMessage({ ...body, v: VERSION, session, request, seq });
@@ -176,7 +178,11 @@ export function controller(api: PluginAPI, dev: boolean) {
     if (message.kind === 'hello') {
       if (!session && message.request === 0 && message.seq === 0) {
         session = message.session;
-        post({ kind: 'welcome', dev, frames: previewFrames(api.currentPage) }, 0, 0);
+        if (sameBuild(build, message.build)) post({ kind: 'welcome', build, dev, frames: previewFrames(api.currentPage) }, 0, 0);
+        else {
+          post({ kind: 'build-mismatch', build }, 0, 0);
+          session = '';
+        }
       }
       return;
     }

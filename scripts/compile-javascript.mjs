@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { build } from 'esbuild';
+import { buildRevision } from './build-revision.mjs';
 
 export const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url));
 export function verifyClassicJavaScript(code) {
@@ -22,7 +23,7 @@ async function rasterNotices() {
   ].map(text => text.trim()).join('\n\n').replaceAll('*/', '* /') + '\n*/\n';
 }
 
-export async function bundleJavaScript(directory = sourceRoot, { transformEditor } = {}) {
+export async function bundleJavaScript(directory = sourceRoot, { transformEditor, buildType } = {}) {
   const result = await build({
     entryPoints: ['editor.js'],
     plugins: transformEditor ? [{ name: 'distribution-editor', setup(builder) {
@@ -37,6 +38,9 @@ export async function bundleJavaScript(directory = sourceRoot, { transformEditor
     banner: { js: '"use strict";' },
     // esbuild escapes HTML-sensitive sequences inside strings/templates/regexes.
     supported: { 'inline-script': true },
+    define: { __KARTOCHNAYA_EDITOR_BUILD__: JSON.stringify([
+      buildRevision(directory), buildType === 'netlify' ? 'Netlify PWA' : 'Standalone / PWA',
+    ]) },
     write: false, metafile: true, logLevel: 'silent',
   });
   if (result.warnings.length) throw new Error(result.warnings.map(w => w.text).join('\n'));

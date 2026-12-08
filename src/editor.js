@@ -5869,8 +5869,18 @@ function compactMenuShow(page='root'){closeDocumentTabsMenu();compactMenuPage=pa
    <label><input type="radio" name="mobile-text-editor" value="rich" ${enabled?'checked':''}> ${richLabel}</label>
    <small>Живое оформление текста с масштабируемым предпросмотром карточки.</small>
    <p role="status">${!supported?'Форматированный редактор доступен в поддерживаемых браузерах Android.':app.editingId?'Завершите текущую правку, чтобы сменить редактор.':enabled?'Выбран форматированный редактор.':'Выбран классический редактор.'}</p>
-   </fieldset>`;
+   </fieldset><details class="compact-info"><summary>О сборке</summary><p id="editorBuildInfo"></p></details>`;
   body.querySelector('fieldset').disabled=!supported||!!app.editingId;
+  const [sha,type]=typeof __KARTOCHNAYA_EDITOR_BUILD__==='undefined'
+   ?['local/unknown','Исходники']:__KARTOCHNAYA_EDITOR_BUILD__;
+  const info=body.querySelector('#editorBuildInfo');
+  info.textContent=`КАРТОЧНАЯ v0.45 · ${sha==='local/unknown'?sha:sha.slice(0,8)} · ${type}`;
+  if(sha!=='local/unknown'){
+   const full=document.createElement('small');
+   full.textContent=sha;
+   full.style.overflowWrap='anywhere';
+   info.after(full);
+  }
  }
  else if(page==='workspace'){const selectedId=compactBrowseProjectId||app.currentProjectId,project=app.projects.find(p=>p.id===selectedId)||currentProject(),docs=projectDocs(project.id);
  const projects=app.projects.map(p=>`<button class="compact-menu-item ${p.id===project.id?'active':''}" data-compact-project="${p.id}">${p.cover?.startsWith('data:image/')?`<img src="${p.cover}" style="width:34px;height:34px;object-fit:contain;border-radius:7px;background:#40354d">`:'<span>▦</span>'}<strong>${html(p.name)}</strong>${p.id===project.id?' ✓':''}</button>`).join('');

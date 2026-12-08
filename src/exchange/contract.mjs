@@ -95,7 +95,7 @@ const leaf = {
 const leafKeys = [...commonKeys, 'w', 'h', 'transform', 'opacity'];
 const graphic = { ...leaf, effect: ref('effect'), fill: ref('solid'), gradient: ref('gradient'), stroke: ref('stroke'), image: ref('image') };
 const style = {
-  font: record({ family: id, style: id }, ['family', 'style']),
+  font: record({ family: id, style: id, variationSettings: false }, ['family', 'style']),
   size: number(0.01, 4096),
   fill: ref('solid'),
   letterSpacing: number(-4096, 4096),

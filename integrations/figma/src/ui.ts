@@ -70,6 +70,7 @@ const explanations: Record<string, string> = {
   'operation.timeout': 'Истекло время операции.',
   'font.substituted': 'Недоступные начертания будут заменены.',
   'font.substitute-unavailable': 'Указанное начертание не удалось загрузить.',
+  'value.unexpected-field': 'Свойство пакета выходит за профиль обмена.',
   'import.more-warnings': 'У пакета есть дополнительные предупреждения.',
   'projection.clip-hint': 'Связь обтравки или границы не переносится.',
   'projection.crop': 'Кадрирование CROP пока не поддерживается.',

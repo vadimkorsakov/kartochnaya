@@ -80,7 +80,9 @@ export function describeExchangeDiagnostic(entry) {
   return entry.layerName ? `«${entry.layerName}» — ${message}` : message;
 }
 
-function describe({ code, detail }) {
+function describe({ code, detail, path }) {
+  if (code === 'value.unexpected-field' && path?.endsWith('/font/variationSettings'))
+    return 'Пакет задаёт оси вариативного шрифта. Экспортируйте штатное именованное начертание.';
   if (messages[code]) return messages[code];
   if (code === 'limit.exceeded') {
     if (detail === 'editorStoredBytes' || detail === 'editorWorkingBytes') return 'Пакет слишком велик после разворачивания изображений. Уменьшите изображения или экспортируйте меньше холстов.';

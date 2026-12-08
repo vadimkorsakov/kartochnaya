@@ -1,7 +1,16 @@
 import { fontKey, GateError, type Font } from './model.ts';
+import { exchangeFaceStyle } from '../../../src/exchange/font-fallback.mjs';
 
 const observedFaces = new WeakMap<PluginAPI, Map<string, FontVariationSettings>>();
 const maxObservedFaces = 96;
+const robotoNamedStyle = /^(?:(?:Thin|ExtraLight|Light|Medium|SemiBold|Bold|ExtraBold|Black)(?: Italic)?|Italic|Regular)$/;
+
+function robotoPreset(face: Font): [string, number][] | undefined {
+  // Plugin API readback of all 18 standard faces. The catalog can omit axes
+  // even though text ranges report them. Use exact presets for these faces.
+  if (face.family === 'Roboto' && robotoNamedStyle.test(face.style))
+    return [['wdth', 100], ['wght', exchangeFaceStyle(face.style).weight]];
+}
 
 function axesOf(font: FontName) {
   const axes = font.variationSettings;
@@ -66,7 +75,7 @@ export function exportFontChecks(api: PluginAPI) {
     for (const { key, face, axes, path } of variable.values()) {
       const catalog = named.get(key);
       const observed = observedFaces.get(api)?.get(key);
-      const preset = catalog?.length ? catalog : catalog && observed && Object.entries(observed);
+      const preset = catalog?.length ? catalog : catalog && (observed ? Object.entries(observed) : robotoPreset(face));
       if (!equalAxes(axes, preset)) {
         const detail = face.family + ' / ' + face.style + ' · ' + axes.map(([tag, value]) => tag + '=' + value).join(', ');
         throw new GateError(preset ? 'export.font-axes' : 'export.font-axes-unverified', path, detail.slice(0, 320));

@@ -39,7 +39,7 @@ import { commitExchangeDocuments } from './storage/exchange-import.mjs';
 import { fail as exchangeFail } from './exchange/data.mjs';
 import { encodeKartochnayaSnapshotWithImages } from './exchange/adapters/kartochnaya-export.mjs';
 import { slideFields as SLIDE_FIELDS } from './exchange/adapters/kartochnaya-import.mjs';
-import { createBrowserExchangeFonts } from './exchange/adapters/browser-fonts.mjs';
+import { createBrowserExchangeFonts, isBundledRobotoReady, loadBundledRoboto } from './exchange/adapters/browser-fonts.mjs';
 import { validateBrowserRaster, transcodeBrowserWebP } from './exchange/adapters/browser-raster.mjs';
 
 (()=>{'use strict';
@@ -207,7 +207,7 @@ async function svgFilesToShapes(files){const shapes=[];for(const file of [...fil
  }catch(err){console.warn(err);toast('SVG «'+file.name+'»: '+err.message)}}
  if(!shapes.length){toast('Не найдено подходящих SVG');return}app.shapeQueue=shapes.slice(1);shapeModalOpen(shapes[0],'Импорт SVG');}
 
-const builtinFonts=['Arial','Georgia','Verdana','Tahoma','Trebuchet MS','Times New Roman','Impact','Courier New','sans-serif'];
+const builtinFonts=['Arial','Georgia','Verdana','Tahoma','Trebuchet MS','Times New Roman','Impact','Courier New','Roboto','sans-serif'];
 const app={mobileRichText:null,resourceFolderId:null,shapeQueue:[],shapePending:null,doc:null,docs:[],projects:[],currentProjectId:null,fonts:[],selected:null,zoom:.3,drag:null,history:[],historyIndex:0,dirty:false,saveTimer:null,db:null,filter:'template',cropMode:false,cropBefore:null,pendingImage:null,panelOpen:false,selectedIds:[],guides:[],altDown:false,mouseDoc:null,pinch:null,spaceDown:false,handTool:false,handDrag:null,editingId:null,editorBefore:null,layerClipboard:null,multiMode:false,mobileLayersOpen:false,layerPointer:null,showRulers:true,guideDrag:null,mobilePane:'',scrub:null,contextTarget:null,groupIsolation:null,contextGuide:-1,penTool:false,penDraft:null,penEditId:null,penNode:-1,penHover:null,marqueeTool:false,marqueeKind:'rect',magicTolerance:32,pixelSelection:null,pixelDraft:null,selectionTargetId:null,insertTool:null,insertShape:'rect',fontPreview:null,inkTool:null,inkDraft:null,inkSettings:{size:18,color:'#7457ed',alpha:100,hardness:100,smoothing:48,profile:'round'},maskEditId:null,maskPaintColor:'#000000',maskDraft:null,textToolMode:'horizontal',textDraft:null,textPathDraft:null,altBrushDrag:null};
 const canvas=$('#canvas'),ctx=canvas.getContext('2d'),imgCache=new Map();
 const rasterCache=new Map(); // data URL -> live offscreen canvas for immediate rendering of strokes
@@ -233,6 +233,7 @@ async function loadAll(){
  await loadShapeCatalog();
  try{app.fonts=await dbOp('fonts','readonly',s=>s.getAll())||[]}catch(error){startupReadFailure(error)}
  for(const f of app.fonts)await loadFontFace(f);
+ await loadBundledRoboto();
 }
 function currentProject(){return app.projects.find(p=>p.id===app.currentProjectId)||app.projects[0]}
 async function persistProject(p){if(p.id===deletingProjectId||deletedProjectIds.has(p.id))throw Error('Проект удаляется или уже удалён');p.updatedAt=Date.now();await dbOp('projects','readwrite',store=>store.put(clone(p)))}
@@ -2436,6 +2437,8 @@ function richTextLayerFallback(e){
 }
 function mobileRichFontReady(family,weight,style,faces){
  const custom=selectCustomFont({family,weight,style},app.fonts);
+ if(family.toLowerCase()==='roboto'&&(!custom||custom.weight!==String(weight)||custom.style!==style))
+  return isBundledRobotoReady(family,style,faces);
  if(!custom)return builtinFonts.some(name=>name.toLowerCase()===family.toLowerCase());
  return faces.some(face=>face.status==='loaded'&&face.family.replaceAll('"','').toLowerCase()===family.toLowerCase()&&
   face.weight===custom.weight&&face.style===custom.style);
@@ -4765,7 +4768,11 @@ $('#seriesExportDialog').addEventListener('pointerdown',ev=>{if(ev.target.id==='
 function toPNGBlob(target){return new Promise((resolve,reject)=>target.toBlob(b=>b?resolve(b):reject(new Error('PNG недоступен')),'image/png'))}
 async function preparePNGCanvas(d,fonts){
  const dependencies=collectCanvasResources(d,{isVisible:isLayerVisible,hasEffect:type=>!!FX_TYPES[type]});
- await prepareCanvasResources(dependencies,{readImage:imageResource,prepareFont:font=>fontResources.ensure(font,fonts)});
+ await prepareCanvasResources(dependencies,{readImage:imageResource,prepareFont:font=>{
+  const records=isBundledRobotoReady(font.family,font.style)?fonts.filter(record=>
+   record.family?.toLowerCase()!=='roboto'||String(record.weight)===String(font.weight)&&record.style===font.style):fonts;
+  return fontResources.ensure(font,records);
+ }});
 }
 async function pngCanvasBlob(d,fonts){
  await preparePNGCanvas(d,fonts);

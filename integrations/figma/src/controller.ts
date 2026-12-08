@@ -1,6 +1,6 @@
 import { chooseFrames, previewFrames } from './frame-selection.ts';
 import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
-import { asDiagnostic, checkpoint, GateError, type Diagnostic } from './model.ts';
+import { asDiagnostic, checkpoint, fontKey, GateError, type Diagnostic } from './model.ts';
 import { applyImport } from './import.ts';
 import { inspectText } from './qa-text.ts';
 import { runShaBenchmark } from './qa-sha.ts';
@@ -81,7 +81,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     demandContext(op);
     const start = Date.now();
     progress(op, 'fonts', 0, 1);
-    const { diagnostics, missing } = await plan.fonts.check(mappings, op.signal);
+    const { diagnostics, missing, substitutions } = await plan.fonts.check(mappings, op.signal);
     demandContext(op);
     op.warnings = [...plan.diagnostics, ...diagnostics];
     op.metrics = [...plan.metrics, { name: 'font-ms', value: Date.now() - start }, { name: 'font-loads', value: plan.fonts.loads }];
@@ -89,7 +89,8 @@ export function controller(api: PluginAPI, dev: boolean) {
     op.ready = !missing.length;
     timer(op, 10 * 60_000);
     op.waitingSince = Date.now();
-    emit(op, { kind: 'review', revision: ++op.revision, summary: plan.summary, diagnostics: wire(op.warnings), ...measurements(op), missing });
+    emit(op, { kind: 'review', revision: ++op.revision, summary: plan.summary, diagnostics: wire(op.warnings),
+      ...measurements(op), missing, substitutions });
   };
   const sending = (op: Operation, bytes: Uint8Array, format: 'png' | 'kartofx' | 'probe', verifiedSha?: string) => {
     demandContext(op);
@@ -216,6 +217,10 @@ export function controller(api: PluginAPI, dev: boolean) {
             await review(op, plan, []);
           });
         }
+      } else if (message.kind === 'font-search' && op.state === 'review' && op.plan) {
+        const { from, query } = message;
+        if (!op.plan.fonts.missing.has(fontKey(from))) throw new GateError('font.mapping');
+        emit(op, { kind: 'font-choices', from, query, choices: op.plan.fonts.search(query) });
       } else if (message.kind === 'map' && op.state === 'review' && op.plan) {
         const plan = op.plan;
         endReview(op);

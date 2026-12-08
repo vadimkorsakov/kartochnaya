@@ -1,0 +1,13 @@
+@font-face {
+  font-family: Roboto;
+  src: url("__KARTOCHNAYA_FONT_ROBOTO__") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+}
+
+@font-face {
+  font-family: Roboto;
+  src: url("__KARTOCHNAYA_FONT_ROBOTO_ITALIC__") format("woff2");
+  font-style: italic;
+  font-weight: 100 900;
+}

@@ -124,7 +124,15 @@ async function assertHTMLContract(directory, js) {
     assert.equal(template.slice(offset + marker.length, offset + marker.length + closing.length), closing);
     const container = file === 'editor.js' ? 'body' : 'head';
     assert.ok(offset > template.indexOf(`<${container}`) && offset < template.indexOf(`</${container}>`), marker);
-    const content = file === 'editor.js' ? js : await readFile(resolve(directory, file), 'utf8');
+    let content = file === 'editor.js' ? js : await readFile(resolve(directory, file), 'utf8');
+    if (file === 'styles/roboto.css') {
+      const license = await readFile(resolve(directory, 'assets/fonts/Roboto-OFL.txt'), 'utf8');
+      content = '/*\n' + license.trim() + '\n*/\n' + content;
+      for (const [marker, filename] of [['ROBOTO', 'roboto'], ['ROBOTO_ITALIC', 'roboto-italic']]) {
+        const font = await readFile(resolve(directory, 'assets/fonts', filename + '.woff2'));
+        content = content.replace('__KARTOCHNAYA_FONT_' + marker + '__', 'data:font/woff2;base64,' + font.toString('base64'));
+      }
+    }
     // Use a callback so CSS containing $& is embedded literally too.
     expected = expected.replace(marker, () => content);
     cursor = offset;

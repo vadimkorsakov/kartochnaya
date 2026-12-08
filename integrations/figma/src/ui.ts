@@ -1,11 +1,11 @@
 import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 import { decodeBrowserRaster } from './browser-raster.ts';
-import { asDiagnostic, fontKey, GateError, type Asset, type Diagnostic } from './model.ts';
+import { asDiagnostic, fontKey, GateError, type Asset, type Diagnostic, type Font } from './model.ts';
 import {
   CHUNK, event, IDLE_MS, LIMITS, MAX_BYTES, nextChunk, PNG_BYTES, PREFLIGHT_MS, PROBE_CHUNKS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
   SHA_BENCHMARK_SIZES, SHA_BENCHMARK_TIMEOUT_MS,
-  type ChunkSize, type CommandBody, type Event, type Fault, type HashSample, type Mapping, type Metric, type Missing,
+  type ChunkSize, type CommandBody, type Event, type Fault, type HashSample, type Metric,
 } from './protocol.ts';
 
 declare const __F2_DEV__: boolean;
@@ -15,7 +15,6 @@ const file = element<HTMLInputElement>('file');
 const accept = element<HTMLInputElement>('accept');
 const apply = element<HTMLButtonElement>('apply');
 const cancel = element<HTMLButtonElement>('cancel');
-const map = element<HTMLButtonElement>('map');
 const exportButton = element<HTMLButtonElement>('export');
 const png = element<HTMLButtonElement>('png');
 const download = element<HTMLButtonElement>('download');
@@ -32,7 +31,7 @@ const session = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte
 type Format = 'kartofx' | 'png' | 'probe';
 type State = 'reading' | 'sending' | 'preflight' | 'ready' | 'applying' | 'exporting' | 'downloading' | 'cancel-pending' | 'benchmarking';
 type Review = Extract<Event, { kind: 'review' }>;
-type FaceInput = { entry: Missing; family: HTMLInputElement; style: HTMLInputElement };
+type FaceInput = { from: Font; to?: Font; search: HTMLInputElement; select: HTMLSelectElement };
 type Operation = {
   id: number; inSeq: number; outSeq: number; state: State; scope: 'import' | 'inspect' | 'benchmark' | Format; signal: AbortController;
   expectedOffset: number; upload?: Uint8Array; received?: Transfer; result?: Uint8Array<ArrayBuffer>; format?: Format;
@@ -40,7 +39,7 @@ type Operation = {
     download: number; waitingSince: number; roundTripSince: number };
   hashStats?: Sha256Stats; fileName?: string; browserDecodeMs?: number;
   benchmarkStep?: string; benchmarkResult?: string;
-  review?: Review; faces: Map<string, FaceInput>; dirty: boolean; timer?: number; started: number; chunks: number; browserPixelMs: number;
+  review?: Review; faces: Map<string, FaceInput>; timer?: number; started: number; chunks: number; browserPixelMs: number;
 };
 type BenchmarkStep = { kind: 'sha' | 'echo'; size: number };
 let performanceRun: { steps: BenchmarkStep[]; reports: string[] } | undefined;
@@ -69,8 +68,9 @@ const explanations: Record<string, string> = {
   'operation.cancelled': 'Операция отменена.',
   'operation.context': 'Страница или выделение изменились. Запустите проверку заново.',
   'operation.timeout': 'Истекло время операции.',
-  'font.substituted': 'Используется выбранная подстановка шрифта.',
+  'font.substituted': 'Недоступные начертания будут заменены.',
   'font.substitute-unavailable': 'Указанное начертание не удалось загрузить.',
+  'import.more-warnings': 'У пакета есть дополнительные предупреждения.',
   'projection.clip-hint': 'Связь обтравки или границы не переносится.',
   'projection.crop': 'Кадрирование CROP пока не поддерживается.',
   'projection.affine': 'Преобразование содержит масштаб или сдвиг осей.',
@@ -140,6 +140,7 @@ function showDiagnostics(diagnostics: Diagnostic[]) {
   }
   element('diagnostics').replaceChildren(...Array.from(groups.values(), ({ code, layerName, rows }) => {
     const details = node('details');
+    details.open = code === 'font.substituted';
     const count = [...rows.values()].reduce((sum, n) => sum + n, 0);
     const title = explanations[code] ?? 'Диагностика пакета';
     details.append(node('summary', (layerName ? `«${layerName}» — ` : '') + title + ' (' + count + ')'), node('code', code));
@@ -227,19 +228,27 @@ function controls() {
   if (probe) probe.disabled = !connected || !!op;
   if (inspect) inspect.disabled = !connected || !!op;
   if (shaBenchmark) shaBenchmark.disabled = !dev || !!op;
-  apply.disabled = !awaitingDecision || Boolean(op?.review?.missing.length || op?.dirty ||
+  apply.disabled = !awaitingDecision || Boolean(op?.review?.missing.length ||
     (op?.review?.diagnostics.length && !accept.checked));
   cancel.disabled = !op || op.state === 'cancel-pending' || op.state === 'applying';
   review.hidden = !awaitingDecision;
-  map.disabled = !awaitingDecision || !op?.dirty;
   download.hidden = !readyFile;
   progress.hidden = !op || awaitingDecision || op.state === 'cancel-pending';
+}
+
+const fontLabel = ({ family, style }: Font) => family + ' / ' + style;
+
+function showFontChoices({ select, to }: FaceInput, choices: Font[]) {
+  const faces = new Map(choices.map(face => [fontKey(face), face]));
+  if (to) faces.set(fontKey(to), to);
+  select.replaceChildren(new Option('Выберите начертание', ''),
+    ...[...faces.values()].map(face => new Option(fontLabel(face), fontKey(face))));
+  select.value = to ? fontKey(to) : '';
 }
 
 function renderReview(op: Operation, result: Review) {
   op.review = result;
   op.state = 'ready';
-  op.dirty = false;
   accept.checked = false;
   element('consent').hidden = !result.diagnostics.length;
   const count = result.summary.documents.reduce((sum, doc) => sum + doc.slides.length, 0);
@@ -254,31 +263,40 @@ function renderReview(op: Operation, result: Review) {
     li.append(list);
     return li;
   }));
-  for (const entry of result.missing) {
-    const key = fontKey(entry.face);
-    if (!op.faces.has(key)) {
-      const family = node('input'), style = node('input');
-      for (const box of [family, style]) {
-        box.type = 'text';
-        box.maxLength = 200;
-        box.addEventListener('input', () => { op.dirty = true; controls(); });
-      }
-      op.faces.set(key, { entry, family, style });
-    }
+  op.faces.clear();
+  const replacements = [...result.substitutions, ...result.missing.map(({ face }) => ({ from: face, to: undefined }))];
+  const fonts = node('details');
+  fonts.open = Boolean(result.missing.length);
+  fonts.append(node('summary', 'Изменить подстановки шрифтов'));
+  for (const { from, to } of replacements) {
+    const search = node('input'), select = node('select');
+    const input = { from, to, search, select };
+    op.faces.set(fontKey(from), input);
+    search.type = 'search';
+    search.maxLength = 100;
+    search.placeholder = 'Семейство или начертание';
+    search.setAttribute('aria-label', 'Поиск замены для ' + fontLabel(from));
+    search.addEventListener('input', () => {
+      if (op.state === 'ready') send(op, { kind: 'font-search', from, query: search.value });
+    });
+    select.addEventListener('change', () => {
+      if (!select.value || op.state !== 'ready') return;
+      const [family, style] = JSON.parse(select.value) as [string, string];
+      input.to = { family, style };
+      const mappings = [...op.faces.values()].flatMap(({ from, to }) => to ? [{ from, to }] : []);
+      op.state = 'preflight';
+      send(op, { kind: 'map', mappings });
+      watchdog(op, PREFLIGHT_MS);
+      controls();
+    });
+    showFontChoices(input, []);
+    const label = node('label', fontLabel(from));
+    label.append(select);
+    const row = node('fieldset');
+    row.append(search, label);
+    fonts.append(row);
   }
-  const reason = { family: 'нет семейства', style: 'нет начертания', load: 'не удалось загрузить' };
-  element('fonts').replaceChildren(...Array.from(op.faces.values(), ({ entry, family, style }) => {
-    const fields = node('fieldset');
-    fields.append(node('legend', entry.face.family + ' / ' + entry.face.style + ' · ' + reason[entry.reason]));
-    const row = node('div'); row.className = 'fontRow';
-    const a = node('label', 'Семейство замены'), b = node('label', 'Начертание');
-    a.append(family);
-    b.append(style);
-    row.append(a, b);
-    fields.append(row);
-    return fields;
-  }));
-  map.hidden = !op.faces.size;
+  element('fonts').replaceChildren(...(replacements.length ? [fonts] : []));
   showDiagnostics(result.diagnostics);
   setStatus(result.missing.length ? 'Укажите замену для каждого недоступного начертания.' : 'Проверка завершена. Подтвердите импорт.');
   controls();
@@ -377,7 +395,7 @@ function begin(scope: Operation['scope'], state: State) {
   progress.removeAttribute('value');
   const op: Operation = {
     id: ++request, inSeq: 0, outSeq: 0, state, scope, signal: new AbortController(), expectedOffset: 0,
-    faces: new Map(), dirty: false, started: performance.now(), chunks: 0, browserPixelMs: 0,
+    faces: new Map(), started: performance.now(), chunks: 0, browserPixelMs: 0,
   };
   if (dev && (scope === 'import' || scope === 'kartofx' || scope === 'png')) op.hashStats = new Sha256Stats();
   current = op;
@@ -560,6 +578,9 @@ function receive(message: Event) {
     window.clearTimeout(op.timer);
     report(op, message.metrics, undefined, message.hashes);
     renderReview(op, message);
+  } else if (message.kind === 'font-choices' && op.state === 'ready') {
+    const input = op.faces.get(fontKey(message.from));
+    if (input?.search.value === message.query) showFontChoices(input, message.choices);
   } else if (message.kind === 'download' && op.state === 'exporting' && op.scope === message.format &&
     (message.format !== 'png' || message.size <= PNG_BYTES)) {
     op.received = new Transfer(message.size, message.sha, op.probe?.chunk);
@@ -636,19 +657,6 @@ picker.addEventListener('drop', e => {
   picker.classList.remove('over');
   const files = e.dataTransfer?.files;
   if (!file.disabled && files?.length === 1) void read(files[0]);
-});
-map.addEventListener('click', () => {
-  const op = current;
-  if (!op || op.state !== 'ready' || !op.dirty) return;
-  const mappings: Mapping[] = [];
-  for (const { entry, family, style } of op.faces.values()) {
-    const to = { family: family.value.trim(), style: style.value.trim() };
-    if (to.family && to.style) mappings.push({ from: entry.face, to });
-  }
-  op.state = 'preflight';
-  send(op, { kind: 'map', mappings });
-  watchdog(op, PREFLIGHT_MS);
-  controls();
 });
 accept.addEventListener('change', controls);
 apply.addEventListener('click', () => {

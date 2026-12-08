@@ -2,6 +2,7 @@ import { planKartochnayaImport, stageKartochnayaDocuments, exchangeFontKey } fro
 import { describeExchangeDiagnostic } from '../exchange/adapters/kartochnaya-diagnostics.mjs';
 import { createBrowserExchangeFonts } from '../exchange/adapters/browser-fonts.mjs';
 import { validateBrowserRaster } from '../exchange/adapters/browser-raster.mjs';
+import { robotoFallbacks } from '../exchange/font-fallback.mjs';
 
 const MiB = 1024 ** 2;
 const errorText = {
@@ -56,17 +57,22 @@ export function installFigmaExchange({
       const label = entry.layerName && ('«' + entry.layerName + '»' +
         (layerTypes[entry.layerType] ? ' (' + layerTypes[entry.layerType] + ')' : ''));
       const key = heading + ' · ' + reason;
-      const group = groups.get(key) ?? { heading, reason, layers: new Set(), count: 0 };
+      const group = groups.get(key) ?? { heading, reason, layers: new Set(), count: 0, substitutions: [] };
       group.count++;
       if (label) group.layers.add(label);
+      if (entry.code === 'import.font-substituted') group.substitutions.push(entry.detail);
       groups.set(key, group);
       item(messages, 'li', [label, entry.code, entry.path, entry.detail].filter(Boolean).join(' · '));
     }
-    for (const { heading, reason, layers, count } of groups.values()) {
+    for (const { heading, reason, layers, count, substitutions } of groups.values()) {
       const names = [...layers].slice(0, 3).join(', ');
       const remaining = layers.size - 3;
-      item(issues, 'li', heading + ' · ' + (names ? names + (remaining > 0 ? ' и ещё ' + remaining : '') + '. ' : '') +
+      const row = item(issues, 'li', heading + ' · ' + (names ? names + (remaining > 0 ? ' и ещё ' + remaining : '') + '. ' : '') +
         reason + (count > 1 ? ' (' + count + ')' : ''));
+      if (substitutions.length) {
+        const list = item(row, 'ul', '');
+        for (const substitution of substitutions) item(list, 'li', substitution);
+      }
     }
   }
 
@@ -142,9 +148,6 @@ export function installFigmaExchange({
         const dims = slides.map(({ label, width, height }) => (slides.length > 1 ? label + ' · ' : '') + width + ' × ' + height);
         item(summary, 'li', (type === 'card' ? 'Карточка' : 'Шаблон') + ' «' + (title || 'Без названия') + '» · ' + dims.join(', '));
       }
-      showDiagnostics([...plan.diagnostics, ...missing.map(font => ({
-        severity: 'warning', code: 'import.font-missing', path: font.path, detail: font.family + ' / ' + font.style,
-      }))]);
       project.replaceChildren();
       for (const { id, name } of getProjects()) {
         const option = item(project, 'option', name);
@@ -152,33 +155,65 @@ export function installFigmaExchange({
       }
       project.value = getProjectId();
       destination.hidden = false;
-      const selections = missing.map(font => {
-        const row = item(fontFields, 'label', 'Замена для ' + font.family + ' / ' + font.style);
-        const select = item(row, 'select', '');
-        item(select, 'option', 'Выберите начертание').value = '';
-        choices.forEach(({ family, face }, i) => { item(select, 'option', family + ' / ' + face).value = String(i); });
-        return { font, select };
-      });
+      const faceLabel = ({ family, style, face }) => family + ' / ' + (face ?? style);
+      const selections = [];
+      if (missing.length) {
+        const substitutions = item(fontFields, 'details', '');
+        item(substitutions, 'summary', 'Изменить подстановки шрифтов');
+        const filter = item(substitutions, 'input', '');
+        filter.type = 'search';
+        filter.placeholder = 'Семейство или начертание';
+        filter.setAttribute('aria-label', 'Поиск шрифта для замены');
+        for (const font of missing) {
+          const row = item(substitutions, 'label', 'Замена для ' + faceLabel(font));
+          const select = item(row, 'select', '');
+          const best = robotoFallbacks(font.style, choices)[0];
+          const selected = best ? String(choices.indexOf(best)) : '';
+          selections.push({ font, select, selected });
+        }
+        substitutions.open = selections.some(({ selected }) => !selected);
+        const renderChoices = () => {
+          const words = filter.value.trim().toLowerCase().split(/\s+/);
+          for (const { select, selected } of selections) {
+            select.replaceChildren();
+            item(select, 'option', 'Выберите начертание').value = '';
+            for (const [i, choice] of choices.entries()) {
+              const label = faceLabel(choice);
+              if (String(i) === selected || words.every(word => label.toLowerCase().includes(word)))
+                item(select, 'option', label).value = String(i);
+            }
+            select.value = selected;
+          }
+        };
+        filter.oninput = renderChoices;
+        renderChoices();
+      }
       function updateConfirm() {
-        confirm.disabled = !project.value || selections.some(({ select }) => !select.value);
+        confirm.disabled = !project.value || selections.some(({ selected }) => !selected);
+        showDiagnostics([...plan.diagnostics, ...selections.map(({ font, selected }) => ({
+          severity: 'warning', code: selected ? 'import.font-substituted' : 'import.font-missing', path: font.path,
+          detail: faceLabel(font) + (selected ? ' → ' + faceLabel(choices[Number(selected)]) : ''),
+        }))]);
       }
       project.onchange = updateConfirm;
-      for (const { select } of selections) select.onchange = updateConfirm;
+      for (const selection of selections) selection.select.onchange = () => {
+        selection.selected = selection.select.value;
+        updateConfirm();
+      };
       session.phase = 'review';
       confirm.hidden = false;
-      confirm.textContent = 'Создать копии';
+      confirm.textContent = 'Импортировать';
       updateConfirm();
-      status.textContent = (missing.length ? 'Выберите замену для недоступных начертаний. ' : '') +
-        (missing.length && !choices.length ? 'Загрузите нужный шрифт в разделе «Мои шрифты» и откройте файл снова. ' : '') +
+      status.textContent = (missing.length && !choices.length ? 'Загрузите шрифт в разделе «Мои шрифты» и откройте файл снова. ' : '') +
         `Размер после подготовки — до ${(plan.estimate.storedBytes / MiB).toFixed(1)} МиБ.`;
 
       confirm.onclick = async () => {
         if (!current(session) || session.phase !== 'review' || confirm.disabled) return;
         session.phase = 'staging';
         confirm.disabled = project.disabled = true;
-        for (const { font, select } of selections) {
+        for (const { font, select, selected } of selections) {
           select.disabled = true;
-          faces.set(exchangeFontKey(font), choices[Number(select.value)]);
+          faces.set(exchangeFontKey(font), choices[Number(selected)]);
         }
         try {
           const selected = project.value;

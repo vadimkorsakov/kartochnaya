@@ -1435,10 +1435,18 @@ function paintText(c,e){
   if(kind==='solid'){c.fillStyle=hexAlpha(e.textColor||e.fill||'#000000',e.fillOpacity??100);drawTextGlyphs(c,e)}
   else{
    const w=Math.max(1,Math.ceil(e.w)),h=Math.max(1,Math.ceil(e.h)),mask=document.createElement('canvas');mask.width=Math.min(w,8192);mask.height=Math.min(h,8192);
-   const t=mask.getContext('2d');t.fillStyle='#ffffff';drawTextGlyphs(t,e);
-   t.globalCompositeOperation='source-in';t.globalAlpha=clamp((e.fillOpacity??100)/100,0,1);
-   if(kind==='gradient'){t.fillStyle=fillPaint(t,e);t.fillRect(0,0,w,h)}else if(kind==='image')imageInside(t,e);
-   c.drawImage(mask,0,0);
+   const t=mask.getContext('2d'),opacity=clamp((e.fillOpacity??100)/100,0,1);
+   if(kind==='gradient'&&supportsHorizontalTextLayout(e)&&/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(e.text)){
+    // Canvas can paint native color glyphs alongside gradient glyphs in the
+    // same text call. A source-in mask would replace the glyphs' RGB values.
+    t.fillStyle=fillPaint(t,e);drawTextGlyphs(t,e);
+    c.save();c.globalAlpha*=opacity;c.drawImage(mask,0,0);c.restore();
+   }else{
+    t.fillStyle='#ffffff';drawTextGlyphs(t,e);
+    t.globalCompositeOperation='source-in';t.globalAlpha=opacity;
+    if(kind==='gradient'){t.fillStyle=fillPaint(t,e);t.fillRect(0,0,w,h)}else if(kind==='image')imageInside(t,e);
+    c.drawImage(mask,0,0);
+   }
   }
  }
  if(supportsHorizontalTextLayout(e)){

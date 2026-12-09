@@ -148,7 +148,7 @@ test('future and pen shapes transfer by actual editable geometry without library
 });
 
 
-test('window presets send one resize apiece and restore the last size in a new session', async () => {
+test('presets and sequenced drags persist the last accepted window size', async () => {
   const values = new Map();
   const storage = {
     getAsync: async key => values.get(key),
@@ -160,7 +160,7 @@ test('window presets send one resize apiece and restore the last size in a new s
     host.api.clientStorage = storage;
     host.api.ui.resize = (w, h) => { calls.push([w, h]); };
     const handle = controller(host.api, true);
-    const send = body => handle({ ...body, v: 1, session, seq: 0, request: 0 });
+    const send = body => handle({ v: 1, session, seq: 0, request: 0, ...body });
     send({ kind: 'hello', build: pluginBuildInfo(true) });
     return { calls, send, close: () => host.emit('close') };
   };

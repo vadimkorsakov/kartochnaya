@@ -1,5 +1,6 @@
 import { svgRoundRectD, vectorCornerRadius, vectorPathTransform } from '../../core/vector-geometry.mjs';
 
+import { lineStartFraction, lineLengthFraction } from '../../core/marked-line-geometry.mjs';
 import { ExchangeError } from '../data.mjs';
 import { parseVectorPath, printVectorPath, vectorBounds, VECTOR_LIMITS } from '../vector-path.mjs';
 
@@ -89,25 +90,27 @@ function projectPath(layer, path, report, usage) {
     return;
   }
   usage.vectorCommands += commands.length;
-  if (layer.vectorLine) {
+  const caps = [layer.vectorCapStart || 'none', layer.vectorCapEnd || 'none'];
+  const straight = commands.length === 2 && commands[0][0] === 'M' && commands[1][0] === 'L';
+  if (layer.vectorLine && !straight && caps.some(cap => cap !== 'none')) {
+    report.error('geometry.line-path', at);
+    return;
+  }
+  if (layer.vectorLine && straight) {
     const [start, end] = commands;
-    if (commands.length !== 2 || start[0] !== 'M' || end[0] !== 'L') {
-      report.error('geometry.line-path', at);
-      return;
-    }
     const [dx, dy] = start.slice(1);
     const x = end[1] - dx, y = end[2] - dy, w = Math.hypot(x, y);
     if (w < .01) {
       report.error('geometry.line-path', at);
       return;
     }
-    const capStart = layer.vectorCapStart || 'none', capEnd = layer.vectorCapEnd || 'none';
+    const [capStart,capEnd] = caps;
     let markers;
     if (capStart !== 'none' || capEnd !== 'none') {
       // The editor paints caps at 7% and 93% of its box on the horizontal axis.
       if (![capStart, capEnd].every(cap => ['none', 'arrow', 'bar', 'circle', 'diamond', 'square'].includes(cap)) ||
-          Math.abs(dx - .07 * layer.w) > .01 || Math.abs(dy - .5 * layer.h) > .01 ||
-          Math.abs(w - .86 * layer.w) > .01 || Math.abs(y) > .01 || x <= 0) {
+          Math.abs(dx - lineStartFraction * layer.w) > .01 || Math.abs(dy - .5 * layer.h) > .01 ||
+          Math.abs(w - lineLengthFraction * layer.w) > .01 || Math.abs(y) > .01 || x <= 0) {
         report.error('geometry.line-head', path + '/vectorCapStart');
         return;
       }

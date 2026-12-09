@@ -1,6 +1,7 @@
+import { lineMarkerGeometry, lineMarkerOutlineWidth } from '../../../src/core/marked-line-geometry.mjs';
 import { recoveryFingerprint } from '../../../src/exchange/recovery.mjs';
 import { strokeDashPattern } from '../../../src/core/stroke-pattern.mjs';
-import { inverse, multiply, type LineMarker, type LineMarkers, type Matrix, type Shape } from './model.ts';
+import { inverse, multiply, type LineMarkers, type Matrix, type Shape } from './model.ts';
 import { writeEditableVector } from './vector.ts';
 
 const MARKED_LINE = 'kartofx-marked-line-v1';
@@ -22,19 +23,21 @@ function readParts(group: GroupNode) {
   });
 }
 
-export function markerHint(group: GroupNode): LineMarkers | undefined {
+export function markerHint(group: GroupNode) {
   try {
     const data = group.getPluginData(MARKED_LINE);
     if (!data || data.length > 300) return;
-    const { hash, markers } = JSON.parse(data);
+    const { hash, markers, opacity, strokeOpacity } = JSON.parse(data);
     const allowed = ['none', 'arrow', 'bar', 'circle', 'diamond', 'square'];
     if (!markers || !allowed.includes(markers.start) || !allowed.includes(markers.end) ||
         typeof markers.outline !== 'boolean' || !Number.isFinite(markers.height) || markers.height < .01 || markers.height > 50_000 ||
         group.children.length !== 1 + Number(markers.start !== 'none') + Number(markers.end !== 'none')) return;
     const parts = readParts(group);
-    if (parts?.every(Boolean) && hash === recoveryFingerprint([parts, { start: markers.start, end: markers.end, outline: markers.outline, height: markers.height }])) {
+    const logical = Number.isFinite(opacity) && opacity >= 0 && opacity <= 1 &&
+      Number.isFinite(strokeOpacity) && strokeOpacity >= 0 && strokeOpacity <= 1 ? { opacity, strokeOpacity } : undefined;
+    if (parts?.every(Boolean) && hash === recoveryFingerprint([parts, { start: markers.start, end: markers.end, outline: markers.outline, height: markers.height }, ...(logical ? [logical] : [])])) {
       const { start, end, outline, height } = markers;
-      return { start, end, outline, height };
+      return { markers:{ start, end, outline, height } as LineMarkers, ...logical };
     }
   } catch { /* Missing or ignored by this plugin ID. */ }
 }
@@ -53,53 +56,40 @@ export function writeMarkedLine(api: PluginAPI, frame: FrameNode, item: Shape, m
   shaft.strokeCap = stroke.cap ?? 'NONE';
   shaft.dashPattern = strokeDashPattern(stroke.dash?.toLowerCase(), stroke.width, stroke.dashProfile?.toLowerCase());
 
-  const radius = Math.max(stroke.width * 1.45, Math.min(item.w / .86, markers.height) * .12);
-  const marker = (kind: Exclude<LineMarker, 'none'>, axis: number, direction: number): Part => {
-    const filled = markers.outline ? { type: 'SOLID' as const, color: { r: 1, g: 1, b: 1 } } : color;
-    let node: Part, x: number, y: number;
-    if (kind === 'arrow' || kind === 'diamond') {
-      const arrow = kind === 'arrow';
-      const w = radius * (arrow ? 1.35 : 2), h = radius * (arrow ? 1.7 : 2);
-      const data = arrow
-        ? `M 0 0 L ${w} ${h / 2} L 0 ${h} Z`
-        : `M ${w / 2} 0 L ${w} ${h / 2} L ${w / 2} ${h} L 0 ${h / 2} Z`;
-      const vector = own(api.createVector());
-      frame.appendChild(vector);
-      writeEditableVector(vector, { fill: { color: '#000000', opacity: 1 }, vector: { data, winding: 'NONZERO' } });
-      node = vector;
-      x = arrow ? axis + direction * radius * .15 : axis - radius;
-      y = -h / 2;
-    } else {
-      node = own(kind === 'circle' ? api.createEllipse() : api.createRectangle());
-      frame.appendChild(node);
-      const w = kind === 'bar' ? stroke.width * .7 : radius * (kind === 'circle' ? 1.6 : 1.4);
-      const h = kind === 'bar' ? radius * 2 : w;
-      node.resize(w, h);
-      x = axis - w / 2;
-      y = -h / 2;
-    }
-    node.relativeTransform = [[kind === 'arrow' ? direction : 1, 0, x], [0, 1, y]];
-    node.name = direction === -1 ? 'Начало' : 'Конец';
+  const parts: Part[] = [shaft];
+  const filled = markers.outline ? { type: 'SOLID' as const, color: { r: 1, g: 1, b: 1 } } : color;
+  for (const {kind,side,x,y,w,h,d} of lineMarkerGeometry(item.w,markers.height,stroke.width,markers.start,markers.end)) {
+    const node = own(d ? api.createVector() : kind === 'circle' ? api.createEllipse() : api.createRectangle());
+    frame.appendChild(node);
+    if (node.type === 'VECTOR' && d)
+      writeEditableVector(node, { fill: { color: '#000000', opacity: 1 }, vector: { data:d, winding:'NONZERO' } });
+    else node.resize(w,h);
+    node.relativeTransform = [[1,0,x],[0,1,y]];
+    node.name = side === 'start' ? 'Начало' : 'Конец';
     node.fills = [filled];
     node.strokes = markers.outline ? [color] : [];
     if (markers.outline) {
       node.strokeAlign = 'CENTER';
       node.strokeJoin = 'MITER';
-      node.strokeWeight = Math.max(1, stroke.width * .36);
+      node.strokeWeight = lineMarkerOutlineWidth(stroke.width);
     }
-    return node;
-  };
-  const parts: Part[] = [shaft];
-  if (markers.start !== 'none') parts.push(marker(markers.start, 0, -1));
-  if (markers.end !== 'none') parts.push(marker(markers.end, item.w, 1));
+    parts.push(node);
+  }
+  // Canvas applies layer opacity to each draw. Keep the same overlap at
+  // the shaft, marker fill and marker outline while retaining native parts.
+  for (const part of parts) {
+    part.fills = (typeof part.fills === 'symbol' ? [] : part.fills).map(paint => ({ ...paint, opacity: (paint.opacity ?? 1) * item.opacity }));
+    part.strokes = part.strokes.map(paint => ({ ...paint, opacity: (paint.opacity ?? 1) * item.opacity }));
+  }
   const group = own(api.group(parts, frame));
   const toFrame = inverse(frame.absoluteTransform);
   const shaftMatrix = multiply(toFrame, shaft.absoluteTransform);
   const groupMatrix = multiply(toFrame, group.absoluteTransform);
   group.relativeTransform = multiply(multiply(item.transform, inverse(shaftMatrix)), groupMatrix) as Matrix;
   try {
-    const hash = recoveryFingerprint([readParts(group), markers]);
-    if (hash) group.setPluginData(MARKED_LINE, JSON.stringify({ hash, markers }));
+    const logical = { opacity:item.opacity, strokeOpacity:stroke.opacity };
+    const hash = recoveryFingerprint([readParts(group), markers, logical]);
+    if (hash) group.setPluginData(MARKED_LINE, JSON.stringify({ hash, markers, ...logical }));
   } catch { /* The parts still form an editable native group. */ }
   return { group, shaft };
 }

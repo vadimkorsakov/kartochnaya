@@ -55,7 +55,7 @@ const signature = createHash('sha256')
 const stamp = content => content.replaceAll(identity.signature, signature);
 const script = stamp(ui.outputFiles[0].text).replace(/<\/script/gi, '<\\/script');
 const manifest = {
-  name: dev ? 'КАРТОЧНАЯ · QA' : 'КАРТОЧНАЯ', id: 'REPLACE_WITH_FIGMA_ASSIGNED_ID', api: '1.0.0', main: 'main.js', ui: 'ui.html',
+  name: 'КАРТОЧНАЯ', id: 'REPLACE_WITH_FIGMA_ASSIGNED_ID', api: '1.0.0', main: 'main.js', ui: 'ui.html',
   editorType: ['figma'], documentAccess: 'dynamic-page', networkAccess: { allowedDomains: ['none'] },
 };
 const legalFiles = [

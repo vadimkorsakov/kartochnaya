@@ -1,3 +1,6 @@
+import { exchangeDiagnosticLevel } from '../../../src/exchange/adapters/kartochnaya-diagnostics.mjs';
+import { WINDOW_SETTING, windowSize } from './window-size.ts';
+import { exchangeDownloadName } from '../../../src/core/download-name.mjs';
 import { pluginBuildInfo, sameBuild } from './build-info.ts';
 import { chooseFrames, previewFrames } from './frame-selection.ts';
 import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
@@ -27,6 +30,7 @@ const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detai
 
 export function controller(api: PluginAPI, dev: boolean) {
   const build = pluginBuildInfo(dev);
+  let resized = false;
   let session = '', lastRequest = 0, active: Operation | undefined, closed = false;
   const post = (body: EventBody, request: number, seq: number) => {
     if (!closed) api.ui.postMessage({ ...body, v: VERSION, session, request, seq });
@@ -94,13 +98,13 @@ export function controller(api: PluginAPI, dev: boolean) {
     emit(op, { kind: 'review', revision: ++op.revision, summary: plan.summary, diagnostics: wire(op.warnings),
       ...measurements(op), missing, substitutions });
   };
-  const sending = (op: Operation, bytes: Uint8Array, format: 'png' | 'kartofx' | 'probe', verifiedSha?: string) => {
+  const sending = (op: Operation, bytes: Uint8Array, format: 'png' | 'kartofx' | 'probe', verifiedSha?: string, fileName?: string) => {
     demandContext(op);
     const sha = verifiedSha ?? sha256Hex(bytes, op.hashStats, 'transport-send');
     op.output = { bytes, sha, offset: 0 };
     op.state = 'sending';
     timer(op);
-    emit(op, { kind: 'download', format, size: bytes.length, sha });
+    emit(op, { kind: 'download', format, size: bytes.length, sha, fileName });
   };
 
   function start(message: Extract<Command, { kind: 'start' | 'export' | 'inspect' | 'sha-benchmark' }>) {
@@ -157,7 +161,7 @@ export function controller(api: PluginAPI, dev: boolean) {
       if (message.format === 'png') {
         const png = await exportPng(selection, op.signal);
         op.count = 1;
-        sending(op, png, 'png');
+        sending(op, png, 'png', undefined, exchangeDownloadName(selection[0].name, 'png'));
       } else {
         const frames = chooseFrames(api.currentPage, selection, message.frameIds);
         const result = await exportPackage(api, frames, op.signal, op.hashStats, { series: message.series, name: message.name });
@@ -167,7 +171,7 @@ export function controller(api: PluginAPI, dev: boolean) {
           { name: 'export-read-ms', value: result.readMs }, { name: 'export-raster-ms', value: result.rasterMs },
           { name: 'encode-ms', value: result.encodeMs }, { name: 'readback-ms', value: result.readbackMs },
         ];
-        sending(op, result.bytes, 'kartofx');
+        sending(op, result.bytes, 'kartofx', undefined, result.fileName);
       }
     });
   }
@@ -178,7 +182,14 @@ export function controller(api: PluginAPI, dev: boolean) {
     if (message.kind === 'hello') {
       if (!session && message.request === 0 && message.seq === 0) {
         session = message.session;
-        if (sameBuild(build, message.build)) post({ kind: 'welcome', build, dev, frames: previewFrames(api.currentPage) }, 0, 0);
+        if (sameBuild(build, message.build)) {
+          post({ kind: 'welcome', build, dev, frames: previewFrames(api.currentPage) }, 0, 0);
+          void api.clientStorage?.getAsync(WINDOW_SETTING).then(value => {
+            if (closed || resized) return;
+            const size = windowSize(value);
+            api.ui.resize(size.width, size.height);
+          }).catch(() => {});
+        }
         else {
           post({ kind: 'build-mismatch', build }, 0, 0);
           session = '';
@@ -186,7 +197,16 @@ export function controller(api: PluginAPI, dev: boolean) {
       }
       return;
     }
-    if (!session || message.session !== session || message.request === 0) return;
+    if (!session || message.session !== session) return;
+    if (message.kind === 'resize') {
+      if (message.request !== 0 || message.seq !== 0) return;
+      resized = true;
+      const size = windowSize(message);
+      api.ui.resize(size.width, size.height);
+      if (message.persist) void api.clientStorage.setAsync(WINDOW_SETTING, size).catch(() => {});
+      return;
+    }
+    if (message.request === 0) return;
     try {
       if (message.kind === 'start' || message.kind === 'export' || message.kind === 'inspect' || message.kind === 'sha-benchmark') {
         start(message);
@@ -234,7 +254,7 @@ export function controller(api: PluginAPI, dev: boolean) {
         op.ready = false;
         void process(op, () => review(op, plan, message.mappings));
       } else if (message.kind === 'apply' && op.state === 'review' && op.ready && op.plan &&
-          message.revision === op.revision && (!op.warnings.length || message.acceptWarnings) && (!message.fault || dev)) {
+          message.revision === op.revision && (!op.warnings.some(entry => exchangeDiagnosticLevel({...entry, severity:'warning'}) === 'warning') || message.acceptWarnings) && (!message.fault || dev)) {
         const plan = op.plan;
         endReview(op);
         op.state = 'applying';

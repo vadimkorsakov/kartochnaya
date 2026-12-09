@@ -1,3 +1,4 @@
+import { lineLengthFraction, lineStartFraction } from '../../core/marked-line-geometry.mjs';
 import { packetRecovery } from '../recovery.mjs';
 import { restoreCatalogue } from './catalogue-recovery.mjs';
 import { cropFields } from '../image-crop.mjs';
@@ -103,7 +104,6 @@ function nativeText(text, faces, recovery) {
 }
 
 function inspectText(text, path, required, warn) {
-  if (text.value.includes('\r')) fail('import.text-line-ending', path + '/value');
   if (text.paragraphs?.length) warn('import.list-markers', path + '/paragraphs');
   if (!text.clip && text.value) warn('import.text-fixed-box', path);
   if ([text.base, ...text.runs].some(style => style.lineHeight === 'auto')) warn('import.text-auto-metrics', path);
@@ -146,9 +146,9 @@ function projectCanvas(slide, path, required, warn, assets) {
     // The editor selects a line through a nonzero rectangle. Its path runs
     // through the middle while the packet and Figma use a zero-height axis.
     const lineHeight = item.markers?.height ?? 1;
-    const lineWidth = item.markers ? item.w / .86 : item.w;
+    const lineWidth = item.markers ? item.w / lineLengthFraction : item.w;
     const transform = line ? item.transform.map(([a, b, t]) =>
-      [a, b, t - b * lineHeight / 2 - (item.markers ? a * lineWidth * .07 : 0)]) : item.transform;
+      [a, b, t - b * lineHeight / 2 - (item.markers ? a * lineWidth * lineStartFraction : 0)]) : item.transform;
     const geometry = projectExchangeAffine(transform, lineWidth, line ? lineHeight : item.h, at + '/transform');
     const base = { ...common, ...geometry, groupId: parentId, opacity: item.opacity * 100 };
     const recovery = packetRecovery(item);

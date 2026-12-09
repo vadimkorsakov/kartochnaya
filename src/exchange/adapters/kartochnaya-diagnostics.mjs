@@ -1,4 +1,19 @@
 const messages = {
+  'export.canvas-overflow': 'Слои за краем холста сохранятся целиком. КАРТОЧНАЯ скрывает части за границей холста.',
+  'export.canvas-rounded': 'Размер холста округлён до целого пикселя.',
+  'export.layout-snapshot': 'Положения и размеры слоёв сохранены. Автокомпоновка Figma не действует в КАРТОЧНОЙ.',
+  'export.component-copy': 'Слои редактируются независимо. Связь с главным компонентом, свойства и варианты не перенесены.',
+  'export.canvas-hidden': 'Слои скрытого фрейма помещены в скрытую группу.',
+  'export.frame-clip-projection': 'Вложенная или скруглённая обрезка отключена. Закрытые ей части слоёв могут стать видимыми.',
+  'export.frame-corners': 'Разные радиусы сведены к единому радиусу. Сглаживание углов Figma не перенесено.',
+  'export.font-axes': 'Точные значения осей заменены именованным начертанием. Метрики и вид текста могут отличаться.',
+  'export.font-axes-unverified': 'Сохранено именованное начертание. Исходные параметры осей подтверждены не полностью.',
+  'export.font-family-missing': 'Семейство отсутствовало в Figma. При необходимости выберите замену в КАРТОЧНОЙ.',
+  'export.font-style-missing': 'Начертание отсутствовало в Figma. При необходимости выберите замену в КАРТОЧНОЙ.',
+  'text.source-budget': 'Объём текста или количество форматированных диапазонов превышает лимит.',
+  'text.variable-font': 'Текст хранит собственные параметры осей. Выберите именованное начертание.',
+  'geometry.invalid': 'Положение, размеры или поворот слоя выходят за допустимые пределы.',
+  'snapshot.diagnostics-omitted': 'Показана первая часть замечаний. Уменьшите число слоёв за один экспорт.',
   'import.file': 'Выберите непустой файл .kartofx.',
   'import.file-size': 'Размер файла изменился во время чтения.',
   'import.canvas-size': 'Размер холста превышает 5000 пикселей по одной из сторон.',
@@ -83,6 +98,11 @@ const messages = {
   'zip.sha256': 'Содержимое архива не совпадает с заявленным. Запросите файл заново.',
 };
 
+const informationalCodes = new Set(['snapshot.single-canvas', 'image.transcoded']);
+export function exchangeDiagnosticLevel({code, severity}) {
+  return severity === 'error' ? 'error' : informationalCodes.has(code) ? 'info' : 'warning';
+}
+
 export function describeExchangeDiagnostic(entry) {
   const message = describe(entry);
   return entry.layerName ? `«${entry.layerName}» — ${message}` : message;
@@ -102,5 +122,5 @@ function describe({ code, detail, path }) {
   if (code.startsWith('version.') || code.startsWith('capability.')) return 'Версия или обязательная возможность пакета не поддерживается.';
   if (code.startsWith('graph.') || code.startsWith('import.staging')) return 'В пакете не удалось восстановить связи между объектами.';
   if (code === 'field.unknown' || code.startsWith('extension.')) return 'Дополнительное поле пакета не поддерживается текущим редактором.';
-  return 'Свойство не удалось перенести. Подробности указаны ниже.';
+  return detail || 'См. сведения о свойстве в подробностях проверки.';
 }

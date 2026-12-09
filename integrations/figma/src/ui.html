@@ -25,10 +25,16 @@ h1 { margin: 0; font-size: 13px; letter-spacing: .08em; }
 #build-info { color: #ded6f7; white-space: nowrap; }
 header button { background: #292d39; color: white; border-color: #5a586a; min-width: 34px; min-height: 34px; padding: 3px 7px; font-size: 19px; }
 main { min-height: 0; padding: 12px 14px; overflow: auto; overscroll-behavior: contain; }
-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--panel);
-  border: 1px solid var(--stroke); border-radius: var(--radius); padding: 4px; margin-bottom: 12px; }
-nav button { border-color: transparent; background: transparent; }
-nav [aria-pressed=true] { color: var(--accent); background: var(--tint); }
+.panel + .panel { margin-top: 10px; }
+#workspace { display: grid; align-content: start; gap: 10px; }
+#workspace .panel + .panel { margin-top: 0; }
+.panel .row { margin-top: 9px; }
+#resize-grip { position: fixed; right: 0; bottom: 0; width: 23px; height: 23px; border: 0; padding: 0;
+  min-height: 0; background: transparent; cursor: nwse-resize; touch-action: none; }
+#resize-grip::after { content: ''; position: absolute; right: 5px; bottom: 5px; width: 9px; height: 9px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); }
+footer { padding-right: 28px !important; }
+@media (min-width: 720px) { #workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .panel { background: var(--panel); border: 1px solid var(--stroke); border-radius: var(--radius); padding: 12px; }
 h2 { margin: 0 0 8px; font-size: 15px; }
 p { margin: 5px 0; }
@@ -57,9 +63,9 @@ footer .primary { margin-left: auto; }
 #status { overflow-wrap: anywhere; min-height: 1.45em; max-height: 4.5em; overflow-y: auto; }
 #progress { width: 100%; height: 7px; }
 #diagnostics, #review, details.dev { margin-top: 9px; overflow-wrap: anywhere; }
-#diagnostics ul, #canvases { margin: 4px 0 7px; padding-left: 18px; }
-#diagnostics details { background: var(--panel); border-radius: 8px; padding: 6px 8px; margin: 4px 0; }
-#diagnostics .font-notice { background: var(--tint); padding: 8px; border-radius: 8px; }
+#diagnostics ul, #import-diagnostics ul, #export-diagnostics ul, #canvases { margin: 4px 0 7px; padding-left: 18px; }
+#diagnostics details, #import-diagnostics details, #export-diagnostics details { background: var(--panel); border-radius: 8px; padding: 6px 8px; margin: 4px 0; }
+#diagnostics .font-notice, #import-diagnostics .font-notice, #export-diagnostics .font-notice { background: var(--tint); padding: 8px; border-radius: 8px; }
 code, #report, textarea { font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
 textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
 #fonts label, #exportChoices label { display: grid; gap: 3px; min-width: 0; }
@@ -74,16 +80,9 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
 <body>
 <header>
   <div class="brand"><span class="brand-mark" aria-hidden="true">▣</span><h1>КАРТОЧНАЯ</h1></div>
-  <small id="build-info"></small>
-  <button id="copy-build" type="button" aria-label="Скопировать диагностику" title="Скопировать диагностику"><span aria-hidden="true">⧉</span></button>
+  <button id="tools-toggle" type="button" aria-label="Техническая диагностика" aria-expanded="false" aria-controls="tools-panel" title="Техническая диагностика">⚙</button>
 </header>
-<main>
-<nav aria-label="Направление обмена">
-  <button id="mode-import" type="button" aria-pressed="true" aria-controls="import-panel">Импорт в Figma</button>
-  <button id="mode-export" type="button" aria-pressed="false" aria-controls="export-panel">Экспорт из Figma</button>
-</nav>
-<p id="build-message" role="status" hidden></p>
-<textarea id="build-details" aria-label="Диагностика сборки" rows="4" readonly hidden></textarea>
+<main id="workspace">
 <section id="import-panel" class="panel" aria-labelledby="import-title">
   <h2 id="import-title">Файл КАРТОЧНОЙ</h2>
   <label id="picker">Перетащите файл .kartofx или выберите его
@@ -93,10 +92,12 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
     <p id="inventory"></p>
     <details><summary>Документы и холсты</summary><ul id="canvases"></ul></details>
     <div id="fonts"></div>
-    <p><label id="consent" hidden><input id="accept" type="checkbox"> Принимаю перечисленные предупреждения</label></p>
+    <p><label id="consent" hidden><input id="accept" type="checkbox" checked> Принимаю перечисленные предупреждения</label></p>
   </div>
+  <div id="import-diagnostics" aria-label="Результаты импорта"></div>
+  <div class="row"><button id="apply" type="button" class="primary" disabled>Импортировать</button></div>
 </section>
-<section id="export-panel" class="panel" aria-labelledby="export-title" hidden>
+<section id="export-panel" class="panel" aria-labelledby="export-title">
   <h2 id="export-title">Выбранные фреймы</h2>
   <p id="exportSelectionHelp" class="muted">Выберите фреймы на странице Figma. Здесь появятся их названия и размеры.</p>
   <div id="exportChoices" class="row" hidden>
@@ -105,8 +106,27 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
     <label id="exportSeriesField" hidden>Название серии <input id="exportSeriesName" type="text" maxlength="200"></label>
   </div>
   <ol id="exportFrames" class="frame-list" hidden></ol>
+  <div id="export-diagnostics" aria-label="Результаты экспорта"></div>
+  <div id="export-consent" hidden></div>
+  <div class="row">
+    <button id="export" type="button" class="primary" disabled>Подготовить .kartofx</button>
+    <button id="png" type="button" disabled>Подготовить PNG</button>
+    <button id="download" type="button" class="primary" hidden>Скачать</button>
+  </div>
 </section>
-<div id="diagnostics" aria-label="Результаты проверки"></div>
+</main>
+<main id="tools-panel" hidden>
+<section class="panel" aria-labelledby="tools-title">
+  <h2 id="tools-title">Техническая диагностика</h2>
+  <p id="build-info"></p>
+  <div class="row">
+    <button id="copy-sha" type="button">Скопировать SHA</button>
+    <button id="copy-build" type="button">Скопировать сведения о сборке</button>
+  </div>
+  <p id="build-message" role="status" hidden></p>
+  <textarea id="build-details" aria-label="Диагностика сборки" rows="4" readonly hidden></textarea>
+  <details><summary>Коды и пути последних операций</summary><pre id="diagnostics" aria-label="Результаты проверки"></pre></details>
+</section>
 <!-- DEV_START -->
 <details id="dev" class="dev" hidden>
   <summary>Проверки разработчика</summary>
@@ -147,12 +167,9 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
   <progress id="progress" aria-label="Прогресс операции" hidden></progress>
   <div class="row">
     <button id="cancel" type="button" disabled hidden>Отменить</button>
-    <button id="apply" type="button" class="primary" disabled>Импортировать</button>
-    <button id="png" type="button" disabled hidden>Подготовить PNG</button>
-    <button id="export" type="button" class="primary" disabled hidden>Подготовить .kartofx</button>
-    <button id="download" type="button" class="primary" hidden>Скачать</button>
   </div>
 </footer>
+<button id="resize-grip" type="button" aria-label="Изменить размер окна. Используйте клавиши со стрелками."></button>
 <script>/* SCRIPT */</script>
 </body>
 </html>

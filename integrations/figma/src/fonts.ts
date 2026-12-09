@@ -38,13 +38,13 @@ export function observeNamedFace(api: PluginAPI, requested: Font, actual: TextNo
   observedFaces.set(api, observed);
 }
 
-type Variation = { key: string; face: Font; axes: [string, number][]; path: string };
+type Variation = { key: string; face: Font; axes: [string, number][]; path: string; layerName?: string };
 
 export function exportFontChecks(api: PluginAPI) {
-  const variable = new Map<string, Variation>();
+  const fonts = new Map<string, Variation>();
   const keys = new Set<string>();
 
-  function read(descriptor: FontName, path: string): Font {
+  function read(descriptor: FontName, path: string, layerName?: string): Font {
     const { family, style } = descriptor;
     if (typeof family !== 'string' || typeof style !== 'string' || !family.trim() || !style.trim() ||
         Array.from(family).length > 200 || Array.from(style).length > 200) {
@@ -53,34 +53,44 @@ export function exportFontChecks(api: PluginAPI) {
     const axes = axesOf(descriptor);
     if (!axes) throw new GateError('export.font-descriptor', path, (family + ' / ' + style).slice(0, 320));
     const face = { family, style };
-    if (axes.length) {
-      const key = fontKey(face);
-      keys.add(key);
-      const signature = JSON.stringify([key, axes]);
-      if (!variable.has(signature)) variable.set(signature, { key, face, axes, path });
-    }
+    const key = fontKey(face);
+    keys.add(key);
+    const signature = JSON.stringify([key, axes, layerName]);
+    if (!fonts.has(signature)) fonts.set(signature, { key, face, axes, path, layerName });
     return face;
   }
 
   async function verify() {
-    if (!variable.size) return;
+    if (!fonts.size) return [];
     const named = new Map<string, [string, number][] | undefined>();
+    const families = new Set<string>();
     for (const { fontName } of await api.listAvailableFontsAsync()) {
+      families.add(fontName.family);
       const key = fontKey(fontName);
       if (!keys.has(key)) continue;
       const axes = axesOf(fontName);
       if (!named.has(key)) named.set(key, axes);
       else if (!axes || !equalAxes(axes, named.get(key))) named.set(key, undefined);
     }
-    for (const { key, face, axes, path } of variable.values()) {
+    const diagnostics = [];
+    for (const { key, face, axes, path, layerName } of fonts.values()) {
       const catalog = named.get(key);
       const observed = observedFaces.get(api)?.get(key);
-      const preset = catalog?.length ? catalog : catalog && (observed ? Object.entries(observed) : robotoPreset(face));
-      if (!equalAxes(axes, preset)) {
-        const detail = face.family + ' / ' + face.style + ' · ' + axes.map(([tag, value]) => tag + '=' + value).join(', ');
-        throw new GateError(preset ? 'export.font-axes' : 'export.font-axes-unverified', path, detail.slice(0, 320));
+      const preset = catalog?.length ? catalog : observed ? Object.entries(observed) : robotoPreset(face);
+      const weight = axes.find(([tag]) => tag === 'wght')?.[1];
+      const differs = Boolean(observed && !catalog?.length && !equalAxes(axes,preset)) || preset?.some(([tag,value]) => axes.some(([actualTag, actual]) => tag === actualTag && actual !== value));
+      const code = !families.has(face.family) ? 'export.font-family-missing' :
+        !named.has(key) ? 'export.font-style-missing' :
+        !axes.length || equalAxes(axes, preset) ? undefined :
+        differs || weight !== undefined && weight !== exchangeFaceStyle(face.style).weight
+          ? 'export.font-axes' : 'export.font-axes-unverified';
+      if (code) {
+        const label = face.family + ' / ' + face.style;
+        const detail = axes.length ? label + ' · ' + axes.map(([tag, value]) => tag + '=' + value).join(', ') : label;
+        diagnostics.push({ severity: 'warning' as const, code, path, layerName, detail: detail.slice(0, 320) });
       }
     }
+    return diagnostics;
   }
 
   return { read, verify };

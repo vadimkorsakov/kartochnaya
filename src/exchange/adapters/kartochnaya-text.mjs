@@ -60,7 +60,6 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
     report.warn('text.typography-recovery', path + '/typography');
   }
   if (layer.fontVariationSettings || layer.fontAxes) report.error('text.variable-font', path + '/fontFamily');
-  if (value.includes('\r')) report.error('text.line-ending', path + '/text');
   const paragraphs = projectLists(layer, value, path, report, recovery);
   const spans = richTextSpans(layer);
   const solid = (layer.fillType ?? 'solid') === 'solid';

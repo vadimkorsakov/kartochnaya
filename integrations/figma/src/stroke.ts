@@ -3,10 +3,10 @@ import { GateError, type Shape, type Solid } from './model.ts';
 
 export type ShapeNode = RectangleNode | EllipseNode | VectorNode | LineNode;
 
-export function readStroke(node: ShapeNode | PolygonNode | StarNode, outline: Solid, path: string): NonNullable<Shape['stroke']> {
+export function readStroke(node: GeometryMixin, outline: Solid, path: string, offsetContainer = false): NonNullable<Shape['stroke']> {
   const { strokeAlign, strokeWeight, strokeJoin, strokeCap = 'NONE', dashPattern } = node;
   const reject = (part: string): never => { throw new GateError('export.stroke', path, part); };
-  if (strokeAlign !== 'CENTER' || typeof strokeWeight !== 'number') return reject('placement or nonuniform width');
+  if ((!offsetContainer && strokeAlign !== 'CENTER') || typeof strokeWeight !== 'number') return reject('placement or nonuniform width');
   if (strokeJoin !== 'MITER' && strokeJoin !== 'ROUND' && strokeJoin !== 'BEVEL') return reject('join');
   if (strokeCap !== 'NONE' && strokeCap !== 'ROUND' && strokeCap !== 'SQUARE') return reject('cap or arrowhead');
   const spec = {

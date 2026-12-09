@@ -1,3 +1,5 @@
+import { parseVectorPath, vectorBounds } from '../../src/exchange/vector-path.mjs';
+import { tightVectorPlacement } from '../../src/core/vector-geometry.mjs';
 import { BUILTIN_SHAPE_SECTIONS } from '../../src/core/builtin-shapes.mjs';
 import { readFile } from 'node:fs/promises';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, encodeExchange, typographyEnvelope } from '../../src/exchange/index.mjs';
@@ -12,7 +14,7 @@ const flatten = sections.flatMap(({ name, shapes }) => shapes.map(shape => ({ ..
 
 function catalogueLayer(shape, index) {
   const line = shape.mode === 'line';
-  return {
+  const layer = {
     id: 'catalogue-' + shape.id, name: shape.name, type: 'vector',
     vectorId: shape.id, vectorD: shape.d, vectorParts: shape.parts, vectorLine: line,
     vectorCapStart: shape.capStart, vectorCapEnd: shape.capEnd, vectorOutlineCaps: shape.outlineCaps,
@@ -21,6 +23,14 @@ function catalogueLayer(shape, index) {
     visible: true, locked: false, fillType: line ? 'none' : 'solid', fill: '#8371d4',
     stroke: '#372660', strokeWidth: line ? 4 : 0, strokeStyle: shape.lineStyle,
   };
+  return layer;
+}
+
+function tight(layer) {
+  if (layer.vectorLine) return layer;
+  const parts = layer.vectorParts?.length ? layer.vectorParts : [{d:layer.vectorD}];
+  const box = vectorBounds(parts.flatMap(part => parseVectorPath(part.d, '/fixture', part.matrix)));
+  return { ...layer, ...tightVectorPlacement(layer, box) };
 }
 
 export const catalogueStatus = flatten.map(({ id, name, section }) => ({ id, name, section, supported: true }));
@@ -28,9 +38,18 @@ export const catalogueStatus = flatten.map(({ id, name, section }) => ({ id, nam
 export const catalogueFixture = {
   id: 'catalogue', type: 'card', title: 'Каталог КАРТОЧНОЙ', width: 1160,
   height: Math.ceil(catalogueStatus.length / 12) * 92 + 20,
-  elements: flatten.map(catalogueLayer),
+  elements: flatten.map((shape, index) => tight(catalogueLayer(shape, index))),
 };
 
+export const lineFixture = {
+  id:'qa-lines', type:'card', title:'QA-07 · Контрольные линии', width:950, height:760,
+  background:'#fbf9ff',
+  elements:flatten.filter(shape => shape.mode === 'line').map((shape,index) => ({
+    ...catalogueLayer(shape,index), x:70 + index%3*300, y:30 + Math.floor(index/3)*146,
+    w:210, h:80, strokeWidth:6, rotation:index%3===2 ? -13 : 0,
+    flipX:index%4===2, opacity:index%4===3 ? 62 : 100, strokeOpacity:index%3===1 ? 76 : 100,
+  })),
+};
 const paints = {
   id: 'paints', type: 'card', title: 'Заливки и обводки', width: 440, height: 330,
   elements: ['abstract7', 'basic1', 'basic2', 'line1', 'line2'].map((id, i) => {
@@ -106,8 +125,8 @@ const recovery = {
   id: 'f7-recovery', type: 'card', title: 'F7 · Семантика фигур и текста', width: 640, height: 440,
   background: '#f4f1ff',
   elements: [
-    { ...catalogueLayer(flatten.find(shape => shape.id === 'abstract7'), 0), x: 20, y: 30, w: 105, h: 105 },
-    { ...catalogueLayer(flatten.find(shape => shape.id === 'basic1'), 1), x: 170, y: 30, w: 125, h: 105 },
+    tight({ ...catalogueLayer(flatten.find(shape => shape.id === 'abstract7'), 0), x: 20, y: 30, w: 105, h: 105 }),
+    tight({ ...catalogueLayer(flatten.find(shape => shape.id === 'basic1'), 1), x: 170, y: 30, w: 125, h: 105 }),
     { ...catalogueLayer(flatten.find(shape => shape.id === 'line12'), 2), x: 355, y: 40, w: 210, h: 60 },
     { id: 'editable', name: 'Типографика и список', type: 'text', visible: true, x: 24, y: 170, w: 555, h: 108,
       text: '1/2 · 9.30 · 👩‍🚀 ✈️\nСвой маркер', fontFamily: 'Roboto', fontSize: 24, lineHeight: 1.15,
@@ -181,7 +200,7 @@ function unknownCapability(bytes) {
 }
 
 export async function extendedFixtures(write) {
-  for (const [prefix, doc] of [['A-catalogue', catalogueFixture], ['B-paints', paints], ['C-images', images],
+  for (const [prefix, doc] of [['A-catalogue', catalogueFixture], ['QA-07-lines', lineFixture], ['B-paints', paints], ['C-images', images],
     ['D-text-gradient', typography], ['P2-effects', effects], ['QA-03-emoji', emoji], ['QA-05-edited-effects', editedEffects],
     ['F7-recovery', recovery], ['G-effect-stack', effectStack], ['H-series-f7', seriesRecovery]]) {
     const result = await encodeKartochnayaSnapshotWithImages(doc, { createdAt, allSlides: true, validatePixels: decodeRaster });

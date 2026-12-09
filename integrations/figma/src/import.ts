@@ -178,7 +178,6 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
           node = group;
           injected('append');
           injected('group');
-          node.opacity = item.opacity;
           expected.push({ path: at, spec: item, node: shaft, recoveryNode: group });
         } else {
           const leaf = remember(item.kind === 'text' ? api.createText() :

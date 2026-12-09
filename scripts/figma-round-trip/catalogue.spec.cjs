@@ -557,3 +557,33 @@ test('whole series uses the live canvas and preserves order, dimensions and inde
   await page.locator('#seriesSidebarList [data-side-slide="0"]').click();
   expect((await exportedDocument(page)).elements[0].name).toBe('Изменено в Figma');
 });
+
+test('all 15 exchange lines render in the current editor on both sides of the native adapter', async ({page},info) => {
+  const { createdAt, lineFixture } = await import('./extended-fixtures.mjs');
+  const { encodeKartochnayaSnapshot } = await import('../../src/exchange/adapters/kartochnaya-export.mjs');
+  const { mockHost } = await import('../../integrations/figma/test/host.mjs');
+  const { planImport } = require('../../integrations/figma/src/preflight.ts');
+  const { applyImport } = require('../../integrations/figma/src/import.ts');
+  const { exportPackage } = require('../../integrations/figma/src/export.ts');
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { bytes, ok } = encodeKartochnayaSnapshot(lineFixture,{createdAt});
+  expect(ok).toBe(true);
+  await openHome(page);
+  await importPackage(page, bytes);
+  const original=(await exportPNG(page,lineFixture.width,lineFixture.height)).image;
+  const {api}=mockHost();
+  const signal={aborted:false};
+  const plan=await planImport(api,bytes,signal,()=>{});
+  await plan.fonts.check([],signal);
+  expect(applyImport(api,plan,'',()=>true,[]).count).toBe(1);
+  const returned=(await exportPackage(api,api.currentPage.children,signal)).bytes;
+  const nodes=decodeExchange(returned).value.documents[0].slides[0].nodes;
+  expect(nodes).toHaveLength(15);
+  expect(nodes.filter(node=>node.markers)).toHaveLength(12);
+  await importPackage(page,returned);
+  const copy=(await exportPNG(page,lineFixture.width,lineFixture.height)).image;
+  let changed=0;
+  for(let i=0;i<original.data.length;i+=4) if(Math.abs(original.data[i]-copy.data[i])>12)changed++;
+  expect(changed).toBeLessThan(80);
+  await capture(info,'QA-07-lines',bytes,original,copy);
+});

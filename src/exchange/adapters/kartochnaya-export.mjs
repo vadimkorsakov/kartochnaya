@@ -1,3 +1,5 @@
+import { penPathData } from '../../core/pen-path.mjs';
+import { VECTOR_LIMITS } from '../vector-path.mjs';
 import { recoveryWriter } from '../recovery.mjs';
 import { cataloguePayload } from './catalogue-recovery.mjs';
 import { normalizeHex } from '../../core/colors.mjs';
@@ -148,8 +150,20 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     report.error('geometry.invalid', path);
     return;
   }
-  const vector = layer.type === 'vector';
-  const geometry = vector ? projectCatalogueGeometry(layer, path, report, textUsage) : layer;
+  const pen = layer.type === 'path' && !layer.inkTool;
+  const vector = layer.type === 'vector' || pen;
+  let source = layer;
+  if (pen) {
+    const nodes = layer.pathNodes;
+    if (!Array.isArray(nodes) || nodes.length < 2 || nodes.length >= VECTOR_LIMITS.commands ||
+        nodes.some(node => !node || ![node.x, node.y, node.inX ?? node.x, node.inY ?? node.y,
+          node.outX ?? node.x, node.outY ?? node.y].every(Number.isFinite))) {
+      report.error('layer.vector', path + '/pathNodes');
+      return;
+    }
+    source = {...layer, pathNodes:undefined, vectorD:penPathData(nodes, layer.pathClosed, 100)};
+  }
+  const geometry = vector ? projectCatalogueGeometry(source, path, report, textUsage) : layer;
   if (!geometry) return;
   const { type } = geometry;
   const raster = sources && type === 'raster';
@@ -174,7 +188,7 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   if (layer.blendMode && layer.blendMode !== 'normal' && layer.blendMode !== 'source-over') {
     report.error('layer.blend', path + '/blendMode');
   }
-  const paint = type === 'line' ? 'none' : layer.fillType ?? 'solid';
+  const paint = type === 'line' || pen && !layer.pathClosed ? 'none' : layer.fillType ?? 'solid';
   const imagePaint = raster || sources && !geometry.quadraticCorners &&
     paint === 'image' && (photo || type === 'rect' || type === 'circle' || type === 'vector');
   const gradient = paint === 'gradient' && ['rect', 'circle', 'vector', 'text'].includes(type);

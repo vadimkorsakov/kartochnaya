@@ -260,3 +260,42 @@ test('gradient PNG preserves native emoji paint and UTF-16 ranges after import',
   expect(copy.elements[0].text).toBe(value);
   expect(copy.elements[0].textRuns.some(run => run.start === 2 && run.end === 7)).toBe(true);
 });
+
+test('drop packages from Projects and the editor then close inactive history and the last imported tab', async ({page}) => {
+  const { autoLeadingPackage } = await import('./extended-fixtures.mjs');
+  const bytes = [...autoLeadingPackage()];
+  const drag = (selector, count = 1) => page.locator(selector).evaluate((target, {bytes,count}) => {
+    const dataTransfer = new DataTransfer();
+    for(let i=0;i<count;i++) dataTransfer.items.add(new File([Uint8Array.from(bytes)],'auto-'+i+'.kartofx'));
+    target.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer}));
+    target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));
+  },{bytes,count});
+  await openHome(page);
+  await drag('#homeScreen',2);
+  await expect(page.locator('#toast')).toContainText('один файл');
+  await drag('#homeScreen');
+  await save(page);
+  await page.getByRole('button',{name:'Открыть документ'}).click();
+  const [first] = (await records(page,'docs')).filter(doc=>doc.title==='AUTO · нативные метрики');
+  await drag('#stageScroller');
+  await save(page);
+  await page.getByRole('button',{name:'Открыть документ'}).click();
+  const copies = (await records(page,'docs')).filter(doc=>doc.title===first.title);
+  expect(copies).toHaveLength(2);
+  const second=copies.find(doc=>doc.id!==first.id);
+  const tab=id=>page.locator('[data-tab-id="'+id+'"]');
+  await tab(first.id).click();
+  await page.locator('#dockShapes').click();
+  await page.locator('[data-tray-shape="basic0"]').click();
+  await page.locator('#historyToggle').click();
+  await page.locator('#historyEntries [data-history-index="0"]').click();
+  await expect(page.locator('#saveStatus')).toContainText('предпросмотр');
+  await tab(second.id).click();
+  await tab(first.id).locator('.document-tab-close').click();
+  await expect(tab(first.id)).toHaveCount(0);
+  await tab(second.id).locator('.document-tab-close').click();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  const saved = await records(page,'docs');
+  expect(saved.find(doc=>doc.id===first.id).elements.map(element=>element.type)).toEqual(['text','vector']);
+  expect(saved.find(doc=>doc.id===second.id).elements[0].text).toBe('Inter 20\nInter 32');
+});

@@ -34,6 +34,10 @@ const host = mockHost({ imageBytes: binary, send: message => {
   if (window.dropAck && message.kind === 'ack') { window.dropAck = false; return; }
   relay.contentWindow.relay(frame.contentWindow, message);
 }});
+const settings = new Map();
+host.api.clientStorage = { getAsync: async key => settings.get(key), setAsync: async (key, value) => settings.set(key, value) };
+host.api.ui.resize = (width, height) => { frame.width = width; frame.height = height; };
+window.qaSettings = settings;
 window.figma = host.api;
 const available = host.api.listAvailableFontsAsync;
 host.api.listAvailableFontsAsync = async () => [
@@ -111,10 +115,11 @@ async function captureProduction(page, errors) {
     });
     host.select(frames);
   });
-  await ui.locator('#mode-export').click();
   await ui.locator('#exportMode').selectOption('series');
   await ui.locator('#exportSeriesName').fill('Карточки');
   await capture('F9-preview-export');
+  await ui.locator('#tools-toggle').click();
+  await capture('QA-12-production-diagnostics');
   assert.deepEqual(errors, []);
 }
 
@@ -122,17 +127,19 @@ async function verifyExchange(page, errors) {
   const ui = page.frameLocator('#plugin');
   const status = ui.getByRole('status', { name: '', exact: true }).first();
   const wait = text => ui.locator('#status').filter({ hasText: text }).waitFor();
-  const selectMode = async mode => {
-    const button = ui.locator('#mode-' + mode);
-    if (await button.getAttribute('aria-pressed') !== 'true') await button.click();
+  const showImport = async () => {
+    if (await ui.locator('#workspace').isHidden()) await ui.locator('#tools-toggle').click();
+    await ui.locator('#import-panel').waitFor();
   };
-  const showImport = () => selectMode('import');
-  const showExport = () => selectMode('export');
+  const showExport = async () => {
+    await showImport();
+    await ui.locator('#export-panel').waitFor();
+  };
   const choose = async name => { await showImport(); await ui.locator('#file').setInputFiles(file(name)); };
   const apply = ui.getByRole('button', { name: 'Импортировать', exact: true });
   const metrics = [], scenarios = [];
   await wait('Готово к работе');
-  assert.match(await ui.locator('#build-info').textContent(), /v1\.0\.0 · (?:[a-f0-9]{8}|local\/unknown) · QA/);
+  assert.match(await ui.locator('#build-info').textContent(), /v1\.0\.0 · (?:[a-f0-9]{40}|local\/unknown) · QA/);
   await page.setViewportSize({ width: 315, height: 390 });
   await page.locator('#plugin').evaluate(iframe => { iframe.width = '295'; iframe.height = '365'; });
   assert.equal(await ui.locator('body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
@@ -155,6 +162,25 @@ async function verifyExchange(page, errors) {
   await wait('лимит 24 МиБ');
   assert.equal(await page.evaluate(() => host.stats.creates), 0);
   scenarios.push('File.size checked before read');
+  await ui.locator('#resize-grip').press('ArrowRight');
+  await page.waitForFunction(() => window.qaSettings.get('kartochnaya-window-size-v1')?.width === 406);
+  await ui.locator('#tools-toggle').click();
+  await ui.locator('#copy-sha').waitFor();
+  await ui.locator('#tools-toggle').click();
+  const data = await readFile(file('minimal'));
+  await ui.locator('#export-panel').evaluate((target, bytes) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([Uint8Array.from(bytes)],'drop.kartofx'));
+    target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));
+  }, [...data]);
+  await wait('Подтвердите импорт');
+  await ui.locator('#resize-grip').press('ArrowDown');
+  await ui.locator('#tools-toggle').click();
+  await ui.locator('#tools-toggle').click();
+  assert.ok(await apply.isEnabled());
+  await ui.locator('#cancel').click();
+  await wait('Операция отменена');
+  scenarios.push('workspace-wide drop and review preserved across resize and diagnostics');
 
   await choose('invalid-crc');
   await wait('Пакет повреждён');
@@ -180,8 +206,11 @@ async function verifyExchange(page, errors) {
     await ui.getByRole('combobox', { name: from, exact: true }).selectOption({ label: 'Inter / ' + style });
   }
   await wait('Подтвердите импорт');
+  await assert.doesNotReject(() => ui.locator('#accept:checked').waitFor());
+  assert.equal(await apply.isEnabled(), true);
+  await ui.locator('#accept').uncheck();
   assert.ok(await apply.isDisabled());
-  await ui.getByRole('checkbox').check();
+  await ui.locator('#accept').check();
   await apply.click();
   await wait('Создано фреймов: 1');
   scenarios.push('per-face mapping, warning acknowledgement');
@@ -212,6 +241,7 @@ async function verifyExchange(page, errors) {
   await wait('Операция отменена');
   scenarios.push('switch package and cancel after a lost ACK');
 
+  await ui.locator('#tools-toggle').click();
   await ui.getByText('Проверки разработчика', { exact: true }).click();
   await ui.locator('#fault').selectOption('first');
   await choose('10-layers');
@@ -220,6 +250,7 @@ async function verifyExchange(page, errors) {
   await apply.evaluate(el => { el.click(); el.click(); });
   await wait('тестовый сбой');
   assert.equal(await page.evaluate(() => host.api.currentPage.children.length), count);
+  await ui.locator('#tools-toggle').click();
   await ui.locator('#fault').selectOption('');
   await choose('10-layers');
   await wait('Подтвердите импорт');
@@ -235,7 +266,7 @@ async function verifyExchange(page, errors) {
   const packagePromise = page.waitForEvent('download');
   await ui.getByRole('button', { name: 'Скачать .kartofx', exact: true }).click();
   const packageDownload = await packagePromise;
-  assert.equal(packageDownload.suggestedFilename(), 'figma.kartofx');
+  assert.equal(packageDownload.suggestedFilename(), 'Холст.kartofx');
   const payload = await readFile(await packageDownload.path());
   assert.equal(decodeExchange(new Uint8Array(payload)).usage.nodes, 10);
   await ui.getByRole('button', { name: 'Подготовить PNG' }).click();
@@ -269,6 +300,7 @@ async function verifyExchange(page, errors) {
   scenarios.push('real downloads, explicit frame order and no stale download on context');
 
   await page.evaluate(() => host.select([host.nodes.find(node => node.type === 'TEXT' && !node.removed)]));
+  await ui.locator('#tools-toggle').click();
   await ui.locator('#inspect').click();
   await wait('Диагностика текстового слоя готова');
   const inspection = JSON.parse(await ui.locator('#report').textContent());
@@ -341,6 +373,7 @@ async function verifyExchange(page, errors) {
     environment + '\n' + shaReport + '\n\n' + fixtureMetrics.join('\n\n') + '\n');
   scenarios.push('small and large real import/export commands with SHA purpose and byte measurements on mock API');
 
+  await ui.locator('#tools-toggle').click();
   const benchmark = process.env.FIGMA_TRANSPORT_BENCHMARK === '1';
   const sizes = benchmark ? [0.0625, 0.25, 1, 5, 10, 24] : [1, 4, 8, 16, 24];
   async function probeOnce(mib, chunkKiB) {

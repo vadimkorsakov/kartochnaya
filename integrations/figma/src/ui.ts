@@ -1,3 +1,6 @@
+import { windowSize } from './window-size.ts';
+import { exchangeDownloadName } from '../../../src/core/download-name.mjs';
+import { describeExchangeDiagnostic, exchangeDiagnosticLevel } from '../../../src/exchange/adapters/kartochnaya-diagnostics.mjs';
 import { pluginBuildInfo, sameBuild, type BuildInfo } from './build-info.ts';
 import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
@@ -14,8 +17,9 @@ declare const __F2_DEV__: boolean;
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const build = pluginBuildInfo(__F2_DEV__);
 let mainBuild: BuildInfo | undefined;
+const diagnosticLog = new Map<string, Diagnostic[]>();
 const buildType = build.type === 'qa' ? 'QA' : 'Production';
-element('build-info').textContent = `v${build.version} · ${build.sha.slice(0, build.sha === 'local/unknown' ? undefined : 8)} · ${buildType}`;
+element('build-info').textContent = `v${build.version} · ${build.sha} · ${buildType}`;
 element('copy-build').addEventListener('click', async () => {
   const details = element<HTMLTextAreaElement>('build-details');
   const message = element('build-message');
@@ -47,20 +51,55 @@ const shaCopy = __F2_DEV__ ? element<HTMLButtonElement>('sha-copy') : null;
 const status = element('status');
 const progress = element<HTMLProgressElement>('progress');
 const review = element('review');
-const modes = ['import', 'export'] as const;
-let mode: typeof modes[number] = 'import';
-for (const value of modes) element('mode-' + value).addEventListener('click', () => {
-  if (current || mode === value) return;
-  mode = value;
-  for (const key of modes) {
-    element(key + '-panel').hidden = key !== mode;
-    element('mode-' + key).setAttribute('aria-pressed', String(key === mode));
+const toolsToggle = element('tools-toggle');
+toolsToggle.addEventListener('click', () => {
+  const panel = element('tools-panel');
+  element('workspace').hidden = panel.hidden;
+  panel.hidden = !panel.hidden;
+  toolsToggle.setAttribute('aria-expanded', String(!panel.hidden));
+});
+element('copy-sha').addEventListener('click', async () => {
+  const details = element<HTMLTextAreaElement>('build-details');
+  details.value = build.sha;
+  try {
+    await navigator.clipboard.writeText(build.sha);
+    element('build-message').textContent = 'SHA скопирован.';
+    element('build-message').hidden = false;
+  } catch {
+    details.hidden = false;
+    details.focus();
+    details.select();
   }
-  showDiagnostics([]);
-  setStatus(mode === 'import' ? 'Выберите файл .kartofx.' : selectionStatus());
-  controls();
 });
 const session = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+const resizeGrip = element('resize-grip');
+function resizeWindow(width: number, height: number, persist: boolean) {
+  if (!connected) return;
+  parent.postMessage({ pluginMessage:{ v:VERSION, session, request:0, seq:0, kind:'resize',
+    ...windowSize({width,height}), persist } }, '*');
+}
+let resizing: {id:number; x:number; y:number; width:number; height:number} | undefined;
+resizeGrip.addEventListener('pointerdown', event => {
+  if (!connected || event.button !== 0) return;
+  resizing = {id:event.pointerId, x:event.screenX, y:event.screenY, width:innerWidth, height:innerHeight};
+  resizeGrip.setPointerCapture(event.pointerId);
+});
+function dragResize(event: PointerEvent, done: boolean) {
+  if (resizing?.id !== event.pointerId) return;
+  const {width,height,x,y} = resizing;
+  resizeWindow(width+event.screenX-x,height+event.screenY-y,done);
+  if (done) resizing = undefined;
+}
+resizeGrip.addEventListener('pointermove', event => dragResize(event, false));
+resizeGrip.addEventListener('pointerup', event => dragResize(event, true));
+resizeGrip.addEventListener('pointercancel', () => { resizing = undefined; });
+resizeGrip.addEventListener('keydown', event => {
+  const delta = {ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]}[event.key];
+  if (!delta) return;
+  event.preventDefault();
+  resizeWindow(innerWidth+delta[0],innerHeight+delta[1],true);
+});
+
 
 type Format = 'kartofx' | 'png' | 'probe';
 type State = 'reading' | 'sending' | 'preflight' | 'ready' | 'applying' | 'exporting' | 'downloading' | 'cancel-pending' | 'benchmarking';
@@ -88,6 +127,22 @@ const isActive = (op: Operation) => current === op;
 let readyFile: { blob: Blob; name: string } | undefined;
 
 const explanations: Record<string, string> = {
+  'export.frame-clip-projection': 'Вложенная или скруглённая обрезка отключится. Закрытые ей части слоёв могут стать видимыми.',
+  'export.canvas-overflow': 'Слои за краем холста сохранятся целиком. КАРТОЧНАЯ скрывает части за границей холста.',
+  'export.canvas-rounded': 'Размер холста округлён до целого пикселя. Геометрия дочерних слоёв сохранена.',
+  'export.canvas-size': 'Выберите холст размером от 1 до 5000 пикселей по каждой стороне.',
+  'export.canvas-hidden': 'Слои скрытого фрейма помещены в скрытую группу.',
+  'export.layout-snapshot': 'Позиции и размеры сохранены. Автокомпоновка Figma после переноса не пересчитывается.',
+  'export.component-copy': 'Слои останутся редактируемыми. Связь с главным компонентом, свойства и варианты не перенесутся.',
+  'export.frame-corners': 'Разные радиусы сведены к единому радиусу. Сглаживание углов Figma не перенесётся.',
+  'export.group-opacity': 'Общая непрозрачность группы или фрейма меняет пересечения слоёв. Задайте 100% на контейнере.',
+  'export.empty-group': 'В группе нет слоёв. Удалите пустую группу или добавьте в неё слой.',
+  'export.mask': 'У слоя включён режим маски. Отключите маску или выберите другой фрейм.',
+  'export.blend': 'Режим смешивания не поддерживается. Установите Normal или Pass through.',
+  'export.container-effects': 'Эффекты контейнера не переносятся. Уберите эффект с контейнера или задайте его на поддерживаемой фигуре.',
+  'export.affine': 'Преобразование слоя содержит наклон или масштаб. Зафиксируйте геометрию в Figma.',
+  'export.font-family-missing': 'Семейство недоступно в текущей Figma. Текст сохранится. При импорте может потребоваться подстановка.',
+  'export.font-style-missing': 'Начертание недоступно в текущей Figma. Текст сохранится. При импорте может потребоваться подстановка.',
   'transport.profile': 'Этот профиль транспорта доступен только для теста передачи.',
   'transport.size': 'Файл превышает лимит 24 МиБ или пуст.',
   'transport.sequence': 'Порядок передачи нарушен.',
@@ -95,7 +150,7 @@ const explanations: Record<string, string> = {
   'transport.incomplete': 'Получена только часть файла.',
   'image.pixels': 'Не удалось полностью декодировать пиксели.',
   'image.inflate-size': 'Распакованный растр превышает заявленный размер.',
-  'image.exif': 'Изображение содержит метаданные EXIF. Профиль F2 отклоняет их.',
+  'image.exif': 'В изображении есть метаданные EXIF. Сохраните копию изображения без EXIF и повторите обмен.',
   'image.jpeg-profile': 'Поддерживается базовый JPEG с одним сканом и без restart-маркеров.',
   'image.host-dimensions': 'Размер изображения в Figma отличается от размера в пакете.',
   'zip.crc': 'Контрольная сумма ZIP не совпала. Пакет повреждён.',
@@ -155,8 +210,8 @@ const explanations: Record<string, string> = {
   'export.list-ranges': 'Figma вернула неоднозначные границы списка. Исходный слой сохранён.',
   'projection.list': 'Figma изменила границы списка. Импорт отменён.',
   'export.font-descriptor': 'Некорректное семейство, начертание или значения осей шрифта.',
-  'export.font-axes': 'Изменённые оси вариативного шрифта выходят за профиль .kartofx.',
-  'export.font-axes-unverified': 'Figma не подтвердила параметры именованного начертания.',
+  'export.font-axes': 'Точные значения осей не перенесутся. Текст останется редактируемым в указанном именованном начертании.',
+  'export.font-axes-unverified': 'Figma не предоставила эталонные значения осей. Сохранено именованное начертание. Метрики и вид текста могут отличаться.',
   'dev.text-selection': 'Выберите один текстовый слой внутри тестовой карточки.',
   'dev.text-report-size': 'Отчёт выбранного слоя превышает диагностический лимит.',
   ...(__F2_DEV__ && { 'dev.sha256-mismatch': 'Реализации SHA‑256 вернули разные хеши. Сравнение остановлено.' }),
@@ -173,17 +228,47 @@ const setStatus = (text: string, error = false) => {
   status.toggleAttribute('data-error', error);
 };
 
-function showDiagnostics(diagnostics: Diagnostic[]) {
-  const groups = new Map<string, { code: string; layerName?: string; rows: Map<string, number> }>();
-  for (const { code, path, detail, layerName } of diagnostics) {
-    const key = JSON.stringify([code, layerName]);
-    const group = groups.get(key) ?? { code, layerName, rows: new Map<string, number>() };
-    const row = [path, detail].filter(Boolean).join(' · ');
-    group.rows.set(row, (group.rows.get(row) ?? 0) + 1);
-    groups.set(key, group);
+const requiresConfirmation = new Set(['export.frame-clip-projection', 'export.frame-corners', 'export.component-copy', 'export.font-axes']);
+const warningEntries = (diagnostics: Diagnostic[]) => diagnostics.some(entry => exchangeDiagnosticLevel({ ...entry, severity:'warning' }) === 'warning');
+
+function unsupportedReason(path: string, detail?: string) {
+  const hints: Record<string,string> = {
+    textTruncation: 'Включено усечение текста. Отключите усечение в Figma.',
+    paragraphSpacing: 'Задан интервал между абзацами. Установите 0.',
+    paragraphIndent: 'Задан отступ первой строки. Установите 0.',
+    hangingPunctuation: 'Включено оптическое выравнивание пунктуации. Отключите его.',
+    hangingList: 'Включен висячий маркер списка. Отключите этот режим.',
+    leadingTrim: 'Включена обрезка интерлиньяжа. Установите None.',
+    hyperlink: 'У текста есть гиперссылка. Уберите ссылку в копии слоя.',
+    openTypeFeatures: 'У диапазона настроены функции OpenType. Установите стандартные настройки.',
+    strokes: 'Обводка этого слоя не поддерживается. Уберите обводку или выберите поддерживаемую форму.',
+    textCase: 'Этот способ преобразования регистра не поддерживается. Используйте обычный, верхний или нижний регистр.',
+    fill: 'Проверьте указанную заливку. Для обычной фигуры оставьте одну поддерживаемую краску.',
+    image: 'Настройки фотографической заливки не поддерживаются. Для обычной фигуры используйте FIT, FILL или совместимый CROP.',
+    indentation: 'Отступ элемента списка отличается от стандартного.',
+  };
+  return hints[path.split('/').at(-1) ?? ''] ?? (detail ? 'Ограничение экспорта · ' + detail : explanations['export.unsupported']);
+}
+
+function showDiagnostics(diagnostics: Diagnostic[], scope = current?.scope, error = false) {
+  const section = scope === 'import' ? 'import' : scope === 'kartofx' || scope === 'png' ? 'export' : 'tools';
+  diagnosticLog.set(section, diagnostics);
+  element('diagnostics').textContent = [...diagnosticLog.values()].flat()
+    .map(({code,path,detail,layerName}) => [code,path,layerName,detail].filter(Boolean).join(' · ')).join('\n');
+  if (section === 'tools') return;
+  const groups = new Map<string, Diagnostic[]>();
+  for (const entry of diagnostics) {
+    const group = groups.get(entry.code);
+    if (group) group.push(entry);
+    else groups.set(entry.code, [entry]);
   }
-  element('diagnostics').replaceChildren(...Array.from(groups.values(), ({ code, layerName, rows }) => {
-    const details = node('details');
+  element(section + '-diagnostics').replaceChildren(...Array.from(groups, ([code, entries]) => {
+    const rows = new Map<string, number>();
+    const layers = [...new Set(entries.flatMap(({layerName}) => layerName ? [layerName] : []))];
+    for (const {layerName, detail} of entries) {
+      const row = [layerName && '«' + layerName + '»', detail].filter(Boolean).join(' · ');
+      if (row) rows.set(row, (rows.get(row) ?? 0) + 1);
+    }
     if (code === 'font.substituted') {
       const notice = node('div');
       notice.className = 'font-notice';
@@ -191,16 +276,22 @@ function showDiagnostics(diagnostics: Diagnostic[]) {
       for (const label of rows.keys()) notice.append(node('p', label));
       return notice;
     }
-    const count = [...rows.values()].reduce((sum, n) => sum + n, 0);
-    const title = explanations[code] ?? 'Не удалось перенести свойство слоя или пакета.';
-    details.append(node('summary', (layerName ? `«${layerName}» — ` : '') + title + ' (' + count + ')'), node('code', code));
-    const list = node('ul');
-    for (const [object, copies] of rows) {
-      if (object) list.append(node('li', object + (copies > 1 ? ' × ' + copies : '')));
+    const details = node('details');
+    const info = exchangeDiagnosticLevel({code, severity:error ? 'error' : 'warning'});
+    const {path, detail} = entries[0];
+    const title = code === 'export.unsupported' ? unsupportedReason(path, detail) :
+      explanations[code] ?? describeExchangeDiagnostic({ code, detail });
+    const label = info === 'info' ? 'Сведения' : info === 'error' ? 'Ошибка' : 'Предупреждение';
+    const layerLabel = layers.length ? '«' + layers[0] + '» · ' : '';
+    details.append(node('summary', label + ' · ' + layerLabel + title + (entries.length > 1 ? ' (' + entries.length + ')' : '')));
+    if (rows.size) {
+      const list = node('ul');
+      for (const [object, copies] of rows) list.append(node('li', object + (copies > 1 ? ' × ' + copies : '')));
+      details.append(list);
     }
-    details.append(list);
     return details;
   }));
+
 }
 
 const exportMode = element<HTMLSelectElement>('exportMode');
@@ -227,7 +318,7 @@ function showSelection() {
   for (const [index, frame] of frames.entries()) {
     const name = frame.name || 'Без названия';
     const row = node('li', name + ' · ' + frame.width + ' × ' + frame.height);
-    if (exportMode.value !== 'one') {
+    if (count > 1 && exportMode.value !== 'one') {
       for (const delta of [-1, 1]) {
         const button = node('button', delta < 0 ? '↑' : '↓');
         const target = index + delta;
@@ -251,21 +342,18 @@ function showSelection() {
   controls();
 }
 
-function selectionStatus() {
-  const count = selectedFrames?.length ?? 0;
-  return count ? 'Выбрано фреймов: ' + count + '.' : 'Выберите фреймы для экспорта.';
-}
-
 function setSelection(frames: typeof selectedFrames) {
   const last = exportFrame.value;
-  selectedFrames = frames;
+  const currentOrder = selectedFrames?.map(frame => frame.id);
+  if (frames && currentOrder?.length === frames.length && currentOrder.every(id => frames.some(frame => frame.id === id)))
+    selectedFrames = currentOrder.map(id => frames.find(frame => frame.id === id)!);
+  else selectedFrames = frames;
   exportFrame.replaceChildren(...(frames ?? []).map(({ id, name }) => {
     const option = node('option', name || 'Без названия');
     option.value = id;
     return option;
   }));
   if (frames?.some(frame => frame.id === last)) exportFrame.value = last;
-  if ((frames?.length ?? 0) < 2) exportMode.value = 'one';
   showSelection();
 }
 
@@ -288,15 +376,12 @@ function controls() {
   if (inspect) inspect.disabled = !connected || !!op;
   if (shaBenchmark) shaBenchmark.disabled = !dev || !!op;
   apply.disabled = !awaitingDecision || Boolean(op?.review?.missing.length ||
-    (op?.review?.diagnostics.length && !accept.checked));
+    (op?.review && warningEntries(op.review.diagnostics) && !accept.checked));
   cancel.disabled = !op || op.state === 'cancel-pending' || op.state === 'applying';
   cancel.hidden = !op;
-  apply.hidden = mode !== 'import';
-  exportButton.hidden = mode !== 'export' || Boolean(readyFile);
-  png.hidden = mode !== 'export' || Boolean(readyFile);
-  for (const tab of modes) element<HTMLButtonElement>('mode-' + tab).disabled = Boolean(op);
   review.hidden = !awaitingDecision;
-  download.hidden = mode !== 'export' || !readyFile;
+  download.hidden = !readyFile;
+  download.disabled = Boolean(op) || Boolean(element('export-consent').querySelector('input:not(:checked)'));
   progress.hidden = !op || awaitingDecision || op.state === 'cancel-pending';
 }
 
@@ -313,8 +398,7 @@ function showFontChoices({ select, to }: FaceInput, choices: Font[]) {
 function renderReview(op: Operation, result: Review) {
   op.review = result;
   op.state = 'ready';
-  accept.checked = false;
-  element('consent').hidden = !result.diagnostics.length;
+  element('consent').hidden = !warningEntries(result.diagnostics);
   const count = result.summary.documents.reduce((sum, doc) => sum + doc.slides.length, 0);
   element('inventory').textContent = [
     'Документы: ' + result.summary.documents.length, 'Холсты: ' + count,
@@ -425,6 +509,8 @@ function exchangeResult(op: Operation, metrics: Metric[], hashes: HashSample[] |
 function clearDownload() {
   readyFile = undefined;
   download.hidden = true;
+  element('export-consent').hidden = true;
+  element('export-consent').replaceChildren();
 }
 
 function terminal(op: Operation, message: string, diagnostics: Diagnostic[] = [], error = false) {
@@ -432,10 +518,10 @@ function terminal(op: Operation, message: string, diagnostics: Diagnostic[] = []
   window.clearTimeout(op.timer);
   op.signal.abort();
   current = undefined;
-  if (error) clearDownload();
+  if (error && (op.scope === 'png' || op.scope === 'kartofx')) clearDownload();
   showSelection();
   setStatus(message, error);
-  showDiagnostics(diagnostics);
+  showDiagnostics(diagnostics, op.scope, error);
   controls();
   if (op.benchmarkStep && performanceRun) {
     if (op.benchmarkResult) {
@@ -453,8 +539,9 @@ function terminal(op: Operation, message: string, diagnostics: Diagnostic[] = []
 }
 
 function begin(scope: Operation['scope'], state: State) {
-  clearDownload();
-  showDiagnostics([]);
+  if (scope === 'kartofx' || scope === 'png') clearDownload();
+  if (scope === 'import') accept.checked = true;
+  showDiagnostics([], scope);
   if (dev) element('report').textContent = '';
   progress.removeAttribute('value');
   const op: Operation = {
@@ -486,7 +573,7 @@ function send(op: Operation, body: CommandBody) {
 }
 
 function requestCancel(op: Operation) {
-  clearDownload();
+  if (op.scope === 'kartofx' || op.scope === 'png') clearDownload();
   if (op.state === 'reading') {
     terminal(op, 'Операция отменена.');
     return;
@@ -525,6 +612,7 @@ async function read(picked: File) {
     return;
   }
   if (!connected || current) return;
+  if (!/\.kartofx$/i.test(picked.name)) { setStatus('Для импорта нужен файл .kartofx.', true); return; }
   const op = begin('import', 'reading');
   op.fileName = picked.name;
   setStatus('Чтение пакета…');
@@ -578,9 +666,7 @@ function receive(message: Event) {
     return;
   }
   if (message.kind === 'context' && message.request === 0 && message.seq === 0) {
-    clearDownload();
     setSelection(message.frames);
-    if (!current && mode === 'export') setStatus(selectionStatus());
     return;
   }
   const op = current;
@@ -658,6 +744,7 @@ function receive(message: Event) {
     op.received = new Transfer(message.size, message.sha, op.probe?.chunk);
     if (op.probe) op.probe.roundTripSince = performance.now();
     op.format = message.format;
+    if (message.fileName) op.fileName = message.fileName;
     op.state = 'downloading';
     setStatus('Получение файла…');
     send(op, { kind: 'pull', offset: 0 });
@@ -692,7 +779,8 @@ function receive(message: Event) {
     } else {
       exchangeResult(op, message.metrics, message.hashes, 'PASS');
       readyFile = { blob: new Blob([op.result], { type: op.format === 'png' ? 'image/png' : 'application/zip' }),
-        name: op.format === 'png' ? 'figma-diagnostic.png' : 'figma.kartofx' };
+        name: op.fileName ?? exchangeDownloadName('', op.format === 'png' ? 'png' : 'kartofx') };
+      reviewExport(message.diagnostics);
       download.textContent = 'Скачать ' + (op.format === 'png' ? 'PNG' : '.kartofx');
       terminal(op, 'Файл готов к скачиванию.', message.diagnostics);
       download.focus();
@@ -719,17 +807,41 @@ file.addEventListener('change', () => {
   if (picked) void read(picked);
 });
 const picker = element('picker');
-picker.addEventListener('dragover', e => {
+const workspace = element('workspace');
+document.addEventListener('dragover', e => {
+  if (!e.dataTransfer?.types.includes('Files')) return;
   e.preventDefault();
-  if (!file.disabled) picker.classList.add('over');
+  if (file.disabled || workspace.hidden) return;
+  e.dataTransfer.dropEffect = 'copy';
+  picker.classList.add('over');
 });
-picker.addEventListener('dragleave', () => picker.classList.remove('over'));
-picker.addEventListener('drop', e => {
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) picker.classList.remove('over'); });
+document.addEventListener('drop', e => {
+  if (!e.dataTransfer?.types.includes('Files')) return;
   e.preventDefault();
   picker.classList.remove('over');
-  const files = e.dataTransfer?.files;
-  if (!file.disabled && files?.length === 1) void read(files[0]);
+  if (workspace.hidden) return;
+  if (file.disabled) return;
+  const files = e.dataTransfer.files;
+  if (files.length !== 1) { setStatus('Перетащите один файл .kartofx за раз.', true); return; }
+  if (!/\.kartofx$/i.test(files[0].name)) { setStatus('Для импорта нужен файл .kartofx.', true); return; }
+  void read(files[0]);
 });
+function reviewExport(diagnostics: Diagnostic[]) {
+  const codeList = [...new Set(diagnostics.filter(entry => requiresConfirmation.has(entry.code)).map(entry => entry.code))];
+  const container = element('export-consent');
+  container.replaceChildren(...codeList.map(code => {
+    const checkbox = node('input');
+    checkbox.type = 'checkbox';
+    checkbox.addEventListener('change', controls);
+    const label = node('label');
+    label.append(checkbox, ' Подтверждаю упрощение. ' + explanations[code]);
+    const row = node('p');
+    row.append(label);
+    return row;
+  }));
+  container.hidden = codeList.length === 0;
+}
 accept.addEventListener('change', controls);
 apply.addEventListener('click', () => {
   const op = current;
@@ -745,7 +857,7 @@ cancel.addEventListener('click', () => { if (current) requestCancel(current); })
 function startExport(format: 'kartofx' | 'png') {
   if (current || !connected) return;
   const op = begin(format, 'exporting');
-  const series = format === 'kartofx' && exportMode.value === 'series';
+  const series = format === 'kartofx' && (selectedFrames?.length ?? 0) > 1 && exportMode.value === 'series';
   send(op, { kind: 'export', format,
     frameIds: format === 'kartofx' && selectedFrames ? exportFrames().map(frame => frame.id) : undefined,
     series: format === 'kartofx' ? series : undefined,
@@ -756,7 +868,7 @@ function startExport(format: 'kartofx' | 'png') {
 exportButton.addEventListener('click', () => startExport('kartofx'));
 png.addEventListener('click', () => startExport('png'));
 download.addEventListener('click', () => {
-  if (!readyFile) return;
+  if (!readyFile || download.disabled) return;
   const url = URL.createObjectURL(readyFile.blob);
   const a = node('a');
   a.href = url;

@@ -88,6 +88,7 @@ const envelope = { v: equal(VERSION), session: sessionId, request: counter, seq:
 const message = <K extends string, S extends Record<string, Guard<unknown>>>(kind: K, schema: S) =>
   object({ ...envelope, kind: equal(kind), ...schema });
 const commands = [
+  message('resize', { width: integer(360, 1100), height: integer(440, 950), persist: equal(true, false) }),
   message('hello', { build: optional(build) }),
   message('start', { action: equal('import', 'probe'), size: positive, sha: hash, probeChunk: optional(equal(...PROBE_CHUNKS)) }),
   message('chunk', { offset: position, bytes }),
@@ -120,7 +121,7 @@ const events = [
   message('review', { revision: counter, summary, diagnostics: array(diagnostic, 224),
     metrics: array(metric, 16), hashes, missing: array(missing, FONT_FACES), substitutions: array(mapping, FONT_FACES) }),
   message('font-choices', { from: font, query: length(100), choices: array(font, 60) }),
-  message('download', { size: positive, sha: hash, format: equal('kartofx', 'png', 'probe') }),
+  message('download', { size: positive, sha: hash, format: equal('kartofx', 'png', 'probe'), fileName: optional(length(120, 1)) }),
   message('data', { offset: position, bytes }),
   message('probe-data', { offset: position, bytes: probeBytes }),
   message('done', { count: counter, diagnostics: array(diagnostic, 224), metrics: array(metric, 16), hashes }),

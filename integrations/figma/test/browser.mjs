@@ -289,7 +289,9 @@ async function verifyExchange(page, errors) {
   await wait('Файл готов');
   const seriesPromise = page.waitForEvent('download');
   await ui.getByRole('button', { name: 'Скачать .kartofx', exact: true }).click();
-  const seriesPayload = await readFile(await (await seriesPromise).path());
+  const seriesFile = await seriesPromise;
+  assert.equal(seriesFile.suggestedFilename(), 'Серия из выбранных фреймов.kartofx');
+  const seriesPayload = await readFile(await seriesFile.path());
   const [series] = decodeExchange(new Uint8Array(seriesPayload)).value.documents;
   assert.equal(series.name, 'Серия из выбранных фреймов');
   assert.deepEqual(series.slides.map(slide => slide.name), ['Второй', 'Первый']);
@@ -298,6 +300,25 @@ async function verifyExchange(page, errors) {
   assert.ok(await ui.locator('#export').isDisabled());
   assert.ok(await ui.locator('#download').isHidden());
   scenarios.push('real downloads, explicit frame order and no stale download on context');
+
+  await page.evaluate(() => {
+    const frame = host.api.createFrame(), inner = host.api.createFrame(), rect = host.api.createRectangle();
+    frame.appendChild(inner);
+    inner.appendChild(rect);
+    rect.x = inner.width - 4;
+    host.select([frame]);
+  });
+  await ui.locator('#export').click();
+  await wait('Файл готов');
+  assert.ok(await ui.locator('#download').isDisabled());
+  await ui.locator('#export-consent input').check();
+  assert.ok(await ui.locator('#download').isEnabled());
+  const confirmed = page.waitForEvent('download');
+  await ui.locator('#download').click();
+  const confirmedPayload = await readFile(await (await confirmed).path());
+  const { nodes } = decodeExchange(confirmedPayload).value.documents[0].slides[0];
+  assert.ok(nodes[0].children[0].transform[0][2] > 90);
+  scenarios.push('addressable simplification confirmed before downloading editable data');
 
   await page.evaluate(() => host.select([host.nodes.find(node => node.type === 'TEXT' && !node.removed)]));
   await ui.locator('#tools-toggle').click();

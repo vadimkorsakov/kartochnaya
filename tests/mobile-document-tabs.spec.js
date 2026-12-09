@@ -110,6 +110,16 @@ test.describe('mobile save barrier', () => {
     await expect(page.locator(row(first.id))).toHaveCount(0);
     expect((await exportedDocument(page)).elements).toEqual(second.elements);
     expect((await records(page, 'docs')).find(doc => doc.id === first.id).elements).toEqual(first.elements);
+    await page.locator('#canvas').tap({position:{x:4,y:4}});
+    await shape(page);
+    const retried = await exportedDocument(page);
+    await page.locator(toggle).tap();
+    await page.locator(row(second.id) + ' [data-mobile-tab-close]').tap();
+    await expect(dialog).toBeVisible();
+    await page.evaluate(() => { failMenuSave = false; });
+    await dialog.getByRole('button', { name: 'Повторить сохранение' }).tap();
+    await expect(page.locator('#homeScreen')).toBeVisible();
+    expect((await records(page, 'docs')).find(doc => doc.id === second.id).elements).toEqual(retried.elements);
   });
 });
 

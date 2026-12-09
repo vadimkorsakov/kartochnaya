@@ -404,8 +404,10 @@ test.describe('mobile inline integration', () => {
     await edit(page); await page.locator(editor).fill('Сбой сохранения'); await page.evaluate(() => { failInlineSave = true; });
     await page.locator('#documentTabsMenuToggle').tap(); await page.locator(`[data-mobile-tab-id="${first.id}"] [data-mobile-tab-close]`).tap();
     await page.locator('#documentCloseDialog button[value=cancel]').tap();
-    await expect(page.locator(`[data-mobile-tab-id="${first.id}"]`)).toBeVisible(); await expect(page.locator('#toast')).toContainText('Сохранение не подтверждено');
-    await page.locator('#documentTabsMenuClose').tap(); expect(text(await exportedDocument(page))).toBe('Сбой сохранения');
+    await expect(page.locator('#documentCloseDialog')).toBeHidden();
+    await expect(page.locator('#documentTabsMenu')).toBeHidden();
+    await expect(page.locator('#saveStatus')).toContainText('Ошибка сохранения');
+    expect(text(await exportedDocument(page))).toBe('Сбой сохранения');
     await edit(page); await expect(page.locator(editor)).toHaveValue('Сбой сохранения'); await page.locator(done).tap();
     await page.evaluate(() => { failInlineSave = false; });
     await page.locator('#undoBtn').tap(); expect(text(await exportedDocument(page))).toBe('Черновик для переключения');

@@ -158,6 +158,28 @@ const seriesRecovery = {
   ],
 };
 
+const workingCard = {
+  id:'qa-working-card',type:'card',title:'Открытые студии · афиша',width:928,height:1280,
+  background:'#f7f0dd',backgroundAlpha:100,
+  groups:[
+    {id:'campaign',name:'Афиша мероприятия',visible:true,locked:false,parentId:null},
+    {id:'hero-group',name:'Основная фотография',visible:true,locked:false,parentId:'campaign'},
+  ],
+  elements:[
+    {id:'margin',name:'Выход за край холста',type:'rect',x:754,y:630,w:235,h:490,
+      fillType:'solid',fill:'#5941a6',visible:true,groupId:'campaign',rotation:-5},
+    { ...paints.elements[0], id:'gradient-panel',name:'Градиентный акцент',x:64,y:382,w:764,h:300,rotation:0,
+      flipX:false,groupId:'hero-group',strokeWidth:0 },
+    { ...photo,id:'editorial-image',name:'Фото · масштаб и кадрирование',x:90,y:475,w:678,h:473,
+      imageFit:'fill',groupId:'hero-group' },
+    {id:'heading',name:'Главный заголовок',type:'text',x:70,y:54,w:813,h:310,groupId:'campaign',
+      text:'Открытые студии\nДизайн и печать',fontFamily:'Roboto',fontSize:102,textColor:'#171b27',
+      fillType:'solid',lineHeight:'auto',textRuns:[{start:16,end:30,style:{fontSize:82}}],visible:true},
+    {id:'date',name:'Дата и адрес',type:'text',x:72,y:1040,w:810,h:155,fontFamily:'Roboto',fontSize:40,
+      fillType:'solid',lineHeight:1.15,textColor:'#171b27',visible:true,text:'19 декабря · 18:30\nАрт-пространство, зал 2'},
+    { ...lineFixture.elements[5],id:'direction-line',x:609,y:1110,w:215,h:70,rotation:0,flipX:false },
+  ],
+};
 function missingFaces() {
   const base = { font: { family: 'Nimbus Sans', style: 'Regular' }, size: 28, lineHeight: 1.2, letterSpacing: 0,
     decoration: 'NONE', fill: { color: '#14182c', opacity: 1 } };
@@ -200,7 +222,7 @@ function unknownCapability(bytes) {
 }
 
 export async function extendedFixtures(write) {
-  for (const [prefix, doc] of [['A-catalogue', catalogueFixture], ['QA-07-lines', lineFixture], ['B-paints', paints], ['C-images', images],
+  for (const [prefix, doc] of [['A-catalogue', catalogueFixture], ['QA-07-lines', lineFixture], ['QA-09-working-card', workingCard], ['B-paints', paints], ['C-images', images],
     ['D-text-gradient', typography], ['P2-effects', effects], ['QA-03-emoji', emoji], ['QA-05-edited-effects', editedEffects],
     ['F7-recovery', recovery], ['G-effect-stack', effectStack], ['H-series-f7', seriesRecovery]]) {
     const result = await encodeKartochnayaSnapshotWithImages(doc, { createdAt, allSlides: true, validatePixels: decodeRaster });

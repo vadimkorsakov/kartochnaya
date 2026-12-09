@@ -1,6 +1,6 @@
 # Финальная приёмка F7–F9
 
-Для текущего повторного прогона используйте [адресные сценарии и инструкцию L](35-final-qa-follow-up.md).
+Для текущего повторного прогона используйте [адресные сценарии и инструкцию L](https://github.com/vadimkorsakov/kartochnaya/blob/codex/f7-f9-figma-final/docs/figma-integration/35-final-qa-follow-up.md).
 
 Используйте тестовый файл Figma Design и тестовый проект КАРТОЧНОЙ. Возьмите `figma-round-trip-qa` и `figma-production` с одного HEAD. Проверьте `sha256sum -c SHA256SUMS` в каждом каталоге, откройте Deploy Preview этого PR. Для обновления закройте окно плагина и замените оба файла в локальной регистрации, сохраняя выданный Figma ID. Подробности установки описаны в `RELEASE.md`.
 

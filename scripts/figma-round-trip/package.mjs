@@ -1,5 +1,6 @@
 import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { writeInventory } from './inventory.mjs';
+import { mockFigmaPoster, posterDocument, posterLayers, posterProject } from './render-fixtures.mjs';
 import { encodeKartochnayaSnapshotWithImages } from '../../src/exchange/adapters/kartochnaya-export.mjs';
 import { decodeRaster } from '../../src/exchange/raster-pixels.mjs';
 import { sha256Hex } from '../../src/exchange/zip.mjs';
@@ -45,7 +46,25 @@ await put('tests/fixtures/fonts/NimbusSans-Regular.otf', 'fonts/NimbusSans-Regul
 await put('tests/fixtures/fonts/NimbusSans-LICENSE.txt', 'licenses/NimbusSans-LICENSE.txt');
 await put('src/assets/fonts/Roboto-OFL.txt', 'licenses/Roboto-OFL.txt');
 await extendedFixtures((name, data) => writeFile(path(name), data));
-await put('docs/figma-integration/35-final-qa-follow-up.md', 'README.md');
+const { back, foreground } = posterLayers();
+for (const count of [1, 4]) {
+  const name = 'Poster-' + count;
+  const fixture = await mockFigmaPoster(posterDocument(name, [...back, ...foreground], count));
+  await writeFile(path('fixtures/' + name + '.kartofx'), fixture.bytes);
+}
+for (const count of [1, 5, 10, 20]) {
+  const name = 'Poster-native-' + count;
+  const fixture = posterDocument(name, [...back, ...foreground], count);
+  await writeFile(path('fixtures/' + name + '.json'), JSON.stringify(posterProject(fixture)));
+}
+const diagnostic = await mockFigmaPoster(posterDocument('Poster-no-effects', [...back, ...foreground], 1), false);
+await writeFile(path('fixtures/Poster-no-effects.kartofx'), diagnostic.bytes);
+await put('docs/figma-integration/37-final-performance-acceptance.md', 'README.md');
+await put('docs/figma-integration/35-final-qa-follow-up.md', '35-final-qa-follow-up.md');
+await mkdir(path('performance/'), { recursive: true });
+for (const name of ['firefox-before.json', 'firefox-after.json']) {
+  await put('docs/figma-integration/performance/' + name, 'performance/' + name);
+}
 await put('docs/figma-integration/36-native-export-audit.md', '36-native-export-audit.md');
 await put('docs/figma-integration/33-final-desktop-qa.md', 'FULL-ACCEPTANCE.md');
 await put('docs/figma-integration/31-desktop-qa-findings.md', 'FINDINGS.md');

@@ -53,7 +53,7 @@ jobs:
       - run: npm run test:browser --prefix integrations/figma -- --preview-production
       - name: Assemble Desktop QA and record import timings
         run: |
-          node scripts/figma-round-trip/package.mjs
+          node --experimental-transform-types scripts/figma-round-trip/package.mjs
           node scripts/figma-round-trip/measure.mjs > dist/figma-round-trip-perf.json
           node scripts/figma-round-trip/production.mjs
           (cd dist/figma-round-trip-qa && sha256sum --quiet -c SHA256SUMS)

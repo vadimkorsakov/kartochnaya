@@ -1,0 +1,2896 @@
+{
+  "engine": "firefox",
+  "browser": "157.0",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "headless": true,
+  "photoMode": "shared",
+  "results": [
+    {
+      "variant": "A",
+      "count": 1,
+      "modelBytes": 4396609,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 262,
+        "toFrame": 284,
+        "totals": {
+          "element": {
+            "calls": 42,
+            "ms": 35
+          },
+          "stack": {
+            "calls": 5,
+            "ms": 14
+          },
+          "document": {
+            "calls": 5,
+            "ms": 36
+          }
+        },
+        "surfaces": 10,
+        "surfaceBytes": 20841344,
+        "imageCreations": 2,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 8793086,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 24,
+        "toFrame": 26,
+        "totals": {
+          "element": {
+            "calls": 4,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 1
+          },
+          "document": {
+            "calls": 1,
+            "ms": 3
+          }
+        },
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 17586148,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          16.12000000000012,
+          200.83999999999992,
+          16.340000000000146,
+          33.51999999999998,
+          33.3599999999999,
+          32.66000000000008,
+          33.440000000000055,
+          33.19999999999982,
+          17.200000000000045,
+          33.580000000000155
+        ],
+        "inputToFrame": [
+          33,
+          188,
+          18,
+          40,
+          39,
+          28,
+          38,
+          24,
+          22,
+          24
+        ],
+        "totals": {
+          "element": {
+            "calls": 40,
+            "ms": 33
+          },
+          "stack": {
+            "calls": 10,
+            "ms": 34
+          },
+          "document": {
+            "calls": 10,
+            "ms": 43
+          }
+        },
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 13189611,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 1,
+        "toFrame": 19,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 20,
+        "toFrame": 26,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 2
+          },
+          "document": {
+            "calls": 1,
+            "ms": 3
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 19872,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 158,
+        "toFrame": 161,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 23
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 24
+          },
+          "document": {
+            "calls": 3,
+            "ms": 56
+          }
+        },
+        "surfaces": 2,
+        "surfaceBytes": 20788352,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 13189642,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 132,
+        "toFrame": 137,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 24
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 24
+          },
+          "document": {
+            "calls": 3,
+            "ms": 39
+          }
+        },
+        "surfaces": 2,
+        "surfaceBytes": 20788352,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 13189660,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 255,
+        "toFrame": 261,
+        "totals": {
+          "element": {
+            "calls": 15,
+            "ms": 31
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 25
+          },
+          "document": {
+            "calls": 3,
+            "ms": 80
+          }
+        },
+        "surfaces": 5,
+        "surfaceBytes": 20808224,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 4396549,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 215,
+        "toFrame": 223,
+        "totals": {
+          "element": {
+            "calls": 15,
+            "ms": 35
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 34
+          },
+          "document": {
+            "calls": 3,
+            "ms": 95
+          }
+        },
+        "surfaces": 5,
+        "surfaceBytes": 20808224,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 4396551,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 114,
+        "toFrame": 114,
+        "totals": {
+          "element": {
+            "calls": 4,
+            "ms": 8
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 8
+          },
+          "document": {
+            "calls": 1,
+            "ms": 18
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 16000000,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "switchBoard": false
+    },
+    {
+      "variant": "A",
+      "count": 5,
+      "modelBytes": 13189577,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 455,
+        "toFrame": 466,
+        "totals": {
+          "element": {
+            "calls": 106,
+            "ms": 49
+          },
+          "stack": {
+            "calls": 21,
+            "ms": 40
+          },
+          "document": {
+            "calls": 21,
+            "ms": 183
+          }
+        },
+        "surfaces": 26,
+        "surfaceBytes": 187148160,
+        "imageCreations": 2,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 26378734,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 108,
+        "toFrame": 120,
+        "totals": {
+          "element": {
+            "calls": 20,
+            "ms": 54
+          },
+          "stack": {
+            "calls": 5,
+            "ms": 54
+          },
+          "document": {
+            "calls": 5,
+            "ms": 81
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 41576704,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 39568083,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          66.65999999999985,
+          66.67999999999984,
+          99.82000000000016,
+          66.65999999999985,
+          116.05999999999995,
+          183.42000000000007,
+          166.63999999999987,
+          167.4000000000001,
+          166.20000000000027,
+          183.79999999999973
+        ],
+        "inputToFrame": [
+          68,
+          66,
+          93,
+          66,
+          126,
+          176,
+          174,
+          156,
+          178,
+          174
+        ],
+        "totals": {
+          "element": {
+            "calls": 200,
+            "ms": 358
+          },
+          "stack": {
+            "calls": 50,
+            "ms": 360
+          },
+          "document": {
+            "calls": 50,
+            "ms": 1026
+          }
+        },
+        "surfaces": 40,
+        "surfaceBytes": 415767040,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 17,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 18,
+        "toFrame": 24,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 2
+          },
+          "document": {
+            "calls": 1,
+            "ms": 3
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 19872,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 328,
+        "toFrame": 330,
+        "totals": {
+          "element": {
+            "calls": 60,
+            "ms": 118
+          },
+          "stack": {
+            "calls": 15,
+            "ms": 119
+          },
+          "document": {
+            "calls": 15,
+            "ms": 176
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 145518464,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 39568114,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 459,
+        "toFrame": 461,
+        "totals": {
+          "element": {
+            "calls": 60,
+            "ms": 124
+          },
+          "stack": {
+            "calls": 15,
+            "ms": 124
+          },
+          "document": {
+            "calls": 15,
+            "ms": 313
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 145518464,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 39568132,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 393,
+        "toFrame": 400,
+        "totals": {
+          "element": {
+            "calls": 63,
+            "ms": 133
+          },
+          "stack": {
+            "calls": 15,
+            "ms": 132
+          },
+          "document": {
+            "calls": 15,
+            "ms": 206
+          }
+        },
+        "surfaces": 17,
+        "surfaceBytes": 145538336,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 13189373,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 502,
+        "toFrame": 512,
+        "totals": {
+          "element": {
+            "calls": 63,
+            "ms": 145
+          },
+          "stack": {
+            "calls": 15,
+            "ms": 144
+          },
+          "document": {
+            "calls": 15,
+            "ms": 296
+          }
+        },
+        "surfaces": 17,
+        "surfaceBytes": 145538336,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 13189375,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 127,
+        "toFrame": 128,
+        "totals": {
+          "element": {
+            "calls": 4,
+            "ms": 9
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 9
+          },
+          "document": {
+            "calls": 1,
+            "ms": 17
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 16000000,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 366,
+        "toFrame": 372,
+        "totals": {
+          "element": {
+            "calls": 79,
+            "ms": 188
+          },
+          "stack": {
+            "calls": 19,
+            "ms": 190
+          },
+          "document": {
+            "calls": 19,
+            "ms": 264
+          }
+        },
+        "surfaces": 21,
+        "surfaceBytes": 187115040,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 13189374,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "A",
+      "count": 10,
+      "modelBytes": 24180789,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 407,
+        "toFrame": 418,
+        "totals": {
+          "element": {
+            "calls": 186,
+            "ms": 74
+          },
+          "stack": {
+            "calls": 41,
+            "ms": 69
+          },
+          "document": {
+            "calls": 41,
+            "ms": 219
+          }
+        },
+        "surfaces": 46,
+        "surfaceBytes": 395031680,
+        "imageCreations": 2,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 48360797,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 141,
+        "toFrame": 144,
+        "totals": {
+          "element": {
+            "calls": 40,
+            "ms": 86
+          },
+          "stack": {
+            "calls": 10,
+            "ms": 88
+          },
+          "document": {
+            "calls": 10,
+            "ms": 125
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 93547584,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 72541179,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          134,
+          166.51999999999998,
+          266.74000000000024,
+          150,
+          183.17999999999984,
+          333.44000000000005,
+          349.7800000000002,
+          367,
+          299.21999999999935,
+          350.7400000000007
+        ],
+        "inputToFrame": [
+          139,
+          162,
+          264,
+          159,
+          185,
+          332,
+          346,
+          362,
+          310,
+          345
+        ],
+        "totals": {
+          "element": {
+            "calls": 400,
+            "ms": 838
+          },
+          "stack": {
+            "calls": 100,
+            "ms": 845
+          },
+          "document": {
+            "calls": 100,
+            "ms": 2286
+          }
+        },
+        "surfaces": 90,
+        "surfaceBytes": 935475840,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 1,
+        "toFrame": 41,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 27,
+        "toFrame": 35,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 4
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 3
+          },
+          "document": {
+            "calls": 1,
+            "ms": 5
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 19872,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 648,
+        "toFrame": 655,
+        "totals": {
+          "element": {
+            "calls": 120,
+            "ms": 242
+          },
+          "stack": {
+            "calls": 30,
+            "ms": 242
+          },
+          "document": {
+            "calls": 30,
+            "ms": 369
+          }
+        },
+        "surfaces": 29,
+        "surfaceBytes": 301431104,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 169262829,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 550,
+        "toFrame": 553,
+        "totals": {
+          "element": {
+            "calls": 120,
+            "ms": 239
+          },
+          "stack": {
+            "calls": 30,
+            "ms": 240
+          },
+          "document": {
+            "calls": 30,
+            "ms": 349
+          }
+        },
+        "surfaces": 29,
+        "surfaceBytes": 301431104,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 120902041,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 503,
+        "toFrame": 511,
+        "totals": {
+          "element": {
+            "calls": 123,
+            "ms": 262
+          },
+          "stack": {
+            "calls": 30,
+            "ms": 260
+          },
+          "document": {
+            "calls": 30,
+            "ms": 428
+          }
+        },
+        "surfaces": 32,
+        "surfaceBytes": 301450976,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 169262843,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 503,
+        "toFrame": 519,
+        "totals": {
+          "element": {
+            "calls": 123,
+            "ms": 261
+          },
+          "stack": {
+            "calls": 30,
+            "ms": 259
+          },
+          "document": {
+            "calls": 30,
+            "ms": 375
+          }
+        },
+        "surfaces": 32,
+        "surfaceBytes": 301450976,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 24180407,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 93,
+        "toFrame": 93,
+        "totals": {
+          "element": {
+            "calls": 4,
+            "ms": 5
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 6
+          },
+          "document": {
+            "calls": 1,
+            "ms": 11
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 16000000,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 727,
+        "toFrame": 732,
+        "totals": {
+          "element": {
+            "calls": 159,
+            "ms": 344
+          },
+          "stack": {
+            "calls": 39,
+            "ms": 347
+          },
+          "document": {
+            "calls": 39,
+            "ms": 531
+          }
+        },
+        "surfaces": 41,
+        "surfaceBytes": 394998560,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 24180406,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "A",
+      "count": 20,
+      "modelBytes": 46163219,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 986,
+        "toFrame": 996,
+        "totals": {
+          "element": {
+            "calls": 346,
+            "ms": 129
+          },
+          "stack": {
+            "calls": 81,
+            "ms": 123
+          },
+          "document": {
+            "calls": 81,
+            "ms": 548
+          }
+        },
+        "surfaces": 86,
+        "surfaceBytes": 810798720,
+        "imageCreations": 2,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 92324937,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 270,
+        "toFrame": 275,
+        "totals": {
+          "element": {
+            "calls": 80,
+            "ms": 161
+          },
+          "stack": {
+            "calls": 20,
+            "ms": 164
+          },
+          "document": {
+            "calls": 20,
+            "ms": 241
+          }
+        },
+        "surfaces": 19,
+        "surfaceBytes": 197489344,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 138487389,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          250.01999999999953,
+          400.46000000000004,
+          333.1400000000003,
+          432.7600000000002,
+          583.6799999999994,
+          267.0600000000004,
+          283.10000000000036,
+          266.6799999999994,
+          266.89999999999964,
+          265.9400000000005
+        ],
+        "inputToFrame": [
+          254,
+          393,
+          343,
+          436,
+          576,
+          268,
+          282,
+          263,
+          271,
+          262
+        ],
+        "totals": {
+          "element": {
+            "calls": 800,
+            "ms": 1639
+          },
+          "stack": {
+            "calls": 200,
+            "ms": 1664
+          },
+          "document": {
+            "calls": 200,
+            "ms": 2988
+          }
+        },
+        "surfaces": 190,
+        "surfaceBytes": 1974893440,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 19,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 19,
+        "toFrame": 28,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 2
+          },
+          "document": {
+            "calls": 1,
+            "ms": 3
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 19872,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 1312,
+        "toFrame": 1849,
+        "totals": {
+          "element": {
+            "calls": 240,
+            "ms": 533
+          },
+          "stack": {
+            "calls": 60,
+            "ms": 538
+          },
+          "document": {
+            "calls": 60,
+            "ms": 831
+          }
+        },
+        "surfaces": 59,
+        "surfaceBytes": 613256384,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 323137319,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 1258,
+        "toFrame": 1978,
+        "totals": {
+          "element": {
+            "calls": 240,
+            "ms": 528
+          },
+          "stack": {
+            "calls": 60,
+            "ms": 532
+          },
+          "document": {
+            "calls": 60,
+            "ms": 754
+          }
+        },
+        "surfaces": 59,
+        "surfaceBytes": 613256384,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 230812391,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 1992,
+        "toFrame": 2004,
+        "totals": {
+          "element": {
+            "calls": 243,
+            "ms": 669
+          },
+          "stack": {
+            "calls": 60,
+            "ms": 679
+          },
+          "document": {
+            "calls": 60,
+            "ms": 1446
+          }
+        },
+        "surfaces": 62,
+        "surfaceBytes": 613276256,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 138487425,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 1762,
+        "toFrame": 1773,
+        "totals": {
+          "element": {
+            "calls": 243,
+            "ms": 602
+          },
+          "stack": {
+            "calls": 60,
+            "ms": 600
+          },
+          "document": {
+            "calls": 60,
+            "ms": 1518
+          }
+        },
+        "surfaces": 62,
+        "surfaceBytes": 613276256,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 323137331,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 99,
+        "toFrame": 100,
+        "totals": {
+          "element": {
+            "calls": 4,
+            "ms": 10
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 10
+          },
+          "document": {
+            "calls": 1,
+            "ms": 16
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 16000000,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 184649908,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 1148,
+        "toFrame": 1155,
+        "totals": {
+          "element": {
+            "calls": 319,
+            "ms": 639
+          },
+          "stack": {
+            "calls": 79,
+            "ms": 643
+          },
+          "document": {
+            "calls": 79,
+            "ms": 1007
+          }
+        },
+        "surfaces": 81,
+        "surfaceBytes": 810765600,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 138487428,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "B",
+      "count": 1,
+      "modelBytes": 96963,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 1053,
+        "toFrame": 1061,
+        "totals": {
+          "element": {
+            "calls": 66,
+            "ms": 72
+          },
+          "stack": {
+            "calls": 5,
+            "ms": 1023
+          },
+          "document": {
+            "calls": 5,
+            "ms": 1034
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 828
+          }
+        },
+        "surfaces": 100,
+        "surfaceBytes": 757915760,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 193794,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 260,
+        "toFrame": 263,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 15
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 230
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 255
+          },
+          "document": {
+            "calls": 1,
+            "ms": 256
+          }
+        },
+        "surfaces": 28,
+        "surfaceBytes": 245678224,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          233.07999999999993,
+          374.82000000000016,
+          283.82000000000016,
+          383.05999999999995,
+          349.87999999999965,
+          266.5799999999999,
+          616.5,
+          534.1200000000008,
+          366.65999999999985,
+          499.84000000000015
+        ],
+        "inputToFrame": [
+          237,
+          375,
+          295,
+          381,
+          339,
+          278,
+          620,
+          527,
+          361,
+          507
+        ],
+        "totals": {
+          "element": {
+            "calls": 100,
+            "ms": 273
+          },
+          "blur": {
+            "calls": 70,
+            "ms": 3433
+          },
+          "stack": {
+            "calls": 10,
+            "ms": 3834
+          },
+          "document": {
+            "calls": 10,
+            "ms": 3843
+          }
+        },
+        "surfaces": 280,
+        "surfaceBytes": 2456782240,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 70,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 17,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 284,
+        "toFrame": 293,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 13
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 233
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 255
+          },
+          "document": {
+            "calls": 1,
+            "ms": 257
+          }
+        },
+        "surfaces": 37,
+        "surfaceBytes": 245737840,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 1131,
+        "toFrame": 1138,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 85
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 794
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 1110
+          },
+          "document": {
+            "calls": 3,
+            "ms": 1126
+          }
+        },
+        "surfaces": 86,
+        "surfaceBytes": 757823024,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 678316,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 842,
+        "toFrame": 850,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 46
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 670
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 827
+          },
+          "document": {
+            "calls": 3,
+            "ms": 836
+          }
+        },
+        "surfaces": 86,
+        "surfaceBytes": 757823024,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 969051,
+        "longTasks": null
+      },
+      "moveEffect": {
+        "label": "move effect",
+        "js": 1056,
+        "toFrame": 1062,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 72
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 809
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 1018
+          },
+          "document": {
+            "calls": 3,
+            "ms": 1043
+          }
+        },
+        "surfaces": 86,
+        "surfaceBytes": 757823024,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 1259772,
+        "longTasks": null
+      },
+      "radius": {
+        "label": "effect radius",
+        "js": 751,
+        "toFrame": 757,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 38
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 586
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 737
+          },
+          "document": {
+            "calls": 3,
+            "ms": 746
+          }
+        },
+        "surfaces": 86,
+        "surfaceBytes": 744500360,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 678342,
+        "longTasks": null
+      },
+      "opacity": {
+        "label": "effect opacity",
+        "js": 934,
+        "toFrame": 940,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 73
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 719
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 914
+          },
+          "document": {
+            "calls": 3,
+            "ms": 926
+          }
+        },
+        "surfaces": 86,
+        "surfaceBytes": 744500360,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 969057,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 761,
+        "toFrame": 769,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 41
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 581
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 736
+          },
+          "document": {
+            "calls": 3,
+            "ms": 744
+          }
+        },
+        "surfaces": 95,
+        "surfaceBytes": 744559976,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 387620,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 907,
+        "toFrame": 919,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 43
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 711
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 874
+          },
+          "document": {
+            "calls": 3,
+            "ms": 881
+          }
+        },
+        "surfaces": 95,
+        "surfaceBytes": 744559976,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 96905,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 325,
+        "toFrame": 325,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 19
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 205
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 231
+          },
+          "document": {
+            "calls": 1,
+            "ms": 242
+          }
+        },
+        "surfaces": 29,
+        "surfaceBytes": 257237336,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "switchBoard": false
+    },
+    {
+      "variant": "B",
+      "count": 5,
+      "error": "page.evaluate: Target crashed "
+    },
+    {
+      "variant": "B",
+      "count": 10,
+      "error": "page.evaluate: Target crashed "
+    },
+    {
+      "variant": "B",
+      "count": 20,
+      "error": "page.evaluate: Target crashed "
+    },
+    {
+      "variant": "C",
+      "count": 1,
+      "modelBytes": 99182,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 2117,
+        "toFrame": 2133,
+        "totals": {
+          "element": {
+            "calls": 66,
+            "ms": 110
+          },
+          "stack": {
+            "calls": 5,
+            "ms": 2077
+          },
+          "document": {
+            "calls": 5,
+            "ms": 2088
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 1747
+          }
+        },
+        "surfaces": 100,
+        "surfaceBytes": 757915760,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 198201,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 585,
+        "toFrame": 588,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 15
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 509
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 537
+          },
+          "document": {
+            "calls": 1,
+            "ms": 539
+          }
+        },
+        "surfaces": 28,
+        "surfaceBytes": 245678224,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          749.7000000000007,
+          550.2999999999993,
+          600.1400000000003,
+          1150.96,
+          482.34000000000015,
+          1082.8600000000006,
+          921.4799999999996,
+          995.4200000000001,
+          804.539999999999,
+          1178.3200000000015
+        ],
+        "inputToFrame": [
+          752,
+          556,
+          606,
+          1143,
+          484,
+          1076,
+          930,
+          991,
+          797,
+          1189
+        ],
+        "totals": {
+          "element": {
+            "calls": 100,
+            "ms": 543
+          },
+          "blur": {
+            "calls": 70,
+            "ms": 7407
+          },
+          "stack": {
+            "calls": 10,
+            "ms": 8324
+          },
+          "document": {
+            "calls": 10,
+            "ms": 8377
+          }
+        },
+        "surfaces": 280,
+        "surfaceBytes": 2456782240,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 70,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 15,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 635,
+        "toFrame": 646,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 24
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 545
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 581
+          },
+          "document": {
+            "calls": 1,
+            "ms": 583
+          }
+        },
+        "surfaces": 37,
+        "surfaceBytes": 245737840,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 2027,
+        "toFrame": 2040,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 80
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 1517
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 1958
+          },
+          "document": {
+            "calls": 3,
+            "ms": 2020
+          }
+        },
+        "surfaces": 86,
+        "surfaceBytes": 757823024,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 693763,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 2110,
+        "toFrame": 2160,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 107
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 1699
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 2081
+          },
+          "document": {
+            "calls": 3,
+            "ms": 2094
+          }
+        },
+        "surfaces": 86,
+        "surfaceBytes": 757823024,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 991107,
+        "longTasks": null
+      },
+      "moveEffect": {
+        "label": "move effect",
+        "js": 2858,
+        "toFrame": 2872,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 194
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 2424
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 2810
+          },
+          "document": {
+            "calls": 3,
+            "ms": 2851
+          }
+        },
+        "surfaces": 86,
+        "surfaceBytes": 757823024,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 1189337,
+        "longTasks": null
+      },
+      "radius": {
+        "label": "effect radius",
+        "js": 1597,
+        "toFrame": 1605,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 58
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 1293
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 1580
+          },
+          "document": {
+            "calls": 3,
+            "ms": 1590
+          }
+        },
+        "surfaces": 86,
+        "surfaceBytes": 744500360,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 991113,
+        "longTasks": null
+      },
+      "opacity": {
+        "label": "effect opacity",
+        "js": 3022,
+        "toFrame": 3037,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 179
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 2428
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 2965
+          },
+          "document": {
+            "calls": 3,
+            "ms": 3007
+          }
+        },
+        "surfaces": 86,
+        "surfaceBytes": 744500360,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 693777,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 2492,
+        "toFrame": 2502,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 74
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 1843
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 2374
+          },
+          "document": {
+            "calls": 3,
+            "ms": 2389
+          }
+        },
+        "surfaces": 95,
+        "surfaceBytes": 744559976,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 396448,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 1610,
+        "toFrame": 1620,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 53
+          },
+          "blur": {
+            "calls": 21,
+            "ms": 1288
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 1570
+          },
+          "document": {
+            "calls": 3,
+            "ms": 1587
+          }
+        },
+        "surfaces": 95,
+        "surfaceBytes": 744559976,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 99112,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 685,
+        "toFrame": 687,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 16
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 493
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 558
+          },
+          "document": {
+            "calls": 1,
+            "ms": 570
+          }
+        },
+        "surfaces": 29,
+        "surfaceBytes": 257237336,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 198224,
+        "longTasks": null
+      },
+      "switchBoard": false
+    },
+    {
+      "variant": "C",
+      "count": 5,
+      "error": "[{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/6/effects\"},{\"severity\":\"error\",\"code\":\"limit.exceeded\",\"path\":\"/documents/0/slides/4/nodes/0/children/0/children/4/effect\",\"detail\":\"effects\"}]"
+    },
+    {
+      "variant": "C",
+      "count": 10,
+      "error": "[{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/6/effects\"},{\"severity\":\"error\",\"code\":\"limit.exceeded\",\"path\":\"/documents/0/slides/4/nodes/0/children/0/children/4/effect\",\"detail\":\"effects\"}]"
+    },
+    {
+      "variant": "C",
+      "count": 20,
+      "error": "[{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/1/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/2/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/3/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/4/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/5/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/6/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/7/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/8/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/9/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/10/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/10/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/10/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/10/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/10/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/10/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/10/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/11/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/11/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/11/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/11/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/11/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/11/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/11/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/12/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/12/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/12/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/12/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/12/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/12/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/12/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/13/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/13/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/13/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/13/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/13/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/13/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/13/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/14/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/14/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/14/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/14/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/14/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/14/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/14/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/15/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/15/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/15/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/15/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/15/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/15/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/15/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/16/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/16/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/16/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/16/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/16/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/16/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/16/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/17/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/17/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/17/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/17/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/17/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/17/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/17/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/18/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/18/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/18/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/18/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/18/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/18/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/18/elements/6/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/19/elements/0/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/19/elements/1/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/19/elements/2/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/19/elements/3/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/19/elements/4/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/19/elements/5/effects\"},{\"severity\":\"warning\",\"code\":\"effect.soft-edge\",\"path\":\"/document/slides/19/elements/6/effects\"},{\"severity\":\"error\",\"code\":\"limit.exceeded\",\"path\":\"/diagnostics\",\"detail\":\"diagnostics\"}]"
+    },
+    {
+      "variant": "D",
+      "count": 1,
+      "modelBytes": 98014,
+      "pngPixels": "5117ccbfb7459518b50c71a21b22ec448303c1348509b1373824d3027c570510",
+      "cold": {
+        "label": "open",
+        "js": 84,
+        "toFrame": 93,
+        "totals": {
+          "element": {
+            "calls": 96,
+            "ms": 20
+          },
+          "stack": {
+            "calls": 8,
+            "ms": 26
+          },
+          "document": {
+            "calls": 8,
+            "ms": 89
+          }
+        },
+        "surfaces": 18,
+        "surfaceBytes": 41669440,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 195865,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 5,
+        "toFrame": 19,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 0
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 1
+          },
+          "document": {
+            "calls": 1,
+            "ms": 2
+          }
+        },
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          16.659999999999854,
+          69.42000000000007,
+          33.48000000000002,
+          69.42000000000007,
+          16.139999999999873,
+          82.88000000000011,
+          83.84000000000015,
+          16.659999999999854,
+          15.800000000000182,
+          66.89999999999964
+        ],
+        "inputToFrame": [
+          20,
+          71,
+          29,
+          69,
+          27,
+          74,
+          94,
+          15,
+          17,
+          53
+        ],
+        "totals": {
+          "element": {
+            "calls": 100,
+            "ms": 33
+          },
+          "stack": {
+            "calls": 10,
+            "ms": 36
+          },
+          "document": {
+            "calls": 10,
+            "ms": 110
+          }
+        },
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 685594,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 17,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 21,
+        "toFrame": 81,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 1
+          },
+          "document": {
+            "calls": 1,
+            "ms": 1
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 128,
+        "toFrame": 141,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 25
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 28
+          },
+          "document": {
+            "calls": 3,
+            "ms": 69
+          }
+        },
+        "surfaces": 2,
+        "surfaceBytes": 20788352,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 293819,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 33,
+        "toFrame": 39,
+        "totals": {
+          "element": {
+            "calls": 30,
+            "ms": 10
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 11
+          },
+          "document": {
+            "calls": 3,
+            "ms": 21
+          }
+        },
+        "surfaces": 2,
+        "surfaceBytes": 20788352,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 293825,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 143,
+        "toFrame": 207,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 62
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 65
+          },
+          "document": {
+            "calls": 3,
+            "ms": 87
+          }
+        },
+        "surfaces": 11,
+        "surfaceBytes": 20847968,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 97942,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 170,
+        "toFrame": 204,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 40
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 32
+          },
+          "document": {
+            "calls": 3,
+            "ms": 95
+          }
+        },
+        "surfaces": 11,
+        "surfaceBytes": 20847968,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 97944,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 218,
+        "toFrame": 218,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 7
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 11
+          },
+          "document": {
+            "calls": 1,
+            "ms": 77
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 16000000,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "switchBoard": false
+    },
+    {
+      "variant": "D",
+      "count": 5,
+      "modelBytes": 293875,
+      "pngPixels": "5117ccbfb7459518b50c71a21b22ec448303c1348509b1373824d3027c570510",
+      "cold": {
+        "label": "open",
+        "js": 390,
+        "toFrame": 397,
+        "totals": {
+          "element": {
+            "calls": 226,
+            "ms": 92
+          },
+          "stack": {
+            "calls": 21,
+            "ms": 93
+          },
+          "document": {
+            "calls": 21,
+            "ms": 228
+          }
+        },
+        "surfaces": 32,
+        "surfaceBytes": 187187904,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 587289,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 246,
+        "toFrame": 254,
+        "totals": {
+          "element": {
+            "calls": 50,
+            "ms": 55
+          },
+          "stack": {
+            "calls": 5,
+            "ms": 56
+          },
+          "document": {
+            "calls": 5,
+            "ms": 232
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 41576704,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          148.73999999999978,
+          49.57999999999993,
+          249.04000000000042,
+          520.9399999999996,
+          299.34000000000015,
+          100.46000000000004,
+          98.74000000000024,
+          96.85999999999967,
+          33.68000000000029,
+          99.61999999999989
+        ],
+        "inputToFrame": [
+          150,
+          54,
+          245,
+          537,
+          292,
+          93,
+          98,
+          96,
+          47,
+          96
+        ],
+        "totals": {
+          "element": {
+            "calls": 500,
+            "ms": 318
+          },
+          "stack": {
+            "calls": 50,
+            "ms": 331
+          },
+          "document": {
+            "calls": 50,
+            "ms": 1251
+          }
+        },
+        "surfaces": 40,
+        "surfaceBytes": 415767040,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 18,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 62,
+        "toFrame": 77,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 33
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 1
+          },
+          "document": {
+            "calls": 1,
+            "ms": 2
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 216,
+        "toFrame": 229,
+        "totals": {
+          "element": {
+            "calls": 150,
+            "ms": 54
+          },
+          "stack": {
+            "calls": 15,
+            "ms": 55
+          },
+          "document": {
+            "calls": 15,
+            "ms": 156
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 145518464,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 880955,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 707,
+        "toFrame": 733,
+        "totals": {
+          "element": {
+            "calls": 150,
+            "ms": 433
+          },
+          "stack": {
+            "calls": 15,
+            "ms": 438
+          },
+          "document": {
+            "calls": 15,
+            "ms": 614
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 145518464,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 2055585,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 1108,
+        "toFrame": 1123,
+        "totals": {
+          "element": {
+            "calls": 159,
+            "ms": 202
+          },
+          "stack": {
+            "calls": 15,
+            "ms": 207
+          },
+          "document": {
+            "calls": 15,
+            "ms": 596
+          }
+        },
+        "surfaces": 23,
+        "surfaceBytes": 145578080,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1174622,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 356,
+        "toFrame": 367,
+        "totals": {
+          "element": {
+            "calls": 159,
+            "ms": 61
+          },
+          "stack": {
+            "calls": 15,
+            "ms": 62
+          },
+          "document": {
+            "calls": 15,
+            "ms": 238
+          }
+        },
+        "surfaces": 23,
+        "surfaceBytes": 145578080,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 293656,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 101,
+        "toFrame": 102,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 8
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 8
+          },
+          "document": {
+            "calls": 1,
+            "ms": 18
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 16000000,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 299,
+        "toFrame": 304,
+        "totals": {
+          "element": {
+            "calls": 199,
+            "ms": 107
+          },
+          "stack": {
+            "calls": 19,
+            "ms": 108
+          },
+          "document": {
+            "calls": 19,
+            "ms": 220
+          }
+        },
+        "surfaces": 27,
+        "surfaceBytes": 187154784,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 293664,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "D",
+      "count": 10,
+      "modelBytes": 538769,
+      "pngPixels": "5117ccbfb7459518b50c71a21b22ec448303c1348509b1373824d3027c570510",
+      "cold": {
+        "label": "open",
+        "js": 736,
+        "toFrame": 745,
+        "totals": {
+          "element": {
+            "calls": 426,
+            "ms": 186
+          },
+          "stack": {
+            "calls": 41,
+            "ms": 162
+          },
+          "document": {
+            "calls": 41,
+            "ms": 613
+          }
+        },
+        "surfaces": 52,
+        "surfaceBytes": 395071424,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1076707,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 109,
+        "toFrame": 113,
+        "totals": {
+          "element": {
+            "calls": 100,
+            "ms": 54
+          },
+          "stack": {
+            "calls": 10,
+            "ms": 54
+          },
+          "document": {
+            "calls": 10,
+            "ms": 94
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 93547584,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          162.69999999999982,
+          116.05999999999995,
+          287.98,
+          333.34000000000015,
+          212.0999999999999,
+          199.98000000000002,
+          350.17999999999984,
+          204.40000000000055,
+          128.27999999999975,
+          283.59999999999945
+        ],
+        "inputToFrame": [
+          158,
+          133,
+          284,
+          320,
+          216,
+          204,
+          344,
+          215,
+          122,
+          286
+        ],
+        "totals": {
+          "element": {
+            "calls": 1000,
+            "ms": 451
+          },
+          "stack": {
+            "calls": 100,
+            "ms": 467
+          },
+          "document": {
+            "calls": 100,
+            "ms": 1862
+          }
+        },
+        "surfaces": 90,
+        "surfaceBytes": 935475840,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 17,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 18,
+        "toFrame": 27,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 1
+          },
+          "document": {
+            "calls": 1,
+            "ms": 2
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 396,
+        "toFrame": 400,
+        "totals": {
+          "element": {
+            "calls": 300,
+            "ms": 147
+          },
+          "stack": {
+            "calls": 30,
+            "ms": 152
+          },
+          "document": {
+            "calls": 30,
+            "ms": 289
+          }
+        },
+        "surfaces": 29,
+        "surfaceBytes": 301431104,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 3768534,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 622,
+        "toFrame": 674,
+        "totals": {
+          "element": {
+            "calls": 300,
+            "ms": 80
+          },
+          "stack": {
+            "calls": 30,
+            "ms": 81
+          },
+          "document": {
+            "calls": 30,
+            "ms": 550
+          }
+        },
+        "surfaces": 29,
+        "surfaceBytes": 301431104,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 4845278,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 1165,
+        "toFrame": 1177,
+        "totals": {
+          "element": {
+            "calls": 309,
+            "ms": 111
+          },
+          "stack": {
+            "calls": 30,
+            "ms": 112
+          },
+          "document": {
+            "calls": 30,
+            "ms": 1040
+          }
+        },
+        "surfaces": 38,
+        "surfaceBytes": 301490720,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 2153458,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 416,
+        "toFrame": 426,
+        "totals": {
+          "element": {
+            "calls": 309,
+            "ms": 171
+          },
+          "stack": {
+            "calls": 30,
+            "ms": 173
+          },
+          "document": {
+            "calls": 30,
+            "ms": 350
+          }
+        },
+        "surfaces": 38,
+        "surfaceBytes": 301490720,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 538365,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 102,
+        "toFrame": 143,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 11
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 11
+          },
+          "document": {
+            "calls": 1,
+            "ms": 55
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 16000000,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 615,
+        "toFrame": 625,
+        "totals": {
+          "element": {
+            "calls": 399,
+            "ms": 185
+          },
+          "stack": {
+            "calls": 39,
+            "ms": 186
+          },
+          "document": {
+            "calls": 39,
+            "ms": 535
+          }
+        },
+        "surfaces": 47,
+        "surfaceBytes": 395038304,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 538373,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "D",
+      "count": 20,
+      "error": "page.evaluate: Target crashed "
+    }
+  ]
+}

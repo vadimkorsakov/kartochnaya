@@ -5955,10 +5955,11 @@ function redrawSeriesWorkspace(){
   }
   entry.slide=slide;
   if(active){
-   entry.board.remove();releaseSeriesCanvas(entry.board.querySelector('canvas'));
-   visibleSeriesPreviews.delete(entry.jobs[0]);activeLabel.textContent=caption;
+   seriesPreviewObserver.unobserve(entry.board);entry.board.remove();
+   releaseSeriesCanvas(entry.board.querySelector('canvas'));visibleSeriesPreviews.delete(entry.jobs[0]);
+   activeLabel.textContent=caption;
   }else{
-   if(!entry.board.isConnected)siblings.append(entry.board);
+   if(!entry.board.isConnected){siblings.append(entry.board);seriesPreviewObserver.observe(entry.board)}
    Object.assign(entry.board.style,positions(list[index]));
   }
   if(entry.index!==index||entry.caption!==caption||entry.count!==d.slides.length){

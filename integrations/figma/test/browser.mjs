@@ -209,10 +209,14 @@ async function verifyExchange(page, errors) {
   assert.ok(corner);
   const x = corner.x + corner.width / 2, y = corner.y + corner.height / 2;
   const beforeDrag = await page.evaluate(() => resizeCalls.length);
+  await grip.evaluate(el => {
+    el.addEventListener('pointerdown', event => { el.dataset.testPointer = String(event.pointerId); }, { once: true });
+  });
   await page.mouse.move(x, y); await page.mouse.down();
   for (const [dx, dy] of [[15, 13], [49, 37], [87, 73], [129, 106]]) {
     await page.mouse.move(x + dx, y + dy, { steps: 4 });
     await page.waitForFunction(([w,h]) => resizeCalls.some(([x,y]) => x === w && y === h), [360 + dx, 440 + dy]);
+    if (dx === 15) await grip.evaluate(el => el.releasePointerCapture(Number(el.dataset.testPointer)));
   }
   await page.mouse.up();
   await page.waitForFunction(() => window.qaSettings.get('kartochnaya-window-size-v1')?.width === 489);

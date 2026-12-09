@@ -631,6 +631,10 @@ test.describe('Android session ownership', () => {
   await expect(rich(page)).toBeVisible();
   await page.locator('#documentTabsHome').dispatchEvent('click');
   await page.keyboard.press('Control+w');
+  const closeDialog = page.locator('#documentCloseDialog');
+  await expect(closeDialog).toContainText('Не удалось завершить ввод');
+  await closeDialog.getByRole('button', { name: 'Отмена' }).tap();
+  await expect(closeDialog).toBeHidden();
   await expect(rich(page)).toBeVisible();
   await expect(tab(page, card)).toHaveCount(1);
   await rich(page).getByRole('button', { name: 'Копировать неподтверждённый текст' }).tap();

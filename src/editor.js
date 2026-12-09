@@ -1,3 +1,6 @@
+import { penPathData } from './core/pen-path.mjs';
+import { lineStartFraction, lineLengthFraction, lineMarkerGeometry, lineMarkerOutlineWidth } from './core/marked-line-geometry.mjs';
+import { downloadStem, exchangeDownloadName } from './core/download-name.mjs';
 import { strokeDashPattern } from './core/stroke-pattern.mjs';
 import {pathFor, hexAlpha, fillPaint, layoutHorizontalText, paintSolidHorizontalText, paintShape, paintCardBackground, transformLayer} from './render/card-paint.mjs';
 import {mobileRichTextFallback, openMobileRichTextView} from './editor/mobile-rich-text/app-view.mjs';
@@ -71,7 +74,7 @@ function blockMobileRichTextAction(){
 
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 for(const type of ['click','pointerdown','input','change'])window.addEventListener(type,event=>{
- if(app.mobileRichText&&!event.target.closest?.('#mobileRichText')){
+ if(app.mobileRichText&&!event.target.closest?.('#mobileRichText,#documentCloseDialog')){
   event.preventDefault();event.stopImmediatePropagation();
  }
 },true);
@@ -95,18 +98,17 @@ function makeVectorPath(e){
 }
 function vectorCaps(c,e){
  const stroke=Number(e.strokeWidth)||0;if(!stroke)return;
- c.save();c.fillStyle=hexAlpha(e.stroke||'#111111',e.strokeOpacity??100);c.strokeStyle=c.fillStyle;c.lineWidth=Math.max(1,stroke*.36);
- for(const [side,kind] of [['start',e.vectorCapStart],['end',e.vectorCapEnd]]){
-  if(!kind||kind==='none')continue;
-  const x=side==='start'?e.w*.07:e.w*.93,y=e.h*.5,dir=side==='start'?-1:1,r=Math.max(stroke*1.45,Math.min(e.w,e.h)*.12);
-  c.beginPath();
-  if(kind==='arrow'){c.moveTo(x+dir*r*.15,y-r*.85);c.lineTo(x+dir*r*1.5,y);c.lineTo(x+dir*r*.15,y+r*.85);c.closePath()}
-  else if(kind==='bar'){c.rect(x-stroke*.35,y-r,stroke*.7,2*r)}
-  else if(kind==='circle'){c.arc(x,y,r*.8,0,Math.PI*2)}
-  else if(kind==='diamond'){c.moveTo(x-dir*r,y);c.lineTo(x,y-r);c.lineTo(x+dir*r,y);c.lineTo(x,y+r);c.closePath()}
-  else if(kind==='square'){c.rect(x-r*.7,y-r*.7,r*1.4,r*1.4)}
-  if(e.vectorOutlineCaps){c.fillStyle='#fff';c.fill();c.stroke();c.fillStyle=c.strokeStyle}else c.fill();
- }c.restore();
+ c.save();c.fillStyle=hexAlpha(e.stroke||'#111111',e.strokeOpacity??100);c.strokeStyle=c.fillStyle;
+ c.lineWidth=lineMarkerOutlineWidth(stroke);
+ c.translate(e.w*lineStartFraction,e.h/2);
+ for(const marker of lineMarkerGeometry(e.w*lineLengthFraction,e.h,stroke,e.vectorCapStart,e.vectorCapEnd)){
+  const {kind,x,y,w,h,d}=marker;
+  let path;
+  if(d){path=new Path2D();path.addPath(new Path2D(d),new DOMMatrix([1,0,0,1,x,y]));}
+  else {path=new Path2D();if(kind==='circle')path.arc(x+w/2,y+h/2,w/2,0,Math.PI*2);else path.rect(x,y,w,h);}
+  if(e.vectorOutlineCaps){c.fillStyle='#fff';c.fill(path);c.stroke(path);c.fillStyle=c.strokeStyle}else c.fill(path);
+ }
+ c.restore();
 }
 function paintVectorElement(c,e){
  const p=makeVectorPath(e),alpha=clamp((e.opacity??100)/100,0,1);
@@ -178,11 +180,7 @@ $('#shapeSaveCancel').onclick=shapeModalClose;
 $('#shapeSaveShade').addEventListener('pointerdown',ev=>{if(ev.target.id==='shapeSaveShade')shapeModalClose()});
 $('#shapeSaveConfirm').onclick=async()=>{try{const s=app.shapePending;if(!s)return;const name=$('#shapeSaveName').value.trim();if(!name)throw Error('Название не указано');const i=chosenShapeCategory();const spec={...s,id:uid(),name:name.slice(0,100)};SHAPE_SECTIONS[i].shapes.push(spec);SHAPE_INDEX.set(spec.id,spec);await persistShapeCatalog();const next=app.shapeQueue?.shift();shapeModalClose();refreshShapeTray();toast('Фигура добавлена в «'+SHAPE_SECTIONS[i].name+'»');if(next)shapeModalOpen(next,'Импорт SVG')}catch(err){toast(err.message||'Ошибка добавления')}};
 function makePenLibrarySpec(e){if(e.type==='vector')return {name:e.name||'Векторная фигура',d:e.vectorD,mode:e.vectorLine?'line':undefined,parts:e.vectorParts?clone(e.vectorParts):undefined};
- if(e.type!=='path'||!e.pathNodes?.length)throw Error('Выбери контур, созданный «Пером»');const ns=e.pathNodes;
- const pt=(x,y)=>`${Number((x*100).toFixed(4))} ${Number((y*100).toFixed(4))}`;
- let d='M '+pt(ns[0].x,ns[0].y);
- for(let i=1;i<ns.length;i++){const p=ns[i-1],n=ns[i];d+=' C '+pt(p.outX??p.x,p.outY??p.y)+' '+pt(n.inX??n.x,n.inY??n.y)+' '+pt(n.x,n.y)}
- if(e.pathClosed&&ns.length>2){const p=ns[ns.length-1],n=ns[0];d+=' C '+pt(p.outX??p.x,p.outY??p.y)+' '+pt(n.inX??n.x,n.inY??n.y)+' '+pt(n.x,n.y)+' Z'}
+ if(e.type!=='path'||!e.pathNodes?.length)throw Error('Выбери контур, созданный «Пером»');const d=penPathData(e.pathNodes,e.pathClosed,100);
  return {name:e.name||'Контур Безье',d,mode:e.pathClosed?'shape':'line'};
 }
 function openSaveSelectedShape(){const e=active();if(!e||!['path','vector'].includes(e.type)){toast('Выбери векторный контур');return}shapeModalOpen(makePenLibrarySpec(e),'Сохранить в «Фигуры»')}
@@ -219,7 +217,7 @@ async function openDB(){try{return await openDatabase({onVersionChange:()=>{app.
 const workspaceBarrier=createWorkspaceBarrier();
 let zipWorkspaceBusy=false,replacementFrozen=false,replacementSealed=false,replacementStopped=false;
 const workspaceInstances=createInstanceGuard();
-async function dbOp(store,mode,fn){try{if(!workspaceInstances.writable()||(mode==='readwrite'&&replacementSealed))throw Error('Записи остановлены для замены рабочего пространства');return await workspaceBarrier.track(runStoreRequest(app.db,store,mode,fn),{store,write:mode==='readwrite'})}catch(error){if(mode==='readwrite'){console.warn('Запись не подтверждена:',error);toast('Сохранение не подтверждено. Не закрывай приложение')}throw error}}
+async function dbOp(store,mode,fn,signal){try{if(!workspaceInstances.writable()||(mode==='readwrite'&&replacementSealed))throw Error('Записи остановлены для замены рабочего пространства');return await workspaceBarrier.track(runStoreRequest(app.db,store,mode,fn,signal),{store,write:mode==='readwrite'})}catch(error){if(mode==='readwrite'&&!signal?.aborted){console.warn('Запись не подтверждена:',error);toast('Сохранение не подтверждено. Не закрывай приложение')}throw error}}
 function startupReadFailure(error){app.db?.close();app.db=null;storageWarning(error)}
 async function startupWrite(store,record){try{await dbOp(store,'readwrite',s=>s.put(record));return true}catch(error){storageWarning(error);return false}}
 async function loadAll(){
@@ -777,11 +775,22 @@ function describeChange(before,after){try{const a=JSON.parse(before),b=JSON.pars
 function resetHistory(){if(!app.doc)return;const initial=snapshot();app.historyBase=initial;app.historyPreviewOriginal=false;app.history=[initial];app.historyNames=['Исходное состояние'];app.historyIndex=0;updateHistoryButtons()}
 // Existing property controls join the active inline session; its finalizer releases ownership before committing.
 function commit(label){if(!app.doc)return;if(app.editingId&&(app.inlineSession||mobileV36Small())){recordInlineSession();const e=app.doc.elements.find(x=>x.id===app.editingId),edit=$('#inlineText');if(e&&edit.value!==e.text){edit.value=e.text;restoreInlineCaret(false)}positionInlineText();paint();return;}boundarySyncDoc(app.doc);syncCurrentSlide();syncAutoCardTitle();const state=snapshot(),previous=app.history[app.historyIndex];if(previous!==state){app.history=app.history.slice(0,app.historyIndex+1);app.historyNames=(app.historyNames||[]).slice(0,app.historyIndex+1);app.history.push(state);app.historyNames.push(typeof label==='string'?label:describeChange(previous,state));if(app.history.length>51){const n=app.history.length-51;app.history.splice(1,n);app.historyNames.splice(1,n);}app.historyIndex=app.history.length-1;app.historyPreviewOriginal=false}updateHistoryButtons();const save=saveState(app.doc.id),key=JSON.stringify(app.doc);if(key!==save.saved&&key!==save.pending?.key)app.doc.updatedAt=Date.now();saveSoon();paint();renderSlideStrip()}
-function historyGo(index){if(blockMobileRichTextAction())return;mobileTextPaint.cancel();closeListStylePanel();closeUnderlinePanel();inkCancel();if(app.editingId)closeInlineText();if(app.penDraft){toast('Сначала завершите работу пером');return}if(!Number.isInteger(index)||index<0||index>=app.history.length||index===app.historyIndex)return;const oldSlide=app.doc.activeSlideIndex;
+function applyHistorySnapshot(doc,value){
+ const {selection,layerSelection,...state}=JSON.parse(value);
+ Object.assign(doc,state);
+ return {selection,layerSelection};
+}
+function endHistoryPreview(){
+ const preview=app.historyPreviewOriginal;
+ if(preview)historyGo(preview.index,true);
+}
+function historyGo(index,restorePreview=false){if(blockMobileRichTextAction())return;mobileTextPaint.cancel();closeListStylePanel();closeUnderlinePanel();inkCancel();if(app.editingId)closeInlineText();if(app.penDraft){toast('Сначала завершите работу пером');return}if(!Number.isInteger(index)||index<0||index>=app.history.length||index===app.historyIndex)return;const oldSlide=app.doc.activeSlideIndex;
+ const preview=app.historyPreviewOriginal;
+ const working=index===0&&app.history.length>1 ? {index:app.historyIndex,value:snapshot()} : false;
  const owner=mobileTextPanelOwner;
  const followLayerPanel=['format','paint','spacing','position','effects'].includes(mobileV36State.tool)&&owner?.doc===app.doc&&
   owner.element===active()&&!owner.session;
- app.historyIndex=index;const state=JSON.parse(app.history[index]);const storedSelection=state.selection,storedLayers=state.layerSelection;delete state.selection;delete state.layerSelection;Object.assign(app.doc,state);boundaryRememberDoc(app.doc);ensureGroupData(app.doc);if(app.doc.type==='card')ensureCardSlides(app.doc);app.selectedGroupIds=[];app.focusGroupId=null;app.selectedIds=[];app.selected=null;app.guides=app.doc.rulers||[];restoreSelectionFromHistory(storedSelection);restoreLayerSelection(storedLayers);
+ app.historyIndex=index;const {selection:storedSelection,layerSelection:storedLayers}=applyHistorySnapshot(app.doc,restorePreview?preview.value:app.history[index]);boundaryRememberDoc(app.doc);ensureGroupData(app.doc);if(app.doc.type==='card')ensureCardSlides(app.doc);app.selectedGroupIds=[];app.focusGroupId=null;app.selectedIds=[];app.selected=null;app.guides=app.doc.rulers||[];restoreSelectionFromHistory(storedSelection);restoreLayerSelection(storedLayers);
  // Undo/Redo replaces layer objects. A current layer panel can follow the
  // same layer on the same slide without reusing any native selection.
  const restoreMobilePanel=followLayerPanel&&oldSlide===app.doc.activeSlideIndex&&(owner.element?.id??null)===app.selected&&
@@ -793,13 +802,18 @@ function historyGo(index){if(blockMobileRichTextAction())return;mobileTextPaint.
   if(mobileV36State.tool==='position')mobileV36SyncPositionControls();
   if(mobileV36State.tool==='effects')mobileV36RefreshEffectHistory();
  }
- paint();renderSlideStrip();app.historyPreviewOriginal=index===0&&app.history.length>1;if(app.historyPreviewOriginal){clearTimeout(app.saveTimer);app.saveTimer=null;$('#saveStatus').textContent='Исходное состояние · предпросмотр';}else saveSoon()}
+ paint();renderSlideStrip();app.historyPreviewOriginal=working;if(app.historyPreviewOriginal){clearTimeout(app.saveTimer);app.saveTimer=null;$('#saveStatus').textContent='Исходное состояние · предпросмотр';}else saveSoon()}
 function undo(dir){if(app.mobileRichText){app.mobileRichText.view.travel(dir);return}mobileTextPaint.cancel();closeListStylePanel();cancelUnderlineGesture();mobileTextFinishGesture();if(app.wysiwyg){app.wysiwyg.travel(dir);return}if(app.inlineSession?.formatted){inlineHistoryGo(dir);return}if(app.editingId)closeInlineText();if(app.penDraft){penDraftHistory(dir);return}historyGo(app.historyIndex+dir)}
 function renderHistoryList(){const root=$('#historyEntries');if(!root)return;root.innerHTML=(app.history||[]).map((_,i)=>`<button type="button" class="history-entry ${i===app.historyIndex?'active':''}" data-history-index="${i}" ${i===app.historyIndex?'aria-current="step"':''}><span class="history-step">${i===0?'●':i}</span><span>${html(app.historyNames?.[i]||'Изменение макета')}</span></button>`).join('');const current=root.querySelector('.history-entry.active');if(current&&!$('#historyPopover').classList.contains('hidden'))current.scrollIntoView({block:'nearest'})}
 function updateHistoryButtons(){if(app.inlineSession?.formatted){$('#undoBtn').disabled=app.inlineSession.index===0;$('#redoBtn').disabled=app.inlineSession.index===app.inlineSession.states.length-1;return}const draft=app.penDraft;$('#undoBtn').disabled=draft?!draft.undoStack?.length:app.historyIndex===0;$('#redoBtn').disabled=draft?!draft.redoStack?.length:app.historyIndex===app.history.length-1;renderHistoryList()}
 // Revisions describe edits; snapshots describe writes; app.docs contains confirmed records.
 const documentSaves=new Map();
-function saveState(id){if(!documentSaves.has(id))documentSaves.set(id,{revision:0,sequence:0,confirmed:0,pending:null,saved:null,error:null});return documentSaves.get(id)}
+function stopDocumentWrites(state){
+ state.generation++;
+ state.controller?.abort();
+ state.pending=null;
+}
+function saveState(id){if(!documentSaves.has(id))documentSaves.set(id,{revision:0,sequence:0,confirmed:0,generation:0,controller:null,pending:null,saved:null,error:null});return documentSaves.get(id)}
 function refreshSaveStatus(){
  const projectId=app.currentProjectId||app.doc?.projectId;
  const tabDocs=typeof documentTabSession==='undefined'?[]:documentTabSession.tabs.map(t=>t.doc);
@@ -810,7 +824,7 @@ function refreshSaveStatus(){
  if(!app.doc)return;
  if(app.historyPreviewOriginal){$('#saveStatus').textContent='Исходное состояние · предпросмотр';return}
  const state=saveState(app.doc.id);
- $('#saveStatus').textContent=state.error?'Ошибка сохранения · не закрывай приложение':!app.db?'Хранение недоступно · сохранение не подтверждено':!state.pending&&state.saved===JSON.stringify(mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc)?'Сохранено на этом устройстве':'Сохраняем…';
+ $('#saveStatus').textContent=!app.db?'Хранение недоступно · сохранение не подтверждено':state.error?'Ошибка сохранения · не закрывай приложение':!state.pending&&state.saved===JSON.stringify(mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc)?'Сохранено на этом устройстве':'Сохраняем…';
 }
 function confirmDocument(rec){const i=app.docs.findIndex(x=>x.id===rec.id);if(i<0)app.docs.push(rec);else app.docs[i]=rec}
 // One FIFO per document, including work waiting before dbOp creates a transaction.
@@ -823,18 +837,21 @@ async function saveDocumentSnapshot(rec){
  if(state.pending?.key===key)return state.pending.promise;
  if(!state.pending&&state.saved===key){state.error=null;if(app.doc?.id===rec.id)refreshSaveStatus();return true}
  const previous=state.pending,sequence=++state.sequence,pending={key,promise:null};
+ const generation=state.generation;
  state.pending=pending;
  pending.promise=(async()=>{
   try{
    if(previous)await previous.promise;
    // Recheck after the queue: a workspace replacement / deletion may have begun.
-   if(replacementSealed||rec.projectId===deletingProjectId||deletedProjectIds.has(rec.projectId)||documentSaves.get(rec.id)!==state)return false;
+   if(replacementSealed||rec.projectId===deletingProjectId||deletedProjectIds.has(rec.projectId)||documentSaves.get(rec.id)!==state||state.generation!==generation)return false;
    if(state.saved!==key){
-    await dbOp('docs','readwrite',s=>s.put(rec));
+    const controller=new AbortController();
+    state.controller=controller;
+    await dbOp('docs','readwrite',s=>s.put(rec),controller.signal);
     confirmDocument(rec);state.saved=key;state.confirmed=sequence;
    }
    state.error=null;return true;
-  }catch(error){state.error=error;return false}
+  }catch(error){if(state.generation===generation)state.error=error;return false}
   finally{if(state.pending===pending)state.pending=null;if(app.doc?.id===rec.id)refreshSaveStatus()}
  })();
  // The workspace barrier must include queued snapshots, not just issued IDB work.
@@ -4647,7 +4664,7 @@ function pngExportContext(){
  const d=mobileTextConfirmedDocument(app.doc);ensureCardSlides(d);syncCurrentSlide(d);
  const project=app.projects.find(p=>p.id===d.projectId)||currentProject();
  return {doc:d,fonts:app.fonts.map(f=>normaliseFont({...f})),project,
-  base:niceName(d.title)+' ('+niceName(project?.name||'Проект')+')'};
+  base:downloadStem(d.title)+' ('+downloadStem(project?.name,'Проект')+')'};
 }
 function figmaFontRecords(){
  return app.fonts.map(raw=>{
@@ -4705,7 +4722,7 @@ async function buildFigmaPackage(signal, allSlides){
   return {...entry,layerType:canvas?.elements?.[index]?.type,
    layerName:typeof name==='string'&&name.trim()?name.slice(0,320):'Слой '+(Number(index)+1)};
  });
- return {...result,diagnostics,name:niceName(doc.title)+'.kartofx'};
+ return {...result,diagnostics,name:exchangeDownloadName(doc.title,'kartofx')};
 }
 
 async function saveFigmaDocuments(target,documents,initial,signal,begin){
@@ -4760,6 +4777,40 @@ const figmaExchange=installFigmaExchange({
  publishDocuments:documents=>{app.docs.push(...documents);renderLibrary()},
  openDocument:doc=>openDocumentTab(doc),download:downloadBlob,report:toast,
 });
+const packageDrop=$('#figmaDropZone');
+const isFileDrop=event=>Array.from(event.dataTransfer?.types||[]).includes('Files');
+const isExchangeFile=file=>/\.kartofx$/i.test(file.name);
+window.addEventListener('dragover',event=>{
+ if(!isFileDrop(event))return;
+ event.preventDefault();
+ // File names are protected by the browser until drop. Leave existing
+ // image/SVG/font targets in control of their own hover feedback.
+ const target=event.target;
+ const otherZone=target.closest?.('#shapeTray,#uploadFontBtn,[data-drop-folder]')||
+  app.filter==='resource'&&target.closest?.('#projectGrid');
+ const files=Array.from(event.dataTransfer.files||[]);
+ const packageDrag=files.length?files.some(isExchangeFile):!otherZone;
+ packageDrop.classList.toggle('hidden',!packageDrag);
+},{capture:true});
+window.addEventListener('dragleave',event=>{
+ if(!event.relatedTarget)packageDrop.classList.add('hidden');
+});
+window.addEventListener('drop',event=>{
+ packageDrop.classList.add('hidden');
+ if(!isFileDrop(event))return;
+ event.preventDefault();
+ $('#stageScroller').classList.remove('drag-over');
+ const files=Array.from(event.dataTransfer.files);
+ if(!files.some(isExchangeFile)){
+  const otherZone=event.target.closest?.('#shapeTray,#uploadFontBtn,[data-drop-folder]')||
+   app.filter==='resource'&&event.target.closest?.('#projectGrid');
+  if(!otherZone&&!files.some(file=>file.type.startsWith('image/')||/\.svg$/i.test(file.name)))
+   toast('Формат файла не поддерживается. Для обмена с Figma нужен .kartofx');
+  return;
+ }
+ event.stopImmediatePropagation();
+ figmaExchange.dropFiles(files);
+},{capture:true});
 $('#projectFigmaImportBtn').onclick=()=>figmaExchange.chooseFile();
 
 function openSeriesExportDialog(context=pngExportContext()){
@@ -5206,7 +5257,7 @@ $('#confirmNewDoc').onclick=()=>{
 $$('.dialog-close').forEach(x=>x.onclick=closeDialogs);$('#shade').onclick=()=>{closeDialogs();hideInspector()};
 $$('.tab').forEach(t=>t.onclick=()=>{app.filter=t.dataset.filter;renderLibrary()});
 $('#undoBtn').onclick=()=>undo(-1);$('#redoBtn').onclick=()=>undo(1);
-$('#historyToggle').onclick=ev=>{ev.stopPropagation();const el=$('#historyPopover');const next=el.classList.contains('hidden');if(next)openToolPopover('history');const open=el.classList.toggle('hidden',!next)===false;$('#historyToggle').setAttribute('aria-expanded',String(open));if(open)renderHistoryList()};
+$('#historyToggle').onclick=ev=>{ev.stopPropagation();const el=$('#historyPopover');const next=el.classList.contains('hidden');if(next)openToolPopover('history');const open=el.classList.toggle('hidden',!next)===false;$('#historyToggle').setAttribute('aria-expanded',String(open));if(open)renderHistoryList();else endHistoryPreview()};
 $('#historyEntries').onclick=ev=>{const row=ev.target.closest('[data-history-index]');if(row)historyGo(Number(row.dataset.historyIndex))};
 document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('.floating-docks,.history-dock,.history-popover')){$('#historyPopover').classList.add('hidden');$('#historyToggle').setAttribute('aria-expanded','false')}});
 $('#fitBtn').onclick=fitCanvas;$('#closePanelBtn').onclick=hideInspector;
@@ -5922,7 +5973,7 @@ function closeEditorTransientUI(){mobileNudgeClearMeasurements();$('#mobileNudge
  for(const id of ['quickBubble','editorProjectMenu','inkPopover','textModeMenu'])$('#'+id).classList.add('hidden');
  document.body.classList.remove('ink-cursor-on');
 }
-function captureDocumentTab(){
+function captureDocumentTab({save=true}={}){
  if(blockMobileRichTextAction())return;
  const tab=liveDocumentTab();if(!tab||app.doc?.id!==tab.id)return;
  // Finish an active inline text editor before transferring its document context.
@@ -5936,7 +5987,7 @@ function captureDocumentTab(){
  tab.view.cursor=canvas.style.cursor;tab.view.cropPanelVisible=!$('#cropActions').classList.contains('hidden');
  // A pending debounce belongs to the old document and must not save another tab.
  clearTimeout(app.saveTimer);app.saveTimer=null;
- void flushSave();
+ if(save)void flushSave();
 }
 function restoreDocumentTab(tab){
  mobileTextFinishGesture();
@@ -6030,18 +6081,82 @@ function activateDocumentTab(id){
  documentTabSession.activeId=id;documentTabSession.lastDocumentId=id;
  restoreDocumentTab(tab);renderDocumentTabs();
 }
+const DOCUMENT_CLOSE_TIMEOUT=6000;
+let closingDocument=false;
+function closeDocumentChoice(title,reason){
+ const dialog=$('#documentCloseDialog');
+ $('#documentCloseMessage').textContent=reason+' «'+title+'».';
+ dialog.returnValue='cancel';
+ dialog.showModal();
+ return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue),{once:true}));
+}
+function prepareDocumentClose(tab){
+ if(documentTabSession.activeId!==tab.id){
+  const preview=tab.view.historyPreviewOriginal;
+  if(!preview)return tab.doc;
+  const working={...tab.doc};
+  applyHistorySnapshot(working,preview.value);
+  return working;
+ }
+ if(app.mobileRichText&&!finishMobileRichText())return null;
+ if(app.editingId)closeInlineText();
+ endHistoryPreview();
+ if(app.maskDraft)maskPaintEnd();
+ if(app.inkDraft)inkEnd();
+ if(app.drag)endDrag({type:'pointerup',clientX:NaN,clientY:NaN});
+ if(app.penDraft)finishPen();
+ if(app.cropMode)exitCrop();
+ captureDocumentTab({save:false});
+ boundarySyncDoc(tab.doc);syncCurrentSlide(tab.doc);syncAutoCardTitle(tab.doc);
+ return tab.doc;
+}
 async function closeDocumentTab(id){
- if(blockMobileRichTextAction())return false;
  const tab=documentTabSession.tabs.find(t=>t.id===id);if(!tab)return true;
- const isActive=documentTabSession.activeId===id;
- if(isActive){if(app.historyPreviewOriginal){toast('Выйди из предпросмотра истории перед закрытием');return false}captureDocumentTab();if(!await flushSave()||blockMobileRichTextAction())return false}
- else {if(tab.view.historyPreviewOriginal){toast('Выйди из предпросмотра истории перед закрытием');return false}const rec=clone(tab.doc);if(!await saveDocumentSnapshot(rec)||JSON.stringify(tab.doc)!==JSON.stringify(rec))return false}
- const now=documentTabSession.tabs.findIndex(t=>t.id===id);if(now<0)return true;
- documentTabSession.tabs.splice(now,1);
- if(documentTabSession.lastDocumentId===id)documentTabSession.lastDocumentId=documentTabSession.tabs.at(-1)?.id||null;
- // The user may have activated another tab while this transaction was pending.
- if(documentTabSession.activeId===id){const next=documentTabSession.tabs[now]||documentTabSession.tabs[now-1];documentTabSession.activeId='home';if(next)activateDocumentTab(next.id);else showHome('workspace')}
- renderDocumentTabs();return true;
+ if(closingDocument)return false;
+ closingDocument=true;
+ try{
+  const state=saveState(id);
+  for(;;){
+   const working=prepareDocumentClose(tab);
+   let reason='Не удалось завершить ввод в документе';
+   if(working){
+    const rec=clone(working),key=JSON.stringify(rec);
+    let timer;
+    const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve('timeout'),DOCUMENT_CLOSE_TIMEOUT)});
+    const result=await Promise.race([saveDocumentSnapshot(rec),timeout]);
+    clearTimeout(timer);
+    if(result==='timeout'){
+     stopDocumentWrites(state);
+     state.error=new Error('Время ожидания сохранения истекло');
+     if(app.doc?.id===id)refreshSaveStatus();
+    }
+    const current=prepareDocumentClose(tab);
+    if(result===true&&current){
+     if(JSON.stringify(current)===key)break;
+     continue;
+    }
+    reason=result==='timeout'?'Истекло время ожидания сохранения документа':'Не удалось подтвердить сохранение документа';
+   }
+   const choice=await closeDocumentChoice(tab.doc.title,reason);
+   if(choice==='retry')continue;
+   if(choice!=='discard')return false;
+   if(documentTabSession.activeId===id&&app.mobileRichText)finishMobileRichText(true);
+   if(app.doc?.id===id){clearTimeout(app.saveTimer);app.saveTimer=null}
+   stopDocumentWrites(state);
+   state.error=null;
+   break;
+  }
+  const now=documentTabSession.tabs.indexOf(tab);
+  if(now<0)return true;
+  documentTabSession.tabs.splice(now,1);
+  if(documentTabSession.lastDocumentId===id)documentTabSession.lastDocumentId=documentTabSession.tabs.at(-1)?.id||null;
+  if(documentTabSession.activeId===id){
+   const next=documentTabSession.tabs[now]||documentTabSession.tabs[now-1];
+   documentTabSession.activeId='home';app.doc=null;
+   if(next)activateDocumentTab(next.id);else showHome('workspace');
+  }else if(app.doc?.id===id){app.doc=null;}
+  renderDocumentTabs();refreshSaveStatus();return true;
+ }finally{closingDocument=false}
 }
 // Mobile is another view of the resident tab session; document lifecycle stays shared.
 function closeDocumentTabsMenu(restoreFocus=false){

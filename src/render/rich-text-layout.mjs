@@ -187,8 +187,10 @@ export function createRichTextLayoutEngine(context, fontSet) {
     const projected = caseProjection?.intervals;
     function addCluster(segment, index, end) {
       while (spanIndex + 1 < spans.length && spans[spanIndex].end <= index) spanIndex++;
-      if (segment === '\r') return; // Same CR compatibility as legacy horizontal text.
-      clusters.push({ text: segment === '\r\n' ? '\n' : segment, start: index, end, style: spans[spanIndex]?.style || base });
+      // A hard break ends a row while the source retains its UTF-16 offsets.
+      if (segment === '\r') return; // Retain legacy handling of a bare CR.
+      const hardBreak = /^(?:\r\n|[\u2028\u2029])$/u.test(segment);
+      clusters.push({ text: hardBreak ? '\n' : segment, start: index, end, style: spans[spanIndex]?.style || base });
     }
     if (projected) for (const part of projected) addCluster(part.projectedText, part.sourceStart, part.sourceEnd);
     else for (const {segment,index} of segmentsFor(text)) addCluster(segment,index,index+segment.length);

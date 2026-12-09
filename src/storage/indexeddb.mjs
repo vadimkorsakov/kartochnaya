@@ -1,6 +1,7 @@
 // A request result is provisional until its transaction commits. No application state lives here.
-export function runStoreRequest(db, storeName, mode, operation) {
+export function runStoreRequest(db, storeName, mode, operation, signal) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason); return; }
     if (!db) {
       if (mode === 'readonly') resolve(null); // Historical read fallback only.
       else reject(new DOMException('IndexedDB is unavailable', 'InvalidStateError'));
@@ -10,6 +11,7 @@ export function runStoreRequest(db, storeName, mode, operation) {
     const fail = error => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener('abort', onCancel);
       reject(error);
     };
     const abort = error => {
@@ -18,12 +20,18 @@ export function runStoreRequest(db, storeName, mode, operation) {
       try { transaction?.abort(); } catch { /* Already inactive or finished. */ }
       fail(error);
     };
+    const onCancel = () => {
+      try { transaction.abort(); } catch { return; } // Completed transactions report their outcome normally.
+      fail(signal.reason);
+    };
     try {
       transaction = db.transaction(storeName, mode);
+      signal?.addEventListener('abort', onCancel, { once: true });
       transaction.oncomplete = () => {
         if (settled) return;
         if (!succeeded) { fail(failure || new TypeError('IDBRequest did not succeed')); return; }
         settled = true;
+        signal?.removeEventListener('abort', onCancel);
         resolve(result);
       };
       transaction.onerror = () => fail(failure || transaction.error || new DOMException('IndexedDB transaction failed', 'UnknownError'));

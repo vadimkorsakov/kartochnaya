@@ -1,5 +1,5 @@
 import { planKartochnayaImport, stageKartochnayaDocuments, exchangeFontKey } from '../exchange/adapters/kartochnaya-import.mjs';
-import { describeExchangeDiagnostic } from '../exchange/adapters/kartochnaya-diagnostics.mjs';
+import { describeExchangeDiagnostic, exchangeDiagnosticLevel } from '../exchange/adapters/kartochnaya-diagnostics.mjs';
 import { createBrowserExchangeFonts } from '../exchange/adapters/browser-fonts.mjs';
 import { validateBrowserRaster } from '../exchange/adapters/browser-raster.mjs';
 import { robotoFallbacks } from '../exchange/font-fallback.mjs';
@@ -57,7 +57,8 @@ export function installFigmaExchange({
       vector: 'вектор', line: 'линия', image: 'фото', raster: 'растр', group: 'группа' };
     for (const entry of diagnostics) {
       const reason = describeExchangeDiagnostic({ ...entry, layerName: undefined });
-      const heading = entry.severity === 'warning' ? 'Предупреждение' : 'Отказ';
+      const level = exchangeDiagnosticLevel(entry);
+      const heading = level === 'info' ? 'Сведения' : level === 'warning' ? 'Предупреждение' : 'Ошибка';
       const label = entry.layerName && ('«' + entry.layerName + '»' +
         (layerTypes[entry.layerType] ? ' (' + layerTypes[entry.layerType] + ')' : ''));
       const key = heading + ' · ' + reason;
@@ -297,6 +298,11 @@ export function installFigmaExchange({
     if (file) void importFile(file);
   };
   return {
+    dropFiles(files) {
+      if (active) { report('Завершите или отмените текущую операцию с Figma'); return; }
+      if (files.length !== 1) { report('Перетащите один файл .kartofx за раз'); return; }
+      void importFile(files[0]);
+    },
     chooseFile() { if (!active) input.click(); },
     exportFile() { if (!active) void exportFile(); else report('Операция с Figma уже открыта'); },
   };

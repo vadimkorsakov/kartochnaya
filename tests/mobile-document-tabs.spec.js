@@ -77,7 +77,7 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
 
 test.describe('mobile save barrier', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test('failed save refuses active and inactive close, retaining documents and independent undo', async ({ page }) => {
+  test('cancel and discard on active and inactive save errors preserve the confirmed document', async ({ page }) => {
     await page.addInitScript(() => {
       window.failMenuSave = false;
       const put = IDBObjectStore.prototype.put;
@@ -96,18 +96,20 @@ test.describe('mobile save barrier', () => {
     await shape(page); await expect(page.locator('#saveStatus')).toContainText('Ошибка сохранения');
     const changed = await exportedDocument(page), zoom = await page.locator('#zoomLabel').textContent();
     await page.locator(toggle).tap(); await page.locator(`${row(first.id)} [data-mobile-tab-close]`).tap();
-    await expect(page.locator(row(first.id))).toBeVisible(); await expect(page.locator('#toast')).toHaveText('Сохранение не подтверждено. Не закрывай приложение');
-    await page.locator(`${row(second.id)} [data-mobile-tab-activate]`).tap();
-    await page.locator(toggle).tap(); await page.locator(`${row(first.id)} [data-mobile-tab-close]`).tap();
-    await expect(page.locator(row(first.id))).toBeVisible();
-    expect((await exportedDocument(page)).elements).toEqual(second.elements);
-    await page.locator(`${row(first.id)} [data-mobile-tab-activate]`).tap();
+    const dialog = page.locator('#documentCloseDialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Отмена' }).tap();
+    await expect(dialog).toBeHidden();
     expect((await exportedDocument(page)).elements).toEqual(changed.elements);
     await expect(page.locator('#zoomLabel')).toHaveText(zoom);
-    await page.evaluate(() => { failMenuSave = false; });
-    await page.locator('#undoBtn').tap(); expect((await exportedDocument(page)).elements).toEqual(first.elements);
-    await choose(page, second.id); expect((await exportedDocument(page)).elements).toEqual(second.elements);
-    await choose(page, first.id); await page.locator('#redoBtn').tap(); expect((await exportedDocument(page)).elements).toEqual(changed.elements);
+    await choose(page, second.id);
+    await page.locator(toggle).tap();
+    await page.locator(`${row(first.id)} [data-mobile-tab-close]`).tap();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Закрыть без сохранения' }).tap();
+    await expect(page.locator(row(first.id))).toHaveCount(0);
+    expect((await exportedDocument(page)).elements).toEqual(second.elements);
+    expect((await records(page, 'docs')).find(doc => doc.id === first.id).elements).toEqual(first.elements);
   });
 });
 

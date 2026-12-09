@@ -39,6 +39,7 @@ async function harness() {
     JSON,
     Map,
     Promise,
+    AbortController,
     workspaceBarrier: { track: (p) => p },
     clone: structuredClone,
     clearTimeout,
@@ -62,11 +63,11 @@ async function harness() {
       return runStoreRequest(db, 'docs', 'readwrite', store => store.add(docs[0]));
     },
     $: () => status,
-    dbOp: async (store, mode, fn) => {
+    dbOp: async (store, mode, fn, signal) => {
       calls.push(structuredClone(app.doc));
       if (hold) await new Promise((resolve) => gates.push(resolve));
       if (fail) throw Error("injected");
-      return runStoreRequest(db, store, mode, fn);
+      return runStoreRequest(db, store, mode, fn, signal);
     },
   });
   vm.runInContext(

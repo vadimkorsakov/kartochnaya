@@ -292,6 +292,17 @@
   <div class="dialog-header"><div><div class="eyebrow">СТРУКТУРА КАРТОЧКИ</div><h2>Слои</h2></div><button class="iconbtn dialog-close">×</button></div>
   <div class="muted">Слои теперь открываются снизу в редакторе.</div>
 </div>
+<div id="figmaDropZone" class="figma-drop-zone hidden" aria-hidden="true">Отпусти файл .kartofx для импорта</div>
+<dialog id="documentCloseDialog" class="backup-dialog" aria-labelledby="documentCloseTitle">
+ <header class="backup-header"><h2 id="documentCloseTitle">Закрыть вкладку</h2></header>
+ <div class="backup-body"><p id="documentCloseMessage"></p>
+  <form method="dialog" class="backup-actions">
+   <button class="btn btn-primary" value="retry">Повторить сохранение</button>
+   <button class="btn" value="discard">Закрыть без сохранения</button>
+   <button class="btn" value="cancel" autofocus>Отмена</button>
+  </form>
+ </div>
+</dialog>
 <dialog id="figmaExchangeDialog" class="backup-dialog" aria-labelledby="figmaExchangeTitle">
  <header class="backup-header"><h2 id="figmaExchangeTitle"></h2><button class="backup-close" id="figmaExchangeClose" type="button" aria-label="Закрыть">×</button></header>
  <div class="backup-content">

@@ -1,5 +1,5 @@
 import { exchangeDiagnosticLevel } from '../../../src/exchange/adapters/kartochnaya-diagnostics.mjs';
-import { WINDOW_SETTING, windowSize } from './window-size.ts';
+import { DEFAULT_WINDOW, WINDOW_PRESETS, WINDOW_SETTING, windowSize } from './window-size.ts';
 import { exchangeDownloadName } from '../../../src/core/download-name.mjs';
 import { pluginBuildInfo, sameBuild } from './build-info.ts';
 import { chooseFrames, previewFrames } from './frame-selection.ts';
@@ -8,7 +8,8 @@ import { asDiagnostic, checkpoint, fontKey, GateError, type Diagnostic } from '.
 import { applyImport } from './import.ts';
 import { inspectText } from './qa-text.ts';
 import { runShaBenchmark } from './qa-sha.ts';
-import { exportPackage, exportPng } from './export.ts';
+import { RasterTransfer } from './raster-transport.ts';
+import { ExportBlocked, exportPackage, exportPng } from './export.ts';
 import { contextKey, planImport, type Plan } from './preflight.ts';
 import {
   CHUNK, command, IDLE_MS, nextChunk, PREFLIGHT_MS, PROBE_SIZES, SHA_BENCHMARK_TIMEOUT_MS, sha256Hex, Transfer, VERSION,
@@ -21,7 +22,7 @@ type Operation = {
   request: number; context: string; inputSeq: number; outputSeq: number; timer?: ReturnType<typeof setTimeout>;
   state: 'receiving' | 'preflight' | 'review' | 'applying' | 'exporting' | 'sending' | 'benchmarking';
   signal: { aborted: boolean }; cancelReason?: string; running: boolean; action: 'import' | 'export' | 'probe' | 'benchmark';
-  input?: Transfer; output?: { bytes: Uint8Array; sha: string; offset: number };
+  raster?: RasterTransfer; input?: Transfer; output?: { bytes: Uint8Array; sha: string; offset: number };
   probe?: { chunk: ChunkSize; appendMs: number; sliceMs: number; hashMs: number };
   hashStats?: Sha256Stats; started: number; waitingSince?: number; waitingMs: number;
   plan?: Plan; revision: number; ready: boolean; warnings: Diagnostic[]; metrics: Metric[]; count: number;
@@ -34,7 +35,15 @@ const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detai
 
 export function controller(api: PluginAPI, dev: boolean) {
   const build = pluginBuildInfo(dev);
-  let resized = false;
+  let pickedSize = false, size = DEFAULT_WINDOW;
+  let savingSize = Promise.resolve();
+  const resize = (next: typeof DEFAULT_WINDOW) => {
+    if (size.width !== next.width || size.height !== next.height) {
+      api.ui.resize(next.width, next.height);
+      size = next;
+    }
+    post({ kind: 'window-size', ...size }, 0, 0);
+  };
   let session = '', lastRequest = 0, active: Operation | undefined, closed = false;
   const post = (body: EventBody, request: number, seq: number) => {
     if (!closed) api.ui.postMessage({ ...body, v: VERSION, session, request, seq });
@@ -62,12 +71,14 @@ export function controller(api: PluginAPI, dev: boolean) {
     Omit<Extract<EventBody, { kind: 'done' }>, 'metrics' | 'hashes'>;
   const finish = (op: Operation, body: Completion) => terminate(op, { ...body, ...measurements(op) });
   const fail = (op: Operation, error: unknown) => finish(op, {
-    kind: 'error', diagnostics: wire([asDiagnostic(op.cancelReason ? new GateError(op.cancelReason) : error)]),
+    kind: 'error', diagnostics: wire(op.cancelReason ? [asDiagnostic(new GateError(op.cancelReason))] :
+      error instanceof ExportBlocked ? error.diagnostics : [asDiagnostic(error)]),
   });
   const cancel = (op: Operation, reason: string) => {
     if (op.state === 'applying') return;
     op.cancelReason = reason;
     op.signal.aborted = true;
+    op.raster?.abort(reason);
     if (!op.running) fail(op, new GateError(reason));
   };
   const timer = (op: Operation, ms = IDLE_MS) => {
@@ -168,7 +179,18 @@ export function controller(api: PluginAPI, dev: boolean) {
         sending(op, png, 'png', undefined, exchangeDownloadName(selection[0].name, 'png'));
       } else {
         const frames = chooseFrames(api.currentPage, selection, message.frameIds);
-        const result = await exportPackage(api, frames, op.signal, op.hashStats, { series: message.series, name: message.name });
+        const result = await exportPackage(api, frames, op.signal, op.hashStats, {
+          series: message.series, name: message.name,
+          normalizeRaster: async (source, maximum) => {
+            demandContext(op);
+            const transfer = new RasterTransfer(source, maximum, body => emit(op, body));
+            op.raster = transfer;
+            try {
+              transfer.offer();
+              return await transfer.result;
+            } finally { op.raster = undefined; }
+          },
+        });
         op.count = result.count;
         op.warnings = result.diagnostics;
         op.metrics = [
@@ -188,11 +210,9 @@ export function controller(api: PluginAPI, dev: boolean) {
         session = message.session;
         if (sameBuild(build, message.build)) {
           post({ kind: 'welcome', build, dev, frames: previewFrames(api.currentPage) }, 0, 0);
-          void api.clientStorage?.getAsync(WINDOW_SETTING).then(value => {
-            if (closed || resized) return;
-            const size = windowSize(value);
-            api.ui.resize(size.width, size.height);
-          }).catch(() => {});
+          void Promise.resolve(api.clientStorage?.getAsync(WINDOW_SETTING)).catch(() => undefined).then(value => {
+            if (!closed && !pickedSize) resize(windowSize(value));
+          }).catch(() => resize(DEFAULT_WINDOW));
         }
         else {
           post({ kind: 'build-mismatch', build }, 0, 0);
@@ -204,10 +224,12 @@ export function controller(api: PluginAPI, dev: boolean) {
     if (!session || message.session !== session) return;
     if (message.kind === 'resize') {
       if (message.request !== 0 || message.seq !== 0) return;
-      resized = true;
-      const size = windowSize(message);
-      api.ui.resize(size.width, size.height);
-      if (message.persist) void api.clientStorage.setAsync(WINDOW_SETTING, size).catch(() => {});
+      pickedSize = true;
+      const preset = WINDOW_PRESETS.find(size => size.id === message.preset)!;
+      const next = { width: preset.width, height: preset.height };
+      try { resize(next); }
+      catch { post({ kind: 'window-size', ...size }, 0, 0); return; }
+      savingSize = savingSize.then(async () => { await api.clientStorage.setAsync(WINDOW_SETTING, next); }).catch(() => {});
       return;
     }
     if (message.request === 0) return;
@@ -224,7 +246,11 @@ export function controller(api: PluginAPI, dev: boolean) {
       }
       if (message.seq !== op.inputSeq++) throw new GateError('transport.sequence');
       demandContext(op);
-      if ((message.kind === 'chunk' && (!op.probe || op.probe.chunk === CHUNK) ||
+      if (message.kind === 'raster-pull' || message.kind === 'raster-result' ||
+          message.kind === 'raster-chunk' || message.kind === 'raster-failed') {
+        if (!op.raster || op.state !== 'exporting') throw new GateError('operation.stage');
+        op.raster.accept(message);
+      } else if ((message.kind === 'chunk' && (!op.probe || op.probe.chunk === CHUNK) ||
            message.kind === 'probe-chunk' && op.probe && op.probe.chunk !== CHUNK) && op.state === 'receiving' && op.input) {
         const start = op.probe ? Date.now() : 0;
         op.input.append(message.offset, message.bytes);
@@ -303,6 +329,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     closed = true;
     if (!active) return;
     active.signal.aborted = true;
+    active.raster?.abort('operation.cancelled');
     clearTimeout(active.timer);
     active.input = active.output = active.plan = undefined;
     active = undefined;

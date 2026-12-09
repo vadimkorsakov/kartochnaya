@@ -4,6 +4,9 @@ import { createServer } from 'node:http';
 import { chromium } from 'playwright';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
+import { PNG } from 'pngjs';
+import { photos } from './photo-layouts.mjs';
+import { sha256Hex } from '../../../src/exchange/sha256.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 
 const file = name => new URL('../dist/fixtures/' + name + '.kartofx', import.meta.url).pathname;
@@ -13,30 +16,45 @@ const contents = new Map(await Promise.all([
   ['/bundle.js', new URL(bundleDir + 'main.js', import.meta.url)],
   ['/ui.html', new URL(bundleDir + 'ui.html', import.meta.url)],
   ['/sample.png', new URL('../../../tests/fixtures/sample.png', import.meta.url)],
+  ...photos.map(name => ['/photos/' + name, new URL('photos/' + name, import.meta.url)]),
 ].map(async ([route, path]) => [route, await readFile(path)])));
 const { outputFiles } = await build({
-  entryPoints: [fileURLToPath(new URL('host.mjs', import.meta.url))], bundle: true, write: false, format: 'esm',
+  stdin: { contents: "export * from './host.mjs'; export * from './photo-layouts.mjs';",
+    resolveDir: fileURLToPath(new URL('.', import.meta.url)) }, bundle: true, write: false, format: 'esm',
 });
 contents.set('/host.mjs', Buffer.from(outputFiles[0].contents));
 const pageHtml = `<!doctype html><meta charset=utf-8>
 <iframe id="relay" src="/relay.html" hidden></iframe>
 <iframe id="plugin" title="Plugin" width="390" height="520"></iframe>
 <script type="module">
-import { mockHost } from '/host.mjs';
+import { mockHost, makePhotoLayouts, photos } from '/host.mjs';
 const binary = new Uint8Array(await (await fetch('/sample.png')).arrayBuffer());
 const frame = document.querySelector('#plugin');
 const relay = document.querySelector('#relay');
 if (!relay.contentWindow.relay) await new Promise(resolve => relay.addEventListener('load', resolve, {once:true}));
-const events = [], sent = [];
-const host = mockHost({ imageBytes: binary, send: message => {
+const events = [], sent = [], sizes = new WeakMap(), resizeCalls = [];
+window.resizeCalls = resizeCalls;
+window.makeNativePhotos = () => makePhotoLayouts(host.api, async name => {
+  const dimensions = [[448,384],[512,342],[499,332],[441,377],[512,342],[512,342],[384,256],[384,329],[384,329],[512,342],[240,160]];
+  const [width,height] = dimensions[photos.indexOf(name)];
+  const bytes = new Uint8Array(await (await fetch('/photos/' + name)).arrayBuffer());
+  sizes.set(bytes, { width, height });
+  return bytes;
+});
+const host = mockHost({ imageBytes: binary, imageDimensions: bytes => sizes.get(bytes), send: message => {
   events.push({ ...message, bytes: message.bytes?.length });
   if (window.holdBenchmark && message.kind === 'sha-benchmark-result') { window.heldBenchmark = message; return; }
+  if (window.pauseRaster && message.kind === 'raster-offer') return;
   if (window.dropAck && message.kind === 'ack') { window.dropAck = false; return; }
   relay.contentWindow.relay(frame.contentWindow, message);
 }});
 const settings = new Map();
 host.api.clientStorage = { getAsync: async key => settings.get(key), setAsync: async (key, value) => settings.set(key, value) };
-host.api.ui.resize = (width, height) => { frame.width = width; frame.height = height; };
+host.api.ui.resize = (width, height) => {
+  resizeCalls.push([width, height]);
+  frame.width = width;
+  frame.height = height;
+};
 window.qaSettings = settings;
 window.figma = host.api;
 const available = host.api.listAvailableFontsAsync;
@@ -162,8 +180,10 @@ async function verifyExchange(page, errors) {
   await wait('лимит 24 МиБ');
   assert.equal(await page.evaluate(() => host.stats.creates), 0);
   scenarios.push('File.size checked before read');
-  await ui.locator('#resize-grip').press('ArrowRight');
-  await page.waitForFunction(() => window.qaSettings.get('kartochnaya-window-size-v1')?.width === 406);
+  await ui.locator('#window-preset').selectOption('wide');
+  await page.waitForFunction(() => window.qaSettings.get('kartochnaya-window-size-v1')?.width === 780);
+  await ui.locator('#window-preset').selectOption('wide');
+  assert.deepEqual(await page.evaluate(() => resizeCalls), [[780, 620]]);
   await ui.locator('#tools-toggle').click();
   await ui.locator('#copy-sha').waitFor();
   await ui.locator('#tools-toggle').click();
@@ -174,7 +194,9 @@ async function verifyExchange(page, errors) {
     target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));
   }, [...data]);
   await wait('Подтвердите импорт');
-  await ui.locator('#resize-grip').press('ArrowDown');
+  await ui.locator('#window-preset').selectOption('compact');
+  await page.waitForFunction(() => window.qaSettings.get('kartochnaya-window-size-v1')?.height === 440);
+  assert.deepEqual(await page.evaluate(() => resizeCalls), [[780, 620], [360, 440]]);
   await ui.locator('#tools-toggle').click();
   await ui.locator('#tools-toggle').click();
   assert.ok(await apply.isEnabled());
@@ -325,6 +347,9 @@ async function verifyExchange(page, errors) {
   assert.ok(nodes[0].children[0].transform[0][2] > 90);
   scenarios.push('addressable simplification confirmed before downloading editable data');
 
+  await verifyNativePhotos(page, ui, wait);
+  scenarios.push('native photo posters preserve original codecs, normalize independent resources and preserve editable hierarchy');
+
   await page.evaluate(() => {
     const text = host.nodes.find(node => node.type === 'TEXT' && !node.removed);
     text.characters += '\nЛиния\u2028👩‍🚀';
@@ -436,4 +461,65 @@ async function verifyExchange(page, errors) {
     metrics,
   }, null, 2) + '\n');
   console.log('F2 Chromium integration: ' + scenarios.length + ' scenarios, ' + metrics.length + ' transport samples');
+}
+
+async function verifyNativePhotos(page, ui, wait) {
+  await page.evaluate(async () => host.select(await makeNativePhotos()));
+  await ui.locator('#exportMode').selectOption('documents');
+  await page.evaluate(() => { window.pauseRaster = true; });
+  await ui.locator('#export').click();
+  await page.waitForFunction(() => events.some(event => event.kind === 'raster-offer'));
+  await ui.locator('#cancel').click();
+  await wait('Операция отменена');
+  await page.evaluate(() => { window.pauseRaster = false; });
+  await ui.locator('#export').click();
+  await wait('Файл готов');
+  const pending = page.waitForEvent('download');
+  await ui.locator('#download').click();
+  const packet = await readFile(await (await pending).path());
+  const { value, usage } = decodeExchange(packet);
+  assert.equal(value.documents.length, 2);
+  assert.equal(usage.assets, photos.length);
+  assert.equal(usage.imageReferences, photos.length + 1);
+  const assets = new Map(value.assets.map(asset => [asset.id, asset]));
+  const walk = list => list.flatMap(node => [node, ...(node.children ? walk(node.children) : [])]);
+  const nodes = value.documents.flatMap(doc => walk(doc.slides[0].nodes));
+  assert.equal(nodes.filter(node => node.kind === 'text').length, 10);
+  assert.equal(nodes.filter(node => node.kind === 'group').length, 4);
+  assert.equal(nodes.filter(node => node.gradient).length, 2);
+  const copies = nodes.filter(node => node.name === 'baseline.jpg');
+  assert.equal(new Set(copies.map(node => node.image.id)).size, 1);
+  assert.equal(copies[1].image.mode, 'CROP');
+  assert.deepEqual(copies[1].transform.map(row => row.slice(0, 2)), [[0,-1],[1,0]]);
+  for (const name of photos.filter(name => !/orientation|webp|gif/.test(name))) {
+    const { image } = nodes.find(node => node.name === name);
+    assert.equal(image.id, sha256Hex(contents.get('/photos/' + name)), name);
+  }
+  const normalized = name => PNG.sync.read(Buffer.from(assets.get(nodes.find(node => node.name === name).image.id).bytes));
+  const alpha = normalized('alpha.webp');
+  const rotated = normalized('orientation-6.jpg');
+  assert.equal(alpha.data[3], 0);
+  assert.equal(alpha.data[(100 * alpha.width + 100) * 4 + 3], 255);
+  assert.deepEqual([rotated.width, rotated.height], [512,342]);
+  assert.ok(rotated.data.some((value, i) => i % 4 !== 3 && value > 150));
+  assert.equal(value.diagnostics.filter(d => d.code === 'export.image-normalized').length, 4);
+  // The RIFF and VP8 sizes agree, but some compressed pixels are missing.
+  const source = contents.get('/photos/opaque.webp');
+  const corrupt = Buffer.from(source.subarray(0, -512));
+  const vp8 = corrupt.indexOf('VP8 ', 12);
+  assert.ok(vp8 >= 12);
+  corrupt.writeUInt32LE(corrupt.length - 8, 4);
+  corrupt.writeUInt32LE(source.readUInt32LE(vp8 + 4) - 512, vp8 + 4);
+  await page.evaluate(raw => {
+    const layer = host.nodes.find(node => node.name === 'opaque.webp');
+    const invalid = Uint8Array.from(raw);
+    const original = figma.getImageByHash(layer.fills[0].imageHash);
+    original.getBytesAsync = async () => invalid;
+  }, [...corrupt]);
+  await ui.locator('#export').click();
+  await wait('декодировать пиксели');
+  assert.ok(await ui.locator('#download').isHidden());
+  const output = new URL('../../../test-results/figma-round-trip-evidence/', import.meta.url);
+  await mkdir(output, { recursive: true });
+  await writeFile(new URL('native-photo-posters.kartofx', output), packet);
 }

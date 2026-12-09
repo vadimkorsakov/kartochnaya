@@ -54,20 +54,23 @@ test('F5a preserves photos through native paints and reads the current replaceme
   assert.equal(host.stats.commits, 1);
 });
 
-test('F5a rejects progressive JPEG, EXIF 1/6/8 and baseline with truncated entropy', async () => {
+test('F5a accepts progressive JPEG and neutral EXIF, rejects unprojected orientation and truncated entropy', async () => {
   const jpeg = bytes('baseline.jpg');
   const scan = jpeg.indexOf(Buffer.from([0xff, 0xda]));
   const start = scan + 2 + jpeg.readUInt16BE(scan + 2);
   const truncated = Buffer.concat([jpeg.subarray(0, start + 1), Buffer.from([0xff, 0xd9])]);
-  const invalid = [[bytes('progressive.jpg'), 'image.jpeg-profile'],
-    ...[1, 6, 8].map(n => [jpegWithExif(n), 'image.exif']), [truncated, 'image.pixels']];
+  const invalid = [...[6, 8].map(n => [jpegWithExif(n), 'image.exif']), [truncated, 'image.pixels']];
   for (const [source, code] of invalid) {
     const result = await encode(snapshot([photo('rejected', dataUrl(source, 'image/jpeg'))]), options);
     assert.equal(result.ok, false);
     assert.ok(!('bytes' in result));
     assert.equal(result.diagnostics.at(-1).code, code);
   }
-  assert.equal((await encode(snapshot([photo('valid', dataUrl(jpeg, 'image/jpeg'))]), options)).ok, true);
+  for (const source of [jpeg, bytes('progressive.jpg'), jpegWithExif(1)]) {
+    const result = await encode(snapshot([photo('valid', dataUrl(source, 'image/jpeg'))]), options);
+    assert.equal(result.ok, true);
+    assert.deepEqual(Buffer.from(decodeExchange(result.bytes).value.assets[0].bytes), source);
+  }
 });
 
 test('identical live bytes under different Figma image keys are deduplicated and the next export reads new bytes', async () => {

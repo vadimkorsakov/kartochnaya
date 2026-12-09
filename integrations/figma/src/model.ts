@@ -55,8 +55,8 @@ export class GateError extends Error {
 
 export function asDiagnostic(error: unknown, fallback = 'host.failure'): Diagnostic {
   if (error instanceof ExchangeError) {
-    const { code, path, detail } = error.diagnostic;
-    return { code, path: path.slice(0, 512), ...(typeof detail === 'string' && { detail: detail.slice(0, 320) }) };
+    const { code, path, detail, layerName } = error.diagnostic as Diagnostic;
+    return { code, path: path.slice(0, 512), layerName, ...(typeof detail === 'string' && { detail: detail.slice(0, 320) }) };
   }
   if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
     return {

@@ -1,5 +1,6 @@
 import { EXCHANGE_LIMITS } from '../../../src/exchange/index.mjs';
 import { SHA_PURPOSES, sha256Hex, type Sha256Stats } from '../../../src/exchange/sha256.mjs';
+import { WINDOW_PRESETS } from './window-size.ts';
 import { GateError } from './model.ts';
 import { FIGMA_EXCHANGE_LIMITS } from '../../../src/exchange/adapters/figma-profile.mjs';
 
@@ -53,11 +54,15 @@ export const sessionId = pattern(/^[a-f0-9]{32}$/);
 const probeBytes = (v: unknown): v is Uint8Array => v instanceof Uint8Array && v.length > 0 && v.length <= PROBE_CHUNKS[PROBE_CHUNKS.length - 1] &&
   v.byteLength === v.length && v.buffer.byteLength === v.length && v.byteOffset === 0;
 const bytes = (v: unknown): v is Uint8Array => probeBytes(v) && v.length <= CHUNK;
+const assetSize = integer(1, EXCHANGE_LIMITS.assetBytes);
+const rasterSize = integer(1, LIMITS.imageDimension);
+const rasterMime = equal('image/jpeg', 'image/png', 'image/webp', 'image/gif');
+const code = pattern(/^[a-z][a-z0-9.-]{0,79}$/);
 const font = object({ family: length(200, 1), style: length(200, 1) });
 const mapping = object({ from: font, to: font });
 const missing = object({ face: font, reason: equal('family', 'style', 'load') });
 const diagnostic = object({
-  code: pattern(/^[a-z][a-z0-9.-]{0,79}$/), path: length(512), detail: optional(length(320)), layerName: optional(length(320)),
+  code, path: length(512), detail: optional(length(320)), layerName: optional(length(320)),
 });
 const summary = object({
   documents: array(object({ name: length(400), slides: array(object({
@@ -88,7 +93,7 @@ const envelope = { v: equal(VERSION), session: sessionId, request: counter, seq:
 const message = <K extends string, S extends Record<string, Guard<unknown>>>(kind: K, schema: S) =>
   object({ ...envelope, kind: equal(kind), ...schema });
 const commands = [
-  message('resize', { width: integer(360, 1100), height: integer(440, 950), persist: equal(true, false) }),
+  message('resize', { preset: equal(...WINDOW_PRESETS.map(size => size.id)) }),
   message('hello', { build: optional(build) }),
   message('start', { action: equal('import', 'probe'), size: positive, sha: hash, probeChunk: optional(equal(...PROBE_CHUNKS)) }),
   message('chunk', { offset: position, bytes }),
@@ -104,12 +109,17 @@ const commands = [
   ] : []),
   message('export', { format: equal('kartofx', 'png'), frameIds: optional(array(length(200, 1), 64)),
     series: optional(equal(true, false)), name: optional(length(200)) }),
+  message('raster-pull', { offset: position }),
+  message('raster-result', { size: assetSize, sha: hash }),
+  message('raster-chunk', { offset: position, bytes }),
+  message('raster-failed', { code }),
   message('pull', { offset: position }),
   message('received', { sha: hash }),
 ] as const;
 const events = [
   message('welcome', { build, dev: equal(true, false), frames }),
   message('build-mismatch', { build }),
+  message('window-size', { width: integer(360, 1100), height: integer(440, 950) }),
   message('context', { frames }),
   message('inspection', { report: length(24_000, 1) }),
   ...(typeof __F2_DEV__ === 'undefined' || __F2_DEV__ ? [
@@ -121,6 +131,10 @@ const events = [
   message('review', { revision: counter, summary, diagnostics: array(diagnostic, 224),
     metrics: array(metric, 16), hashes, missing: array(missing, FONT_FACES), substitutions: array(mapping, FONT_FACES) }),
   message('font-choices', { from: font, query: length(100), choices: array(font, 60) }),
+  message('raster-offer', { size: assetSize, sha: hash, maximum: assetSize, mime: rasterMime,
+    width: rasterSize, height: rasterSize }),
+  message('raster-data', { offset: position, bytes }),
+  message('raster-ack', { offset: position }),
   message('download', { size: positive, sha: hash, format: equal('kartofx', 'png', 'probe'), fileName: optional(length(120, 1)) }),
   message('data', { offset: position, bytes }),
   message('probe-data', { offset: position, bytes: probeBytes }),

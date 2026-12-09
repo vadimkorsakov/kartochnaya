@@ -7,7 +7,9 @@ import { exchangeDownloadName } from '../../../src/core/download-name.mjs';
 import { exportPackage } from '../src/export.ts';
 import { applyImport } from '../src/import.ts';
 import { planImport } from '../src/preflight.ts';
-import { windowSize } from '../src/window-size.ts';
+import { pluginBuildInfo } from '../src/build-info.ts';
+import { controller } from '../src/controller.ts';
+import { WINDOW_SETTING, windowSize } from '../src/window-size.ts';
 import { mockHost } from './host.mjs';
 
 const signal = {aborted:false};
@@ -143,4 +145,37 @@ test('future and pen shapes transfer by actual editable geometry without library
   assert.match(restored.elements[1].vectorD,/C /);
   assert.equal(restored.elements[1].strokeWidth,3);
   assert.equal(restored.elements[1].fillType,'none');
+});
+
+
+test('window presets send one resize apiece and restore the last size in a new session', async () => {
+  const values = new Map();
+  const storage = {
+    getAsync: async key => values.get(key),
+    setAsync: async (key, value) => { values.set(key, value); },
+  };
+  const boot = (session: string) => {
+    const host = mockHost();
+    const calls: number[][] = [];
+    host.api.clientStorage = storage;
+    host.api.ui.resize = (w, h) => { calls.push([w, h]); };
+    const handle = controller(host.api, true);
+    const send = body => handle({ ...body, v: 1, session, seq: 0, request: 0 });
+    send({ kind: 'hello', build: pluginBuildInfo(true) });
+    return { calls, send, close: () => host.emit('close') };
+  };
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const first = boot('a'.repeat(32));
+  await tick();
+  first.send({ kind: 'resize', preset: 'wide' });
+  first.send({ kind: 'resize', preset: 'wide' });
+  first.send({ kind: 'resize', preset: 'compact' });
+  await tick();
+  assert.deepEqual(first.calls, [[780, 620], [360, 440]]);
+  assert.deepEqual(values.get(WINDOW_SETTING), { width: 360, height: 440 });
+  first.close();
+  const reopened = boot('b'.repeat(32));
+  await tick();
+  assert.deepEqual(reopened.calls, [[360, 440]]);
+  reopened.close();
 });

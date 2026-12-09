@@ -3,14 +3,18 @@ import { markerHint } from './marked-line.ts';
 import { recoveryWriter } from '../../../src/exchange/recovery.mjs';
 import { recoverNative } from './recovery.ts';
 import { readEffects, supportsEffects } from './effects.ts';
+import { projectKartochnayaImport } from '../../../src/exchange/adapters/kartochnaya-projection.mjs';
 import { cropFields } from '../../../src/exchange/image-crop.mjs';
 import { readStroke } from './stroke.ts';
 import { colorHex, gradientInBox, isGradientPaint, readGradient } from './gradient.ts';
 import { readEditableVector, readParametricVector, samePaints } from './vector.ts';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
 import { VECTOR_LIMITS } from '../../../src/exchange/vector-path.mjs';
+import type { NormalizeRaster } from './raster-transport.ts';
+import { inspectStaticGif } from '../../../src/exchange/gif.mjs';
+import { inspectWebP } from '../../../src/exchange/webp.mjs';
 import { inspectImage } from '../../../src/exchange/images.mjs';
-import { checkpoint, GateError, inverse, multiply, rigid, SERIES_FRAME, TEMPLATE_FRAME, type AbortSignal, type Diagnostic, type Document, type ImageRef, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
+import { asDiagnostic, checkpoint, GateError, inverse, multiply, rigid, SERIES_FRAME, TEMPLATE_FRAME, type AbortSignal, type Diagnostic, type Document, type ImageRef, type Node, type Shape, type Solid, type Text, type TextStyle } from './model.ts';
 import { exportFontChecks } from './fonts.ts';
 import { CLIP_TEXT_BOX, clipChild } from './text-box.ts';
 import { readLists } from './lists.ts';
@@ -21,6 +25,15 @@ import { tick } from './preflight.ts';
 import { readQuadraticRectangle } from './quadratic-rectangle.ts';
 
 const reject = (path: string, detail?: string): never => { throw new GateError('export.unsupported', path, detail); };
+
+export class ExportBlocked extends GateError {
+  constructor(readonly diagnostics: Diagnostic[]) {
+    const { code, path, detail, layerName } = diagnostics[0];
+    super(code, path, detail, layerName);
+  }
+}
+
+const rasterLimits = { ...EXCHANGE_LIMITS, ...LIMITS };
 
 function onePaint(paints: readonly Paint[] | PluginAPI['mixed'], path: string): Paint | undefined {
   if (typeof paints === 'symbol') return reject(path, 'mixed paints');
@@ -45,9 +58,10 @@ const TEXT_FIELDS = [
 
 type ExportFont = ReturnType<typeof exportFontChecks>['read'];
 type ExportWarning = Diagnostic & { severity: 'warning' };
+type ReportBlocker = (error: GateError, path: string, layerName?: string) => void;
 
 function readText(api: PluginAPI, node: TextNode, path: string, readFont: ExportFont,
-  warnings: ExportWarning[], gradient?: GradientPaint): Text {
+  warnings: ExportWarning[], record: ReportBlocker, gradient?: GradientPaint): Text {
   const checks: [string, unknown, unknown][] = [
     ['textTruncation', node.textTruncation, 'DISABLED'],
     ['paragraphSpacing', node.paragraphSpacing, 0], ['paragraphIndent', node.paragraphIndent, 0],
@@ -56,7 +70,8 @@ function readText(api: PluginAPI, node: TextNode, path: string, readFont: Export
     ['leadingTrim', node.leadingTrim ?? 'NONE', 'NONE'],
   ];
   for (const [field, actual, expected] of checks) {
-    if (actual !== expected && actual !== undefined) reject(path + '/' + field, field + ' = ' + String(actual));
+    if (actual === expected || actual === undefined) continue;
+    record(new GateError('export.unsupported', path + '/' + field, field + ' = ' + String(actual)), path, node.name);
   }
   if (node.textAutoResize !== 'NONE' && node.textAutoResize !== undefined) {
     warnings.push({ severity: 'warning', code: 'text.fixed-box', path, layerName: node.name });
@@ -105,7 +120,7 @@ function readText(api: PluginAPI, node: TextNode, path: string, readFont: Export
     const detail = (field: string, value: unknown) =>
       field + ' = ' + (JSON.stringify(value) ?? 'undefined').slice(0, 180) + ' · UTF-16 [' + start + ', ' + end + ')';
     const check = (field: keyof typeof segment, unsupported: boolean) => {
-      if (unsupported) reject(at + '/' + field, detail(field, segment[field]));
+      if (unsupported) record(new GateError('export.unsupported', at + '/' + field, detail(field, segment[field])), at, node.name);
     };
     check('hyperlink', Boolean(segment.hyperlink));
     check('openTypeFeatures', Object.keys(segment.openTypeFeatures ?? {}).length > 0);
@@ -150,12 +165,14 @@ function textSegments(node: TextNode, path: string) {
 
 const packetName = (name:string) => Array.from(name).slice(0,200).join('');
 
-function checkAppearance(node: SceneNode, path: string, effectsSupported = false) {
-  if ('isMask' in node && node.isMask) throw new GateError('export.mask', path + '/isMask');
-  if ('blendMode' in node && node.blendMode !== 'NORMAL' && node.blendMode !== 'PASS_THROUGH')
-    throw new GateError('export.blend', path + '/blendMode', node.blendMode);
-  if (!effectsSupported && 'effects' in node && node.effects.some(effect => effect.visible !== false))
-    throw new GateError('export.container-effects', path + '/effects');
+function checkAppearance(node: SceneNode, path: string, record: ReportBlocker, effectsSupported = false) {
+  if ('isMask' in node && node.isMask) record(new GateError('export.mask', path + '/isMask'), path, node.name);
+  if ('blendMode' in node && node.blendMode !== 'NORMAL' && node.blendMode !== 'PASS_THROUGH') {
+    record(new GateError('export.blend', path + '/blendMode', node.blendMode), path, node.name);
+  }
+  if (!effectsSupported && 'effects' in node && node.effects.some(effect => effect.visible !== false)) {
+    record(new GateError('export.container-effects', path + '/effects'), path, node.name);
+  }
 }
 
 type Container = FrameNode | ComponentNode | InstanceNode | ComponentSetNode;
@@ -182,7 +199,7 @@ function overflows(frame: Container) {
 }
 
 export async function exportPackage(api: PluginAPI, selection: readonly SceneNode[], signal: AbortSignal, hashStats?: Sha256Stats,
-  { series = false, name }: { series?: boolean; name?: string } = {}) {
+  { series = false, name, normalizeRaster }: { series?: boolean; name?: string; normalizeRaster?: NormalizeRaster } = {}) {
   const started = Date.now();
   if (!selection.length || selection.length > (series ? EXCHANGE_LIMITS.slides : EXCHANGE_LIMITS.documents)) {
     throw new GateError('export.selection');
@@ -191,18 +208,40 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
     throw new GateError('export.series-template');
   }
   const fonts = exportFontChecks(api);
-  const hashes = new Map<string, number>();
+  const hashes = new Map<string, { references: number; path: string; layerName: string }>();
   const diagnostics: ExportWarning[] = [];
+  const blockers: Diagnostic[] = [];
+  let omittedBlockers = 0;
+  const record = (error: unknown, path: string, layerName?: string) => {
+    const diagnostic = asDiagnostic(error);
+    if (blockers.length < LIMITS.diagnostics - 1) {
+      blockers.push({ ...diagnostic, path: diagnostic.path || path, layerName: diagnostic.layerName ?? layerName });
+    } else omittedBlockers++;
+  };
+  const requireCompatible = () => {
+    if (omittedBlockers) blockers.push({ code: 'export.more-errors', path: '', detail: String(omittedBlockers) });
+    if (blockers.length) throw new ExportBlocked(blockers);
+  };
+  const attempt = <T>(read: () => T, path: string, layerName: string) => {
+    try { return read(); }
+    catch (error) {
+      if (!(error instanceof GateError) || ['export.node-budget', 'export.asset-budget', 'export.text-size'].includes(error.code)) throw error;
+      record(error, path, layerName);
+    }
+  };
   const writeRecovery = recoveryWriter();
   let count = 0, textUnits = 0, runs = 0, imageReferences = 0, vectorEdges = 0;
-  let documentList: Document[] = selection.map((frame, index) => {
+  let documentList: Document[] = selection.flatMap((frame, index) => {
     const path = '/frames/' + index;
-    if (frame.type !== 'FRAME') return reject(path, frame.type);
+    if (frame.type !== 'FRAME') {
+      record(new GateError('export.unsupported', path, frame.type), path, frame.name);
+      return [];
+    }
     const warning = (scene: SceneNode, code: string, at: string, detail?: string) =>
       diagnostics.push({ severity: 'warning', code, path: at, detail, layerName: scene.name });
     const checkContainer = (scene: Container, at: string, root = false) => {
-      checkAppearance(scene, at);
-      if (scene.opacity !== 1) throw new GateError('export.group-opacity', at + '/opacity', String(scene.opacity), scene.name);
+      if (root) checkAppearance(scene, at, record);
+      if (scene.opacity !== 1) record(new GateError('export.group-opacity', at + '/opacity', String(scene.opacity)), at, scene.name);
       if (scene.layoutMode !== 'NONE') warning(scene, 'export.layout-snapshot', at + '/layoutMode', scene.layoutMode);
       if (scene.type !== 'FRAME') warning(scene, 'export.component-copy', at, scene.type);
       if (scene.clipsContent && ((!root && overflows(scene)) || scene.cornerRadius !== 0))
@@ -210,15 +249,19 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
     };
     checkContainer(frame, path, true);
     const width = Math.round(frame.width), height = Math.round(frame.height);
-    if (!Number.isFinite(frame.width) || !Number.isFinite(frame.height) || width < 1 || height < 1 || width > 5000 || height > 5000)
-      throw new GateError('export.canvas-size', path, frame.width + ' × ' + frame.height, frame.name);
+    if (!Number.isFinite(frame.width) || !Number.isFinite(frame.height) || width < 1 || height < 1 || width > 5000 || height > 5000) {
+      record(new GateError('export.canvas-size', path, frame.width + ' × ' + frame.height), path, frame.name);
+      return [];
+    }
     if (frame.width !== width || frame.height !== height) warning(frame, 'export.canvas-rounded', path, frame.width + ' × ' + frame.height + ' → ' + width + ' × ' + height);
     if (!frame.clipsContent && overflows(frame)) warning(frame, 'export.canvas-overflow', path + '/clipsContent');
     const toCanvas = inverse(frame.absoluteTransform);
-    const readImage = (main: ImagePaint, at: string): ImageRef => {
+    const readImage = (main: ImagePaint, at: string, layerName: string): ImageRef => {
       if (!main.imageHash || main.scaleMode === 'TILE' || main.rotation ||
           Object.values(main.filters ?? {}).some(value => value !== 0)) return reject(at, 'image paint parameters');
-      hashes.set(main.imageHash, (hashes.get(main.imageHash) ?? 0) + 1);
+      const entry = hashes.get(main.imageHash) ?? { references: 0, path: at, layerName };
+      entry.references++;
+      hashes.set(main.imageHash, entry);
       if (hashes.size > EXCHANGE_LIMITS.assets || ++imageReferences > EXCHANGE_LIMITS.imageReferences)
         throw new GateError('export.asset-budget', at);
       let transform;
@@ -244,7 +287,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         let background: Solid | undefined;
         if (main) {
           const gradient = isGradientPaint(main) ? readGradient(main, w, h, at + '/fills') : undefined;
-          const image = main.type === 'IMAGE' ? readImage(main, at + '/fills') : undefined;
+          const image = main.type === 'IMAGE' ? readImage(main, at + '/fills', scene.name) : undefined;
           const fill = !gradient && !image ? solid(main, at + '/fills') : undefined;
           if (root && !corner && fill && scene.visible) background = fill;
           else before.push({ ...base, id: scene.id + ':fill', name: packetName(scene.name + ' · фон'), corner,
@@ -266,17 +309,13 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         throw error;
       }
     };
-    const visit = (scene: SceneNode, at: string, depth: number): Node => {
-      try {
-        return readLayer(scene, at, depth);
-      } catch (error) {
-        if (error instanceof GateError) error.layerName ??= scene.name;
-        throw error;
-      }
+    const visit = (scene: SceneNode, at: string, depth: number): Node[] => {
+      const result = attempt(() => readLayer(scene, at, depth), at, scene.name);
+      return result ? [result] : [];
     };
     const readLayer = (scene: SceneNode, at: string, depth: number): Node => {
       if (++count > LIMITS.nodes || depth > EXCHANGE_LIMITS.groupDepth) throw new GateError('export.node-budget', at);
-      checkAppearance(scene, at, supportsEffects(scene));
+      checkAppearance(scene, at, record, supportsEffects(scene));
       const common = { id: scene.id, name: packetName(scene.name), locked: scene.locked, visible: scene.visible };
       if (scene.type === 'GROUP') {
         const line = markerHint(scene);
@@ -291,17 +330,18 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
             return item;
           }
         }
-        if (scene.opacity !== 1) throw new GateError('export.group-opacity', at + '/opacity', String(scene.opacity));
+        if (scene.opacity !== 1) record(new GateError('export.group-opacity', at + '/opacity', String(scene.opacity)), at, scene.name);
         if (!scene.children.length) throw new GateError('export.empty-group', at);
-        return { ...common, kind: 'group', children: scene.children.map((child, i) => visit(child, at + '/children/' + i, depth + 1)) };
+        return { ...common, kind: 'group', children: scene.children.flatMap((child, i) => visit(child, at + '/children/' + i, depth + 1)) };
       }
       const clipped = scene.type === 'FRAME' && scene.getPluginData(CLIP_TEXT_BOX) === '1';
       if (isContainer(scene) && !clipped) {
         checkContainer(scene, at);
         const transform = multiply(toCanvas, scene.absoluteTransform);
         if (!rigid(transform)) throw new GateError('export.affine', at + '/transform');
-        const { before, after } = decorate(scene, at, transform, scene.width, scene.height);
-        const children = [...before, ...scene.children.map((child, i) => visit(child, at + '/children/' + i, depth + 1)), ...after];
+        const { before, after } = attempt(() => decorate(scene, at, transform, scene.width, scene.height), at, scene.name)
+          ?? { before: [], after: [] };
+        const children = [...before, ...scene.children.flatMap((child, i) => visit(child, at + '/children/' + i, depth + 1)), ...after];
         // The exchange model requires a nonempty group. An empty transparent
         // frame remains selectable as a transparent rectangle with its bounds.
         if (!children.length) return { ...common, kind: 'rect', w: scene.width, h: scene.height, transform, opacity: 1 };
@@ -318,10 +358,10 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       const leaf = { ...common, w: scene.width, h: scene.height, transform, opacity: scene.opacity };
       if (scene.type === 'TEXT' || clipped) {
         const body = scene.type === 'FRAME' ? clipChild(scene, at) : scene;
-        checkAppearance(body, at);
+        if (body !== scene) checkAppearance(body, at, record);
         const fill = typeof body.fills === 'symbol' ? undefined : onePaint(body.fills, at + '/fill');
         const gradient = isGradientPaint(fill) ? fill : undefined;
-        const text = readText(api, body, at, fonts.read, diagnostics, gradient);
+        const text = readText(api, body, at, fonts.read, diagnostics, record, gradient);
         const projected = gradient && gradientInBox(readGradient(gradient, body.width, body.height, at + '/gradient'),
           body.width, body.height, leaf.w, leaf.h);
         if (clipped) text.clip = true;
@@ -349,7 +389,7 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       let fill, gradient;
       if (main?.type === 'IMAGE') {
         if (parametric) return reject(at + '/image', 'photo on a parametrically bounded shape');
-        image = readImage(main, at + '/image');
+        image = readImage(main, at + '/image', scene.name);
       } else if (isGradientPaint(main)) {
         gradient = readGradient(main, leaf.w, leaf.h, at + '/gradient');
         if (parametric) gradient = gradientInBox(gradient, leaf.w, leaf.h, parametric.w, parametric.h);
@@ -385,8 +425,9 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
       writeRecovery(shape, recoverNative(api, scene));
       return shape;
     };
-    const { before, after, background } = decorate(frame, path, [[1,0,0],[0,1,0]], width, height, true);
-    let nodes = [...before, ...frame.children.map((child, i) => visit(child, path + '/nodes/' + i, 0)), ...after];
+    const { before, after, background } = attempt(() => decorate(frame, path, [[1,0,0],[0,1,0]], width, height, true), path, frame.name)
+      ?? { before: [], after: [], background: undefined };
+    let nodes = [...before, ...frame.children.flatMap((child, i) => visit(child, path + '/nodes/' + i, 0)), ...after];
     if (!frame.visible && nodes.length) {
       warning(frame, 'export.canvas-hidden', path + '/visible');
       nodes = [{ id:frame.id+':hidden', name:packetName(frame.name), kind:'group', visible:false, locked:frame.locked, children:nodes }];
@@ -394,12 +435,12 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
     }
     count += before.length + after.length;
     if (count > LIMITS.nodes) throw new GateError('export.node-budget', path);
-    return { id: frame.id, name: packetName(frame.name), kind: frame.getPluginData(TEMPLATE_FRAME) === '1' ? 'template' : 'card', slides: [{
+    return [{ id: frame.id, name: packetName(frame.name), kind: frame.getPluginData(TEMPLATE_FRAME) === '1' ? 'template' : 'card', slides: [{
       id: frame.id, name: packetName(frame.name), width, height, ...(background && { background }), nodes,
-    }] };
+    }] }];
   });
 
-  if (series) {
+  if (series && documentList.length) {
     const [first] = documentList;
     const metadata = selection.map(frame => frame.getPluginData(SERIES_FRAME));
     let title = first.name;
@@ -420,49 +461,97 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
   const readMs = Date.now() - started;
   const rasterStarted = Date.now();
   const capabilities = new Set<string>();
-  let pixels = 0, referencedBytes = 0, referencedPixels = 0;
-  for (const [hash, references] of hashes) {
+  let pixels = 0, inputBytes = 0, inputPixels = 0, inputReferenced = 0;
+  let outputBytes = 0, outputReferenced = 0, referencedPixels = 0;
+  for (const [hash, { references, path, layerName }] of hashes) {
     await tick();
     checkpoint(signal);
-    const source = api.getImageByHash(hash);
-    if (!source) throw new GateError('export.image-missing');
-    const size = await source.getSizeAsync();
-    checkpoint(signal);
-    const imagePixels = size.width * size.height;
-    if (!Number.isInteger(size.width) || size.width < 1 || size.width > LIMITS.imageDimension ||
-        !Number.isInteger(size.height) || size.height < 1 || size.height > LIMITS.imageDimension ||
-        imagePixels > LIMITS.imagePixels ||
-        (referencedPixels += imagePixels * references) > EXCHANGE_LIMITS.referencedImagePixels) {
-      throw new GateError('export.asset-budget');
+    try {
+      const source = api.getImageByHash(hash);
+      if (!source) throw new GateError('export.image-missing');
+      const size = await source.getSizeAsync();
+      checkpoint(signal);
+      const imagePixels = size.width * size.height;
+      if (!Number.isInteger(size.width) || size.width < 1 || size.width > LIMITS.imageDimension ||
+          !Number.isInteger(size.height) || size.height < 1 || size.height > LIMITS.imageDimension ||
+          imagePixels > LIMITS.imagePixels) {
+        throw new GateError('export.asset-budget');
+      }
+      referencedPixels += imagePixels * references;
+      inputPixels += imagePixels;
+      if (referencedPixels > EXCHANGE_LIMITS.referencedImagePixels || inputPixels > EXCHANGE_LIMITS.totalImagePixels) {
+        record(new GateError('export.asset-budget'), path, layerName);
+        break;
+      }
+      let bytes = await source.getBytesAsync();
+      checkpoint(signal);
+      if (bytes.length > EXCHANGE_LIMITS.assetBytes) throw new GateError('export.asset-budget');
+      inputBytes += bytes.length;
+      inputReferenced += bytes.length * references;
+      if (inputBytes > EXCHANGE_LIMITS.totalAssetBytes || inputReferenced > EXCHANGE_LIMITS.referencedAssetBytes) {
+        record(new GateError('export.asset-budget'), path, layerName);
+        break;
+      }
+      const webp = bytes[0] === 82 && bytes[1] === 73 && bytes[2] === 70 && bytes[3] === 70;
+      const gif = bytes[0] === 71 && bytes[1] === 73 && bytes[2] === 70;
+      const info = webp ? { ...inspectWebP(bytes, rasterLimits, path), mime: 'image/webp' }
+        : gif ? { ...inspectStaticGif(bytes, rasterLimits, path), mime: 'image/gif', orientation: undefined }
+          : inspectImage(bytes, rasterLimits, path);
+      if (!info || (info.mime !== 'image/png' && info.mime !== 'image/jpeg' && info.mime !== 'image/webp' && info.mime !== 'image/gif')) {
+        throw new GateError('image.codec-unsupported');
+      }
+      const { mime } = info;
+      const swap = (info.orientation ?? 1) >= 5;
+      if ((swap ? info.height : info.width) !== size.width || (swap ? info.width : info.height) !== size.height) {
+        throw new GateError('export.image-dimensions');
+      }
+      if (mime === 'image/png' || mime === 'image/jpeg') decodeRaster({ width: info.width, height: info.height, mime, id: hash, bytes }, true);
+      if (webp || gif || info.orientation) {
+        if (!normalizeRaster) throw new GateError('image.decoder');
+        const maximum = Math.min(EXCHANGE_LIMITS.assetBytes, EXCHANGE_LIMITS.totalAssetBytes - outputBytes,
+          Math.floor((EXCHANGE_LIMITS.referencedAssetBytes - outputReferenced) / references));
+        if (maximum < 1) throw new GateError('export.asset-budget');
+        bytes = await normalizeRaster({ ...size, mime, bytes }, maximum);
+        checkpoint(signal);
+        if (bytes.length > maximum) throw new GateError('export.asset-budget');
+        const normalized = inspectImage(bytes, rasterLimits, path);
+        if (!normalized || normalized.codec !== 'png' || normalized.width !== size.width || normalized.height !== size.height || normalized.orientation) {
+          throw new GateError('image.transcode-result');
+        }
+        decodeRaster({ ...size, mime: 'image/png', id: hash, bytes });
+        diagnostics.push({ severity: 'warning', code: 'export.image-normalized', path, layerName, detail: info.mime + ' → PNG' });
+      }
+      const { id, codec, width, height, added } = encoder.addAsset(bytes, path);
+      outputReferenced += bytes.length * references;
+      if (added) {
+        outputBytes += bytes.length;
+        pixels += imagePixels;
+      }
+      if (pixels > EXCHANGE_LIMITS.totalImagePixels || outputReferenced > EXCHANGE_LIMITS.referencedAssetBytes) {
+        record(new GateError('export.asset-budget'), path, layerName);
+        break;
+      }
+      capabilities.add('raster.' + codec);
+      images.set(hash, { id, width, height });
+    } catch (error) {
+      checkpoint(signal);
+      record(error, path, layerName);
     }
-    const bytes = await source.getBytesAsync();
-    checkpoint(signal);
-    if (bytes.length > EXCHANGE_LIMITS.assetBytes ||
-        (referencedBytes += bytes.length * references) > EXCHANGE_LIMITS.referencedAssetBytes) {
-      throw new GateError('export.asset-budget');
-    }
-    const { id, codec, width, height, mime, added } = encoder.addAsset(bytes, '/images');
-    if (width !== size.width || height !== size.height) throw new GateError('export.image-dimensions');
-    if (added) {
-      pixels += imagePixels;
-      if (pixels > EXCHANGE_LIMITS.totalImagePixels) throw new GateError('export.asset-budget');
-      decodeRaster({ width, height, mime, id, bytes });
-    }
-    capabilities.add('raster.' + codec);
-    images.set(hash, { id, width, height });
   }
   const rekey = (node: Node, at: string): Node => {
     if (node.kind === 'group') return { ...node, children: node.children.map((child, index) => rekey(child, at + '/children/' + index)) };
     if (node.kind === 'text' || !node.image) return node;
-    const asset = images.get(node.image.id)!;
+    const asset = images.get(node.image.id);
+    if (!asset) return node;
     if (node.image.transform && !cropFields(node.image.transform, node.w, node.h, asset)) {
-      throw new GateError('export.crop', at + '/image/transform', 'skew, aspect ratio or zoom', node.name);
+      record(new GateError('export.crop', at + '/image/transform', 'skew, aspect ratio or zoom'), at, node.name);
     }
     return { ...node, image: { ...node.image, id: asset.id } };
   };
   documentList = documentList.map((doc, d) => ({ ...doc, slides: doc.slides.map((slide, s) => ({
     ...slide, nodes: slide.nodes.map((node, n) => rekey(node, '/documents/' + d + '/slides/' + s + '/nodes/' + n)),
   })) }));
+  requireCompatible();
   const time = Date.now();
   if (diagnostics.length > LIMITS.diagnostics) {
     const important = new Set(['export.frame-clip-projection','export.frame-corners','export.component-copy','export.font-axes']);
@@ -484,7 +573,9 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
     documents: documentList,
   });
   const readbackStarted = Date.now();
-  decodeExchange(encoded.bytes, { limits: LIMITS, hashStats });
+  const readback = decodeExchange(encoded.bytes, { limits: LIMITS, hashStats });
+  projectKartochnayaImport(readback, encoded.bytes.length, (error: unknown) => record(error, ''));
+  requireCompatible();
   return { bytes: encoded.bytes,
     fileName: exchangeDownloadName(documentList[0].name, 'kartofx', documentList.length - 1), count: documentList.length, diagnostics, readMs, rasterMs: time - rasterStarted,
     encodeMs: readbackStarted - time, readbackMs: Date.now() - readbackStarted };

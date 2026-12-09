@@ -46,6 +46,7 @@ await put('tests/fixtures/fonts/NimbusSans-LICENSE.txt', 'licenses/NimbusSans-LI
 await put('src/assets/fonts/Roboto-OFL.txt', 'licenses/Roboto-OFL.txt');
 await extendedFixtures((name, data) => writeFile(path(name), data));
 await put('docs/figma-integration/35-final-qa-follow-up.md', 'README.md');
+await put('docs/figma-integration/36-native-export-audit.md', '36-native-export-audit.md');
 await put('docs/figma-integration/33-final-desktop-qa.md', 'FULL-ACCEPTANCE.md');
 await put('docs/figma-integration/31-desktop-qa-findings.md', 'FINDINGS.md');
 await put('docs/figma-integration/32-final-compatibility.md', 'COMPATIBILITY.md');

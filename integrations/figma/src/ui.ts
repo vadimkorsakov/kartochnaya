@@ -1,10 +1,10 @@
-import { windowSize } from './window-size.ts';
+import { WINDOW_PRESETS } from './window-size.ts';
 import { exchangeDownloadName } from '../../../src/core/download-name.mjs';
 import { describeExchangeDiagnostic, exchangeDiagnosticLevel } from '../../../src/exchange/adapters/kartochnaya-diagnostics.mjs';
 import { pluginBuildInfo, sameBuild, type BuildInfo } from './build-info.ts';
 import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
-import { decodeBrowserRaster } from './browser-raster.ts';
+import { decodeBrowserRaster, normalizeBrowserRaster } from './browser-raster.ts';
 import { asDiagnostic, fontKey, GateError, type Asset, type Diagnostic, type Font } from './model.ts';
 import {
   CHUNK, event, IDLE_MS, LIMITS, MAX_BYTES, nextChunk, PNG_BYTES, PREFLIGHT_MS, PROBE_CHUNKS, PROBE_SIZES, sha256Hex, Transfer, VERSION,
@@ -75,34 +75,12 @@ element('copy-sha').addEventListener('click', async () => {
   }
 });
 const session = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-const resizeGrip = element('resize-grip');
-function resizeWindow(width: number, height: number, persist: boolean) {
-  if (!connected) return;
-  parent.postMessage({ pluginMessage:{ v:VERSION, session, request:0, seq:0, kind:'resize',
-    ...windowSize({width,height}), persist } }, '*');
-}
-let resizing: {id:number; x:number; y:number; width:number; height:number} | undefined;
-resizeGrip.addEventListener('pointerdown', event => {
-  if (!connected || event.button !== 0) return;
-  resizing = {id:event.pointerId, x:event.screenX, y:event.screenY, width:innerWidth, height:innerHeight};
-  resizeGrip.setPointerCapture(event.pointerId);
+const windowPreset = element<HTMLSelectElement>('window-preset');
+windowPreset.addEventListener('change', () => {
+  const size = WINDOW_PRESETS.find(preset => preset.id === windowPreset.value);
+  if (!connected || !size) return;
+  parent.postMessage({ pluginMessage: { v: VERSION, session, request: 0, seq: 0, kind: 'resize', preset: size.id } }, '*');
 });
-function dragResize(event: PointerEvent, done: boolean) {
-  if (resizing?.id !== event.pointerId) return;
-  const {width,height,x,y} = resizing;
-  resizeWindow(width+event.screenX-x,height+event.screenY-y,done);
-  if (done) resizing = undefined;
-}
-resizeGrip.addEventListener('pointermove', event => dragResize(event, false));
-resizeGrip.addEventListener('pointerup', event => dragResize(event, true));
-resizeGrip.addEventListener('pointercancel', () => { resizing = undefined; });
-resizeGrip.addEventListener('keydown', event => {
-  const delta = {ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]}[event.key];
-  if (!delta) return;
-  event.preventDefault();
-  resizeWindow(innerWidth+delta[0],innerHeight+delta[1],true);
-});
-
 
 type Format = 'kartofx' | 'png' | 'probe';
 type State = 'reading' | 'sending' | 'preflight' | 'ready' | 'applying' | 'exporting' | 'downloading' | 'cancel-pending' | 'benchmarking';
@@ -110,6 +88,8 @@ type Review = Extract<Event, { kind: 'review' }>;
 type FaceInput = { from: Font; to?: Font; search: HTMLInputElement; select: HTMLSelectElement };
 type Operation = {
   id: number; inSeq: number; outSeq: number; state: State; scope: 'import' | 'inspect' | 'benchmark' | Format; signal: AbortController;
+  raster?: { offer: Extract<Event, { kind: 'raster-offer' }>; input?: Transfer;
+    output?: Uint8Array; sent: number };
   expectedOffset: number; upload?: Uint8Array; received?: Transfer; result?: Uint8Array<ArrayBuffer>; format?: Format;
   probe?: { chunk: ChunkSize; prepare: number; hash: number; copy: number; ack: number; upload: number;
     download: number; waitingSince: number; roundTripSince: number };
@@ -153,8 +133,14 @@ const explanations: Record<string, string> = {
   'transport.incomplete': 'Получена только часть файла.',
   'image.pixels': 'Не удалось полностью декодировать пиксели.',
   'image.inflate-size': 'Распакованный растр превышает заявленный размер.',
-  'image.exif': 'В изображении есть метаданные EXIF. Сохраните копию изображения без EXIF и повторите обмен.',
-  'image.jpeg-profile': 'Поддерживается базовый JPEG с одним сканом и без restart-маркеров.',
+  'image.exif': 'Ориентацию EXIF не удалось безопасно прочитать или применить.',
+  'export.image-normalized': 'Растровый ресурс приведён к PNG с исходными размерами. Цвета преобразованы в sRGB, видимая ориентация сохранена, исходные метаданные не перенесены.',
+  'image.codec-unsupported': 'Формат ресурса не удалось безопасно проверить.',
+  'image.webp-animation': 'Анимированный WebP нельзя переносить как статичное изображение.',
+  'image.gif-animation': 'Анимированный GIF нельзя переносить как статичное изображение.',
+  'export.more-errors': 'Есть дополнительные несовместимости. Проверьте меньше фреймов за один экспорт.',
+  'image.transcode-result': 'Преобразование растрового ресурса в PNG не завершилось.',
+  'export.asset-budget': 'Растровые ресурсы превышают допустимый размер или бюджет пикселей.',
   'image.host-dimensions': 'Размер изображения в Figma отличается от размера в пакете.',
   'zip.crc': 'Контрольная сумма ZIP не совпала. Пакет повреждён.',
   'operation.cancelled': 'Операция отменена.',
@@ -588,6 +574,8 @@ function requestCancel(op: Operation) {
   op.upload = undefined;
   op.received = undefined;
   op.result = undefined;
+  op.raster = undefined;
+  op.signal.abort();
   send(op, { kind: 'cancel' });
   setStatus('Ожидание подтверждения отмены…');
   watchdog(op, __F2_DEV__ && op.scope === 'benchmark' ? PREFLIGHT_MS : IDLE_MS);
@@ -654,6 +642,20 @@ async function read(picked: File) {
 const phaseText = { preflight: 'Проверка пакета в Figma', pixels: 'Проверка растров', images: 'Проверка ресурсов Figma',
   fonts: 'Проверка шрифтов', applying: 'Создание слоёв', exporting: 'Чтение выбранных фреймов' } as const;
 
+async function normalizeRaster(op: Operation, raster: NonNullable<Operation['raster']>, input: Transfer) {
+  const { width, height, maximum, mime } = raster.offer;
+  try {
+    const bytes = await normalizeBrowserRaster({ bytes: input.finish(), width, height, mime }, maximum, op.signal.signal);
+    if (!isActive(op) || op.raster !== raster) return;
+    raster.output = bytes;
+    send(op, { kind: 'raster-result', size: bytes.length, sha: sha256Hex(bytes) });
+  } catch (error) {
+    if (!isActive(op) || op.raster !== raster) return;
+    op.raster = undefined;
+    send(op, { kind: 'raster-failed', code: asDiagnostic(error, 'image.pixels').code });
+  }
+}
+
 function receive(message: Event) {
   if (message.session !== session) return;
   if (!connected && (message.kind === 'welcome' || message.kind === 'build-mismatch') &&
@@ -669,6 +671,11 @@ function receive(message: Event) {
     if (dev) element('dev').hidden = false;
     setStatus('Готово к работе.');
     setSelection(message.frames);
+    return;
+  }
+  if (message.kind === 'window-size' && message.request === 0 && message.seq === 0) {
+    windowPreset.value = WINDOW_PRESETS.find(size => size.width === message.width && size.height === message.height)?.id ?? '';
+    windowPreset.disabled = false;
     return;
   }
   if (message.kind === 'context' && message.request === 0 && message.seq === 0) {
@@ -745,6 +752,25 @@ function receive(message: Event) {
   } else if (message.kind === 'font-choices' && op.state === 'ready') {
     const input = op.faces.get(fontKey(message.from));
     if (input?.search.value === message.query) showFontChoices(input, message.choices);
+  } else if (op.state === 'exporting' && op.scope === 'kartofx' && message.kind === 'raster-offer' &&
+      !op.raster && message.width * message.height <= LIMITS.imagePixels) {
+    op.raster = { offer: message, input: new Transfer(message.size, message.sha), sent: 0 };
+    setStatus('Преобразование растрового ресурса…');
+    send(op, { kind: 'raster-pull', offset: 0 });
+  } else if (op.state === 'exporting' && message.kind === 'raster-data' && op.raster?.input) {
+    const raster = op.raster;
+    const input = raster.input!;
+    input.append(message.offset, message.bytes);
+    if (input.offset === input.bytes.length) {
+      raster.input = undefined;
+      void normalizeRaster(op, raster, input);
+    } else send(op, { kind: 'raster-pull', offset: input.offset });
+  } else if (op.state === 'exporting' && message.kind === 'raster-ack' && op.raster?.output &&
+      message.offset === op.raster.sent) {
+    const bytes = nextChunk(op.raster.output, message.offset);
+    op.raster.sent += bytes.length;
+    if (op.raster.sent === op.raster.output.length) op.raster = undefined;
+    send(op, { kind: 'raster-chunk', offset: message.offset, bytes });
   } else if (message.kind === 'download' && op.state === 'exporting' && op.scope === message.format &&
     (message.format !== 'png' || message.size <= PNG_BYTES)) {
     op.received = new Transfer(message.size, message.sha, op.probe?.chunk);

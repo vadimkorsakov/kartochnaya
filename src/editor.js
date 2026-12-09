@@ -2173,11 +2173,16 @@ function paintBlurPreview(c,e,d,list,scope){
  const right=Math.min(width,Math.ceil((bounds.right+pad)*sx)),bottom=Math.min(height,Math.ceil((bounds.bottom+pad)*sy));
  const w=right-left,h=bottom-top;
  if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0||w*h>8000000)return false;
- const {id,name,locked,groupId,blendMode,effects,...shape}=e;
- const signature=JSON.stringify([d.width,d.height,radius,shape]);
+ // Only fields consumed by transformLayer, pathFor and paintShape belong
+ // here. A solid shape can retain an unrelated original image or exchange metadata.
+ const signature=JSON.stringify([
+  d.width,d.height,radius,e.type,e.x,e.y,e.w,e.h,e.rotation,e.opacity,e.visible,e.flipX,e.flipY,e.corner,e.quadraticCorners,
+  e.fillType,e.fill,e.fillOpacity,e.fill2,e.fillAlpha1,e.fillAlpha2,e.gradientMode,e.gradientAngle,e.gradientStops,e.gradientStart,e.gradientEnd,
+  e.stroke,e.strokeWidth,e.strokeOpacity,e.strokeStyle,e.strokeCap,e.strokeJoin,e.strokeDashProfile,
+ ]);
  const activeScope=app.doc?.slides?.[app.doc.activeSlideIndex]?.id||app.doc?.id;
  const cache=scope===activeScope?blurPreviews:inactiveBlurPreviews;
- const surface=cache.read(JSON.stringify([scope,id]),signature,()=>{
+ const surface=cache.read(JSON.stringify([scope,e.id]),signature,()=>{
   const base=fxCanvas({width:w,height:h}),source=base.getContext('2d');
   // Export uses the original document-pixel pass with its exact sampling.
   source.setTransform(sx,0,0,sy,-left,-top);

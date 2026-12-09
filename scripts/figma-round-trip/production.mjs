@@ -14,8 +14,8 @@ if (identity.type !== 'production' || identity.sha !== head.trim() ||
     /dev\.fault|runShaBenchmark/.test(main) || /id="(dev|probe|inspect|fault|sha-benchmark)"/.test(ui)) {
   throw Error('A matching production bundle without QA controls is required');
 }
-const { networkAccess, documentAccess, editorType, id } = JSON.parse(manifest);
-if (documentAccess !== 'dynamic-page' || JSON.stringify(editorType) !== '["figma"]' ||
+const { name, networkAccess, documentAccess, editorType, id } = JSON.parse(manifest);
+if (name !== 'КАРТОЧНАЯ' || documentAccess !== 'dynamic-page' || JSON.stringify(editorType) !== '["figma"]' ||
     JSON.stringify(networkAccess) !== '{"allowedDomains":["none"]}' || id !== 'REPLACE_WITH_FIGMA_ASSIGNED_ID') {
   throw Error('Production manifest must use the existing Figma ID and scoped access');
 }
@@ -29,10 +29,11 @@ await Promise.all([
   copy('scripts/exchange/licenses/Apache-2.0.txt', 'licenses/Apache-2.0.txt'),
   copy('docs/figma-integration/34-community-release.md', 'README.md'),
   copy('docs/figma-integration/32-final-compatibility.md', 'COMPATIBILITY.md'),
+  copy('docs/figma-integration/35-final-qa-follow-up.md', 'ACCEPTANCE.md'),
 ]);
 if (process.env.KARTOFX_CAPTURE_QA === '1') {
   await mkdir(new URL('previews/', target), { recursive: true });
-  for (const name of ['F9-preview-import.png', 'F9-preview-export.png']) {
+  for (const name of ['F9-preview-import.png', 'F9-preview-export.png', 'QA-12-production-diagnostics.png']) {
     await copy('test-results/figma-round-trip-evidence/renders/' + name, 'previews/' + name);
   }
 }

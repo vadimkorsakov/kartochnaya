@@ -45,18 +45,20 @@ await put('tests/fixtures/fonts/NimbusSans-Regular.otf', 'fonts/NimbusSans-Regul
 await put('tests/fixtures/fonts/NimbusSans-LICENSE.txt', 'licenses/NimbusSans-LICENSE.txt');
 await put('src/assets/fonts/Roboto-OFL.txt', 'licenses/Roboto-OFL.txt');
 await extendedFixtures((name, data) => writeFile(path(name), data));
-await put('docs/figma-integration/33-final-desktop-qa.md', 'README.md');
+await put('docs/figma-integration/35-final-qa-follow-up.md', 'README.md');
+await put('docs/figma-integration/33-final-desktop-qa.md', 'FULL-ACCEPTANCE.md');
 await put('docs/figma-integration/31-desktop-qa-findings.md', 'FINDINGS.md');
 await put('docs/figma-integration/32-final-compatibility.md', 'COMPATIBILITY.md');
 await put('docs/figma-integration/34-community-release.md', 'RELEASE.md');
 await put('scripts/figma-round-trip/observations/f7-f9-figma-api.json', 'figma-api-observations.json');
+await put('scripts/figma-round-trip/observations/final-qa-native-text.json', 'figma-api-final-qa.json');
 await put('node_modules/@noble/hashes/LICENSE', 'licenses/noble-hashes.txt');
 if (process.env.KARTOFX_CAPTURE_QA === '1') {
   const evidence = new URL('test-results/figma-round-trip-evidence/', root);
   for (const name of ['fixtures/E-ui-series.kartofx', 'fixtures/E-returned-series.kartofx',
     'fixtures/F-ui-card.kartofx', 'renders/A-abstract7-returned.png', 'renders/B-ui-gradient-returned.png',
     'renders/B-ui-line-returned.png', 'renders/C-ui-crop-returned.png', 'renders/F-ui-card-source.png',
-    'renders/F9-preview-import.png', 'renders/F9-preview-export.png']) {
+    'renders/F9-preview-import.png', 'renders/F9-preview-export.png', 'renders/QA-07-lines-source.png']) {
     await readFile(new URL(name, evidence));
   }
   await cp(evidence, target, { recursive: true });

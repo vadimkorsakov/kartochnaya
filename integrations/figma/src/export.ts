@@ -164,14 +164,21 @@ function isContainer(node: SceneNode): node is Container {
 }
 function overflows(frame: Container) {
   const local = inverse(frame.absoluteTransform);
-  return frame.children.some(node => {
-    if (!node.visible) return false;
+  let remaining = LIMITS.nodes;
+  function outside(node: SceneNode, depth: number): boolean {
+    // Overflow is advisory. Export itself verifies the structural budgets.
+    if (--remaining < 0 || depth > EXCHANGE_LIMITS.groupDepth || !node.visible) return false;
     const [[a,b,x],[c,d,y]] = multiply(local,node.absoluteTransform);
     const stroke = 'strokeWeight' in node && typeof node.strokeWeight === 'number' && node.strokes.length
       ? node.strokeWeight * (node.strokeAlign === 'OUTSIDE' ? 1 : node.strokeAlign === 'CENTER' ? .5 : 0) : 0;
-    return [-stroke, node.width + stroke].some(u => [-stroke, node.height + stroke].some(v =>
+    const beyond = [-stroke, node.width + stroke].some(u => [-stroke, node.height + stroke].some(v =>
       a*u+b*v+x < -.01 || a*u+b*v+x > frame.width+.01 || c*u+d*v+y < -.01 || c*u+d*v+y > frame.height+.01));
-  });
+    if (beyond) return true;
+    if (node.type === 'GROUP' || isContainer(node) && !node.clipsContent)
+      return node.children.some(child => outside(child, depth + 1));
+    return false;
+  }
+  return frame.children.some(node => outside(node, 0));
 }
 
 export async function exportPackage(api: PluginAPI, selection: readonly SceneNode[], signal: AbortSignal, hashStats?: Sha256Stats,

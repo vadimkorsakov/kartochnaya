@@ -22,7 +22,7 @@ header { background: #151822; color: #fff; padding: 11px 14px; display: flex; ga
 .brand-mark { display: grid; place-items: center; width: 27px; height: 27px;
   border-radius: 8px; background: #a48bff; color: #161527; font-size: 19px; }
 h1 { margin: 0; font-size: 13px; letter-spacing: .08em; }
-#build-info { color: #ded6f7; white-space: nowrap; }
+#build-info { color: var(--muted); overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, monospace; }
 header button { background: #292d39; color: white; border-color: #5a586a; min-width: 34px; min-height: 34px; padding: 3px 7px; font-size: 19px; }
 main { min-height: 0; padding: 12px 14px; overflow: auto; overscroll-behavior: contain; }
 .panel + .panel { margin-top: 10px; }
@@ -47,10 +47,14 @@ button, select, input[type=text], input[type=search] {
 }
 button:enabled, summary { cursor: pointer; }
 button:disabled, input:disabled { opacity: .55; }
-button.primary, input::file-selector-button { background: #5f42d4; color: #fff; border: 1px solid transparent; }
+button.primary, .picker-button { background: #5f42d4; color: #fff; border: 1px solid transparent; }
 :focus-visible { outline: 2px solid #9876ff; outline-offset: 2px; }
-input[type=file] { display: block; width: 100%; margin-top: 8px; }
-input::file-selector-button { padding: 8px 10px; min-height: 38px; border-radius: 8px; cursor: pointer; }
+#file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.picker-button { display: inline-flex; align-items: center; padding: 6px 10px; min-height: 38px;
+  margin-top: 8px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+#picker:focus-within .picker-button { outline: 2px solid #9876ff; outline-offset: 3px; }
+#file:disabled + .picker-button { opacity: .55; cursor: default; }
+#picked-name { display: inline; padding-left: 7px; color: var(--muted); overflow-wrap: anywhere; }
 input[type=checkbox], progress { accent-color: var(--accent); }
 #picker { display: block; padding: 10px; border: 1px dashed var(--accent); border-radius: 8px; background: var(--tint); }
 #picker.over { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -85,8 +89,9 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
 <main id="workspace">
 <section id="import-panel" class="panel" aria-labelledby="import-title">
   <h2 id="import-title">Файл КАРТОЧНОЙ</h2>
-  <label id="picker">Перетащите файл .kartofx или выберите его
-    <input id="file" type="file" accept=".kartofx" disabled>
+  <label id="picker">Перетащите файл .kartofx<br>
+    <input id="file" type="file" accept=".kartofx" aria-label="Выбрать файл .kartofx" disabled>
+    <span class="picker-button" aria-hidden="true">Выбрать файл</span><span id="picked-name"></span>
   </label>
   <div id="review" hidden>
     <p id="inventory"></p>

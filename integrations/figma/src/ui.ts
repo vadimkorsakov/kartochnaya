@@ -57,6 +57,9 @@ toolsToggle.addEventListener('click', () => {
   element('workspace').hidden = panel.hidden;
   panel.hidden = !panel.hidden;
   toolsToggle.setAttribute('aria-expanded', String(!panel.hidden));
+  const label = panel.hidden ? 'Техническая диагностика' : 'Вернуться к обмену';
+  toolsToggle.title = label;
+  toolsToggle.setAttribute('aria-label', label);
 });
 element('copy-sha').addEventListener('click', async () => {
   const details = element<HTMLTextAreaElement>('build-details');
@@ -256,6 +259,7 @@ function showDiagnostics(diagnostics: Diagnostic[], scope = current?.scope, erro
   element('diagnostics').textContent = [...diagnosticLog.values()].flat()
     .map(({code,path,detail,layerName}) => [code,path,layerName,detail].filter(Boolean).join(' · ')).join('\n');
   if (section === 'tools') return;
+  diagnostics = diagnostics.filter(entry => entry.code !== 'operation.cancelled');
   const groups = new Map<string, Diagnostic[]>();
   for (const entry of diagnostics) {
     const group = groups.get(entry.code);
@@ -519,6 +523,7 @@ function terminal(op: Operation, message: string, diagnostics: Diagnostic[] = []
   op.signal.abort();
   current = undefined;
   if (error && (op.scope === 'png' || op.scope === 'kartofx')) clearDownload();
+  if (op.scope === 'import' && (error || message === 'Операция отменена.')) element('picked-name').textContent = '';
   showSelection();
   setStatus(message, error);
   showDiagnostics(diagnostics, op.scope, error);
@@ -615,6 +620,7 @@ async function read(picked: File) {
   if (!/\.kartofx$/i.test(picked.name)) { setStatus('Для импорта нужен файл .kartofx.', true); return; }
   const op = begin('import', 'reading');
   op.fileName = picked.name;
+  element('picked-name').textContent = picked.name;
   setStatus('Чтение пакета…');
   watchdog(op, PREFLIGHT_MS);
   try {

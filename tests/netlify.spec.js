@@ -108,41 +108,25 @@ for (const mobile of [false, true]) test(`complete update waits for explicit cli
   const other = await context.newPage(); await ready(other);
   await createDocument(other, 'Other window'); await addShape(other);
   await savedDocument(other, 'Other window', 1);
-  const layoutBefore = await page.locator('#app').evaluate(el => ({
-    top: el.getBoundingClientRect().top,
-    height: el.getBoundingClientRect().height,
-    padding: getComputedStyle(document.body).paddingTop,
-  }));
   await deploy('next'); await update(page);
-  await expect(page.locator('#pwaStatus')).toContainText('Доступна новая версия');
-  await expect(page.locator('#pwaStatus')).toBeHidden();
-  await expect(page.locator('#pwaToggle')).toHaveAttribute('data-state', 'update');
-  const layoutAfter = await page.locator('#app').evaluate(el => ({
-    top: el.getBoundingClientRect().top,
-    height: el.getBoundingClientRect().height,
-    padding: getComputedStyle(document.body).paddingTop,
-  }));
-  expect(layoutAfter, 'PWA update must not move or resize the editor').toEqual(layoutBefore);
-  if (mobile) {
-    await expect(page.locator('#pwaStatus')).toBeHidden();
-    await expect(page.locator('#pwaToggle')).toBeHidden();
-    expect(await page.locator('html').evaluate(el => el.style.getPropertyValue('--pwa-notice-height'))).toBe('');
-    await page.locator('#documentTabsHome').click();
-    await expect(page.locator('#homePwaStatus #pwaToggle')).toHaveAttribute('data-state', 'update');
-    await expect(page.locator('#homePwaStatus #pwaToggle')).toHaveAttribute('aria-label', /Доступна новая версия/);
-    await page.screenshot({ path: testInfo.outputPath('mobile-home-pwa.png') });
-    await page.locator('#homeEditorBtn').click();
-  } else await page.screenshot({ path: testInfo.outputPath('desktop-tabs-pwa.png') });
+  await expect(page.locator('#pwaNotice')).toBeVisible();
+  await expect(page.locator('#pwaNoticeMessage')).toContainText('Доступно обновление КАРТОЧНОЙ');
+  await expect.poll(() => page.evaluate(() =>
+    document.querySelector('#pwaNotice').getBoundingClientRect().bottom <= document.querySelector('#app').getBoundingClientRect().top + 1
+  )).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath(mobile ? 'mobile-update.png' : 'desktop-update.png') });
+  await page.locator('#pwaLater').click();
+  await expect(page.locator('#pwaNotice')).toBeHidden();
+  await expect(page.locator('#pwaReopen')).toBeVisible();
   expect(await page.locator('meta[name=test-deploy]').count()).toBe(0);
   await insertShape(page); // Do not wait for debounce; update must confirm this save.
-  if (mobile) await page.locator('#documentTabsHome').click();
-  await page.locator('#pwaToggle').click();
-  await expect(page.locator('#pwaStatus')).toBeVisible();
-  await page.locator('#pwaUpdate').click();
+  await page.locator('#pwaReopen').click();
+  await page.locator('#pwaApply').click();
   await expect(page.locator('meta[name=test-deploy]')).toHaveAttribute('content', 'next');
   await expect(page.locator('#pwaStatus')).toHaveAttribute('data-offline-ready', 'true');
   expect(await page.locator('#pwaStatus').getAttribute('data-version')).not.toBe(old);
   expect((await records(page, 'docs')).find(x => x.id === doc.id).elements).toHaveLength(2);
+  await expect(page.locator('#projectTitle')).toContainText('Update document');
   // The other open editor must retain its view even when the controller changes.
   await expect(other.locator('#projectTitle')).toContainText('Other window');
   expect(await other.locator('meta[name=test-deploy]').count()).toBe(0);
@@ -181,8 +165,7 @@ test.describe('Android editor preference through a PWA update', () => {
     await deploy('editor-preference', 'rich');
     await update(page);
     await expect(page.locator('#homePwaStatus #pwaToggle')).toHaveAttribute('data-state', 'update');
-    await page.locator('#homePwaStatus #pwaToggle').tap();
-    await page.locator('#pwaUpdate').tap();
+    await page.locator('#pwaApply').tap();
     await expect(page.locator('meta[name=test-deploy]')).toHaveAttribute('content', 'editor-preference');
     await expect(page.locator('#pwaStatus')).toHaveAttribute('data-offline-ready', 'true');
     expect(await page.locator('#pwaStatus').getAttribute('data-version')).not.toBe(old);
@@ -232,7 +215,7 @@ test('save failure postpones update and keeps editing state', async ({ page }) =
   });
   await ready(page); await createDocument(page, 'Keep unsaved'); await addShape(page); await savedDocument(page, 'Keep unsaved', 1);
   await deploy('save-failure'); await update(page); await page.evaluate(() => { window.failUpdateSave = true; });
-  await addShape(page); await page.locator('#pwaToggle').click(); await page.locator('#pwaUpdate').click();
+  await addShape(page); await page.locator('#pwaApply').click();
   await expect(page.locator('#pwaStatus')).toContainText('Обновление отложено');
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).waiting?.state)).toBe('installed');
   expect(await page.locator('meta[name=test-deploy]').count()).toBe(0);

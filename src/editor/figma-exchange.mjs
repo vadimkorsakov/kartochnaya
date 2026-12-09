@@ -86,6 +86,16 @@ export function installFigmaExchange({
     if (error.diagnostic) {
       showDiagnostics([error.diagnostic]);
       status.textContent = describeExchangeDiagnostic(error.diagnostic);
+      if (['version.unsupported', 'capability.unsupported'].includes(error.diagnostic.code)) {
+        const detail = {};
+        document.dispatchEvent(new CustomEvent('karto-exchange-reader-unsupported', { detail }));
+        if (detail.update) {
+          item(issues, 'li', 'Доступно обновление КАРТОЧНОЙ. После обновления выберите файл ещё раз.');
+          const update = item(issues.lastElementChild, 'button', 'Обновить');
+          update.type = 'button';
+          update.onclick = detail.update;
+        }
+      }
     } else {
       status.textContent = errorText[error.name] ?? 'Операцию не удалось завершить. Попробуйте ещё раз.';
       showDiagnostics([{ severity: 'error', code: error.name || 'Error', detail: error.message }]);

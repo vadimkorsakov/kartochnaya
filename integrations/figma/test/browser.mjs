@@ -303,6 +303,8 @@ async function verifyExchange(page, errors) {
 
   await page.evaluate(() => {
     const frame = host.api.createFrame(), inner = host.api.createFrame(), rect = host.api.createRectangle();
+    frame.name = 'Кадр ' + '🎨'.repeat(250);
+    inner.name = 'Вложение ' + '🎨'.repeat(250);
     frame.appendChild(inner);
     inner.appendChild(rect);
     rect.x = inner.width - 4;
@@ -315,18 +317,26 @@ async function verifyExchange(page, errors) {
   assert.ok(await ui.locator('#download').isEnabled());
   const confirmed = page.waitForEvent('download');
   await ui.locator('#download').click();
-  const confirmedPayload = await readFile(await (await confirmed).path());
+  const confirmedDownload = await confirmed;
+  assert.ok(confirmedDownload.suggestedFilename().length <= 108);
+  assert.ok(confirmedDownload.suggestedFilename().isWellFormed());
+  const confirmedPayload = await readFile(await confirmedDownload.path());
   const { nodes } = decodeExchange(confirmedPayload).value.documents[0].slides[0];
   assert.ok(nodes[0].children[0].transform[0][2] > 90);
   scenarios.push('addressable simplification confirmed before downloading editable data');
 
-  await page.evaluate(() => host.select([host.nodes.find(node => node.type === 'TEXT' && !node.removed)]));
+  await page.evaluate(() => {
+    const text = host.nodes.find(node => node.type === 'TEXT' && !node.removed);
+    text.characters += '\nЛиния\u2028👩‍🚀';
+    host.select([text]);
+  });
   await ui.locator('#tools-toggle').click();
   await ui.locator('#inspect').click();
   await wait('Диагностика текстового слоя готова');
   const inspection = JSON.parse(await ui.locator('#report').textContent());
   assert.equal(inspection.uniformFont.family, 'Inter');
   assert.ok(inspection.utf16Units > 0);
+  assert.deepEqual(inspection.lineBreaks.slice(-2).map(breakpoint => breakpoint.units), [[10], [8232]]);
   assert.ok(inspection.ranges.every(item => !Object.hasOwn(item, 'characters')));
   scenarios.push('read-only diagnostics for selected text');
 

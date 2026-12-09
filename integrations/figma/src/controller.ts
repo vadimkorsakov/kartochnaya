@@ -26,7 +26,11 @@ type Operation = {
   hashStats?: Sha256Stats; started: number; waitingSince?: number; waitingMs: number;
   plan?: Plan; revision: number; ready: boolean; warnings: Diagnostic[]; metrics: Metric[]; count: number;
 };
-const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detail, layerName }) => ({ code, path, detail, layerName }));
+const wireText = (value: string | undefined, limit: number) =>
+  value?.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, '');
+const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detail, layerName }) => ({
+  code, path: wireText(path, 512) ?? '', detail: wireText(detail, 320), layerName: wireText(layerName, 320),
+}));
 
 export function controller(api: PluginAPI, dev: boolean) {
   const build = pluginBuildInfo(dev);

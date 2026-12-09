@@ -173,9 +173,16 @@ test('window presets send one resize apiece and restore the last size in a new s
   await tick();
   assert.deepEqual(first.calls, [[780, 620], [360, 440]]);
   assert.deepEqual(values.get(WINDOW_SETTING), { width: 360, height: 440 });
+  first.send({ kind: 'resize-window', width: 637, height: 525, done: false, seq: 1 });
+  first.send({ kind: 'resize-window', width: 631, height: 540, done: true, seq: 2 });
+  first.send({ kind: 'resize-window', width: 724, height: 615, done: true, seq: 1 });
+  first.send({ kind: 'resize-window', width: 0, height: 540, done: true, seq: 3 });
+  await tick();
+  assert.deepEqual(first.calls.slice(-2), [[637, 525], [631, 540]]);
+  assert.deepEqual(values.get(WINDOW_SETTING), { width: 631, height: 540 });
   first.close();
   const reopened = boot('b'.repeat(32));
   await tick();
-  assert.deepEqual(reopened.calls, [[360, 440]]);
+  assert.deepEqual(reopened.calls, [[631, 540]]);
   reopened.close();
 });

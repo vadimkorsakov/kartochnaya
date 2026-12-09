@@ -203,6 +203,25 @@ async function verifyExchange(page, errors) {
   await ui.locator('#cancel').click();
   await wait('Операция отменена');
   scenarios.push('workspace-wide drop and review preserved across resize and diagnostics');
+  await page.setViewportSize({ width: 1000, height: 850 });
+  const grip = ui.locator('#resize-grip');
+  const corner = await grip.boundingBox();
+  assert.ok(corner);
+  const x = corner.x + corner.width / 2, y = corner.y + corner.height / 2;
+  const beforeDrag = await page.evaluate(() => resizeCalls.length);
+  await page.mouse.move(x, y); await page.mouse.down();
+  for (const [dx, dy] of [[15, 13], [49, 37], [87, 73], [129, 106]]) {
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.waitForFunction(([w,h]) => resizeCalls.some(([x,y]) => x === w && y === h), [360 + dx, 440 + dy]);
+  }
+  await page.mouse.up();
+  await page.waitForFunction(() => window.qaSettings.get('kartochnaya-window-size-v1')?.width === 489);
+  assert.deepEqual(await page.evaluate(() => resizeCalls.at(-1)), [489, 546]);
+  assert.ok(await page.evaluate(n => resizeCalls.length > n + 2, beforeDrag));
+  assert.equal(await grip.getAttribute('data-resizing'), null);
+  await grip.focus(); await grip.press('Shift+ArrowLeft');
+  await page.waitForFunction(() => window.qaSettings.get('kartochnaya-window-size-v1')?.width === 457);
+  scenarios.push('continuous two-axis iframe resize and keyboard resize with arbitrary size persisted');
 
   await choose('invalid-crc');
   await wait('Пакет повреждён');

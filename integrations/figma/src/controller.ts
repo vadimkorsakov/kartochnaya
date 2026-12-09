@@ -37,12 +37,25 @@ export function controller(api: PluginAPI, dev: boolean) {
   const build = pluginBuildInfo(dev);
   let pickedSize = false, size = DEFAULT_WINDOW;
   let savingSize = Promise.resolve();
-  const resize = (next: typeof DEFAULT_WINDOW) => {
+  let pendingSize: typeof DEFAULT_WINDOW | undefined, lastResize = 0;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  const storeSize = () => {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    if (!pendingSize) return;
+    savingSize = savingSize.then(async () => {
+      if (!pendingSize) return;
+      const next = pendingSize;
+      pendingSize = undefined;
+      await api.clientStorage.setAsync(WINDOW_SETTING, next);
+    }).catch(() => {});
+  };
+  const resize = (next: typeof DEFAULT_WINDOW, seq = 0) => {
     if (size.width !== next.width || size.height !== next.height) {
       api.ui.resize(next.width, next.height);
       size = next;
     }
-    post({ kind: 'window-size', ...size }, 0, 0);
+    post({ kind: 'window-size', ...size }, 0, seq);
   };
   let session = '', lastRequest = 0, active: Operation | undefined, closed = false;
   const post = (body: EventBody, request: number, seq: number) => {
@@ -222,14 +235,18 @@ export function controller(api: PluginAPI, dev: boolean) {
       return;
     }
     if (!session || message.session !== session) return;
-    if (message.kind === 'resize') {
-      if (message.request !== 0 || message.seq !== 0) return;
+    if (message.kind === 'resize' || message.kind === 'resize-window') {
+      const preset = message.kind === 'resize';
+      if (message.request !== 0 || (preset ? message.seq !== 0 : message.seq <= lastResize)) return;
+      if (!preset) lastResize = message.seq;
       pickedSize = true;
-      const preset = WINDOW_PRESETS.find(size => size.id === message.preset)!;
-      const next = { width: preset.width, height: preset.height };
-      try { resize(next); }
-      catch { post({ kind: 'window-size', ...size }, 0, 0); return; }
-      savingSize = savingSize.then(async () => { await api.clientStorage.setAsync(WINDOW_SETTING, next); }).catch(() => {});
+      const next = windowSize(preset ? WINDOW_PRESETS.find(p => p.id === message.preset) : message);
+      try { resize(next, message.seq); }
+      catch { post({ kind: 'window-size', ...size }, 0, message.seq); return; }
+      pendingSize = size;
+      clearTimeout(saveTimer);
+      if (preset || message.done) storeSize();
+      else saveTimer = setTimeout(storeSize, 250);
       return;
     }
     if (message.request === 0) return;
@@ -326,6 +343,7 @@ export function controller(api: PluginAPI, dev: boolean) {
   api.on('currentpagechange', changed);
   api.on('selectionchange', changed);
   api.on('close', () => {
+    storeSize();
     closed = true;
     if (!active) return;
     active.signal.aborted = true;

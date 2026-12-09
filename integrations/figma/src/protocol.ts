@@ -94,6 +94,7 @@ const message = <K extends string, S extends Record<string, Guard<unknown>>>(kin
   object({ ...envelope, kind: equal(kind), ...schema });
 const commands = [
   message('resize', { preset: equal(...WINDOW_PRESETS.map(size => size.id)) }),
+  message('resize-window', { width: integer(360, 1100), height: integer(440, 950), done: equal(true, false) }),
   message('hello', { build: optional(build) }),
   message('start', { action: equal('import', 'probe'), size: positive, sha: hash, probeChunk: optional(equal(...PROBE_CHUNKS)) }),
   message('chunk', { offset: position, bytes }),

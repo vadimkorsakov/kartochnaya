@@ -1,3 +1,4 @@
+import { installWindowResize } from './window-resize-ui.ts';
 import { WINDOW_PRESETS } from './window-size.ts';
 import { exchangeDownloadName } from '../../../src/core/download-name.mjs';
 import { describeExchangeDiagnostic, exchangeDiagnosticLevel } from '../../../src/exchange/adapters/kartochnaya-diagnostics.mjs';
@@ -76,6 +77,9 @@ element('copy-sha').addEventListener('click', async () => {
 });
 const session = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 const windowPreset = element<HTMLSelectElement>('window-preset');
+const acknowledgeWindowSize = installWindowResize(element<HTMLButtonElement>('resize-grip'), (size, seq, done) => {
+  parent.postMessage({ pluginMessage: { v: VERSION, session, request: 0, seq, kind: 'resize-window', ...size, done } }, '*');
+});
 windowPreset.addEventListener('change', () => {
   const size = WINDOW_PRESETS.find(preset => preset.id === windowPreset.value);
   if (!connected || !size) return;
@@ -673,7 +677,8 @@ function receive(message: Event) {
     setSelection(message.frames);
     return;
   }
-  if (message.kind === 'window-size' && message.request === 0 && message.seq === 0) {
+  if (connected && message.kind === 'window-size' && message.request === 0) {
+    acknowledgeWindowSize({ width: message.width, height: message.height }, message.seq);
     windowPreset.value = WINDOW_PRESETS.find(size => size.width === message.width && size.height === message.height)?.id ?? '';
     windowPreset.disabled = false;
     return;

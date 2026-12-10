@@ -262,9 +262,10 @@ function inferFontMeta(filename,fallbackFamily=''){
 function normaliseFont(f){const meta=inferFontMeta(f.name||'Мой шрифт');f.family=f.family||meta.family;f.weight=Number(f.weight??meta.weight)||400;f.style=f.style||meta.style||'normal';return f}
 function fontFamilies(){return [...new Map([...builtinFonts,...app.fonts.map(f=>normaliseFont(f).family),...systemFonts.families()]
  .map(name=>[name.toLowerCase(),name])).values()]}
-function fontVariants(family){const variants=app.fonts.filter(f=>normaliseFont(f).family===family);
+function fontVariants(family){
  const system=systemFontReference(family);
  if(system)return system.faces.map(face=>[`${face.weight}:${face.style}`,face.face]);
+ const variants=app.fonts.filter(f=>normaliseFont(f).family===family);
  if(!variants.length)return [['400','Regular'],['500','Medium'],['600','SemiBold'],['700','Bold'],['800','ExtraBold'],['900','Black']].flatMap(([weight,label])=>[[weight+':normal',label],[weight+':italic',label+' Italic']]);
  return [...new Map(variants.map(f=>[`${f.weight}:${f.style}`,[`${f.weight}:${f.style}`,weightLabel(f.weight,f.style)]])).values()].sort((a,b)=>Number.parseInt(a[0])-Number.parseInt(b[0]));
 }
@@ -290,9 +291,12 @@ function v41FontsByCategory(category){
 }
 function v41FontUnavailable(name){return isSystemFont(name)?!app.fonts.some(f=>f.family===name)&&!systemFonts.has(name)&&!systemFonts.status(name):
  !builtinFonts.some(f=>f.toLowerCase()===name.toLowerCase())&&!app.fonts.some(f=>f.family.toLowerCase()===name.toLowerCase());}
-function v41FontOptions(names,chosen){return names.map(f=>{
+function v41FontOptions(names,chosen){
+ const counts=new Map();for(const name of names){const label=fontFamilyLabel(name).toLowerCase();counts.set(label,(counts.get(label)||0)+1)}
+ return names.map(f=>{
  const unavailable=v41FontUnavailable(f);
- return `<button type="button" class="font-family-item ${chosen===f?'current':''}" role="option" data-font-option="${html(f)}" ${unavailable?'disabled title="Семейство не установлено"':''} ${isSystemFont(f)?'':`style="font-family:${html(JSON.stringify(f))}"`}>${html(fontFamilyLabel(f))}<span>${unavailable?'Недоступен':'›'}</span></button>`;
+ const label=fontFamilyLabel(f),source=counts.get(label.toLowerCase())>1?(isSystemFont(f)?'ОС':'Файл'):'›';
+ return `<button type="button" class="font-family-item ${chosen===f?'current':''}" role="option" data-font-option="${html(f)}" ${unavailable?'disabled title="Семейство не установлено"':''} ${isSystemFont(f)?'':`style="font-family:${html(JSON.stringify(f))}"`}>${html(label)}<span>${unavailable?'Недоступен':source}</span></button>`;
  }).join('')||'<div class="v41-font-empty">В этой категории нет шрифтов</div>'}
 // Show the effective font of the selected characters, not the layer default.
 // Range overrides may cover the entire layer while e.fontFamily stays unchanged.

@@ -43,7 +43,7 @@ import { createLayerMasks } from './render/layer-masks.mjs';
 import { createPreviewSurfaces } from './render/preview-surfaces.mjs';
 import { createGradientModel, readGradientStops, readGradientGeometry } from './core/gradient-model.mjs';
 import { installFigmaExchange } from './editor/figma-exchange.mjs';
-import { fileDropPlan, isFontFile, isImageFile } from './editor/file-drop.mjs';
+import { distinctProjectFiles, fileDropPlan, isFontFile, isImageFile } from './editor/file-drop.mjs';
 import { commitExchangeDocuments } from './storage/exchange-import.mjs';
 import { fail as exchangeFail } from './exchange/data.mjs';
 import { encodeKartochnayaSnapshotWithImages } from './exchange/adapters/kartochnaya-export.mjs';
@@ -5031,7 +5031,7 @@ window.addEventListener('drop',event=>{
   }
   if(plan.rejected.length)toast('Формат файла не поддерживается в этой области: '+plan.rejected.map(file=>file.name).join(', '));
   else if(folders.length&&!folderFonts.length)toast('В папке нет подходящих шрифтов');
-  for(const file of plan.projects){
+  for await(const file of distinctProjectFiles(plan.projects)){
    if(/\.kartofx$/i.test(file.name))await figmaExchange.openImport(file);
    else await importJSON(file);
   }

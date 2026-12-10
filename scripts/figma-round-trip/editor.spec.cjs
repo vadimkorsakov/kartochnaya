@@ -485,10 +485,9 @@ test('drop packages from Projects and the editor then close inactive history and
   const home = page.locator('#homeScreen');
   await openHome(page);
   await dropFiles(home, [pack, pack]);
-  await expect(page.locator('#toast')).toContainText('один файл');
-  await dropFiles(home, [pack]);
   await save(page);
   await page.getByRole('button',{name:'Открыть документ'}).click();
+  await expect(page.locator('#figmaExchangeDialog')).not.toBeVisible();
   const [first] = (await records(page,'docs')).filter(doc=>doc.title==='AUTO · нативные метрики');
   await dropFiles(page.locator('#stageScroller'), [pack]);
   await save(page);

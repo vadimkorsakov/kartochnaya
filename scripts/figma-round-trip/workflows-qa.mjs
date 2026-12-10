@@ -63,18 +63,28 @@ Object.assign(files, {
   'W3-poster.kartofx': packageBytes, 'W4-leading.json': json(chart), 'W4-legacy.json': json(legacy),
 });
 
-const standalone = new URL('dist/kartochnaya.html', root);
+const standalone = await read('dist/kartochnaya.html');
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined });
+async function render(bundle, fixture, title) {
+  const page = await browser.newPage({ acceptDownloads: true, viewport: { width: 1400, height: 1000 } });
+  try {
+    await page.route('http://127.0.0.1:4330/', route => route.fulfill({ contentType: 'text/html', body: bundle }));
+    await page.goto('http://127.0.0.1:4330/');
+    await page.locator('#createTemplateBtn').waitFor({ state: 'visible' });
+    await page.locator('#jsonInput').setInputFiles({ name: 'leading.json', mimeType: 'application/json', buffer: fixture });
+    await page.locator('#projectGrid article').filter({ hasText: title }).locator('[data-projectact=open]').click();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#exportBtn').click()]);
+    return await readFile(await download.path());
+  } finally { await page.close(); }
+}
 try {
   for (const [file, document] of [['W4-leading', chart], ['W4-legacy', legacy]]) {
-    const page = await browser.newPage({ acceptDownloads: true, viewport: { width: 1400, height: 1000 } });
-    await page.goto(standalone.href);
-    await page.locator('#createTemplateBtn').waitFor({ state: 'visible' });
-    await page.locator('#jsonInput').setInputFiles({ name: file + '.json', mimeType: 'application/json', buffer: files[file + '.json'] });
-    await page.locator('#projectGrid article').filter({ hasText: document.title }).locator('[data-projectact=open]').click();
-    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#exportBtn').click()]);
-    files[file + '.png'] = await readFile(await download.path());
-    await page.close();
+    files[file + '.png'] = await render(standalone, files[file + '.json'], document.title);
+  }
+  if (process.env.QA_BASELINE_HTML) {
+    const before = await render(await readFile(process.env.QA_BASELINE_HTML), files['W4-legacy.json'], legacy.title);
+    files['W4-legacy-before.png'] = before;
+    if (hash(before) !== hash(files['W4-legacy.png'])) throw Error('Legacy PNG changed from the baseline');
   }
 } finally { await browser.close(); }
 
@@ -83,6 +93,9 @@ const plugin = Object.fromEntries(await Promise.all(['main.js', 'ui.html', 'mani
 if (plugin['HEAD.txt'].toString().trim() !== head || JSON.parse(plugin['build.json']).type !== 'production')
   throw Error('Plugin bundle does not match the current revision');
 plugin['README.md'] = bytes('Сохрани существующий ID в manifest.json локального плагина. Замени main.js и ui.html файлами из этого комплекта. Контрольный SHA указан в HEAD.txt.\n');
+for (const name of ['fast-sha256', 'pako', 'jpeg-js']) plugin[`licenses/${name}.txt`] = await read(`integrations/figma/node_modules/${name}/LICENSE`);
+plugin['licenses/noble-hashes.txt'] = await read('node_modules/@noble/hashes/LICENSE');
+plugin['licenses/Apache-2.0.txt'] = await read('scripts/exchange/licenses/Apache-2.0.txt');
 
 const inventory = entries => bytes(Object.entries(entries).sort(([a],[b]) => a.localeCompare(b)).map(([name,data]) => `${hash(data)}  ${name}`).join('\n') + '\n');
 const deliverables = {};

@@ -60,7 +60,7 @@ export function eligibleWysiwyg(e, locked=false, available=()=>true, compatible=
 export function createWysiwygSession({host, element, history, onChange, onFallback, onRecovery, available=()=>true, compatible=()=>false, layout=()=>null, fit=()=>false, viewport=()=>({width:Infinity,height:Infinity})}) {
  let layer=element, composing=false, fallback=null, pasteText=null, confirmedHTML, confirmedSource, caseProjection=null, inactive=false;
  const safe={phase:'confirmed', deferred:false};
- let savedSelection=null, savedAffinity=null, projectedRows=null, preview=null, verticalX=null;
+ let savedSelection=null, savedAffinity=null, projectedRows=null, projectedOverlap=false, preview=null, verticalX=null;
  const abort=new AbortController(), listen=(name,fn)=>host.addEventListener(name,fn,{signal:abort.signal});
  const baselineOffsets=new Map();
  let nativeBoundaries=new WeakMap();
@@ -199,7 +199,7 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
    for(const key of Object.keys(element))delete element[key];Object.assign(element,next);layer=element;
   }
   Object.assign(host.style,{font:richTextFont(base),fontKerning:'normal',lineHeight:heights[0],letterSpacing:base.letterSpacing+'px'});
-  projectedRows=projection.rows;nativeBoundaries=boundaries;
+  projectedRows=projection.rows;projectedOverlap=projection.overlapping;nativeBoundaries=boundaries;
   host.replaceChildren(...nodes);
   if(!host.childNodes.length)host.append(document.createTextNode(''));
   if(!layer.text||layer.text.endsWith('\n')){const br=document.createElement('br');br.dataset.caretSentinel='';nodes.at(-1).lastChild.append(br);}
@@ -452,10 +452,17 @@ const clearPointerGesture=()=>{const p=pointerGesture;pointerGesture=null;listDr
   }
   return null;
  }
+ function overlappingHit(clientX,clientY){
+  if(!projectedOverlap)return null;
+  const box=host.getBoundingClientRect();
+  const x=(clientX-box.left)*layer.w/box.width,y=(clientY-box.top)*layer.h/box.height;
+  const index=projectedRows.findIndex((row,i)=>y<row.y+row.height||i===projectedRows.length-1);
+  return {offset:nearestCaret(projectedRows[index],x,sourceBoundaries()),index};
+ }
  function dragFromList(event){
   const drag=listDrag;
   if(!drag||event.pointerId!==drag.id)return;
-  const hit=listHit(event.clientX,event.clientY);
+  const hit=overlappingHit(event.clientX,event.clientY)??listHit(event.clientX,event.clientY);
   if(hit){setSelection(drag.anchor,hit.offset,hit.index,drag.rowIndex);return;}
   const native=doc.caretPositionFromPoint?.(event.clientX,event.clientY) ?? doc.caretRangeFromPoint?.(event.clientX,event.clientY);
   const node=native?.offsetNode ?? native?.startContainer;
@@ -475,7 +482,7 @@ const clearPointerGesture=()=>{const p=pointerGesture;pointerGesture=null;listDr
   // Programmatic and keyboard focus still restore the saved selection.
   pointerRefocus=event.isTrusted&&event.pointerType==='mouse'&&event.isPrimary&&event.button===0;
   if(!event.isTrusted||event.pointerType!=='mouse'||!event.isPrimary||event.button!==0||event.altKey||event.ctrlKey||event.metaKey)return;
-  const list=layer.paragraphRuns?.length&&clean()&&listHit(event.clientX,event.clientY);
+  const list=clean()&&(overlappingHit(event.clientX,event.clientY)||(layer.paragraphRuns?.length&&listHit(event.clientX,event.clientY)));
   if(list){
    const anchor=event.shiftKey&&selectionInside()?readSelection().anchor:list.offset;
    event.preventDefault();
@@ -569,6 +576,25 @@ const clearPointerGesture=()=>{const p=pointerGesture;pointerGesture=null;listDr
 }
 
 listen('pointerdown',()=>{verticalX=null;});
+function caretX(row,offset){
+ const shared=row.carets?.find(p=>p.offset===offset);if(shared)return shared.x;
+ const part=row.fragments.findLast(p=>p.start<=offset)||row.fragments[0];if(!part)return row.x;
+ const x=part.logicalX??part.x;
+ if(offset>=part.end)return x+part.width;
+ ctx.font=richTextFont(part.style);ctx.letterSpacing=part.style.letterSpacing+'px';ctx.fontKerning='normal';
+ const text=caseProjection?caseProjection.text.slice(sourceToDisplay(caseProjection,part.start),sourceToDisplay(caseProjection,offset)):layer.text.slice(part.start,offset);
+ return x+ctx.measureText(text).width;
+}
+function nearestCaret(row,x,boundaries){
+ let nearest=row.start,distance=Infinity;
+ for(const offset of boundaries){
+  if(offset<row.start)continue;
+  if(offset>row.end)break;
+  const delta=Math.abs(caretX(row,offset)-x);
+  if(delta<distance){nearest=offset;distance=delta}
+ }
+ return nearest;
+}
 listen('keydown',event=>{
  if(composing||event.isComposing||event.altKey||!clean())return;
  const key=event.key,modified=event.ctrlKey||event.metaKey,vertical=['ArrowUp','ArrowDown'].includes(key);
@@ -581,19 +607,9 @@ listen('keydown',event=>{
  const row=rows[rowIndex],boundaries=sourceBoundaries();
  let next=c.focus,targetRow=null;
  if(vertical){
-  const xAt=(row,offset)=>{
-   const shared=row.carets?.find(p=>p.offset===offset);if(shared)return shared.x;
-   const part=row.fragments.findLast(p=>p.start<=offset)||row.fragments[0];if(!part)return row.x;
-   const x=part.logicalX??part.x;
-   if(offset>=part.end)return x+part.width;
-   ctx.font=richTextFont(part.style);ctx.letterSpacing=part.style.letterSpacing+'px';ctx.fontKerning='normal';
-   const text=caseProjection?caseProjection.text.slice(sourceToDisplay(caseProjection,part.start),sourceToDisplay(caseProjection,offset)):layer.text.slice(part.start,offset);
-   return x+ctx.measureText(text).width;
-  };
-  if(verticalX===null)verticalX=xAt(row,c.focus);
+  if(verticalX===null)verticalX=caretX(row,c.focus);
   targetRow=Math.max(0,Math.min(rows.length-1,rowIndex+(key==='ArrowUp'?-1:1)));
-  const target=rows[targetRow],points=boundaries.filter(i=>i>=target.start&&i<=target.end);
-  next=points.reduce((best,i)=>Math.abs(xAt(target,i)-verticalX)<Math.abs(xAt(target,best)-verticalX)?i:best,points[0]??target.start);
+  next=nearestCaret(rows[targetRow],verticalX,boundaries);
  }else{
   verticalX=null;
   if(key==='Home'||key==='End'){

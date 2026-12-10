@@ -318,6 +318,19 @@ for(const viewport of [{width:360,height:640},{width:390,height:844}]) {
 test.describe('Android companion controls',()=>{
   test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
 
+ test('Android-shaped viewport edits fractional pixel leading and preserves it when reopened',async({page})=>{
+  const id=await seed(page);
+  await tool(page,'spacing');
+  await properties(page).locator('[data-line-height-unit]').selectOption('px');
+  const exact=prop(page,'lineHeight');
+  await exact.fill('0.25');
+  await exact.press('Enter');
+  await expect.poll(async()=>(await records(page,'docs')).find(doc=>doc.id===id).elements.find(e=>e.name===caption).lineHeight)
+   .toEqual({unit:'px',value:.25});
+  await page.reload();await openLibraryDocument(page,id);await select(page,caption);await tool(page,'spacing');
+  await expect(exact).toHaveValue('0.25');
+ });
+
   test('group moves as a sibling block and layer icons show both flags and inherited restrictions',async({page})=>{
     await seed(page,{group:true});
     await select(page,'Группа');

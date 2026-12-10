@@ -240,7 +240,13 @@ test('explicit percent and pixel leading overlap, preserve baseline distance on 
  await units.selectOption('px');
  expect(gaps(await geometry(page))[0]).toBeCloseTo(9.6,1);
  await set(page,4.125);
- expect(gaps(await geometry(page))[0]).toBeCloseTo(4.125,1);
+ const overlapping=await geometry(page);
+ expect(gaps(overlapping)[0]).toBeCloseTo(4.125,1);
+ const box=await page.locator(host).boundingBox(),scale=box.width/740;
+ await page.mouse.click(box.x+2,box.y+(overlapping[1].y+overlapping[1].height/2)*scale);
+ expect(await selection(page)).toEqual([4,4]);
+ await page.keyboard.press('ArrowDown');
+ expect(await selection(page)).toEqual([9,9]);
  await close(page);
  const saved=await model(page);
  expect(saved.lineHeight).toEqual({unit:'px',value:4.125});

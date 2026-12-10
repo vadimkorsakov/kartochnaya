@@ -592,7 +592,7 @@ export function createRichTextLayoutEngine(context, fontSet) {
       }
     }
     let inkOverflow=0;
-    for(const row of rows)if(row.y<=height)for(const part of row.marker ? [row.marker, ...row.fragments] : row.fragments){
+    for(const row of rows)if(row.y<=height||overlapping)for(const part of row.marker ? [row.marker, ...row.fragments] : row.fragments){
       const m=measure(part.text,part.style);
       inkOverflow=Math.max(inkOverflow,m.inkLeft-part.x,m.inkAscent-part.y,part.x+m.inkRight-width,part.y+m.inkDescent-height);
     }

@@ -232,6 +232,7 @@ test('system font catalog is lazy, persists exact font references and transfers 
   expect(await page.evaluate(() => window.fontTestEvents.bytes)).toBe(0);
   await page.locator('[data-home-nav=workspace]').click();
   await importPayload(page, require('../../tests/fixtures/visual-text.json'));
+  await expect.poll(async () => (await records(page,'docs')).some(doc => doc.title === 'Visual fixed font (импорт)')).toBe(true);
   const doc = (await records(page, 'docs')).find(doc => doc.title === 'Visual fixed font (импорт)');
   await openLibraryDocument(page, doc.id);
   const layer = doc.elements.find(element => element.type === 'text');
@@ -266,7 +267,9 @@ test('system font catalog is lazy, persists exact font references and transfers 
     await receiving.locator('#brandHomeBtn').click();
     await receiving.locator('#jsonInput').setInputFiles({ name: 'portable.json', mimeType: 'application/json', buffer: bytes });
     await expect.poll(async () => (await records(receiving,'fonts')).map(record => record.source)).toEqual(['project-local']);
-    const imported = (await records(receiving,'docs')).find(record => record.title.endsWith('(импорт)'));
+    const newImport = record => record.id !== referenceDoc.id && record.title.endsWith('(импорт)');
+    await expect.poll(async () => (await records(receiving,'docs')).some(newImport)).toBe(true);
+    const imported = (await records(receiving,'docs')).find(newImport);
     expect(imported.elements.find(element => element.name === layer.name).fontFamily).toBe(payload.fonts[0].family);
   } finally { await target.close(); }
 });

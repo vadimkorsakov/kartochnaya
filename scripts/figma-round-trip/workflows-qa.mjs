@@ -21,14 +21,15 @@ function layer(id, text, y, fontSize, lineHeight, extra = {}) {
 const percent = value => ({ unit: 'percent', value });
 const px = value => ({ unit: 'px', value });
 const list = 'Первая строка\nВторая строка ½\nТретья строка';
+const mixedText = 'Большой и малый кегль\nСмешанные начертания 2';
 const chart = { id: 'QA-W4', title: 'W4. Интерлиньяж', type: 'template', width: 900, height: 980,
   background: '#f5f1e8', backgroundAlpha: 100, groups: [], elements: [
     layer('Акцидентный заголовок', 'АФИША\nВЕЧЕР\nМОСКВА', 30, 128, percent(62), { h: 285, fontWeight: '900' }),
     layer('AUTO · обычный текст', 'Тест шрифта, размера и переноса.\nКириллица, ½ и emoji 👩‍🚀.', 333, 30, 'auto'),
-    layer('42 px · смешанный текст', 'Большой и малый кегль\nСмешанные начертания 2', 455, 30, px(42), { h: 145, textRuns: [
+    layer('42 px · смешанный текст', mixedText, 455, 30, px(42), { h: 145, textRuns: [
       { start: 0, end: 7, style: { fontSize: 64, fontWeight: '700' } },
       { start: 25, end: 34, style: { fontStyle: 'italic' } },
-      { start: 44, end: 45, style: { baselineShift: 'super' } },
+      { start: mixedText.length - 1, end: mixedText.length, style: { baselineShift: 'super' } },
     ] }),
     layer('Список · 82%', list, 626, 32, percent(82), { paragraphRuns: [0, list.indexOf('\n') + 1, list.lastIndexOf('\n') + 1]
       .map(start => ({ start, style: { listKind: 'bullet' } })) }),

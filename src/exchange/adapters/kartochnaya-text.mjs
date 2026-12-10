@@ -38,11 +38,11 @@ function caseStyle(mode, source, path, report) {
       !/[^\x00-\x7f\u0400-\u045f]/u.test(source.replace(/[^\p{Cased}]/gu, ''))) {
     return mode === 'upper' ? 'UPPER' : 'LOWER';
   }
-  report.error('text.case', path, mode);
+  report.warn('text.case-recovery', path, mode);
   return 'ORIGINAL';
 }
 
-export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill) {
+export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill, recovery) {
   const value = layer.text ?? '';
   const rawRuns = layer.textRuns;
   if (typeof value !== 'string' || value.length > EXCHANGE_LIMITS.textUnitsPerLayer ||
@@ -54,21 +54,24 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
   }
   if (!supportsHorizontalTextLayout(layer) || layer.textPathId) report.error('text.mode', path + '/textMode');
   if (layer.autoFontSize) report.error('text.auto-fit', path + '/autoFontSize');
-  if (normalizeTypography(layer.typography)?.enabled) report.error('text.typography', path + '/typography');
+  const typography = normalizeTypography(layer.typography);
+  if (typography?.enabled) {
+    recovery.typography = typography;
+    report.warn('text.typography-recovery', path + '/typography');
+  }
   if (layer.fontVariationSettings || layer.fontAxes) report.error('text.variable-font', path + '/fontFamily');
-  if (value.includes('\r')) report.error('text.line-ending', path + '/text');
-  const paragraphs = projectLists(layer, value, path, report);
+  const paragraphs = projectLists(layer, value, path, report, recovery);
   const spans = richTextSpans(layer);
   const solid = (layer.fillType ?? 'solid') === 'solid';
   const baseCase = resolveTextCase(layer.textCase);
   const styleOf = (style, mode, text, at) => {
     if (style.strokeWidth > 0) report.error('text.stroke', at);
     if (layer.fillType === 'gradient' && (style.underline || style.strikethrough)) report.error('text.gradient-decoration', at);
-    if (style.baselineShift !== 'normal') report.error('text.baseline-shift', at);
+
     let underline;
     if (solid && style.underline) {
       const details = { ...underlineDefaults, ...style.underlineDetails };
-      if (style.strikethrough || details.thickness !== 'auto' || details.offset !== 'auto') {
+      if (style.strikethrough) {
         report.error('text.decoration', at);
       }
       const pattern = details.style === 'solid' ? undefined : details.style.toUpperCase();
@@ -76,7 +79,11 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
         textColor: details.color === 'inherit' ? style.textColor : details.color,
         fillOpacity: details.opacity === 'inherit' ? style.fillOpacity : details.opacity,
       }, at + '/underlineDetails') : undefined;
-      if (pattern || color) underline = { ...(pattern && { pattern }), ...(color && { color }) };
+      const metrics = {
+        ...(typeof details.thickness === 'number' && { thickness: details.thickness }),
+        ...(typeof details.offset === 'number' && { offset: details.offset }),
+      };
+      if (pattern || color || Object.keys(metrics).length) underline = { ...(pattern && { pattern }), ...(color && { color }), ...metrics };
     }
     const fill = solid ? makeFill(style, at) : undefined;
     return {
@@ -100,7 +107,7 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
     widened = true;
     return owner.index + owner.segment.length;
   }
-  const runs = [];
+  const runs = [], baseline = [], textCase = [];
   let previousSignature;
   for (const span of spans) {
     // The painter gives the entire grapheme to the style at its first unit.
@@ -108,6 +115,8 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
     if (start === end) continue;
     const at = path + '/textRuns';
     const style = styleOf(span.style, span.textCase, value.slice(start, end), at);
+    if (span.style.baselineShift !== 'normal') baseline.push([start, end, span.style.baselineShift]);
+    if (span.textCase !== 'original' && style.textCase === 'ORIGINAL') textCase.push([start, end, span.textCase]);
     const signature = JSON.stringify(style);
     if (signature === baseSignature) continue;
     const previous = runs.at(-1);
@@ -117,6 +126,11 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
       previousSignature = signature;
     }
   }
+  if (baseline.length) {
+    recovery.baseline = baseline;
+    report.warn('text.baseline-recovery', path + '/textRuns');
+  }
+  if (textCase.length) recovery.textCase = textCase;
   if (widened) report.warn('text.grapheme-ownership', path + '/textRuns');
   const combinedRuns = runs.length + paragraphs.length;
   if (combinedRuns > EXCHANGE_LIMITS.runsPerLayer || (textUsage.runs += combinedRuns) > EXCHANGE_LIMITS.runs) {
@@ -128,16 +142,16 @@ export function projectTextLayer(layer, path, report, fonts, textUsage, makeFill
     ...(paragraphs.length && { paragraphs }) };
 }
 
-function projectLists(layer, value, path, report) {
+function projectLists(layer, value, path, report, recovery) {
   const at = path + '/paragraphRuns';
   if (Array.isArray(layer.paragraphRuns) && layer.paragraphRuns.length > EXCHANGE_LIMITS.runsPerLayer) {
     report.error('text.paragraph-budget', at);
     return [];
   }
-  const styles = new Map(normalizeParagraphRuns(value, layer.paragraphRuns).map(({ start, style }) => [start, style]));
-  if (![...styles.values()].some(style => style.listKind)) return [];
+  const normalized = normalizeParagraphRuns(value, layer.paragraphRuns);
+  const styles = new Map(normalized.map(({ start, style }) => [start, style]));
   const lists = [];
-  let previousList;
+  let extended = false, previousList;
   for (const { start, end } of textParagraphs(value)) {
     const style = styles.get(start);
     const kind = style?.listKind;
@@ -146,10 +160,14 @@ function projectLists(layer, value, path, report) {
       const supported = start < end && startAtOne && Object.keys(style).every(key =>
         key === 'listKind' || key === 'listStart' ||
         key === 'listMarkerScale' && ['auto', 100].includes(style.listMarkerScale));
-      if (!supported) report.error('text.paragraph', at, String(start));
-      else lists.push({ start, end, list: kind === 'bullet' ? 'UNORDERED' : 'ORDERED' });
-    }
+      extended ||= !supported;
+      if (start < end) lists.push({ start, end, list: kind === 'bullet' ? 'UNORDERED' : 'ORDERED' });
+    } else extended ||= Boolean(style && Object.keys(style).length);
     previousList = kind;
+  }
+  if (extended) {
+    recovery.paragraphs = normalized;
+    report.warn('text.paragraph-recovery', at);
   }
   return lists;
 }

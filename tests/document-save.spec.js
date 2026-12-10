@@ -297,7 +297,7 @@ test("F05 A → B → C under held transaction never confirms an obsolete edit",
   expect((await exportedDocument(page)).elements).toEqual(doc.elements);
 });
 
-test("F05 failed X survives tab switches and failed close; explicit retry confirms the same memory", async ({
+test("F05 failed X survives tab switches and closes after an explicit save retry", async ({
   page,
 }) => {
   await observe(page);
@@ -318,12 +318,13 @@ test("F05 failed X survives tab switches and failed close; explicit retry confir
   await page.locator(`[data-tab-id="${x.id}"]`).click();
   await expect(page.locator("#saveStatus")).toContainText("Ошибка сохранения");
   await page.locator(`[data-tab-id="${x.id}"] .document-tab-close`).click();
-  await quiet(page);
+  const closeDialog = page.locator('#documentCloseDialog');
+  await expect(closeDialog).toBeVisible();
   await expect(page.locator(`[data-tab-id="${x.id}"]`)).toBeVisible();
   expect((await records(page, "docs")).find((d) => d.id === x.id)).toEqual(x);
   await page.evaluate(() => (saveAudit.fail = false));
-  await page.locator("#brandHomeBtn").click();
-  await expect(page.locator("#homeScreen")).toBeVisible();
+  await closeDialog.getByRole('button', { name: 'Повторить сохранение' }).click();
+  await expect(page.locator('[data-tab-id="' + x.id + '"]')).toHaveCount(0);
   expect(
     (await records(page, "docs")).find((d) => d.id === x.id).elements,
   ).toHaveLength(1);

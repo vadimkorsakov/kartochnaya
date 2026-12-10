@@ -133,7 +133,14 @@ export async function planImport(api: PluginAPI, bytes: Uint8Array, signal: Abor
   let firstList: string | undefined;
   const diagnostics = [...packet.diagnostics, ...result.warnings].map(diagnostic =>
     asDiagnostic(new GateError(diagnostic.code, diagnostic.path, diagnostic.detail)));
+  let projectedNodes = 0;
+  let markedLines = false;
   const visit = (item: Node & { extensions?: { kartochnaya?: { clipBaseHint?: string; boundarySourceHint?: string } } }, path: string) => {
+    projectedNodes++;
+    if (item.kind === 'line' && item.markers) {
+      markedLines = true;
+      projectedNodes += 1 + Number(item.markers.start !== 'none') + Number(item.markers.end !== 'none');
+    }
     const hint = item.extensions?.kartochnaya;
     if (hint?.clipBaseHint || hint?.boundarySourceHint) diagnostics.push({ code: 'projection.clip-hint', path });
     if (item.kind === 'group') {
@@ -155,6 +162,7 @@ export async function planImport(api: PluginAPI, bytes: Uint8Array, signal: Abor
   };
   packet.documents.forEach((document, d) => document.slides.forEach((slide, s) =>
     slide.nodes.forEach((node, n) => visit(node, '/documents/' + d + '/slides/' + s + '/nodes/' + n))));
+  if (markedLines && projectedNodes > LIMITS.nodes) throw new GateError('projection.node-budget', '/documents');
   if (firstList) diagnostics.push({ code: 'projection.list-markers', path: firstList });
   if (diagnostics.length > 176) throw new GateError('diagnostics.budget');
 

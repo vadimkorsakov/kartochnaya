@@ -762,3 +762,22 @@ test('a large marker clears adjacent glyph ink that exceeds the nominal font box
  close(top, before.baseline + 40 * .95);
  close(bottom, after.baseline - 40 * .98);
 });
+
+test('mixed AUTO keeps Figma hard breaks, blank paragraphs and graphemes through wrapping',()=>{
+ const engine=createRichTextLayoutEngine({measureText(text){
+  return {width:[...text].length*10,fontBoundingBoxAscent:16,fontBoundingBoxDescent:4};
+ }});
+ for(const separator of ['\n','\r\n','\u2028','\u2029']){
+  const text='Inter 20\nInter 32'+separator+'тестовая строка\n\n👩‍🚀 ❤️';
+  const layer={text,w:250,h:200,fontSize:20,lineHeight:'auto',
+   textRuns:[{start:9,end:33+separator.length-1,style:{fontSize:32,lineHeight:1.2}}]};
+  const layout=engine.layout(layer);
+  const words=row=>row.fragments.map(fragment=>fragment.text).join('');
+  assert.deepEqual(layout.rows.map(words),['Inter 20','Inter 32','тестовая строка','','👩‍🚀 ❤️']);
+  assert.equal(text.slice(layout.rows[1].end,layout.rows[1].nextStart),separator);
+  const wrapped=engine.layout({...layer,w:90});
+  assert.ok(wrapped.rows.length>layout.rows.length);
+  assert.equal(wrapped.rows.flatMap(row=>row.fragments).map(part=>part.text).join(''),
+   'Inter 20Inter 32тестовая строка👩‍🚀 ❤️');
+ }
+});

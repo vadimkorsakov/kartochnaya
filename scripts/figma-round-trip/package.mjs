@@ -1,6 +1,6 @@
-import { copyFile, cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { writeInventory } from './inventory.mjs';
+import { mockFigmaPoster, posterDocument, posterLayers, posterProject } from './render-fixtures.mjs';
 import { encodeKartochnayaSnapshotWithImages } from '../../src/exchange/adapters/kartochnaya-export.mjs';
 import { decodeRaster } from '../../src/exchange/raster-pixels.mjs';
 import { sha256Hex } from '../../src/exchange/zip.mjs';
@@ -38,7 +38,7 @@ for (const [name, document] of [['mixed.kartofx', initial], ['typography.kartofx
 for (const name of ['minimal.kartofx', 'invalid-crc.kartofx']) {
   await put('integrations/figma/dist/fixtures/' + name, 'fixtures/' + name);
 }
-for (const name of ['main.js', 'ui.html', 'manifest.template.json']) await put('integrations/figma/dist/' + name, 'plugin/' + name);
+for (const name of ['main.js', 'ui.html', 'manifest.template.json', 'build.json', 'HEAD.txt']) await put('integrations/figma/dist/' + name, 'plugin/' + name);
 for (const name of ['fast-sha256', 'pako', 'jpeg-js']) await put('integrations/figma/node_modules/' + name + '/LICENSE', 'licenses/' + name + '.txt');
 await put('scripts/exchange/licenses/Apache-2.0.txt', 'licenses/Apache-2.0.txt');
 await put('scripts/figma-f5a/images/opaque.png', 'fixtures/replacement.png');
@@ -46,23 +46,50 @@ await put('tests/fixtures/fonts/NimbusSans-Regular.otf', 'fonts/NimbusSans-Regul
 await put('tests/fixtures/fonts/NimbusSans-LICENSE.txt', 'licenses/NimbusSans-LICENSE.txt');
 await put('src/assets/fonts/Roboto-OFL.txt', 'licenses/Roboto-OFL.txt');
 await extendedFixtures((name, data) => writeFile(path(name), data));
-await put('docs/figma-integration/30-targeted-desktop-qa.md', 'README.md');
+const { back, foreground } = posterLayers();
+for (const count of [1, 4]) {
+  const name = 'Poster-' + count;
+  const fixture = await mockFigmaPoster(posterDocument(name, [...back, ...foreground], count));
+  await writeFile(path('fixtures/' + name + '.kartofx'), fixture.bytes);
+}
+for (const count of [1, 5, 10, 20]) {
+  const name = 'Poster-native-' + count;
+  const fixture = posterDocument(name, [...back, ...foreground], count);
+  await writeFile(path('fixtures/' + name + '.json'), JSON.stringify(posterProject(fixture)));
+}
+const diagnostic = await mockFigmaPoster(posterDocument('Poster-no-effects', [...back, ...foreground], 1), false);
+await writeFile(path('fixtures/Poster-no-effects.kartofx'), diagnostic.bytes);
+await put('docs/figma-integration/37-final-performance-acceptance.md', 'README.md');
+await put('docs/figma-integration/35-final-qa-follow-up.md', '35-final-qa-follow-up.md');
+await mkdir(path('performance/'), { recursive: true });
+for (const name of ['firefox-before.json', 'firefox-after.json', 'chromium-comparison.json', 'mobile-comparison.json', 'firefox-independent.json']) {
+  await put('docs/figma-integration/performance/' + name, 'performance/' + name);
+}
+await put('docs/figma-integration/36-native-export-audit.md', '36-native-export-audit.md');
+await put('docs/figma-integration/33-final-desktop-qa.md', 'FULL-ACCEPTANCE.md');
 await put('docs/figma-integration/31-desktop-qa-findings.md', 'FINDINGS.md');
-await put('docs/figma-integration/28-extended-round-trip.md', 'COMPATIBILITY.md');
+await put('docs/figma-integration/32-final-compatibility.md', 'COMPATIBILITY.md');
+await put('docs/figma-integration/34-community-release.md', 'RELEASE.md');
+await put('scripts/figma-round-trip/observations/f7-f9-figma-api.json', 'figma-api-observations.json');
+await put('scripts/figma-round-trip/observations/final-qa-native-text.json', 'figma-api-final-qa.json');
+await put('node_modules/@noble/hashes/LICENSE', 'licenses/noble-hashes.txt');
 if (process.env.KARTOFX_CAPTURE_QA === '1') {
   const evidence = new URL('test-results/figma-round-trip-evidence/', root);
   for (const name of ['fixtures/E-ui-series.kartofx', 'fixtures/E-returned-series.kartofx',
     'fixtures/F-ui-card.kartofx', 'renders/A-abstract7-returned.png', 'renders/B-ui-gradient-returned.png',
-    'renders/B-ui-line-returned.png', 'renders/C-ui-crop-returned.png', 'renders/F-ui-card-source.png']) {
+    'renders/B-ui-line-returned.png', 'renders/C-ui-crop-returned.png', 'renders/F-ui-card-source.png',
+    'renders/F9-preview-import.png', 'renders/F9-preview-export.png', 'renders/QA-07-lines-source.png',
+    ...['compact', 'standard', 'wide'].map(size => 'renders/F7-F9-window-' + size + '.png')]) {
     await readFile(new URL(name, evidence));
   }
   await cp(evidence, target, { recursive: true });
 }
-await writeFile(path('HEAD.txt'), execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root }));
-const files = (await readdir(target, { recursive: true, withFileTypes: true }))
-  .filter(entry => entry.isFile() && entry.name !== 'SHA256SUMS')
-  .map(entry => entry.parentPath.slice(target.pathname.length).replace(/^\//, '') + '/' + entry.name)
-  .map(name => name.replace(/^\//, '')).sort();
-const hashes = [];
-for (const name of files) hashes.push(createHash('sha256').update(await readFile(path(name))).digest('hex') + '  ' + name);
-await writeFile(path('SHA256SUMS'), hashes.join('\n') + '\n');
+await put('integrations/figma/dist/HEAD.txt', 'HEAD.txt');
+await writeInventory(target);
+
+const update = new URL('dist/figma-plugin-update/', root);
+await mkdir(update, { recursive: true });
+for (const name of ['main.js', 'ui.html', 'build.json', 'HEAD.txt']) {
+  await copyFile(path('plugin/' + name), new URL(name, update));
+}
+await writeInventory(update);

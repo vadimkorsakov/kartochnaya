@@ -123,8 +123,18 @@ for (const [directory, qa] of [['dist', true], ['dist-no-qa', false]]) {
       return bytes;
     }
 
-    send('hello');
-    assert.deepEqual(messages, [{ kind: 'welcome', dev: qa, frames: [], v: 1, session, request: 0, seq: 0 }]);
+    const build = JSON.parse(read('../' + directory + '/build.json'));
+    assert.equal(read('../' + directory + '/HEAD.txt').toString().trim(), build.sha);
+    assert.ok(html.includes(build.signature));
+    send('hello', { build: { ...build, signature: 'f'.repeat(64) } });
+    assert.equal(messages.at(-1).kind, 'build-mismatch');
+    assert.deepEqual(messages.at(-1).build, build);
+    open('start', { action: 'import', size: 2, sha: 'a'.repeat(64) });
+    assert.equal(messages.length, 1);
+    assert.equal(host.stats.creates, 0);
+    request = seq = 0;
+    send('hello', { build });
+    assert.deepEqual(messages.at(-1), { kind: 'welcome', build, dev: qa, frames: [], v: 1, session, request: 0, seq: 0 });
     const fixture = encodeKartochnayaSnapshot(native, { createdAt });
     assert.equal(fixture.ok, true, JSON.stringify(fixture.diagnostics));
     const frame = await importPackage(fixture.bytes);

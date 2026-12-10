@@ -47,6 +47,7 @@ function runtime(t, reg, small = false) {
     contains() { return false; }
     getBoundingClientRect() { return { left: 1000, right: 1032, top: 10, bottom: 40, width: 32, height: 30 }; }
     remove() { this.removed = true; }
+    focus() {}
   }
   const tabs = new Element(), homeHost = new Element();
   const media = Object.assign(new EventTarget(), { matches: small });
@@ -182,7 +183,7 @@ test('mobile error and retry survive editor visits with zero reserved height', a
   assert.equal(ui.get('pwaToggle').hidden, false);
 });
 
-test('waiting update arriving in mobile editor stays hidden and requires saved documents on home', async t => {
+test('a mobile editor offers the update, defers it and reopens it without losing edits', async t => {
   const reg = Object.assign(new EventTarget(), { active: worker(true) }), ui = runtime(t, reg, true);
   await settle(); ui.screen('editor');
   reg.waiting = worker(true, 'next');
@@ -191,13 +192,16 @@ test('waiting update arriving in mobile editor stays hidden and requires saved d
   assert.equal(ui.get('pwaStatus').hidden, true);
   assert.equal(ui.get('pwaToggle').dataset.state, 'update');
   assert.equal(ui.document.documentElement.style['--pwa-notice-height'], undefined);
-  ui.screen('home');
-  assert.equal(ui.get('pwaStatus').hidden, true);
-  ui.get('pwaToggle').onclick();
-  assert.equal(ui.get('pwaStatus').hidden, false);
-  assert.equal(ui.get('pwaUpdate').hidden, false);
+  assert.equal(ui.get('pwaNotice').hidden, false);
+  assert.match(ui.get('pwaNoticeMessage').textContent, /Доступно обновление/);
+  ui.get('pwaLater').onclick();
+  await settle();
+  assert.equal(ui.get('pwaNotice').hidden, true);
+  assert.equal(ui.get('pwaReopen').hidden, false);
+  ui.get('pwaReopen').onclick();
+  assert.equal(ui.get('pwaNotice').hidden, false);
   ui.prepare.mock.mockImplementation(async () => { throw Error('save failed'); });
-  await ui.get('pwaUpdate').onclick();
+  await ui.get('pwaApply').onclick();
   assert.equal(ui.prepare.mock.callCount(), 1);
   assert.equal(post.mock.calls.some(c => c.arguments[0].type === 'ACTIVATE_UPDATE'), false);
   assert.equal(ui.reload.mock.callCount(), 0);

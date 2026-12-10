@@ -1,3 +1,6 @@
+import { parseVectorPath, vectorBounds } from '../../src/exchange/vector-path.mjs';
+import { tightVectorPlacement } from '../../src/core/vector-geometry.mjs';
+import { BUILTIN_SHAPE_SECTIONS } from '../../src/core/builtin-shapes.mjs';
 import { readFile } from 'node:fs/promises';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, encodeExchange, typographyEnvelope } from '../../src/exchange/index.mjs';
 import { encodeKartochnayaSnapshotWithImages } from '../../src/exchange/adapters/kartochnaya-export.mjs';
@@ -6,35 +9,47 @@ import { bytes } from '../figma-f5a/fixtures.mjs';
 import { decodeRaster } from '../../src/exchange/raster-pixels.mjs';
 
 export const createdAt = '2026-12-06T00:00:00.000Z';
-const catalogueContent = await readFile(new URL('../../src/editor.js', import.meta.url), 'utf8');
-const sections = JSON.parse(catalogueContent.match(/^let SHAPE_SECTIONS = (.*);$/m)[1]);
+const sections = BUILTIN_SHAPE_SECTIONS;
 const flatten = sections.flatMap(({ name, shapes }) => shapes.map(shape => ({ ...shape, section: name })));
-const hasMarkers = shape => shape.mode === 'line' && [shape.capStart, shape.capEnd].some(cap => cap !== 'none');
 
 function catalogueLayer(shape, index) {
   const line = shape.mode === 'line';
-  return {
+  const layer = {
     id: 'catalogue-' + shape.id, name: shape.name, type: 'vector',
     vectorId: shape.id, vectorD: shape.d, vectorParts: shape.parts, vectorLine: line,
-    vectorCapStart: shape.capStart, vectorCapEnd: shape.capEnd,
+    vectorCapStart: shape.capStart, vectorCapEnd: shape.capEnd, vectorOutlineCaps: shape.outlineCaps,
     vectorRoundable: ['basic0', 'basic1', 'flow2'].includes(shape.id), corner: shape.id === 'basic1' ? 12 : 0,
     x: 10 + index % 12 * 96, y: 10 + Math.floor(index / 12) * 92, w: 80, h: line ? 30 : 76,
     visible: true, locked: false, fillType: line ? 'none' : 'solid', fill: '#8371d4',
     stroke: '#372660', strokeWidth: line ? 4 : 0, strokeStyle: shape.lineStyle,
   };
+  return layer;
 }
 
-export const catalogueStatus = flatten.map(({ id, name, section, ...shape }) => {
-  const supported = !hasMarkers(shape);
-  return { id, name, section, supported, ...(supported ? {} : { diagnostic: 'geometry.line-head' }) };
-});
+function tight(layer) {
+  if (layer.vectorLine) return layer;
+  const parts = layer.vectorParts?.length ? layer.vectorParts : [{d:layer.vectorD}];
+  const box = vectorBounds(parts.flatMap(part => parseVectorPath(part.d, '/fixture', part.matrix)));
+  return { ...layer, ...tightVectorPlacement(layer, box) };
+}
+
+export const catalogueStatus = flatten.map(({ id, name, section }) => ({ id, name, section, supported: true }));
 
 export const catalogueFixture = {
   id: 'catalogue', type: 'card', title: 'Каталог КАРТОЧНОЙ', width: 1160,
-  height: Math.ceil(catalogueStatus.filter(shape => shape.supported).length / 12) * 92 + 20,
-  elements: flatten.filter(shape => !hasMarkers(shape)).map(catalogueLayer),
+  height: Math.ceil(catalogueStatus.length / 12) * 92 + 20,
+  elements: flatten.map((shape, index) => tight(catalogueLayer(shape, index))),
 };
 
+export const lineFixture = {
+  id:'qa-lines', type:'card', title:'QA-07 · Контрольные линии', width:950, height:760,
+  background:'#fbf9ff',
+  elements:flatten.filter(shape => shape.mode === 'line').map((shape,index) => ({
+    ...catalogueLayer(shape,index), x:70 + index%3*300, y:30 + Math.floor(index/3)*146,
+    w:210, h:80, strokeWidth:6, rotation:index%3===2 ? -13 : 0,
+    flipX:index%4===2, opacity:index%4===3 ? 62 : 100, strokeOpacity:index%3===1 ? 76 : 100,
+  })),
+};
 const paints = {
   id: 'paints', type: 'card', title: 'Заливки и обводки', width: 440, height: 330,
   elements: ['abstract7', 'basic1', 'basic2', 'line1', 'line2'].map((id, i) => {
@@ -106,6 +121,65 @@ Object.assign(emoji.elements[0], {
   gradientStops: [{ pos: 0, color: '#202020', alpha: 50 }, { pos: 100, color: '#6f6f6f', alpha: 100 }],
 });
 
+const recovery = {
+  id: 'f7-recovery', type: 'card', title: 'F7 · Семантика фигур и текста', width: 640, height: 440,
+  background: '#f4f1ff',
+  elements: [
+    tight({ ...catalogueLayer(flatten.find(shape => shape.id === 'abstract7'), 0), x: 20, y: 30, w: 105, h: 105 }),
+    tight({ ...catalogueLayer(flatten.find(shape => shape.id === 'basic1'), 1), x: 170, y: 30, w: 125, h: 105 }),
+    { ...catalogueLayer(flatten.find(shape => shape.id === 'line12'), 2), x: 355, y: 40, w: 210, h: 60 },
+    { id: 'editable', name: 'Типографика и список', type: 'text', visible: true, x: 24, y: 170, w: 555, h: 108,
+      text: '1/2 · 9.30 · 👩‍🚀 ✈️\nСвой маркер', fontFamily: 'Roboto', fontSize: 24, lineHeight: 1.15,
+      textColor: '#171b27', fillType: 'solid', typography: { enabled: true, rules: { fractions: true, timeColon: true } },
+      textRuns: [{ start: 0, end: 3, style: { baselineShift: 'super' } }],
+      paragraphRuns: [{ start: '1/2 · 9.30 · 👩‍🚀 ✈️\n'.length,
+        style: { listKind: 'bullet', listMarker: '🔹', listMarkerScale: 140, listMarkerColor: '#5f42d4', listGap: 16 } }] },
+    { id: 'autofit', name: 'Автоподбор · 29 px', type: 'text', visible: true, x: 24, y: 310, w: 550, h: 85,
+      text: 'Редактируемый размер', fontFamily: 'Roboto', fontSize: 29, lineHeight: 1.15, exchangeAutoFit: true,
+      textColor: '#5f42d4', fillType: 'solid', underline: true, underlineDetails: { thickness: 2, offset: 4 } },
+  ],
+};
+
+const effectStack = {
+  id: 'f7-effects', type: 'card', title: 'F7 · Сочетание тени и размытия', width: 430, height: 220,
+  elements: [
+    { ...effects.elements[0], id: 'translucent', name: 'Полупрозрачная тень и размытие', rotation: 0, opacity: 70,
+      effects: [{ type: 'dropShadow', color: '#25104e', opacity: 60, x: 8, y: 8, radius: 5 }, { type: 'layerBlur', radius: 3 }] },
+    { ...editedEffects.elements[0], id: 'spread', name: 'Непрозрачная тень со Spread', rotation: 0, x: 240 },
+  ],
+};
+
+const seriesRecovery = {
+  ...recovery, id: 'series-f7', title: 'F8 · Каталог, фото и типографика', activeSlideIndex: 0,
+  slides: [
+    { id: 'F7-slide-one', label: 'Фигуры и текст' },
+    { id: 'F7-slide-two', label: 'Кадрирование', width: images.width, height: images.height,
+      background: '#eef0f4', backgroundAlpha: 90, elements: images.elements },
+  ],
+};
+
+const workingCard = {
+  id:'qa-working-card',type:'card',title:'Открытые студии · афиша',width:928,height:1280,
+  background:'#f7f0dd',backgroundAlpha:100,
+  groups:[
+    {id:'campaign',name:'Афиша мероприятия',visible:true,locked:false,parentId:null},
+    {id:'hero-group',name:'Основная фотография',visible:true,locked:false,parentId:'campaign'},
+  ],
+  elements:[
+    {id:'margin',name:'Выход за край холста',type:'rect',x:754,y:630,w:235,h:490,
+      fillType:'solid',fill:'#5941a6',visible:true,groupId:'campaign',rotation:-5},
+    { ...paints.elements[0], id:'gradient-panel',name:'Градиентный акцент',x:64,y:382,w:764,h:300,rotation:0,
+      flipX:false,groupId:'hero-group',strokeWidth:0 },
+    { ...photo,id:'editorial-image',name:'Фото · масштаб и кадрирование',x:90,y:475,w:678,h:473,
+      imageFit:'fill',groupId:'hero-group' },
+    {id:'heading',name:'Главный заголовок',type:'text',x:70,y:54,w:813,h:310,groupId:'campaign',
+      text:'Открытые студии\nДизайн и печать',fontFamily:'Roboto',fontSize:102,textColor:'#171b27',
+      fillType:'solid',lineHeight:'auto',textRuns:[{start:16,end:30,style:{fontSize:82}}],visible:true},
+    {id:'date',name:'Дата и адрес',type:'text',x:72,y:1040,w:810,h:155,fontFamily:'Roboto',fontSize:40,
+      fillType:'solid',lineHeight:1.15,textColor:'#171b27',visible:true,text:'19 декабря · 18:30\nАрт-пространство, зал 2'},
+    { ...lineFixture.elements[5],id:'direction-line',x:609,y:1110,w:215,h:70,rotation:0,flipX:false },
+  ],
+};
 function missingFaces() {
   const base = { font: { family: 'Nimbus Sans', style: 'Regular' }, size: 28, lineHeight: 1.2, letterSpacing: 0,
     decoration: 'NONE', fill: { color: '#14182c', opacity: 1 } };
@@ -124,7 +198,7 @@ function missingFaces() {
     producer: { id: 'figma', version: 'desktop-qa' }, documents, assets: [], diagnostics: [] }).bytes;
 }
 
-function autoDiagnostic() {
+export function autoLeadingPackage() {
   const base = { font: { family: 'Inter', style: 'Regular' }, size: 20, lineHeight: 'auto', letterSpacing: 0,
     decoration: 'NONE', fill: { color: '#120f23', opacity: 1 } };
   const layer = {
@@ -132,7 +206,7 @@ function autoDiagnostic() {
     w: 250, h: 130, transform: [[1, 0, 20], [0, 1, 20]],
     text: { value: 'Inter 20\nInter 32', base, runs: [{ ...base, start: 9, end: 17, size: 32 }], align: 'LEFT', vertical: 'TOP' },
   };
-  const documents = [{ id: 'auto', name: 'AUTO · диагностический пример', kind: 'card',
+  const documents = [{ id: 'auto', name: 'AUTO · нативные метрики', kind: 'card',
     slides: [{ id: 'auto', name: 'AUTO', width: 310, height: 180, nodes: [layer] }] }];
   return encodeExchange({ format: EXCHANGE_FORMAT, ...typographyEnvelope(documents), createdAt,
     producer: { id: 'figma', version: 'desktop-qa' }, documents, assets: [], diagnostics: [] }).bytes;
@@ -148,14 +222,15 @@ function unknownCapability(bytes) {
 }
 
 export async function extendedFixtures(write) {
-  for (const [prefix, doc] of [['A-catalogue', catalogueFixture], ['B-paints', paints], ['C-images', images],
-    ['D-text-gradient', typography], ['P2-effects', effects], ['QA-03-emoji', emoji], ['QA-05-edited-effects', editedEffects]]) {
-    const result = await encodeKartochnayaSnapshotWithImages(doc, { createdAt, validatePixels: decodeRaster });
+  for (const [prefix, doc] of [['A-catalogue', catalogueFixture], ['QA-07-lines', lineFixture], ['QA-09-working-card', workingCard], ['B-paints', paints], ['C-images', images],
+    ['D-text-gradient', typography], ['P2-effects', effects], ['QA-03-emoji', emoji], ['QA-05-edited-effects', editedEffects],
+    ['F7-recovery', recovery], ['G-effect-stack', effectStack], ['H-series-f7', seriesRecovery]]) {
+    const result = await encodeKartochnayaSnapshotWithImages(doc, { createdAt, allSlides: true, validatePixels: decodeRaster });
     if (!result.ok) throw Error(prefix + ': ' + JSON.stringify(result.diagnostics));
     await write('fixtures/' + prefix + '.kartofx', result.bytes);
   }
-  const auto = autoDiagnostic();
-  await write('fixtures/D-auto-diagnostic.kartofx', auto);
+  const auto = autoLeadingPackage();
+  await write('fixtures/F-auto.kartofx', auto);
   await write('fixtures/QA-04-roboto.kartofx', missingFaces());
   await write('fixtures/G-unknown-capability.kartofx', unknownCapability(auto));
   await write('catalogue-status.json', JSON.stringify(catalogueStatus, null, 2) + '\n');

@@ -1,0 +1,467 @@
+{
+  "file": "https://www.figma.com/design/usMOPvgR6rLkeM1qxSAccb",
+  "observations": {
+    "autoLineHeight": {
+      "api": "1.0.0",
+      "measured": [
+        {
+          "family": "Inter",
+          "style": "Regular",
+          "label": "single",
+          "size": 24,
+          "width": 280,
+          "height": 29,
+          "segments": [
+            {
+              "start": 0,
+              "end": 10,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 24
+            }
+          ],
+          "render": 23.18181800842285
+        },
+        {
+          "family": "Inter",
+          "style": "Regular",
+          "label": "blank",
+          "size": 24,
+          "width": 280,
+          "height": 87,
+          "segments": [
+            {
+              "start": 0,
+              "end": 4,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 24
+            }
+          ],
+          "render": 75.45454406738281
+        },
+        {
+          "family": "Inter",
+          "style": "Regular",
+          "label": "wrap",
+          "size": 20,
+          "width": 128,
+          "height": 120,
+          "segments": [
+            {
+              "start": 0,
+              "end": 51,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 20
+            }
+          ],
+          "render": 115.31818389892578
+        },
+        {
+          "family": "Inter",
+          "style": "Regular",
+          "label": "mixed",
+          "size": 18,
+          "width": 200,
+          "height": 63,
+          "segments": [
+            {
+              "start": 0,
+              "end": 5,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 37
+            },
+            {
+              "start": 5,
+              "end": 23,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 18
+            }
+          ],
+          "render": 49.13920593261719
+        },
+        {
+          "family": "Inter",
+          "style": "Bold",
+          "label": "single",
+          "size": 24,
+          "width": 280,
+          "height": 29,
+          "segments": [
+            {
+              "start": 0,
+              "end": 10,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 24
+            }
+          ],
+          "render": 23.633514404296875
+        },
+        {
+          "family": "Inter",
+          "style": "Bold",
+          "label": "blank",
+          "size": 24,
+          "width": 280,
+          "height": 87,
+          "segments": [
+            {
+              "start": 0,
+              "end": 4,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 24
+            }
+          ],
+          "render": 75.45455932617188
+        },
+        {
+          "family": "Inter",
+          "style": "Bold",
+          "label": "wrap",
+          "size": 20,
+          "width": 128,
+          "height": 120,
+          "segments": [
+            {
+              "start": 0,
+              "end": 51,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 20
+            }
+          ],
+          "render": 115.69461059570312
+        },
+        {
+          "family": "Inter",
+          "style": "Bold",
+          "label": "mixed",
+          "size": 18,
+          "width": 200,
+          "height": 63,
+          "segments": [
+            {
+              "start": 0,
+              "end": 5,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 37
+            },
+            {
+              "start": 5,
+              "end": 23,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 18
+            }
+          ],
+          "render": 49.100860595703125
+        },
+        {
+          "family": "Roboto",
+          "style": "Regular",
+          "label": "single",
+          "size": 24,
+          "width": 280,
+          "height": 28,
+          "segments": [
+            {
+              "start": 0,
+              "end": 10,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 24
+            }
+          ],
+          "render": 22.30078125
+        },
+        {
+          "family": "Roboto",
+          "style": "Regular",
+          "label": "blank",
+          "size": 24,
+          "width": 280,
+          "height": 84,
+          "segments": [
+            {
+              "start": 0,
+              "end": 4,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 24
+            }
+          ],
+          "render": 73.0625
+        },
+        {
+          "family": "Roboto",
+          "style": "Regular",
+          "label": "wrap",
+          "size": 20,
+          "width": 128,
+          "height": 115,
+          "segments": [
+            {
+              "start": 0,
+              "end": 51,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 20
+            }
+          ],
+          "render": 111.169921875
+        },
+        {
+          "family": "Roboto",
+          "style": "Regular",
+          "label": "mixed",
+          "size": 18,
+          "width": 200,
+          "height": 60,
+          "segments": [
+            {
+              "start": 0,
+              "end": 5,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 37
+            },
+            {
+              "start": 5,
+              "end": 23,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 18
+            }
+          ],
+          "render": 47.48046875
+        },
+        {
+          "family": "Roboto",
+          "style": "Italic",
+          "label": "single",
+          "size": 24,
+          "width": 280,
+          "height": 28,
+          "segments": [
+            {
+              "start": 0,
+              "end": 10,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 24
+            }
+          ],
+          "render": 22.37109375
+        },
+        {
+          "family": "Roboto",
+          "style": "Italic",
+          "label": "blank",
+          "size": 24,
+          "width": 280,
+          "height": 84,
+          "segments": [
+            {
+              "start": 0,
+              "end": 4,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 24
+            }
+          ],
+          "render": 73.07421875
+        },
+        {
+          "family": "Roboto",
+          "style": "Italic",
+          "label": "wrap",
+          "size": 20,
+          "width": 128,
+          "height": 92,
+          "segments": [
+            {
+              "start": 0,
+              "end": 51,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 20
+            }
+          ],
+          "render": 88.208984375
+        },
+        {
+          "family": "Roboto",
+          "style": "Italic",
+          "label": "mixed",
+          "size": 18,
+          "width": 200,
+          "height": 60,
+          "segments": [
+            {
+              "start": 0,
+              "end": 5,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 37
+            },
+            {
+              "start": 5,
+              "end": 23,
+              "lineHeight": {
+                "unit": "AUTO"
+              },
+              "fontSize": 18
+            }
+          ],
+          "render": 47.515625
+        }
+      ]
+    },
+    "nativeProperties": {
+      "before": [
+        [
+          1,
+          0,
+          10
+        ],
+        [
+          0,
+          1,
+          15
+        ]
+      ],
+      "local": [
+        [
+          1,
+          0,
+          10
+        ],
+        [
+          0,
+          1,
+          15
+        ]
+      ],
+      "after": [
+        [
+          0,
+          -1,
+          196
+        ],
+        [
+          -1,
+          0,
+          1580
+        ]
+      ],
+      "cloneIndependent": true,
+      "cloneLocal": [
+        [
+          [
+            0,
+            -1,
+            196
+          ],
+          [
+            -1,
+            0,
+            180
+          ]
+        ],
+        [
+          [
+            0,
+            -1,
+            205
+          ],
+          [
+            -1,
+            0,
+            0
+          ]
+        ]
+      ],
+      "styles": [
+        {
+          "start": 0,
+          "end": 1,
+          "textDecorationThickness": {
+            "unit": "PIXELS",
+            "value": 2
+          },
+          "textDecorationOffset": {
+            "unit": "PIXELS",
+            "value": 4
+          }
+        },
+        {
+          "start": 1,
+          "end": 19,
+          "textDecorationThickness": {
+            "unit": "AUTO"
+          },
+          "textDecorationOffset": {
+            "unit": "AUTO"
+          }
+        }
+      ],
+      "effects": [
+        {
+          "type": "DROP_SHADOW",
+          "visible": true,
+          "radius": 16,
+          "boundVariables": {},
+          "color": {
+            "r": 0,
+            "g": 0,
+            "b": 0,
+            "a": 0.3799999952316284
+          },
+          "offset": {
+            "x": 4,
+            "y": 6
+          },
+          "spread": 0,
+          "blendMode": "NORMAL",
+          "showShadowBehindNode": true
+        },
+        {
+          "type": "LAYER_BLUR",
+          "visible": true,
+          "radius": 8,
+          "boundVariables": {},
+          "blurType": "NORMAL"
+        }
+      ],
+      "svgSlope": [
+        "<feGaussianBlur stdDeviation=\"8\"/>",
+        "<feGaussianBlur stdDeviation=\"4\" result=\"effect2_foregroundBlur_2_5\"/>"
+      ]
+    }
+  }
+}

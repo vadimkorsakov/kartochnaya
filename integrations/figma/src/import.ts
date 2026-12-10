@@ -1,3 +1,6 @@
+import { packetRecovery } from '../../../src/exchange/recovery.mjs';
+import { writeMarkedLine } from './marked-line.ts';
+import { nativeRecoveryWriter } from './recovery.ts';
 import { writeEffect } from './effects.ts';
 import { strokeDashPattern } from '../../../src/core/stroke-pattern.mjs';
 import type { ShapeNode } from './stroke.ts';
@@ -39,6 +42,8 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
     node.textDecorationSkipInk = false;
     if (base.underline?.pattern) node.textDecorationStyle = base.underline.pattern;
     if (base.underline?.color) node.textDecorationColor = { value: paint(base.underline.color) };
+    if (base.underline?.thickness !== undefined) node.textDecorationThickness = { unit: 'PIXELS', value: base.underline.thickness };
+    if (base.underline?.offset !== undefined) node.textDecorationOffset = { unit: 'PIXELS', value: base.underline.offset };
   }
   node.textCase = base.textCase ?? 'ORIGINAL';
   for (const run of text.runs) {
@@ -56,6 +61,10 @@ function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['font
       if (run.underline || base.underline) {
         node.setRangeTextDecorationStyle(start, end, run.underline?.pattern ?? 'SOLID');
         node.setRangeTextDecorationColor(start, end, { value: run.underline?.color ? paint(run.underline.color) : 'AUTO' });
+        node.setRangeTextDecorationThickness(start, end, run.underline?.thickness === undefined
+          ? { unit: 'AUTO' } : { unit: 'PIXELS', value: run.underline.thickness });
+        node.setRangeTextDecorationOffset(start, end, run.underline?.offset === undefined
+          ? { unit: 'AUTO' } : { unit: 'PIXELS', value: run.underline.offset });
       }
     }
     node.setRangeTextCase(start, end, run.textCase ?? 'ORIGINAL');
@@ -79,7 +88,7 @@ function writeShape(node: ShapeNode, item: Shape, imageHashes: Plan['images'], p
     node.dashPattern = strokeDashPattern(item.stroke.dash?.toLowerCase(), item.stroke.width, item.stroke.dashProfile?.toLowerCase());
     node.strokeWeight = item.stroke.width;
   }
-  if (item.effect) node.effects = [writeEffect(item.effect)];
+  if (item.effects || item.effect) node.effects = (item.effects ?? [item.effect!]).map(writeEffect);
   if (item.image) node.fills = [{
     type: 'IMAGE', scaleMode: item.image.mode, imageHash: imageHashes.get(item.image.id)!,
     ...(item.image.transform && { imageTransform: inverse(item.image.transform) }),
@@ -139,6 +148,7 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
         x = Math.max(x, bounds.x + bounds.width + 80);
       }
     }
+    const storeRecovery = nativeRecoveryWriter(api);
     for (const [index, { kind, slide, series }] of slides.entries()) {
       requireCurrent();
       path = '/canvases/' + index;
@@ -152,7 +162,7 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
       frame.x = x;
       frame.y = center.y;
       x += slide.width + 80;
-      const expected: { path: string; spec: Exclude<Node, { kind: 'group' }>; node: SceneNode }[] = [];
+      const expected: { path: string; spec: Exclude<Node, { kind: 'group' }>; node: SceneNode; recoveryNode?: SceneNode }[] = [];
       const create = (item: Node, at: string): SceneNode => {
         path = at;
         let node: SceneNode;
@@ -163,6 +173,12 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
           injected('group');
           if (!sameChildren(group, children)) throw new GateError('projection.order', at);
           node = group;
+        } else if (item.kind === 'line' && item.markers && item.stroke) {
+          const { group, shaft } = writeMarkedLine(api, frame, item, item.markers, item.stroke, remember, paint(item.stroke));
+          node = group;
+          injected('append');
+          injected('group');
+          expected.push({ path: at, spec: item, node: shaft, recoveryNode: group });
         } else {
           const leaf = remember(item.kind === 'text' ? api.createText() :
             item.kind === 'ellipse' ? api.createEllipse() : item.kind === 'line' ? api.createLine() : item.kind === 'vector' || item.quadraticCorners ? api.createVector() : api.createRectangle());
@@ -209,11 +225,12 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
       const top = slide.nodes.map((item, i) => create(item, '/canvases/' + index + '/nodes/' + i));
       if (!sameChildren(frame, top)) throw new GateError('projection.order', '/canvases/' + index);
       const toCanvas = inverse(frame.absoluteTransform);
-      for (const { path, spec, node } of expected) {
+      for (const { path, spec, node, recoveryNode } of expected) {
         if (Math.abs(node.width - spec.w) > 0.02 || Math.abs(node.height - spec.h) > 0.02 ||
             !projectionMatches(spec.transform, multiply(toCanvas, node.absoluteTransform), spec.w, spec.h)) {
           throw new GateError('projection.host-transform', path, undefined, spec.name);
         }
+        if (spec.extensions?.kartochnaya?.version === 2) storeRecovery(recoveryNode ?? node, packetRecovery(spec));
       }
     }
     requireCurrent();

@@ -106,13 +106,13 @@ test('missing faces use loadable Roboto styles and retain explicit overrides', a
   assert.deepEqual((await unavailable.check([], signal)).missing.map(entry => entry.face), [from]);
 });
 
-test('reopened Roboto text accepts only confirmed named face axes', async () => {
+test('reopened Roboto text distinguishes confirmed named face axes from custom values', async () => {
   const face = { family: 'Roboto', style: 'Bold Italic' };
   const host = mockHost({ fontNames: [face] });
   const named = exportFontChecks(host.api);
   named.read({ ...face, variationSettings: { wght: 700, wdth: 100 } }, '/font');
-  await named.verify();
+  assert.deepEqual(await named.verify(), []);
   const altered = exportFontChecks(host.api);
   altered.read({ ...face, variationSettings: { wght: 725, wdth: 100 } }, '/font');
-  await assert.rejects(altered.verify(), { code: 'export.font-axes' });
+  assert.deepEqual((await altered.verify()).map(d => d.code), ['export.font-axes']);
 });

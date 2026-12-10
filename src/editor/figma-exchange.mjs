@@ -1,10 +1,14 @@
 import { planKartochnayaImport, stageKartochnayaDocuments, exchangeFontKey } from '../exchange/adapters/kartochnaya-import.mjs';
-import { describeExchangeDiagnostic } from '../exchange/adapters/kartochnaya-diagnostics.mjs';
+import { describeExchangeDiagnostic, exchangeDiagnosticLevel } from '../exchange/adapters/kartochnaya-diagnostics.mjs';
 import { createBrowserExchangeFonts } from '../exchange/adapters/browser-fonts.mjs';
 import { validateBrowserRaster } from '../exchange/adapters/browser-raster.mjs';
 import { robotoFallbacks } from '../exchange/font-fallback.mjs';
 
-const MiB = 1024 ** 2;
+function formatExchangeSize(bytes) {
+  const mib = bytes / 1024 ** 2;
+  const format = new Intl.NumberFormat('ru', { maximumFractionDigits: 1 });
+  return mib < .1 ? format.format(bytes / 1024) + ' КиБ' : format.format(mib) + ' МиБ';
+}
 const errorText = {
   ConstraintError: 'Занят идентификатор нового документа. Повторите импорт.',
   QuotaExceededError: 'В браузере недостаточно места для новых документов.',
@@ -14,7 +18,7 @@ const errorText = {
 
 export function installFigmaExchange({
   getProjects, getFonts, getProjectId, getContext, getReservedIds, generateId,
-  createExport, exportSlideCount, saveDocuments, publishDocuments, openDocument, download, report,
+  canImport, createExport, exportSlideCount, saveDocuments, publishDocuments, openDocument, download, report,
 }) {
   const get = id => document.getElementById(id);
   const dialog = get('figmaExchangeDialog');
@@ -53,7 +57,8 @@ export function installFigmaExchange({
       vector: 'вектор', line: 'линия', image: 'фото', raster: 'растр', group: 'группа' };
     for (const entry of diagnostics) {
       const reason = describeExchangeDiagnostic({ ...entry, layerName: undefined });
-      const heading = entry.severity === 'warning' ? 'Предупреждение' : 'Отказ';
+      const level = exchangeDiagnosticLevel(entry);
+      const heading = level === 'info' ? 'Сведения' : level === 'warning' ? 'Предупреждение' : 'Ошибка';
       const label = entry.layerName && ('«' + entry.layerName + '»' +
         (layerTypes[entry.layerType] ? ' (' + layerTypes[entry.layerType] + ')' : ''));
       const key = heading + ' · ' + reason;
@@ -81,6 +86,16 @@ export function installFigmaExchange({
     if (error.diagnostic) {
       showDiagnostics([error.diagnostic]);
       status.textContent = describeExchangeDiagnostic(error.diagnostic);
+      if (['version.unsupported', 'capability.unsupported'].includes(error.diagnostic.code)) {
+        const detail = {};
+        document.dispatchEvent(new CustomEvent('karto-exchange-reader-unsupported', { detail }));
+        if (detail.update) {
+          item(issues, 'li', 'Доступно обновление КАРТОЧНОЙ. После обновления выберите файл ещё раз.');
+          const update = item(issues.lastElementChild, 'button', 'Обновить');
+          update.type = 'button';
+          update.onclick = detail.update;
+        }
+      }
     } else {
       status.textContent = errorText[error.name] ?? 'Операцию не удалось завершить. Попробуйте ещё раз.';
       showDiagnostics([{ severity: 'error', code: error.name || 'Error', detail: error.message }]);
@@ -205,7 +220,7 @@ export function installFigmaExchange({
       confirm.textContent = 'Импортировать';
       updateConfirm();
       status.textContent = (missing.length && !choices.length ? 'Загрузите шрифт в разделе «Мои шрифты» и откройте файл снова. ' : '') +
-        `Размер после подготовки — до ${(plan.estimate.storedBytes / MiB).toFixed(1)} МиБ.`;
+        `Размер после подготовки — до ${formatExchangeSize(plan.estimate.storedBytes)}.`;
 
       confirm.onclick = async () => {
         if (!current(session) || session.phase !== 'review' || confirm.disabled) return;
@@ -273,7 +288,7 @@ export function installFigmaExchange({
         for (const { name, width, height } of result.slides) {
           item(summary, 'li', name + ' · ' + width + ' × ' + height);
         }
-        status.textContent = result.name + ' готов к скачиванию.';
+        status.textContent = result.name + ' · ' + formatExchangeSize(result.bytes.byteLength) + ' · Готово к скачиванию.';
         confirm.disabled = confirm.hidden = false;
         confirm.textContent = 'Скачать .kartofx';
         confirm.onclick = () => {
@@ -287,12 +302,17 @@ export function installFigmaExchange({
     void prepare();
   }
 
+  function openImport(file) {
+    if (active) { report('Завершите или отмените текущую операцию с Figma'); return; }
+    if (canImport()) void importFile(file);
+  }
   input.onchange = () => {
     const file = input.files[0];
     input.value = '';
-    if (file) void importFile(file);
+    if (file) openImport(file);
   };
   return {
+    openImport,
     chooseFile() { if (!active) input.click(); },
     exportFile() { if (!active) void exportFile(); else report('Операция с Figma уже открыта'); },
   };

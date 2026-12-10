@@ -1,0 +1,5521 @@
+{
+  "engine": "firefox",
+  "browser": "157.0",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "headless": true,
+  "photoMode": "shared",
+  "results": [
+    {
+      "variant": "A",
+      "count": 1,
+      "modelBytes": 4396609,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 255,
+        "toFrame": 313,
+        "totals": {
+          "element": {
+            "calls": 34,
+            "ms": 57
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 17
+          },
+          "document": {
+            "calls": 3,
+            "ms": 19
+          }
+        },
+        "surfaces": 8,
+        "surfaceBytes": 52992,
+        "imageCreations": 2,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 8793086,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 13,
+        "toFrame": 102,
+        "totals": {
+          "element": {
+            "calls": 4,
+            "ms": 9
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 9
+          },
+          "document": {
+            "calls": 1,
+            "ms": 11
+          }
+        },
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 17586148,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          103.26000000000022,
+          62.440000000000055,
+          49.45999999999958,
+          66.54000000000042,
+          99.75999999999976,
+          100.2800000000002,
+          88.39999999999964,
+          32.600000000000364,
+          17.399999999999636,
+          63.68000000000029
+        ],
+        "inputToFrame": [
+          116,
+          51,
+          51,
+          60,
+          99,
+          104,
+          92,
+          26,
+          62,
+          22
+        ],
+        "totals": {
+          "element": {
+            "calls": 44,
+            "ms": 138
+          },
+          "stack": {
+            "calls": 11,
+            "ms": 141
+          },
+          "document": {
+            "calls": 11,
+            "ms": 159
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 13189611,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 59,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 82,
+        "toFrame": 112,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 8
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 8
+          },
+          "document": {
+            "calls": 1,
+            "ms": 9
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 19872,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 264,
+        "toFrame": 276,
+        "totals": {
+          "element": {
+            "calls": 8,
+            "ms": 14
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 14
+          },
+          "document": {
+            "calls": 2,
+            "ms": 15
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 13189642,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 86,
+        "toFrame": 94,
+        "totals": {
+          "element": {
+            "calls": 8,
+            "ms": 7
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 7
+          },
+          "document": {
+            "calls": 2,
+            "ms": 8
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 13189660,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 150,
+        "toFrame": 244,
+        "totals": {
+          "element": {
+            "calls": 11,
+            "ms": 21
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 19
+          },
+          "document": {
+            "calls": 2,
+            "ms": 37
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 52272,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 4396549,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 118,
+        "toFrame": 149,
+        "totals": {
+          "element": {
+            "calls": 11,
+            "ms": 15
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 11
+          },
+          "document": {
+            "calls": 2,
+            "ms": 15
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 52272,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 4396551,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 460,
+        "toFrame": 464,
+        "totals": {
+          "element": {
+            "calls": 4,
+            "ms": 46
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 46
+          },
+          "document": {
+            "calls": 1,
+            "ms": 62
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 16000000,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 17586204,
+        "longTasks": null
+      },
+      "switchBoard": false
+    },
+    {
+      "variant": "A",
+      "count": 5,
+      "modelBytes": 13189577,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 269,
+        "toFrame": 369,
+        "totals": {
+          "element": {
+            "calls": 46,
+            "ms": 92
+          },
+          "stack": {
+            "calls": 6,
+            "ms": 82
+          },
+          "document": {
+            "calls": 6,
+            "ms": 85
+          }
+        },
+        "surfaces": 10,
+        "surfaceBytes": 3329792,
+        "imageCreations": 2,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 26378734,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 11,
+        "toFrame": 20,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 10
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 10
+          },
+          "document": {
+            "calls": 3,
+            "ms": 11
+          }
+        },
+        "surfaces": 2,
+        "surfaceBytes": 64800,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 52757444,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          65.7199999999998,
+          16.68000000000029,
+          32.879999999999654,
+          301.8600000000006,
+          54.11999999999989,
+          16.23999999999978,
+          17.079999999999927,
+          60.779999999999745,
+          33.340000000000146,
+          67.48000000000047
+        ],
+        "inputToFrame": [
+          62,
+          20,
+          32,
+          303,
+          46,
+          16,
+          18,
+          81,
+          35,
+          57
+        ],
+        "totals": {
+          "element": {
+            "calls": 48,
+            "ms": 70
+          },
+          "stack": {
+            "calls": 12,
+            "ms": 73
+          },
+          "document": {
+            "calls": 12,
+            "ms": 123
+          }
+        },
+        "surfaces": 2,
+        "surfaceBytes": 1670800,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 39568083,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 23,
+        "totals": {
+          "element": {
+            "calls": 4,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 3
+          },
+          "document": {
+            "calls": 1,
+            "ms": 4
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 77,
+        "toFrame": 89,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 5
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 6
+          },
+          "document": {
+            "calls": 1,
+            "ms": 8
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 19872,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 871,
+        "toFrame": 887,
+        "totals": {
+          "element": {
+            "calls": 8,
+            "ms": 48
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 48
+          },
+          "document": {
+            "calls": 2,
+            "ms": 50
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 39568114,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 481,
+        "toFrame": 497,
+        "totals": {
+          "element": {
+            "calls": 8,
+            "ms": 20
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 21
+          },
+          "document": {
+            "calls": 2,
+            "ms": 21
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 39568132,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 211,
+        "toFrame": 234,
+        "totals": {
+          "element": {
+            "calls": 15,
+            "ms": 21
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 19
+          },
+          "document": {
+            "calls": 3,
+            "ms": 21
+          }
+        },
+        "surfaces": 5,
+        "surfaceBytes": 1690672,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 13189373,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 195,
+        "toFrame": 230,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 24
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 22
+          },
+          "document": {
+            "calls": 4,
+            "ms": 30
+          }
+        },
+        "surfaces": 6,
+        "surfaceBytes": 1723072,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 13189375,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 317,
+        "toFrame": 829,
+        "totals": {
+          "element": {
+            "calls": 16,
+            "ms": 22
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 22
+          },
+          "document": {
+            "calls": 4,
+            "ms": 38
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 16097200,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 52757500,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 41,
+        "toFrame": 64,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 18
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 15
+          },
+          "document": {
+            "calls": 4,
+            "ms": 18
+          }
+        },
+        "surfaces": 6,
+        "surfaceBytes": 1723072,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "A",
+      "count": 10,
+      "modelBytes": 24180789,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 226,
+        "toFrame": 274,
+        "totals": {
+          "element": {
+            "calls": 34,
+            "ms": 18
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 4
+          },
+          "document": {
+            "calls": 3,
+            "ms": 5
+          }
+        },
+        "surfaces": 8,
+        "surfaceBytes": 52992,
+        "imageCreations": 2,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 48360797,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 9,
+        "toFrame": 15,
+        "totals": {
+          "element": {
+            "calls": 16,
+            "ms": 46
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 46
+          },
+          "document": {
+            "calls": 4,
+            "ms": 48
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 97200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          48.14000000000033,
+          16.559999999999945,
+          16.779999999999745,
+          33.340000000000146,
+          49.88000000000011,
+          16.09999999999991,
+          17.559999999999945,
+          49.679999999999836,
+          16.080000000000382,
+          383.98
+        ],
+        "inputToFrame": [
+          49,
+          20,
+          16,
+          55,
+          16,
+          32,
+          8,
+          54,
+          7,
+          397
+        ],
+        "totals": {
+          "element": {
+            "calls": 56,
+            "ms": 45
+          },
+          "stack": {
+            "calls": 14,
+            "ms": 47
+          },
+          "document": {
+            "calls": 14,
+            "ms": 94
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 1735600,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 72541179,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 17,
+        "totals": {
+          "element": {
+            "calls": 4,
+            "ms": 6
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 6
+          },
+          "document": {
+            "calls": 1,
+            "ms": 7
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 41,
+        "toFrame": 104,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 6
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 6
+          },
+          "document": {
+            "calls": 1,
+            "ms": 8
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 19872,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 614,
+        "toFrame": 620,
+        "totals": {
+          "element": {
+            "calls": 8,
+            "ms": 16
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 16
+          },
+          "document": {
+            "calls": 2,
+            "ms": 17
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 72541209,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 641,
+        "toFrame": 653,
+        "totals": {
+          "element": {
+            "calls": 8,
+            "ms": 15
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 16
+          },
+          "document": {
+            "calls": 2,
+            "ms": 17
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 72541227,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 334,
+        "toFrame": 422,
+        "totals": {
+          "element": {
+            "calls": 15,
+            "ms": 36
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 29
+          },
+          "document": {
+            "calls": 3,
+            "ms": 34
+          }
+        },
+        "surfaces": 5,
+        "surfaceBytes": 1690672,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 24180405,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 182,
+        "toFrame": 201,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 12
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 10
+          },
+          "document": {
+            "calls": 4,
+            "ms": 12
+          }
+        },
+        "surfaces": 6,
+        "surfaceBytes": 1723072,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 24180407,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 179,
+        "toFrame": 190,
+        "totals": {
+          "element": {
+            "calls": 16,
+            "ms": 22
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 23
+          },
+          "document": {
+            "calls": 4,
+            "ms": 31
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 16097200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 285,
+        "toFrame": 457,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 149
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 146
+          },
+          "document": {
+            "calls": 4,
+            "ms": 148
+          }
+        },
+        "surfaces": 6,
+        "surfaceBytes": 1723072,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 24180406,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "A",
+      "count": 20,
+      "modelBytes": 46163219,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 1687,
+        "toFrame": 1699,
+        "totals": {
+          "element": {
+            "calls": 34,
+            "ms": 90
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 13
+          },
+          "document": {
+            "calls": 3,
+            "ms": 14
+          }
+        },
+        "surfaces": 8,
+        "surfaceBytes": 52992,
+        "imageCreations": 2,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 92324937,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 7,
+        "toFrame": 13,
+        "totals": {
+          "element": {
+            "calls": 16,
+            "ms": 6
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 6
+          },
+          "document": {
+            "calls": 4,
+            "ms": 6
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 97200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          17.159999999999854,
+          16.18000000000029,
+          53.07999999999993,
+          16.23999999999978,
+          17.099999999999454,
+          1635.1800000000003,
+          49.5,
+          79.30000000000018,
+          16.079999999999927,
+          84.0600000000004
+        ],
+        "inputToFrame": [
+          25,
+          20,
+          44,
+          20,
+          16,
+          1632,
+          75,
+          61,
+          24,
+          77
+        ],
+        "totals": {
+          "element": {
+            "calls": 56,
+            "ms": 65
+          },
+          "stack": {
+            "calls": 14,
+            "ms": 66
+          },
+          "document": {
+            "calls": 14,
+            "ms": 83
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 1735600,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 184649852,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 51,
+        "totals": {
+          "element": {
+            "calls": 4,
+            "ms": 11
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 11
+          },
+          "document": {
+            "calls": 1,
+            "ms": 12
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 78,
+        "toFrame": 100,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 6
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 6
+          },
+          "document": {
+            "calls": 1,
+            "ms": 8
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 19872,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 831,
+        "toFrame": 904,
+        "totals": {
+          "element": {
+            "calls": 8,
+            "ms": 67
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 68
+          },
+          "document": {
+            "calls": 2,
+            "ms": 69
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 230812369,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 971,
+        "toFrame": 990,
+        "totals": {
+          "element": {
+            "calls": 8,
+            "ms": 14
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 14
+          },
+          "document": {
+            "calls": 2,
+            "ms": 16
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 415462291,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 234,
+        "toFrame": 292,
+        "totals": {
+          "element": {
+            "calls": 15,
+            "ms": 54
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 52
+          },
+          "document": {
+            "calls": 3,
+            "ms": 52
+          }
+        },
+        "surfaces": 5,
+        "surfaceBytes": 1690672,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 184649908,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 197,
+        "toFrame": 247,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 47
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 43
+          },
+          "document": {
+            "calls": 4,
+            "ms": 44
+          }
+        },
+        "surfaces": 6,
+        "surfaceBytes": 1723072,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 138487431,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 169,
+        "toFrame": 181,
+        "totals": {
+          "element": {
+            "calls": 16,
+            "ms": 17
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 17
+          },
+          "document": {
+            "calls": 4,
+            "ms": 23
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 16097200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 92324954,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 249,
+        "toFrame": 268,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 32
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 31
+          },
+          "document": {
+            "calls": 4,
+            "ms": 32
+          }
+        },
+        "surfaces": 6,
+        "surfaceBytes": 1723072,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 46162476,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "B",
+      "count": 1,
+      "modelBytes": 96963,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 159,
+        "toFrame": 167,
+        "totals": {
+          "element": {
+            "calls": 46,
+            "ms": 12
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 68
+          },
+          "document": {
+            "calls": 3,
+            "ms": 69
+          }
+        },
+        "surfaces": 28,
+        "surfaceBytes": 9212728,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 193794,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 44,
+        "toFrame": 49,
+        "totals": {
+          "element": {
+            "calls": 3,
+            "ms": 8
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 39
+          },
+          "document": {
+            "calls": 1,
+            "ms": 41
+          }
+        },
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          17.16000000000031,
+          33.379999999999654,
+          37.5,
+          49.42000000000007,
+          66.63999999999987,
+          33.88000000000011,
+          80.53999999999996,
+          15.920000000000073,
+          65.15999999999985,
+          33.2800000000002
+        ],
+        "inputToFrame": [
+          25,
+          28,
+          54,
+          39,
+          65,
+          36,
+          78,
+          23,
+          66,
+          20
+        ],
+        "totals": {
+          "element": {
+            "calls": 33,
+            "ms": 44
+          },
+          "stack": {
+            "calls": 11,
+            "ms": 223
+          },
+          "document": {
+            "calls": 11,
+            "ms": 232
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 678237,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 18,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 96,
+        "toFrame": 166,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 4
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 15
+          },
+          "document": {
+            "calls": 1,
+            "ms": 16
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 64,
+        "toFrame": 89,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 42
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 60
+          },
+          "document": {
+            "calls": 2,
+            "ms": 61
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 290704,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 59,
+        "toFrame": 68,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 50
+          },
+          "document": {
+            "calls": 2,
+            "ms": 56
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 290722,
+        "longTasks": null
+      },
+      "moveEffect": {
+        "label": "move effect",
+        "js": 82,
+        "toFrame": 94,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 14
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 80
+          },
+          "document": {
+            "calls": 2,
+            "ms": 81
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 2132568,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 290722,
+        "longTasks": null
+      },
+      "radius": {
+        "label": "effect radius",
+        "js": 25,
+        "toFrame": 49,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 7
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 26
+          },
+          "document": {
+            "calls": 2,
+            "ms": 26
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 290722,
+        "longTasks": null
+      },
+      "opacity": {
+        "label": "effect opacity",
+        "js": 40,
+        "toFrame": 317,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 6
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 89
+          },
+          "document": {
+            "calls": 2,
+            "ms": 92
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 290722,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 112,
+        "toFrame": 178,
+        "totals": {
+          "element": {
+            "calls": 16,
+            "ms": 6
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 33
+          },
+          "document": {
+            "calls": 2,
+            "ms": 33
+          }
+        },
+        "surfaces": 12,
+        "surfaceBytes": 1101808,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 96905,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 88,
+        "toFrame": 104,
+        "totals": {
+          "element": {
+            "calls": 16,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 14
+          },
+          "document": {
+            "calls": 2,
+            "ms": 15
+          }
+        },
+        "surfaces": 12,
+        "surfaceBytes": 1101808,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 96905,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 1442,
+        "toFrame": 1481,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 55
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 982
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 1111
+          },
+          "document": {
+            "calls": 1,
+            "ms": 1134
+          }
+        },
+        "surfaces": 29,
+        "surfaceBytes": 257237336,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 7,
+        "serializedDocumentChars": 387620,
+        "longTasks": null
+      },
+      "switchBoard": false
+    },
+    {
+      "variant": "B",
+      "count": 5,
+      "modelBytes": 290639,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 116,
+        "toFrame": 129,
+        "totals": {
+          "element": {
+            "calls": 46,
+            "ms": 5
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 96
+          },
+          "document": {
+            "calls": 3,
+            "ms": 96
+          }
+        },
+        "surfaces": 28,
+        "surfaceBytes": 9212728,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 580858,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 11,
+        "toFrame": 18,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 8
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 194
+          },
+          "document": {
+            "calls": 4,
+            "ms": 194
+          }
+        },
+        "surfaces": 17,
+        "surfaceBytes": 9217192,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 7,
+        "serializedDocumentChars": 1161692,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          53.940000000000055,
+          33.340000000000146,
+          66.69999999999982,
+          16.68000000000029,
+          16.559999999999945,
+          16.09999999999991,
+          66.01999999999998,
+          232.55999999999995,
+          65.46000000000004,
+          32.820000000000164
+        ],
+        "inputToFrame": [
+          67,
+          24,
+          66,
+          13,
+          25,
+          11,
+          294,
+          12,
+          68,
+          68
+        ],
+        "totals": {
+          "element": {
+            "calls": 53,
+            "ms": 98
+          },
+          "stack": {
+            "calls": 13,
+            "ms": 478
+          },
+          "document": {
+            "calls": 13,
+            "ms": 490
+          }
+        },
+        "surfaces": 31,
+        "surfaceBytes": 19943184,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 14,
+        "serializedDocumentChars": 871269,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 24,
+        "totals": {
+          "element": {
+            "calls": 3,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 7
+          },
+          "document": {
+            "calls": 1,
+            "ms": 8
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 30,
+        "toFrame": 40,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 6
+          },
+          "document": {
+            "calls": 1,
+            "ms": 7
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 17,
+        "toFrame": 23,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 12
+          },
+          "document": {
+            "calls": 2,
+            "ms": 13
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 871300,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 41,
+        "toFrame": 45,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 36
+          },
+          "document": {
+            "calls": 2,
+            "ms": 36
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 871318,
+        "longTasks": null
+      },
+      "moveEffect": {
+        "label": "move effect",
+        "js": 312,
+        "toFrame": 316,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 308
+          },
+          "document": {
+            "calls": 2,
+            "ms": 308
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 2132568,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 871318,
+        "longTasks": null
+      },
+      "radius": {
+        "label": "effect radius",
+        "js": 26,
+        "toFrame": 42,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 5
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 23
+          },
+          "document": {
+            "calls": 2,
+            "ms": 23
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 871318,
+        "longTasks": null
+      },
+      "opacity": {
+        "label": "effect opacity",
+        "js": 39,
+        "toFrame": 86,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 27
+          },
+          "document": {
+            "calls": 2,
+            "ms": 27
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 871318,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 98,
+        "toFrame": 163,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 5
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 64
+          },
+          "document": {
+            "calls": 3,
+            "ms": 66
+          }
+        },
+        "surfaces": 13,
+        "surfaceBytes": 2740208,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 290437,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 90,
+        "toFrame": 155,
+        "totals": {
+          "element": {
+            "calls": 22,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 67
+          },
+          "document": {
+            "calls": 4,
+            "ms": 68
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 2772608,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 290437,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 1584,
+        "toFrame": 1792,
+        "totals": {
+          "element": {
+            "calls": 33,
+            "ms": 32
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 1598
+          },
+          "document": {
+            "calls": 4,
+            "ms": 1655
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 1156
+          }
+        },
+        "surfaces": 60,
+        "surfaceBytes": 275574520,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 1161748,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 302,
+        "toFrame": 547,
+        "totals": {
+          "element": {
+            "calls": 42,
+            "ms": 54
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 606
+          },
+          "document": {
+            "calls": 4,
+            "ms": 608
+          }
+        },
+        "surfaces": 54,
+        "surfaceBytes": 28043528,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 871308,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "B",
+      "count": 10,
+      "modelBytes": 532736,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 269,
+        "toFrame": 288,
+        "totals": {
+          "element": {
+            "calls": 46,
+            "ms": 15
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 195
+          },
+          "document": {
+            "calls": 3,
+            "ms": 195
+          }
+        },
+        "surfaces": 28,
+        "surfaceBytes": 9212728,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 1064691,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 17,
+        "toFrame": 25,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 11
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 22
+          },
+          "document": {
+            "calls": 4,
+            "ms": 24
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 97200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1597020,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          63.340000000000146,
+          219.4399999999996,
+          33.48000000000002,
+          50.42000000000007,
+          16.66000000000031,
+          82.29999999999973,
+          99.07999999999993,
+          302.0800000000004,
+          33.31999999999971,
+          63.98000000000002
+        ],
+        "inputToFrame": [
+          69,
+          220,
+          31,
+          53,
+          20,
+          103,
+          319,
+          59,
+          31,
+          65
+        ],
+        "totals": {
+          "element": {
+            "calls": 56,
+            "ms": 96
+          },
+          "stack": {
+            "calls": 14,
+            "ms": 601
+          },
+          "document": {
+            "calls": 14,
+            "ms": 614
+          }
+        },
+        "surfaces": 32,
+        "surfaceBytes": 19975584,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 14,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 2,
+        "toFrame": 30,
+        "totals": {
+          "element": {
+            "calls": 3,
+            "ms": 0
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 10
+          },
+          "document": {
+            "calls": 1,
+            "ms": 11
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 210,
+        "toFrame": 228,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 5
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 18
+          },
+          "document": {
+            "calls": 1,
+            "ms": 83
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 33,
+        "toFrame": 42,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 5
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 14
+          },
+          "document": {
+            "calls": 2,
+            "ms": 14
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1597050,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 273,
+        "toFrame": 287,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 19
+          },
+          "document": {
+            "calls": 2,
+            "ms": 19
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1597068,
+        "longTasks": null
+      },
+      "moveEffect": {
+        "label": "move effect",
+        "js": 50,
+        "toFrame": 60,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 46
+          },
+          "document": {
+            "calls": 2,
+            "ms": 46
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 2132568,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 1597068,
+        "longTasks": null
+      },
+      "radius": {
+        "label": "effect radius",
+        "js": 81,
+        "toFrame": 91,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 15
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 70
+          },
+          "document": {
+            "calls": 2,
+            "ms": 70
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 1597068,
+        "longTasks": null
+      },
+      "opacity": {
+        "label": "effect opacity",
+        "js": 403,
+        "toFrame": 551,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 4
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 103
+          },
+          "document": {
+            "calls": 2,
+            "ms": 114
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 1597068,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 142,
+        "toFrame": 224,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 6
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 57
+          },
+          "document": {
+            "calls": 3,
+            "ms": 59
+          }
+        },
+        "surfaces": 13,
+        "surfaceBytes": 2740208,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 532354,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 105,
+        "toFrame": 142,
+        "totals": {
+          "element": {
+            "calls": 22,
+            "ms": 13
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 74
+          },
+          "document": {
+            "calls": 4,
+            "ms": 75
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 2772608,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 532354,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 1722,
+        "toFrame": 1915,
+        "totals": {
+          "element": {
+            "calls": 33,
+            "ms": 83
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 1477
+          },
+          "document": {
+            "calls": 4,
+            "ms": 1530
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 983
+          }
+        },
+        "surfaces": 60,
+        "surfaceBytes": 275574520,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 2129416,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 203,
+        "toFrame": 388,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 45
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 525
+          },
+          "document": {
+            "calls": 3,
+            "ms": 526
+          }
+        },
+        "surfaces": 53,
+        "surfaceBytes": 26405128,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "B",
+      "count": 20,
+      "modelBytes": 1016936,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 495,
+        "toFrame": 761,
+        "totals": {
+          "element": {
+            "calls": 46,
+            "ms": 14
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 135
+          },
+          "document": {
+            "calls": 3,
+            "ms": 136
+          }
+        },
+        "surfaces": 28,
+        "surfaceBytes": 9212728,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 2032371,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 9,
+        "toFrame": 14,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 8
+          },
+          "document": {
+            "calls": 4,
+            "ms": 9
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 97200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          33.340000000000146,
+          117.21999999999935,
+          54.220000000000255,
+          33.220000000000255,
+          45.92000000000007,
+          16.099999999999454,
+          33.57999999999993,
+          267.0600000000004,
+          17.199999999999818,
+          70.53999999999996
+        ],
+        "inputToFrame": [
+          31,
+          141,
+          29,
+          23,
+          56,
+          14,
+          276,
+          18,
+          26,
+          63
+        ],
+        "totals": {
+          "element": {
+            "calls": 56,
+            "ms": 16
+          },
+          "stack": {
+            "calls": 14,
+            "ms": 412
+          },
+          "document": {
+            "calls": 14,
+            "ms": 424
+          }
+        },
+        "surfaces": 32,
+        "surfaceBytes": 19975584,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 14,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 17,
+        "totals": {
+          "element": {
+            "calls": 3,
+            "ms": 0
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 5
+          },
+          "document": {
+            "calls": 1,
+            "ms": 5
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 28,
+        "toFrame": 39,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 5
+          },
+          "document": {
+            "calls": 1,
+            "ms": 7
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 29,
+        "toFrame": 34,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 10
+          },
+          "document": {
+            "calls": 2,
+            "ms": 12
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 3048570,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 78,
+        "toFrame": 85,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 10
+          },
+          "document": {
+            "calls": 2,
+            "ms": 10
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 3048588,
+        "longTasks": null
+      },
+      "moveEffect": {
+        "label": "move effect",
+        "js": 75,
+        "toFrame": 84,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 24
+          },
+          "document": {
+            "calls": 2,
+            "ms": 25
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 2132568,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 3048588,
+        "longTasks": null
+      },
+      "radius": {
+        "label": "effect radius",
+        "js": 60,
+        "toFrame": 65,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 11
+          },
+          "document": {
+            "calls": 2,
+            "ms": 11
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 3048588,
+        "longTasks": null
+      },
+      "opacity": {
+        "label": "effect opacity",
+        "js": 162,
+        "toFrame": 173,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 55
+          },
+          "document": {
+            "calls": 2,
+            "ms": 56
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 3048588,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 116,
+        "toFrame": 494,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 83
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 192
+          },
+          "document": {
+            "calls": 3,
+            "ms": 196
+          }
+        },
+        "surfaces": 13,
+        "surfaceBytes": 2740208,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 1016194,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 287,
+        "toFrame": 366,
+        "totals": {
+          "element": {
+            "calls": 22,
+            "ms": 8
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 74
+          },
+          "document": {
+            "calls": 4,
+            "ms": 75
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 2772608,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 1,
+        "serializedDocumentChars": 7113358,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 4781,
+        "toFrame": 5395,
+        "totals": {
+          "element": {
+            "calls": 33,
+            "ms": 299
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 4837
+          },
+          "document": {
+            "calls": 4,
+            "ms": 4847
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 3071
+          }
+        },
+        "surfaces": 60,
+        "surfaceBytes": 275574520,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 4064776,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 168,
+        "toFrame": 360,
+        "totals": {
+          "element": {
+            "calls": 42,
+            "ms": 19
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 506
+          },
+          "document": {
+            "calls": 4,
+            "ms": 506
+          }
+        },
+        "surfaces": 54,
+        "surfaceBytes": 28043528,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 4064775,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "C",
+      "count": 1,
+      "modelBytes": 99608,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 143,
+        "toFrame": 150,
+        "totals": {
+          "element": {
+            "calls": 46,
+            "ms": 8
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 88
+          },
+          "document": {
+            "calls": 3,
+            "ms": 88
+          }
+        },
+        "surfaces": 28,
+        "surfaceBytes": 9212728,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 199039,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 8,
+        "toFrame": 35,
+        "totals": {
+          "element": {
+            "calls": 3,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 5
+          },
+          "document": {
+            "calls": 1,
+            "ms": 5
+          }
+        },
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          16.100000000000136,
+          50.63999999999987,
+          16.539999999999964,
+          16.980000000000018,
+          16.660000000000082,
+          49.83999999999992,
+          16.12000000000012,
+          17.199999999999818,
+          33.320000000000164,
+          73.25999999999999
+        ],
+        "inputToFrame": [
+          19,
+          51,
+          20,
+          11,
+          25,
+          45,
+          30,
+          10,
+          21,
+          370
+        ],
+        "totals": {
+          "element": {
+            "calls": 33,
+            "ms": 17
+          },
+          "stack": {
+            "calls": 11,
+            "ms": 305
+          },
+          "document": {
+            "calls": 11,
+            "ms": 420
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 696752,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 49,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 23,
+        "toFrame": 38,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 4
+          },
+          "document": {
+            "calls": 1,
+            "ms": 5
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 9,
+        "toFrame": 25,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 5
+          },
+          "document": {
+            "calls": 2,
+            "ms": 5
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 298596,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 7,
+        "toFrame": 32,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 7
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 11
+          },
+          "document": {
+            "calls": 2,
+            "ms": 11
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 298602,
+        "longTasks": null
+      },
+      "moveEffect": {
+        "label": "move effect",
+        "js": 22,
+        "toFrame": 28,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 19
+          },
+          "document": {
+            "calls": 2,
+            "ms": 20
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 2132568,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 298602,
+        "longTasks": null
+      },
+      "radius": {
+        "label": "effect radius",
+        "js": 14,
+        "toFrame": 18,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 11
+          },
+          "document": {
+            "calls": 2,
+            "ms": 12
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 298602,
+        "longTasks": null
+      },
+      "opacity": {
+        "label": "effect opacity",
+        "js": 14,
+        "toFrame": 22,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 11
+          },
+          "document": {
+            "calls": 2,
+            "ms": 12
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 298602,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 62,
+        "toFrame": 75,
+        "totals": {
+          "element": {
+            "calls": 16,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 17
+          },
+          "document": {
+            "calls": 2,
+            "ms": 18
+          }
+        },
+        "surfaces": 12,
+        "surfaceBytes": 1101808,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 99538,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 36,
+        "toFrame": 49,
+        "totals": {
+          "element": {
+            "calls": 16,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 15
+          },
+          "document": {
+            "calls": 2,
+            "ms": 16
+          }
+        },
+        "surfaces": 12,
+        "surfaceBytes": 1101808,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 99538,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 789,
+        "toFrame": 793,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 29
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 568
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 620
+          },
+          "document": {
+            "calls": 1,
+            "ms": 636
+          }
+        },
+        "surfaces": 29,
+        "surfaceBytes": 257237336,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 7,
+        "serializedDocumentChars": 696766,
+        "longTasks": null
+      },
+      "switchBoard": false
+    },
+    {
+      "variant": "C",
+      "count": 5,
+      "modelBytes": 298652,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 102,
+        "toFrame": 108,
+        "totals": {
+          "element": {
+            "calls": 46,
+            "ms": 6
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 48
+          },
+          "document": {
+            "calls": 3,
+            "ms": 48
+          }
+        },
+        "surfaces": 28,
+        "surfaceBytes": 9212728,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 596825,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 9,
+        "toFrame": 17,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 8
+          },
+          "document": {
+            "calls": 4,
+            "ms": 12
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 97200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          49.40000000000009,
+          67.57999999999993,
+          17.09999999999991,
+          16.11999999999989,
+          50.039999999999964,
+          16.079999999999927,
+          33.340000000000146,
+          100.09999999999991,
+          50.440000000000055,
+          16.140000000000327
+        ],
+        "inputToFrame": [
+          58,
+          59,
+          13,
+          19,
+          53,
+          12,
+          124,
+          9,
+          55,
+          10
+        ],
+        "totals": {
+          "element": {
+            "calls": 60,
+            "ms": 13
+          },
+          "stack": {
+            "calls": 13,
+            "ms": 319
+          },
+          "document": {
+            "calls": 13,
+            "ms": 326
+          }
+        },
+        "surfaces": 45,
+        "surfaceBytes": 29063176,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 19,
+        "totals": {
+          "element": {
+            "calls": 3,
+            "ms": 0
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 6
+          },
+          "document": {
+            "calls": 1,
+            "ms": 7
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 23,
+        "toFrame": 34,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 5
+          },
+          "document": {
+            "calls": 1,
+            "ms": 6
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 11,
+        "toFrame": 15,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 7
+          },
+          "document": {
+            "calls": 2,
+            "ms": 7
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 895277,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 36,
+        "toFrame": 41,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 25
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 30
+          },
+          "document": {
+            "calls": 2,
+            "ms": 32
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 895283,
+        "longTasks": null
+      },
+      "moveEffect": {
+        "label": "move effect",
+        "js": 25,
+        "toFrame": 29,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 20
+          },
+          "document": {
+            "calls": 2,
+            "ms": 21
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 2132568,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 895283,
+        "longTasks": null
+      },
+      "radius": {
+        "label": "effect radius",
+        "js": 18,
+        "toFrame": 28,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 14
+          },
+          "document": {
+            "calls": 2,
+            "ms": 15
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 895283,
+        "longTasks": null
+      },
+      "opacity": {
+        "label": "effect opacity",
+        "js": 39,
+        "toFrame": 48,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 36
+          },
+          "document": {
+            "calls": 2,
+            "ms": 36
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 895283,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 29,
+        "toFrame": 70,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 45
+          },
+          "document": {
+            "calls": 3,
+            "ms": 46
+          }
+        },
+        "surfaces": 13,
+        "surfaceBytes": 2740208,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 298433,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 68,
+        "toFrame": 90,
+        "totals": {
+          "element": {
+            "calls": 22,
+            "ms": 4
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 58
+          },
+          "document": {
+            "calls": 4,
+            "ms": 59
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 2772608,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 298433,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 695,
+        "toFrame": 788,
+        "totals": {
+          "element": {
+            "calls": 33,
+            "ms": 26
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 577
+          },
+          "document": {
+            "calls": 4,
+            "ms": 583
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 364
+          }
+        },
+        "surfaces": 60,
+        "surfaceBytes": 275574520,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 1193732,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 100,
+        "toFrame": 274,
+        "totals": {
+          "element": {
+            "calls": 42,
+            "ms": 10
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 345
+          },
+          "document": {
+            "calls": 4,
+            "ms": 345
+          }
+        },
+        "surfaces": 54,
+        "surfaceBytes": 28043528,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 895323,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "C",
+      "count": 10,
+      "modelBytes": 547723,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 127,
+        "toFrame": 161,
+        "totals": {
+          "element": {
+            "calls": 46,
+            "ms": 11
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 48
+          },
+          "document": {
+            "calls": 3,
+            "ms": 49
+          }
+        },
+        "surfaces": 28,
+        "surfaceBytes": 9212728,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 1094593,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 7,
+        "toFrame": 13,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 7
+          },
+          "document": {
+            "calls": 4,
+            "ms": 9
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 97200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          103.69999999999982,
+          17.09999999999991,
+          63.58000000000038,
+          16.139999999999873,
+          17.199999999999818,
+          16.200000000000273,
+          68.23999999999978,
+          100.72000000000025,
+          33.899999999999636,
+          46.30000000000018
+        ],
+        "inputToFrame": [
+          102,
+          27,
+          53,
+          21,
+          23,
+          20,
+          155,
+          11,
+          28,
+          58
+        ],
+        "totals": {
+          "element": {
+            "calls": 56,
+            "ms": 11
+          },
+          "stack": {
+            "calls": 14,
+            "ms": 271
+          },
+          "document": {
+            "calls": 14,
+            "ms": 280
+          }
+        },
+        "surfaces": 32,
+        "surfaceBytes": 19975584,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 14,
+        "serializedDocumentChars": 3831212,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 17,
+        "totals": {
+          "element": {
+            "calls": 3,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 13
+          },
+          "document": {
+            "calls": 1,
+            "ms": 14
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 37,
+        "toFrame": 51,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 8
+          },
+          "document": {
+            "calls": 1,
+            "ms": 9
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 18,
+        "toFrame": 23,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 4
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 10
+          },
+          "document": {
+            "calls": 2,
+            "ms": 10
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1641931,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 13,
+        "toFrame": 18,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 7
+          },
+          "document": {
+            "calls": 2,
+            "ms": 9
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1641937,
+        "longTasks": null
+      },
+      "moveEffect": {
+        "label": "move effect",
+        "js": 20,
+        "toFrame": 49,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 0
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 16
+          },
+          "document": {
+            "calls": 2,
+            "ms": 16
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 2132568,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 1641937,
+        "longTasks": null
+      },
+      "radius": {
+        "label": "effect radius",
+        "js": 19,
+        "toFrame": 23,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 10
+          },
+          "document": {
+            "calls": 2,
+            "ms": 10
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 1641937,
+        "longTasks": null
+      },
+      "opacity": {
+        "label": "effect opacity",
+        "js": 42,
+        "toFrame": 46,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 9
+          },
+          "document": {
+            "calls": 2,
+            "ms": 11
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 1641937,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 27,
+        "toFrame": 70,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 16
+          },
+          "document": {
+            "calls": 3,
+            "ms": 17
+          }
+        },
+        "surfaces": 13,
+        "surfaceBytes": 2740208,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 547318,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 63,
+        "toFrame": 92,
+        "totals": {
+          "element": {
+            "calls": 22,
+            "ms": 17
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 37
+          },
+          "document": {
+            "calls": 4,
+            "ms": 39
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 2772608,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 547318,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 557,
+        "toFrame": 662,
+        "totals": {
+          "element": {
+            "calls": 33,
+            "ms": 27
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 537
+          },
+          "document": {
+            "calls": 4,
+            "ms": 580
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 289
+          }
+        },
+        "surfaces": 60,
+        "surfaceBytes": 275574520,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 2189272,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 91,
+        "toFrame": 222,
+        "totals": {
+          "element": {
+            "calls": 42,
+            "ms": 7
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 297
+          },
+          "document": {
+            "calls": 4,
+            "ms": 298
+          }
+        },
+        "surfaces": 54,
+        "surfaceBytes": 28043528,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 2189280,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "C",
+      "count": 20,
+      "modelBytes": 1045565,
+      "pngPixels": "36662c7bce344112adde65b608d429be0e51d34b6eed12cf7801f5a0b7c3d430",
+      "cold": {
+        "label": "open",
+        "js": 115,
+        "toFrame": 122,
+        "totals": {
+          "element": {
+            "calls": 46,
+            "ms": 6
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 89
+          },
+          "document": {
+            "calls": 3,
+            "ms": 90
+          }
+        },
+        "surfaces": 28,
+        "surfaceBytes": 9212728,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 7,
+        "serializedDocumentChars": 2089537,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 8,
+        "toFrame": 13,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 8
+          },
+          "document": {
+            "calls": 4,
+            "ms": 9
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 97200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          147.58000000000015,
+          16.09999999999991,
+          17.09999999999991,
+          16.160000000000082,
+          53.820000000000164,
+          16.09999999999991,
+          17.09999999999991,
+          99.94000000000005,
+          62.559999999999945,
+          33.320000000000164
+        ],
+        "inputToFrame": [
+          139,
+          18,
+          15,
+          29,
+          49,
+          11,
+          112,
+          13,
+          52,
+          34
+        ],
+        "totals": {
+          "element": {
+            "calls": 56,
+            "ms": 16
+          },
+          "stack": {
+            "calls": 14,
+            "ms": 254
+          },
+          "document": {
+            "calls": 14,
+            "ms": 269
+          }
+        },
+        "surfaces": 32,
+        "surfaceBytes": 19975584,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 14,
+        "serializedDocumentChars": 7313516,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 1,
+        "toFrame": 35,
+        "totals": {
+          "element": {
+            "calls": 3,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 11
+          },
+          "document": {
+            "calls": 1,
+            "ms": 12
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 30,
+        "toFrame": 40,
+        "totals": {
+          "element": {
+            "calls": 12,
+            "ms": 5
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 6
+          },
+          "document": {
+            "calls": 1,
+            "ms": 6
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 20,
+        "toFrame": 26,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 6
+          },
+          "document": {
+            "calls": 2,
+            "ms": 6
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 3134347,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 16,
+        "toFrame": 27,
+        "totals": {
+          "element": {
+            "calls": 6,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 12
+          },
+          "document": {
+            "calls": 2,
+            "ms": 12
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 3134353,
+        "longTasks": null
+      },
+      "moveEffect": {
+        "label": "move effect",
+        "js": 53,
+        "toFrame": 59,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 17
+          },
+          "document": {
+            "calls": 2,
+            "ms": 17
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 2132568,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 3134353,
+        "longTasks": null
+      },
+      "radius": {
+        "label": "effect radius",
+        "js": 48,
+        "toFrame": 54,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 37
+          },
+          "document": {
+            "calls": 2,
+            "ms": 37
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 3134353,
+        "longTasks": null
+      },
+      "opacity": {
+        "label": "effect opacity",
+        "js": 22,
+        "toFrame": 28,
+        "totals": {
+          "element": {
+            "calls": 7,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 11
+          },
+          "document": {
+            "calls": 2,
+            "ms": 12
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 1042192,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 3134353,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 29,
+        "toFrame": 48,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 4
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 18
+          },
+          "document": {
+            "calls": 3,
+            "ms": 20
+          }
+        },
+        "surfaces": 13,
+        "surfaceBytes": 2740208,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 1044790,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 283,
+        "toFrame": 326,
+        "totals": {
+          "element": {
+            "calls": 22,
+            "ms": 26
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 88
+          },
+          "document": {
+            "calls": 4,
+            "ms": 91
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 2772608,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 1,
+        "serializedDocumentChars": 1044790,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 768,
+        "toFrame": 871,
+        "totals": {
+          "element": {
+            "calls": 33,
+            "ms": 23
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 774
+          },
+          "document": {
+            "calls": 4,
+            "ms": 791
+          },
+          "blur": {
+            "calls": 7,
+            "ms": 552
+          }
+        },
+        "surfaces": 60,
+        "surfaceBytes": 275574520,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 21,
+        "serializedDocumentChars": 4179160,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 104,
+        "toFrame": 241,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 8
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 291
+          },
+          "document": {
+            "calls": 3,
+            "ms": 294
+          }
+        },
+        "surfaces": 53,
+        "surfaceBytes": 26405128,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 21,
+        "serializedDocumentChars": 3134394,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "D",
+      "count": 1,
+      "modelBytes": 98440,
+      "pngPixels": "5117ccbfb7459518b50c71a21b22ec448303c1348509b1373824d3027c570510",
+      "cold": {
+        "label": "open",
+        "js": 31,
+        "toFrame": 43,
+        "totals": {
+          "element": {
+            "calls": 66,
+            "ms": 19
+          },
+          "stack": {
+            "calls": 5,
+            "ms": 19
+          },
+          "document": {
+            "calls": 5,
+            "ms": 21
+          }
+        },
+        "surfaces": 15,
+        "surfaceBytes": 125136,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 196703,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 4,
+        "toFrame": 6,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 1
+          },
+          "document": {
+            "calls": 1,
+            "ms": 2
+          }
+        },
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          16.480000000000018,
+          49.66000000000008,
+          17.11999999999989,
+          16.74000000000001,
+          16.680000000000064,
+          50.13999999999987,
+          16.080000000000155,
+          16.939999999999827,
+          16.600000000000136,
+          45.75999999999999
+        ],
+        "inputToFrame": [
+          18,
+          55,
+          16,
+          12,
+          18,
+          54,
+          20,
+          15,
+          13,
+          56
+        ],
+        "totals": {
+          "element": {
+            "calls": 100,
+            "ms": 24
+          },
+          "stack": {
+            "calls": 10,
+            "ms": 26
+          },
+          "document": {
+            "calls": 10,
+            "ms": 39
+          }
+        },
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 688576,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 27,
+        "totals": {},
+        "surfaces": 0,
+        "surfaceBytes": 0,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 21,
+        "toFrame": 31,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 2
+          },
+          "document": {
+            "calls": 1,
+            "ms": 3
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 6,
+        "toFrame": 25,
+        "totals": {
+          "element": {
+            "calls": 20,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 3
+          },
+          "document": {
+            "calls": 2,
+            "ms": 3
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 295092,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 5,
+        "toFrame": 36,
+        "totals": {
+          "element": {
+            "calls": 20,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 3
+          },
+          "document": {
+            "calls": 2,
+            "ms": 3
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 295098,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 18,
+        "toFrame": 27,
+        "totals": {
+          "element": {
+            "calls": 29,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 1
+          },
+          "document": {
+            "calls": 2,
+            "ms": 2
+          }
+        },
+        "surfaces": 10,
+        "surfaceBytes": 92016,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 98368,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 16,
+        "toFrame": 26,
+        "totals": {
+          "element": {
+            "calls": 29,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 2
+          },
+          "document": {
+            "calls": 2,
+            "ms": 2
+          }
+        },
+        "surfaces": 10,
+        "surfaceBytes": 92016,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 98370,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 152,
+        "toFrame": 152,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 5
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 5
+          },
+          "document": {
+            "calls": 1,
+            "ms": 60
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 16000000,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "switchBoard": false
+    },
+    {
+      "variant": "D",
+      "count": 5,
+      "modelBytes": 295162,
+      "pngPixels": "5117ccbfb7459518b50c71a21b22ec448303c1348509b1373824d3027c570510",
+      "cold": {
+        "label": "open",
+        "js": 38,
+        "toFrame": 55,
+        "totals": {
+          "element": {
+            "calls": 76,
+            "ms": 13
+          },
+          "stack": {
+            "calls": 6,
+            "ms": 13
+          },
+          "document": {
+            "calls": 6,
+            "ms": 22
+          }
+        },
+        "surfaces": 16,
+        "surfaceBytes": 3369536,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 589843,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 32,
+        "toFrame": 36,
+        "totals": {
+          "element": {
+            "calls": 40,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 3
+          },
+          "document": {
+            "calls": 4,
+            "ms": 4
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 97200,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 2064580,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          16.299999999999955,
+          67.22000000000003,
+          16.220000000000027,
+          17.09999999999991,
+          16.12000000000012,
+          33.77999999999997,
+          33.440000000000055,
+          68.74000000000001,
+          16.079999999999927,
+          17.180000000000064
+        ],
+        "inputToFrame": [
+          13,
+          62,
+          14,
+          17,
+          16,
+          46,
+          38,
+          55,
+          25,
+          10
+        ],
+        "totals": {
+          "element": {
+            "calls": 110,
+            "ms": 19
+          },
+          "stack": {
+            "calls": 11,
+            "ms": 19
+          },
+          "document": {
+            "calls": 11,
+            "ms": 31
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 23,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 1
+          },
+          "document": {
+            "calls": 1,
+            "ms": 1
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 64,
+        "toFrame": 83,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 1
+          },
+          "document": {
+            "calls": 1,
+            "ms": 4
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 9,
+        "toFrame": 14,
+        "totals": {
+          "element": {
+            "calls": 20,
+            "ms": 4
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 4
+          },
+          "document": {
+            "calls": 2,
+            "ms": 5
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 884804,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 12,
+        "toFrame": 19,
+        "totals": {
+          "element": {
+            "calls": 20,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 2
+          },
+          "document": {
+            "calls": 2,
+            "ms": 3
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 884810,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 53,
+        "toFrame": 67,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 33
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 32
+          },
+          "document": {
+            "calls": 3,
+            "ms": 34
+          }
+        },
+        "surfaces": 11,
+        "surfaceBytes": 1730416,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 294940,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 66,
+        "toFrame": 80,
+        "totals": {
+          "element": {
+            "calls": 49,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 3
+          },
+          "document": {
+            "calls": 4,
+            "ms": 7
+          }
+        },
+        "surfaces": 12,
+        "surfaceBytes": 1762816,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 294942,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 94,
+        "toFrame": 99,
+        "totals": {
+          "element": {
+            "calls": 40,
+            "ms": 8
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 8
+          },
+          "document": {
+            "calls": 4,
+            "ms": 19
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 16097200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 14,
+        "toFrame": 19,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 4
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 3
+          },
+          "document": {
+            "calls": 3,
+            "ms": 3
+          }
+        },
+        "surfaces": 11,
+        "surfaceBytes": 124416,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 294950,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "D",
+      "count": 10,
+      "modelBytes": 541380,
+      "pngPixels": "5117ccbfb7459518b50c71a21b22ec448303c1348509b1373824d3027c570510",
+      "cold": {
+        "label": "open",
+        "js": 31,
+        "toFrame": 73,
+        "totals": {
+          "element": {
+            "calls": 46,
+            "ms": 4
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 3
+          },
+          "document": {
+            "calls": 3,
+            "ms": 5
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 92736,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1081907,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 7,
+        "toFrame": 19,
+        "totals": {
+          "element": {
+            "calls": 40,
+            "ms": 4
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 4
+          },
+          "document": {
+            "calls": 4,
+            "ms": 6
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 97200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          16.279999999999973,
+          16.200000000000045,
+          17.180000000000064,
+          108.5,
+          77.70000000000005,
+          64.09999999999991,
+          33.33999999999992,
+          71.30000000000018,
+          16.659999999999854,
+          16.180000000000064
+        ],
+        "inputToFrame": [
+          20,
+          11,
+          21,
+          159,
+          34,
+          55,
+          41,
+          63,
+          16,
+          24
+        ],
+        "totals": {
+          "element": {
+            "calls": 140,
+            "ms": 14
+          },
+          "stack": {
+            "calls": 14,
+            "ms": 14
+          },
+          "document": {
+            "calls": 14,
+            "ms": 32
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 1735600,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 3786811,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 31,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 2
+          },
+          "document": {
+            "calls": 1,
+            "ms": 2
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 23,
+        "toFrame": 31,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 0
+          },
+          "document": {
+            "calls": 1,
+            "ms": 2
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 10,
+        "toFrame": 23,
+        "totals": {
+          "element": {
+            "calls": 20,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 2
+          },
+          "document": {
+            "calls": 2,
+            "ms": 3
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1622902,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 10,
+        "toFrame": 15,
+        "totals": {
+          "element": {
+            "calls": 20,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 3
+          },
+          "document": {
+            "calls": 2,
+            "ms": 4
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1622908,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 20,
+        "toFrame": 33,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 2
+          },
+          "document": {
+            "calls": 3,
+            "ms": 3
+          }
+        },
+        "surfaces": 11,
+        "surfaceBytes": 1730416,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 540973,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 71,
+        "toFrame": 93,
+        "totals": {
+          "element": {
+            "calls": 49,
+            "ms": 37
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 36
+          },
+          "document": {
+            "calls": 4,
+            "ms": 37
+          }
+        },
+        "surfaces": 12,
+        "surfaceBytes": 1762816,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 540975,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 173,
+        "toFrame": 182,
+        "totals": {
+          "element": {
+            "calls": 40,
+            "ms": 15
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 15
+          },
+          "document": {
+            "calls": 4,
+            "ms": 71
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 16097200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 24,
+        "toFrame": 32,
+        "totals": {
+          "element": {
+            "calls": 49,
+            "ms": 8
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 8
+          },
+          "document": {
+            "calls": 4,
+            "ms": 9
+          }
+        },
+        "surfaces": 12,
+        "surfaceBytes": 1762816,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 540983,
+        "longTasks": null
+      }
+    },
+    {
+      "variant": "D",
+      "count": 20,
+      "modelBytes": 1033640,
+      "pngPixels": "5117ccbfb7459518b50c71a21b22ec448303c1348509b1373824d3027c570510",
+      "cold": {
+        "label": "open",
+        "js": 34,
+        "toFrame": 76,
+        "totals": {
+          "element": {
+            "calls": 46,
+            "ms": 7
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 5
+          },
+          "document": {
+            "calls": 3,
+            "ms": 5
+          }
+        },
+        "surfaces": 14,
+        "surfaceBytes": 92736,
+        "imageCreations": 1,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 2065687,
+        "longTasks": null
+      },
+      "zoom": {
+        "label": "zoom",
+        "js": 7,
+        "toFrame": 16,
+        "totals": {
+          "element": {
+            "calls": 40,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 2
+          },
+          "document": {
+            "calls": 4,
+            "ms": 7
+          }
+        },
+        "surfaces": 3,
+        "surfaceBytes": 97200,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "warmNavigation": {
+        "frames": [
+          17.220000000000027,
+          16.300000000000182,
+          17.059999999999945,
+          41.899999999999864,
+          49.1400000000001,
+          50.3599999999999,
+          117.10000000000014,
+          77.94000000000005,
+          49.42000000000007,
+          56.399999999999636
+        ],
+        "inputToFrame": [
+          13,
+          18,
+          43,
+          21,
+          38,
+          60,
+          129,
+          60,
+          97,
+          14
+        ],
+        "totals": {
+          "element": {
+            "calls": 140,
+            "ms": 25
+          },
+          "stack": {
+            "calls": 14,
+            "ms": 26
+          },
+          "document": {
+            "calls": 14,
+            "ms": 99
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 1735600,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 7230041,
+        "longTasks": null
+      },
+      "pan": {
+        "label": "pan",
+        "js": 0,
+        "toFrame": 47,
+        "totals": {
+          "element": {
+            "calls": 10,
+            "ms": 1
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 1
+          },
+          "document": {
+            "calls": 1,
+            "ms": 2
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 1638400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "select": {
+        "label": "select",
+        "js": 18,
+        "toFrame": 25,
+        "totals": {
+          "element": {
+            "calls": 19,
+            "ms": 2
+          },
+          "stack": {
+            "calls": 1,
+            "ms": 2
+          },
+          "document": {
+            "calls": 1,
+            "ms": 2
+          }
+        },
+        "surfaces": 9,
+        "surfaceBytes": 59616,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 0,
+        "longTasks": null
+      },
+      "move": {
+        "label": "move shape",
+        "js": 76,
+        "toFrame": 80,
+        "totals": {
+          "element": {
+            "calls": 20,
+            "ms": 4
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 4
+          },
+          "document": {
+            "calls": 2,
+            "ms": 4
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 3098572,
+        "longTasks": null
+      },
+      "edit": {
+        "label": "title edit",
+        "js": 19,
+        "toFrame": 23,
+        "totals": {
+          "element": {
+            "calls": 20,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 2,
+            "ms": 3
+          },
+          "document": {
+            "calls": 2,
+            "ms": 3
+          }
+        },
+        "surfaces": 1,
+        "surfaceBytes": 32400,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 3098578,
+        "longTasks": null
+      },
+      "undo": {
+        "label": "undo",
+        "js": 30,
+        "toFrame": 89,
+        "totals": {
+          "element": {
+            "calls": 39,
+            "ms": 3
+          },
+          "stack": {
+            "calls": 3,
+            "ms": 3
+          },
+          "document": {
+            "calls": 3,
+            "ms": 4
+          }
+        },
+        "surfaces": 11,
+        "surfaceBytes": 1730416,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1032863,
+        "longTasks": null
+      },
+      "redo": {
+        "label": "redo",
+        "js": 65,
+        "toFrame": 80,
+        "totals": {
+          "element": {
+            "calls": 49,
+            "ms": 7
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 6
+          },
+          "document": {
+            "calls": 4,
+            "ms": 7
+          }
+        },
+        "surfaces": 12,
+        "surfaceBytes": 1762816,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 1032865,
+        "longTasks": null
+      },
+      "png": {
+        "label": "export render",
+        "js": 166,
+        "toFrame": 390,
+        "totals": {
+          "element": {
+            "calls": 40,
+            "ms": 184
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 185
+          },
+          "document": {
+            "calls": 4,
+            "ms": 240
+          }
+        },
+        "surfaces": 4,
+        "surfaceBytes": 16097200,
+        "imageCreations": 0,
+        "idbWrites": 1,
+        "blurDraws": 0,
+        "serializedDocumentChars": 4131460,
+        "longTasks": null
+      },
+      "switchBoard": {
+        "label": "switch board",
+        "js": 29,
+        "toFrame": 47,
+        "totals": {
+          "element": {
+            "calls": 49,
+            "ms": 10
+          },
+          "stack": {
+            "calls": 4,
+            "ms": 9
+          },
+          "document": {
+            "calls": 4,
+            "ms": 14
+          }
+        },
+        "surfaces": 12,
+        "surfaceBytes": 1762816,
+        "imageCreations": 0,
+        "idbWrites": 0,
+        "blurDraws": 0,
+        "serializedDocumentChars": 3098619,
+        "longTasks": null
+      }
+    }
+  ]
+}

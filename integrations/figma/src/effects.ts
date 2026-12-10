@@ -1,4 +1,4 @@
-import { LAYER_BLUR_RADIUS_LIMIT, SHADOW_RADIUS_LIMIT, SHADOW_SPREAD_LIMIT } from '../../../src/exchange/contract.mjs';
+import { translucentShadowSource, LAYER_BLUR_RADIUS_LIMIT, SHADOW_RADIUS_LIMIT, SHADOW_SPREAD_LIMIT } from '../../../src/exchange/contract.mjs';
 import { colorHex } from './gradient.ts';
 import { GateError, type Shape } from './model.ts';
 
@@ -6,14 +6,18 @@ type EffectSpec = NonNullable<Shape['effect']>;
 export const supportsEffects = (scene: SceneNode): scene is RectangleNode | EllipseNode | VectorNode =>
   scene.type === 'RECTANGLE' || scene.type === 'ELLIPSE' || scene.type === 'VECTOR';
 
-export function readEffect(effects: readonly Effect[], item: Shape, path: string, ancestorAxesMatch: boolean): EffectSpec | undefined {
+export function readEffects(effects: readonly Effect[], item: Shape, path: string, ancestorAxesMatch: boolean): EffectSpec[] {
   const visible = effects.filter(effect => effect.visible);
-  if (!visible.length) return;
-  const [effect] = visible;
+  if (visible.length > 4 || visible.filter(effect => effect.type === 'LAYER_BLUR').length > 1) {
+    throw new GateError('export.effect-stack', path, 'active = ' + visible.length + ' · max 4, max one layer blur');
+  }
+  return visible.map((effect, index) => readEffect(effect, item, visible.length === 1 ? path : path + '/' + index, ancestorAxesMatch));
+}
+
+function readEffect(effect: Effect, item: Shape, path: string, ancestorAxesMatch: boolean): EffectSpec {
   const reject = (reason: string, field: string, detail: string): never => {
     throw new GateError('export.effect-' + reason, field ? path + '/' + field : path, detail);
   };
-  if (visible.length !== 1) reject('stack', '', 'active = ' + visible.length + ' · max 1');
   if (effect.type !== 'DROP_SHADOW' && effect.type !== 'INNER_SHADOW' && effect.type !== 'LAYER_BLUR')
     return reject('type', 'type', effect.type);
   const radius = effect.radius / 2;
@@ -30,9 +34,10 @@ export function readEffect(effects: readonly Effect[], item: Shape, path: string
     reject('spread', 'spread', spread + ' px · 0–' + spreadLimit + ' px (целые)');
   if (effect.blendMode !== 'NORMAL') reject('blend', 'blendMode', effect.blendMode);
   if (!ancestorAxesMatch) reject('transform', '', 'parent axes ≠ canvas axes');
-  if (item.opacity !== 1 || item.fill?.opacity !== 1 || (item.stroke && item.stroke.opacity !== 1))
-    reject('silhouette', '', 'layer=' + item.opacity + ', fill=' + (item.fill?.opacity ?? 'non-solid') +
-      ', stroke=' + (item.stroke?.opacity ?? 'none') + ' · 1');
+  if (!item.fill || translucentShadowSource(item) &&
+      (effect.type !== 'DROP_SHADOW' || spread !== 0 || !effect.showShadowBehindNode)) {
+    reject('silhouette', '', 'solid fill; translucent drop shadow requires zero spread and shadow behind layer');
+  }
   const { x, y } = effect.offset;
   if (![x, y].every(Number.isFinite) || Math.max(Math.abs(x), Math.abs(y)) > 500)
     reject('offset', 'offset', 'X=' + x + ', Y=' + y + ' px · ±500 px');

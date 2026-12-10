@@ -121,12 +121,14 @@ test('D: aborted autosave keeps active and dormant tabs; ZIP refuses unconfirmed
   await addShape(page);
   await expect(page.locator('#saveStatus')).toContainText('Ошибка сохранения');
   await page.locator(`[data-tab-id="${original.id}"] .document-tab-close`).click();
+  await page.locator('#documentCloseDialog button[value=cancel]').click();
   await expect(page.locator(`[data-tab-id="${original.id}"]`)).toBeVisible();
   expect((await exportedDocument(page)).elements).toHaveLength(1);
   expect((await records(page, 'docs')).find(d => d.id === original.id).elements).toHaveLength(0);
   await page.locator('#documentTabsHome').click();
   // ZIP must refuse an unconfirmed dormant tab and preserve the in-memory edit.
   await page.locator(`[data-tab-id="${original.id}"] .document-tab-close`).click();
+  await page.locator('#documentCloseDialog button[value=cancel]').click();
   await expect(page.locator(`[data-tab-id="${original.id}"]`)).toBeVisible();
   await page.locator('[data-home-nav="data"]').click();
   let downloads = 0; page.on('download', () => downloads++);
@@ -150,6 +152,7 @@ test('unavailable IndexedDB: first launch remains editable, fixture observation 
   expect(await page.locator('#saveStatus').textContent()).not.toContain('Сохранено');
   const document = await exportedDocument(page); expect(document.elements[0].text).toBe('Спасти в JSON');
   await page.locator(`[data-tab-id="${document.id}"] .document-tab-close`).click();
+  await page.locator('#documentCloseDialog button[value=cancel]').click();
   await expect(page.locator(`[data-tab-id="${document.id}"]`)).toBeVisible();
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.locator('#documentTabsHome').click();
@@ -238,16 +241,15 @@ test('closing a tab waits for a real pending commit and leaves the next document
   await savedDocument(page, second.title, 1);
 });
 
-test('history original preview is not persisted or discarded by closing the tab', async ({ page }) => {
+test('closing the original preview saves the working document', async ({ page }) => {
   await openHome(page); await createDocument(page, 'Storage history');
   await addShape(page); const doc = await exportedDocument(page); await savedDocument(page, doc.title, 1);
   await page.locator('#undoBtn').click();
   await expect(page.locator('#saveStatus')).toHaveText('Исходное состояние · предпросмотр');
   await page.locator(`[data-tab-id="${doc.id}"] .document-tab-close`).click();
-  await expect(page.locator(`[data-tab-id="${doc.id}"]`)).toBeVisible();
-  expect((await records(page, 'docs')).find(d => d.id === doc.id).elements).toHaveLength(1);
-  await page.locator('#redoBtn').click();
-  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
+  await expect(page.locator('[data-tab-id="' + doc.id + '"]')).toHaveCount(0);
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  expect((await records(page, 'docs')).find(d => d.id === doc.id).elements).toEqual(doc.elements);
 });
 
 test('startup read failure does not overwrite an existing database with defaults', async ({ page }) => {
@@ -390,3 +392,23 @@ for (const action of ['move category', 'delete category', 'delete custom shape']
     expect(await page.evaluate(() => shapeUnhandledRejections)).toEqual([]);
   });
 }
+
+test('closing a tab with a stalled transaction can discard without a late write', async ({ page }) => {
+  await instrument(page);
+  await openHome(page);
+  await createDocument(page, 'Документ с зависшей записью');
+  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
+  const original = await exportedDocument(page);
+  await page.evaluate(() => Object.assign(idbControl, { enabled: true, hold: true }));
+  await addShape(page);
+  await expect.poll(() => page.evaluate(() => idbControl.successes.length)).toBeGreaterThan(0);
+  await page.locator('[data-tab-id="' + original.id + '"] .document-tab-close').click();
+  const dialog = page.locator('#documentCloseDialog');
+  await expect(dialog).toContainText('Истекло время ожидания', { timeout: 9000 });
+  await dialog.getByRole('button', { name: 'Закрыть без сохранения' }).click();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  await release(page);
+  expect((await records(page, 'docs')).find(doc => doc.id === original.id).elements).toEqual(original.elements);
+  await openLibraryDocument(page, original.id);
+  expect((await exportedDocument(page)).elements).toEqual(original.elements);
+});

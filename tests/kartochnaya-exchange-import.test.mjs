@@ -120,7 +120,7 @@ test('uses current raster bytes and fit modes, deduplicates decoding, and counts
   assert.equal((await staged(template))[0].type, 'template');
 });
 
-test('preflight rejects bad CRC, oversized input before reading, hard canvases and AUTO', async () => {
+test('preflight rejects bad CRC, oversized input before reading, and hard canvases and keeps legacy AUTO semantics', async () => {
   const one = value => [document('d', 'card', [value])];
   const bytes = encoded(one(slide('s', [svgLike])));
   const corrupt = bytes.slice();
@@ -130,7 +130,10 @@ test('preflight rejects bad CRC, oversized input before reading, hard canvases a
   await assert.rejects(planKartochnayaImport({ size: 25*1024**2, arrayBuffer() { assert.fail('Read past budget'); } }), errorCode('limit.exceeded'));
   await assert.rejects(planKartochnayaImport(encoded(one({ ...slide('s', []), width: 5001 }))), errorCode('import.canvas-size'));
   const auto = { ...text, text: { ...text.text, base: { ...base, lineHeight: 'auto' } } };
-  await assert.rejects(planKartochnayaImport(encoded(one(slide('s', [auto])))), errorCode('import.text-auto-line-height'));
+  const autoPlan = await planKartochnayaImport(encoded(one(slide('s', [auto]))));
+  assert.ok(autoPlan.diagnostics.some(warning => warning.code === 'import.text-auto-metrics'));
+  const [autoCopy] = await stageKartochnayaDocuments(autoPlan, {projectId:'target',generateId:generation(),faces});
+  assert.equal(autoCopy.elements[0].lineHeight, 'auto');
   const plan = await planKartochnayaImport(encoded(one(slide('s', [text]))));
   await assert.rejects(stageKartochnayaDocuments(plan,{projectId:'target',generateId:generation()}),errorCode('import.font-missing'));
   await assert.rejects(stageKartochnayaDocuments(plan,{projectId:'target',generateId:()=> 'd',faces}),/Конфликт/);

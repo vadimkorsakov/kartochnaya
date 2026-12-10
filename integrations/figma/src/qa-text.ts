@@ -10,8 +10,14 @@ export async function inspectText(api: PluginAPI) {
   const scalar = listIndex(text.characters, 'scalar');
   const fonts = new Set(segments.slice(0, 20).map(run => fontKey(run.fontName)));
   if (typeof text.fontName !== 'symbol') fonts.add(fontKey(text.fontName));
+  const lineBreaks = [];
+  for (const match of text.characters.matchAll(/\r\n|[\r\n\u2028\u2029]/gu)) {
+    lineBreaks.push({ offset:match.index, units:Array.from(match[0], unit => unit.charCodeAt(0)) });
+    if (lineBreaks.length === 40) break;
+  }
   const footprint = {
     utf16Units: text.characters.length,
+    lineBreaks,
     width: text.width,
     height: text.height,
     transform: text.relativeTransform,

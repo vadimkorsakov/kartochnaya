@@ -22,11 +22,26 @@ export function waitForOfflineWorker(registration, timeoutMs = 30000) {
   });
 }
 
-export function installNetlifyPWA({ prepare, resume }) {
+export function installNetlifyPWA({ prepare, resume, rememberWorkspace = () => {} }) {
   if (!('serviceWorker' in navigator)) return;
-  // The icon and optional popover never reserve vertical layout space.
+  // The update notice has its own strip below the tabs.
   const style = document.createElement('style');
   style.textContent = "\n#pwaStatus{position:fixed;z-index:610;box-sizing:border-box;width:min(340px,calc(100vw - 16px));max-height:min(72dvh,420px);overflow:auto;border:1px solid #625475;border-radius:10px;background:#292630;color:#f3efff;box-shadow:0 16px 35px #0009;font:12px/1.4 system-ui}\n#pwaStatus[hidden],#pwaStatus [hidden],#pwaToggle[hidden]{display:none!important}\n#pwaStatus .pwa-row{display:flex;align-items:center;gap:8px;padding:9px 10px;min-height:36px}\n#pwaStatus .pwa-row+.pwa-row{padding-top:0}\n#pwaMessage{flex:1;min-width:0;overflow-wrap:anywhere}\n#pwaStatus button{flex:0 0 auto;border:1px solid #625475;border-radius:6px;background:#37313f;color:#f3efff;font:12px system-ui;min-height:30px;padding:4px 8px}\n#pwaStatus button:focus-visible,#pwaToggle:focus-visible{outline:2px solid #b99aff;outline-offset:2px}\n#pwaDetails{max-height:150px;overflow:auto;overflow-wrap:anywhere;margin:0;padding:0 10px 10px;white-space:pre-wrap}\n#pwaToggle{position:relative;display:grid;place-items:center;flex:0 0 32px;width:32px;height:30px;padding:5px;border:1px solid #625475;border-radius:6px;background:#302d38;color:#f3efff;cursor:pointer}\n#pwaToggle:hover{background:#423b4b}\n#documentTabs #pwaToggle{order:4;flex:0 0 32px;margin:0 5px 0 2px}\n#homePwaStatus #pwaToggle{margin:0}\n#pwaToggle .pwa-icon{display:block;width:20px;height:20px;fill:currentColor;flex:none}\n#pwaToggle .pwa-icon-saved{display:none}\n#pwaToggle[data-state=\"ready\"] .pwa-icon-loading,\n#pwaToggle[data-state=\"update\"] .pwa-icon-loading,\n#pwaToggle[data-state=\"error\"][data-ready=\"true\"] .pwa-icon-loading{display:none}\n#pwaToggle[data-state=\"ready\"] .pwa-icon-saved,\n#pwaToggle[data-state=\"update\"] .pwa-icon-saved,\n#pwaToggle[data-state=\"error\"][data-ready=\"true\"] .pwa-icon-saved{display:block}\n#pwaToggle[data-state=\"loading\"] .pwa-icon-loading{animation:pwa-cloud-pulse 1.35s ease-in-out infinite}\n#pwaToggle[data-state=\"update\"]::after,#pwaToggle[data-state=\"error\"]::after{content:'';position:absolute;top:2px;right:2px;width:6px;height:6px;border-radius:50%;background:#e2b1ff;box-shadow:0 0 0 1px #292630}\n#pwaToggle[data-state=\"error\"]::after{background:#ff999f}\n@keyframes pwa-cloud-pulse{0%,100%{opacity:1}50%{opacity:.35}}\n@media(prefers-reduced-motion:reduce){#pwaToggle[data-state=\"loading\"] .pwa-icon-loading{animation:none}}\n";
+  style.textContent += `
+#pwaNotice[hidden],#pwaNotice [hidden],#pwaReopen[hidden]{display:none!important}
+#pwaNotice{position:fixed;top:var(--document-tab-height);left:0;right:0;z-index:11;
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 12px;padding:5px 8px;
+  background:#302442;border-bottom:1px solid #735b9e;color:#f8f2ff;font:600 13px/1.35 system-ui}
+#pwaNoticeMessage{overflow-wrap:anywhere}
+#pwaNotice button,#pwaReopen{border:1px solid #786297;border-radius:6px;color:#fff;background:#40314f;
+  min-height:30px;padding:3px 8px;font:600 12px system-ui}
+#pwaNotice #pwaApply{background:#6546b8;border-color:#9673ed}
+#pwaReopen{order:5;align-self:center;flex:none;margin:0 6px}
+#pwaNotice button:focus-visible,#pwaReopen:focus-visible{outline:2px solid #d5bdff;outline-offset:1px}
+body:has(#pwaNotice:not([hidden])){padding-top:calc(var(--document-tab-height) + var(--pwa-notice-height, 42px))}
+body:has(#pwaNotice:not([hidden])) #homeScreen{top:calc(var(--document-tab-height) + var(--pwa-notice-height, 42px))}
+body:has(#pwaNotice:not([hidden])) #app{height:var(--v41-editor-height,calc(100dvh - var(--document-tab-height) - var(--pwa-notice-height, 42px)))!important}
+`;
   document.head.append(style);
   const panel = document.createElement('aside');
   panel.id = 'pwaStatus';
@@ -59,9 +74,43 @@ export function installNetlifyPWA({ prepare, resume }) {
   heading.className = actions.className = 'pwa-row';
   heading.append(label, close); actions.append(button, retry, detailsToggle);
   panel.append(heading, actions, details); document.body.append(panel);
-  document.getElementById('documentTabs').append(toggle);
+  const banner = document.createElement('aside');
+  banner.id = 'pwaNotice'; banner.hidden = true;
+  banner.setAttribute('aria-label', 'Обновление приложения');
+  const announcement = document.createElement('span');
+  announcement.id = 'pwaNoticeMessage';
+  announcement.setAttribute('role', 'status');
+  const apply = document.createElement('button');
+  apply.type = 'button'; apply.id = 'pwaApply'; apply.textContent = 'Обновить';
+  const later = document.createElement('button');
+  later.type = 'button'; later.id = 'pwaLater'; later.textContent = 'Позже';
+  const reopen = document.createElement('button');
+  reopen.type = 'button'; reopen.id = 'pwaReopen'; reopen.textContent = 'Обновление'; reopen.hidden = true;
+  reopen.setAttribute('aria-controls', banner.id);
+  banner.append(announcement, apply, later); document.body.append(banner);
+  const tabs = document.getElementById('documentTabs');
+  tabs.append(toggle, reopen);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
+    const rootStyle = document.documentElement.style;
+    if (banner.hidden) rootStyle.removeProperty('--pwa-notice-height');
+    else rootStyle.setProperty('--pwa-notice-height', banner.getBoundingClientRect().height + 'px');
+  }).observe(banner);
+  let candidateVersion, deferredVersion, updateError;
+  function showUpdate() {
+    const available = !!candidateVersion;
+    banner.hidden = !available || deferredVersion === candidateVersion;
+    reopen.hidden = !available || !banner.hidden;
+    announcement.textContent = updateError || 'Доступно обновление КАРТОЧНОЙ';
+    apply.textContent = updateError ? 'Повторить' : 'Обновить';
+  }
+  later.onclick = () => {
+    deferredVersion = candidateVersion; showUpdate(); reopen.focus();
+  };
+  reopen.onclick = () => {
+    deferredVersion = undefined; showUpdate(); apply.focus();
+  };
 
-  const mobile = window.matchMedia('(max-width:760px)');
+  const mobile = window.matchMedia('((max-width:760px) or ((max-width:900px) and (max-height:460px) and (orientation:landscape) and (pointer:coarse)))');
   let screen = document.getElementById('homeScreen')?.classList.contains('hidden') ? 'editor' : 'home';
   let expanded = false;
   let preparing = false, confirmedReady = false, announceSuccess = false, displayedWorker, collapseTimer;
@@ -154,13 +203,19 @@ export function installNetlifyPWA({ prepare, resume }) {
         await registrationDisplay.get(registration)();
         return;
       }
-      let busy = false;
+      let busy = false, checks = 0, pageVersion;
       async function display() {
         if (busy) return;
+        const checkId = ++checks;
+        let version;
+        const waiting = registration.waiting;
         const worker = navigator.serviceWorker.controller || registration.active;
         if (worker) {
           try {
             const result = await status(worker);
+            if (checkId !== checks || busy) return;
+            if (result.ready) pageVersion ??= result.version;
+            if (result.ready && pageVersion !== result.version) version = result.version;
             const firstSuccess = !confirmedReady && result.ready && announceSuccess;
             confirmedReady = result.ready === true;
             panel.dataset.offlineReady = String(result.ready);
@@ -173,12 +228,18 @@ export function installNetlifyPWA({ prepare, resume }) {
             }
           } catch (error) { failed(error); }
         }
-        if (registration.waiting) {
+        if (waiting) {
           try {
-            if (!(await status(registration.waiting)).ready) throw Error('Новая офлайн-копия не готова');
-            notice('Доступна новая версия', { update: true });
+            const result = await status(waiting);
+            if (checkId !== checks || busy || waiting !== registration.waiting) return;
+            if (!result.ready) throw Error('Новая офлайн-копия не готова');
+            version = result.version;
           } catch (error) { failed(error); }
         }
+        if (candidateVersion !== version) updateError = undefined;
+        candidateVersion = version;
+        if (version) notice('Доступно обновление КАРТОЧНОЙ', { update: true });
+        showUpdate();
       }
       function watchCandidate() {
         const worker = registration.installing;
@@ -197,32 +258,49 @@ export function installNetlifyPWA({ prepare, resume }) {
       window.addEventListener('online', check);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
       setInterval(check, 60 * 60 * 1000);
-      button.onclick = async () => {
-        const worker = registration.waiting;
-        if (!worker || busy) return;
-        busy = true; button.disabled = true;
+      apply.onclick = button.onclick = async () => {
+        if (busy || !candidateVersion) return;
+        busy = true; button.disabled = apply.disabled = later.disabled = true;
+        deferredVersion = undefined;
+        updateError = undefined; showUpdate();
+        announcement.textContent = 'Сохраняем документы…';
+        // Briefly freeze interaction while confirming the persisted snapshots.
         const overlay = document.createElement('div');
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:10001;background:#0003;display:grid;place-items:center;color:white';
-        overlay.textContent = 'Сохранение документов перед обновлением…';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:10001';
         document.body.append(overlay);
         try {
-          // Existing snapshot barrier confirms active and inactive documents, fonts,
-          // settings and pending resource work. A failure must postpone the update.
           await prepare();
-          if (!(await status(worker)).ready) throw Error('Новая офлайн-копия не готова');
-          await new Promise((resolve, reject) => {
-            const timer = setTimeout(() => { worker.removeEventListener('statechange', changed); reject(Error('Обновление отложено: нет подтверждения активации')); }, 15000);
-            function changed() {
-              if (worker.state === 'activated') { clearTimeout(timer); worker.removeEventListener('statechange', changed); resolve(); }
-              else if (worker.state === 'redundant') { clearTimeout(timer); worker.removeEventListener('statechange', changed); reject(Error('Обновление недоступно')); }
-            }
-            worker.addEventListener('statechange', changed);
-            worker.postMessage({ type: 'ACTIVATE_UPDATE' }); changed();
-          });
+          const worker = registration.waiting || navigator.serviceWorker.controller || registration.active;
+          if (!worker || !(await status(worker)).ready) throw Error('Новая офлайн-копия ещё не готова');
+          announcement.textContent = 'Применяем обновление…';
+          if (navigator.serviceWorker.controller !== worker) {
+            await new Promise((resolve, reject) => {
+              const service = navigator.serviceWorker;
+              const finish = error => {
+                clearTimeout(timer);
+                service.removeEventListener('controllerchange', changed);
+                worker.removeEventListener('statechange', changed);
+                error ? reject(error) : resolve();
+              };
+              const changed = () => {
+                if (service.controller === worker) finish();
+                else if (worker.state === 'redundant') finish(Error('Обновление недоступно'));
+              };
+              const timer = setTimeout(() => finish(Error('Ожидание обновления истекло')), 15000);
+              service.addEventListener('controllerchange', changed);
+              worker.addEventListener('statechange', changed);
+              if (worker.state === 'installed') worker.postMessage({ type: 'ACTIVATE_UPDATE' });
+              changed();
+            });
+          }
+          rememberWorkspace();
           location.reload();
         } catch (error) {
-          resume(); overlay.remove(); busy = false; button.disabled = false;
+          resume(); overlay.remove(); busy = false;
+          button.disabled = apply.disabled = later.disabled = false;
+          updateError = 'Обновление отложено. ' + error.message;
           notice('Обновление отложено', { update: true, detail: error.message });
+          showUpdate();
         }
       };
       // Confirm any working version before watching a candidate installation.
@@ -235,5 +313,10 @@ export function installNetlifyPWA({ prepare, resume }) {
     finally { clearTimeout(timer); preparing = false; retry.disabled = false; }
   }
   retry.onclick = () => { void start(); };
+  document.addEventListener('karto-exchange-reader-unsupported', event => {
+    if (candidateVersion) {
+      event.detail.update = () => apply.onclick();
+    }
+  });
   void start();
 }

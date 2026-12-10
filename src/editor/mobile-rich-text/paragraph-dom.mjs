@@ -13,7 +13,7 @@ function setStyle(node, style, scale, gradient, advanced) {
  Object.assign(node.style, {
   font: richTextFont({ ...style, fontSize, baselineShift: 'normal' }),
   color: gradient ? style.textColor : advanced && style.fillOpacity < 45 ? 'var(--source-ink)' : style.fillOpacity === 100 ? style.textColor : `color-mix(in srgb, ${style.textColor} ${style.fillOpacity}%, transparent)`,
-  lineHeight: offset ? nominal * style.lineHeight + 'px' : String(style.lineHeight),
+  lineHeight: style.lineHeight === 'auto' ? 'normal' : offset ? nominal * style.lineHeight + 'px' : String(style.lineHeight),
   letterSpacing: style.letterSpacing * scale + 'px',
   textDecorationLine: [style.underline && 'underline', style.strikethrough && 'line-through'].filter(Boolean).join(' '),
  });
@@ -231,7 +231,10 @@ export function createParagraphDOM(host, initial, advanced = false, canMeasure =
     const color = solid && !isEmojiListMarker(marker) && style.listMarkerColor !== 'inherit' ? style.listMarkerColor :
      solid && base.fillOpacity >= 45 ? base.textColor : 'var(--source-ink)';
     const opacity = (solid && style.listMarkerOpacity !== 'inherit' ? style.listMarkerOpacity : base.fillOpacity) / 100;
-    listItems[index] = {font, align, lineHeight: Math.max(1, base.fontSize * scale) * base.lineHeight, metrics, width,
+    const baseMetrics = base.lineHeight === 'auto' ? markers.measure(font, 'Mg', base.letterSpacing * scale) : null;
+    const lineHeight = baseMetrics ? baseMetrics.fontBoundingBoxAscent + baseMetrics.fontBoundingBoxDescent
+      : Math.max(1, base.fontSize * scale) * base.lineHeight;
+    listItems[index] = {font, align, lineHeight, metrics, width,
      kind: style.listKind, sequenceStart, indent: style.listIndent * scale, gap: style.listGap * scale,
      marker, markerFont, color, opacity, margin: (list.spacingBefore ?? 0) * scale, top: 0, bottom: 0, dirty: true};
    }

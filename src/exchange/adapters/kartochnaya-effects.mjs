@@ -1,15 +1,18 @@
 import { normalizeHex } from '../../core/colors.mjs';
-import { LAYER_BLUR_RADIUS_LIMIT, SHADOW_RADIUS_LIMIT, SHADOW_SPREAD_LIMIT } from '../contract.mjs';
+import { translucentShadowSource, LAYER_BLUR_RADIUS_LIMIT, SHADOW_RADIUS_LIMIT, SHADOW_SPREAD_LIMIT } from '../contract.mjs';
 
-export function projectEffect(effects, node, path, report) {
+export function projectEffects(effects, node, path, report) {
   const active = effects.filter(effect => effect?.enabled !== false);
-  if (!active.length) return;
-  const [effect] = active;
   const at = path + '/effects';
-  if (active.length !== 1) {
+  if (active.length > 4 || active.filter(effect => effect?.type === 'layerBlur').length > 1) {
     report.error('effect.stack', at, String(active.length));
-    return;
+    return [];
   }
+  if (active.length > 1) report.warn('effect.stack-projection', at);
+  return active.map((effect, index) => projectEffect(effect, node, active.length === 1 ? at : at + '/' + index, report)).filter(Boolean);
+}
+
+function projectEffect(effect, node, at, report) {
   if (!effect || effect.maskSrc || !['layerBlur', 'dropShadow', 'innerShadow'].includes(effect.type)) {
     report.error('layer.effects', at);
     return;
@@ -35,18 +38,19 @@ export function projectEffect(effects, node, path, report) {
     report.error('effect.values', at, 'X=' + x + ', Y=' + y + ' (±500 px), alpha=' + opacity + ' (0–1)');
     return;
   }
-  if (node.opacity !== 1 || node.fill?.opacity !== 1 || node.image || node.gradient ||
-      (node.stroke && node.stroke.opacity !== 1)) {
+  const translucent = translucentShadowSource(node);
+  if (!node.fill || node.image || node.gradient || translucent && (effect.type !== 'dropShadow' || spread !== 0)) {
     report.error('effect.shadow', at);
     return;
   }
+  if (translucent) report.warn('effect.alpha-shadow', at);
   if (spread) report.warn('effect.spread-edge', at + '/spread');
   return { kind: effect.type === 'innerShadow' ? 'INNER_SHADOW' : 'DROP_SHADOW', radius, offset: [x, y], opacity, color,
     ...(spread && { spread }) };
 }
 
-export function nativeEffect(effect) {
-  const value = { id: 'exchange-effect', enabled: true, radius: effect.radius };
+export function nativeEffect(effect, index) {
+  const value = { id: index ? 'exchange-effect-' + (index + 1) : 'exchange-effect', enabled: true, radius: effect.radius };
   if (effect.kind === 'LAYER_BLUR') return { ...value, type: 'layerBlur' };
   const [x, y] = effect.offset;
   return { ...value, type: effect.kind === 'INNER_SHADOW' ? 'innerShadow' : 'dropShadow', x, y,

@@ -202,10 +202,10 @@ test('CRC and SHA apply to physical payloads and to all listed documents and ass
 });
 
 test('manifest compatibility and exact membership are checked before reading document payloads', () => {
-  const future = editFiles((_, m) => { m.version.minor = 3; m.optionalField = true; });
+  const future = editFiles((_, m) => { m.version.minor = 4; m.optionalField = true; });
   const decoded = decodeExchange(future);
   assert.deepEqual(decoded.warnings.map(x => x.code), ['field.unknown', 'version.minor-forward']);
-  assert.equal(decoded.value.version.minor, 3);
+  assert.equal(decoded.value.version.minor, 4);
   assert.equal(decodeExchange(encodeExchange(decoded.value).bytes).value.version.minor, 0);
   for (const [edit, code] of [
     [m => { m.version.major = 2; }, 'version.unsupported'],

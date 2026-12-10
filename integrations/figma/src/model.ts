@@ -10,7 +10,7 @@ export type Font = { family: string; style: string };
 export type TextStyle = {
   font: Font; size: number; fill?: Solid; lineHeight: 'auto' | number; letterSpacing: number;
   decoration: 'NONE' | 'UNDERLINE' | 'STRIKETHROUGH'; textCase?: 'ORIGINAL' | 'UPPER' | 'LOWER';
-  underline?: { pattern?: 'DOTTED' | 'WAVY'; color?: Solid };
+  underline?: { pattern?: 'DOTTED' | 'WAVY'; color?: Solid; thickness?: number; offset?: number };
 };
 export type Text = {
   value: string; base: TextStyle; runs: (TextStyle & { start: number; end: number })[];
@@ -18,9 +18,14 @@ export type Text = {
   clip?: true;
   paragraphs?: { start: number; end: number; list: 'ORDERED' | 'UNORDERED' }[];
 };
-type Common = { id: string; name: string; visible: boolean; locked: boolean };
+type Common = {
+  id: string; name: string; visible: boolean; locked: boolean;
+  extensions?: { kartochnaya?: { version: number; recovery?: string; clipBaseHint?: string; boundarySourceHint?: string } };
+};
 type Leaf = Common & { w: number; h: number; transform: Matrix; opacity: number };
 export type ImageRef = { id: string; mode: 'FIT' | 'FILL' | 'CROP'; transform?: Matrix; opacity?: number };
+export type LineMarker = 'none' | 'arrow' | 'bar' | 'circle' | 'diamond' | 'square';
+export type LineMarkers = { start: LineMarker; end: LineMarker; outline: boolean; height: number };
 export type Shape = Leaf & {
   kind: 'rect' | 'ellipse' | 'vector' | 'line'; fill?: Solid; gradient?: Gradient;
   stroke?: Solid & {
@@ -29,6 +34,8 @@ export type Shape = Leaf & {
   };
   effect?: { kind: 'LAYER_BLUR'; radius: number } |
     { kind: 'DROP_SHADOW' | 'INNER_SHADOW'; radius: number; offset: [number, number]; color: string; opacity: number; spread?: number };
+  effects?: NonNullable<Shape['effect']>[];
+  markers?: LineMarkers;
   vector?: { data: string; winding: WindingRule };
   corner?: number; quadraticCorners?: [number, number]; image?: ImageRef;
 };
@@ -48,8 +55,8 @@ export class GateError extends Error {
 
 export function asDiagnostic(error: unknown, fallback = 'host.failure'): Diagnostic {
   if (error instanceof ExchangeError) {
-    const { code, path, detail } = error.diagnostic;
-    return { code, path: path.slice(0, 512), ...(typeof detail === 'string' && { detail: detail.slice(0, 320) }) };
+    const { code, path, detail, layerName } = error.diagnostic as Diagnostic;
+    return { code, path: path.slice(0, 512), layerName, ...(typeof detail === 'string' && { detail: detail.slice(0, 320) }) };
   }
   if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
     return {

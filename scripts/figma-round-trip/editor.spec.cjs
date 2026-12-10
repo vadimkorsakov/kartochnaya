@@ -1,6 +1,7 @@
 const path = require('node:path');
 const { readFile } = require('node:fs/promises');
-const { test, expect, openHome, records, openLibraryDocument, canvasPoint, exportPNG } = require('../../tests/helpers');
+const { test: browserTest } = require('@playwright/test');
+const { test, expect, openHome, records, openLibraryDocument, canvasPoint, exportPNG, addShape } = require('../../tests/helpers');
 
 const root = path.resolve(__dirname, '../..');
 const incoming = 'Правки из Figma';
@@ -42,6 +43,124 @@ async function save(page) {
   await page.locator('#figmaExchangeConfirm').click();
   await expect(page.locator('#figmaExchangeStatus')).toContainText('Создано документов');
 }
+
+function droppedFile(name, bytes, type = '') {
+  return { name, bytes: [...Buffer.from(bytes)], type };
+}
+
+async function dropFiles(target, files, repeat = false) {
+  expect(await target.evaluate((node, { files, repeat }) => {
+    const dataTransfer = new DataTransfer();
+    for (const { name, bytes, type } of files)
+      dataTransfer.items.add(new File([Uint8Array.from(bytes)], name, { type }));
+    const dispatch = type => node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    const prevented = [!dispatch('dragover'), !dispatch('drop')];
+    if (repeat) prevented.push(!dispatch('drop'));
+    return prevented;
+  }, { files, repeat })).toEqual(repeat ? [true, true, true] : [true, true]);
+}
+
+for (const location of ['library', 'editor']) {
+  test(`drops JSON projects and Figma packages once from the ${location}, preserving open documents`, async ({ page }) => {
+    await openHome(page);
+    const baseline = await records(page, 'docs');
+    const [original] = baseline;
+    await openLibraryDocument(page, original.id);
+    await addShape(page);
+    const originalTab = page.locator(`[data-tab-id="${original.id}"]`);
+    if (location === 'library') await page.locator('#brandHomeBtn').click();
+    const target = page.locator(location === 'library' ? '#projectGrid' : '#stageScroller');
+    const project = { id: 'json-project', name: 'Проект из JSON' };
+    const document = { id: 'json-doc', projectId: project.id, title: 'Документ из JSON', type: 'template',
+      width: 320, height: 240, background: '#ffffff', elements: [], groups: [] };
+    const json = droppedFile('project.JSON', JSON.stringify({
+      format: 'kartochnaya-project-v1', project, documents: [document],
+    }), 'application/octet-stream');
+    const pack = droppedFile('figma.KARTOFX', await fixture('template', incoming, 'Roboto'));
+    const url = page.url();
+
+    await dropFiles(target, [json, pack]);
+    await expect(page.locator('#toast')).toContainText('один файл');
+    expect(await records(page, 'docs')).toHaveLength(baseline.length);
+    await dropFiles(target, [json], true);
+    await expect(page.locator('#toast')).toContainText('Импортировано проектов: 1');
+    const projects = (await records(page, 'projects')).filter(item => item.name === project.name + ' (импорт)');
+    expect(projects).toHaveLength(1);
+    let docs = await records(page, 'docs');
+    expect(docs.filter(item => item.projectId === projects[0].id).map(item => item.title)).toEqual([document.title]);
+    const saved = docs.find(item => item.id === original.id);
+    expect(saved.elements).toHaveLength(original.elements.length + 1);
+    await expect(originalTab).toBeVisible();
+    if (location === 'editor') await originalTab.click();
+
+    await dropFiles(target, [pack], true);
+    await expect(page.locator('#figmaExchangeItems')).toContainText(incoming);
+    await save(page);
+    await page.locator('#figmaExchangeCancel').click();
+    docs = await records(page, 'docs');
+    expect(docs.filter(item => item.title === incoming)).toHaveLength(1);
+    expect(docs).toHaveLength(baseline.length + 2);
+    expect(docs.find(item => item.id === original.id)).toEqual(saved);
+    await expect(originalTab).toBeVisible();
+    await expect(page.locator('#projectFileDropZone')).toBeHidden();
+    expect(page.url()).toBe(url);
+  });
+}
+
+browserTest('bad file drops preserve data and the active tab and report how to correct the input', async ({ page }) => {
+  await openHome(page);
+  const docs = await records(page, 'docs'), projects = await records(page, 'projects');
+  await openLibraryDocument(page, docs[0].id);
+  const target = page.locator('#stageScroller'), toast = page.locator('#toast');
+  const url = page.url();
+  for (const [file, message] of [
+    [droppedFile('notes.txt', 'text', 'text/plain'), 'Формат файла не поддерживается'],
+    [droppedFile('broken.json', '{"format":'), 'Файл JSON повреждён'],
+    [droppedFile('wrong.json', '{"data":[]}'), 'Неверный формат JSON КАРТОЧНОЙ'],
+  ]) {
+    await dropFiles(target, [file]);
+    await expect(toast).toContainText(message);
+  }
+  await dropFiles(target, [droppedFile('broken.kartofx', 'broken archive')]);
+  await expect(page.locator('#figmaExchangeStatus')).toContainText('повреждён');
+  await page.locator('#figmaExchangeClose').click();
+  expect(await records(page, 'docs')).toEqual(docs);
+  expect(await records(page, 'projects')).toEqual(projects);
+  await expect(page.locator(`[data-tab-id="${docs[0].id}"]`)).toHaveAttribute('aria-selected', 'true');
+  expect(page.url()).toBe(url);
+});
+
+test('image, SVG and internal resource drops still reach their editing tools', async ({ page }) => {
+  await openHome(page);
+  const [doc] = await records(page, 'docs');
+  await openLibraryDocument(page, doc.id);
+  const png = droppedFile('drop.png', await readFile(path.join(root, 'tests/fixtures/sample.png')), 'image/png');
+  await dropFiles(page.locator('#stageScroller'), [png]);
+  await expect(page.locator('#toast')).toContainText('Изображение добавлено на холст');
+  await expect.poll(async () => (await records(page, 'docs')).find(item => item.id === doc.id)
+    .elements.filter(item => item.name === 'Фото · drop.png').length).toBe(1);
+  await page.locator('#dockShapes').click();
+  const svg = droppedFile('drop-shape.svg',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30"><rect width="30" height="30"/></svg>', 'image/svg+xml');
+  await dropFiles(page.locator('#shapeTray'), [svg]);
+  await expect(page.locator('#shapeSaveName')).toHaveValue('drop-shape');
+  await page.locator('#shapeSaveConfirm').click();
+  await expect(page.locator('#toast')).toContainText('Фигура добавлена');
+  await page.locator('#brandHomeBtn').click();
+  await page.locator('[data-filter=resource]').click();
+  await dropFiles(page.locator('#projectGrid'), [png]);
+  await expect(page.locator('#toast')).toContainText('Добавлено ресурсов: 1');
+  page.once('dialog', dialog => dialog.accept('Проверка перемещения'));
+  await page.locator('#resourceNewFolder').click();
+  const folder = page.locator('#projectGrid [data-drop-folder]').filter({ hasText: 'Проверка перемещения' });
+  const asset = page.locator('#projectGrid [data-assetid]').filter({ hasText: 'drop.png' });
+  const folderId = await folder.getAttribute('data-drop-folder');
+  const assetId = await asset.getAttribute('data-assetid');
+  await asset.dragTo(folder);
+  await expect.poll(async () => (await records(page, 'projects')).flatMap(project => project.resources)
+    .find(item => item.id === assetId)?.folderId).toBe(folderId);
+  await expect(page.locator('#projectFileDropZone')).toBeHidden();
+});
 
 test('library imports into another project, persists and edits a clipped native text layer, then exports it', async ({ page }) => {
   await openHome(page);
@@ -259,4 +378,38 @@ test('gradient PNG preserves native emoji paint and UTF-16 ranges after import',
   const [copy] = (await records(page, 'docs')).filter(doc => doc.title === 'Emoji');
   expect(copy.elements[0].text).toBe(value);
   expect(copy.elements[0].textRuns.some(run => run.start === 2 && run.end === 7)).toBe(true);
+});
+
+test('drop packages from Projects and the editor then close inactive history and the last imported tab', async ({page}) => {
+  const { autoLeadingPackage } = await import('./extended-fixtures.mjs');
+  const pack = droppedFile('auto.kartofx', autoLeadingPackage());
+  const home = page.locator('#homeScreen');
+  await openHome(page);
+  await dropFiles(home, [pack, pack]);
+  await expect(page.locator('#toast')).toContainText('один файл');
+  await dropFiles(home, [pack]);
+  await save(page);
+  await page.getByRole('button',{name:'Открыть документ'}).click();
+  const [first] = (await records(page,'docs')).filter(doc=>doc.title==='AUTO · нативные метрики');
+  await dropFiles(page.locator('#stageScroller'), [pack]);
+  await save(page);
+  await page.getByRole('button',{name:'Открыть документ'}).click();
+  const copies = (await records(page,'docs')).filter(doc=>doc.title===first.title);
+  expect(copies).toHaveLength(2);
+  const second=copies.find(doc=>doc.id!==first.id);
+  const tab=id=>page.locator('[data-tab-id="'+id+'"]');
+  await tab(first.id).click();
+  await page.locator('#dockShapes').click();
+  await page.locator('[data-tray-shape="basic0"]').click();
+  await page.locator('#historyToggle').click();
+  await page.locator('#historyEntries [data-history-index="0"]').click();
+  await expect(page.locator('#saveStatus')).toContainText('предпросмотр');
+  await tab(second.id).click();
+  await tab(first.id).locator('.document-tab-close').click();
+  await expect(tab(first.id)).toHaveCount(0);
+  await tab(second.id).locator('.document-tab-close').click();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  const saved = await records(page,'docs');
+  expect(saved.find(doc=>doc.id===first.id).elements.map(element=>element.type)).toEqual(['text','vector']);
+  expect(saved.find(doc=>doc.id===second.id).elements[0].text).toBe('Inter 20\nInter 32');
 });

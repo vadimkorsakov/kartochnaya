@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
+import { pluginBuildInfo } from '../src/build-info.ts';
 import { controller } from '../src/controller.ts';
 import { decodeRaster } from '../src/raster.ts';
 import { CHUNK, MAX_BYTES, Transfer, command, event, nextChunk, sha256Hex, type CommandBody, type Event } from '../src/protocol.ts';
@@ -15,7 +16,7 @@ function harness(dev = true) {
   const events: Event[] = [];
   const host = mockHost({ imageBytes: png, send: message => { assert.ok(event(message), message.kind); events.push(message); } });
   const handle = controller(host.api as unknown as PluginAPI, dev);
-  handle({ kind: 'hello', v: 1, session, seq: 0, request: 0 });
+  handle({ kind: 'hello', build: pluginBuildInfo(dev), v: 1, session, seq: 0, request: 0 });
   assert.equal(events.at(-1)?.kind, 'welcome');
   let req = 0, seq = 0;
   function send(body: CommandBody, options = {}) {

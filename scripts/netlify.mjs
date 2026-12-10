@@ -7,7 +7,7 @@ import { inputs, hash } from './distribution.mjs';
 export async function buildNetlify({ sourceDirectory, outputDirectory }) {
   const runtime = await readFile(new URL('../src/pwa/runtime.mjs', import.meta.url), 'utf8');
   const hook = await readFile(new URL('../src/pwa/editor-hook.js', import.meta.url), 'utf8');
-  let html = (await compileHTML(sourceDirectory, { transformEditor(editor) {
+  let html = (await compileHTML(sourceDirectory, { buildType: 'netlify', transformEditor(editor) {
     const registration = "if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});";
     if (!editor.includes(registration) || !editor.endsWith('})();\n')) throw Error('Netlify editor hook no longer matches');
     return "import { installYandexUI } from './cloud/yandex-disk/ui.mjs';\nimport { installGoogleDriveUI } from './cloud/google-drive/ui.mjs';\n" + editor.replace(registration, '').slice(0, -6) + runtime.replaceAll('export function ', 'function ') + '\n' + hook + '\ninstallGoogleDriveUI({snapshot:zipSavedSnapshot,download:downloadBlob,backupUI:zipBackupUI});\ninstallYandexUI({snapshot:zipSavedSnapshot,download:downloadBlob,backupUI:zipBackupUI});\n})();\n';

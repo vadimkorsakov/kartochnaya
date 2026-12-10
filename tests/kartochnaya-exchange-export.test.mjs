@@ -280,7 +280,7 @@ test('F4a refuses significant facets and only accepts a named custom face from a
   assert.equal(result.ok, false);
   assert.ok(!('bytes' in result));
   assert.deepEqual([...new Set(result.diagnostics.map(item => item.code))],
-    ['text.auto-fit', 'text.decoration', 'text.case', 'text.baseline-shift', 'text.typography', 'text.paragraph']);
+    ['text.auto-fit', 'text.decoration', 'text.case-recovery', 'text.baseline-recovery', 'text.typography-recovery', 'text.paragraph-recovery']);
   const custom = structuredClone(missing);
   custom.fonts = [{ family: 'Courier New', data: 'data:opaque' }];
   assert.equal(encodeKartochnayaSnapshot(custom, options).diagnostics[0].code, 'text.face-unresolved');

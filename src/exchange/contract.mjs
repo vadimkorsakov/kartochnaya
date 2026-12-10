@@ -6,6 +6,7 @@ export const EXCHANGE_FORMAT = 'kartochnaya-figma-exchange';
 export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
 export const TYPOGRAPHY_VERSION = Object.freeze({ major: 1, minor: 1 });
 export const GRAPHICS_VERSION = Object.freeze({ major: 1, minor: 2 });
+export const ADVANCED_VERSION = Object.freeze({ major: 1, minor: 3 });
 export const EFFECT_RADIUS_LIMIT = 42;
 export const LAYER_BLUR_RADIUS_LIMIT = 300;
 // Figma clamps a shadow radius to 250, equivalent to Canvas blur(125px).
@@ -13,7 +14,8 @@ export const SHADOW_RADIUS_LIMIT = 125;
 export const SHADOW_SPREAD_LIMIT = 40;
 const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style', 'image.crop', 'image.paint-opacity', 'effect.basic', 'effect.extended'];
 const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
-const PROFILE_CAPABILITIES = [...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
+const ADVANCED_CAPABILITIES = ['shape.line-markers', 'text.auto-line-height', 'text.underline-metrics', 'effect.stack', 'effect.alpha-shadow'];
+const PROFILE_CAPABILITIES = [...ADVANCED_CAPABILITIES, ...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
 const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...PROFILE_CAPABILITIES]);
 
 function hasUnderline(text) {
@@ -28,11 +30,13 @@ export function typographyEnvelope(documents, capabilities = []) {
     if (node.image?.mode === 'CROP') requiredCapabilities.add('image.crop');
     if (node.image?.opacity !== undefined) requiredCapabilities.add('image.paint-opacity');
     if (node.kind === 'line') requiredCapabilities.add('shape.line');
+    if (node.markers) requiredCapabilities.add('shape.line-markers');
     if (node.stroke && (node.stroke.dash || node.stroke.cap || node.stroke.join === 'BEVEL')) requiredCapabilities.add('paint.stroke-style');
-    if (node.effect) {
+    if (node.effects) requiredCapabilities.add('effect.stack');
+    for (const effect of node.effects ?? (node.effect ? [node.effect] : [])) {
       requiredCapabilities.add('effect.basic');
-      if (node.effect.radius > EFFECT_RADIUS_LIMIT || node.effect.spread !== undefined)
-        requiredCapabilities.add('effect.extended');
+      if (effect.radius > EFFECT_RADIUS_LIMIT || effect.spread !== undefined) requiredCapabilities.add('effect.extended');
+      if (effect.kind === 'DROP_SHADOW' && translucentShadowSource(node)) requiredCapabilities.add('effect.alpha-shadow');
     }
     if (node.gradient) requiredCapabilities.add('paint.gradient');
     if (node.kind === 'vector') requiredCapabilities.add('shape.vector-path');
@@ -40,15 +44,24 @@ export function typographyEnvelope(documents, capabilities = []) {
     if (node.stroke?.join === 'ROUND') requiredCapabilities.add('shape.round-stroke-join');
     if (node.kind !== 'text') return;
     if (node.text.clip) requiredCapabilities.add('text.clip');
+    if ([node.text.base, ...node.text.runs].some(style => style.lineHeight === 'auto')) requiredCapabilities.add('text.auto-line-height');
     if (node.text.paragraphs) requiredCapabilities.add('text.lists');
     if (hasUnderline(node.text)) requiredCapabilities.add('text.underline');
+    if ([node.text.base, ...node.text.runs].some(style => style.underline?.thickness !== undefined || style.underline?.offset !== undefined)) {
+      requiredCapabilities.add('text.underline-metrics');
+    }
   }
   for (const document of documents) for (const slide of document.slides) slide.nodes.forEach(visit);
   const version = profileVersion(requiredCapabilities);
   return { version, minReader: version, requiredCapabilities: [...requiredCapabilities] };
 }
 
+export function translucentShadowSource(node) {
+  return node.opacity !== 1 || node.fill?.opacity !== 1 || Boolean(node.stroke && node.stroke.opacity !== 1);
+}
+
 function profileVersion(capabilities) {
+  if (ADVANCED_CAPABILITIES.some(capability => capabilities.has(capability))) return ADVANCED_VERSION;
   if (GRAPHICS_CAPABILITIES.some(capability => capabilities.has(capability))) return GRAPHICS_VERSION;
   return PROFILE_CAPABILITIES.some(capability => capabilities.has(capability)) ? TYPOGRAPHY_VERSION : EXCHANGE_VERSION;
 }
@@ -93,7 +106,7 @@ const leaf = {
   transform: ref('matrix'), opacity: number(0, 1),
 };
 const leafKeys = [...commonKeys, 'w', 'h', 'transform', 'opacity'];
-const graphic = { ...leaf, effect: ref('effect'), fill: ref('solid'), gradient: ref('gradient'), stroke: ref('stroke'), image: ref('image') };
+const graphic = { ...leaf, effect: ref('effect'), effects: array(ref('effect'), 2, 4), fill: ref('solid'), gradient: ref('gradient'), stroke: ref('stroke'), image: ref('image') };
 const style = {
   font: record({ family: id, style: id, variationSettings: false }, ['family', 'style']),
   size: number(0.01, 4096),
@@ -151,6 +164,7 @@ const definitions = {
     textSha256: assetId,
     autoFontSize: bool,
   }, ['version']),
+  kartochnayaRecoveryExtension: record({ version: { const: 2 }, recovery: string(1500, 1) }, ['version', 'recovery']),
   figmaExtension: record({ version: { const: 1 }, origin: hintId }, ['version']),
   document: record({
     id, name, kind: enumeration('card', 'template'), slides: array(ref('slide'), 1), ...metadata,
@@ -161,7 +175,7 @@ const definitions = {
   node: { oneOf: [ref('group'), ref('rect'), ref('ellipse'), ref('vector'), ref('line'), ref('textNode')] },
   group: record({
     kind: { const: 'group' }, ...common, children: array(ref('node')),
-    w: false, h: false, transform: false, opacity: false, effect: false, text: false, image: false, fill: false, gradient: false, stroke: false,
+    w: false, h: false, transform: false, opacity: false, effect: false, effects: false, text: false, image: false, fill: false, gradient: false, stroke: false,
     corner: false, quadraticCorners: false, vector: false,
   }, [...commonKeys, 'children']),
   rect: record({
@@ -180,12 +194,20 @@ const definitions = {
     additionalProperties: false,
   },
   line: record({
-    kind: { const: 'line' }, ...leaf, h: { const: 0 }, stroke: ref('stroke'),
-    fill: false, gradient: false, image: false, effect: false, vector: false, corner: false, quadraticCorners: false, children: false, text: false,
+    kind: { const: 'line' }, ...leaf, h: { const: 0 }, stroke: ref('stroke'), markers: ref('lineMarkers'),
+    fill: false, gradient: false, image: false, effect: false, effects: false, vector: false, corner: false, quadraticCorners: false, children: false, text: false,
   }, leafKeys),
+  lineMarkers: {
+    ...record({
+      start: enumeration('none', 'arrow', 'bar', 'circle', 'diamond', 'square'),
+      end: enumeration('none', 'arrow', 'bar', 'circle', 'diamond', 'square'),
+      outline: bool, height: number(.01, 50_000),
+    }, ['start', 'end', 'outline', 'height']),
+    additionalProperties: false,
+  },
   textNode: record({
     kind: { const: 'text' }, ...leaf, text: ref('text'), children: false, image: false, corner: false,
-    quadraticCorners: false, vector: false, fill: false, gradient: ref('gradient'), effect: false, stroke: false,
+    quadraticCorners: false, vector: false, fill: false, gradient: ref('gradient'), effect: false, effects: false, stroke: false,
   }, [...leafKeys, 'text']),
   matrix: array(matrixRow, 2, 2),
   solid: record({ color: pattern('^#[a-fA-F0-9]{6}', 7), opacity: number(0, 1) }, ['color', 'opacity']),
@@ -230,7 +252,7 @@ const definitions = {
     additionalProperties: false,
   },
   underline: {
-    ...record({ pattern: enumeration('DOTTED', 'WAVY'), color: ref('solid') }, []),
+    ...record({ pattern: enumeration('DOTTED', 'WAVY'), color: ref('solid'), thickness: number(.5, 32), offset: number(-32, 64) }, []),
     additionalProperties: false,
     minProperties: 1,
   },
@@ -244,12 +266,14 @@ const patterns = new Map();
 export function exchangeSchema() {
   const schema = {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    $id: 'urn:kartochnaya:figma-exchange:schema:1.2',
+    $id: 'urn:kartochnaya:figma-exchange:schema:1.3',
     title: 'КАРТОЧНАЯ ↔ Figma Exchange v1 ZIP JSON entries',
     anyOf: [ref('manifest'), ref('document')],
     $defs: definitions,
   };
-  return JSON.parse(JSON.stringify(schema));
+  const result = JSON.parse(JSON.stringify(schema));
+  result.$defs.extensions.properties.kartochnaya = { oneOf: [ref('kartochnayaExtension'), ref('kartochnayaRecoveryExtension')] };
+  return result;
 }
 
 function metadataBudget(value, path, context) {
@@ -282,6 +306,11 @@ function extensionFields(value, path, context) {
     }
     objectValue(entry, next);
     if (!Number.isSafeInteger(entry.version) || entry.version < 1) fail('extension.version', next + '/version');
+    if (key === 'kartochnaya' && entry.version === 2) {
+      if (typeof entry.recovery === 'string' && entry.recovery.length <= 1500) out[key] = { version: 2, recovery: entry.recovery };
+      else warn(context, 'extension.recovery-invalid', next);
+      continue;
+    }
     if (entry.version > 1) {
       warn(context, 'extension.version-unknown', next);
       continue;
@@ -378,8 +407,8 @@ export function readShape(kind, value, path, context) {
 export function checkEnvelope(envelope, context) {
   const { version, minReader, createdAt, requiredCapabilities, diagnostics } = envelope;
   if (version.major !== EXCHANGE_VERSION.major || minReader.major !== version.major ||
-      minReader.minor > version.minor || minReader.minor > GRAPHICS_VERSION.minor) fail('version.unsupported', '/version');
-  if (version.minor > GRAPHICS_VERSION.minor) warn(context, 'version.minor-forward', '/version');
+      minReader.minor > version.minor || minReader.minor > ADVANCED_VERSION.minor) fail('version.unsupported', '/version');
+  if (version.minor > ADVANCED_VERSION.minor) warn(context, 'version.minor-forward', '/version');
   const date = new Date(createdAt);
   if (!Number.isFinite(date.valueOf()) || date.toISOString() !== createdAt) fail('value.timestamp', '/createdAt');
   const seen = new Set();

@@ -56,7 +56,7 @@ export function resolveRichTextStyle(base, override = {}) {
     strokeOpacity: override.strokeOpacity ?? base.strokeOpacity ?? 100,
     textColor: override.textColor || base.textColor || base.fill || '#000000',
     letterSpacing: spacing(override.letterSpacing ?? base.letterSpacing),
-    lineHeight: positive(override.lineHeight, positive(base.lineHeight, 1.15)),
+    lineHeight: (override.lineHeight ?? base.lineHeight) === 'auto' ? 'auto' : positive(override.lineHeight, positive(base.lineHeight, 1.15)),
     underline: override.underline ?? base.underline ?? base.mobileUnderline ?? false,
     ...(Object.keys(underlineDetails).length ? {underlineDetails} : {}),
     strikethrough: override.strikethrough ?? base.strikethrough ?? base.mobileStrike ?? false,
@@ -187,8 +187,10 @@ export function createRichTextLayoutEngine(context, fontSet) {
     const projected = caseProjection?.intervals;
     function addCluster(segment, index, end) {
       while (spanIndex + 1 < spans.length && spans[spanIndex].end <= index) spanIndex++;
-      if (segment === '\r') return; // Same CR compatibility as legacy horizontal text.
-      clusters.push({ text: segment === '\r\n' ? '\n' : segment, start: index, end, style: spans[spanIndex]?.style || base });
+      // A hard break ends a row while the source retains its UTF-16 offsets.
+      if (segment === '\r') return; // Retain legacy handling of a bare CR.
+      const hardBreak = /^(?:\r\n|[\u2028\u2029])$/u.test(segment);
+      clusters.push({ text: hardBreak ? '\n' : segment, start: index, end, style: spans[spanIndex]?.style || base });
     }
     if (projected) for (const part of projected) addCluster(part.projectedText, part.sourceStart, part.sourceEnd);
     else for (const {segment,index} of segmentsFor(text)) addCluster(segment,index,index+segment.length);
@@ -261,7 +263,8 @@ export function createRichTextLayoutEngine(context, fontSet) {
       }
       return keys;
     }
-    const requiredHeight = part => part.requiredHeight ?? part.style.fontSize * part.style.lineHeight;
+    const requiredHeight = part => part.requiredHeight ?? (part.style.lineHeight === 'auto'
+      ? 0 : part.style.fontSize * part.style.lineHeight);
     function append(parts, cluster) {
       const last = parts.at(-1), {id, geometry} = keysFor(cluster.style);
       const sameGeometry = last?.geometry === geometry;
@@ -318,7 +321,7 @@ export function createRichTextLayoutEngine(context, fontSet) {
           // Keep the nominal contribution of markers saved before sizing.
           ascent = Math.max(ascent, ink.ascent);
           descent = Math.max(descent, ink.descent);
-          leading = Math.max(leading, markerStyle.fontSize * markerStyle.lineHeight);
+          leading = Math.max(leading, requiredHeight({ style: markerStyle }));
         }
         markerAscent = ink.inkAscent - offset;
         markerDescent = ink.inkDescent + offset;
@@ -718,14 +721,14 @@ export function createRichTextLayoutEngine(context, fontSet) {
         } else if (segment !== ' ' && segment !== '\r') {
           while (span + 1 < spans.length && spans[span].end <= index) span++;
           const {fontSize, lineHeight} = spans[span].style;
-          paragraph = Math.max(paragraph, fontSize * lineHeight);
+          paragraph = Math.max(paragraph, lineHeight === 'auto' ? 0 : fontSize * lineHeight);
           largest = Math.max(largest, paragraph);
         }
       }
       leading = Math.max(largest, total + (first ? 0 : paragraph));
     } else {
       const intervals = Math.max(1, text.split('\n').length - 1);
-      leading = positive(e.lineHeight, 1.15) * intervals;
+      leading = e.lineHeight === 'auto' ? 0 : positive(e.lineHeight, 1.15) * intervals;
     }
     const heightLimit = leading > 0 ? Math.floor((Math.max(0, Number(e.h) || 0) + fitEpsilon) * 10 / leading) : max;
     const upper = Math.max(min, Math.min(max, heightLimit));

@@ -1,5 +1,5 @@
+import { BUILTIN_SHAPE_SECTIONS } from '../src/core/builtin-shapes.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { decodeExchange, encodeExchange, typographyEnvelope } from '../src/exchange/index.mjs';
 import { encodeKartochnayaSnapshot } from '../src/exchange/adapters/kartochnaya-export.mjs';
@@ -69,34 +69,33 @@ test('requires a declared matching vector capability and rejects malformed geome
   assert.throws(() => encodeExchange(input), /capability.unused/);
 });
 
-test('projects every built-in filled contour from the editor catalogue and diagnoses each line preset', () => {
-  const source = readFileSync(new URL('../src/editor.js', import.meta.url), 'utf8');
-  const catalogue = JSON.parse(source.match(/^let SHAPE_SECTIONS = (.*);$/m)[1]);
+test('projects every built-in filled contour from the editor catalogue and projects each line preset', () => {
+  const catalogue = BUILTIN_SHAPE_SECTIONS;
   const document = { id: 'catalogue', type: 'card', title: 'Каталог', width: 440, height: 360, elements: [] };
   const supported = [];
+  const marked = [];
   for (const section of catalogue) for (const shape of section.shapes) {
     const element = {
       id: shape.id, name: shape.name, type: 'vector', x: -7.3, y: 2.4, w: 185.25, h: 95.75,
       rotation: 23, flipX: true, flipY: true, visible: true, locked: true,
-      vectorCapStart: shape.capStart, vectorCapEnd: shape.capEnd,
+      vectorCapStart: shape.capStart, vectorCapEnd: shape.capEnd, vectorOutlineCaps: shape.outlineCaps,
       strokeWidth: shape.mode === 'line' ? 3 : 0, strokeStyle: shape.lineStyle,
       vectorId: shape.id, vectorD: shape.d, vectorParts: shape.parts, vectorLine: shape.mode === 'line',
       fillType: shape.mode === 'line' ? 'none' : 'solid', fill: '#ad5cf9',
     };
     document.elements = [element];
     const result = encodeKartochnayaSnapshot(document, options);
-    if (shape.mode === 'line' && [shape.capStart, shape.capEnd].some(cap => cap !== 'none')) {
-      assert.equal(result.diagnostics[0].code, 'geometry.line-head', shape.id);
-    } else {
-      assert.ok(result.ok, shape.id + ' ' + JSON.stringify(result.diagnostics));
-      supported.push(element);
-    }
+    assert.ok(result.ok, shape.id + ' ' + JSON.stringify(result.diagnostics));
+    supported.push(element);
+    if (shape.mode === 'line' && [shape.capStart, shape.capEnd].some(cap => cap !== 'none')) marked.push(shape.id);
   }
   document.elements = supported;
   const result = encodeKartochnayaSnapshot(document, options);
   assert.ok(result.ok, JSON.stringify(result.diagnostics));
   const nodes = decodeExchange(result.bytes).value.documents[0].slides[0].nodes;
-  assert.equal(nodes.length, supported.length);
+  assert.equal(nodes.length, 130);
+  assert.equal(marked.length, 12);
+  assert.deepEqual(nodes.filter(node => node.markers).map(node => node.id), marked);
   assert.ok(nodes.some(node => node.vector?.data.includes('Z M ')));
   assert.ok(nodes.some(node => node.vector?.data.includes('C ')));
 });

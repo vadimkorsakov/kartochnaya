@@ -1,0 +1,307 @@
+{
+  "file": "https://www.figma.com/design/qklZYTviAfjBzfbj9YlZKv",
+  "method": "Figma Plugin API via Figma MCP",
+  "verification": "Native model reads in Figma; the development plugin bundle and Windows Desktop keyboard input were not exercised in this session.",
+  "frame": "1:2",
+  "poster": "1:6",
+  "fonts": [
+    {
+      "family": "Inter",
+      "style": "Black"
+    },
+    {
+      "family": "Inter",
+      "style": "Regular"
+    },
+    {
+      "family": "Jost",
+      "style": "Regular"
+    },
+    {
+      "family": "Roboto",
+      "style": "Regular"
+    }
+  ],
+  "text": {
+    "id": "1:3",
+    "source": "Inter 20\nInter 32\nтестовая строка",
+    "units": [
+      73,
+      110,
+      116,
+      101,
+      114,
+      32,
+      50,
+      48,
+      10,
+      73,
+      110,
+      116,
+      101,
+      114,
+      32,
+      51,
+      50,
+      10,
+      1090,
+      1077,
+      1089,
+      1090,
+      1086,
+      1074,
+      1072,
+      1103,
+      32,
+      1089,
+      1090,
+      1088,
+      1086,
+      1082,
+      1072
+    ],
+    "ranges": [
+      {
+        "start": 0,
+        "end": 9,
+        "characters": "Inter 20\n",
+        "fontName": {
+          "family": "Inter",
+          "style": "Regular",
+          "variationSettings": {
+            "wght": 400,
+            "slnt": 0
+          }
+        },
+        "fontSize": 20,
+        "lineHeight": {
+          "unit": "AUTO"
+        }
+      },
+      {
+        "start": 9,
+        "end": 33,
+        "characters": "Inter 32\nтестовая строка",
+        "fontName": {
+          "family": "Inter",
+          "style": "Regular",
+          "variationSettings": {
+            "wght": 400,
+            "slnt": 0
+          }
+        },
+        "fontSize": 32,
+        "lineHeight": {
+          "unit": "AUTO"
+        }
+      }
+    ]
+  },
+  "separators": {
+    "id": "1:4",
+    "source": "Inter 20\nInter 32 тестовая строка\r\n\n👩‍🚀 ❤️",
+    "units": [
+      73,
+      110,
+      116,
+      101,
+      114,
+      32,
+      50,
+      48,
+      10,
+      73,
+      110,
+      116,
+      101,
+      114,
+      32,
+      51,
+      50,
+      8232,
+      1090,
+      1077,
+      1089,
+      1090,
+      1086,
+      1074,
+      1072,
+      1103,
+      32,
+      1089,
+      1090,
+      1088,
+      1086,
+      1082,
+      1072,
+      13,
+      10,
+      10,
+      128105,
+      8205,
+      128640,
+      32,
+      10084,
+      65039
+    ],
+    "ranges": [
+      {
+        "start": 0,
+        "end": 44,
+        "characters": "Inter 20\nInter 32 тестовая строка\r\n\n👩‍🚀 ❤️",
+        "fontName": {
+          "family": "Inter",
+          "style": "Regular",
+          "variationSettings": {
+            "wght": 400,
+            "slnt": 0
+          }
+        },
+        "fontSize": 20,
+        "lineHeight": {
+          "unit": "AUTO"
+        }
+      }
+    ]
+  },
+  "faces": [
+    {
+      "id": "1:7",
+      "source": "Вечер открытых студий",
+      "units": [
+        1042,
+        1077,
+        1095,
+        1077,
+        1088,
+        32,
+        1086,
+        1090,
+        1082,
+        1088,
+        1099,
+        1090,
+        1099,
+        1093,
+        32,
+        1089,
+        1090,
+        1091,
+        1076,
+        1080,
+        1081
+      ],
+      "ranges": [
+        {
+          "start": 0,
+          "end": 21,
+          "characters": "Вечер открытых студий",
+          "fontName": {
+            "family": "Inter",
+            "style": "Black",
+            "variationSettings": {
+              "wght": 900,
+              "slnt": 0
+            }
+          },
+          "fontSize": 84,
+          "lineHeight": {
+            "unit": "AUTO"
+          }
+        }
+      ]
+    },
+    {
+      "id": "1:8",
+      "source": "Вечер открытых студий",
+      "units": [
+        1042,
+        1077,
+        1095,
+        1077,
+        1088,
+        32,
+        1086,
+        1090,
+        1082,
+        1088,
+        1099,
+        1090,
+        1099,
+        1093,
+        32,
+        1089,
+        1090,
+        1091,
+        1076,
+        1080,
+        1081
+      ],
+      "ranges": [
+        {
+          "start": 0,
+          "end": 21,
+          "characters": "Вечер открытых студий",
+          "fontName": {
+            "family": "Jost",
+            "style": "Regular",
+            "variationSettings": {
+              "wght": 400
+            }
+          },
+          "fontSize": 78,
+          "lineHeight": {
+            "unit": "AUTO"
+          }
+        }
+      ]
+    },
+    {
+      "id": "1:9",
+      "source": "Вечер открытых студий",
+      "units": [
+        1042,
+        1077,
+        1095,
+        1077,
+        1088,
+        32,
+        1086,
+        1090,
+        1082,
+        1088,
+        1099,
+        1090,
+        1099,
+        1093,
+        32,
+        1089,
+        1090,
+        1091,
+        1076,
+        1080,
+        1081
+      ],
+      "ranges": [
+        {
+          "start": 0,
+          "end": 21,
+          "characters": "Вечер открытых студий",
+          "fontName": {
+            "family": "Roboto",
+            "style": "Regular",
+            "variationSettings": {
+              "wght": 400,
+              "wdth": 100
+            }
+          },
+          "fontSize": 72,
+          "lineHeight": {
+            "unit": "AUTO"
+          }
+        }
+      ]
+    }
+  ],
+  "remaining": "The Starter tool call limit blocked rendering the marked-line comparison in Figma."
+}

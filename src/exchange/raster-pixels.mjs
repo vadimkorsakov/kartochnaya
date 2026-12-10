@@ -1,6 +1,7 @@
-import decodeJpeg from 'jpeg-js/lib/decoder.js';
 import { Inflate } from 'pako';
-import { fail as exchangeFail } from './data.mjs';
+import { EXCHANGE_LIMITS, fail as exchangeFail } from './data.mjs';
+import { inspectImage } from './images.mjs';
+import { jpegEntropyVerifier } from './jpeg-entropy.mjs';
 
 const fail = (code = 'image.pixels') => exchangeFail(code, '');
 
@@ -27,7 +28,6 @@ function pngPixels({ bytes, width, height }) {
       compressed.set(bytes.subarray(at + 8, at + 8 + size), length);
       length += size;
     } else if (type === 0x504c5445) palette = size / 3;
-    else if (type === 0x65584966) fail('image.exif');
     at += size + 12;
   }
   if (length < 6) fail();
@@ -83,41 +83,11 @@ function pngPixels({ bytes, width, height }) {
   }
 }
 
-function jpegPixels({ bytes, width, height }) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let components = 0;
-  // F2 accepts complete, single-scan baseline JPEG and rejects EXIF-bearing files.
-  // The core checked segment sizes and entropy-marker framing before this pass.
-  for (let at = 2; at < bytes.length;) {
-    while (bytes[at] === 0xff) at++;
-    const marker = bytes[at++];
-    const length = view.getUint16(at);
-    if (marker === 0xe1 && length >= 8 && view.getUint32(at + 2) === 0x45786966 && view.getUint16(at + 6) === 0) {
-      fail('image.exif');
-    }
-    if (marker === 0xc2 || marker === 0xdd) fail('image.jpeg-profile');
-    if (marker === 0xc0) components = bytes[at + 7];
-    if (marker === 0xda) {
-      if (!components || bytes[at + 2] !== components) fail('image.jpeg-profile');
-      for (let i = at + length; i < bytes.length - 2; i++) {
-        if (bytes[i] !== 0xff) continue;
-        if (bytes[++i] !== 0) fail('image.jpeg-profile');
-      }
-      break;
-    }
-    at += length;
-  }
-  let decoded;
-  try {
-    decoded = decodeJpeg(bytes, {
-      useTArray: true, formatAsRGBA: false, tolerantDecoding: false,
-      maxResolutionInMP: 9, maxMemoryUsageInMB: 160,
-    });
-  } catch { fail(); }
-  if (!decoded || decoded.width !== width || decoded.height !== height || decoded.data.length !== width * height * 3) fail();
-}
-
-export function decodeRaster(asset) {
-  if (asset.mime === 'image/png') pngPixels(asset);
-  else jpegPixels(asset);
+export function decodeRaster(asset, { allowOrientation = false } = {}) {
+  const path = '';
+  const verify = asset.mime === 'image/jpeg' ? jpegEntropyVerifier(path) : undefined;
+  const image = inspectImage(asset.bytes, EXCHANGE_LIMITS, path, verify);
+  if (image.width !== asset.width || image.height !== asset.height || image.mime !== asset.mime) fail('image.dimensions');
+  if (image.orientation && !allowOrientation) fail('image.exif');
+  if (image.mime === 'image/png') pngPixels(asset);
 }

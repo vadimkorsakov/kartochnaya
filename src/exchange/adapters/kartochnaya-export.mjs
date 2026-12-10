@@ -1,9 +1,13 @@
+import { penPathData } from '../../core/pen-path.mjs';
+import { VECTOR_LIMITS } from '../vector-path.mjs';
+import { recoveryWriter } from '../recovery.mjs';
+import { cataloguePayload } from './catalogue-recovery.mjs';
 import { normalizeHex } from '../../core/colors.mjs';
 import { clamp } from '../../core/primitives.mjs';
 import { analyzeProject } from '../../model/project-integrity.mjs';
 import { projectTextLayer } from './kartochnaya-text.mjs';
 import { projectImageLayer, materializeImages } from './kartochnaya-raster.mjs';
-import { projectEffect } from './kartochnaya-effects.mjs';
+import { projectEffects } from './kartochnaya-effects.mjs';
 import { projectGradient } from './kartochnaya-gradient.mjs';
 import { projectCatalogueGeometry } from './catalogue-geometry.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
@@ -146,8 +150,20 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     report.error('geometry.invalid', path);
     return;
   }
-  const vector = layer.type === 'vector';
-  const geometry = vector ? projectCatalogueGeometry(layer, path, report, textUsage) : layer;
+  const pen = layer.type === 'path' && !layer.inkTool;
+  const vector = layer.type === 'vector' || pen;
+  let source = layer;
+  if (pen) {
+    const nodes = layer.pathNodes;
+    if (!Array.isArray(nodes) || nodes.length < 2 || nodes.length >= VECTOR_LIMITS.commands ||
+        nodes.some(node => !node || ![node.x, node.y, node.inX ?? node.x, node.inY ?? node.y,
+          node.outX ?? node.x, node.outY ?? node.y].every(Number.isFinite))) {
+      report.error('layer.vector', path + '/pathNodes');
+      return;
+    }
+    source = {...layer, pathNodes:undefined, vectorD:penPathData(nodes, layer.pathClosed, 100)};
+  }
+  const geometry = vector ? projectCatalogueGeometry(source, path, report, textUsage) : layer;
   if (!geometry) return;
   const { type } = geometry;
   const raster = sources && type === 'raster';
@@ -172,7 +188,7 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
   if (layer.blendMode && layer.blendMode !== 'normal' && layer.blendMode !== 'source-over') {
     report.error('layer.blend', path + '/blendMode');
   }
-  const paint = type === 'line' ? 'none' : layer.fillType ?? 'solid';
+  const paint = type === 'line' || pen && !layer.pathClosed ? 'none' : layer.fillType ?? 'solid';
   const imagePaint = raster || sources && !geometry.quadraticCorners &&
     paint === 'image' && (photo || type === 'rect' || type === 'circle' || type === 'vector');
   const gradient = paint === 'gradient' && ['rect', 'circle', 'vector', 'text'].includes(type);
@@ -202,15 +218,24 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     w: geometry.w, h: geometry.h, transform, opacity,
   };
   if (geometry.vector) result.vector = geometry.vector;
+  if (geometry.markers && layer.strokeWidth > 0) result.markers = geometry.markers;
   if (vector) result.visible = layer.visible === true;
   if (gradient) {
     result.gradient = projectGradient(layer, geometry, guardedAlpha(layer.fillOpacity, path + '/fillOpacity', report), path, report);
   }
   if (type === 'text') {
+    const recovery = {};
     const text = projectTextLayer(layer, path, report, fonts, textUsage, (style, at) =>
-      solid(style.textColor, guardedAlpha(style.fillOpacity, at + '/fillOpacity', report), at + '/textColor', report, true));
+      solid(style.textColor, guardedAlpha(style.fillOpacity, at + '/fillOpacity', report), at + '/textColor', report, true), recovery);
     // paintElement skips a layer unless the saved visibility flag is true.
-    return text && { ...result, visible: layer.visible === true, text };
+    if (!text) return;
+    const node = { ...result, visible: layer.visible === true, text };
+    if (layer.exchangeAutoFit === true && text.value) recovery.autoFit = true;
+    if (Object.keys(recovery).length) {
+      const accepted = textUsage.writeRecovery(node, recovery);
+      if (accepted.length !== Object.keys(recovery).length) report.warn('text.recovery-budget', path);
+    }
+    return node;
   }
   if (imagePaint) {
     result.visible = layer.visible === true;
@@ -253,9 +278,11 @@ function projectLayer(layer, path, report, fonts, textUsage, sources) {
     report.warn('paint.opacity-overlap', path);
   }
   if (effectShape && Array.isArray(layer.effects) && layer.effects.length) {
-    const effect = projectEffect(layer.effects, result, path, report);
-    if (effect) result.effect = effect;
+    const effects = projectEffects(layer.effects, result, path, report);
+    if (effects.length === 1) result.effect = effects[0];
+    else if (effects.length > 1) result.effects = effects;
   }
+  if (vector) textUsage.writeRecovery(result, { shape: cataloguePayload(layer) });
   return result;
 }
 
@@ -355,7 +382,7 @@ function projectSnapshot(snapshot, { createdAt, slideIndex, allSlides = false, r
     }
   }
   const fonts = { custom, resolve: resolveFontFace, strict: strictFontFaces };
-  const textUsage = { units: 0, sourceRuns: 0, runs: 0, vectorCommands: 0 };
+  const textUsage = { units: 0, sourceRuns: 0, runs: 0, vectorCommands: 0, writeRecovery: recoveryWriter() };
   const slides = canvases.map(canvas => {
     const { name, slideId, canvasPath, width, height, elements, groups } = canvas;
     // The tolerant editor validator is supplemented by strict graph checks.

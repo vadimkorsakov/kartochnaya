@@ -74,13 +74,13 @@ test('F4b rejects a version or capability mismatch on both writer and reader', (
   })), error => error.diagnostic?.code === 'text.paragraph-range');
 });
 
-test('F4b rejects unsupported list metrics and advanced decoration combinations with path diagnostics', () => {
+test('F4b keeps custom list settings in recovery data and native underline metrics', () => {
   const result = encode(limitations);
-  assert.equal(result.ok, false);
-  assert.equal('bytes' in result, false);
-  assert.equal(result.diagnostics.filter(item => item.code === 'text.paragraph').length, 4);
-  assert.ok(result.diagnostics.some(item => item.code === 'text.decoration'));
-  assert.ok(result.diagnostics.some(item => item.code === 'text.baseline-shift'));
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.equal(result.diagnostics.filter(item => item.code === 'text.paragraph-recovery').length, 4);
+  assert.ok(result.diagnostics.some(item => item.code === 'text.baseline-recovery'));
+  const [document] = decodeExchange(result.bytes).value.documents;
+  assert.deepEqual(document.slides[0].nodes[4].text.base.underline, { thickness: 2, offset: 4 });
   const value = decodeExchange(bytes()).value;
   value.documents[0].slides[0].nodes[0].text.paragraphs[0].counterStart = 2;
   assert.throws(() => encodeExchange(value), error => error.diagnostic?.code === 'value.unexpected-field');

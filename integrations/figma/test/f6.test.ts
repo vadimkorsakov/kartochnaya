@@ -23,7 +23,7 @@ async function importPlan(host, bytes) {
   return plan;
 }
 
-test('F2-QA-01 exports variable named faces with live ranges and refuses changed or unverified axes', async () => {
+test('F2-QA-01 exports variable named faces with live ranges and warns about changed or unverified axes', async () => {
   const regular = { family: 'Inter', style: 'Regular' };
   const bold = { family: 'Inter', style: 'Bold' };
   const staticFont = { family: 'Arial', style: 'Regular' };
@@ -40,7 +40,7 @@ test('F2-QA-01 exports variable named faces with live ranges and refuses changed
   layer.textAutoResize = 'NONE';
   layer.setRangeFontName(0, 3, bold);
   layer.setRangeFontName(4, 9, staticFont);
-  await assert.rejects(exportPackage(host.api, [scene], signal), { code: 'export.font-axes-unverified' });
+  assert.ok((await exportPackage(host.api, [scene], signal)).diagnostics.some(d => d.code === 'export.font-axes-unverified'));
 
   const base = { font: regular, size: 12, lineHeight: 'auto', letterSpacing: 0, decoration: 'NONE' };
   const packet = encodeExchange({ ...fixtureEnvelope(), assets: [], documents: [{
@@ -61,22 +61,22 @@ test('F2-QA-01 exports variable named faces with live ranges and refuses changed
   assert.equal(once.value, layer.characters);
   assert.equal(host.stats.creates, before);
   const restarted = mockHost({ fontNames: [regular, bold, staticFont], namedVariations });
-  await assert.rejects(exportPackage(restarted.api, [added], signal), { code: 'export.font-axes-unverified' });
+  assert.ok((await exportPackage(restarted.api, [added], signal)).diagnostics.some(d => d.code === 'export.font-axes-unverified'));
   assert.equal(restarted.stats.creates, 0);
 
   const body = added.children[0];
   body.setRangeFontName(0, 3, { ...bold, variationSettings: { opsz: 18 } });
-  await assert.rejects(exportPackage(host.api, [added], signal), error =>
-    error.code === 'export.font-axes' && error.path.endsWith('/runs/0/font') && error.detail.includes('opsz=18'));
+  assert.ok((await exportPackage(host.api, [added], signal)).diagnostics.some(d =>
+    d.code === 'export.font-axes' && d.path.endsWith('/runs/0/font') && d.detail.includes('opsz=18')));
   body.setRangeFontName(0, 3, { ...bold, variationSettings: { wght: 735 } });
-  await assert.rejects(exportPackage(host.api, [added], signal), { code: 'export.font-axes' });
+  assert.ok((await exportPackage(host.api, [added], signal)).diagnostics.some(d => d.code === 'export.font-axes'));
   body.setRangeFontName(0, 3, { ...bold, variationSettings: { wght: Infinity } });
   await assert.rejects(exportPackage(host.api, [added], signal), { code: 'export.font-descriptor' });
   body.setRangeFontName(0, 3, bold);
   assert.deepEqual((await live()).runs, once.runs);
 });
 
-test('F2-QA-01 verifies a user-assigned Inter Black in a fresh session only with matching catalog axes', async () => {
+test('F2-QA-01 exports native Inter Black in a fresh session and distinguishes verified and changed axes', async () => {
   const black = { family: 'Inter', style: 'Black' };
   const defaults = { slnt: 0, wght: 900 };
   const host = mockHost({
@@ -90,10 +90,8 @@ test('F2-QA-01 verifies a user-assigned Inter Black in a fresh session only with
   layer.fontName = black;
   frame.appendChild(layer);
   const before = host.stats.creates;
-  await assert.rejects(exportPackage(host.api, [frame], signal), {
-    code: 'export.font-axes-unverified',
-    detail: 'Inter / Black · slnt=0, wght=900',
-  });
+  assert.ok((await exportPackage(host.api, [frame], signal)).diagnostics.some(d =>
+    d.code === 'export.font-axes-unverified' && d.detail === 'Inter / Black · slnt=0, wght=900'));
   assert.equal(host.stats.creates, before);
 
   const restarted = mockHost({ fontNames: [{ ...black, variationSettings: { wght: 900, slnt: 0 } }] });
@@ -102,13 +100,11 @@ test('F2-QA-01 verifies a user-assigned Inter Black in a fresh session only with
   assert.deepEqual(output.documents[0].slides[0].nodes[0].text.base.font, black);
 
   const incompleteCatalog = mockHost({ fontNames: [{ ...black, variationSettings: { wght: 900 } }] });
-  await assert.rejects(exportPackage(incompleteCatalog.api, [frame], signal), { code: 'export.font-axes' });
+  assert.ok((await exportPackage(incompleteCatalog.api, [frame], signal)).diagnostics.some(d => d.code === 'export.font-axes-unverified'));
 
   layer.fontName = { ...black, variationSettings: { slnt: -3 } };
-  await assert.rejects(exportLive(), {
-    code: 'export.font-axes',
-    detail: 'Inter / Black · slnt=-3, wght=900',
-  });
+  assert.ok((await exportLive()).diagnostics.some(d =>
+    d.code === 'export.font-axes' && d.detail === 'Inter / Black · slnt=-3, wght=900'));
   assert.deepEqual(layer.fontName.variationSettings, { slnt: -3, wght: 900 });
   assert.equal(layer.characters, 'Black');
   assert.deepEqual(frame.children, [layer]);
@@ -213,7 +209,7 @@ test('F4b-QA-01/02 rolls back if the host insists on inheriting a list into plai
   assert.deepEqual(host.api.currentPage.children, []);
 });
 
-test('F4b-QA-03 reports native marker fidelity and preserves strict refusal of custom color, alpha and gap', async () => {
+test('F4b-QA-03 reports native marker fidelity and carries custom color, alpha and gap for recovery', async () => {
   const host = mockHost({ fontNames: textFonts });
   const plan = await importPlan(host, encode(native));
   assert.deepEqual(plan.diagnostics.map(item => item.code), ['projection.list-markers']);
@@ -221,8 +217,8 @@ test('F4b-QA-03 reports native marker fidelity and preserves strict refusal of c
     const changed = structuredClone(native);
     Object.assign(changed.document.elements[0].paragraphRuns[0].style, extra);
     const result = encodeKartochnayaSnapshot(changed, { createdAt });
-    assert.equal(result.ok, false);
-    assert.ok(result.diagnostics.some(item => item.code === 'text.paragraph'));
+    assert.equal(result.ok, true);
+    assert.ok(result.diagnostics.some(item => item.code === 'text.paragraph-recovery'));
   }
 });
 

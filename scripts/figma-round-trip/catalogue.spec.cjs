@@ -56,7 +56,7 @@ async function downloadPackage(page) {
 }
 
 async function importPackage(page, bytes) {
-  await page.locator('#brandHomeBtn').click();
+  if (!await page.locator('#homeScreen').isVisible()) await page.locator('#brandHomeBtn').click();
   const [file] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#projectFigmaImportBtn').click()]);
   await file.setFiles({ name: 'return.kartofx', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
   await page.getByRole('button', { name: 'Импортировать', exact: true }).click();
@@ -138,7 +138,7 @@ for (const shape of shapes) {
     await importPackage(page, editedInFigma.bytes);
     const imported = await exportedDocument(page);
     const [layer] = imported.elements;
-    expect(layer).toMatchObject({ fill: '#336699', fillOpacity: 70, opacity: 80, strokeJoin: 'round' });
+    expect(layer).toMatchObject({ type: 'vector', vectorId: shape.id, fill: '#336699', fillOpacity: 70, opacity: 80, strokeJoin: 'round' });
     expect(layer.id).not.toBe(source.elements[0].id);
     await page.locator(`#layers [data-sort="${layer.id}"] .layer-name`).click();
     await inspectorNumber(page, 'w', 160);
@@ -146,25 +146,46 @@ for (const shape of shapes) {
     const final = decodeExchange(await downloadPackage(page)).value;
     expect(final.documents[0].slides[0].nodes[0].w).toBeCloseTo(160, 2);
     expect(final.documents[0].slides[0].nodes[0]).toMatchObject({ opacity: .8,
-      fill: { color: '#336699', opacity: .7 }, ...(shape.id === 'basic1' && { corner: 25, quadraticCorners: [1, 1] }) });
+      fill: { color: '#336699', opacity: .7 }, ...(shape.id === 'basic1' && { quadraticCorners: [1, 1] }) });
+    if (shape.id === 'basic1') {
+      expect((await exportedDocument(page)).elements[0].corner).toBe(25);
+      expect(final.documents[0].slides[0].nodes[0].corner).toBeCloseTo(25 * layer.h / 160, 9);
+    }
     expect((await records(page, 'docs')).find(doc => doc.id === source.id).elements).toEqual(source.elements);
   });
 }
 
-test('a catalogue contour outside the profile names the layer and keeps codes in details', async ({ page }) => {
+test('a UI-created outlined line exports with independently declared markers', async ({ page }) => {
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
   await openHome(page);
-  await createDocument(page, 'Проверка диагностики');
+  await createDocument(page, 'Линия с контурами');
   await insert(page, 'line12');
-  const name = page.locator('#inspector input[data-key="name"]');
-  await name.fill('Мой контур');
-  await name.press('Enter');
-  await openExport(page);
-  await expect(page.locator('#figmaExchangeIssues')).toContainText('Мой контур');
-  await expect(page.locator('#figmaExchangeIssues')).not.toContainText('geometry.line-head');
-  await expect(page.locator('#figmaExchangeMessages')).toBeHidden();
-  await page.locator('#figmaExchangeDetails summary').click();
-  await expect(page.locator('#figmaExchangeMessages')).toContainText('geometry.line-head · /document/elements/0/vectorCapStart');
-  await expect(page.locator('#figmaExchangeConfirm')).toBeHidden();
+  const bytes = await downloadPackage(page);
+  const result = decodeExchange(bytes);
+  expect(result.manifest.requiredCapabilities).toContain('shape.line-markers');
+  expect(result.value.documents[0].slides[0].nodes[0]).toMatchObject({
+    kind: 'line', markers: { start: 'square', end: 'square', outline: true },
+  });
+});
+
+test('AUTO survives the product import, library reload, and re-export', async ({ page }) => {
+  const { autoLeadingPackage } = await import('./extended-fixtures.mjs');
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  await openHome(page);
+  await importPackage(page, autoLeadingPackage());
+  const imported = await exportedDocument(page);
+  expect(imported.elements[0].lineHeight).toBe('auto');
+  await page.locator('#brandHomeBtn').click();
+  await openHome(page);
+  await page.getByRole('button', { name: 'Карточки', exact: true }).click();
+  await openLibraryDocument(page, imported.id);
+  const bytes = await downloadPackage(page);
+  await expect(page.locator('#figmaExchangeStatus')).toContainText('КиБ');
+  const { value, manifest } = decodeExchange(bytes);
+  expect(manifest.requiredCapabilities).toContain('text.auto-line-height');
+  const [layer] = value.documents[0].slides[0].nodes;
+  expect(layer.text.base.lineHeight).toBe('auto');
+  expect(layer.text.runs.some(run => run.size === 32 && run.lineHeight === 'auto')).toBe(true);
 });
 
 test('active card canvas round-trips a UI-created list, photo and group', async ({ page }, info) => {
@@ -402,7 +423,7 @@ test('stock dotted line stays a native line and keeps its current axis and strok
   await capture(info, 'B-ui-line', bytes, original, copy);
   expect(different).toBeLessThan(80);
   const [layer] = (await exportedDocument(page)).elements;
-  expect(layer).toMatchObject({ type: 'vector', vectorLine: true, strokeStyle: 'dotted', strokeWidth: 6 });
+  expect(layer).toMatchObject({ type: 'vector', vectorLine: true, vectorId: 'line2', strokeStyle: 'dotted', strokeWidth: 6 });
   await page.locator('#layers [data-sort] .layer-name').click();
   await inspectorNumber(page, 'rotation', 24);
   const edited = decodeExchange(await downloadPackage(page)).value.documents[0].slides[0].nodes[0];
@@ -535,4 +556,34 @@ test('whole series uses the live canvas and preserves order, dimensions and inde
   expect((await exportedDocument(page)).elements).toHaveLength(1);
   await page.locator('#seriesSidebarList [data-side-slide="0"]').click();
   expect((await exportedDocument(page)).elements[0].name).toBe('Изменено в Figma');
+});
+
+test('all 15 exchange lines render in the current editor on both sides of the native adapter', async ({page},info) => {
+  const { createdAt, lineFixture } = await import('./extended-fixtures.mjs');
+  const { encodeKartochnayaSnapshot } = await import('../../src/exchange/adapters/kartochnaya-export.mjs');
+  const { mockHost } = await import('../../integrations/figma/test/host.mjs');
+  const { planImport } = require('../../integrations/figma/src/preflight.ts');
+  const { applyImport } = require('../../integrations/figma/src/import.ts');
+  const { exportPackage } = require('../../integrations/figma/src/export.ts');
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { bytes, ok } = encodeKartochnayaSnapshot(lineFixture,{createdAt});
+  expect(ok).toBe(true);
+  await openHome(page);
+  await importPackage(page, bytes);
+  const original=(await exportPNG(page,lineFixture.width,lineFixture.height)).image;
+  const {api}=mockHost();
+  const signal={aborted:false};
+  const plan=await planImport(api,bytes,signal,()=>{});
+  await plan.fonts.check([],signal);
+  expect(applyImport(api,plan,'',()=>true,[]).count).toBe(1);
+  const returned=(await exportPackage(api,api.currentPage.children,signal)).bytes;
+  const nodes=decodeExchange(returned).value.documents[0].slides[0].nodes;
+  expect(nodes).toHaveLength(15);
+  expect(nodes.filter(node=>node.markers)).toHaveLength(12);
+  await importPackage(page,returned);
+  const copy=(await exportPNG(page,lineFixture.width,lineFixture.height)).image;
+  let changed=0;
+  for(let i=0;i<original.data.length;i+=4) if(Math.abs(original.data[i]-copy.data[i])>12)changed++;
+  expect(changed).toBeLessThan(80);
+  await capture(info,'QA-07-lines',bytes,original,copy);
 });

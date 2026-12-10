@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { build } from 'esbuild';
+import { buildRevision } from './build-revision.mjs';
 
 export const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url));
 export function verifyClassicJavaScript(code) {
@@ -13,16 +14,22 @@ export function verifyClassicJavaScript(code) {
   new vm.Script(code, { filename: 'kartochnaya.bundle.js' });
 }
 
-async function rasterNotices() {
-  const sources = ['../node_modules/jpeg-js/LICENSE', '../node_modules/pako/LICENSE', './exchange/licenses/Apache-2.0.txt'];
-  const [jpeg, pako, apache] = await Promise.all(sources.map(file => readFile(new URL(file, import.meta.url), 'utf8')));
-  return '\n/*!\n' + [
-    'jpeg-js 0.4.4', jpeg, 'pako 2.1.0', pako,
-    'jpeg-js/lib/decoder.js · Copyright 2011 notmasteryet · Apache-2.0', apache,
-  ].map(text => text.trim()).join('\n\n').replaceAll('*/', '* /') + '\n*/\n';
+async function rasterNotices(inputs) {
+  const sources = [];
+  if (inputs.some(path => /(?:^|\/)node_modules\/pako\//.test(path))) {
+    sources.push(['pako 2.1.0', '../node_modules/pako/LICENSE']);
+  }
+  if (inputs.some(path => path.endsWith('/jpeg-js/lib/decoder.js'))) {
+    sources.push(['jpeg-js 0.4.4', '../node_modules/jpeg-js/LICENSE'],
+      ['jpeg-js/lib/decoder.js · Copyright 2011 notmasteryet · Apache-2.0', './exchange/licenses/Apache-2.0.txt']);
+  }
+  if (!sources.length) return '';
+  const notices = await Promise.all(sources.map(async ([name, file]) =>
+    name + '\n' + (await readFile(new URL(file, import.meta.url), 'utf8')).trim()));
+  return '\n/*!\n' + notices.join('\n\n').replaceAll('*/', '* /') + '\n*/\n';
 }
 
-export async function bundleJavaScript(directory = sourceRoot, { transformEditor } = {}) {
+export async function bundleJavaScript(directory = sourceRoot, { transformEditor, buildType } = {}) {
   const result = await build({
     entryPoints: ['editor.js'],
     plugins: transformEditor ? [{ name: 'distribution-editor', setup(builder) {
@@ -37,6 +44,10 @@ export async function bundleJavaScript(directory = sourceRoot, { transformEditor
     banner: { js: '"use strict";' },
     // esbuild escapes HTML-sensitive sequences inside strings/templates/regexes.
     supported: { 'inline-script': true },
+    define: {
+      __KARTOCHNAYA_EDITOR_SHA__: JSON.stringify(buildRevision(directory)),
+      __KARTOCHNAYA_EDITOR_TYPE__: JSON.stringify(buildType === 'netlify' ? 'Netlify PWA' : 'Standalone / PWA'),
+    },
     write: false, metafile: true, logLevel: 'silent',
   });
   if (result.warnings.length) throw new Error(result.warnings.map(w => w.text).join('\n'));
@@ -49,8 +60,7 @@ export async function bundleJavaScript(directory = sourceRoot, { transformEditor
       throw new Error('Unresolved JavaScript source marker');
     }
   }
-  const containsRasterDecoder = Object.keys(result.metafile.inputs).some(path => path.endsWith('/jpeg-js/lib/decoder.js'));
-  const code = result.outputFiles[0].text + (containsRasterDecoder ? await rasterNotices() : '');
+  const code = result.outputFiles[0].text + await rasterNotices(Object.keys(result.metafile.inputs));
   verifyClassicJavaScript(code);
   return { code: Buffer.from(code), metafile: result.metafile };
 }

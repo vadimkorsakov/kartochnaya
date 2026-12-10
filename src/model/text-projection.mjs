@@ -28,7 +28,7 @@ export function projectText(source, spans, typography, styleBoundaries = []) {
     if (graphemes[index]?.sourceStart !== start || styleBoundaries[boundary] < end) continue;
     let next = index;
     while (graphemes[next]?.sourceEnd < end) next++;
-    if (graphemes[next]?.sourceEnd !== end || /[\r\n]/u.test(source.slice(start,end))) continue;
+    if (graphemes[next]?.sourceEnd !== end || /[\r\n\u2028\u2029]/u.test(source.slice(start,end))) continue;
     append(start, end, replacement, atomic);
     index = next + 1;
     accepted = true;

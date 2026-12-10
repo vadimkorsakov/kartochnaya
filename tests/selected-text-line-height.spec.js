@@ -225,3 +225,28 @@ test('whole-layer Mixed arrow starts from the base and retains explicit override
  const before=await model(page);await field(page).locator('xpath=..').locator('[data-num-direction=up]').click();
  expect((await model(page)).lineHeight).toBe(1.25);expect((await model(page)).textRuns).toEqual(before.textRuns);await mixed(page);
 });
+
+test('explicit percent and pixel leading overlap, preserve baseline distance on conversion and survive PNG export',async({page})=>{
+ const id=await setup(page,{text:'Мир\nДень\nНочь',fontSize:48,lineHeight:1.15});
+ await select(page,0);
+ const units=page.locator('#inspector [data-line-height-unit]');
+ const before=await geometry(page);
+ await units.selectOption('percent');
+ expect(gaps(await geometry(page))[0]).toBeCloseTo(gaps(before)[0],1);
+ await set(page,20);
+ const dense=await geometry(page);
+ expect(gaps(dense)[0]).toBeCloseTo(9.6,1);
+ expect(gaps(dense)[1]).toBeCloseTo(9.6,1);
+ await units.selectOption('px');
+ expect(gaps(await geometry(page))[0]).toBeCloseTo(9.6,1);
+ await set(page,4.125);
+ expect(gaps(await geometry(page))[0]).toBeCloseTo(4.125,1);
+ await close(page);
+ const saved=await model(page);
+ expect(saved.lineHeight).toEqual({unit:'px',value:4.125});
+ await expect.poll(async()=>(await records(page,'docs')).find(doc=>doc.id===id).elements[0].lineHeight).toEqual(saved.lineHeight);
+ const png=await exportPNG(page,800,1000);
+ expect(png.image.width).toBe(800);
+ await page.reload();await openLibraryDocument(page,id);await edit(page);
+ expect(gaps(await geometry(page))[0]).toBeCloseTo(4.125,1);
+});

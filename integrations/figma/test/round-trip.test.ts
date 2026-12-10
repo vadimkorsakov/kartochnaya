@@ -84,7 +84,7 @@ test('edited live Figma properties return through a template round-trip into an 
   assert.equal(changedText.text, 'Live 👩‍🚀 edit\n');
   assert.equal(changedText.textColor, '#cc0000');
   assert.equal(changedText.fillOpacity, 40);
-  assert.ok(Math.abs(changedText.lineHeight * changedText.fontSize - text.lineHeight.value) < 1e-8);
+  assert.deepEqual(changedText.lineHeight, { unit: 'px', value: text.lineHeight.value });
   assert.equal(JSON.stringify(combined), prior);
 });
 

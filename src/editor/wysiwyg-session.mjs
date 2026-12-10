@@ -7,10 +7,13 @@ import {paintHorizontalTextPass, hasHorizontalTextStroke} from '../render/text-s
 
 const ctx = document.createElement('canvas').getContext('2d');
 const needsCanvasInk = projection => hasHorizontalTextStroke(projection)||projection.rows.some(row=>row.marker||row.decorations.some(d=>d.advanced)||row.fragments.some(p=>p.style.fillOpacity!==100));
+import { isExplicitLineHeight, lineHeightDistance } from '../model/line-height.mjs';
+
 function lineHeight(style) {
  ctx.font=richTextFont(style);const m=ctx.measureText('Mg');
  if(!Number.isFinite(m.fontBoundingBoxAscent)||!Number.isFinite(m.fontBoundingBoxDescent)||!(m.width>0))throw Error('Font metrics unavailable');
- return Math.max(style.lineHeight==='auto'?0:style.fontSize*style.lineHeight,m.fontBoundingBoxAscent+m.fontBoundingBoxDescent)+'px';
+ const distance=lineHeightDistance(style.lineHeight,style.fontSize);
+ return (isExplicitLineHeight(style.lineHeight)?distance:Math.max(distance,m.fontBoundingBoxAscent+m.fontBoundingBoxDescent))+'px';
 }
 // CSS inline baselines need not equal Canvas fontBoundingBox baselines.
 // Measure the actual inline baseline before positioning any editable glyphs.

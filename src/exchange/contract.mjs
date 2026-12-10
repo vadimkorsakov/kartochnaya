@@ -1,6 +1,7 @@
 import { cap, childPath, fail, hasOwn, stringBytes, warn } from './data.mjs';
 import { GRADIENT_STOP_LIMIT } from './gradients.mjs';
 import { VECTOR_LIMITS } from './vector-path.mjs';
+import { lineHeightLimits, lineHeightMinimum } from '../model/line-height.mjs';
 
 export const EXCHANGE_FORMAT = 'kartochnaya-figma-exchange';
 export const EXCHANGE_VERSION = Object.freeze({ major: 1, minor: 0 });
@@ -14,7 +15,7 @@ export const SHADOW_RADIUS_LIMIT = 125;
 export const SHADOW_SPREAD_LIMIT = 40;
 const GRAPHICS_CAPABILITIES = ['shape.vector-path', 'paint.gradient', 'shape.line', 'paint.stroke-style', 'image.crop', 'image.paint-opacity', 'effect.basic', 'effect.extended'];
 const TYPOGRAPHY_CAPABILITIES = ['text.lists', 'text.underline', 'text.clip'];
-const ADVANCED_CAPABILITIES = ['shape.line-markers', 'text.auto-line-height', 'text.underline-metrics', 'effect.stack', 'effect.alpha-shadow'];
+const ADVANCED_CAPABILITIES = ['shape.line-markers', 'text.auto-line-height', 'text.explicit-line-height', 'text.underline-metrics', 'effect.stack', 'effect.alpha-shadow'];
 const PROFILE_CAPABILITIES = [...ADVANCED_CAPABILITIES, ...TYPOGRAPHY_CAPABILITIES, 'shape.quadratic-corners', 'shape.round-stroke-join', ...GRAPHICS_CAPABILITIES];
 const CAPABILITIES = new Set(['raster.png', 'raster.jpeg', ...PROFILE_CAPABILITIES]);
 
@@ -45,6 +46,7 @@ export function typographyEnvelope(documents, capabilities = []) {
     if (node.kind !== 'text') return;
     if (node.text.clip) requiredCapabilities.add('text.clip');
     if ([node.text.base, ...node.text.runs].some(style => style.lineHeight === 'auto')) requiredCapabilities.add('text.auto-line-height');
+    if ([node.text.base, ...node.text.runs].some(style => typeof style.lineHeight === 'object')) requiredCapabilities.add('text.explicit-line-height');
     if (node.text.paragraphs) requiredCapabilities.add('text.lists');
     if (hasUnderline(node.text)) requiredCapabilities.add('text.underline');
     if ([node.text.base, ...node.text.runs].some(style => style.underline?.thickness !== undefined || style.underline?.offset !== undefined)) {
@@ -112,7 +114,8 @@ const style = {
   size: number(0.01, 4096),
   fill: ref('solid'),
   letterSpacing: number(-4096, 4096),
-  lineHeight: { anyOf: [enumeration('auto'), number(0.01, 50)] },
+  lineHeight: { anyOf: [enumeration('auto'), number(0.01, 50), ...Object.entries(lineHeightLimits).map(([unit, limit]) =>
+    record({ unit: enumeration(unit), value: number(lineHeightMinimum, limit) }, ['unit', 'value']))] },
   decoration: enumeration('NONE', 'UNDERLINE', 'STRIKETHROUGH'),
   textCase: { ...enumeration('ORIGINAL', 'UPPER', 'LOWER'), default: 'ORIGINAL' },
   underline: ref('underline'),

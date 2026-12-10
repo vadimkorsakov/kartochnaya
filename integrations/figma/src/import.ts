@@ -22,7 +22,10 @@ export function paint({ color, opacity }: Solid): SolidPaint {
 }
 
 function height(style: TextStyle): LineHeight {
-  return style.lineHeight === 'auto' ? { unit: 'AUTO' } : { unit: 'PERCENT', value: style.lineHeight * 100 };
+  const { lineHeight } = style;
+  if (lineHeight === 'auto') return { unit: 'AUTO' };
+  if (typeof lineHeight === 'number') return { unit: 'PERCENT', value: lineHeight * 100 };
+  return { unit: lineHeight.unit === 'px' ? 'PIXELS' : 'PERCENT', value: lineHeight.value };
 }
 
 function writeText(api: PluginAPI, node: TextNode, text: Text, fonts: Plan['fonts']['resolved'], hasGradient: boolean) {
@@ -230,7 +233,13 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
             !projectionMatches(spec.transform, multiply(toCanvas, node.absoluteTransform), spec.w, spec.h)) {
           throw new GateError('projection.host-transform', path, undefined, spec.name);
         }
-        if (spec.extensions?.kartochnaya?.version === 2) storeRecovery(recoveryNode ?? node, packetRecovery(spec));
+        const recovery = packetRecovery(spec);
+        if (spec.kind === 'text') {
+          const leading = [spec.text.base, ...spec.text.runs].map(style => style.lineHeight);
+          if (leading.some(value => typeof value === 'number') && !leading.some(value => typeof value === 'object'))
+            recovery.legacyLineHeight = true;
+        }
+        if (Object.keys(recovery).length) storeRecovery(recoveryNode ?? node, recovery);
       }
     }
     requireCurrent();

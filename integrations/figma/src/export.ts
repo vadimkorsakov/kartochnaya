@@ -109,7 +109,7 @@ function readText(api: PluginAPI, node: TextNode, path: string, readFont: Export
       } : undefined;
     return {
       font, size: fontSize, ...(fill && { fill }),
-      lineHeight: lineHeight.unit === 'AUTO' ? 'auto' : lineHeight.unit === 'PIXELS' ? lineHeight.value / fontSize : lineHeight.value / 100,
+      lineHeight: lineHeight.unit === 'AUTO' ? 'auto' : { unit: lineHeight.unit === 'PIXELS' ? 'px' : 'percent', value: lineHeight.value },
       letterSpacing: letterSpacing.unit === 'PIXELS' ? letterSpacing.value : letterSpacing.value * fontSize / 100,
       decoration: textDecoration, textCase, ...(underline && { underline }),
     };
@@ -369,7 +369,13 @@ export async function exportPackage(api: PluginAPI, selection: readonly SceneNod
         runs += text.runs.length + (text.paragraphs?.length ?? 0);
         if (textUnits > EXCHANGE_LIMITS.textUnits || runs > EXCHANGE_LIMITS.runs) throw new GateError('export.text-size', at);
         const item = { ...leaf, kind: 'text' as const, text, ...(projected && { gradient: projected }) };
-        writeRecovery(item, recoverNative(api, scene));
+        const { legacyLineHeight, ...recovery } = recoverNative(api, scene);
+        if (legacyLineHeight === true) {
+          for (const style of [text.base, ...text.runs]) {
+            if (typeof style.lineHeight === 'object' && style.lineHeight.unit === 'percent') style.lineHeight = style.lineHeight.value / 100;
+          }
+        }
+        writeRecovery(item, recovery);
         return item;
       }
       if (scene.type === 'FRAME') return reject(at, 'frame without supported text clipping');

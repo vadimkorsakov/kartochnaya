@@ -1,5 +1,6 @@
 // Sparse UTF-16 overrides. The only text is element.text; textAlign remains
-// a layer property. lineHeight is a positive, dimensionless character override.
+// a layer property. Leading can be inherited or overridden by a text range.
+import {isLineHeight} from './line-height.mjs';
 import {normalizeParagraphRuns, remapParagraphRuns, withParagraphRuns} from './paragraph-style.mjs';
 import {isTextCase, resolveTextCase, textGraphemes} from './text-case.mjs';
 
@@ -92,7 +93,7 @@ function styleData(value, base = {}) {
     if (v === undefined || v === null) continue;
     if (['fontFamily', 'fontStyle', 'textColor', 'fontWeight'].includes(k) && typeof v !== 'string') continue;
     if (k === 'fontSize' && !(typeof v === 'number' && v > 0)) continue;
-    if (k === 'lineHeight' && v !== 'auto' && !(typeof v === 'number' && v > 0)) continue;
+    if (k === 'lineHeight' && !isLineHeight(v)) continue;
     if (['fillOpacity', 'strokeOpacity'].includes(k) && !(typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100)) continue;
     if (k === 'strokeStyle' && !['solid', 'dashed', 'dotted'].includes(v)) continue;
     if (k === 'strokeWidth' && !(typeof v === 'number' && Number.isFinite(v) && v >= 0)) continue;

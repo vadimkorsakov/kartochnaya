@@ -6,6 +6,7 @@ import { isBaselineShift, normalizeRuns, resolveUnderlineDetails } from '../mode
 import { resolveTextCase, sourceToDisplay, textGraphemes } from '../model/text-case.mjs';
 import { projectText } from '../model/text-projection.mjs';
 import { normalizeTypography } from '../model/text-typography.mjs';
+import { isExplicitLineHeight, isLineHeight, lineHeightDistance } from '../model/line-height.mjs';
 
 // Ordinary horizontal text always uses one renderer, whether or not styled
 // ranges exist. A formatting operation must not switch the rendering engine.
@@ -56,7 +57,7 @@ export function resolveRichTextStyle(base, override = {}) {
     strokeOpacity: override.strokeOpacity ?? base.strokeOpacity ?? 100,
     textColor: override.textColor || base.textColor || base.fill || '#000000',
     letterSpacing: spacing(override.letterSpacing ?? base.letterSpacing),
-    lineHeight: (override.lineHeight ?? base.lineHeight) === 'auto' ? 'auto' : positive(override.lineHeight, positive(base.lineHeight, 1.15)),
+    lineHeight: isLineHeight(override.lineHeight) ? override.lineHeight : isLineHeight(base.lineHeight) ? base.lineHeight : positive(base.lineHeight, 1.15),
     underline: override.underline ?? base.underline ?? base.mobileUnderline ?? false,
     ...(Object.keys(underlineDetails).length ? {underlineDetails} : {}),
     strikethrough: override.strikethrough ?? base.strikethrough ?? base.mobileStrike ?? false,
@@ -214,6 +215,7 @@ export function createRichTextLayoutEngine(context, fontSet) {
     const underlineSpans = advancedUnderline ? collectDecorationSpans(true) : [];
     const rows = []; let fragments = [], rowWidth = 0, rowStart = 0, emptyStyle = base;
     let previousDescent = 0, edgeLeading = 0, textOverflow = false;
+    let explicitRows = false, blockTop = 0, blockBottom = 0;
     let previousTextInkDescent = -Infinity, previousMarkerDescent = -Infinity;
     const baseMarker = {...base, baselineShift:'normal', underline:false, strikethrough:false};
     const paragraphs = paragraphRuns.length ? projectParagraphLists(text, paragraphRuns) : [];
@@ -263,8 +265,8 @@ export function createRichTextLayoutEngine(context, fontSet) {
       }
       return keys;
     }
-    const requiredHeight = part => part.requiredHeight ?? (part.style.lineHeight === 'auto'
-      ? 0 : part.style.fontSize * part.style.lineHeight);
+    const requiredHeight = part => part.requiredHeight ?? lineHeightDistance(part.style.lineHeight, part.style.fontSize);
+    const explicitHeight = part => part.explicitHeight ?? (isExplicitLineHeight(part.style.lineHeight) ? requiredHeight(part) : 0);
     function append(parts, cluster) {
       const last = parts.at(-1), {id, geometry} = keysFor(cluster.style);
       const sameGeometry = last?.geometry === geometry;
@@ -274,10 +276,11 @@ export function createRichTextLayoutEngine(context, fontSet) {
       if (last?.id === id && !last.tabs && !cluster.tabs) {
         const next = { ...last, text: last.text + cluster.text, end: cluster.end,
           metrics: measure(last.text + cluster.text, last.style),
-          requiredHeight: Math.max(requiredHeight(last), requiredHeight(cluster)), shapeText, shapeWidth };
+          requiredHeight: Math.max(requiredHeight(last), requiredHeight(cluster)),
+          explicitHeight: Math.max(explicitHeight(last), explicitHeight(cluster)), shapeText, shapeWidth };
         parts[parts.length - 1] = next;
       } else {
-        parts.push({ ...cluster, id, geometry, shapeText, shapeWidth, requiredHeight: requiredHeight(cluster),
+        parts.push({ ...cluster, id, geometry, shapeText, shapeWidth, requiredHeight: requiredHeight(cluster), explicitHeight: explicitHeight(cluster),
           metrics: measure(cluster.text, cluster.style) });
       }
       return shapeWidth - previousShapeWidth;
@@ -308,6 +311,7 @@ export function createRichTextLayoutEngine(context, fontSet) {
       // Leading belongs to source fragments, independently of glyph coalescing.
       // Max font metrics keep one baseline safe for mixed families and sizes.
       let leading = samples.reduce((max, part) => Math.max(max, requiredHeight(part)), 0);
+      const explicitLeading = samples.reduce((max, part) => Math.max(max, explicitHeight(part)), 0);
       let markerAscent = -Infinity, markerDescent = -Infinity;
       if (paragraph?.marker && rowStart === paragraph.start) {
         const {markerStyle, markerMetrics:ink, style} = paragraph;
@@ -334,20 +338,23 @@ export function createRichTextLayoutEngine(context, fontSet) {
       // Every later row owns the entire baseline interval BEFORE itself.
       // A large preceding descent must also clear the current ascent; leading
       // from the preceding row must never increase this interval.
-      if (!previous) edgeLeading = (rowHeight - ascent - descent) / 2;
+      if (!previous) edgeLeading = Math.max(0, ( (explicitLeading || rowHeight) - ascent - descent) / 2);
       const spacingBefore = rowStart === paragraph?.start ? paragraph.spacingBefore ?? 0 : 0;
       const y = previous ? previous.y + previous.height + spacingBefore : 0;
       // In fixed-size text a glyph can exceed its nominal font box. Give a
       // neighboring marker clearance from that ink as well as from the box.
       const clearance = Math.max(previousDescent + ascent,
         previousTextInkDescent + markerAscent, previousMarkerDescent + textInkAscent);
-      const baseline = previous ? previous.baseline + Math.max(rowHeight, clearance) + spacingBefore : ascent + edgeLeading;
+      const baseline = previous ? previous.baseline + (explicitLeading || Math.max(rowHeight, clearance)) + spacingBefore : ascent + edgeLeading;
+      explicitRows ||= explicitLeading > 0;
+      blockTop = Math.min(blockTop, baseline - ascent);
+      blockBottom = Math.max(blockBottom, baseline + descent);
       if (wholeWords) {
         const {left, right} = horizontalBounds(fragments, rowWidth);
         textOverflow ||= right - left > availableWidth() + fitEpsilon ||
           (paragraph?.hangingIndent ?? 0) > width + fitEpsilon;
         // A completed row's bottom cannot move up when we append more rows.
-        if (measuring && (textOverflow || baseline + descent > height + fitEpsilon)) return false;
+        if (measuring && (textOverflow || blockBottom - blockTop > height + fitEpsilon)) return false;
       }
       // Layout ignores obsolete textLayoutMode; no old-baseline branch remains.
       // Source intervals are UTF-16, independent of rendered geometry. Hard
@@ -372,7 +379,11 @@ export function createRichTextLayoutEngine(context, fontSet) {
       const token = [];
       for (let j = start; j < end; j++) {
         const ch = clusters[j], last = token.at(-1), {id} = keysFor(ch.style);
-        if (last?.id === id) { last.text += ch.text; last.end = ch.end; last.requiredHeight = Math.max(requiredHeight(last), requiredHeight(ch)); } else token.push({ ...ch, id, tabs, requiredHeight: requiredHeight(ch) });
+      if (last?.id === id) {
+        last.text += ch.text; last.end = ch.end;
+        last.explicitHeight = Math.max(explicitHeight(last), explicitHeight(ch));
+        last.requiredHeight = Math.max(requiredHeight(last), requiredHeight(ch));
+      } else token.push({ ...ch, id, tabs, requiredHeight: requiredHeight(ch), explicitHeight: explicitHeight(ch) });
       }
       return token;
     }
@@ -453,8 +464,20 @@ export function createRichTextLayoutEngine(context, fontSet) {
     if (!finish(undefined, true)) return {fits:false};
     // Row boxes end at their glyph bounds, except for the terminal block
     // padding. Item spacing lies outside the two adjoining line boxes.
-    rows.at(-1).height += edgeLeading;
-    const blockHeight = rows.reduce((sum, row) => sum + (row.spacingBefore ?? 0) + row.height, 0);
+    const blockHeight = explicitRows ? blockBottom - blockTop + edgeLeading :
+      rows.reduce((sum, row) => sum + (row.spacingBefore ?? 0) + row.height, edgeLeading);
+    if (explicitRows) {
+      // The editing bands follow baseline order while ink may overlap bands.
+      let top = blockTop;
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i], next = rows[i + 1];
+        const bottom = next ? (row.baseline + next.baseline) / 2 : blockTop + blockHeight;
+        row.y = top - blockTop;
+        row.height = bottom - top;
+        row.baseline -= blockTop;
+        top = bottom;
+      }
+    } else rows.at(-1).height += edgeLeading;
     const naturalWidth = rows.reduce((max, row) => Math.max(max, row.width + (row.paragraph?.hangingIndent ?? 0)), 0);
     if (measuring && (blockHeight > height + fitEpsilon || naturalWidth > width + fitEpsilon))
       return {height:blockHeight, width:naturalWidth, fits:false};

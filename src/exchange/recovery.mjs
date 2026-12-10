@@ -1,7 +1,8 @@
 import { EXCHANGE_LIMITS, utf8Encode } from './data.mjs';
 import { sha256Hex } from './sha256.mjs';
+import { sameLineHeight } from '../model/line-height.mjs';
 
-export const RECOVERY_FIELDS = Object.freeze(['shape', 'autoFit', 'typography', 'baseline', 'textCase', 'paragraphs']);
+export const RECOVERY_FIELDS = Object.freeze(['shape', 'autoFit', 'typography', 'baseline', 'textCase', 'paragraphs', 'legacyLineHeight']);
 const maxRecovery = 1500;
 const maxFingerprintBytes = 512 * 1024;
 const hashPattern = /^[a-f0-9]{64}$/;
@@ -43,7 +44,7 @@ function validPayload(key, value) {
   if (key === 'baseline') return rangeList(value, baselines);
   if (key === 'textCase') return rangeList(value, textCases);
   if (key === 'paragraphs') return paragraphList(value);
-  return key === 'autoFit' && value === true;
+  return (key === 'autoFit' || key === 'legacyLineHeight') && value === true;
 }
 
 export function readRecoveryEntries(data) {
@@ -79,7 +80,7 @@ export function metricRuns(value, ranges) {
     if (start >= end) continue;
     const style = [font.family, font.style, size, lineHeight, letterSpacing, textCase ?? 'ORIGINAL'];
     const previous = result.at(-1);
-    if (previous?.[1] === start && style.every((part, i) => part === previous[2][i])) previous[1] = end;
+    if (previous?.[1] === start && style.every((part, i) => sameLineHeight(part, previous[2][i]))) previous[1] = end;
     else result.push([start, end, style]);
   }
   if (!value.length) return [];

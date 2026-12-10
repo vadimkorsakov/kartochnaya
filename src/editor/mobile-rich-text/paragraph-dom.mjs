@@ -4,6 +4,7 @@ import { hexAlpha } from '../../render/card-paint.mjs';
 import { richTextFont, richTextSpans, resolveRichTextStyle } from '../../render/rich-text-layout.mjs';
 import { projectParagraphLists } from '../../model/paragraph-style.mjs';
 import { isEmojiListMarker, listMarkerPercent } from '../../model/list-presets.mjs';
+import { cssLineHeight, isExplicitLineHeight, lineHeightDistance } from '../../model/line-height.mjs';
 
 function setStyle(node, style, scale, gradient, advanced) {
  const nominal = Math.max(1, style.fontSize * scale);
@@ -13,7 +14,8 @@ function setStyle(node, style, scale, gradient, advanced) {
  Object.assign(node.style, {
   font: richTextFont({ ...style, fontSize, baselineShift: 'normal' }),
   color: gradient ? style.textColor : advanced && style.fillOpacity < 45 ? 'var(--source-ink)' : style.fillOpacity === 100 ? style.textColor : `color-mix(in srgb, ${style.textColor} ${style.fillOpacity}%, transparent)`,
-  lineHeight: style.lineHeight === 'auto' ? 'normal' : offset ? nominal * style.lineHeight + 'px' : String(style.lineHeight),
+  lineHeight: isExplicitLineHeight(style.lineHeight) ? lineHeightDistance(style.lineHeight, style.fontSize) * scale + 'px' :
+   offset && style.lineHeight !== 'auto' ? nominal * style.lineHeight + 'px' : cssLineHeight(style.lineHeight, nominal),
   letterSpacing: style.letterSpacing * scale + 'px',
   textDecorationLine: [style.underline && 'underline', style.strikethrough && 'line-through'].filter(Boolean).join(' '),
  });
@@ -233,7 +235,7 @@ export function createParagraphDOM(host, initial, advanced = false, canMeasure =
     const opacity = (solid && style.listMarkerOpacity !== 'inherit' ? style.listMarkerOpacity : base.fillOpacity) / 100;
     const baseMetrics = base.lineHeight === 'auto' ? markers.measure(font, 'Mg', base.letterSpacing * scale) : null;
     const lineHeight = baseMetrics ? baseMetrics.fontBoundingBoxAscent + baseMetrics.fontBoundingBoxDescent
-      : Math.max(1, base.fontSize * scale) * base.lineHeight;
+      : lineHeightDistance(base.lineHeight, base.fontSize) * scale;
     listItems[index] = {font, align, lineHeight, metrics, width,
      kind: style.listKind, sequenceStart, indent: style.listIndent * scale, gap: style.listGap * scale,
      marker, markerFont, color, opacity, margin: (list.spacingBefore ?? 0) * scale, top: 0, bottom: 0, dirty: true};

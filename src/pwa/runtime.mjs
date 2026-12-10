@@ -91,7 +91,9 @@ body:has(#pwaNotice:not([hidden])) #app{height:var(--v41-editor-height,calc(100d
   const tabs = document.getElementById('documentTabs');
   tabs.append(toggle, reopen);
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
-    document.documentElement.style.setProperty('--pwa-notice-height', banner.getBoundingClientRect().height + 'px');
+    const rootStyle = document.documentElement.style;
+    if (banner.hidden) rootStyle.removeProperty('--pwa-notice-height');
+    else rootStyle.setProperty('--pwa-notice-height', banner.getBoundingClientRect().height + 'px');
   }).observe(banner);
   let candidateVersion, deferredVersion, updateError;
   function showUpdate() {

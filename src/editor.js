@@ -4637,21 +4637,11 @@ document.addEventListener('wheel',ev=>{
  if(!(ev.ctrlKey||ev.metaKey)||ev.target.closest('#stageScroller'))return;
  ev.preventDefault();
 },{capture:true,passive:false});
-let wheelZoom;
 $('#stageScroller').addEventListener('wheel',ev=>{
  if(ev.altKey)ev.preventDefault();
  if(ev.ctrlKey||ev.metaKey){
   ev.preventDefault();if(!app.doc)return;
-  if(!wheelZoom){
-   wheelZoom={doc:app.doc,base:app.zoom,zoom:app.zoom};
-   requestAnimationFrame(()=>{
-    const pending=wheelZoom;wheelZoom=null;
-    if(app.doc===pending.doc&&app.zoom===pending.base)setZoom(pending.zoom,pending.anchor);
-   });
-  }
-  if(wheelZoom.doc!==app.doc||wheelZoom.base!==app.zoom)return;
-  wheelZoom.zoom=nextZoom(wheelZoom.zoom,ev.deltaY<0?1:-1);
-  wheelZoom.anchor={x:ev.clientX,y:ev.clientY};
+  setZoom(nextZoom(app.zoom,ev.deltaY<0?1:-1),{x:ev.clientX,y:ev.clientY});
  }else if(app.cropMode&&active()){
   ev.preventDefault();active().cropZoom=clamp((active().cropZoom||1)*Math.exp(-ev.deltaY*.002),1,12);commit();
  }

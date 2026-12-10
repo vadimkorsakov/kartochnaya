@@ -40,6 +40,7 @@ import { createLayerMasks } from './render/layer-masks.mjs';
 import { createPreviewSurfaces } from './render/preview-surfaces.mjs';
 import { createGradientModel, readGradientStops, readGradientGeometry } from './core/gradient-model.mjs';
 import { installFigmaExchange } from './editor/figma-exchange.mjs';
+import { fileDropPlan, isFontFile, isImageFile } from './editor/file-drop.mjs';
 import { commitExchangeDocuments } from './storage/exchange-import.mjs';
 import { fail as exchangeFail } from './exchange/data.mjs';
 import { encodeKartochnayaSnapshotWithImages } from './exchange/adapters/kartochnaya-export.mjs';
@@ -4690,10 +4691,22 @@ window.addEventListener('keydown',ev=>{
  if(action==='fit')fitCanvas();
  else setZoom(nextZoom(app.zoom,action==='in'?1:-1,innerWidth<=760));
 },{capture:true});
-const validImageFiles=files=>[...files].filter(f=>f.type.startsWith('image/'));
-$('#stageScroller').addEventListener('dragover',ev=>{if(ev.dataTransfer?.types&&Array.from(ev.dataTransfer.types).includes('Files')){ev.preventDefault();ev.dataTransfer.dropEffect='copy';$('#stageScroller').classList.add('drag-over')}});
-$('#stageScroller').addEventListener('dragleave',ev=>{if(!$('#stageScroller').contains(ev.relatedTarget))$('#stageScroller').classList.remove('drag-over')});
-$('#stageScroller').addEventListener('drop',async ev=>{ev.preventDefault();$('#stageScroller').classList.remove('drag-over');const f=validImageFiles(ev.dataTransfer?.files||[])[0];if(!f)return;try{const photo=await compressImage(f),p=clientDocPoint(ev),e=defaultElement('image');positionNewImage(e,photo,p);e.imageSrc=photo.src;e.name='Фото · '+f.name.slice(0,32);app.doc.elements.push(e);setSelected([e.id]);commit();refreshLayers();toast('Изображение добавлено на холст')}catch(err){toast('Не удалось добавить фото: '+err.message)}});
+async function addDroppedImages(files, { doc, slide, point }) {
+ const canvasIsCurrent=()=>app.doc===doc&&doc?.activeSlideIndex===slide&&!homeVisible()&&!app.mobileRichText&&!app.editingId;
+ const added=[],failed=[];
+ for(const file of files){
+  try{
+   const photo=await compressImage(file);
+   if(!canvasIsCurrent())break;
+   const e=defaultElement('image');positionNewImage(e,photo,point);
+   e.imageSrc=photo.src;e.name='Фото · '+file.name.slice(0,32);added.push(e);
+  }catch{failed.push(file.name)}
+ }
+ if(!canvasIsCurrent()){toast('Холст изменился. Перетащи изображения на нужный холст ещё раз');return}
+ if(added.length){doc.elements.push(...added);setSelected(added.map(e=>e.id));commit();refreshLayers()}
+ const result=added.length===1?'Изображение добавлено на холст':`Добавлено на холст: ${added.length}`;
+ toast(result+(failed.length?' · Не удалось открыть: '+failed.join(', '):''));
+}
 
 // v0.20: in-editor slide navigator and adjacent add menu.
 let seriesMenuAnchor=null;
@@ -4842,9 +4855,19 @@ const figmaExchange=installFigmaExchange({
 });
 const projectDrop=$('#projectFileDropZone');
 const isFileDrop=event=>Array.from(event.dataTransfer?.types||[]).includes('Files');
-const projectFileKind=file=>/\.kartofx$/i.test(file.name)?'figma':/\.json$/i.test(file.name)?'json':null;
-const otherFileDropZone=target=>target.closest?.('#shapeTray,#uploadFontBtn,[data-drop-folder]')||
- app.filter==='resource'&&target.closest?.('#projectGrid');
+function fileDropZone(target){
+ const shape=target.closest?.('#shapeTray');if(shape)return ['shape',shape,'shape-file-hover'];
+ const resources=target.closest?.('#assetsPopover')||app.filter==='resource'&&target.closest?.('#projectGrid,#resourceBreadcrumbs');
+ if(resources)return ['resource',resources,'asset-drop-active'];
+ const stage=target.closest?.('#stageScroller');if(stage)return ['canvas',stage,'drag-over'];
+ return [null,target.closest?.('#uploadFontBtn'),'dragover'];
+}
+let dropHighlight,dropQueue=Promise.resolve();
+const handledFileDrops=new WeakSet();
+function clearFileDropHighlight(){
+ dropHighlight?.[0]?.classList.remove(dropHighlight[1]);dropHighlight=null;
+ projectDrop.classList.add('hidden');
+}
 let jsonImportPending=false;
 function projectImportBlocked(){
  if(jsonImportPending||projectOperation||zipWorkspaceBusy||replacementFrozen||replacementSealed||!workspaceInstances.writable()){
@@ -4856,37 +4879,47 @@ function projectImportBlocked(){
 window.addEventListener('dragover',event=>{
  if(!isFileDrop(event))return;
  event.preventDefault();
- const {files,items}=event.dataTransfer;
- // Browsers protect file names until drop. Use image MIME hints only for hover.
+ event.dataTransfer.dropEffect='copy';
+ const [,area,highlight]=fileDropZone(event.target);
+ const {items}=event.dataTransfer;
+ // File names are protected until drop. An empty MIME type may be any file.
  const entries=Array.from(items||[]).filter(item=>item.kind==='file');
- const imageDrag=entries.length>0&&entries.every(item=>item.type.startsWith('image/'));
- const projectDrag=files.length?Array.from(files).some(projectFileKind):!imageDrag&&!otherFileDropZone(event.target);
- projectDrop.classList.toggle('hidden',!projectDrag);
- if(projectDrag)event.dataTransfer.dropEffect='copy';
+ const images=entries.some(item=>!item.type||item.type.startsWith('image/'))||!entries.length;
+ const zone=highlight==='dragover'||images?area:null;
+ if(dropHighlight?.[0]!==zone){clearFileDropHighlight();dropHighlight=[zone,highlight];zone?.classList.add(highlight)}
+ projectDrop.classList.toggle('hidden',!!zone||entries.length>0&&entries.every(item=>item.type.startsWith('image/')));
 },{capture:true});
 window.addEventListener('dragleave',event=>{
- if(!event.relatedTarget)projectDrop.classList.add('hidden');
+ if(isFileDrop(event)&&(!event.relatedTarget||!dropHighlight?.[0]?.contains(event.relatedTarget)))clearFileDropHighlight();
 });
 window.addEventListener('drop',event=>{
  if(!isFileDrop(event))return;
- projectDrop.classList.add('hidden');
- event.preventDefault();
- $('#stageScroller').classList.remove('drag-over');
- const files=Array.from(event.dataTransfer.files);
- if(!files.some(projectFileKind)){
-  const target=event.target;
-  const imageZone=target.closest?.('#stageScroller')||app.filter==='resource'&&target.closest?.('#projectGrid');
-  if(!target.closest?.('#shapeTray,#uploadFontBtn')&&!(imageZone&&validImageFiles(files).length))
-   toast('Формат файла не поддерживается. Для импорта проекта выбери .json или .kartofx');
-  return;
- }
- event.stopImmediatePropagation();
- $('#shapeTray').classList.remove('shape-file-hover');
- $('#uploadFontBtn').classList.remove('dragover');
- $('#projectGrid').classList.remove('asset-drop-active');
- if(files.length!==1){toast('Перетащи один файл .json или .kartofx за раз');return}
- if(projectFileKind(files[0])==='figma')figmaExchange.openImport(files[0]);
- else void importJSON(files[0]);
+ clearFileDropHighlight();event.preventDefault();event.stopImmediatePropagation();
+ if(handledFileDrops.has(event.dataTransfer))return;
+ handledFileDrops.add(event.dataTransfer);
+ if(blockMobileRichTextAction())return;
+ const [zone]=fileDropZone(event.target), entries=Array.from(event.dataTransfer.items||[],item=>item.webkitGetAsEntry?.());
+ const folders=entries.filter(entry=>entry?.isDirectory);
+ const files=Array.from(event.dataTransfer.files).filter(file=>!folders.some(folder=>folder.name===file.name&&!file.type));
+ const plan=fileDropPlan(files,zone);
+ const canvasTarget={doc:app.doc,slide:app.doc?.activeSlideIndex,point:zone==='canvas'?clientDocPoint(event):null};
+ const project=currentProject(),folderId=event.target.closest?.('[data-drop-folder]')?.dataset.dropFolder||app.resourceFolderId||null;
+ dropQueue=dropQueue.then(async()=>{
+  const folderFonts=(await Promise.all(folders.map(folder=>traverseFontEntry(folder)))).flat().filter(isFontFile);
+  if(plan.fonts.length)await importFontFiles(plan.fonts);
+  if(folderFonts.length)await importFontFiles(folderFonts,true);
+  if(plan.images.length){
+   if(zone==='resource')await addProjectResources(plan.images,project,folderId);
+   if(zone==='canvas')await addDroppedImages(plan.images,canvasTarget);
+   if(zone==='shape')await svgFilesToShapes(plan.images);
+  }
+  if(plan.rejected.length)toast('Формат файла не поддерживается в этой области: '+plan.rejected.map(file=>file.name).join(', '));
+  else if(folders.length&&!folderFonts.length)toast('В папке нет подходящих шрифтов');
+  for(const file of plan.projects){
+   if(/\.kartofx$/i.test(file.name))await figmaExchange.openImport(file);
+   else await importJSON(file);
+  }
+ }).catch(error=>{console.warn('Ошибка импорта файлов:',error);toast('Не удалось завершить импорт файлов')});
 },{capture:true});
 $('#projectFigmaImportBtn').onclick=()=>figmaExchange.chooseFile();
 
@@ -5232,7 +5265,40 @@ async function createProject(){
  }finally{creatingProject=false;button.disabled=false}
 }
 async function switchProject(id){if(id===app.currentProjectId)return;useProjectId(id);app.filter='template';renderLibrary();toast('Проект переключён');}
-async function zipOriginal_addProjectResources(files){const p=currentProject();if(!p||!files.length)return;let added=0;for(const file of files){if(!file.type.startsWith('image/'))continue;try{const image=await compressImage(file);p.resources||=[];p.resources.push({id:uid(),name:file.name,src:image.src,folderId:app.resourceFolderId||null,createdAt:Date.now(),width:image.width,height:image.height});added++}catch(e){console.error(e);toast('Не удалось добавить '+file.name)}}if(added){try{await persistProject(p);renderLibrary();toast('Добавлено ресурсов: '+added)}catch(e){console.error(e);toast('Недостаточно места для сохранения ресурсов')}}}
+async function zipOriginal_addProjectResources(files,p,folderId){
+ if(!p||!files.length)return;
+ const prepared=[],failed=[];
+ for(const file of files){
+  if(!isImageFile(file)){failed.push(file.name);continue}
+  try{
+   // Decode SVG only in image mode and persist the raster, as for the picker.
+   const input=!file.type&&/\.svg$/i.test(file.name)?new Blob([file],{type:'image/svg+xml'}):file;
+   const image=await compressImage(input);
+   prepared.push({id:uid(),name:file.name,src:image.src,folderId,createdAt:Date.now(),width:image.width,height:image.height});
+  }catch{failed.push(file.name)}
+ }
+ if(!app.projects.includes(p)||folderId&&!resourceFolders(p).some(folder=>folder.id===folderId)){
+  toast('Проект или папка изменились. Выбери место назначения и повтори импорт');return;
+ }
+ const resources=[...(p.resources||[])],existing=new Set(resources.filter(asset=>asset.folderId===folderId||!asset.folderId&&!folderId)
+  .map(asset=>asset.name+'\n'+asset.src));
+ let added=0;
+ for(const asset of prepared){
+  const key=asset.name+'\n'+asset.src;
+  if(existing.has(key))continue;
+  existing.add(key);resources.push(asset);added++;
+ }
+ if(added){
+  const next={...p,resources};
+  if(!await persistProjectForUI(next)){toast('Не удалось сохранить ресурсы проекта');return}
+  Object.assign(p,next);
+  if(p===currentProject()){
+   renderLibrary();
+   if(!$('#assetsPopover').classList.contains('hidden'))renderAssetsPopover();
+  }
+ }
+ toast(`Добавлено ресурсов: ${added}${prepared.length>added?' · Дубли: '+(prepared.length-added):''}${failed.length?' · Не удалось открыть: '+failed.join(', '):''}`);
+}
 
 // Folder navigation and moving assets work in both project library and editor popover.
 $('#resourceBreadcrumbs').addEventListener('click',ev=>{const b=ev.target.closest('[data-folder-open]');if(b)openResourceFolder(b.dataset.folderOpen)});
@@ -5274,7 +5340,7 @@ function sfntNames(buffer){try{const d=new DataView(buffer),len=d.byteLength;if(
  if(!offset||offset+6>len)return{};const count=d.getUint16(offset+2),storage=offset+d.getUint16(offset+4),names={};
  for(let i=0;i<count;i++){const p=offset+6+i*12;if(p+12>len)break;const platform=d.getUint16(p),nameId=d.getUint16(p+6),n=d.getUint16(p+8),start=storage+d.getUint16(p+10);if(![1,2,16,17].includes(nameId)||start+n>len||names[nameId])continue;let str='';if(platform===0||platform===3){for(let j=0;j+1<n;j+=2)str+=String.fromCharCode(d.getUint16(start+j))}else {for(let j=0;j<n;j++)str+=String.fromCharCode(d.getUint8(start+j))}if(str.trim())names[nameId]=str.trim()}
  return {family:names[16]||names[1],subfamily:names[17]||names[2]};}catch{return{}}}
-async function zipOriginal_importFontFiles(files,fromFolder=false){const list=[...files].filter(file=>/\.(ttf|otf|woff2?)$/i.test(file.name));if(!list.length){toast('В папке нет подходящих шрифтов');return}
+async function zipOriginal_importFontFiles(files,fromFolder=false){const list=[...files].filter(isFontFile);if(!list.length){toast('В папке нет подходящих шрифтов');return}
  const loadedFamilies=new Set(),targetDocument=app.doc;
  let added=0,duplicates=0;for(const file of list){try{
  const path=file.webkitRelativePath||'';const folder=file.__importFamily||(path?path.split('/')[0]:'');
@@ -5316,17 +5382,12 @@ $('#jsonInput').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)im
 $('#fontsBtn').onclick=()=>showDialog('fontDialog');
 const fontZone=$('#uploadFontBtn');
 fontZone.onclick=e=>{if(e.shiftKey)$('#fontFolderInput').click();else $('#fontInput').click()};
-fontZone.addEventListener('dragover',ev=>{ev.preventDefault();ev.dataTransfer.dropEffect='copy';fontZone.classList.add('dragover')});
-fontZone.addEventListener('dragleave',()=>fontZone.classList.remove('dragover'));
 async function zipOriginal_traverseFontEntry(entry,prefix=''){if(entry.isFile)return new Promise(resolve=>entry.file(file=>{file.__importFamily=prefix.split('/')[0]||'';resolve([file])},()=>resolve([])));
  if(!entry.isDirectory)return [];
  const reader=entry.createReader(),all=[];
  while(true){const batch=await new Promise(resolve=>reader.readEntries(resolve,()=>resolve([])));if(!batch.length)break;all.push(...batch)}
  const lists=await Promise.all(all.map(child=>traverseFontEntry(child,prefix||entry.name)));return lists.flat();
 }
-fontZone.addEventListener('drop',async ev=>{ev.preventDefault();fontZone.classList.remove('dragover');const files=[];const items=[...(ev.dataTransfer?.items||[])];if(items.some(item=>item.webkitGetAsEntry?.()?.isDirectory)){
- for(const item of items){const entry=item.webkitGetAsEntry?.();if(entry)files.push(...await traverseFontEntry(entry));}
-}else files.push(...(ev.dataTransfer?.files||[]));await importFontFiles(files,files.some(f=>!!f.__importFamily||!!f.webkitRelativePath));});
 
 $('#libraryBtn').onclick=()=>{$('#editorProjectMenu').classList.toggle('hidden')};$('#editorProjectMenu').onclick=ev=>{const button=ev.target.closest('[data-editor-nav]');if(!button)return;$('#editorProjectMenu').classList.add('hidden');flushSave().then(ok=>{if(ok)showHome(button.dataset.editorNav)})};document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#libraryBtn,#editorProjectMenu'))$('#editorProjectMenu').classList.add('hidden')});$('#brandHomeBtn').onclick=()=>{flushSave().then(ok=>{if(ok)showHome('workspace')})};$('#homeEditorBtn').onclick=()=>{const tab=documentTabSession.tabs.find(t=>t.id===documentTabSession.lastDocumentId)||documentTabSession.tabs.at(-1);if(tab)activateDocumentTab(tab.id);else if(app.doc)openDocumentTab(app.doc);else openDocumentTab(projectDocs()[0]||newDoc())};$('#homeBrandBtn').onclick=()=>showHome('workspace');
 $$('[data-home-nav]').forEach(b=>b.onclick=()=>showHome(b.dataset.homeNav));
@@ -5337,11 +5398,8 @@ $('#projectDeleteBtn').onclick=()=>deleteProject(app.currentProjectId);
 $('#projectRenameBtn').onclick=()=>{const el=$('#activeProjectName');const p=currentProject();if(!p)return;const input=document.createElement('input');input.className='rename-project';input.value=p.name;el.replaceWith(input);input.focus();input.select();let finishing=false;const done=async()=>{if(finishing)return;finishing=true;const name=input.value.trim();const next={...clone(p),name:name||p.name};const ok=await persistProjectForUI(next);if(ok)Object.assign(p,next);const heading=document.createElement('h3');heading.id='activeProjectName';heading.textContent=p.name;input.replaceWith(heading);updateProjectBadge();renderLibrary()};input.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();done()}if(ev.key==='Escape'){input.value=p.name;done()}});input.addEventListener('blur',()=>{if(input.isConnected)done()},{once:true})};
 $('#projectCoverBtn').onclick=()=>$('#projectCoverInput').click();
 $('#projectCoverInput').onchange=async ev=>{const file=ev.target.files?.[0];ev.target.value='';if(!file)return;try{const photo=await compressImage(file);const im=new Image();im.src=photo.src;await im.decode();const c=document.createElement('canvas');const scale=Math.min(1,360/Math.max(im.naturalWidth,im.naturalHeight));c.width=Math.round(im.naturalWidth*scale);c.height=Math.round(im.naturalHeight*scale);c.getContext('2d').drawImage(im,0,0,c.width,c.height);const p=currentProject();p.cover=c.toDataURL('image/webp',.84);await persistProject(p);renderLibrary()}catch(e){console.error(e);toast('Обложку не удалось загрузить')}};
-$('#projectGrid').addEventListener('dragover',ev=>{if(app.filter!=='resource'||!ev.dataTransfer?.types?.includes('Files'))return;ev.preventDefault();$('#projectGrid').classList.add('asset-drop-active')});
-$('#projectGrid').addEventListener('dragleave',ev=>{if(!$('#projectGrid').contains(ev.relatedTarget))$('#projectGrid').classList.remove('asset-drop-active')});
-$('#projectGrid').addEventListener('drop',async ev=>{if(app.filter!=='resource')return;ev.preventDefault();$('#projectGrid').classList.remove('asset-drop-active');await addProjectResources([...(ev.dataTransfer?.files||[])]);});
 $('#uploadResourcesBtn').onclick=()=>$('#resourceInput').click();
-$('#resourceInput').onchange=async ev=>{const files=[...ev.target.files];ev.target.value='';await addProjectResources(files);if(!$('#assetsPopover').classList.contains('hidden'))renderAssetsPopover()};
+$('#resourceInput').onchange=ev=>{const files=[...ev.target.files];ev.target.value='';void addProjectResources(files)};
 $('#cardSearch').oninput=renderLibrary;$('#cardSort').onchange=renderLibrary;
 $('#createTemplateBtn').onclick=()=>{
  const kind=app.filter==='card'?'card':'template';
@@ -5546,9 +5604,6 @@ $('#shapeTray').addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-tray-shape]');if(!b)return;makeVectorShape(b.dataset.trayShape);$('#shapeTray').classList.add('hidden');$('#dockShapes').setAttribute('aria-expanded','false')
 });
 $('#shapeSvgInput').onchange=async ev=>{const files=[...ev.target.files];ev.target.value='';await svgFilesToShapes(files)};
-$('#shapeTray').addEventListener('dragover',ev=>{if([...(ev.dataTransfer?.types||[])].includes('Files')){ev.preventDefault();$('#shapeTray').classList.add('shape-file-hover')}});
-$('#shapeTray').addEventListener('dragleave',()=>$('#shapeTray').classList.remove('shape-file-hover'));
-$('#shapeTray').addEventListener('drop',ev=>{ev.preventDefault();$('#shapeTray').classList.remove('shape-file-hover');svgFilesToShapes(ev.dataTransfer?.files||[])});
 
 function positionEffectColorPopover(){
  if(!fxColorAnchor)return;
@@ -9361,7 +9416,12 @@ async function importJSON(file){
  finally{jsonImportPending=false}
 }
 function importFontFiles(...args){return workspaceBarrier.track(zipOriginal_importFontFiles(...args))}
-function addProjectResources(...args){return workspaceBarrier.track(zipOriginal_addProjectResources(...args))}
+let resourceImports=Promise.resolve();
+function addProjectResources(files,p=currentProject(),folderId=app.resourceFolderId||null){
+ const pending=resourceImports.then(()=>zipOriginal_addProjectResources(files,p,folderId));
+ resourceImports=pending.catch(error=>{console.warn('Ресурсы не сохранены:',error);toast('Не удалось сохранить ресурсы проекта')});
+ return workspaceBarrier.track(resourceImports);
+}
 function insertResourceAsset(...args){return workspaceBarrier.track(zipOriginal_insertResourceAsset(...args))}
 function exportSeriesIndices(...args){if(blockMobileRichTextAction())return;return workspaceBarrier.track(zipOriginal_exportSeriesIndices(...args))}
 function traverseFontEntry(...args){return workspaceBarrier.track(zipOriginal_traverseFontEntry(...args))}

@@ -79,9 +79,6 @@ for (const location of ['library', 'editor']) {
     const pack = droppedFile('figma.KARTOFX', await fixture('template', incoming, 'Roboto'));
     const url = page.url();
 
-    await dropFiles(target, [json, pack]);
-    await expect(page.locator('#toast')).toContainText('один файл');
-    expect(await records(page, 'docs')).toHaveLength(baseline.length);
     await dropFiles(target, [json], true);
     await expect(page.locator('#toast')).toContainText('Импортировано проектов: 1');
     const projects = (await records(page, 'projects')).filter(item => item.name === project.name + ' (импорт)');
@@ -160,6 +157,28 @@ test('image, SVG and internal resource drops still reach their editing tools', a
   await expect.poll(async () => (await records(page, 'projects')).flatMap(project => project.resources)
     .find(item => item.id === assetId)?.folderId).toBe(folderId);
   await expect(page.locator('#projectFileDropZone')).toBeHidden();
+});
+
+test('mixed resource drops install font faces, persist image batches once and report corrupt files', async ({ page }) => {
+  await openHome(page);
+  await page.locator('[data-filter=resource]').click();
+  const grid = page.locator('#projectGrid');
+  const files = [
+    droppedFile('badge.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="blue"/></svg>', 'image/svg+xml'),
+    droppedFile('photo.png', await readFile(path.join(root, 'tests/fixtures/sample.png')), 'image/png'),
+    droppedFile('broken.png', 'invalid PNG', 'image/png'),
+  ];
+  for (const file of ['DejaVuSans.ttf', 'DejaVuSans-Bold.ttf'])
+    files.push(droppedFile(file, await readFile(path.join(root, 'tests/fixtures/fonts', file)), 'font/ttf'));
+  await dropFiles(grid, files, true);
+  await expect(page.locator('#toast')).toContainText('Не удалось открыть: broken.png');
+  expect((await records(page, 'fonts')).map(font => font.weight).sort()).toEqual([400, 700]);
+  const names = async () => (await records(page, 'projects')).flatMap(project => project.resources.map(asset => asset.name));
+  expect(await names()).toEqual(['badge.svg', 'photo.png']);
+  await dropFiles(grid, files.slice(0, 2));
+  await expect(page.locator('#toast')).toContainText('Дубли: 2');
+  await page.reload();
+  await expect.poll(names).toEqual(['badge.svg', 'photo.png']);
 });
 
 test('library imports into another project, persists and edits a clipped native text layer, then exports it', async ({ page }) => {

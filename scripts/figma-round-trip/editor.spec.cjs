@@ -249,11 +249,21 @@ test('system font catalog is lazy, persists exact font references and transfers 
   const payload = JSON.parse(bytes.toString());
   expect(payload.fonts).toHaveLength(1);
   expect(payload.fonts[0].source).toBe('project-local');
+  page.once('dialog', dialog => dialog.dismiss());
+  const [unpacked] = await Promise.all([page.waitForEvent('download'), page.locator('#jsonExportBtn').evaluate(button => button.click())]);
+  const referenceOnly = await readFile(await unpacked.path());
+  expect(JSON.parse(referenceOnly.toString()).fonts).toEqual([]);
   const target = await browser.newContext({ baseURL: 'http://127.0.0.1:4173' });
   try {
     await target.addInitScript(() => { window.queryLocalFonts = undefined; });
     const receiving = await target.newPage();
     await openHome(receiving, page.url());
+    await receiving.locator('#jsonInput').setInputFiles({ name: 'references.json', mimeType: 'application/json', buffer: referenceOnly });
+    await expect.poll(async () => (await records(receiving,'docs')).some(record => record.title.endsWith('(импорт)'))).toBe(true);
+    const referenceDoc = (await records(receiving,'docs')).find(record => record.title.endsWith('(импорт)'));
+    await openLibraryDocument(receiving,referenceDoc.id);
+    await expect(receiving.locator('#toast')).toContainText('Используется Roboto');
+    await receiving.locator('#brandHomeBtn').click();
     await receiving.locator('#jsonInput').setInputFiles({ name: 'portable.json', mimeType: 'application/json', buffer: bytes });
     await expect.poll(async () => (await records(receiving,'fonts')).map(record => record.source)).toEqual(['project-local']);
     const imported = (await records(receiving,'docs')).find(record => record.title.endsWith('(импорт)'));

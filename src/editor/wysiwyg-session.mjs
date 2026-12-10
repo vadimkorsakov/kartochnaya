@@ -6,7 +6,7 @@ import {recordInlineHistory, moveInlineHistory} from '../model/inline-text-histo
 import {paintHorizontalTextPass, hasHorizontalTextStroke} from '../render/text-stroke.mjs';
 
 const ctx = document.createElement('canvas').getContext('2d');
-const needsCanvasInk = projection => hasHorizontalTextStroke(projection)||projection.rows.some(row=>row.marker||row.decorations.some(d=>d.advanced)||row.fragments.some(p=>p.style.fillOpacity!==100));
+const needsCanvasInk = projection => projection.overlapping||hasHorizontalTextStroke(projection)||projection.rows.some(row=>row.marker||row.decorations.some(d=>d.advanced)||row.fragments.some(p=>p.style.fillOpacity!==100));
 import { isExplicitLineHeight, lineHeightDistance } from '../model/line-height.mjs';
 
 function lineHeight(style) {

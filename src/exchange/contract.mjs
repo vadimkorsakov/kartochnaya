@@ -346,7 +346,12 @@ function shape(schema, value, path, context) {
     }
     return shape(definitions[kind], value, path, context);
   }
-  if (schema.anyOf) return shape(typeof value === 'string' ? schema.anyOf[0] : schema.anyOf[1], value, path, context);
+  if (schema.anyOf) {
+    const [automatic, legacy, ...units] = schema.anyOf;
+    const branch = typeof value === 'string' ? automatic : value && typeof value === 'object' && units.length ?
+      units.find(candidate => candidate.properties.unit.enum.includes(value.unit)) ?? units[0] : legacy;
+    return shape(branch, value, path, context);
+  }
   if (hasOwn(schema, 'const') && value !== schema.const) fail('value.constant', path);
   if (schema.enum && !schema.enum.includes(value)) fail('value.enum', path);
   switch (schema.type) {

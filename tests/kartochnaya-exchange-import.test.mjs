@@ -141,6 +141,20 @@ test('one destination applies to the whole package and a series yields independe
   assert.equal(templates[1].elements[0].text, textValue);
 });
 
+test('exchange preserves native percentages and pixel values as separate units', async () => {
+  const native = { ...text, text: { ...text.text, base: { ...base, lineHeight: { unit: 'px', value: 7.25 } },
+    runs: [{ ...base, start: 1, end: 6, lineHeight: { unit: 'percent', value: 20 } }] } };
+  const docs = [document('d', 'card', [slide('s', [native])])];
+  const bytes = encoded(docs);
+  const plan = await planKartochnayaImport(bytes);
+  const layer = (await staged(plan))[0].elements[0];
+  assert.deepEqual(layer.lineHeight, { unit: 'px', value: 7.25 });
+  assert.deepEqual(layer.textRuns[0].style.lineHeight, { unit: 'percent', value: 20 });
+  const legacyVersion = { major: 1, minor: 1 };
+  assert.throws(() => encoded(docs, [], { version: legacyVersion, minReader: legacyVersion,
+    requiredCapabilities: ['text.underline', 'text.lists', 'text.clip'] }), errorCode('capability.required'));
+});
+
 test('preflight rejects bad CRC, oversized input before reading, and hard canvases and keeps legacy AUTO semantics', async () => {
   const one = value => [document('d', 'card', [value])];
   const bytes = encoded(one(slide('s', [svgLike])));

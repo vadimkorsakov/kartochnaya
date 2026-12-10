@@ -24,6 +24,7 @@ import vm from 'node:vm';
 import {applyTextStyle} from '../src/model/rich-text.mjs';
 import {richTextSpans,resolveRichTextStyle,retainRichTextSizeBase} from '../src/render/rich-text-layout.mjs';
 import {mobileTextStyle} from '../src/editor/mobile-text-style.mjs';
+import {isLineHeight,sameLineHeight} from '../src/model/line-height.mjs';
 
 test('mobile query includes default gaps, LF, aliases, reference sizes and all intersecting spans',()=>{
  const element={text:'Первое Второе\n😀 хвост',fontFamily:'Arial',fontWeight:'400',fontStyle:'normal',fontSize:24,textRunsBaseFontSize:12,textColor:'#000',letterSpacing:0,lineHeight:1.15,
@@ -44,7 +45,7 @@ async function gestureHarness(){
  const doc={id:'doc',type:'card',activeSlideIndex:0,elements:[e],slides:[{elements:[structuredClone(e)]}]};
  const session=createInlineHistory(e),app={doc,inlineSession:session,editingId:e.id,inlineCaret:{start:0,end:6,direction:'backward'}};
  const editor={value:e.text},context={app,Intl,Set,document:{activeElement:null},mobileV36State:{tool:null},mobileV36Small:()=>true,active:()=>app.doc.elements[0],$:()=>editor,isLayerLocked:e=>e.locked,supportsHorizontalTextLayout:()=>true,
-  clone:structuredClone,applyTextStyle,retainRichTextSizeBase,mobileTextStyle,autoFitTextFont:()=>{},positionInlineText:()=>{},restoreInlineCaret:()=>{},updateHistoryButtons:()=>{},paint:()=>{},toast:()=>{},syncCurrentSlide:()=>{doc.slides[0].elements=structuredClone(doc.elements)},
+  clone:structuredClone,applyTextStyle,retainRichTextSizeBase,mobileTextStyle,isLineHeight,sameLineHeight,autoFitTextFont:()=>{},positionInlineText:()=>{},restoreInlineCaret:()=>{},updateHistoryButtons:()=>{},paint:()=>{},toast:()=>{},syncCurrentSlide:()=>{doc.slides[0].elements=structuredClone(doc.elements)},
   restoreTextRuns:(e,r)=>{if(r?.length)e.textRuns=structuredClone(r);else delete e.textRuns},
   saveSoon:()=>{},recordInlineSession:()=>{if(!vm.runInContext('mobileTextGesture',context))recordInlineHistory(session,e,app.inlineCaret)}};
  vm.createContext(context);

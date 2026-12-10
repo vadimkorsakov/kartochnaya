@@ -2535,6 +2535,7 @@ $('#wysiwygRecover').onclick=()=>{if(app.wysiwyg?.recover())$('#wysiwygRecovery'
 // Controls outside changeProperty still hand off before mutating the layer.
 function routeWysiwygPanelAction(ev){
  if(!app.wysiwyg||!ev.target.closest(inlineFormattingRoots+',#fxPopover,#fxMenu,#fxChooser'))return;
+ if(ev.target.closest('[data-line-height-unit],[data-line-height-reset]'))return;
  if(ev.target.closest('[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-ins-section="Списки"],[data-underline-open],[data-typography-open],#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]'))return;
  // Capture-phase synchronization must not rewrite a newly edited input/select
  // before its own bubble-phase changeProperty handler reads the new value.
@@ -2832,7 +2833,8 @@ function mobileTextPreviewGesture(key,value,final,target){
    paint();if(final)mobileTextFinishGesture();return true;
   }
   if(key==='fontSize')patch.fontSize*= (base.textRunsBaseFontSize||base.fontSize)/base.fontSize;
-  const unchanged=g.initial.kind==='value'&&sameLineHeight(g.initial.value,patch[key])&&!(key==='fontSize'&&base.autoFontSize);
+  const unchanged=g.initial.kind==='value'&&(key==='lineHeight'?sameLineHeight(g.initial.value,patch[key]):
+   g.initial.value===(['textColor','stroke'].includes(key)?value.toLowerCase():Number(value)))&&!(key==='fontSize'&&base.autoFontSize);
   const next=unchanged?base:applyTextStyle(base,g.target.start,g.target.end,patch);
   // Calculate every preview from the origin; no normalization/auto-fit drift.
   const result=clone(base);

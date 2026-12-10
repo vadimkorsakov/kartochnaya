@@ -7,7 +7,7 @@ import { decodeExchange } from '../index.mjs';
 import { FIGMA_EXCHANGE_LIMITS } from './figma-profile.mjs';
 import { nativeGradient } from './kartochnaya-gradient.mjs';
 import { cap, fail } from '../data.mjs';
-import { exchangeFontKey, projectKartochnayaImport } from './kartochnaya-projection.mjs';
+import { estimateImport, exchangeFontKey, projectKartochnayaImport } from './kartochnaya-projection.mjs';
 export { exchangeFontKey, projectExchangeAffine } from './kartochnaya-projection.mjs';
 
 const plans = new WeakMap();
@@ -100,8 +100,14 @@ export async function planKartochnayaImport(input, { signal, validatePixels, pro
     })),
     diagnostics: warnings, estimate, requiredFonts: [...required.values()].map(font => ({ ...font })),
   };
-  plans.set(plan, { documents, assets, required, sourceIds });
+  plans.set(plan, { documents, assets, required, sourceIds, decoded });
   return plan;
+}
+
+export function estimateKartochnayaDestination(plan, destinationType) {
+  if (destinationType === undefined) return plan.estimate;
+  if (!['card', 'template'].includes(destinationType)) fail('import.destination', '/documents');
+  return estimateImport(plans.get(plan).decoded, plan.estimate.archiveBytes, destinationType);
 }
 
 const base64 = new TextEncoder().encode('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/');
@@ -157,11 +163,12 @@ function assertGraph(documents, projectId, reserved) {
 }
 
 export async function stageKartochnayaDocuments(plan, {
-  projectId, generateId, reservedIds = [], faces = new Map(), now = Date.now(), signal, progress = () => {},
+  projectId, destinationType, generateId, reservedIds = [], faces = new Map(), now = Date.now(), signal, progress = () => {},
 } = {}) {
   const source = plans.get(plan);
   if (!source || typeof projectId !== 'string' || !projectId || typeof generateId !== 'function') fail('import.staging-options', '/documents');
   checkpoint(signal);
+  estimateKartochnayaDestination(plan, destinationType);
   const resolved = new Map();
   for (const [key, face] of source.required) {
     const value = faces.get(key);
@@ -171,7 +178,17 @@ export async function stageKartochnayaDocuments(plan, {
   }
   const unavailable = [...reservedIds, ...source.sourceIds, projectId];
   const reserved = new Set(unavailable);
-  const docs = source.documents.map(({ title, type, slides }, index) => {
+  // Templates own one canvas. Convert a series into one template per slide
+  // and stage the entire batch for the same atomic write.
+  const targets = source.documents.flatMap(({ title, type, slides }) => {
+    const target = destinationType ?? type;
+    if (target === 'card' || slides.length === 1) return [{ title, type: target, slides }];
+    return slides.map((slide, index) => ({
+      title: (title || 'Без названия') + ` · ${index + 1}. ${slide.label || 'Холст'}`,
+      type: target, slides: [slide],
+    }));
+  });
+  const docs = targets.map(({ title, type, slides }, index) => {
     const staged = slides.map(({ label, canvas }, s) => ({
       ...canvas, id: 'exchange-slide-' + s, label, createdAt: now,
       elements: canvas.elements.map(({ exchangeText, exchangeGradient, exchangeRecovery, ...element }) => exchangeText ?

@@ -308,7 +308,13 @@
  <div class="backup-content">
   <div id="figmaExchangeScope" hidden><label for="figmaExchangeScopeSelect">Холсты для экспорта</label><select id="figmaExchangeScopeSelect"><option value="current">Текущая карточка</option><option value="series">Вся серия</option></select></div>
  <ul id="figmaExchangeItems"></ul>
-  <div id="figmaExchangeDestination" hidden><label for="figmaExchangeProject">Проект назначения</label><select id="figmaExchangeProject"></select></div>
+  <div id="figmaExchangeDestination" hidden>
+   <label>Проект назначения<select id="figmaExchangeProject"></select></label>
+   <label>Импортировать как<select id="figmaExchangeDocumentType">
+    <option value="source">Исходные типы</option><option value="card">Карточку</option><option value="template">Шаблон</option>
+   </select></label>
+   <small id="figmaExchangeTypeHint" hidden></small>
+  </div>
   <div id="figmaExchangeFonts"></div>
   <ul id="figmaExchangeIssues" hidden></ul>
   <details id="figmaExchangeDetails" hidden><summary>Подробности проверки</summary><ul id="figmaExchangeMessages"></ul></details>

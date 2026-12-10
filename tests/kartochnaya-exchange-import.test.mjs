@@ -5,6 +5,7 @@ import { EXCHANGE_FORMAT, encodeExchange, typographyEnvelope } from '../src/exch
 import { projectExchangeAffine, planKartochnayaImport, stageKartochnayaDocuments, exchangeFontKey } from '../src/exchange/adapters/kartochnaya-import.mjs';
 import { resolveRichTextStyle } from '../src/render/rich-text-layout.mjs';
 import { decodeRaster } from '../src/exchange/raster-pixels.mjs';
+import { remapDocumentGraph } from '../src/model/canvas-graph.mjs';
 
 const font = { family: 'Arial', style: 'Regular' };
 const faces = new Map([[exchangeFontKey(font), { family: 'Arial', style: 'normal', weight: 400 }]]);
@@ -118,6 +119,26 @@ test('uses current raster bytes and fit modes, deduplicates decoding, and counts
   const template = await planKartochnayaImport(make('template'), options);
   assert.ok(plan.estimate.storedBytes > template.estimate.storedBytes);
   assert.equal((await staged(template))[0].type, 'template');
+});
+
+test('one destination applies to the whole package and a series yields independent native templates', async () => {
+  const plan = await planKartochnayaImport(encoded([
+    document('series', 'card', [slide('first', [svgLike]), slide('second', [text])]),
+    document('single', 'template', [slide('only', [svgLike])]),
+  ]));
+  const generateId = generation();
+  const stage = destinationType => stageKartochnayaDocuments(plan, { projectId: 'target', destinationType, generateId, faces });
+  const cards = await stage('card');
+  assert.deepEqual(cards.map(doc => [doc.type, doc.slides.length]), [['card', 2], ['card', 1]]);
+  const templates = await stage('template');
+  assert.deepEqual(templates.map(doc => [doc.title, doc.type]), [
+    ['series · 1. first', 'template'], ['series · 2. second', 'template'], ['single', 'template'],
+  ]);
+  assert.equal(templates[1].elements[0].text, textValue);
+  const copy = remapDocumentGraph(templates[1], generateId);
+  copy.elements[0].text = 'Новая карточка';
+  assert.notEqual(copy.elements[0].id, templates[1].elements[0].id);
+  assert.equal(templates[1].elements[0].text, textValue);
 });
 
 test('preflight rejects bad CRC, oversized input before reading, and hard canvases and keeps legacy AUTO semantics', async () => {

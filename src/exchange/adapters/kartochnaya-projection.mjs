@@ -148,7 +148,7 @@ function projectCanvas(slide, path, required, warn, assets, onError) {
   };
 }
 
-function estimateImport(decoded, archiveBytes) {
+export function estimateImport(decoded, archiveBytes, destinationType) {
   const assets = new Map(decoded.value.assets.map(asset => [asset.id, asset]));
   const dataUrlLength = asset => asset.mime.length + 13 + 4 * Math.ceil(asset.bytes.length / 3);
   let embedded = 0, rgbaBytes = 0, maxRaster = 0;
@@ -162,7 +162,7 @@ function estimateImport(decoded, archiveBytes) {
     }
   }
   for (const document of decoded.value.documents) {
-    document.slides.forEach((slide, i) => account(slide.nodes, document.kind === 'card' && i === 0 ? 2 : 1));
+    document.slides.forEach((slide, i) => account(slide.nodes, (destinationType ?? document.kind) === 'card' && i === 0 ? 2 : 1));
   }
   for (const asset of assets.values()) {
     const pixels = asset.width * asset.height * 4;

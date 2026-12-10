@@ -5,6 +5,7 @@ import { normalizeTypography } from '../../model/text-typography.mjs';
 import { resolveRichTextStyle, richTextSpans, supportsHorizontalTextLayout } from '../../render/rich-text-layout.mjs';
 import { EXCHANGE_LIMITS } from '../data.mjs';
 import { robotoFaceName } from '../font-fallback.mjs';
+import { systemFamilyName } from '../../render/system-fonts.mjs';
 
 const coreFaces = Object.freeze({
   '400:normal': 'Regular', '400:italic': 'Italic',
@@ -24,11 +25,12 @@ function getFace(style, fonts, path, report) {
   const builtin = family === 'Roboto' ? robotoFaceName(weight, fontStyle) : builtinFaces.get(family)?.[key];
   const face = fonts.resolve?.({ family, weight, style: fontStyle, custom }) ??
     (!custom && !fonts.strict ? builtin : undefined);
-  if (typeof face !== 'string' || !face.trim() || face.length > 200 || family.length > 200) {
-    report.error('text.face-unresolved', path, (family + ' / ' + key).slice(0, 200));
-    return { family, style: '' };
+  const nativeFamily = systemFamilyName(family);
+  if (typeof face !== 'string' || !face.trim() || face.length > 200 || nativeFamily.length > 200) {
+    report.error('text.face-unresolved', path, (nativeFamily + ' / ' + key).slice(0, 200));
+    return { family: nativeFamily, style: '' };
   }
-  return { family, style: face };
+  return { family: nativeFamily, style: face };
 }
 
 function caseStyle(mode, source, path, report) {

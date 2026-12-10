@@ -37,6 +37,8 @@ import { rgbHex, hexRgb, relativeLuminance, hsvRGB, rgbHSV, rgbHSL, hslRGB, norm
 import { readImageResource } from './render/image-resource.mjs';
 import { collectCanvasResources, prepareCanvasResources } from './render/export-resources.mjs';
 import { createFontResources, selectCustomFont } from './render/font-resource.mjs';
+import { createSystemFonts, fontFamilyLabel, isSystemFont, systemFontReference } from './render/system-fonts.mjs';
+import { sha256Hex } from './exchange/sha256.mjs';
 import { createLayerMasks } from './render/layer-masks.mjs';
 import { createPreviewSurfaces } from './render/preview-surfaces.mjs';
 import { createGradientModel, readGradientStops, readGradientGeometry } from './core/gradient-model.mjs';
@@ -258,8 +260,11 @@ function inferFontMeta(filename,fallbackFamily=''){
  return {family:(fallbackFamily||cleaned||stem||'Мой шрифт').trim(),weight,style};
 }
 function normaliseFont(f){const meta=inferFontMeta(f.name||'Мой шрифт');f.family=f.family||meta.family;f.weight=Number(f.weight??meta.weight)||400;f.style=f.style||meta.style||'normal';return f}
-function fontFamilies(){const names=[...builtinFonts];for(const raw of app.fonts){const f=normaliseFont(raw);if(!names.some(n=>n.toLowerCase()===f.family.toLowerCase()))names.push(f.family)}return names}
+function fontFamilies(){return [...new Map([...builtinFonts,...app.fonts.map(f=>normaliseFont(f).family),...systemFonts.families()]
+ .map(name=>[name.toLowerCase(),name])).values()]}
 function fontVariants(family){const variants=app.fonts.filter(f=>normaliseFont(f).family===family);
+ const system=systemFontReference(family);
+ if(system)return system.faces.map(face=>[`${face.weight}:${face.style}`,face.face]);
  if(!variants.length)return [['400','Regular'],['500','Medium'],['600','SemiBold'],['700','Bold'],['800','ExtraBold'],['900','Black']].flatMap(([weight,label])=>[[weight+':normal',label],[weight+':italic',label+' Italic']]);
  return [...new Map(variants.map(f=>[`${f.weight}:${f.style}`,[`${f.weight}:${f.style}`,weightLabel(f.weight,f.style)]])).values()].sort((a,b)=>Number.parseInt(a[0])-Number.parseInt(b[0]));
 }
@@ -271,18 +276,24 @@ function v41ProjectFontFamilies(){
  if(app.doc?.projectId===pid){const ix=docs.findIndex(d=>d.id===app.doc.id);if(ix>=0)docs[ix]=app.doc;else docs.push(app.doc)}
  for(const tab of documentTabSession.tabs){if(tab.doc.projectId!==pid)continue;const ix=docs.findIndex(d=>d.id===tab.doc.id);if(ix>=0)docs[ix]=tab.doc;else docs.push(tab.doc)}
  const names=new Map();for(const d of docs){const slideElements=(d.slides||[]).flatMap(x=>x.elements||[]);for(const e of [...(d.elements||[]),...slideElements])if(e.type==='text'){
-  const name=(e.fontFamily||'Arial').trim();if(!names.has(name.toLowerCase()))names.set(name.toLowerCase(),name);
+  for(const name of [e.fontFamily||'Arial',...(e.textRuns||[]).map(run=>run.style?.fontFamily)].filter(Boolean))
+   if(!names.has(name.toLowerCase()))names.set(name.toLowerCase(),name);
  }}return [...names.values()];
 }
-const v41FontCategories=[['all','Все шрифты'],['custom','Пользовательские'],['project','Шрифты проекта']];
+const v41FontCategories=[['all','Все шрифты'],['custom','Пользовательские'],['system','Системные'],['project','Шрифты проекта']];
 let v41DesktopFontCategory='all';
 function v41FontsByCategory(category){
  if(category==='custom')return [...new Set(app.fonts.map(f=>normaliseFont(f).family))];
+ if(category==='system')return [...new Set([...systemFonts.families(),...app.fonts.filter(f=>isSystemFont(f.family)).map(f=>f.family)])];
  if(category==='project')return v41ProjectFontFamilies();
  return fontFamilies();
 }
-function v41FontUnavailable(name){return !fontFamilies().some(f=>f.toLowerCase()===name.toLowerCase());}
-function v41FontOptions(names,chosen){return names.map(f=>`<button type="button" class="font-family-item ${chosen===f?'current':''}" role="option" data-font-option="${html(f)}" ${v41FontUnavailable(f)?'disabled title="Семейство не установлено"':''} style="font-family:${html(JSON.stringify(f))}">${html(f)}<span>${v41FontUnavailable(f)?'Недоступен':app.fonts.some(x=>normaliseFont(x).family===f)?'Свой':'›'}</span></button>`).join('')||'<div class="v41-font-empty">В этой категории нет шрифтов</div>'}
+function v41FontUnavailable(name){return isSystemFont(name)?!app.fonts.some(f=>f.family===name)&&!systemFonts.has(name)&&!systemFonts.status(name):
+ !builtinFonts.some(f=>f.toLowerCase()===name.toLowerCase())&&!app.fonts.some(f=>f.family.toLowerCase()===name.toLowerCase());}
+function v41FontOptions(names,chosen){return names.map(f=>{
+ const unavailable=v41FontUnavailable(f);
+ return `<button type="button" class="font-family-item ${chosen===f?'current':''}" role="option" data-font-option="${html(f)}" ${unavailable?'disabled title="Семейство не установлено"':''} ${isSystemFont(f)?'':`style="font-family:${html(JSON.stringify(f))}"`}>${html(fontFamilyLabel(f))}<span>${unavailable?'Недоступен':'›'}</span></button>`;
+ }).join('')||'<div class="v41-font-empty">В этой категории нет шрифтов</div>'}
 // Show the effective font of the selected characters, not the layer default.
 // Range overrides may cover the entire layer while e.fontFamily stays unchanged.
 function inspectorFontFamily(e){
@@ -439,7 +450,7 @@ function fontVariantField(e){
  const family=inspectorFontFamily(e)||e?.fontFamily||'Arial',variant=inspectorFontVariant(e);
  return `<label>Начертание<select data-key="fontVariant" data-font-variant-family="${html(family)}">${inspectorVariantOptions(family,variant)}</select></label>`;
 }
-function fontSelectControl(e){const family=inspectorFontFamily(e);return `<div class="font-control"><span class="font-control-label">Семейство шрифта</span><button type="button" class="font-family-trigger" data-font-open="1" aria-haspopup="listbox" aria-expanded="false"><span data-font-current="1" style="font-family:${family?html(JSON.stringify(family)):'inherit'}">${html(family??'Mixed')}</span><span>⌄</span></button><div class="font-family-menu hidden" role="listbox"><div class="v41-font-filters"><label>Категория: <select data-font-filter="1" aria-label="Категория шрифтов">${v41FontCategories.map(([id,name])=>`<option value="${id}" ${v41DesktopFontCategory===id?'selected':''}>${name}</option>`).join('')}</select></label></div><input class="v41-font-search" data-font-search="1" type="search" placeholder="Поиск шрифта" aria-label="Поиск шрифта"><div class="v41-font-list">${v41FontOptions(v41FontsByCategory(v41DesktopFontCategory),family)}</div></div></div>`}
+function fontSelectControl(e){const family=inspectorFontFamily(e);return `<div class="font-control"><span class="font-control-label">Семейство шрифта</span><button type="button" class="font-family-trigger" data-font-open="1" aria-haspopup="listbox" aria-expanded="false"><span data-font-current="1" style="font-family:${family?html(JSON.stringify(family)):'inherit'}">${html(family?fontFamilyLabel(family):'Mixed')}</span><span>⌄</span></button><div class="font-family-menu hidden" role="listbox"><div class="v41-font-filters"><label>Категория: <select data-font-filter="1" aria-label="Категория шрифтов">${v41FontCategories.map(([id,name])=>`<option value="${id}" ${v41DesktopFontCategory===id?'selected':''}>${name}</option>`).join('')}</select></label></div><input class="v41-font-search" data-font-search="1" type="search" placeholder="Поиск шрифта" aria-label="Поиск шрифта"><div class="v41-font-list"></div></div></div>`}
 // Avoid changing the value of a property control while its input/change
 // callback is applying that exact value to selected text.
 let inspectorEditingControl=null;
@@ -455,7 +466,7 @@ function syncInspectorFontFamily(){
  if(strokeRow){const color=inspectorStrokeColor(e);strokeRow.querySelector('.fill-value').textContent=color?color.toUpperCase():'Mixed';strokeRow.querySelector('.fill-preview').style.background=color||'repeating-linear-gradient(45deg,#888 0 4px,#ddd 4px 8px)';}
  const strokeStyle=$('#inspector [data-key="strokeStyle"]');if(strokeStyle&&strokeStyle!==inspectorEditingControl){const value=inspectorStrokeStyleValue(e);if(strokeStyle.value!==(value??'')||!!strokeStyle.querySelector('option[value=""]')!==(value===null))strokeStyle.innerHTML=inspectorStrokeStyleOptions(e);}
  const family=inspectorFontFamily(e);
- label.textContent=family??'Mixed';
+ label.textContent=family?fontFamilyLabel(family):'Mixed';
  label.style.fontFamily=family?JSON.stringify(family):'inherit';
  const sizeInput=$('#inspector [data-key="fontSize"]');
  if(sizeInput&&document.activeElement!==sizeInput&&sizeInput!==inspectorEditingControl){
@@ -494,8 +505,38 @@ function syncInspectorFontFamily(){
  const menu=label.closest('.font-control')?.querySelector('.font-family-menu');
  if(menu&&!menu.classList.contains('hidden'))for(const opt of menu.querySelectorAll('[data-font-option]'))opt.classList.toggle('current',opt.dataset.fontOption===family);
 }
-function v41RefreshDesktopFonts(menu){if(!menu)return;const term=(menu.querySelector('[data-font-search]')?.value||'').toLowerCase().trim();const selected=inspectorFontFamily(active());menu.querySelector('.v41-font-list').innerHTML=v41FontOptions(v41FontsByCategory(v41DesktopFontCategory).filter(n=>n.toLowerCase().includes(term)),selected);menu.querySelector('[data-font-filter]').value=v41DesktopFontCategory;}
+function v41RefreshDesktopFonts(menu){if(!menu)return;const term=(menu.querySelector('[data-font-search]')?.value||'').toLowerCase().trim();const selected=inspectorFontFamily(active());menu.querySelector('.v41-font-list').innerHTML=v41FontOptions(v41FontsByCategory(v41DesktopFontCategory).filter(n=>fontFamilyLabel(n).toLowerCase().includes(term)),selected);menu.querySelector('[data-font-filter]').value=v41DesktopFontCategory;}
 const fontResources=createFontResources({createFace:(...args)=>new FontFace(...args),fontSet:document.fonts});
+const systemFonts=createSystemFonts({
+ query:typeof window.queryLocalFonts==='function'?()=>window.queryLocalFonts():null,
+ createFace:(...args)=>new FontFace(...args),fontSet:document.fonts,
+});
+try{systemFonts.restore(JSON.parse(localStorage.getItem('karto_manual_fonts')||'[]'))}catch{}
+const systemFontWarnings=new Set();
+let systemFontRepaint=0;
+function systemFontUpdated(){
+ if(systemFontRepaint)return;
+ systemFontRepaint=requestAnimationFrame(()=>{
+  systemFontRepaint=0;richTextEngine.invalidate();
+  if(homeVisible())renderLibrary();
+  else{paint();refreshLayers();refreshSeriesResources()}
+  app.mobileRichText?.view?.schedulePreview();
+ });
+}
+function prepareSystemFace(family,weight='400',style='normal',warn=false){
+ const exact=app.fonts.some(font=>font.family===family&&String(font.weight)===String(weight)&&font.style===style);
+ if(exact)return Promise.resolve(true);
+ const task=systemFonts.request(family,weight,style);
+ if(task.started)task.completion.then(ready=>{if(ready)systemFontUpdated()});
+ if(warn){
+  const key=JSON.stringify([family,weight,style]);
+  if(!systemFontWarnings.has(key)){
+   systemFontWarnings.add(key);
+   task.completion.then(ready=>{if(!ready)toast('Системное начертание недоступно: '+fontFamilyLabel(family)+' · '+weightLabel(weight,style)+'. Используется Roboto')});
+  }
+ }
+ return task.completion;
+}
 async function loadFontFace(f){normaliseFont(f);try{
  await prepareCanvasResources({images:[],fonts:[{family:f.family}]},{prepareFont:()=>fontResources.load(f)});
  return true;
@@ -1126,16 +1167,21 @@ $('#inspector').addEventListener('input',e=>handleInspectorChange(e,false));$('#
 
 // v0.15: menu hover previews change only the viewport, never the saved document.
 function clearFontPreview(){if(app.fontPreview){app.fontPreview=null;paint()}}
-function previewFont(family){const es=picked().filter(e=>e.type==='text');if(!es.length)return;const ids=es.map(e=>e.id);const [weight,style]=regularVariant(family).split(':');app.fontPreview={family,weight,style,ids};paint()}
-function applyFontFamily(family){if(rejectMobileTextTarget('fontFamily'))return;const es=picked().filter(e=>e.type==='text');if(!es.length)return;clearFontPreview();const [weight,style]=regularVariant(family).split(':');
+function previewFont(family){if(isSystemFont(family))return;const es=picked().filter(e=>e.type==='text');if(!es.length)return;const ids=es.map(e=>e.id);const [weight,style]=regularVariant(family).split(':');app.fontPreview={family,weight,style,ids};paint()}
+async function applyFontFamily(family){if(rejectMobileTextTarget('fontFamily'))return;const es=picked().filter(e=>e.type==='text');if(!es.length)return;clearFontPreview();const [weight,style]=regularVariant(family).split(':');
+ if(isSystemFont(family)){
+  const doc=app.doc,selected=app.selectedIds;
+  await prepareSystemFace(family,weight,style,true);
+  if(doc!==app.doc||selected!==app.selectedIds||homeVisible())return;
+ }
  if(styleInlineSelection('fontFamily',family,true)){refreshInspector();refreshMobileTools();if(!app.wysiwyg)restoreInlineCaret();return}
  if(app.wysiwyg?.applyLayerStyle({fontFamily:family,fontWeight:weight,fontStyle:style},{key:'fontFamily',final:true})){refreshInspector();refreshMobileTools();return;}
  if(app.wysiwyg&&!fallbackInlineWysiwyg('Шрифт слоя'))return;
  for(const e of es){e.fontFamily=family;e.fontWeight=weight;e.fontStyle=style;autoFitTextFont(e,{preserveSizeBase:true})}
- commit();refreshInspector();refreshMobileTools();if(app.editingId)restoreInlineCaret();toast('Шрифт: '+family);
+ commit();refreshInspector();refreshMobileTools();if(app.editingId)restoreInlineCaret();toast('Шрифт: '+fontFamilyLabel(family));
 }
 $('#inspector').addEventListener('click',ev=>{
- const trigger=ev.target.closest('[data-font-open]');if(trigger){ev.preventDefault();const menu=trigger.parentElement.querySelector('.font-family-menu');menu?.classList.toggle('hidden');trigger.setAttribute('aria-expanded',String(!menu.classList.contains('hidden')));return}
+ const trigger=ev.target.closest('[data-font-open]');if(trigger){ev.preventDefault();const menu=trigger.parentElement.querySelector('.font-family-menu');menu?.classList.toggle('hidden');trigger.setAttribute('aria-expanded',String(!menu.classList.contains('hidden')));if(!menu.classList.contains('hidden'))v41RefreshDesktopFonts(menu);return}
  const opt=ev.target.closest('[data-font-option]');if(opt){ev.preventDefault();applyFontFamily(opt.dataset.fontOption)}
 });
 $('#inspector').addEventListener('change',ev=>{if(ev.target.matches('[data-font-filter]')){v41DesktopFontCategory=ev.target.value;v41RefreshDesktopFonts(ev.target.closest('.font-family-menu'));}});
@@ -1286,7 +1332,7 @@ function imageGeometry(e){
 function imageInside(c,e){const g=imageGeometry(e);if(!g){c.fillStyle='#dee2ee';c.fillRect(0,0,e.w,e.h);c.strokeStyle='#b0b9cf';c.lineWidth=Math.max(e.w/90,1);c.beginPath();c.moveTo(e.w*.24,e.h*.72);c.lineTo(e.w*.48,e.h*.46);c.lineTo(e.w*.64,e.h*.62);c.lineTo(e.w*.77,e.h*.47);c.stroke();c.beginPath();c.arc(e.w*.7,e.h*.28,e.w*.06,0,Math.PI*2);c.fillStyle='#b0b9cf';c.fill();return}
 const {im,dw,dh,dx,dy}=g;c.save();c.translate(dx+dw/2,dy+dh/2);c.rotate((e.cropRotation||0)*Math.PI/180);c.scale(e.cropFlipX?-1:1,e.cropFlipY?-1:1);c.drawImage(im,-dw/2,-dh/2,dw,dh);c.restore()}
 
-function fontString(e){const preview=!pngRendering&&app.fontPreview?.ids?.includes(e.id)?app.fontPreview:null;const family=preview?.family||e.fontFamily||'Arial';const weight=preview?.weight||e.fontWeight||'400';return `${preview?.style||e.fontStyle||'normal'} ${weight} ${Math.max(1,e.fontSize||24)}px "${family.replaceAll('\"','')}"`}
+function fontString(e){const preview=!pngRendering&&app.fontPreview?.ids?.includes(e.id)?app.fontPreview:null;const family=preview?.family||e.fontFamily||'Arial';const weight=preview?.weight||e.fontWeight||'400';return `${preview?.style||e.fontStyle||'normal'} ${weight} ${Math.max(1,e.fontSize||24)}px "${family.replaceAll('\"','')}"${isSystemFont(family)?', Roboto, sans-serif':''}`}
 function legacyWrapLines(c,e){const content=String(e.text??'').replace(/\r/g,'');const maxW=Math.max(10,e.w);const lines=[];const spacing=e.letterSpacing||0;const measure=t=>c.measureText(t).width+Math.max(0,t.length-1)*spacing;for(const paragraph of content.split('\n')){if(paragraph===''){lines.push('');continue}let line='';for(const word of paragraph.split(/(\s+)/)){if(!word)continue;const trial=line+word;if(measure(trial)<=maxW||!line){line=trial;while(measure(line)>maxW&&line.length>1){let count=line.length-1;while(count>1&&measure(line.slice(0,count))>maxW)count--;lines.push(line.slice(0,count));line=line.slice(count)}}else{lines.push(line.trimEnd());line=word.trimStart()}}lines.push(line.trimEnd())}return lines}
 
 // Use the native editor's CSS line breaker at document scale. Canvas, fitting and
@@ -2407,6 +2453,13 @@ $('#selectionMenu').addEventListener('click',ev=>{const b=ev.target.closest('[da
 $('#maskFromSelection').onclick=applySelectionMask;$('#clearPixelSelection').onclick=clearPixelSelection;
 
 function paintDocument(c,d,withSelection=false,previewScope=null){const model=d;d=boundaryRenderDoc(d);
+ if(!pngRendering)for(const e of d.elements)if(e.type==='text'){
+  if(isSystemFont(e.fontFamily))void prepareSystemFace(e.fontFamily,e.fontWeight,e.fontStyle,withSelection);
+  for(const run of e.textRuns||[])if(isSystemFont(run.style?.fontFamily)||isSystemFont(e.fontFamily)&&!run.style?.fontFamily){
+   const style=resolveRichTextStyle(e,run.style);
+   void prepareSystemFace(style.fontFamily,style.fontWeight,style.fontStyle,withSelection);
+  }
+ }
  if(withSelection){
   if(blurPreviewDocument!==model.id){releaseBlurPreviews();blurPreviewDocument=model.id}
   previewScope=model.slides?.[model.activeSlideIndex]?.id||model.id;
@@ -2568,6 +2621,7 @@ function richTextLayerFallback(e){
 }
 function mobileRichFontReady(family,weight,style,faces){
  const custom=selectCustomFont({family,weight,style},app.fonts);
+ if(isSystemFont(family)&&!custom)return systemFonts.status(family,weight,style);
  if(family.toLowerCase()==='roboto'&&(!custom||custom.weight!==String(weight)||custom.style!==style))
   return isBundledRobotoReady(family,style,faces);
  if(!custom)return builtinFonts.some(name=>name.toLowerCase()===family.toLowerCase());
@@ -2576,6 +2630,7 @@ function mobileRichFontReady(family,weight,style,faces){
 }
 function mobileRichFontVariants(family){
  if(v41FontUnavailable(family))return [];
+ if(isSystemFont(family))return fontVariants(family);
  const faces=[...document.fonts];
  return fontVariants(family).filter(([id])=>{
   const [weight,style]=id.split(':');
@@ -4100,6 +4155,7 @@ function styleInlineSelection(key,value,final){
   patch[key]=key==='fontSize'?Math.max(1,n)*session.pendingStyle.baseFontSize/session.pendingStyle.fontSize:key==='strokeWidth'?Math.max(0,n):n;
  }
  if(key==='fontVariant'){const [weight,style]=String(value).split(':');patch={fontWeight:weight||'400',fontStyle:style||'normal',bold:null,italic:null}}
+ if(key==='fontFamily'&&isSystemFont(value)){const [fontWeight,fontStyle]=regularVariant(value).split(':');Object.assign(patch,{fontWeight,fontStyle,bold:null,italic:null})}
  if(key==='fontWeight')patch.bold=null;
  if(key==='fontStyle')patch.italic=null;
  if(key==='bold')patch={fontWeight:value?'700':'400',bold:null};
@@ -4806,6 +4862,7 @@ function figmaFontRecords(){
   }catch{return font}
  });
 }
+const figmaSystemFonts={families:()=>systemFonts.families(),resolveFace:(...args)=>systemFonts.resolveFace(...args),prepare:(...args)=>prepareSystemFace(...args)};
 const figmaContext=()=>({db:app.db,projectId:app.currentProjectId,doc:app.doc,tab:documentTabSession.activeId,home:homeVisible()});
 const exchangeStyleKey=({family,weight,style})=>JSON.stringify([family,String(weight==='normal'?400:weight==='bold'?700:weight),style]);
 
@@ -4836,7 +4893,7 @@ async function buildFigmaPackage(signal, allSlides){
   if(canvas.rulers?.length)warnings.push({severity:'warning',code:'snapshot.rulers',path:path+'/rulers'});
   if(canvas.palette?.length)warnings.push({severity:'warning',code:'snapshot.palette',path:path+'/palette'});
  }
- const catalog=createBrowserExchangeFonts(fontRecords),faces=new Map();
+ const catalog=createBrowserExchangeFonts(fontRecords,document.fonts,figmaSystemFonts),faces=new Map();
  await Promise.all([...styles].map(async ([key,style])=>{faces.set(key,await catalog.nativeFace(style))}));
  if(signal.aborted)exchangeFail('operation.cancelled','');
  const result=await encodeKartochnayaSnapshotWithImages({format:'kartochnaya-v1',document:doc,fonts:fontRecords},{
@@ -4901,6 +4958,7 @@ async function saveFigmaDocuments(target,documents,initial,signal,begin){
 
 const figmaExchange=installFigmaExchange({
  getProjects:()=>app.projects, getFonts:figmaFontRecords, getProjectId:()=>app.currentProjectId,
+ systemFonts:figmaSystemFonts,
  getContext:figmaContext, getReservedIds:()=>[...app.docs,...documentTabSession.tabs.map(tab=>tab.doc)].flatMap(canvasGraphIds),
  canImport:()=>!projectImportBlocked(),
  generateId:uid, createExport:buildFigmaPackage, exportSlideCount:()=>app.doc?.type==='card'?app.doc.slides?.length??1:1, saveDocuments:saveFigmaDocuments,
@@ -4951,7 +5009,7 @@ window.addEventListener('drop',event=>{
  clearFileDropHighlight();event.preventDefault();event.stopImmediatePropagation();
  if(handledFileDrops.has(event.dataTransfer))return;
  handledFileDrops.add(event.dataTransfer);
- if(blockMobileRichTextAction())return;
+ if(blockMobileRichTextAction()||projectImportBlocked())return;
  const [zone]=fileDropZone(event.target), entries=Array.from(event.dataTransfer.items||[],item=>item.webkitGetAsEntry?.());
  const folders=entries.filter(entry=>entry?.isDirectory);
  const files=Array.from(event.dataTransfer.files).filter(file=>!folders.some(folder=>folder.name===file.name&&!file.type));
@@ -4992,6 +5050,7 @@ function toPNGBlob(target){return new Promise((resolve,reject)=>target.toBlob(b=
 async function preparePNGCanvas(d,fonts){
  const dependencies=collectCanvasResources(d,{isVisible:isLayerVisible,hasEffect:type=>!!FX_TYPES[type]});
  await prepareCanvasResources(dependencies,{readImage:imageResource,prepareFont:font=>{
+  if(isSystemFont(font.family))return prepareSystemFace(font.family,font.weight,font.style,true);
   const records=isBundledRobotoReady(font.family,font.style)?fonts.filter(record=>
    record.family?.toLowerCase()!=='roboto'||String(record.weight)===String(font.weight)&&record.style===font.style):fonts;
   return fontResources.ensure(font,records);
@@ -5042,7 +5101,52 @@ async function zipOriginal_exportPNG(){
  }catch(error){toast(error.message||'Ошибка экспорта PNG')}
  finally{pngExportBusy=false}
 }
-function exportJSON(){if(blockMobileRichTextAction())return;syncCurrentSlide();const payload={format:'kartochnaya-v1',document:mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc,shapeCatalog:shapeCatalogSnapshot(),fonts:app.fonts,exportedAt:new Date().toISOString()};const blob=new Blob([JSON.stringify(payload)],{type:'application/json'});downloadBlob(blob,niceName(app.doc.title)+'.json')}
+function referencedSystemFaces(documents){
+ const faces=new Map();
+ for(const doc of documents)for(const card of [doc,...(doc.slides||[])])for(const e of card.elements||[]){
+  if(e.type!=='text')continue;
+  for(const style of [resolveRichTextStyle(e),...(e.textRuns||[]).map(run=>resolveRichTextStyle(e,run.style))]){
+   const {fontFamily:family,fontWeight:weight,fontStyle:styleName}=style;
+   if(isSystemFont(family))faces.set(exchangeStyleKey({family,weight,style:styleName}),{family,weight,style:styleName});
+  }
+ }
+ return [...faces.values()];
+}
+const portableImportedFonts=()=>app.fonts.filter(font=>!isSystemFont(font.family)).map(clone);
+async function exportProjectFonts(documents,references=referencedSystemFaces(documents)){
+ const fonts=portableImportedFonts();
+ if(!references.length)return {fonts,warning:''};
+ const names=[...new Set(references.map(({family})=>fontFamilyLabel(family)))];
+ if(!confirm(`Включить файлы системных шрифтов в JSON?\n${names.join(', ')}\n\nНажми «OK», только если лицензии позволяют передать эти редактируемые файлы. «Отмена» сохранит JSON со ссылками на шрифты.`))
+  return {fonts,warning:'Системные шрифты сохранены как ссылки. На другом устройстве при отсутствии начертания используется Roboto.'};
+ const missing=[];
+ for(const {family,weight,style} of references){
+  const saved=app.fonts.find(font=>font.family===family&&String(font.weight)===String(weight)&&font.style===style);
+  if(saved){fonts.push(clone(saved));continue}
+  try{
+   const result=await systemFonts.portableBytes(family,weight,style);
+   if(result){
+    fonts.push({id:uid(),family,name:family,weight:Number(weight),style,source:'project-local',exchangeStyle:result.face.face,
+     signature:sha256Hex(new Uint8Array(result.buffer)),data:await readDataURL(new Blob([result.buffer],{type:'application/octet-stream'}))});
+    continue;
+   }
+  }catch(error){console.warn('Системное начертание не упаковано',error)}
+  missing.push(fontFamilyLabel(family)+' '+weightLabel(weight,style));
+ }
+ return {fonts,warning:missing.length?'Не включены файлы: '+missing.join(', ')+'. Проверь доступ к каталогу и разрешение встраивания.':''};
+}
+function exportJSON(){
+ if(blockMobileRichTextAction())return;
+ syncCurrentSlide();const document=mobileTextConfirmedDocument(app.doc);
+ const references=referencedSystemFaces([document]),shapeCatalog=shapeCatalogSnapshot();
+ const save=({fonts,warning})=>{
+  const payload={format:'kartochnaya-v1',document,shapeCatalog,fonts,exportedAt:new Date().toISOString()};
+  downloadBlob(new Blob([JSON.stringify(payload)],{type:'application/json'}),niceName(document.title)+'.json');
+  if(warning)toast(warning);
+ };
+ if(references.length)void exportProjectFonts([document],references).then(save).catch(error=>toast('Ошибка подготовки JSON: '+error.message));
+ else save({fonts:portableImportedFonts()});
+}
 function exportProjectDocuments(id=app.currentProjectId){const records=new Map(projectDocs(id).map(d=>[d.id,clone(d)]));for(const tab of documentTabSession.tabs)if(tab.doc.projectId===id)records.set(tab.id,mobileTextConfirmedDocument(tab.doc));if(app.doc?.projectId===id){syncCurrentSlide();records.set(app.doc.id,mobileTextConfirmedDocument(app.doc))}return [...records.values()]}
 async function exportProjectBackup({emergency=false}={}){
  if(blockMobileRichTextAction())return;
@@ -5051,8 +5155,9 @@ async function exportProjectBackup({emergency=false}={}){
  try{
  const project=currentProject();if(!project)throw Error('Текущий проект недоступен');
  const documents=exportProjectDocuments();
- const archive={format:'kartochnaya-project-v1',version:'0.19',exportedAt:new Date().toISOString(),project:clone(project),documents,shapeCatalog:shapeCatalogSnapshot(),fonts:app.fonts.map(f=>clone(f))};
- downloadBlob(new Blob([JSON.stringify(archive)],{type:'application/json'}),niceName(project.name)+(emergency?' - аварийная копия':' - проект Карточной')+'.json');toast(emergency?'Аварийный JSON проекта подготовлен':'Файл JSON проекта подготовлен');
+ const {fonts,warning}=await exportProjectFonts(documents);
+ const archive={format:'kartochnaya-project-v1',version:'0.19',exportedAt:new Date().toISOString(),project:clone(project),documents,shapeCatalog:shapeCatalogSnapshot(),fonts};
+ downloadBlob(new Blob([JSON.stringify(archive)],{type:'application/json'}),niceName(project.name)+(emergency?' - аварийная копия':' - проект Карточной')+'.json');toast(warning||(emergency?'Аварийный JSON проекта подготовлен':'Файл JSON проекта подготовлен'));
  }catch(error){console.error(error);toast('Ошибка подготовки JSON: '+error.message)}
 }
 $('#emergencyExportBtn').onclick=()=>exportProjectBackup({emergency:true});
@@ -5063,6 +5168,47 @@ const deletedProjectIds=new Set();
 function blockProjectInteraction(event){if(!workspaceInstances.writable()||(replacementFrozen&&!event.target.closest?.('#zipBackupDialog,#zipInput'))||projectOperation||zipWorkspaceBusy){event.preventDefault();event.stopImmediatePropagation()}}
 for(const name of ['click','keydown','pointerdown','input','change','drop'])document.addEventListener(name,blockProjectInteraction,true);
 async function importProjectBackup(payload){return importProjectSet(payload,[{project:payload.project,documents:payload.documents}],2000)}
+async function prepareImportedFonts(rawFonts,documents,existing,diagnostics){
+ if(rawFonts!=null&&!Array.isArray(rawFonts))throw Error('Некорректный список шрифтов');
+ const records=[],faces=[],families=new Map();
+ for(const [index,raw] of (rawFonts||[]).entries()){
+  const path=`fonts[${index}]`;
+  if(typeof raw?.data!=='string'){diagnostics.warnings.push({code:'font-without-data',path});continue}
+  const font=normaliseFont({...clone(raw),id:uid(),source:isSystemFont(raw.family)?'project-local':'project'});
+  const key=font.family.toLowerCase();
+  if(!families.has(key))families.set(key,[]);
+  families.get(key).push({font,path});
+ }
+ const replacements=new Map();
+ for(const [family,items] of families){
+  const matches=existing.filter(font=>font.family.toLowerCase()===family);
+  const matchesSlot=(a,b)=>a.weight===b.weight&&a.style===b.style;
+  const conflict=items.find(({font})=>matches.some(stored=>matchesSlot(stored,font)&&!sameFontData(stored,font)));
+  if(conflict&&isSystemFont(conflict.font.family)){
+   diagnostics.warnings.push({code:'system-font-conflicting-file',path:conflict.path});
+   continue;
+  }
+  const signature=conflict&&sha256Hex(new TextEncoder().encode(conflict.font.data));
+  const alias=signature&&conflict.font.family+' · '+signature.slice(0,8);
+  if(alias)replacements.set(family,alias);
+  for(const {font,path} of items){
+   if(alias)font.name=font.family=alias;
+   const slots=[...existing,...records].filter(stored=>stored.family.toLowerCase()===font.family.toLowerCase()&&matchesSlot(stored,font));
+   if(slots.some(stored=>sameFontData(stored,font))){diagnostics.info.push({code:'duplicate-font-skipped',path});continue}
+   if(slots.length){diagnostics.warnings.push({code:'font-slot-conflict',path});continue}
+   try{faces.push(...await fontResources.prepare(font));records.push(font)}
+   catch(error){console.warn('Шрифт пропущен при импорте',error);diagnostics.warnings.push({code:'unsupported-font-skipped',path})}
+  }
+ }
+ if(replacements.size)for(const doc of documents)for(const card of [doc,...(doc.slides||[])])for(const e of card.elements||[]){
+  if(e.type!=='text')continue;
+  for(const style of [e,...(e.textRuns||[]).map(run=>run.style).filter(Boolean)]){
+   const alias=replacements.get(style.fontFamily?.toLowerCase());
+   if(alias)style.fontFamily=alias;
+  }
+ }
+ return {records,faces};
+}
 async function importProjectSet(payload,items,maxDocuments,zipSnapshot=null,checkActive=()=>{}){
  if(projectOperation)throw Error('Дождись завершения операции с проектами');
  projectOperation=true;
@@ -5071,18 +5217,9 @@ async function importProjectSet(payload,items,maxDocuments,zipSnapshot=null,chec
   const plan=prepareProjectImport(items,{generateId:uid,now:Date.now(),existingProjectIds:(zipSnapshot?.projects||app.projects).map(p=>p.id),existingDocumentIds:(zipSnapshot?.docs||app.docs).map(d=>d.id),maxDocuments,maxProjects:zipSnapshot?Number.MAX_SAFE_INTEGER:500});
   const sections=payload.shapeCatalog?validateShapeCatalog(clone(payload.shapeCatalog)):null;
   if(!await flushSave())throw Error('Сохранение не подтверждено. Не закрывай приложение');
-  const fonts=[],faces=[],diagnostics=plan.diagnostics;
-  if(payload.fonts!=null&&!Array.isArray(payload.fonts))throw Error('Некорректный список шрифтов');
+  const diagnostics=plan.diagnostics;
   const accepted=(zipSnapshot?.fonts||app.fonts).map(f=>normaliseFont(clone(f)));
-  for(const [index,raw] of (payload.fonts||[]).entries()){
-   if(!raw||!raw.data){diagnostics.warnings.push({code:'font-without-data',path:`fonts[${index}]`});continue}
-   const f=normaliseFont({...clone(raw),id:uid()});
-   if(accepted.some(x=>x.family===f.family&&x.weight===f.weight&&x.style===f.style)){diagnostics.info.push({code:'duplicate-font-skipped',path:`fonts[${index}]`});continue}
-   try{
-    const loaded=await fontResources.prepare(f);
-    fonts.push(f);faces.push(...loaded);accepted.push(f);
-   }catch(error){console.warn('Шрифт пропущен при импорте',error);diagnostics.warnings.push({code:'unsupported-font-skipped',path:`fonts[${index}]`})}
-  }
+  const {records:fonts,faces}=await prepareImportedFonts(payload.fonts,plan.documents,accepted,diagnostics);
   if(app.currentProjectId!==context.projectId||app.doc!==context.doc||documentTabSession.activeId!==context.tab||homeVisible()!==context.home)throw Error('Контекст изменился; повтори импорт');
   checkActive();
   const stores=['projects','docs'];if(fonts.length)stores.push('fonts');if(sections)stores.push('settings');
@@ -5121,10 +5258,13 @@ async function zipOriginal_importJSON(file){
   if(!Array.isArray(d.elements)||!d.width||!d.height)throw Error('Неверный формат JSON КАРТОЧНОЙ');
   if(d.width>5000||d.height>5000)throw Error('Холст больше 5000 px');
   if(payload.shapeCatalog){applyShapeCatalog(payload.shapeCatalog);await persistShapeCatalog()}
-  for(const f of payload.fonts||[])if(f.data&&!app.fonts.some(v=>v.name===f.name)){
-   f.id=f.id||uid();normaliseFont(f);await loadFontFace(f);await dbOp('fonts','readwrite',s=>s.put(f));app.fonts.push(f);
-  }
   const imp=cloneDocumentGraph(d),invalidMarkers=cleanImportedListMarkers(imp),invalidTypography=cleanImportedTypography(imp);
+  const fontDiagnostics={warnings:[],info:[]};
+  const {records:fonts,faces}=await prepareImportedFonts(payload.fonts,[imp],app.fonts,fontDiagnostics);
+  if(fonts.length){
+   await workspaceBarrier.track(runStoreTransaction(app.db,['fonts'],'readwrite',store=>{for(const font of fonts)store('fonts').add(font)}),{store:'fonts',write:true});
+   app.fonts.push(...fonts);fontResources.register(faces);
+  }
   imp.projectId=app.currentProjectId;imp.title=(imp.title||'Импорт')+' (импорт)';
   imp.type=['template','card'].includes(imp.type)?imp.type:'template';imp.createdAt=Date.now();imp.updatedAt=Date.now();
   const fromHome=homeVisible();
@@ -5133,7 +5273,7 @@ async function zipOriginal_importJSON(file){
    await dbOp('docs','readwrite',s=>s.put(clone(imp)));app.docs.push(clone(imp));app.filter=imp.type;
    closeDialogs();showHome('workspace');
   }else{openDocumentTab(imp);closeDialogs()}
-  toast(invalidMarkers||invalidTypography?'Документ импортирован · недопустимые настройки текста пропущены':'Документ импортирован');
+  toast(invalidMarkers||invalidTypography||fontDiagnostics.warnings.length?'Документ импортирован · часть настроек текста или шрифтов пропущена':'Документ импортирован');
  }catch(e){console.error(e);toast('Ошибка: '+e.message)}
 }
 async function storeNewDocument(doc){try{await dbOp('docs','readwrite',s=>s.put(clone(doc)))}catch(error){return false}app.docs.push(clone(doc));app.filter=doc.type;renderLibrary();toast(doc.type==='card'?'Карточка добавлена в список':'Копия добавлена в список');return true}
@@ -5388,7 +5528,63 @@ $('#projectGrid').addEventListener('click',async ev=>{
 $('#projectGrid').addEventListener('keydown',ev=>{const preview=ev.target.closest('.project-thumb[role="button"]');if(preview&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();preview.click()}});
 $('#libraryViewControls').addEventListener('click',ev=>{const btn=ev.target.closest('[data-library-view]');if(!btn||app.filter==='resource')return;libraryViews[app.filter]=btn.dataset.libraryView;renderLibrary()});
 
-function renderFonts(){const families=[...new Set(app.fonts.map(f=>normaliseFont(f).family))];$('#fontList').innerHTML=families.map(family=>{const weights=fontVariants(family).map(([,name])=>name).join(', ');return `<div class="font-item font-family-installed"><span style="font-family:${html(JSON.stringify(family))}">${html(family)}</span><small>${html(weights)}</small></div>`}).join('')||'<p class="muted">Ещё нет загруженных семейств.</p>'}
+function renderFonts(){
+ const term=$('#fontCatalogSearch').value.trim().toLocaleLowerCase();
+ $('#fontList').innerHTML=fontFamilies().sort((a,b)=>fontFamilyLabel(a).localeCompare(fontFamilyLabel(b),'ru')).flatMap(family=>{
+  const installed=app.fonts.filter(font=>font.family===family);
+  const system=systemFontReference(family),label=fontFamilyLabel(family);
+  const variants=(family==='Roboto'&&!installed.length?[['100–900','100–900 · Прямое и курсив']]:fontVariants(family));
+  const names=variants.map(([,name])=>name).join(', ');
+  if(!(label+' '+names+' '+(system?.faces.map(face=>face.postscriptName).join(' ')||'')).toLocaleLowerCase().includes(term))return [];
+  const source=installed.length?(installed.some(font=>font.source?.startsWith('project'))?'Из проекта':'Из файлов'):
+   system?'Системный':family==='Roboto'?'Встроенный':'Штатный';
+  return `<details class="font-item font-family-installed"><summary>${html(label)} <small>${source}</small></summary>
+   <small>${html(names)}</small>${installed.length?`<button type="button" class="btn btn-outline" data-remove-font="${html(family)}">Удалить загруженные файлы</button>`:''}</details>`;
+ }).join('')||'<p class="muted">Шрифты не найдены.</p>';
+}
+const systemCatalogButton=$('#systemFontCatalog'),systemStatus=$('#systemFontStatus');
+systemCatalogButton.hidden=!systemFonts.supported;
+if(!systemFonts.supported)systemStatus.textContent='Браузер не предоставляет список системных шрифтов. Можно подключить доступное начертание по имени или добавить файл.';
+systemCatalogButton.onclick=async()=>{
+ systemCatalogButton.disabled=true;
+ try{
+  const count=await systemFonts.refresh();
+  systemStatus.textContent=count?`Системных семейств и вариантов: ${count}. Файлы загружаются при использовании.`:'Браузер не вернул доступных системных шрифтов.';
+  systemCatalogButton.textContent='Обновить системный каталог';
+  systemFontWarnings.clear();renderFonts();systemFontUpdated();
+ }catch(error){
+  systemStatus.textContent=error.name==='NotAllowedError'||error.name==='SecurityError'?
+   'Браузер не разрешил доступ к каталогу. Проверь разрешения сайта или подключи шрифт по имени или файлом.':
+   'Не удалось прочитать системный каталог. Попробуй обновить его или добавь файл шрифта.';
+ }finally{systemCatalogButton.disabled=false}
+};
+$('#systemFontAttach').onsubmit=async event=>{
+ event.preventDefault();const form=event.currentTarget,data=new FormData(form),button=form.querySelector('button');
+ const family=data.get('family').trim(),face=data.get('face').trim();if(!family||!face)return;
+ button.disabled=true;
+ try{
+  const alias=await systemFonts.attach(family,face,Number(data.get('weight')),data.get('style'));
+  if(!alias){systemStatus.textContent='Браузер не подтвердил доступ к этому начертанию. Проверь полное имя или добавь файл.';return}
+  systemStatus.textContent='Подключено начертание: '+fontFamilyLabel(alias);
+  try{localStorage.setItem('karto_manual_fonts',JSON.stringify(systemFonts.manual()))}catch{}
+  renderFonts();systemFontUpdated();
+ }finally{button.disabled=false}
+};
+$('#fontCatalogSearch').oninput=renderFonts;
+$('#fontList').onclick=async event=>{
+ const button=event.target.closest('[data-remove-font]');if(!button)return;
+ const family=button.dataset.removeFont,removed=app.fonts.filter(font=>font.family===family);
+ if(!removed.length||!confirm(`Удалить загруженные начертания «${fontFamilyLabel(family)}»? Документы сохранят исходное имя шрифта.`))return;
+ button.disabled=true;
+ try{
+  await workspaceBarrier.track(runStoreTransaction(app.db,['fonts'],'readwrite',store=>{
+   for(const font of removed)store('fonts').delete(font.id);
+  }),{store:'fonts',write:true});
+  app.fonts=app.fonts.filter(font=>!removed.includes(font));
+  for(const font of removed)fontResources.remove(font,app.fonts);
+  renderFonts();systemFontUpdated();
+ }catch{toast('Не удалось удалить шрифт');button.disabled=false}
+};
 // OpenType name table (TTF/OTF), with filename and folder fallback for compressed fonts.
 function sfntNames(buffer){try{const d=new DataView(buffer),len=d.byteLength;if(len<12)return{};let offset=0;const sfnt=d.getUint32(0);if(sfnt===0x774F4646){const n=d.getUint16(12);for(let i=0;i<n;i++){const p=44+i*20;if(p+20>len)break;if(d.getUint32(p)===0x6e616d65){offset=d.getUint32(p+4);break}}}else {const n=d.getUint16(4);for(let i=0;i<n;i++){const p=12+i*16;if(p+16>len)break;if(d.getUint32(p)===0x6e616d65){offset=d.getUint32(p+8);break}}}
  if(!offset||offset+6>len)return{};const count=d.getUint16(offset+2),storage=offset+d.getUint16(offset+4),names={};
@@ -5396,17 +5592,21 @@ function sfntNames(buffer){try{const d=new DataView(buffer),len=d.byteLength;if(
  return {family:names[16]||names[1],subfamily:names[17]||names[2]};}catch{return{}}}
 async function zipOriginal_importFontFiles(files,fromFolder=false){const list=[...files].filter(isFontFile);if(!list.length){toast('В папке нет подходящих шрифтов');return}
  const loadedFamilies=new Set(),targetDocument=app.doc;
- let added=0,duplicates=0;for(const file of list){try{
+ let added=0,duplicates=0,failed=0;for(const file of list){try{
  const path=file.webkitRelativePath||'';const folder=file.__importFamily||(path?path.split('/')[0]:'');
- const guessed=inferFontMeta(file.name,fromFolder?folder:'');const names=sfntNames(await file.arrayBuffer());
- const family=(fromFolder?folder:(names.family||guessed.family))||guessed.family;
+ const guessed=inferFontMeta(file.name,fromFolder?folder:'');const buffer=await file.arrayBuffer(),names=sfntNames(buffer);
+ let family=(fromFolder?folder:(names.family||guessed.family))||guessed.family;
  const styleInfo=inferFontMeta(family+' '+(names.subfamily||file.name.replace(/\.(ttf|otf|woff2?)$/i,'')));
  const weight=guessed.weight!==400?guessed.weight:(names.subfamily?styleInfo.weight:guessed.weight),style=guessed.style==='italic'?'italic':(names.subfamily?styleInfo.style:guessed.style);
- if(app.fonts.some(f=>normaliseFont(f).family.toLowerCase()===family.toLowerCase()&&f.weight===weight&&f.style===style)){duplicates++;continue}
- const entry={id:uid(),name:file.name.replace(/\.(ttf|otf|woff2?)$/i,''),family,weight,style,exchangeStyle:names.subfamily,data:await readDataURL(file)};
- const loaded=await loadFontFace(entry);await dbOp('fonts','readwrite',s=>s.put(entry));app.fonts.push(entry);added++;
- if(loaded)loadedFamilies.add(family.toLowerCase());
- }catch(err){console.warn('Шрифт пропущен:',file.name,err)}}
+ const data=await readDataURL(file),signature=sha256Hex(new Uint8Array(buffer));
+ const sameSlot=f=>f.family.toLowerCase()===family.toLowerCase()&&f.weight===weight&&f.style===style;
+ if(app.fonts.some(f=>(sameSlot(f)||f.signature===signature)&&sameFontData(f,{data,signature}))){duplicates++;continue}
+ if(app.fonts.some(sameSlot))family+=' · '+signature.slice(0,8);
+ const entry={id:uid(),name:family===names.family||!family.includes(' · ')?file.name.replace(/\.(ttf|otf|woff2?)$/i,''):family, family,weight,style,exchangeStyle:names.subfamily,signature,data};
+ const loaded=await fontResources.prepare(entry);
+ await dbOp('fonts','readwrite',s=>s.add(entry));fontResources.register(loaded);app.fonts.push(entry);added++;
+ loadedFamilies.add(family.toLowerCase());
+ }catch(err){failed++;console.warn('Шрифт пропущен:',file.name,err)}}
  if(loadedFamilies.size&&targetDocument&&app.doc===targetDocument&&!homeVisible()&&!app.mobileRichText){
   richTextEngine.invalidate();
   let changed=false;
@@ -5419,8 +5619,10 @@ async function zipOriginal_importFontFiles(files,fromFolder=false){const list=[.
   }
   if(changed)commit('Автоподбор после загрузки шрифтов');
  }
- app.mobileRichText?.view?.schedulePreview();renderFonts();refreshInspector();paint();toast(`Загружено начертаний: ${added}${duplicates?`; пропущено дублей: ${duplicates}`:''}`);
+ app.mobileRichText?.view?.schedulePreview();renderFonts();refreshInspector();paint();toast(`Загружено начертаний: ${added}${duplicates?`; пропущено дублей: ${duplicates}`:''}${failed?`; с ошибкой: ${failed}`:''}`);
 }
+function sameFontData(a,b){return typeof a.data==='string'&&typeof b.data==='string'&&
+ a.data.slice(a.data.indexOf(',')+1)===b.data.slice(b.data.indexOf(',')+1)}
 async function readDataURL(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
 function positionNewImage(e,photo,center){const maxW=app.doc.width*.86,maxH=app.doc.height*.86,scale=Math.min(maxW/photo.width,maxH/photo.height,1);e.w=Math.max(1,Math.round(photo.width*scale));e.h=Math.max(1,Math.round(photo.height*scale));e.x=Math.round((center?.x??app.doc.width/2)-e.w/2);e.y=Math.round((center?.y??app.doc.height/2)-e.h/2);e.cropX=0;e.cropY=0;e.cropZoom=1;e.cropRotation=0}
 async function zipOriginal_compressImage(file){if(file.size>35*1024*1024)throw Error('Фото больше 35 МБ');const src=await readDataURL(file);const im=new Image();im.src=src;await im.decode();const maxDim=4096,factor=Math.min(1,maxDim/Math.max(im.naturalWidth,im.naturalHeight));const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(im.naturalWidth*factor));cv.height=Math.max(1,Math.round(im.naturalHeight*factor));const ct=cv.getContext('2d');ct.drawImage(im,0,0,cv.width,cv.height);return {src:cv.toDataURL('image/webp',.9),width:cv.width,height:cv.height}}
@@ -7157,7 +7359,7 @@ function mobileV36Property(key,val,done=false){
  changeProperty(key,val,done);
 }
 function mobileV36Commit(){commit();refreshLayers()}
-function mobileV36FontChip(f){return `<button class="mp-font-chip" data-mp-font="${mobileV36Escape(f)}" style="font-family:${mobileV36Escape(JSON.stringify(f))}">${mobileV36Escape(f)}</button>`}
+function mobileV36FontChip(f){return `<button class="mp-font-chip" data-mp-font="${mobileV36Escape(f)}" style="font-family:${mobileV36Escape(JSON.stringify(f))}">${mobileV36Escape(fontFamilyLabel(f))}</button>`}
 function mobileV36Colors(){const vals=[];const add=c=>{if(typeof c==='string'&&/^#[0-9a-fA-F]{6}$/.test(c)&&!vals.some(v=>v.toLowerCase()===c.toLowerCase()))vals.push(c)};
  (app.doc?.elements||[]).forEach(e=>{add(e.textColor);add(e.fill);add(e.fill2);add(e.stroke);(e.gradientStops||[]).forEach(s=>add(s.color))});
  (app.doc?.palette||[]).forEach(p=>add(typeof p==='string'?p:p.color));
@@ -7212,10 +7414,10 @@ function mobilePanelFontUnavailable(family){
 }
 function mobileV36FontRows(category,filter){
  const family=mobileV36StyleValue('fontFamily');
- return v41FontsByCategory(category).filter(name=>name.toLowerCase().includes(filter)).map(name=>{
+ return v41FontsByCategory(category).filter(name=>fontFamilyLabel(name).toLowerCase().includes(filter)).map(name=>{
   const unavailable=mobilePanelFontUnavailable(name);
   const variants=!unavailable&&mobileV36State.fontVariantFamily===name?mobilePanelFontVariants(name):[];
-  return `<button class="mp-font-row ${family===name?'active':''}" data-mp-font="${mobileV36Escape(name)}"><span><strong class="mp-previewfont" style="font-family:${mobileV36Escape(JSON.stringify(name))}">${mobileV36Escape(name)}</strong></span>${unavailable?'<span class="mp-font-indicator">Недоступен</span>':`<span class="mp-font-indicator" aria-hidden="true">${family===name?'✓':'›'}</span>`}</button>${variants.length?`<div class="mp-variant-inline">${variants.map(([id,label])=>`<button data-mp-variant="${mobileV36Escape(id)}">${mobileV36Escape(label)}</button>`).join('')}</div>`:''}`;
+  return `<button class="mp-font-row ${family===name?'active':''}" data-mp-font="${mobileV36Escape(name)}"><span><strong class="mp-previewfont" style="font-family:${mobileV36Escape(JSON.stringify(name))}">${mobileV36Escape(fontFamilyLabel(name))}</strong></span>${unavailable?'<span class="mp-font-indicator">Недоступен</span>':`<span class="mp-font-indicator" aria-hidden="true">${family===name?'✓':'›'}</span>`}</button>${variants.length?`<div class="mp-variant-inline">${variants.map(([id,label])=>`<button data-mp-variant="${mobileV36Escape(id)}">${mobileV36Escape(label)}</button>`).join('')}</div>`:''}`;
  }).join('')||'<div class="mp-dim">В этой категории нет шрифтов</div>';
 }
 function mobileV36FontPanel(){
@@ -8133,7 +8335,7 @@ function mobileV36Render(){
  mobileListSettings.unmount();mobileTextPaint.unmount();editorPaintProjection(false);
  let content='';
  if(!s.expanded){
-  if(t==='font')content=mobileV36Pill(`<div class="mp-horizontal">${fontFamilies().map(mobileV36FontChip).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Шрифты и начертания">↑</button>`);
+  if(t==='font')content=mobileV36Pill(`<div class="mp-horizontal">${fontFamilies().slice(0,40).map(mobileV36FontChip).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Шрифты и начертания">↑</button>`);
   if(t==='size'||t==='opacity'){const key=t==='size'?'fontSize':'opacity',val=(t==='size'?mobileV36StyleValue(key):e[key])??100,min=t==='size'?1:0,max=t==='size'?100000:100;content=mobileV36Pill(`${mobileV36Slider(key,val,min,max,1)}${mobileV36Stepper(key,val,min,max,1)}${t==='size'&&e.type==='text'&&supportsHorizontalTextLayout(e)?`<label class="mp-auto-font" title="Подбирать размер под рамку"><input type="checkbox" aria-label="Автоподбор размера · Весь слой" data-text-auto-font ${e.autoFontSize?'checked':''}><span>Авто<small>Слой</small></span></label>`:''}`)}
   if(t==='color')content=mobileV36Pill(`<button class="mp-circle mp-rainbow" data-mp-action="colorEdit" aria-label="${mobileRichFormatting?(e.fillType==='gradient'?'Настроить градиент':'Свой цвет'):'Свой цвет или градиент'}"><span class="mp-color-glyph">${uiIcon('plus')}</span></button><div class="mp-swatches" ${mobileRichFormatting?'data-rich-scroll':''}>${mobileV36Colors().map(color=>mobileV36Swatch(color,true)).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Палитра"><span class="mp-color-glyph">${uiIcon('chevronDown')}</span></button>`,'mp-color-pill');
  }else{
@@ -8615,7 +8817,7 @@ mobileV36.addEventListener('pointermove',ev=>{
 });
 // A matching release still finishes if capture was unavailable or the target moved.
 for(const type of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(type,mobileV36FinishInteraction,true);
-mobileV36.addEventListener('click',ev=>{
+mobileV36.addEventListener('click',async ev=>{
  const b=ev.target.closest('button');if(!b||b.dataset.mpNudge)return;
  if(b.closest(':is(.mp-list-settings,.mp-paint-settings) .mp-body')&&!['strokeColor','underlineColor'].includes(b.dataset.mpAction))return;
  if(mobileRichFormatting&&(!mobileV36.contains(b)||!mobileV36State.tool||![
@@ -8625,6 +8827,13 @@ mobileV36.addEventListener('click',ev=>{
  ].some(key=>key in b.dataset)))return;
  if(!['done','back','expand','fontSearch','fontSearchClose','fontImport','colorEdit','aspect'].includes(b.dataset.mpAction)&&!(b.dataset.mpTab&&mobileV36State.tool==='position')&&rejectMobilePanelTarget('panel',['lock','copy'].includes(b.dataset.mpMore)))return;
  mobileV36FinishInteraction(undefined,!!mobileRichFormatting);mobileTextFinishGesture();
+ const systemFamily=b.dataset.mpFont||(b.dataset.mpVariant&&mobileV36Style('fontFamily').value);
+ if(isSystemFont(systemFamily)){
+  const [weight,style]=(b.dataset.mpVariant||regularVariant(systemFamily)).split(':');
+  const target=mobilePanelElement(),session=mobileRichFormatting;
+  await prepareSystemFace(systemFamily,weight,style,true);
+  if(mobilePanelElement()!==target||mobileRichFormatting!==session||!b.isConnected)return;
+ }
  if(mobileRichFormatting&&mobileV36RichAppearanceClick(b))return;
  if(b.dataset.mpAction){const action=b.dataset.mpAction;
   if(action==='done'){if(mobileRichFormatting){mobileRichFormatting.close();return}mobileV36Close();resumeInlineTextFromButton();return}
@@ -9476,7 +9685,12 @@ async function importJSON(file){
  try{await workspaceBarrier.track(zipOriginal_importJSON(file))}
  finally{jsonImportPending=false}
 }
-function importFontFiles(...args){return workspaceBarrier.track(zipOriginal_importFontFiles(...args))}
+let fontImports=Promise.resolve();
+function importFontFiles(...args){
+ const pending=fontImports.then(()=>zipOriginal_importFontFiles(...args));
+ fontImports=pending.catch(error=>{console.warn('Шрифты не добавлены:',error);toast('Не удалось добавить шрифты')});
+ return workspaceBarrier.track(fontImports);
+}
 let resourceImports=Promise.resolve();
 function addProjectResources(files,p=currentProject(),folderId=app.resourceFolderId||null){
  const pending=resourceImports.then(()=>zipOriginal_addProjectResources(files,p,folderId));

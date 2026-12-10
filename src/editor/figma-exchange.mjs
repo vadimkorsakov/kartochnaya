@@ -17,7 +17,7 @@ const errorText = {
 };
 
 export function installFigmaExchange({
-  getProjects, getFonts, getProjectId, getContext, getReservedIds, generateId,
+  getProjects, getFonts, systemFonts, getProjectId, getContext, getReservedIds, generateId,
   canImport, createExport, exportSlideCount, saveDocuments, publishDocuments, openDocument, download, report,
 }) {
   const get = id => document.getElementById(id);
@@ -160,7 +160,7 @@ export function installFigmaExchange({
       });
       if (!current(session)) return;
       status.textContent = 'Проверяем шрифты…';
-      const catalog = createBrowserExchangeFonts(getFonts());
+      const catalog = createBrowserExchangeFonts(getFonts(), document.fonts, systemFonts);
       const faces = new Map(), missing = [];
       await Promise.all(plan.requiredFonts.map(async font => {
         const match = await catalog.resolve(font);
@@ -180,7 +180,7 @@ export function installFigmaExchange({
       }
       project.value = getProjectId();
       destination.hidden = false;
-      const faceLabel = ({ family, style, face }) => family + ' / ' + (face ?? style);
+      const faceLabel = ({ family, label, style, face }) => (label ?? family) + ' / ' + (face ?? style);
       const selections = [];
       if (missing.length) {
         const substitutions = item(fontFields, 'details', '');

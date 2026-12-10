@@ -7,6 +7,7 @@ import { resolveTextCase, sourceToDisplay, textGraphemes } from '../model/text-c
 import { projectText } from '../model/text-projection.mjs';
 import { normalizeTypography } from '../model/text-typography.mjs';
 import { isExplicitLineHeight, isLineHeight, lineHeightDistance } from '../model/line-height.mjs';
+import { isSystemFont } from './system-fonts.mjs';
 
 // Ordinary horizontal text always uses one renderer, whether or not styled
 // ranges exist. A formatting operation must not switch the rendering engine.
@@ -34,7 +35,7 @@ let quantizedFonts = false;
 export const richTextFont = s => {
   const family = genericFamilies.has(s.fontFamily.toLowerCase()) ? s.fontFamily.toLowerCase() : `"${s.fontFamily.replaceAll('"', '')}"`;
   const size = glyphFontSize(s);
-  return `${s.fontStyle} ${s.fontWeight} ${quantizedFonts?fontDeclarationSize(size):size}px ${family}`;
+  return `${s.fontStyle} ${s.fontWeight} ${quantizedFonts?fontDeclarationSize(size):size}px ${family}${isSystemFont(s.fontFamily)?', "Roboto", sans-serif':''}`;
 };
 
 // Explicit weight/style wins over its boolean alias within the same scope.
@@ -215,7 +216,7 @@ export function createRichTextLayoutEngine(context, fontSet) {
     const underlineSpans = advancedUnderline ? collectDecorationSpans(true) : [];
     const rows = []; let fragments = [], rowWidth = 0, rowStart = 0, emptyStyle = base;
     let previousDescent = 0, edgeLeading = 0, textOverflow = false;
-    let explicitRows = false, blockTop = 0, blockBottom = 0;
+    let explicitRows = false, overlapping = false, blockTop = 0, blockBottom = 0;
     let previousTextInkDescent = -Infinity, previousMarkerDescent = -Infinity;
     const baseMarker = {...base, baselineShift:'normal', underline:false, strikethrough:false};
     const paragraphs = paragraphRuns.length ? projectParagraphLists(text, paragraphRuns) : [];
@@ -338,7 +339,7 @@ export function createRichTextLayoutEngine(context, fontSet) {
       // Every later row owns the entire baseline interval BEFORE itself.
       // A large preceding descent must also clear the current ascent; leading
       // from the preceding row must never increase this interval.
-      if (!previous) edgeLeading = Math.max(0, ( (explicitLeading || rowHeight) - ascent - descent) / 2);
+      if (!previous) edgeLeading = Math.max(0, ((explicitLeading || rowHeight) - ascent - descent) / 2);
       const spacingBefore = rowStart === paragraph?.start ? paragraph.spacingBefore ?? 0 : 0;
       const y = previous ? previous.y + previous.height + spacingBefore : 0;
       // In fixed-size text a glyph can exceed its nominal font box. Give a
@@ -347,6 +348,7 @@ export function createRichTextLayoutEngine(context, fontSet) {
         previousTextInkDescent + markerAscent, previousMarkerDescent + textInkAscent);
       const baseline = previous ? previous.baseline + (explicitLeading || Math.max(rowHeight, clearance)) + spacingBefore : ascent + edgeLeading;
       explicitRows ||= explicitLeading > 0;
+      overlapping ||= Boolean(previous && explicitLeading && explicitLeading + spacingBefore < clearance);
       blockTop = Math.min(blockTop, baseline - ascent);
       blockBottom = Math.max(blockBottom, baseline + descent);
       if (wholeWords) {
@@ -595,7 +597,7 @@ export function createRichTextLayoutEngine(context, fontSet) {
       inkOverflow=Math.max(inkOverflow,m.inkLeft-part.x,m.inkAscent-part.y,part.x+m.inkRight-width,part.y+m.inkDescent-height);
     }
     if (wholeWords && inkOverflow > fitEpsilon) fits = false;
-    const result = {rows, width:naturalWidth, height:blockHeight, inkOverflow, ...(wholeWords ? {fits} : {}),
+    const result = {rows, width:naturalWidth, height:blockHeight, inkOverflow, ...(wholeWords ? {fits} : {}), ...(overlapping ? {overlapping} : {}),
       ...(projected ? {caseProjection} : {}), ...(paragraphs.length ? {paragraphs} : {})};
     return measuring ? result : boundedSet(layouts, key, result, 128);
   }

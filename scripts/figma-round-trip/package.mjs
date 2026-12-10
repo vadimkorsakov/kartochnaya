@@ -62,7 +62,7 @@ await writeFile(path('fixtures/Poster-no-effects.kartofx'), diagnostic.bytes);
 await put('docs/figma-integration/37-final-performance-acceptance.md', 'README.md');
 await put('docs/figma-integration/35-final-qa-follow-up.md', '35-final-qa-follow-up.md');
 await mkdir(path('performance/'), { recursive: true });
-for (const name of ['firefox-before.json', 'firefox-after.json']) {
+for (const name of ['firefox-before.json', 'firefox-after.json', 'chromium-comparison.json', 'mobile-comparison.json', 'firefox-independent.json']) {
   await put('docs/figma-integration/performance/' + name, 'performance/' + name);
 }
 await put('docs/figma-integration/36-native-export-audit.md', '36-native-export-audit.md');

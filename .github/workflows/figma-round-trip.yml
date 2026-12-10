@@ -57,6 +57,7 @@ jobs:
           node scripts/figma-round-trip/measure.mjs > dist/figma-round-trip-perf.json
           node scripts/figma-round-trip/production.mjs
           (cd dist/figma-round-trip-qa && sha256sum --quiet -c SHA256SUMS)
+          (cd dist/figma-plugin-update && sha256sum --quiet -c SHA256SUMS)
           (cd dist/figma-production && sha256sum --quiet -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
@@ -68,6 +69,16 @@ jobs:
           name: figma-round-trip-qa
           path: |
             dist/figma-round-trip-qa/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figma-plugin-update
+          path: dist/figma-plugin-update/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figma-window-screenshots
+          path: test-results/figma-round-trip-evidence/renders/F7-F9-window-*.png
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:

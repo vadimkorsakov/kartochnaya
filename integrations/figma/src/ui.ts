@@ -673,7 +673,7 @@ function receive(message: Event) {
     connected = true;
     dev = message.dev && Boolean(probe);
     if (dev) element('dev').hidden = false;
-    setStatus('Готово к работе.');
+    setStatus('');
     setSelection(message.frames);
     return;
   }

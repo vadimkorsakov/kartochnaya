@@ -2375,7 +2375,7 @@ html,body{background:#1e1f27!important;}
 #figmaExchangeDialog #figmaExchangeIssues {overflow-wrap:anywhere}
 #figmaExchangeDialog .backup-header,#figmaExchangeDialog .backup-content,#figmaExchangeDialog .backup-status,#figmaExchangeDialog .backup-actions{padding-inline:16px}
 
-.figma-drop-zone{
+.project-file-drop-zone{
  position:fixed; z-index:2000; inset:auto 12px 12px; pointer-events:none; padding:14px;
  border:2px dashed #aa96ff; border-radius:12px; background:#242431; color:#fff;
  text-align:center; font-weight:600; box-shadow:0 6px 24px #100b1870;

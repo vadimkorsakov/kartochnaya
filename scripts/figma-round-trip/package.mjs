@@ -78,10 +78,18 @@ if (process.env.KARTOFX_CAPTURE_QA === '1') {
   for (const name of ['fixtures/E-ui-series.kartofx', 'fixtures/E-returned-series.kartofx',
     'fixtures/F-ui-card.kartofx', 'renders/A-abstract7-returned.png', 'renders/B-ui-gradient-returned.png',
     'renders/B-ui-line-returned.png', 'renders/C-ui-crop-returned.png', 'renders/F-ui-card-source.png',
-    'renders/F9-preview-import.png', 'renders/F9-preview-export.png', 'renders/QA-07-lines-source.png']) {
+    'renders/F9-preview-import.png', 'renders/F9-preview-export.png', 'renders/QA-07-lines-source.png',
+    ...['compact', 'standard', 'wide'].map(size => 'renders/F7-F9-window-' + size + '.png')]) {
     await readFile(new URL(name, evidence));
   }
   await cp(evidence, target, { recursive: true });
 }
 await put('integrations/figma/dist/HEAD.txt', 'HEAD.txt');
 await writeInventory(target);
+
+const update = new URL('dist/figma-plugin-update/', root);
+await mkdir(update, { recursive: true });
+for (const name of ['main.js', 'ui.html', 'build.json', 'HEAD.txt']) {
+  await copyFile(path('plugin/' + name), new URL(name, update));
+}
+await writeInventory(update);

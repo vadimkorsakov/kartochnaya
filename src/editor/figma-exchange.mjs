@@ -18,7 +18,7 @@ const errorText = {
 
 export function installFigmaExchange({
   getProjects, getFonts, getProjectId, getContext, getReservedIds, generateId,
-  createExport, exportSlideCount, saveDocuments, publishDocuments, openDocument, download, report,
+  canImport, createExport, exportSlideCount, saveDocuments, publishDocuments, openDocument, download, report,
 }) {
   const get = id => document.getElementById(id);
   const dialog = get('figmaExchangeDialog');
@@ -302,17 +302,17 @@ export function installFigmaExchange({
     void prepare();
   }
 
+  function openImport(file) {
+    if (active) { report('Завершите или отмените текущую операцию с Figma'); return; }
+    if (canImport()) void importFile(file);
+  }
   input.onchange = () => {
     const file = input.files[0];
     input.value = '';
-    if (file) void importFile(file);
+    if (file) openImport(file);
   };
   return {
-    dropFiles(files) {
-      if (active) { report('Завершите или отмените текущую операцию с Figma'); return; }
-      if (files.length !== 1) { report('Перетащите один файл .kartofx за раз'); return; }
-      void importFile(files[0]);
-    },
+    openImport,
     chooseFile() { if (!active) input.click(); },
     exportFile() { if (!active) void exportFile(); else report('Операция с Figma уже открыта'); },
   };

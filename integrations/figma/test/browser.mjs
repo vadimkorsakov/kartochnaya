@@ -25,7 +25,7 @@ const { outputFiles } = await build({
 contents.set('/host.mjs', Buffer.from(outputFiles[0].contents));
 const pageHtml = `<!doctype html><meta charset=utf-8>
 <iframe id="relay" src="/relay.html" hidden></iframe>
-<iframe id="plugin" title="Plugin" width="390" height="520"></iframe>
+<iframe id="plugin" title="Plugin" width="390" height="520" style="border: 0"></iframe>
 <script type="module">
 import { mockHost, makePhotoLayouts, photos } from '/host.mjs';
 const binary = new Uint8Array(await (await fetch('/sample.png')).arrayBuffer());
@@ -116,10 +116,33 @@ async function captureProduction(page, errors) {
   const output = new URL('../../../test-results/figma-round-trip-evidence/renders/', import.meta.url);
   await mkdir(output, { recursive: true });
   const capture = name => page.locator('#plugin').screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
-  await ui.locator('#status').filter({ hasText: 'Готово к работе' }).waitFor();
+  await ui.locator('#resize-grip:enabled').waitFor();
   assert.match(await ui.locator('#build-info').textContent(), /Production$/);
   assert.equal(await ui.locator('#dev').count(), 0);
-  await ui.locator('#file').setInputFiles(file('minimal'));
+  await page.setViewportSize({ width: 820, height: 660 });
+  for (const [preset, width, height] of [['compact', 360, 440], ['wide', 780, 620], ['standard', 420, 570]]) {
+    await ui.locator('#window-preset').selectOption(preset);
+    await page.waitForFunction(([w, h]) => {
+      const { width, height } = document.querySelector('#plugin');
+      return Number(width) === w && Number(height) === h;
+    }, [width, height]);
+    await assertIdleLayout(ui);
+    await capture('F7-F9-window-' + preset);
+  }
+  const data = await readFile(file('minimal'));
+  await ui.locator('#file').evaluate((input, bytes) => {
+    const file = new File([Uint8Array.from(bytes)], 'minimal.kartofx');
+    const read = file.arrayBuffer.bind(file);
+    const wait = new Promise(resolve => { input.releaseRead = resolve; });
+    file.arrayBuffer = async () => { await wait; return read(); };
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change'));
+  }, [...data]);
+  await ui.locator('#status:visible').filter({ hasText: 'Чтение пакета' }).waitFor();
+  assert.ok(await ui.locator('#progress').isVisible());
+  await ui.locator('#file').evaluate(input => input.releaseRead());
   await ui.locator('#status').filter({ hasText: 'Подтвердите импорт' }).waitFor();
   await capture('F9-preview-import');
   await ui.locator('#cancel').click();
@@ -141,9 +164,21 @@ async function captureProduction(page, errors) {
   assert.deepEqual(errors, []);
 }
 
+async function assertIdleLayout(ui) {
+  const workspace = ui.locator('#workspace');
+  assert.equal(await ui.locator('#status').textContent(), '');
+  assert.ok(await ui.locator('footer').isHidden());
+  assert.equal(await workspace.evaluate(el => el.getBoundingClientRect().bottom), await workspace.evaluate(() => innerHeight));
+  assert.deepEqual(await ui.locator('#resize-grip').evaluate(el => {
+    const { bottom, right, left } = el.getBoundingClientRect();
+    const { cursor, backgroundColor, borderRightWidth } = getComputedStyle(el);
+    return [bottom === innerHeight, right === innerWidth, left >= document.querySelector('#workspace').getBoundingClientRect().right,
+      cursor, backgroundColor, borderRightWidth];
+  }), [true, true, true, 'nwse-resize', 'rgba(0, 0, 0, 0)', '0px']);
+}
+
 async function verifyExchange(page, errors) {
   const ui = page.frameLocator('#plugin');
-  const status = ui.getByRole('status', { name: '', exact: true }).first();
   const wait = text => ui.locator('#status').filter({ hasText: text }).waitFor();
   const showImport = async () => {
     if (await ui.locator('#workspace').isHidden()) await ui.locator('#tools-toggle').click();
@@ -156,7 +191,8 @@ async function verifyExchange(page, errors) {
   const choose = async name => { await showImport(); await ui.locator('#file').setInputFiles(file(name)); };
   const apply = ui.getByRole('button', { name: 'Импортировать', exact: true });
   const metrics = [], scenarios = [];
-  await wait('Готово к работе');
+  await ui.locator('#resize-grip:enabled').waitFor();
+  await assertIdleLayout(ui);
   assert.match(await ui.locator('#build-info').textContent(), /v1\.0\.0 · (?:[a-f0-9]{40}|local\/unknown) · QA/);
   await page.setViewportSize({ width: 315, height: 390 });
   await page.locator('#plugin').evaluate(iframe => { iframe.width = '295'; iframe.height = '365'; });
@@ -164,8 +200,6 @@ async function verifyExchange(page, errors) {
   assert.ok(await apply.isVisible());
   await page.setViewportSize({ width: 430, height: 660 });
   await page.locator('#plugin').evaluate(iframe => { iframe.width = '390'; iframe.height = '520'; });
-  // The actual host replies come from the relay iframe, rather than UI's parent.
-  assert.ok(await status.count());
   await ui.locator('#file').focus();
   assert.ok(await ui.locator('#file').evaluate(el => el === document.activeElement));
   await ui.locator('#file').evaluate(input => {
@@ -178,6 +212,8 @@ async function verifyExchange(page, errors) {
     input.dispatchEvent(new Event('change'));
   });
   await wait('лимит 24 МиБ');
+  assert.ok(await ui.locator('#status[data-error]').isVisible());
+  assert.ok(await ui.locator('#progress').isHidden());
   assert.equal(await page.evaluate(() => host.stats.creates), 0);
   scenarios.push('File.size checked before read');
   await ui.locator('#window-preset').selectOption('wide');

@@ -7,26 +7,28 @@ const path = require('node:path');
 // Every request and transaction below is a real Chromium IndexedDB object.
 async function instrument(page) {
   await page.addInitScript(() => {
-    const original = IDBObjectStore.prototype.put;
     window.idbControl = { hold: false, abort: false, successes: [], releases: [], completes: 0 };
-    IDBObjectStore.prototype.put = function (...args) {
-      const request = original.apply(this, args), tr = this.transaction, store = this;
-      if (!(window.idbControl.stores || ['docs']).includes(this.name) || !window.idbControl.enabled) return request;
-      tr.addEventListener('complete', () => { window.idbControl.completes++; });
-      request.addEventListener('success', () => {
-        const control = window.idbControl;
-        control.successes.push({ id: args[0].id, status: document.querySelector('#saveStatus').textContent });
-        if (control.abort) { tr.abort(); return; }
-        if (control.hold) {
-          let released = false;
-          control.releases.push(() => { released = true; });
-          // Keep this real transaction active until the test explicitly releases it.
-          const pump = () => { if (!released) store.get(args[0].id).addEventListener('success', pump); };
-          pump();
-        }
-      });
-      return request;
-    };
+    for (const method of ['put', 'add']) {
+      const original = IDBObjectStore.prototype[method];
+      IDBObjectStore.prototype[method] = function (...args) {
+        const request = original.apply(this, args), tr = this.transaction, store = this;
+        if (!(window.idbControl.stores || ['docs']).includes(this.name) || !window.idbControl.enabled) return request;
+        tr.addEventListener('complete', () => { window.idbControl.completes++; });
+        request.addEventListener('success', () => {
+          const control = window.idbControl;
+          control.successes.push({ id: args[0].id, status: document.querySelector('#saveStatus').textContent });
+          if (control.abort) { tr.abort(); return; }
+          if (control.hold) {
+            let released = false;
+            control.releases.push(() => { released = true; });
+            // Keep this real transaction active until the test explicitly releases it.
+            const pump = () => { if (!released) store.get(args[0].id).addEventListener('success', pump); };
+            pump();
+          }
+        });
+        return request;
+      };
+    }
   });
 }
 async function release(page) {
@@ -317,8 +319,9 @@ test('aborted font upload does not add a phantom installed font', async ({ page 
   await page.locator('[data-home-nav="fonts"]').click();
   await page.locator('#fontInput').setInputFiles(path.join(__dirname, 'fixtures/fonts/DejaVuSans.ttf'));
   await expect(page.locator('#toast')).toContainText('Загружено начертаний: 0');
+  expect(await page.evaluate(() => [idbControl.successes.length, idbControl.completes])).toEqual([1, 0]);
   expect(await records(page, 'fonts')).toEqual([]);
-  await expect(page.locator('#fontList .font-item')).toHaveCount(0);
+  await expect(page.locator('#fontList')).not.toContainText('DejaVu Sans');
 });
 
 for (const action of ['move category', 'delete category', 'delete custom shape']) {

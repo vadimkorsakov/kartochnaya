@@ -25,14 +25,15 @@ for(const textAlign of ['left','center','right','justify'])for(const rich of [fa
  // opaque blue highlight must not erase either live decoration while selected.
  const rects=await page.locator(host).evaluate(h=>{
   const box=h.getBoundingClientRect(),scale=box.width/parseFloat(h.style.width);
+  const ox=box.left-Math.floor(box.left),oy=box.top-Math.floor(box.top);
   return [...h.querySelectorAll('[data-wysiwyg-row]')].flatMap(row=>{
    const pos=row.style.backgroundPosition.split(', '),size=row.style.backgroundSize.split(', ');
-   return pos.map((p,i)=>{const [x,y]=p.split(' ').map(parseFloat),[w,height]=size[i].split(' ').map(parseFloat);return {x:x*scale,y:(parseFloat(row.style.top)+y)*scale,w:w*scale,h:height*scale}});
+   return pos.map((p,i)=>{const [x,y]=p.split(' ').map(parseFloat),[w,height]=size[i].split(' ').map(parseFloat);return {x:ox+x*scale,y:oy+(parseFloat(row.style.top)+y)*scale,w:w*scale,h:height*scale}});
   }).filter(r=>r.w>0);
  });
  expect(rects.length).toBeGreaterThanOrEqual(2);
  const png=PNG.sync.read(await page.locator(host).screenshot());
- for(const r of rects){let dark=0,total=0;for(let y=Math.max(0,Math.floor(r.y));y<Math.min(png.height,Math.ceil(r.y+r.h));y++)for(let x=Math.ceil(r.x+1);x<Math.min(png.width,Math.floor(r.x+r.w-1));x++){const i=(y*png.width+x)*4;if(png.data[i]<205&&png.data[i+1]<150&&png.data[i+2]<180)dark++;total++}expect(dark/total).toBeGreaterThan(.25)}
+ for(const r of rects){let dark=0,total=0;for(let y=Math.max(0,Math.floor(r.y));y<Math.min(png.height,Math.ceil(r.y+r.h));y++)for(let x=Math.ceil(r.x+1);x<Math.min(png.width,Math.floor(r.x+r.w-1));x++){const i=(y*png.width+x)*4;if(png.data[i]>png.data[i+2]&&png.data[i]<215&&png.data[i+1]<175&&png.data[i+2]<200)dark++;total++}expect(dark/total).toBeGreaterThan(.25)}
  await select(page,0,70);await info.attach('selected-multiline.png',{body:await page.screenshot(),contentType:'image/png'});
  expect(await selection(page)).toEqual({anchor:0,focus:70});
  await select(page,70,0);await page.keyboard.press('ArrowRight');expect(await selection(page)).toEqual({anchor:70,focus:70});

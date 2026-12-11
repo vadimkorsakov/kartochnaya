@@ -84,6 +84,8 @@ for (const shape of shapes) {
     // Reopen the user's saved layer before exporting, using the same UI command.
     await page.locator('#documentTabsHome').click();
     await expect(page.locator('#homeScreen')).toBeVisible();
+    await expect(page.locator(`[data-docid="${source.id}"]`)).toBeVisible();
+    await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
     await openHome(page);
     await openLibraryDocument(page, source.id);
     const { image: original } = await exportPNG(page);
@@ -176,6 +178,7 @@ test('AUTO survives the product import, library reload, and re-export', async ({
   const imported = await exportedDocument(page);
   expect(imported.elements[0].lineHeight).toBe('auto');
   await page.locator('#documentTabsHome').click();
+  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
   await openHome(page);
   await page.getByRole('button', { name: 'Карточки', exact: true }).click();
   await openLibraryDocument(page, imported.id);

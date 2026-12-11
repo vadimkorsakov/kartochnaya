@@ -944,13 +944,19 @@ async function saveDocumentSnapshot(rec){
    if(previous)await previous.promise;
    // Recheck after the queue: a workspace replacement / deletion may have begun.
    if(replacementSealed||rec.projectId===deletingProjectId||deletedProjectIds.has(rec.projectId)||documentSaves.get(rec.id)!==state||state.generation!==generation)return false;
+   let confirmedWrite=false;
    if(state.saved!==key){
     const controller=new AbortController();
     state.controller=controller;
     await dbOp('docs','readwrite',s=>s.put(rec),controller.signal);
-    confirmDocument(rec);state.saved=key;state.confirmed=sequence;
+    confirmDocument(rec);state.saved=key;state.confirmed=sequence;confirmedWrite=true;
    }
-   state.error=null;return true;
+   state.error=null;
+   if(confirmedWrite&&typeof homeVisible==='function'&&homeVisible()){
+    if(!$('#homeWorkspacePane')?.classList?.contains('hidden'))renderLibrary();
+    if(!$('#homeExportPane')?.classList?.contains('hidden'))renderHomeExport();
+   }
+   return true;
   }catch(error){if(state.generation===generation)state.error=error;return false}
   finally{if(state.pending===pending)state.pending=null;if(app.doc?.id===rec.id)refreshSaveStatus()}
  })();
@@ -2598,7 +2604,7 @@ $('#wysiwygRecover').onclick=()=>{if(app.wysiwyg?.recover())$('#wysiwygRecovery'
 // Controls outside changeProperty still hand off before mutating the layer.
 function routeWysiwygPanelAction(ev){
  if(!app.wysiwyg||!ev.target.closest(inlineFormattingRoots+',#fxPopover,#fxMenu,#fxChooser'))return;
- if(ev.target.closest('[data-line-height-unit],[data-line-height-reset]'))return;
+ if(ev.target.closest('#documentExport,[data-line-height-unit],[data-line-height-reset]'))return;
  if(ev.target.closest('[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-ins-section="Списки"],[data-underline-open],[data-typography-open],#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]'))return;
  // Capture-phase synchronization must not rewrite a newly edited input/select
  // before its own bubble-phase changeProperty handler reads the new value.
@@ -2805,7 +2811,7 @@ $('#inlineText').addEventListener('blur',ev=>{
  rememberInlineCaret(true);
  if(app.inlineToolPointer||ev.relatedTarget?.closest(inlineFormattingRoots+',.zoom-control'))return;
  // Android Back may dismiss only the IME. Keep the session and its visible exit.
- if(mobileV36Small()&&(!ev.relatedTarget||ev.relatedTarget.closest('#documentTabsMenu,#documentTabsMenuToggle,#mobileToolbars,#mobilePropertyUI,#stageScroller,#zoomInBtn,#zoomOutBtn,#zoomLabel')))return;
+ if(mobileV36Small()&&(!ev.relatedTarget||ev.relatedTarget.closest('#documentTabsMenu,#documentTabsMenuToggle,#rightPanel,#mobileToolbars,#mobilePropertyUI,#stageScroller,#zoomInBtn,#zoomOutBtn,#zoomLabel')))return;
  closeInlineText();
 });
 $('#inlineText').addEventListener('keydown',ev=>{if(!app.editingId)return;if(app.inlineSession?.formatted&&(ev.ctrlKey||ev.metaKey)&&['z','y'].includes(ev.key.toLowerCase())){ev.preventDefault();ev.stopPropagation();inlineHistoryGo(ev.key.toLowerCase()==='y'||ev.shiftKey?1:-1);return}if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();closeInlineText(!mobileV36Small());canvas.focus()}if((ev.ctrlKey||ev.metaKey)&&ev.key==='Enter'){ev.preventDefault();closeInlineText()}});
@@ -6949,7 +6955,7 @@ $('#documentTabsMenuSettings').onclick=()=>{
 };
 $('#documentTabsMenuAdd').onclick=()=>{closeDocumentTabsMenu(true);openTabPicker()};
 $('#documentTabsMenuExport').onclick=()=>{
- if(blockMobileRichTextAction()||app.editingId)return;
+ if(blockMobileRichTextAction())return;
  closeDocumentTabsMenu(true);showInspector('document');
  $('#documentExport').open=true;$('#documentExport').scrollIntoView({block:'nearest'});
 };

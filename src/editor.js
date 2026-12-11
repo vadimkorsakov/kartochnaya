@@ -6331,9 +6331,9 @@ function paintNextSeriesPreview(){
  try{
   if(kind==='board')drawBoardCanvas(canvas,sd,640,entry.slide.id);
   else{
-   const other=entry.canvasTargets.find(node=>node!==target&&node.classList.contains('series-mini')&&node.firstElementChild)?.firstElementChild;
+   const other=entry.canvasTargets.find(node=>node!==target&&node.classList.contains('series-mini')&&node.querySelector('canvas'))?.querySelector('canvas');
    if(other){canvas.width=other.width;canvas.height=other.height;canvas.getContext('2d').drawImage(other,0,0)}
-   else drawBoardCanvas(canvas,sd,90,entry.slide.id);
+   else drawBoardCanvas(canvas,sd,120,entry.slide.id);
   }
   target.prepend(canvas);
  }catch(error){visibleSeriesPreviews.delete(job);releaseSeriesCanvas(canvas);console.warn('Preview error',error)}
@@ -6377,8 +6377,9 @@ function redrawSeriesWorkspace(){
    const board=document.createElement('div'),label=document.createElement('div');
    board.className='series-board';label.className='series-board-label';board.append(label);
    const desktop=document.createElement('div');desktop.className='series-sidebar-row';
-   desktop.innerHTML='<button type="button" class="series-switch"><span class="series-mini"></span><span class="series-sidebar-info"><strong></strong><small></small></span></button><select class="series-actions"><option value="">⋯</option><option value="duplicate">Дублировать</option><option value="earlier">Переместить раньше</option><option value="later">Переместить позже</option><option value="delete">Удалить</option></select>';
-   const mobile=desktop.cloneNode(true);
+   desktop.innerHTML='<button type="button" class="series-switch"><span class="series-mini"><span class="series-slide-num" aria-hidden="true"></span></span><small class="series-slide-size"></small></button><select class="series-actions"><option value="">⋯</option><option value="duplicate">Дублировать</option><option value="earlier">Переместить раньше</option><option value="later">Переместить позже</option><option value="delete">Удалить</option></select>';
+   const mobile=document.createElement('div');mobile.className='series-sidebar-row';
+   mobile.innerHTML='<button type="button" class="series-switch"><span class="series-mini"></span><span class="series-sidebar-info"><strong></strong><small></small></span></button><select class="series-actions"><option value="">⋯</option><option value="duplicate">Дублировать</option><option value="earlier">Переместить раньше</option><option value="later">Переместить позже</option><option value="delete">Удалить</option></select>';
    entry={board,label,desktop,mobile,jobs:[],canvasTargets:[]};seriesBoards.set(slide.id,entry);
    observeSeriesPreview(entry,board,'board');
    for(const row of [desktop,mobile])observeSeriesPreview(entry,row.querySelector('.series-mini'),'thumbnail');
@@ -6395,19 +6396,23 @@ function redrawSeriesWorkspace(){
   if(active){
    seriesPreviewObserver.unobserve(entry.board);entry.board.remove();
    releaseSeriesCanvas(entry.board.querySelector('canvas'));visibleSeriesPreviews.delete(entry.jobs[0]);
-   activeLabel.textContent=caption;
+   activeLabel.textContent=name;
   }else{
    if(!entry.board.isConnected){siblings.append(entry.board);seriesPreviewObserver.observe(entry.board)}
    Object.assign(entry.board.style,positions(list[index]));
   }
   if(entry.index!==index||entry.caption!==caption||entry.count!==d.slides.length){
    entry.index=index;entry.caption=caption;entry.count=d.slides.length;
-   entry.board.dataset.boardIndex=String(index);entry.label.textContent=caption;
+   entry.board.dataset.boardIndex=String(index);entry.label.textContent=name;
+   const desktopSwitcher=entry.desktop.querySelector('.series-switch');
+   desktopSwitcher.dataset.sideSlide=String(index);desktopSwitcher.title=caption;desktopSwitcher.setAttribute('aria-label',caption);
+   entry.desktop.querySelector('.series-slide-num').textContent=String(index+1);
+   entry.desktop.querySelector('.series-slide-size').textContent=`${slide.width}×${slide.height}`;
+   const mobileSwitcher=entry.mobile.querySelector('.series-switch');
+   mobileSwitcher.dataset.sideSlide=String(index);mobileSwitcher.title=caption;
+   entry.mobile.querySelector('strong').textContent=name;
+   entry.mobile.querySelector('small').textContent=`${slide.width} × ${slide.height}`;
    for(const row of [entry.desktop,entry.mobile]){
-    const switcher=row.querySelector('.series-switch');
-    switcher.dataset.sideSlide=String(index);switcher.title=caption;
-    row.querySelector('strong').textContent=name;
-    row.querySelector('small').textContent=`${slide.width} × ${slide.height}`;
     const actions=row.querySelector('.series-actions');
     actions.dataset.slideActions=String(index);
     actions.setAttribute('aria-label',`Действия с холстом ${index+1}`);

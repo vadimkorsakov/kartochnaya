@@ -39,7 +39,7 @@ test('Ctrl+wheel over editor panels cancels browser zoom without zooming the can
   },{passive:true});
  });
  const zoom=await page.locator('#zoomLabel').textContent();
- for(const panel of ['#inspector','#layers','#libraryBtn']){
+ for(const panel of ['#inspector','#layers','#documentTabs']){
   const before=await page.evaluate(()=>wheelAudit.length);
   await wheelAt(page,panel,-120);
   await expect.poll(()=>page.evaluate(()=>wheelAudit.length)).toBe(before+1);

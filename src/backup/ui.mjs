@@ -30,7 +30,7 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
     const pick = text('button', label, parent); pick.id = 'zipOpen'; pick.type = 'button'; pick.className = 'btn btn-outline';
     pick.onclick = () => { if (!busy) { input.value = ''; input.click(); } };
   }
-  function reset(title, action) {
+  function reset(title, action, opener) {
     for (const extra of dialog.querySelectorAll('[data-zip-extra-action]')) extra.remove();
     confirm.hidden = false; body.replaceChildren(); body.onchange = null; status.textContent = ''; verified = null; restoreBytes = null; prepared = false;
     confirm.disabled = true; confirm.textContent = action; find('zipTitle').textContent = title;
@@ -38,7 +38,7 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
       find(id).setAttribute('aria-selected', String(active)); find(id).tabIndex = active ? 0 : -1;
     }
     body.setAttribute('aria-labelledby', mode === 'create' ? 'zipCreate' : 'zipRestore');
-    shell.open();
+    shell.open(opener);
   }
   function remember() {
     if (!dialog.open || !mode) return;
@@ -105,21 +105,26 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
     event.preventDefault(); event.stopImmediatePropagation();
     if (!busy) void cancel.onclick();
   }, true);
-  document.querySelector('#zipCreate').onclick = async () => {
-    if (busy) return;
+  async function openCreate({ opener, projectId } = {}) {
+    if (busy || document.querySelector('.backup-dialog[open]:not(#zipBackupDialog)')) return;
     remember();
     busy = true;
     try { await replacement.cancel(); } finally { busy = false; }
-    if (resume('create')) return;
-    mode = 'create'; reset('Создать ZIP-копию', 'Подготовить и скачать ZIP');
+    if (!projectId && resume('create')) return;
+    mode = 'create'; reset('Создать ZIP-копию', 'Подготовить и скачать ZIP', opener);
     await task('Подтверждаем сохранения и читаем проекты…', async () => {
       const data = await snapshot();
+      const selectedProject = data.projects.find(project => project.id === projectId);
+      if (projectId && !selectedProject) throw Error('Выбранный проект недоступен.');
+      const projectList = selectedProject
+        ? [selectedProject, ...data.projects.filter(project => project.id !== projectId)]
+        : data.projects;
       for (const [value, label] of [['workspace', 'Всё рабочее пространство'], ['selected', 'Выбранные проекты']]) {
-        const row = text('label', ''); const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'zipScope'; radio.value = value; radio.checked = value === 'workspace'; row.prepend(radio); text('span', label, row);
+        const row = text('label', ''); const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'zipScope'; radio.value = value; radio.checked = value === (projectId ? 'selected' : 'workspace'); row.prepend(radio); text('span', label, row);
       }
       const projects = text('div', ''); projects.id = 'zipProjects';
-      for (const p of data.projects) {
-        const row = text('label', '', projects); const check = document.createElement('input'); check.type = 'checkbox'; check.dataset.zipProject = p.id; check.checked = true; row.prepend(check);
+      for (const p of projectList) {
+        const row = text('label', '', projects); const check = document.createElement('input'); check.type = 'checkbox'; check.dataset.zipProject = p.id; check.checked = !projectId || p.id === projectId; row.prepend(check);
         text('span', `${p.name || 'Проект'} · ${data.docs.filter(d => d.projectId === p.id).length} документов`, row);
       }
       const pages = pager(projects, { label: 'Проекты ZIP' });
@@ -130,17 +135,19 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
       const update = () => { const selected = find('zipBody').querySelector('[name=zipScope]:checked')?.value === 'selected'; projects.hidden = pages.nav.hidden = !selected; if (selected) pages.update(); for (const check of body.querySelectorAll('[data-zip-project]')) check.disabled = !selected; confirm.disabled = selected && !body.querySelector('[data-zip-project]:checked'); };
       body.onchange = update; update();
     });
-  };
-  find('zipRestore').onclick = async () => {
-    if (busy) return;
+  }
+  find('zipCreate').onclick = () => openCreate();
+  async function openRestore(opener) {
+    if (busy || document.querySelector('.backup-dialog[open]:not(#zipBackupDialog)')) return;
     remember();
     busy = true; try { await replacement.cancel(); } finally { busy = false; }
     if (resume('restore')) return;
-    mode = 'restore'; reset('Восстановить ZIP-копию', 'Восстановить копии проектов');
+    mode = 'restore'; reset('Восстановить ZIP-копию', 'Восстановить копии проектов', opener);
     text('p', 'Выбери ZIP-копию КАРТОЧНОЙ. Перед восстановлением проверим архив, размеры, SHA-256 и связи.');
     filePicker('Выбрать ZIP-файл');
     text('p', 'После проверки можно добавить копии проектов или отдельно подготовить полную замену рабочего пространства. Данные не меняются при выборе файла.');
-  };
+  }
+  find('zipRestore').onclick = () => openRestore();
   async function loadArchive(readBytes, size, owner = {}) {
     if (busy || document.querySelector('.backup-dialog[open]:not(#zipBackupDialog)')) throw Error('Дождись завершения текущей операции ZIP.');
     owner.signal?.throwIfAborted(); owner.check?.();
@@ -223,8 +230,11 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
   }
   input.onchange = async () => {
     const file = input.files[0]; input.value = ''; if (!file || busy) return;
-    await loadArchive(async () => new Uint8Array(await file.arrayBuffer()), file.size);
+    await importFile(file);
   };
+  function importFile(file) {
+    return loadArchive(async () => new Uint8Array(await file.arrayBuffer()), file.size);
+  }
   confirm.onclick = async () => {
     if (busy) return;
     if (mode === 'create') {
@@ -260,7 +270,7 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
   const cloud = installCloudBackupUI({ snapshot, download, assertAvailable() {
     if (busy || prepared || archiveOwner || restoreBytes || replacement.committed()) throw Error('Сначала заверши или отмени подготовленное восстановление ZIP.');
   } });
-  return Object.freeze({ registerProvider: cloud.registerProvider, openArchive(bytes, metadata = {}) {
+  return Object.freeze({ openCreate, openRestore, importFile, registerProvider: cloud.registerProvider, openArchive(bytes, metadata = {}) {
     if (!(bytes instanceof Uint8Array)) throw Error('Ожидаются байты ZIP.');
     return loadArchive(() => bytes, bytes.byteLength, metadata);
   } });

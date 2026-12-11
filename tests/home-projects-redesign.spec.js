@@ -35,13 +35,10 @@ test('project cards use edge-to-edge covers, their title sits below, and removal
   const projectStrip=document.querySelector('.project-hub-top').getBoundingClientRect();
   const fab=document.querySelector('#createTemplateBtn').getBoundingClientRect();
   const editor=document.querySelector('#homeEditorBtn').getBoundingClientRect();
-  const a=document.querySelector('#createProjectBtn').getBoundingClientRect();
-  const b=document.querySelector('#projectJsonImportBtn').getBoundingClientRect();
   return {nameMiddle:h.top+h.height/2,buttonsMiddle:buttons.top+buttons.height/2,
    headerRight:header.right,editorRight:editor.right,headerLeft:header.left,brandLeft:brand.left,
    stripLeft:projectStrip.left,paneLeft:pane.left,stripWidth:projectStrip.width,paneWidth:pane.width,
-   fabRight:fab.right,fabBottom:fab.bottom,viewportWidth:innerWidth,viewportHeight:innerHeight,
-   createRight:a.right,importLeft:b.left};
+   fabRight:fab.right,fabBottom:fab.bottom,viewportWidth:innerWidth,viewportHeight:innerHeight};
  });
  expect(Math.abs(layout.nameMiddle-layout.buttonsMiddle)).toBeLessThan(5);
  // The header now has deliberate, small insets on BOTH sides.
@@ -54,7 +51,7 @@ test('project cards use edge-to-edge covers, their title sits below, and removal
  expect(layout.viewportWidth-layout.fabRight).toBeGreaterThan(15);
  expect(layout.viewportHeight-layout.fabBottom).toBeGreaterThan(15);
  await expect(page.locator('#homeBrandBtn .home-version')).toHaveCount(0);
- expect(layout.createRight).toBeLessThan(layout.importLeft);
+ await expect(page.locator('#homeWorkspacePane .home-shortcuts button')).toHaveCount(1);
 });
 
 test('creating projects without a name field assigns unique default names, and rename still works',async({page})=>{
@@ -96,7 +93,7 @@ test('floating + creates a blank card in Cards, and stays hidden in Resources',a
  await expect(page.locator('#confirmNewDoc')).toHaveText('Создать карточку');
  await page.locator('#newDocTitle').fill('Проверочная карточка');
  await page.locator('#confirmNewDoc').click();
- await expect(page.locator('#typeChip')).toHaveText('КАРТОЧКА');
+ await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-type')).toHaveText('▣');
  await expect.poll(async()=>{
   return (await records(page,'docs')).find(d=>d.title==='Проверочная карточка')?.type;
  }).toBe('card');

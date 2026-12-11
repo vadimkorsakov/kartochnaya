@@ -29,7 +29,7 @@ test('collapsed titles persist across layer types, documents and reload', async 
   await expect(header(page, 'Эффекты')).toHaveAttribute('aria-expanded', 'false');
   await page.locator('#layers [data-layer]').last().click();
   await expect(body(page, 'Эффекты')).toBeHidden();
-  await page.locator('#brandHomeBtn').click();
+  await page.locator('#documentTabsHome').click();
   await createDocument(page, 'Second'); await addShape(page);
   await expect(header(page, 'Эффекты')).toHaveAttribute('aria-expanded', 'false');
   const id = (await savedDocument(page, 'Second', 1)).id;

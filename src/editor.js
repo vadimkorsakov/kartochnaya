@@ -243,8 +243,7 @@ function currentProject(){return app.projects.find(p=>p.id===app.currentProjectI
 async function persistProject(p){if(p.id===deletingProjectId||deletedProjectIds.has(p.id))throw Error('Проект удаляется или уже удалён');p.updatedAt=Date.now();await dbOp('projects','readwrite',store=>store.put(clone(p)))}
 async function persistProjectForUI(p){try{await persistProject(p);return true}catch(error){console.warn('Проект не сохранён:',error);return false}}
 function projectDocs(pid=app.currentProjectId){return app.docs.filter(d=>d.projectId===pid)}
-function updateProjectBadge(){const project=currentProject();if(!project)return;$('#projectTitle').textContent=project.name+' · '+(app.doc?.title||'Шаблоны');$('#libraryBtn').title='Проекты · '+project.name;renderDocumentTabs();}
-function useProjectId(id){if(!app.projects.some(p=>p.id===id))return;app.resourceFolderId=null;app.currentProjectId=id;try{localStorage.setItem('kartochnaya_current_project',id)}catch(e){}updateProjectBadge();const badge=$('#homeProjectBadge');if(badge)badge.textContent=currentProject()?.name||'Проекты'}
+function useProjectId(id){if(!app.projects.some(p=>p.id===id))return;app.resourceFolderId=null;app.currentProjectId=id;try{localStorage.setItem('kartochnaya_current_project',id)}catch(e){}renderDocumentTabs();const badge=$('#homeProjectBadge');if(badge)badge.textContent=currentProject()?.name||'Проекты'}
 
 function weightLabel(weight,style=''){
  const labels={100:'Thin',200:'ExtraLight',300:'Light',400:'Regular',500:'Medium',600:'SemiBold',700:'Bold',800:'ExtraBold',900:'Black'};
@@ -557,9 +556,9 @@ function cardTitleSource(d){if(!d)return null;
   const elems=i===d.activeSlideIndex?d.elements:d.slides[i].elements;
   const e=elems?.find(x=>x.type==='text'&&x.isTitleLayer);if(e)return e;
  }}return d.elements?.find(x=>x.type==='text'&&x.isTitleLayer)||null}
-function syncAutoCardTitle(d=app.doc){if(!d||d.type!=='card'||d.hasCustomName)return false;const source=cardTitleSource(d);if(!source)return false;const next=sanitizeCardTitle(source.text);if(d.title===next)return false;d.title=next;if(d===app.doc)updateProjectBadge();return true}
+function syncAutoCardTitle(d=app.doc){if(!d||d.type!=='card'||d.hasCustomName)return false;const source=cardTitleSource(d);if(!source)return false;const next=sanitizeCardTitle(source.text);if(d.title===next)return false;d.title=next;if(d===app.doc)renderDocumentTabs();return true}
 function markCardNameManual(d=app.doc){if(d?.type==='card')d.hasCustomName=true}
-function resetAutoCardName(){const d=app.doc;if(d?.type!=='card')return;if(document.activeElement?.matches?.('[data-doc=\"title\"]'))document.activeElement.blur();d.hasCustomName=false;syncAutoCardTitle(d);commit('Автоматическое название карточки');refreshInspector();updateProjectBadge()}
+function resetAutoCardName(){const d=app.doc;if(d?.type!=='card')return;if(document.activeElement?.matches?.('[data-doc=\"title\"]'))document.activeElement.blur();d.hasCustomName=false;syncAutoCardTitle(d);commit('Автоматическое название карточки');refreshInspector();renderDocumentTabs()}
 
 function makeSlideFromDoc(d){const s={id:uid(),label:'',createdAt:Date.now()};for(const key of SLIDE_FIELDS)if(d[key]!==undefined)s[key]=clone(d[key]);return s}
 function hasSlides(d){return Array.isArray(d?.slides)&&d.slides.length>0}
@@ -845,10 +844,10 @@ function uiIcon(name){return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="
 function refreshMobileTools(){if(mobileV36Small()){mobileV36RefreshTools();return}
  const has=app.selectedIds.length>0;$('#mobileContext').classList.toggle('hidden',!has);$('#mobilePrimary').classList.toggle('hidden',has);updateQuickBubble();
 }
-function renderMobilePane(){const root=$('#inspector'),es=picked(),e=es[0],d=app.doc,mode=app.mobilePane;
+function renderMobilePane(){const root=$('#inspectorContent'),es=picked(),e=es[0],d=app.doc,mode=app.mobilePane;
  const fopts=fontFamilies().map(n=>[n,n]);
- let content='';const title={font:'Шрифт',size:'Размер текста',color:'Цвет',align:'Выравнивание',spacing:'Интервал',opacity:'Прозрачн.',stroke:'Обводка',round:'Скругление',position:'Положение',settings:'Настройки',more:'Дополнительно',fit:'Размещение фото',fill:'Фото внутри фигуры',effects:'Эффекты'}[mode]||'Свойства';
- if(!e){content=`${numField('Ширина холста','_docWidth',d.width)}${numField('Высота холста','_docHeight',d.height)}${colorField('Фон','_docBackground',d.background)}`}
+ let content='';const title={document:'Холст',font:'Шрифт',size:'Размер текста',color:'Цвет',align:'Выравнивание',spacing:'Интервал',opacity:'Прозрачн.',stroke:'Обводка',round:'Скругление',position:'Положение',settings:'Настройки',more:'Дополнительно',fit:'Размещение фото',fill:'Фото внутри фигуры',effects:'Эффекты'}[mode]||'Свойства';
+ if(mode==='document'||!e){content=`${numField('Ширина холста','_docWidth',d.width)}${numField('Высота холста','_docHeight',d.height)}${colorField('Фон','_docBackground',d.background)}${cardReleaseSection(d)}`}
  else if(mode==='effects')content=fxInspectorContent(e);
  else if(mode==='font')content=`${fontSelectControl(e)}${selectField('Начертание','fontVariant',chosenVariant(e),fontVariants(e.fontFamily))}<button class="linebtn" data-action="fonts">+ Загрузить шрифт</button>`;
  else if(mode==='size')content=`${numField('Размер в px','fontSize',e.fontSize,{min:1})}<div class="mobile-presets">${[24,36,48,64,96,128].map(n=>`<button data-mobile-size="${n}">${n}</button>`).join('')}</div>`;
@@ -866,7 +865,7 @@ function renderMobilePane(){const root=$('#inspector'),es=picked(),e=es[0],d=app
 }
 // Only a byte-matching confirmed input may establish a display-equivalence key.
 // Normalization below prepares memory; it must not rewrite an old stored record.
-function setDoc(d){if(blockMobileRichTextAction())return;mobileTextFinishGesture();const stored=app.docs.find(rec=>rec.id===d.id),fromStorage=app.db&&stored&&JSON.stringify(stored)===JSON.stringify(d);mobileLayerChoice.clear();mobileLayerMulti=false;closeMobileLayerMenu();app.maskEditId=null;inkStop();ensureDocumentSlides(d);applySlideToRoot(d,d.activeSlideIndex);app.handTool=false;app.spaceDown=false;if(!d.projectId)d.projectId=app.currentProjectId;if(d.projectId&&d.projectId!==app.currentProjectId)useProjectId(d.projectId);app.penDraft=null;app.penEditId=null;app.penNode=-1;app.penTool=false;app.marqueeTool=false;app.insertTool=null;toolDockState();$('#penHint').classList.add('hidden');$('#stageScroller').classList.remove('pen-mode');ensureGroupData(d);app.doc=d;boundaryRememberDoc(d);app.pixelSelection=null;app.pixelDraft=null;app.polyDraft=null;app.selectedGroupIds=[];app.focusGroupId=null;app.selected=null;app.selectedIds=[];app.guides=[];app.cropMode=false;$('.stage-column').classList.remove('crop-active');$('#stageViewport').style.padding='';app.lastZoom=null;app.editingId=null;app.mobileLayersOpen=false;$('#mobileLayersSheet').classList.remove('open');hideInspector();resetHistory();updateProjectBadge();$('#typeChip').textContent=d.type==='template'?'ШАБЛОН':'КАРТОЧКА';$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;refreshLayers();refreshInspector();refreshMobileTools();fitCanvas();$('#newCardBtn').style.display=d.type==='template'?'':'none';renderSlideStrip();const state=saveState(d.id);if(fromStorage&&!state.pending&&!state.error){state.saved=JSON.stringify(d);refreshSaveStatus()}else saveSoon()}
+function setDoc(d){if(blockMobileRichTextAction())return;mobileTextFinishGesture();const stored=app.docs.find(rec=>rec.id===d.id),fromStorage=app.db&&stored&&JSON.stringify(stored)===JSON.stringify(d);mobileLayerChoice.clear();mobileLayerMulti=false;closeMobileLayerMenu();app.maskEditId=null;inkStop();ensureDocumentSlides(d);applySlideToRoot(d,d.activeSlideIndex);app.handTool=false;app.spaceDown=false;if(!d.projectId)d.projectId=app.currentProjectId;if(d.projectId&&d.projectId!==app.currentProjectId)useProjectId(d.projectId);app.penDraft=null;app.penEditId=null;app.penNode=-1;app.penTool=false;app.marqueeTool=false;app.insertTool=null;toolDockState();$('#penHint').classList.add('hidden');$('#stageScroller').classList.remove('pen-mode');ensureGroupData(d);app.doc=d;boundaryRememberDoc(d);app.pixelSelection=null;app.pixelDraft=null;app.polyDraft=null;app.selectedGroupIds=[];app.focusGroupId=null;app.selected=null;app.selectedIds=[];app.guides=[];app.cropMode=false;$('.stage-column').classList.remove('crop-active');$('#stageViewport').style.padding='';app.lastZoom=null;app.editingId=null;app.mobileLayersOpen=false;$('#mobileLayersSheet').classList.remove('open');hideInspector();resetHistory();renderDocumentTabs();$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;refreshLayers();refreshInspector();refreshMobileTools();fitCanvas();renderSlideStrip();const state=saveState(d.id);if(fromStorage&&!state.pending&&!state.error){state.saved=JSON.stringify(d);refreshSaveStatus()}else saveSoon()}
 function layerSelectionForHistory(){return {ids:[...app.selectedIds],groups:[...(app.selectedGroupIds||[])],focus:app.focusGroupId||null,isolation:app.groupIsolation||null}}
 function rememberLayerSelection(){if(app.history[app.historyIndex]){const state=JSON.parse(app.history[app.historyIndex]);state.layerSelection=layerSelectionForHistory();app.history[app.historyIndex]=JSON.stringify(state)}}
 function restoreLayerSelection(state){const ids=new Set(app.doc.elements.map(e=>e.id)),groups=new Set(app.doc.groups.map(g=>g.id));app.selectedIds=(state?.ids||[]).filter(id=>ids.has(id));app.selected=app.selectedIds.length===1?app.selectedIds[0]:null;app.selectedGroupIds=(state?.groups||[]).filter(id=>groups.has(id));app.focusGroupId=groups.has(state?.focus)?state.focus:null;app.groupIsolation=ids.has(state?.isolation)?state.isolation:null}
@@ -897,7 +896,7 @@ function historyGo(index,restorePreview=false){if(blockMobileRichTextAction())re
  const restoreMobilePanel=followLayerPanel&&oldSlide===app.doc.activeSlideIndex&&(owner.element?.id??null)===app.selected&&
   (mobileV36State.tool!=='position'||mobileV36State.positionSelection===mobileV36PositionSelection());
  if(restoreMobilePanel)mobileTextPanelOwner={...owner,element:active()};
- if(oldSlide!==app.doc.activeSlideIndex||oldWidth!==app.doc.width||oldHeight!==app.doc.height){$('#sizeLabel').textContent=`${app.doc.width} × ${app.doc.height} px`;applyZoom()}updateHistoryButtons();updateProjectBadge();refreshLayers();refreshInspector();refreshMobileTools();
+ if(oldSlide!==app.doc.activeSlideIndex||oldWidth!==app.doc.width||oldHeight!==app.doc.height){$('#sizeLabel').textContent=`${app.doc.width} × ${app.doc.height} px`;applyZoom()}updateHistoryButtons();renderDocumentTabs();refreshLayers();refreshInspector();refreshMobileTools();
  if(restoreMobilePanel){
   mobileV36SyncTextStyle();
   if(mobileV36State.tool==='position')mobileV36SyncPositionControls();
@@ -1050,7 +1049,7 @@ const propertySection=(title,inside,icon='settings')=>{
  return `<section class="ins-section${expanded?'':' ins-section-collapsed'}"><button type="button" class="ins-section-head ins-section-toggle" data-ins-section="${html(title)}" aria-expanded="${expanded}">${uiIcon(icon)}<strong>${title}</strong><span class="ins-section-arrow" aria-hidden="true"></span></button><div class="ins-section-body"${expanded?'':' hidden'}>${inside}</div></section>`;
 };
 for(const type of ['keydown','keyup'])$('#inspector').addEventListener(type,ev=>{
- if(ev.target.closest('button[data-ins-section]')&&['Enter',' '].includes(ev.key)&&!mobileV36Small())ev.stopPropagation();
+ if(ev.target.closest('button[data-ins-section],#documentExport summary,#documentExport button')&&['Enter',' '].includes(ev.key)&&!mobileV36Small())ev.stopPropagation();
 });
 $('#inspector').addEventListener('click',ev=>{
  const button=ev.target.closest('button[data-ins-section]');
@@ -1102,20 +1101,22 @@ function syncInspectorTransformDuringDrag(){
   if(input.value!==value)input.value=value;
  }
 }
+const cardReleaseSection=doc=>doc.type==='template'
+ ?propertySection('Выпуск карточки','<button class="btn btn-primary full" data-action="makeCard">Создать карточку из шаблона</button>','duplicate'):'';
 function refreshInspector(){
  mobileListSettings.sync();mobileTextPaint.sync();
  if(typographyOpen)queueMicrotask(syncTypographyPanel);
  if(listPanel&&!listPanel.applying&&!listOwnerValid(listPanel))closeListStylePanel();
  if(underlinePanel&&!underlineOwnerValid())closeUnderlinePanel();
- if(app.maskEditId&&app.doc?.elements.find(e=>e.id===app.maskEditId)){const el=app.doc.elements.find(e=>e.id===app.maskEditId);$('#inspector').innerHTML=`<div class="ins-object-title">◩ Маска · ${html(el.name)}</div><section class="ins-section"><p class="layer-mask-edit-note">Режим маски: кисть рисует только по непрозрачности слоя. Чёрный скрывает, белый проявляет. X переключает цвет независимо от раскладки.</p><div class="layer-mask-btns"><button class="linebtn" data-mask-fill="black">Залить чёрным</button><button class="linebtn" data-mask-fill="white">Залить белым</button></div><button class="linebtn wide" data-mask-exit="1">Редактировать изображение</button></section>`;return}
+ if(app.maskEditId&&app.doc?.elements.find(e=>e.id===app.maskEditId)){const el=app.doc.elements.find(e=>e.id===app.maskEditId);$('#inspectorContent').innerHTML=`<div class="ins-object-title">◩ Маска · ${html(el.name)}</div><section class="ins-section"><p class="layer-mask-edit-note">Режим маски: кисть рисует только по непрозрачности слоя. Чёрный скрывает, белый проявляет. X переключает цвет независимо от раскладки.</p><div class="layer-mask-btns"><button class="linebtn" data-mask-fill="black">Залить чёрным</button><button class="linebtn" data-mask-fill="white">Залить белым</button></div><button class="linebtn wide" data-mask-exit="1">Редактировать изображение</button></section>`;return}
 
  if(mobileV36Small()&&app.panelOpen&&app.mobilePane){renderMobilePane();return}
- const root=$('#inspector'),es=picked(),e=active(),d=app.doc;
+ const root=$('#inspectorContent'),es=picked(),e=active(),d=app.doc;
  if(es.length>1){
   const allText=es.every(x=>x.type==='text'),common=es[0],opts=fontFamilies().map(f=>[f,f]);
   root.innerHTML=`<div class="ins-object-title">${uiIcon('layers')} ${isOneGroup()?'Группа':`Выбрано ${es.length} слоя`}</div>${propertySection('Выравнивание',alignBar(),'align')}${allText?propertySection('Типографика',`${fontSelectControl(common)}<div class="cols2">${fontVariantField(common)}${fontSizeField(common,'Размер')}</div><div class="cols2">${lineHeightField(common)}${letterSpacingField(common)}</div>${textDecorationControls()}${alignBar('text')}`,'font')+propertySection('Заливка',fillRow('Заливка текста','fill',common.fill,common.fillType||'solid'),'fill')+propertySection('Обводка',textStrokeControls(common),'stroke'):''}${propertySection('Эффекты',fxInspectorContent(common),'settings')}${propertySection('Действия',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="group">${uiIcon('layers')} ${isOneGroup()?'Разгруппировать':'Сгруппировать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'more')}`;return;
  }
- if(!e){root.innerHTML=`<div class="ins-object-title">${uiIcon('settings')} Холст</div>${propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label><div class="cols2">${numField('Ширина','_docWidth',d.width,{min:100,max:5000})}${numField('Высота','_docHeight',d.height,{min:100,max:5000})}</div>`,'position')}${propertySection('Фон',fillRow('Фон холста','_docBackground',d.background),'fill')}${app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):''}${d.type==='template'?propertySection('Выпуск карточки','<button class="btn btn-primary full" data-action="makeCard">Создать карточку из шаблона</button>','duplicate'):''}`;return}
+ if(!e){root.innerHTML=`<div class="ins-object-title">${uiIcon('settings')} Холст</div>${propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label><div class="cols2">${numField('Ширина','_docWidth',d.width,{min:100,max:5000})}${numField('Высота','_docHeight',d.height,{min:100,max:5000})}</div>`,'position')}${propertySection('Фон',fillRow('Фон холста','_docBackground',d.background),'fill')}${app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):''}${cardReleaseSection(d)}`;return}
  const fontOpts=fontFamilies().map(n=>[n,n]);
  let s=`<div class="ins-object-title">${uiIcon(e.type)} <input class="ins-object-name" data-key="name" aria-label="Имя слоя" value="${html(e.name)}"></div>`;
  s+=propertySection('Положение и размеры',`${alignBar()}<div class="compact-grid">${compactNum('X','x',e.x)}${compactNum('Y','y',e.y)}${compactNum('W','w',e.w,{min:1})}${compactNum('H','h',e.h,{min:1})}${compactNum('↻','rotation',e.rotation,{step:1})}${e.type==='rect'||e.type==='image'||e.vectorRoundable?compactNum('◜','corner',e.corner||0,{min:0}):'<span class=compact-placeholder></span>'}</div><div class="ins-caption">${e.groupId?'<span class="isolated-pill">В группе · Ctrl+клик для выбора объекта</span>':''} Alt + протягивание числа — изменение значения</div>`,'position');
@@ -1159,17 +1160,16 @@ function closeMobileOverlays(except=''){
 }
 // Physically relocate the existing history controls (one set of IDs), not a cloned dock.
 function relocateMobileHistory(){
- const dock=document.querySelector('.history-dock'),popover=$('#historyPopover'),toolbar=document.querySelector('.floating-docks'),header=document.querySelector('.topbar'),spacer=document.querySelector('.topbar .top-spacer');
- if(!dock||!popover||!toolbar||!header)return;
- if(mobileV36Small()){if(dock.parentNode!==header)header.insertBefore(dock,spacer);if(popover.parentNode!==header)header.insertBefore(popover,spacer)}
- else {if(dock.parentNode!==toolbar)toolbar.appendChild(dock);if(popover.parentNode!==toolbar)toolbar.appendChild(popover)}
+ const dock=$('.history-dock'),popover=$('#historyPopover'),toolbar=$('.floating-docks');
+ const parent=mobileV36Small()?$('#mobileHistorySlot'):toolbar;
+ if(dock.parentNode!==parent)parent.append(dock,popover);
  syncMobileOverlayState();
 }
 
-function showInspector(mode='settings'){if(mobileV36Small()&&app.selectedIds.length&&typeof mobileV36Open==='function'){mobileV36Open(mode);return}if(mobileV36Small()){closeMobileOverlays('inspector');app.mobilePane=mode;app.panelOpen=true;$('#rightPanel').classList.add('open');refreshInspector();syncMobileOverlayState()}}
+function showInspector(mode='settings'){if(mobileV36Small()&&mode!=='document'&&app.selectedIds.length&&typeof mobileV36Open==='function'){mobileV36Open(mode);return}if(mobileV36Small()){closeMobileOverlays('inspector');app.mobilePane=mode;app.panelOpen=true;$('#rightPanel').classList.add('open');refreshInspector();syncMobileOverlayState()}}
 function hideInspector(){closeListStylePanel();closeUnderlinePanel();cancelRegionEffects();if(mobileV36Small()&&typeof mobileV36Close==='function')mobileV36Close();app.panelOpen=false;app.mobilePane='';$('#rightPanel').classList.remove('open');syncMobileOverlayState()}
-function changeProperty(key,val,final=false){if(app.mobileRichText)return;if(rejectMobileTextTarget(key))return;if(styleInlineSelection(key,val,final)||styleInlineLayer(key,val,final))return;if(app.wysiwyg&&!fallbackInlineWysiwyg('Форматирование'))return;const d=app.doc;const e=active()||(app.selectedIds.length>1?picked()[0]:null);if(e&&isLayerLocked(e)&&['x','y','w','h','rotation'].includes(key))return;if(key.startsWith('_doc')){if(key==='_docWidth'||key==='_docHeight'){const n=clamp(Number(val)||100,100,5000);d[key==='_docWidth'?'width':'height']=Math.round(n);fitCanvas()}else if(key==='_docBackground')d.background=val}else if(e){const multiText=app.selectedIds.length>1&&picked().every(x=>x.type==='text')&&['fontFamily','fontWeight','fontVariant','fontSize','textColor','textAlign','lineHeight','letterSpacing','opacity','strokeWidth','stroke','strokeStyle','strokeOpacity'].includes(key);if(key==='lineHeight'&&isLineHeight(val))e.lineHeight=val;else if(['x','y','w','h','rotation','opacity','fontSize','lineHeight','letterSpacing','strokeWidth','corner','gradientAngle','cropZoom','cropX','cropY','cropRotation','textPathOffset','fillAlpha1','fillAlpha2'].includes(key)){let n=Number(val);if(!Number.isFinite(n))return;if(key==='w'||key==='h'||key==='fontSize')n=Math.max(1,n);if(key==='opacity')n=clamp(n,0,100);if(key==='strokeWidth')n=Math.max(0,n);if(key==='cropZoom')n=clamp(n,.02,20);if(key==='fontSize'&&e.type==='text'){retainRichTextSizeBase(e);e.autoFontSize=false;document.querySelectorAll('[data-text-auto-font]').forEach(box=>box.checked=false)}e[key]=n;if(['cropZoom','cropX','cropY','cropRotation'].includes(key))e.imageFit='crop'}else if(['flipX','flipY'].includes(key))e[key]=(val==='true'||val===true);else if(key==='imageFit')setImageFit(e,val);else if(key==='fontVariant'){const [weight,style]=String(val).split(':');e.fontWeight=weight||'400';e.fontStyle=style||'normal'}else if(key==='text')setTextValue(e,val);else e[key]=val;if(e.type==='text'&&['strokeWidth','stroke'].includes(key))restoreTextRuns(e,applyTextStyle(e,0,e.text.length,{[key]:null}).textRuns);if(multiText)for(const other of picked())if(other.id!==e.id){if(key==='fontVariant'){other.fontWeight=e.fontWeight;other.fontStyle=e.fontStyle}else{if(key==='fontSize')retainRichTextSizeBase(other);other[key]=e[key]}if(['strokeWidth','stroke'].includes(key))restoreTextRuns(other,applyTextStyle(other,0,other.text.length,{[key]:null}).textRuns);if(key==='fontSize')other.autoFontSize=false}if(e.type==='text'&&['w','h','fontFamily','fontWeight','fontVariant','fontStyle','lineHeight','letterSpacing'].includes(key)){const targets=multiText?picked():[e];for(const text of targets)if(autoFitTextFont(text,{preserveSizeBase:true})&&app.editingId===text.id)positionInlineText();if(!multiText)syncTextAutoFontControls(e)}if(key==='fillType'&&e.type==='text'&&val!=='solid'&&(e.fillType==='solid'||!e.fill)){e.fill=e.textColor||'#000000'}if(key==='fillType'&&val==='gradient'){gradientGeometry(e);gradientStops(e)}if(key==='fillType'&&val==='image'&&!e.imageSrc){app.pendingImage={kind:'fill',id:e.id};$('#imageInput').click()}}else if(key==='title'||key.startsWith('doc')){d.title=val}if(key==='title')markCardNameManual(d);if(key==='title'||key==='name'){$('#projectTitle').textContent=d.title;refreshLayers()}if(final)commit();else{paint();saveSoon()}}
-function handleInspectorChange(ev,final=false){const t=ev.target;if(t.dataset.hex){const color=String(t.value).trim();if(/^#[0-9a-f]{6}$/i.test(color)){changeProperty(t.dataset.hex,color,final);const other=$('#inspector [data-key="'+t.dataset.hex+'"]');if(other)other.value=color}else if(final){t.value=active()?.[t.dataset.hex]||app.doc.background||'#ffffff';toast('Укажи цвет в формате #RRGGBB')}return}if(t.dataset.doc){app.doc[t.dataset.doc]=t.value;if(t.dataset.doc==='title')markCardNameManual();updateProjectBadge();if(final)commit();else saveSoon();return}if(!t.dataset.key)return;if(['fontSize','letterSpacing','lineHeight','strokeWidth'].includes(t.dataset.key)&&String(t.value).trim()==='')return;const editedValue=t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.value;inspectorEditingControl=t;try{changeProperty(t.dataset.key,editedValue,final)}finally{inspectorEditingControl=null}if(final&&['lineHeight','strokeWidth','strokeStyle'].includes(t.dataset.key))syncInspectorFontFamily();if(t.type==='range')t.parentElement.querySelector('.range-value').textContent=t.value;if(t.type==='color'){const v=$('#inspector [data-hex="'+t.dataset.key+'"]');if(v)v.value=t.value;}if(final&&(['fillType','fontFamily','fontVariant','imageFit'].includes(t.dataset.key))){refreshInspector();if(t.dataset.key==='fontVariant'&&app.editingId)restoreInlineCaret()}}
+function changeProperty(key,val,final=false){if(app.mobileRichText)return;if(rejectMobileTextTarget(key))return;if(styleInlineSelection(key,val,final)||styleInlineLayer(key,val,final))return;if(app.wysiwyg&&!fallbackInlineWysiwyg('Форматирование'))return;const d=app.doc;const e=active()||(app.selectedIds.length>1?picked()[0]:null);if(e&&isLayerLocked(e)&&['x','y','w','h','rotation'].includes(key))return;if(key.startsWith('_doc')){if(key==='_docWidth'||key==='_docHeight'){const n=clamp(Number(val)||100,100,5000);d[key==='_docWidth'?'width':'height']=Math.round(n);fitCanvas()}else if(key==='_docBackground')d.background=val}else if(e){const multiText=app.selectedIds.length>1&&picked().every(x=>x.type==='text')&&['fontFamily','fontWeight','fontVariant','fontSize','textColor','textAlign','lineHeight','letterSpacing','opacity','strokeWidth','stroke','strokeStyle','strokeOpacity'].includes(key);if(key==='lineHeight'&&isLineHeight(val))e.lineHeight=val;else if(['x','y','w','h','rotation','opacity','fontSize','lineHeight','letterSpacing','strokeWidth','corner','gradientAngle','cropZoom','cropX','cropY','cropRotation','textPathOffset','fillAlpha1','fillAlpha2'].includes(key)){let n=Number(val);if(!Number.isFinite(n))return;if(key==='w'||key==='h'||key==='fontSize')n=Math.max(1,n);if(key==='opacity')n=clamp(n,0,100);if(key==='strokeWidth')n=Math.max(0,n);if(key==='cropZoom')n=clamp(n,.02,20);if(key==='fontSize'&&e.type==='text'){retainRichTextSizeBase(e);e.autoFontSize=false;document.querySelectorAll('[data-text-auto-font]').forEach(box=>box.checked=false)}e[key]=n;if(['cropZoom','cropX','cropY','cropRotation'].includes(key))e.imageFit='crop'}else if(['flipX','flipY'].includes(key))e[key]=(val==='true'||val===true);else if(key==='imageFit')setImageFit(e,val);else if(key==='fontVariant'){const [weight,style]=String(val).split(':');e.fontWeight=weight||'400';e.fontStyle=style||'normal'}else if(key==='text')setTextValue(e,val);else e[key]=val;if(e.type==='text'&&['strokeWidth','stroke'].includes(key))restoreTextRuns(e,applyTextStyle(e,0,e.text.length,{[key]:null}).textRuns);if(multiText)for(const other of picked())if(other.id!==e.id){if(key==='fontVariant'){other.fontWeight=e.fontWeight;other.fontStyle=e.fontStyle}else{if(key==='fontSize')retainRichTextSizeBase(other);other[key]=e[key]}if(['strokeWidth','stroke'].includes(key))restoreTextRuns(other,applyTextStyle(other,0,other.text.length,{[key]:null}).textRuns);if(key==='fontSize')other.autoFontSize=false}if(e.type==='text'&&['w','h','fontFamily','fontWeight','fontVariant','fontStyle','lineHeight','letterSpacing'].includes(key)){const targets=multiText?picked():[e];for(const text of targets)if(autoFitTextFont(text,{preserveSizeBase:true})&&app.editingId===text.id)positionInlineText();if(!multiText)syncTextAutoFontControls(e)}if(key==='fillType'&&e.type==='text'&&val!=='solid'&&(e.fillType==='solid'||!e.fill)){e.fill=e.textColor||'#000000'}if(key==='fillType'&&val==='gradient'){gradientGeometry(e);gradientStops(e)}if(key==='fillType'&&val==='image'&&!e.imageSrc){app.pendingImage={kind:'fill',id:e.id};$('#imageInput').click()}}else if(key==='title'||key.startsWith('doc')){d.title=val}if(key==='title')markCardNameManual(d);if(key==='title'||key==='name'){renderDocumentTabs();refreshLayers()}if(final)commit();else{paint();saveSoon()}}
+function handleInspectorChange(ev,final=false){const t=ev.target;if(t.dataset.hex){const color=String(t.value).trim();if(/^#[0-9a-f]{6}$/i.test(color)){changeProperty(t.dataset.hex,color,final);const other=$('#inspector [data-key="'+t.dataset.hex+'"]');if(other)other.value=color}else if(final){t.value=active()?.[t.dataset.hex]||app.doc.background||'#ffffff';toast('Укажи цвет в формате #RRGGBB')}return}if(t.dataset.doc){app.doc[t.dataset.doc]=t.value;if(t.dataset.doc==='title')markCardNameManual();renderDocumentTabs();if(final)commit();else saveSoon();return}if(!t.dataset.key)return;if(['fontSize','letterSpacing','lineHeight','strokeWidth'].includes(t.dataset.key)&&String(t.value).trim()==='')return;const editedValue=t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.value;inspectorEditingControl=t;try{changeProperty(t.dataset.key,editedValue,final)}finally{inspectorEditingControl=null}if(final&&['lineHeight','strokeWidth','strokeStyle'].includes(t.dataset.key))syncInspectorFontFamily();if(t.type==='range')t.parentElement.querySelector('.range-value').textContent=t.value;if(t.type==='color'){const v=$('#inspector [data-hex="'+t.dataset.key+'"]');if(v)v.value=t.value;}if(final&&(['fillType','fontFamily','fontVariant','imageFit'].includes(t.dataset.key))){refreshInspector();if(t.dataset.key==='fontVariant'&&app.editingId)restoreInlineCaret()}}
 bindLineHeightControl($('#inspector'));
 $('#inspector').addEventListener('change',e=>{if(e.target.dataset.clipCheckbox){const elem=app.doc.elements.find(x=>x.id===e.target.dataset.clipCheckbox);if(elem){elem.clipped=!e.target.checked;toggleClip(elem.id)}refreshInspector()}});
 $('#inspector').addEventListener('change',ev=>{if(ev.target.matches('[data-text-auto-font]'))setTextAutoFont(ev.target.checked)});
@@ -2785,7 +2785,7 @@ function closeInlineText(cancel=false){
  app.editingId=null;mobileTextSession=null;app.inlineSession=null;app.inlineToolPointer=false;app.editorBefore=null;app.editorRunsBefore=null;app.editorParagraphRunsBefore=null;app.inlineRichHistory=null;app.inlineInputSelection=null;app.editorFontSizeBefore=null;app.editorTitleBefore=null;app.inlineModelBefore=null;app.inlineCaret=null;
  editor.classList.add('hidden');editor.classList.remove('vertical-wysiwyg');
  editor.blur();editor.readOnly=false;editor.removeAttribute('inputmode');v41KeyboardViewport();
- if(cancel||!changed){app.doc.title=titleBefore;updateProjectBadge()}else syncAutoCardTitle();
+ if(cancel||!changed){app.doc.title=titleBefore;renderDocumentTabs()}else syncAutoCardTitle();
  if(!cancel&&changed){
   // Publish each settled action through the existing document history only once.
   if(session?.formatted){
@@ -4853,9 +4853,8 @@ const figmaSystemFonts={families:()=>systemFonts.families(),resolveFace:(...args
 const figmaContext=()=>({db:app.db,projectId:app.currentProjectId,doc:app.doc,tab:documentTabSession.activeId,home:homeVisible()});
 const exchangeStyleKey=({family,weight,style})=>JSON.stringify([family,String(weight==='normal'?400:weight==='bold'?700:weight),style]);
 
-async function buildFigmaPackage(signal, allSlides){
- if(!app.doc||app.historyPreviewOriginal||blockMobileRichTextAction())exchangeFail('import.context','/document');
- const snapshot={...app.doc};
+async function buildFigmaPackage(signal, allSlides, source){
+ const snapshot={...source};
  const activeIndex=clamp(snapshot.activeSlideIndex??0,0,(snapshot.slides?.length||1)-1);
  // The active root is authoritative. Avoid cloning its stale saved mirror.
  if(snapshot.slides)snapshot.slides=snapshot.slides.map((slide,index)=>
@@ -4948,7 +4947,7 @@ const figmaExchange=installFigmaExchange({
  systemFonts:figmaSystemFonts,
  getContext:figmaContext, getReservedIds:()=>[...app.docs,...documentTabSession.tabs.map(tab=>tab.doc)].flatMap(canvasGraphIds),
  canImport:()=>!projectImportBlocked(),
- generateId:uid, createExport:buildFigmaPackage, exportSlideCount:()=>app.doc?.slides?.length||1, saveDocuments:saveFigmaDocuments,
+ generateId:uid, createExport:buildFigmaPackage, saveDocuments:saveFigmaDocuments,
  publishDocuments:documents=>{app.docs.push(...documents);renderLibrary()},
  openDocument:doc=>openDocumentTab(doc),download:downloadBlob,report:toast,
 });
@@ -5002,6 +5001,7 @@ window.addEventListener('drop',event=>{
  const files=Array.from(event.dataTransfer.files).filter(file=>!folders.some(folder=>folder.name===file.name&&!file.type));
  const plan=fileDropPlan(files,zone);
  const canvasTarget={doc:app.doc,slide:app.doc?.activeSlideIndex,point:zone==='canvas'?clientDocPoint(event):null};
+ const importProjectId=homeExportVisible()?homeTransferProject.value:app.currentProjectId;
  const project=currentProject(),folderId=event.target.closest?.('[data-drop-folder]')?.dataset.dropFolder||app.resourceFolderId||null;
  dropQueue=dropQueue.then(async()=>{
   const folderFonts=(await Promise.all(folders.map(folder=>traverseFontEntry(folder)))).flat().filter(isFontFile);
@@ -5015,12 +5015,15 @@ window.addEventListener('drop',event=>{
   if(plan.rejected.length)toast('Формат файла не поддерживается в этой области: '+plan.rejected.map(file=>file.name).join(', '));
   else if(folders.length&&!folderFonts.length)toast('В папке нет подходящих шрифтов');
   for await(const file of distinctProjectFiles(plan.projects)){
-   if(/\.kartofx$/i.test(file.name))await figmaExchange.openImport(file);
-   else await importJSON(file);
+   if(/\.kartofx$/i.test(file.name))await figmaExchange.openImport(file,importProjectId);
+   else if(/\.zip$/i.test(file.name)){
+    await zipBackupUI.importFile(file);
+    const dialog=$('#zipBackupDialog');
+    if(dialog.open)await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+   }else await importJSON(file,importProjectId);
   }
  }).catch(error=>{console.warn('Ошибка импорта файлов:',error);toast('Не удалось завершить импорт файлов')});
 },{capture:true});
-$('#projectFigmaImportBtn').onclick=()=>figmaExchange.chooseFile();
 
 function openSeriesExportDialog(context=pngExportContext()){
  if(pngExportBusy){toast('PNG уже подготавливается');return}
@@ -5031,6 +5034,7 @@ function openSeriesExportDialog(context=pngExportContext()){
 function closeSeriesExportDialog(){seriesExportContext=null;$('#seriesExportDialog').classList.add('hidden')}
 $('#seriesCheckAll').onclick=()=>$$('[data-series-export]').forEach(cb=>cb.checked=true);
 $('#seriesCheckNone').onclick=()=>$$('[data-series-export]').forEach(cb=>cb.checked=false);
+$('#seriesCheckActive').onclick=()=>$$('[data-series-export]').forEach(cb=>{cb.checked=Number(cb.dataset.seriesExport)===seriesExportContext?.doc.activeSlideIndex});
 $('#seriesExportCancel').onclick=closeSeriesExportDialog;
 $('#seriesExportDialog').addEventListener('pointerdown',ev=>{if(ev.target.id==='seriesExportDialog')closeSeriesExportDialog()});
 function toPNGBlob(target){return new Promise((resolve,reject)=>target.toBlob(b=>b?resolve(b):reject(new Error('PNG недоступен')),'image/png'))}
@@ -5128,9 +5132,10 @@ async function exportProjectFonts(documents,references=referencedSystemFaces(doc
  }
  return {fonts,warning:missing.length?'Не включены файлы: '+missing.join(', ')+'. Проверь доступ к каталогу и разрешение встраивания.':''};
 }
-function exportJSON(){
- if(blockMobileRichTextAction())return;
- syncCurrentSlide();const document=mobileTextConfirmedDocument(app.doc);
+function exportJSON(source=app.doc){
+ if(!source||blockMobileRichTextAction())return;
+ const document=mobileTextConfirmedDocument(source);
+ syncCurrentSlide(document);
  const references=referencedSystemFaces([document]),shapeCatalog=shapeCatalogSnapshot();
  const save=({fonts,warning})=>{
   const payload={format:'kartochnaya-v1',document,shapeCatalog,fonts,exportedAt:new Date().toISOString()};
@@ -5140,21 +5145,30 @@ function exportJSON(){
  if(references.length)void exportProjectFonts([document],references).then(save).catch(error=>toast('Ошибка подготовки JSON: '+error.message));
  else save({fonts:portableImportedFonts()});
 }
-function exportProjectDocuments(id=app.currentProjectId){const records=new Map(projectDocs(id).map(d=>[d.id,clone(d)]));for(const tab of documentTabSession.tabs)if(tab.doc.projectId===id)records.set(tab.id,mobileTextConfirmedDocument(tab.doc));if(app.doc?.projectId===id){syncCurrentSlide();records.set(app.doc.id,mobileTextConfirmedDocument(app.doc))}return [...records.values()]}
-async function exportProjectBackup({emergency=false}={}){
+function exportProjectDocuments(id){
+ const records=new Map(projectDocs(id).map(doc=>[doc.id,clone(doc)]));
+ for(const tab of documentTabSession.tabs){
+  if(tab.doc.projectId!==id)continue;
+  const source=tab.doc===app.doc&&documentTabSession.activeId===tab.id?tab.doc:prepareDocumentClose(tab);
+  const snapshot=mobileTextConfirmedDocument(source);
+  syncCurrentSlide(snapshot);
+  records.set(tab.id,snapshot);
+ }
+ return [...records.values()];
+}
+async function exportProjectBackup({projectId=app.currentProjectId,emergency=false}={}){
  if(blockMobileRichTextAction())return;
  if(emergency){if(!confirm('Аварийная копия содержит доступные данные из памяти. Полнота сохранения не гарантируется'))return}
- else if(!await flushSave())return;
+ else if(app.doc?.projectId===projectId&&!await flushSave())return;
  try{
- const project=currentProject();if(!project)throw Error('Текущий проект недоступен');
- const documents=exportProjectDocuments();
+ const project=app.projects.find(entry=>entry.id===projectId);if(!project)throw Error('Выбранный проект недоступен');
+ const documents=exportProjectDocuments(projectId),projectSnapshot=clone(project),shapeCatalog=shapeCatalogSnapshot();
  const {fonts,warning}=await exportProjectFonts(documents);
- const archive={format:'kartochnaya-project-v1',version:'0.19',exportedAt:new Date().toISOString(),project:clone(project),documents,shapeCatalog:shapeCatalogSnapshot(),fonts};
+ const archive={format:'kartochnaya-project-v1',version:'0.19',exportedAt:new Date().toISOString(),project:projectSnapshot,documents,shapeCatalog,fonts};
  downloadBlob(new Blob([JSON.stringify(archive)],{type:'application/json'}),niceName(project.name)+(emergency?' - аварийная копия':' - проект Карточной')+'.json');toast(warning||(emergency?'Аварийный JSON проекта подготовлен':'Файл JSON проекта подготовлен'));
  }catch(error){console.error(error);toast('Ошибка подготовки JSON: '+error.message)}
 }
 $('#emergencyExportBtn').onclick=()=>exportProjectBackup({emergency:true});
-$('#projectJsonImportBtn').onclick=()=>$('#jsonInput').click();
 // One editor instance serializes project operations; the UI cannot change context mid-commit.
 let projectOperation=false,deletingProjectId=null;
 const deletedProjectIds=new Set();
@@ -5252,7 +5266,7 @@ async function importProjectSet(payload,items,maxDocuments,zipSnapshot=null,chec
   return diagnostics;
  }finally{projectOperation=false}
 }
-async function zipOriginal_importJSON(file){
+async function zipOriginal_importJSON(file,projectId){
  try{
   const initial=figmaContext(),text=await file.text();
   let payload;
@@ -5263,6 +5277,7 @@ async function zipOriginal_importJSON(file){
   if(payload.format==='kartochnaya-workspace-v1'){await importWorkspaceBackup(payload);return}
   if(payload.format==='kartochnaya-project-v1'){await importProjectBackup(payload);return}
   if(projectOperation)throw Error('Дождись завершения операции с проектами');
+  if(!app.projects.some(project=>project.id===projectId))throw Error('Выбранный проект недоступен');
   const d=payload.document||payload;
   if(!Array.isArray(d.elements)||!d.width||!d.height)throw Error('Неверный формат JSON КАРТОЧНОЙ');
   if(d.width>5000||d.height>5000)throw Error('Холст больше 5000 px');
@@ -5274,12 +5289,12 @@ async function zipOriginal_importJSON(file){
    await workspaceBarrier.track(runStoreTransaction(app.db,['fonts'],'readwrite',store=>{for(const font of fonts)store('fonts').add(font)}),{store:'fonts',write:true});
    app.fonts.push(...fonts);fontResources.register(faces);
   }
-  imp.projectId=app.currentProjectId;imp.title=(imp.title||'Импорт')+' (импорт)';
+  imp.projectId=projectId;imp.title=(imp.title||'Импорт')+' (импорт)';
   imp.type=['template','card'].includes(imp.type)?imp.type:'template';imp.createdAt=Date.now();imp.updatedAt=Date.now();
   const fromHome=homeVisible();
   if(!await flushSave())throw Error('Сохранение не подтверждено. Не закрывай приложение');
   if(fromHome){
-   await dbOp('docs','readwrite',s=>s.put(clone(imp)));app.docs.push(clone(imp));app.filter=imp.type;
+   await dbOp('docs','readwrite',s=>s.put(clone(imp)));app.docs.push(clone(imp));if(projectId!==app.currentProjectId)useProjectId(projectId);app.filter=imp.type;
    closeDialogs();showHome('workspace');
   }else{openDocumentTab(imp);closeDialogs()}
   toast(invalidMarkers||invalidTypography||fontDiagnostics.warnings.length?'Документ импортирован · часть настроек текста или шрифтов пропущена':'Документ импортирован');
@@ -5306,15 +5321,14 @@ function showHome(section='workspace'){
  closeDialogs();$('#app').classList.add('hidden');$('#homeScreen').classList.remove('hidden');
  document.dispatchEvent(new CustomEvent('karto-screen-change',{detail:{screen:'home'}}));
  $$('.home-nav-item').forEach(b=>{const match=b.dataset.homeNav===section;b.classList.toggle('active',match);b.setAttribute('aria-current',match?'page':'false')});
- $('#homeWorkspacePane').classList.toggle('hidden',section!=='workspace');$('#fontDialog').classList.toggle('hidden',section!=='fonts');$('#homeDataPane').classList.toggle('hidden',section!=='data');
+ for(const [name,id] of Object.entries({workspace:'homeWorkspacePane',fonts:'fontDialog',export:'homeExportPane',data:'homeDataPane',settings:'homeSettingsPane'}))
+  $('#'+id).classList.toggle('hidden',section!==name);
  $('#homeProjectBadge').textContent=currentProject()?.name||'Проекты';
- if(section==='workspace')renderLibrary();if(section==='fonts')renderFonts();
+ if(section==='workspace')renderLibrary();
+ if(section==='fonts')renderFonts();
+ if(section==='export')renderHomeExport();
+ if(section==='settings')renderHomeSettings();
  $('#homeMain').scrollTop=0;
-}
-async function openBackupsHome(){
- if(blockMobileRichTextAction())return;
- if(!await flushSave()){toast('Сохранение не подтверждено. Раздел резервных копий не открыт');return}
- $('#editorProjectMenu').classList.add('hidden');showHome('data');
 }
 function openEditor(){closeDocumentTabsMenu();closeDialogs();$('#homeScreen').classList.add('hidden');$('#app').classList.remove('hidden');document.dispatchEvent(new CustomEvent('karto-screen-change',{detail:{screen:'editor'}}));requestAnimationFrame(()=>{if(!app.doc)return;applyZoom();paint();refreshLayers();refreshInspector();renderDocumentTabs()})}
 function showDialog(id){closeDocumentTabsMenu();if(id==='libraryDialog'){showHome('workspace');return}if(id==='fontDialog'){showHome('fonts');return}if(id==='layersDialog')renderMobileLayers();$$('.dialog').forEach(x=>x.classList.add('hidden'));$('#shade').classList.remove('hidden');$('#'+id).classList.remove('hidden')}
@@ -5374,6 +5388,7 @@ async function deleteResourceFolder(id){const p=currentProject(),folder=resource
 }
 
 function renderLibrary(){
+ if(homeExportVisible())renderHomeExport();
  const p=currentProject();if(!p)return;const grid=$('#projectGrid');if(!Array.isArray(p.resourceFolders))p.resourceFolders=[];if(app.resourceFolderId&&!p.resourceFolders.some(f=>f.id===app.resourceFolderId))app.resourceFolderId=null;
  $('#activeProjectName').textContent=p.name;
  $('#projectChooser').innerHTML=app.projects.map(project=>`<button type="button" class="project-choice ${project.id===app.currentProjectId?'active':''}" data-switch-project="${project.id}" title="${html(project.name)}" aria-current="${project.id===app.currentProjectId?'true':'false'}"><span class="project-choice-cover">${project.cover?`<img src="${project.cover}" alt="" loading="lazy">`:`<span class="project-initial">${html(project.name.slice(0,1).toUpperCase())}</span>`}</span><span class="project-choice-name">${html(project.name)}</span></button>`).join('');
@@ -5429,7 +5444,7 @@ async function renameLibraryItem(label){
    const record=clone(live||app.docs.find(d=>d.id===doc.id)||doc);
    record.title=name;if(record.type==='card')record.hasCustomName=true;record.updatedAt=Date.now();
    // Apply the edit before awaiting: subsequent content snapshots must include it.
-   if(live){live.title=name;live.updatedAt=record.updatedAt;if(live.type==='card')live.hasCustomName=true;renderDocumentTabs();if(app.doc===live){updateProjectBadge();refreshSaveStatus()}}
+   if(live){live.title=name;live.updatedAt=record.updatedAt;if(live.type==='card')live.hasCustomName=true;renderDocumentTabs();if(app.doc===live)refreshSaveStatus()}
    if(!await saveDocumentSnapshot(record))throw Error('Сохранение названия не подтверждено');
   }else {asset.name=name;await persistProject(project)};toast('Название сохранено')}
   catch(err){console.error(err);toast('Не удалось сохранить название')}
@@ -5645,11 +5660,68 @@ $('#fontInput').addEventListener('change',async ev=>{const files=[...ev.target.f
 $('#fontFolderInput').addEventListener('change',async ev=>{const files=[...ev.target.files];ev.target.value='';await importFontFiles(files,true)});
 // Global actions
 $$('[data-add]').forEach(b=>b.addEventListener('click',()=>add(b.dataset.add)));
-$('#backupsBtn').onclick=()=>openBackupsHome();
-$('#exportBtn').onclick=exportPNG;$('#jsonExportBtn').onclick=exportJSON;
-// Temporary hidden compatibility hooks for browser test fixtures.
-$('#jsonInput').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importJSON(f)};
-$('#fontsBtn').onclick=()=>showDialog('fontDialog');
+const homeTransferProject=$('#homeExportProject'),homeTransferDocument=$('#homeExportDocument');
+const homeExportVisible=()=>homeVisible()&&!$('#homeExportPane').classList.contains('hidden');
+function transferOptions(select,records,placeholder){
+ const previous=select.value;
+ select.replaceChildren(new Option(placeholder,''),...records.map(({id,name})=>new Option(name,id)));
+ select.value=records.some(record=>record.id===previous)?previous:'';
+ select.disabled=!records.length;
+}
+function renderHomeTransferDocuments(){
+ const documents=homeTransferProject.value?projectDocs(homeTransferProject.value):[];
+ transferOptions(homeTransferDocument,documents.map(doc=>({
+  id:doc.id,name:(doc.title||'Без названия')+(doc.type==='card'?' · Карточка':' · Шаблон'),
+ })),documents.length?'Выбери документ':'Нет документов');
+ updateHomeTransferActions();
+}
+function renderHomeExport(){
+ transferOptions(homeTransferProject,app.projects,'Выбери проект');
+ homeTransferProject.options[0].disabled=true;
+ if(!homeTransferProject.value)homeTransferProject.value=app.currentProjectId;
+ renderHomeTransferDocuments();
+}
+function updateHomeTransferActions(){
+ for(const button of $$('[data-needs-document]'))button.disabled=!homeTransferDocument.value;
+ for(const button of $$('[data-needs-project]'))button.disabled=!homeTransferProject.value;
+}
+function selectedTransferDocument(){
+ const id=homeTransferDocument.value,projectId=homeTransferProject.value;
+ const source=documentTabSession.tabs.find(tab=>tab.id===id)?.doc||app.docs.find(doc=>doc.id===id);
+ return source?.projectId===projectId?source:null;
+}
+function exportFigma(source){
+ if(!source||blockMobileRichTextAction())return;
+ const tab=documentTabSession.tabs.find(tab=>tab.id===source.id);
+ if(tab&&(tab.id===documentTabSession.activeId?app.historyPreviewOriginal:tab.view.historyPreviewOriginal)){
+  toast('Выйди из предпросмотра истории перед экспортом');
+  return;
+ }
+ figmaExchange.exportFile(source);
+}
+homeTransferProject.onchange=renderHomeTransferDocuments;
+homeTransferDocument.onchange=updateHomeTransferActions;
+$('#homeFigmaExportBtn').onclick=()=>exportFigma(selectedTransferDocument());
+$('#homeJsonExportBtn').onclick=()=>exportJSON(selectedTransferDocument());
+$('#homeProjectJsonExportBtn').onclick=()=>exportProjectBackup({projectId:homeTransferProject.value});
+$('#projectFigmaImportBtn').onclick=()=>figmaExchange.chooseFile(homeTransferProject.value);
+
+$('#exportBtn').onclick=()=>exportPNG();
+$('#figmaExportBtn').onclick=()=>exportFigma(app.doc);
+$('#documentJsonExportBtn').onclick=()=>exportJSON();
+// Shared fixture entry point for tests that inspect live models during an edit.
+$('#jsonExportBtn').onclick=()=>exportJSON();
+let jsonPickerProjectId;
+$('#projectJsonImportBtn').onclick=()=>{
+ jsonPickerProjectId=homeTransferProject.value;
+ $('#jsonInput').click();
+};
+$('#jsonInput').onchange=e=>{
+ const file=e.target.files[0],projectId=jsonPickerProjectId||app.currentProjectId;
+ e.target.value='';jsonPickerProjectId=undefined;
+ if(file)importJSON(file,projectId);
+};
+$('#jsonInput').oncancel=()=>{jsonPickerProjectId=undefined};
 const fontZone=$('#uploadFontBtn');
 fontZone.onclick=e=>{if(e.shiftKey)$('#fontFolderInput').click();else $('#fontInput').click()};
 async function zipOriginal_traverseFontEntry(entry,prefix=''){if(entry.isFile)return new Promise(resolve=>entry.file(file=>{file.__importFamily=prefix.split('/')[0]||'';resolve([file])},()=>resolve([])));
@@ -5659,13 +5731,13 @@ async function zipOriginal_traverseFontEntry(entry,prefix=''){if(entry.isFile)re
  const lists=await Promise.all(all.map(child=>traverseFontEntry(child,prefix||entry.name)));return lists.flat();
 }
 
-$('#libraryBtn').onclick=()=>{$('#editorProjectMenu').classList.toggle('hidden')};$('#editorProjectMenu').onclick=ev=>{const button=ev.target.closest('[data-editor-nav]');if(!button)return;$('#editorProjectMenu').classList.add('hidden');flushSave().then(ok=>{if(ok)showHome(button.dataset.editorNav)})};document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#libraryBtn,#editorProjectMenu'))$('#editorProjectMenu').classList.add('hidden')});$('#brandHomeBtn').onclick=()=>{flushSave().then(ok=>{if(ok)showHome('workspace')})};$('#homeEditorBtn').onclick=()=>{const tab=documentTabSession.tabs.find(t=>t.id===documentTabSession.lastDocumentId)||documentTabSession.tabs.at(-1);if(tab)activateDocumentTab(tab.id);else if(app.doc)openDocumentTab(app.doc);else openDocumentTab(projectDocs()[0]||newDoc())};$('#homeBrandBtn').onclick=()=>showHome('workspace');
+$('#homeEditorBtn').onclick=()=>{const tab=documentTabSession.tabs.find(t=>t.id===documentTabSession.lastDocumentId)||documentTabSession.tabs.at(-1);if(tab)activateDocumentTab(tab.id);else if(app.doc)openDocumentTab(app.doc);else openDocumentTab(projectDocs()[0]||newDoc())};$('#homeBrandBtn').onclick=()=>showHome('workspace');
 $$('[data-home-nav]').forEach(b=>b.onclick=()=>showHome(b.dataset.homeNav));
-$('#homeScreen').addEventListener('click',ev=>{const b=ev.target.closest('[data-home-action]');if(!b)return;const action=b.dataset.homeAction;if(action==='export-backup')$('#zipCreate').click()});$('#dockAssets').onclick=showAssets;$('#assetsBtn').onclick=showAssets;$('#newCardBtn').onclick=()=>makeCardFrom(app.doc);
+$('#dockAssets').onclick=showAssets;$('#assetsBtn').onclick=showAssets;
 $('#createProjectBtn').onclick=createProject;
 $('#projectChooser').addEventListener('click',ev=>{const b=ev.target.closest('[data-switch-project]');if(b)switchProject(b.dataset.switchProject)});
 $('#projectDeleteBtn').onclick=()=>deleteProject(app.currentProjectId);
-$('#projectRenameBtn').onclick=()=>{const el=$('#activeProjectName');const p=currentProject();if(!p)return;const input=document.createElement('input');input.className='rename-project';input.value=p.name;el.replaceWith(input);input.focus();input.select();let finishing=false;const done=async()=>{if(finishing)return;finishing=true;const name=input.value.trim();const next={...clone(p),name:name||p.name};const ok=await persistProjectForUI(next);if(ok)Object.assign(p,next);const heading=document.createElement('h3');heading.id='activeProjectName';heading.textContent=p.name;input.replaceWith(heading);updateProjectBadge();renderLibrary()};input.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();done()}if(ev.key==='Escape'){input.value=p.name;done()}});input.addEventListener('blur',()=>{if(input.isConnected)done()},{once:true})};
+$('#projectRenameBtn').onclick=()=>{const el=$('#activeProjectName');const p=currentProject();if(!p)return;const input=document.createElement('input');input.className='rename-project';input.value=p.name;el.replaceWith(input);input.focus();input.select();let finishing=false;const done=async()=>{if(finishing)return;finishing=true;const name=input.value.trim();const next={...clone(p),name:name||p.name};const ok=await persistProjectForUI(next);if(ok)Object.assign(p,next);const heading=document.createElement('h3');heading.id='activeProjectName';heading.textContent=p.name;input.replaceWith(heading);renderDocumentTabs();renderLibrary()};input.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();done()}if(ev.key==='Escape'){input.value=p.name;done()}});input.addEventListener('blur',()=>{if(input.isConnected)done()},{once:true})};
 $('#projectCoverBtn').onclick=()=>$('#projectCoverInput').click();
 $('#projectCoverInput').onchange=async ev=>{const file=ev.target.files?.[0];ev.target.value='';if(!file)return;try{const photo=await compressImage(file);const im=new Image();im.src=photo.src;await im.decode();const c=document.createElement('canvas');const scale=Math.min(1,360/Math.max(im.naturalWidth,im.naturalHeight));c.width=Math.round(im.naturalWidth*scale);c.height=Math.round(im.naturalHeight*scale);c.getContext('2d').drawImage(im,0,0,c.width,c.height);const p=currentProject();p.cover=c.toDataURL('image/webp',.84);await persistProject(p);renderLibrary()}catch(e){console.error(e);toast('Обложку не удалось загрузить')}};
 $('#uploadResourcesBtn').onclick=()=>$('#resourceInput').click();
@@ -6596,59 +6668,41 @@ for(const list of [$('#seriesSidebarList'),$('#mobileSeriesList')]){
 }
 $('#artboardSiblings').addEventListener('pointerdown',ev=>{const b=ev.target.closest('[data-board-index]');if(!b||app.handTool||app.spaceDown)return;ev.preventDefault();ev.stopPropagation();const index=Number(b.dataset.boardIndex),rect=b.getBoundingClientRect(),p={x:(ev.clientX-rect.left)/app.zoom,y:(ev.clientY-rect.top)/app.zoom};changeSlide(index,false);const hit=hitElement(p);if(hit)setSelected([hit.id],true);else setSelected([]);});
 
-// Lift the popover out of the top bar stacking context; otherwise artboards intercept clicks.
-document.body.appendChild($('#editorProjectMenu'));
-let compactMenuPage='root',compactBrowseProjectId=null;
-function compactMenuPosition(){const r=$(mobileV36Small()?'#documentTabsMenuToggle':'#libraryBtn').getBoundingClientRect(),menu=$('#editorProjectMenu');menu.style.left=Math.max(8,Math.min(innerWidth-390,r.left))+'px';menu.style.top=Math.min(innerHeight-56,r.bottom+7)+'px';}
-function compactMenuShow(page='root'){closeDocumentTabsMenu();compactMenuPage=page;const menu=$('#editorProjectMenu');menu.classList.remove('hidden');compactMenuPosition();const body=$('#compactMenuContent'),title=$('#compactMenuTitle');$('#compactMenuBack').classList.toggle('hidden',page==='root'||page==='settings'&&mobileV36Small());title.textContent={root:'Быстрый доступ',workspace:'Рабочее пространство',fonts:'Мои шрифты',data:'Резервные копии',settings:'Настройки'}[page]||'Быстрый доступ';
- if(page==='root'){body.innerHTML=`<button class="compact-menu-item" data-compact-page="workspace"><span>▦</span> Рабочее пространство <b style="margin-left:auto">›</b></button><button class="compact-menu-item" data-compact-page="fonts"><span>Аа</span> Мои шрифты <b style="margin-left:auto">›</b></button><button class="compact-menu-item" data-compact-full="data"><span>⇩</span> Резервные копии</button><button type="button" class="compact-menu-item" data-compact-figma="export"><span>↓</span> Экспорт в Figma</button><button type="button" class="compact-menu-item" data-compact-figma="import"><span>↑</span> Импорт из Figma</button><button class="compact-menu-item" data-compact-page="settings"><span>⚙</span> Настройки <b style="margin-left:auto">›</b></button>`}
- else if(page==='settings'){
-  const supported=mobileRichTextSupported(),enabled=supported&&mobileTextEditorMode()==='rich';
-  const richLabel=mobileTextEditorDefault==='classic'?'Форматированный (экспериментальный)':'Форматированный';
-  body.innerHTML=`<fieldset class="compact-text-settings"><legend>Мобильный редактор текста</legend>
-   <label><input type="radio" name="mobile-text-editor" value="classic" ${enabled?'':'checked'}> Классический</label>
-   <small>Редактирование текста непосредственно на холсте.</small>
-   <label><input type="radio" name="mobile-text-editor" value="rich" ${enabled?'checked':''}> ${richLabel}</label>
-   <small>Живое оформление текста с масштабируемым предпросмотром карточки.</small>
-   <p role="status">${!supported?'Форматированный редактор доступен в поддерживаемых браузерах Android.':app.editingId?'Завершите текущую правку, чтобы сменить редактор.':enabled?'Выбран форматированный редактор.':'Выбран классический редактор.'}</p>
-   </fieldset><details class="compact-info"><summary>О сборке</summary><p id="editorBuildInfo"></p></details>`;
-  body.querySelector('fieldset').disabled=!supported||!!app.editingId;
-  const sha=typeof __KARTOCHNAYA_EDITOR_SHA__==='undefined'?'local/unknown':__KARTOCHNAYA_EDITOR_SHA__;
-  const type=typeof __KARTOCHNAYA_EDITOR_TYPE__==='undefined'?'Исходники':__KARTOCHNAYA_EDITOR_TYPE__;
-  const info=body.querySelector('#editorBuildInfo');
-  info.textContent=`КАРТОЧНАЯ v0.45 · ${sha==='local/unknown'?sha:sha.slice(0,8)} · ${type}`;
-  if(sha!=='local/unknown'){
-   const full=document.createElement('small');
-   full.textContent=sha;
-   full.style.overflowWrap='anywhere';
-   info.after(full);
-  }
+function renderHomeSettings(){
+ const body=$('#homeSettingsContent');
+ const supported=mobileRichTextSupported(),enabled=supported&&mobileTextEditorMode()==='rich';
+ const richLabel=mobileTextEditorDefault==='classic'?'Форматированный (экспериментальный)':'Форматированный';
+ body.innerHTML=`<fieldset class="home-tool-card"><legend>Мобильный редактор текста</legend>
+  <label><input type="radio" name="mobile-text-editor" value="classic" ${enabled?'':'checked'}> Классический</label>
+  <small>Редактирование текста непосредственно на холсте.</small>
+  <label><input type="radio" name="mobile-text-editor" value="rich" ${enabled?'checked':''}> ${richLabel}</label>
+  <small>Живое оформление текста с масштабируемым предпросмотром карточки.</small>
+  <p role="status">${!supported?'Форматированный редактор доступен в поддерживаемых браузерах Android.':enabled?'Выбран форматированный редактор.':'Выбран классический редактор.'}</p>
+  </fieldset><section class="home-tool-card"><h2>О сборке</h2><p id="editorBuildInfo"></p></section>`;
+ body.querySelector('fieldset').disabled=!supported;
+ const sha=typeof __KARTOCHNAYA_EDITOR_SHA__==='undefined'?'local/unknown':__KARTOCHNAYA_EDITOR_SHA__;
+ const type=typeof __KARTOCHNAYA_EDITOR_TYPE__==='undefined'?'Исходники':__KARTOCHNAYA_EDITOR_TYPE__;
+ const info=$('#editorBuildInfo');
+ info.textContent=`КАРТОЧНАЯ v0.45 · ${sha==='local/unknown'?sha:sha.slice(0,8)} · ${type}`;
+ if(sha!=='local/unknown'){
+  const full=document.createElement('small');
+  full.className='home-build-sha';full.textContent=sha;info.after(full);
  }
- else if(page==='workspace'){const selectedId=compactBrowseProjectId||app.currentProjectId,project=app.projects.find(p=>p.id===selectedId)||currentProject(),docs=projectDocs(project.id);
- const projects=app.projects.map(p=>`<button class="compact-menu-item ${p.id===project.id?'active':''}" data-compact-project="${p.id}">${p.cover?.startsWith('data:image/')?`<img src="${p.cover}" style="width:34px;height:34px;object-fit:contain;border-radius:7px;background:#40354d">`:'<span>▦</span>'}<strong>${html(p.name)}</strong>${p.id===project.id?' ✓':''}</button>`).join('');
- body.innerHTML=`<div class="compact-section-name">Проекты</div>${projects}<div class="compact-section-name">${html(project?.name||'Проект')}</div><div class="compact-info">${docs.filter(d=>d.type==='template').length} шаблонов · ${docs.filter(d=>d.type==='card').length} карточек · ${(project?.resources||[]).length} ресурсов</div><div class="compact-section-name">Последние документы</div>`+docs.slice().sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,9).map(d=>`<button class="compact-menu-item" data-compact-doc="${d.id}"><span>${d.type==='card'?'▤':'▧'}</span><div>${html(d.title)}<small style="display:block;color:#bdb0d2">${d.type==='card'?'Карточка':'Шаблон'}</small></div></button>`).join('');}
- else if(page==='fonts'){const fams=typeof fontFamilies==='function'?fontFamilies():[];body.innerHTML='<div class="compact-info">Загруженные семейства шрифтов доступны во всех документах.</div><div class="compact-button-row"><button data-compact-font-import="files">＋ Добавить шрифты</button></div><div class="compact-section-name">Семейства</div>'+fams.slice(0,40).map(name=>`<div class="compact-tile">${html(name)}</div>`).join('')}}
-$('#libraryBtn').onclick=ev=>{ev.stopPropagation();const m=$('#editorProjectMenu');if(!m.classList.contains('hidden'))m.classList.add('hidden');else compactMenuShow('root')};
-$('#editorProjectMenu').onclick=ev=>{ev.stopPropagation();const b=ev.target.closest('[data-compact-page],[data-compact-project],[data-compact-doc],[data-compact-font-import],[data-compact-full],[data-compact-figma]');if(!b)return;if(b.dataset.compactPage)compactMenuShow(b.dataset.compactPage);if(b.dataset.compactProject){compactBrowseProjectId=b.dataset.compactProject;compactMenuShow('workspace')};if(b.dataset.compactDoc){const doc=app.docs.find(x=>x.id===b.dataset.compactDoc);if(doc){openDocumentTab(doc);$('#editorProjectMenu').classList.add('hidden')}}if(b.dataset.compactFigma){
- $('#editorProjectMenu').classList.add('hidden');
- if(b.dataset.compactFigma==='export')figmaExchange.exportFile();else figmaExchange.chooseFile();
- }if(b.dataset.compactFull)void openBackupsHome();if(b.dataset.compactFontImport){$('#fontInput')?.click()}};
+}
+
 function saveMobileTextEditorPreference(event){
  const choice=event.target;
- if(choice.name!=='mobile-text-editor')return;
- if(app.editingId||blockMobileRichTextAction()||!mobileRichTextSupported()){compactMenuShow('settings');return}
+ if(choice.name!=='mobile-text-editor'||!mobileRichTextSupported())return;
  try{
   // Clicking the checked default is also an explicit choice.
   if(localStorage.getItem(mobileRichTextPreference)!==choice.value)localStorage.setItem(mobileRichTextPreference,choice.value);
   choice.closest('fieldset').querySelector('[role=status]').textContent=choice.value==='rich'?'Выбран форматированный редактор.':'Выбран классический редактор.';
  }catch{
-  compactMenuShow('settings');
-  $('#compactMenuContent [role=status]').textContent='Не удалось сохранить настройку в браузере.';
+  renderHomeSettings();
+  $('#homeSettingsContent [role=status]').textContent='Не удалось сохранить настройку в браузере.';
  }
 }
-for(const type of ['click','change'])$('#editorProjectMenu').addEventListener(type,saveMobileTextEditorPreference);
-$('#compactMenuBack').onclick=()=>compactMenuShow('root');$('#compactMenuClose').onclick=()=>$('#editorProjectMenu').classList.add('hidden');
-window.addEventListener('resize',()=>{if(!$('#editorProjectMenu').classList.contains('hidden'))compactMenuPosition()});
+for(const type of ['click','change'])$('#homeSettingsContent').addEventListener(type,saveMobileTextEditorPreference);
 
 // v0.33: one resident editor renderer, independent live document contexts.
 // The Canvas and its event handlers never unmount; only the bound document/session changes.
@@ -6661,7 +6715,7 @@ function closeEditorTransientUI(){mobileNudgeClearMeasurements();$('#mobileNudge
  closeMobileOverlays('mobileProperties');closeToolPopovers();closeMobileLayerMenu();
  if(!$('#fillPopover').classList.contains('hidden')||app.pipetteArmed)closeFillPopover();
  boundaryPanelOpen=false;$('#boundaryFloatingPanel')?.classList.add('hidden');
- for(const id of ['quickBubble','editorProjectMenu','inkPopover','textModeMenu'])$('#'+id).classList.add('hidden');
+ for(const id of ['quickBubble','inkPopover','textModeMenu'])$('#'+id).classList.add('hidden');
  document.body.classList.remove('ink-cursor-on');
 }
 function captureDocumentTab({save=true}={}){
@@ -6691,9 +6745,7 @@ function restoreDocumentTab(tab){
  app.guides=app.doc.rulers||[];
  app.lastZoom=app.zoom; // Do not apply the previous document's zoom anchor.
  ensureGroupData(app.doc);
- $('#typeChip').textContent=app.doc.type==='card'?'КАРТОЧКА':'ШАБЛОН';
  $('#sizeLabel').textContent=`${app.doc.width} × ${app.doc.height} px`;
- $('#newCardBtn').style.display=app.doc.type==='template'?'':'none';
  $('#rulerTop').hidden=!app.showRulers;$('#rulerLeft').hidden=!app.showRulers;
  $('#toggleRulersBtn').classList.toggle('on',!!app.showRulers);
  $('#stageScroller').classList.toggle('hand-mode',!!app.handTool);
@@ -6708,7 +6760,7 @@ function restoreDocumentTab(tab){
  toolDockState();updateSelectionToolbar();updateHistoryButtons();
  document.body.classList.toggle('ink-cursor-on',app.inkTool==='brush');
  if(app.inkTool==='brush')inkRefreshUI();
- updateProjectBadge();
+ renderDocumentTabs();
  openEditor();refreshSaveStatus();
  requestAnimationFrame(()=>{
   if(documentTabSession.activeId!==tab.id)return;
@@ -6860,7 +6912,7 @@ function closeDocumentTabsMenu(restoreFocus=false){
 }
 function renderMobileDocumentTabs(){
  const tab=liveDocumentTab(),toggle=$('#documentTabsMenuToggle');
- $('#documentTabsMenuFigma').classList.toggle('hidden',!tab);
+ $('#documentTabsMenuExport').classList.toggle('hidden',!tab);
  $('#documentTabsMenuLabel').textContent=tab?(tab.doc.title||'Без названия'):'Документы'+(documentTabSession.tabs.length?' · '+documentTabSession.tabs.length:'');
  $('#documentTabsMenuType').textContent=tab?(tab.doc.type==='card'?'▣':'▧'):'';
  toggle.setAttribute('aria-label','Открытые документы: '+$('#documentTabsMenuLabel').textContent);
@@ -6885,16 +6937,22 @@ function openDocumentTabsMenu(){
  $('#documentTabsMenu').style.maxHeight=Math.max(0,(window.visualViewport?.height||innerHeight)-r.bottom-8)+'px';
 }
 // Browsing the switcher must not blur/finalize an active inline text edit.
-for(const id of ['documentTabsMenuToggle','documentTabsMenuClose'])$('#'+id).addEventListener('pointerdown',ev=>{if(app.editingId)ev.preventDefault()});
+for(const id of ['documentTabsMenuToggle','documentTabsMenuClose','documentTabsMenuSettings','documentTabsMenuExport'])$('#'+id).addEventListener('pointerdown',ev=>{if(app.editingId)ev.preventDefault()});
 $('#documentTabsMenuToggle').onclick=()=>$('#documentTabsMenu').classList.contains('hidden')?openDocumentTabsMenu():closeDocumentTabsMenu(true);
 $('#documentTabsMenuToggle').addEventListener('keydown',ev=>{if(ev.key==='ArrowDown'){ev.preventDefault();openDocumentTabsMenu();$('#documentTabsMenuList button')?.focus()}});
 $('#documentTabsMenuClose').onclick=()=>closeDocumentTabsMenu(true);
 $('#documentTabsMenuSettings').onclick=()=>{
- compactMenuShow('settings');
- if(!app.editingId)$('#compactMenuContent input:checked')?.focus({preventScroll:true});
+ if(blockMobileRichTextAction())return;
+ if(app.editingId){toast('Заверши текущую правку, чтобы открыть настройки');return}
+ showHome('settings');
+ $('#homeSettingsTitle').focus();
 };
 $('#documentTabsMenuAdd').onclick=()=>{closeDocumentTabsMenu(true);openTabPicker()};
-$('#documentTabsMenuFigma').onclick=()=>{closeDocumentTabsMenu(true);figmaExchange.exportFile()};
+$('#documentTabsMenuExport').onclick=()=>{
+ if(blockMobileRichTextAction()||app.editingId)return;
+ closeDocumentTabsMenu(true);showInspector('document');
+ $('#documentExport').open=true;$('#documentExport').scrollIntoView({block:'nearest'});
+};
 $('#documentTabsMenuList').onclick=async ev=>{
  const row=ev.target.closest('[data-mobile-tab-id]');if(!row)return;
  if(ev.target.closest('[data-mobile-tab-close]')){await closeDocumentTab(row.dataset.mobileTabId);return}
@@ -7105,7 +7163,7 @@ async function deleteProject(id){
   if(removed.has(documentTabSession.activeId))documentTabSession.activeId='home';
   if(app.doc?.projectId===id)app.doc=null;
   if(app.currentProjectId===id){useProjectId(app.projects[0].id);showHome('workspace')}
-  renderDocumentTabs();renderLibrary();if(!homeVisible())updateProjectBadge();toast('Проект удалён');
+  renderDocumentTabs();renderLibrary();toast('Проект удалён');
  }catch(error){console.error(error);toast('Не удалось удалить проект; данные сохранены')}
  finally{deletingProjectId=null;projectOperation=false}
 }
@@ -7265,7 +7323,7 @@ let mobileNudgeMeasureDoc=null,mobileNudgeMeasureTimer=null;
 function mobileNudgeClearMeasurements(){clearTimeout(mobileNudgeMeasureTimer);mobileNudgeMeasureTimer=null;mobileNudgeMeasureDoc=null}
 function mobileNudgeSync(){
  const panel=$('#mobileNudge');if(!panel)return;
- const blockers=['mobilePropertyUI','mobileLayersSheet','rightPanel','mobileSeriesSheet','shapeTray','assetsPopover','selectionMenu','historyPopover','editorProjectMenu','mobileLayerActionMenu','fillPopover','boundaryFloatingPanel','inkPopover','textModeMenu','documentTabsMenu','shade'];
+ const blockers=['mobilePropertyUI','mobileLayersSheet','rightPanel','mobileSeriesSheet','shapeTray','assetsPopover','selectionMenu','historyPopover','mobileLayerActionMenu','fillPopover','boundaryFloatingPanel','inkPopover','textModeMenu','documentTabsMenu','shade'];
  const blocked=blockers.some(id=>{const el=$('#'+id);return el&&el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none'&&(id!=='mobilePropertyUI'||el.children.length)});
  const show=!app.mobileRichText&&mobileV36Small()&&app.doc&&!homeVisible()&&!$('#app').classList.contains('hidden')&&picked().some(e=>isLayerVisible(e)&&!e.isFxRegion)&&!app.cropMode&&!app.editingId&&!blocked;
  panel.classList.toggle('hidden',!show);
@@ -7280,7 +7338,7 @@ function mobileNudgeSync(){
  panel.querySelectorAll('button').forEach(b=>b.disabled=!picked().some(e=>!isLayerLocked(e)));
 }
 const mobileNudgeObserver=new MutationObserver(()=>mobileNudgeSync());
-for(const id of ['app','homeScreen','mobilePropertyUI','mobileLayersSheet','rightPanel','mobileSeriesSheet','shapeTray','assetsPopover','selectionMenu','historyPopover','editorProjectMenu','mobileLayerActionMenu','fillPopover','boundaryFloatingPanel','inkPopover','textModeMenu','documentTabsMenu','shade']){
+for(const id of ['app','homeScreen','mobilePropertyUI','mobileLayersSheet','rightPanel','mobileSeriesSheet','shapeTray','assetsPopover','selectionMenu','historyPopover','mobileLayerActionMenu','fillPopover','boundaryFloatingPanel','inkPopover','textModeMenu','documentTabsMenu','shade']){
  const el=$('#'+id);if(el)mobileNudgeObserver.observe(el,{attributes:true,attributeFilter:['class'],childList:id==='mobilePropertyUI'});
 }
 // Browser chrome and the on-screen keyboard can change VisualViewport without
@@ -7522,7 +7580,7 @@ function mobileFontHeight(){
   const vv=window.visualViewport,top=vv?.offsetTop||0;
   const bottom=Math.min(sheet.parentElement.getBoundingClientRect().bottom,(vv?.offsetTop||0)+(vv?.height||innerHeight));
   sheet.style.transform=`translateY(-${Math.max(0,sheet.parentElement.getBoundingClientRect().bottom-bottom)}px)`;
-  const header=$('#app .topbar')?.getBoundingClientRect().bottom||top;
+  const header=$('.stage-toolbar').getBoundingClientRect().bottom||top;
   const available=Math.max(0,bottom-Math.max(top,header)-8);
   sheet.style.setProperty('--font-height',Math.min((vv?.height||innerHeight)*.78,available)+'px');
  }
@@ -9308,7 +9366,7 @@ function mobileTopPanel(){
  if($('#rightPanel').classList.contains('open'))return ()=>hideInspector();
  const overlay=Object.entries(mobileOverlayNodes()).find(([key,el])=>!['layers','inspector'].includes(key)&&!el.classList.contains('hidden'));
  if(overlay)return ()=>{overlay[1].classList.add('hidden');syncMobileOverlayState()};
- for(const id of ['editorProjectMenu','textModeMenu','mobileLayerActionMenu']){const el=$('#'+id);if(el&&!el.classList.contains('hidden'))return ()=>el.classList.add('hidden')};
+ for(const id of ['textModeMenu','mobileLayerActionMenu']){const el=$('#'+id);if(el&&!el.classList.contains('hidden'))return ()=>el.classList.add('hidden')};
  if(app.marqueeTool&&!app.mobileSelectionMenuDismissed)return ()=>{app.mobileSelectionMenuDismissed=true;updateSelectionToolbar()};
  if(app.inkTool)return ()=>inkStop();
  if(!$('#inkPopover').classList.contains('hidden'))return ()=>{inkStop();$('#inkPopover').classList.add('hidden')};
@@ -9322,9 +9380,6 @@ function mobileBack(){
  if(homeVisible())return false;
  if(mobileImeVisible){mobileTextPaint.cancel();mobileImeVisible=false;const focused=document.activeElement;if(focused?.matches('input,textarea,select'))focused.blur();return true}
  const panel=mobileTopPanel();
- if(!$('#editorProjectMenu').classList.contains('hidden')&&compactMenuPage==='settings'){
-  $('#editorProjectMenu').classList.add('hidden');return true;
- }
  if(panel&&(!$('#documentTabsMenu').classList.contains('hidden')||$$('.dialog:not(.hidden)').length)){panel();return true}
  if(panel&&(['colorEdit','effectSettings'].includes(mobileV36State.sub)||mobileV36State.tool==='paint'||mobileV36State.tool==='format'&&mobileV36State.sub)){panel();return true}
  if(app.editingId)closeInlineText();
@@ -9756,7 +9811,7 @@ const boundaryCloseText=closeInlineText;
 closeInlineText=function(cancel=false){boundaryCloseText(cancel);$('#inlineText').classList.remove('boundary-inline-editor');boundaryRefreshPanel()};
 const boundaryOldInspector=refreshInspector;
 refreshInspector=function(){boundaryOldInspector();const e=active();if(e?.textMode==='boundary'){
- const root=$('#inspector'),sect=document.createElement('section');sect.className='ins-section boundary-inspector';sect.innerHTML=`<h3>Текст вдоль границ</h3>${boundaryControls(e)}`;root.appendChild(sect);boundaryAttachControls(sect)
+ const root=$('#inspectorContent'),sect=document.createElement('section');sect.className='ins-section boundary-inspector';sect.innerHTML=`<h3>Текст вдоль границ</h3>${boundaryControls(e)}`;root.appendChild(sect);boundaryAttachControls(sect)
  }boundaryRefreshPanel();};
 const boundaryOldSetSelected=setSelected;
 setSelected=function(...args){const result=boundaryOldSetSelected(...args);if(active()?.textMode!=='boundary')boundaryPanelOpen=false;boundaryRefreshPanel();return result};
@@ -9820,11 +9875,11 @@ new MutationObserver(()=>unifyColorControls()).observe(document.body,{subtree:tr
 
 // Stage 12: track asynchronous inputs without replacing tab or history algorithms.
 function exportPNG(...args){if(blockMobileRichTextAction())return;return workspaceBarrier.track(zipOriginal_exportPNG(...args))}
-async function importJSON(file){
+async function importJSON(file,projectId=app.currentProjectId){
  if(projectImportBlocked())return;
  if($('#figmaExchangeDialog').open){toast('Заверши или отмени текущую операцию с Figma');return}
  jsonImportPending=true;
- try{await workspaceBarrier.track(zipOriginal_importJSON(file))}
+ try{await workspaceBarrier.track(zipOriginal_importJSON(file,projectId))}
  finally{jsonImportPending=false}
 }
 let fontImports=Promise.resolve();
@@ -9927,6 +9982,13 @@ const zipBackupUI=installBackupUI({
   return [...verified.warnings,...diagnostics.warnings.map(item=>item.code+' ('+item.path+')')];
  }
 });
+
+$('#documentZipExportBtn').onclick=event=>{
+ const projectId=app.doc?.projectId;
+ if(projectId)return zipBackupUI.openCreate({opener:event.currentTarget,projectId});
+};
+$('#homeZipExportBtn').onclick=event=>zipBackupUI.openCreate({opener:event.currentTarget});
+$('#homeZipImportBtn').onclick=event=>zipBackupUI.openRestore(event.currentTarget);
 
 // Property handlers also include their asynchronous image decoding.
 for(const selector of ['#projectCoverInput','#resourceInput']){const node=$(selector),handler=node.onchange;node.onchange=(...args)=>workspaceBarrier.track(handler(...args))}

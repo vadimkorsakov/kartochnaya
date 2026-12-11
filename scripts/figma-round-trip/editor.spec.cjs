@@ -37,6 +37,7 @@ async function fixture(kind = 'card', title = incoming, family = 'Nimbus Sans', 
 }
 
 async function chooseFile(page, buffer) {
+  await page.locator('[data-home-nav=export]').click();
   const [dialog] = await Promise.all([
     page.waitForEvent('filechooser'), page.locator('#projectFigmaImportBtn').click(),
   ]);
@@ -72,7 +73,7 @@ for (const location of ['library', 'editor']) {
     await openLibraryDocument(page, original.id);
     await addShape(page);
     const originalTab = page.locator(`[data-tab-id="${original.id}"]`);
-    if (location === 'library') await page.locator('#brandHomeBtn').click();
+    if (location === 'library') await page.locator('#documentTabsHome').click();
     const target = page.locator(location === 'library' ? '#projectGrid' : '#stageScroller');
     const project = { id: 'json-project', name: 'Проект из JSON' };
     const document = { id: 'json-doc', projectId: project.id, title: 'Документ из JSON', type: 'template',
@@ -147,7 +148,7 @@ test('image, SVG and internal resource drops still reach their editing tools', a
   await expect(page.locator('#shapeSaveName')).toHaveValue('drop-shape');
   await page.locator('#shapeSaveConfirm').click();
   await expect(page.locator('#toast')).toContainText('Фигура добавлена');
-  await page.locator('#brandHomeBtn').click();
+  await page.locator('#documentTabsHome').click();
   await page.locator('[data-filter=resource]').click();
   await dropFiles(page.locator('#projectGrid'), [png]);
   await expect(page.locator('#toast')).toContainText('Добавлено ресурсов: 1');
@@ -202,6 +203,7 @@ test('one Figma package imports as a card and as a reusable independent template
   const matching = (await records(page, 'docs')).filter(doc => doc.title === 'Заготовка из Figma');
   expect(matching.map(doc => doc.type).sort()).toEqual(['card', 'template']);
   const template = matching.find(doc => doc.type === 'template');
+  await page.locator('[data-home-nav=workspace]').click();
   await page.locator('[data-filter=template]').click();
   await page.locator(`[data-docid="${template.id}"] [data-projectact=card]`).click();
   await expect.poll(async () => (await records(page, 'docs')).filter(doc => doc.type === 'card' && /Заготовка/.test(doc.title)).length).toBe(2);
@@ -229,12 +231,12 @@ test('a Figma series imports as one template and exports all canvases for a seco
   const [template] = await imported();
   expect(template.type).toBe('template');
   expect(template.slides.map(s => s.label)).toEqual([title, 'Второй холст']);
+  await page.locator('[data-home-nav=workspace]').click();
   await openLibraryDocument(page, template.id);
   await page.locator('#seriesSidebarList [data-side-slide="1"]').click();
   await expect(page.locator('#sizeLabel')).toHaveText('420 × 300 px');
 
-  await page.locator('#libraryBtn').click();
-  await page.getByRole('button', { name: 'Экспорт в Figma' }).click();
+  await page.locator('#figmaExportBtn').click();
   const scope = page.locator('#figmaExchangeScopeSelect');
   await expect(scope).toBeEnabled();
   await scope.selectOption('series');
@@ -318,7 +320,7 @@ test('system font catalog is lazy, persists exact font references and transfers 
     const referenceDoc = (await records(receiving,'docs')).find(record => record.title.endsWith('(импорт)'));
     await openLibraryDocument(receiving,referenceDoc.id);
     await expect(receiving.locator('#toast')).toContainText('Используется Roboto');
-    await receiving.locator('#brandHomeBtn').click();
+    await receiving.locator('#documentTabsHome').click();
     await receiving.locator('#jsonInput').setInputFiles({ name: 'portable.json', mimeType: 'application/json', buffer: bytes });
     await expect.poll(async () => (await records(receiving,'fonts')).map(record => record.source)).toEqual(['project-local']);
     const newImport = record => record.id !== referenceDoc.id && record.title.endsWith('(импорт)');
@@ -352,7 +354,7 @@ test('library imports into another project, persists and edits a clipped native 
     (await readFile(path.join(root, 'tests/fixtures/sample.png'))).toString('base64'));
   expect((await records(page, 'docs')).find(doc => doc.id === old[0].id)).toEqual(old[0]);
   await page.locator('#figmaExchangeConfirm').click();
-  await expect(page.locator('#projectTitle')).toContainText(incoming);
+  await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-label')).toContainText(incoming);
   await page.reload();
   await expect(page.locator('#activeProjectName')).toHaveText('Проект 1');
   await page.locator('[data-filter=card]').click();
@@ -378,8 +380,7 @@ test('library imports into another project, persists and edits a clipped native 
   await expect.poll(async () => (await records(page, 'docs')).find(doc => doc.id === copy.id).elements[1].text).toContain(change);
   const edited = await exportPNG(page);
   expect(darkPixels(edited.image, 61, 110)).toBe(0);
-  await page.locator('#libraryBtn').click();
-  await page.getByRole('button', { name: 'Экспорт в Figma' }).click();
+  await page.locator('#figmaExportBtn').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#figmaExchangeConfirm').click()]);
   expect(download.suggestedFilename()).toMatch(/\.kartofx$/);
   expect(await download.failure()).toBeNull();
@@ -427,7 +428,8 @@ test('mobile file chooser handles bad packages, cancellation, repeat template im
   expect(copies.map(doc => doc.elements[1].fontFamily).sort()).toEqual(['Nimbus Sans', 'Roboto']);
   await page.getByRole('button', { name: 'Открыть документ' }).click();
   await page.locator('#documentTabsMenuToggle').click();
-  await page.getByRole('button', { name: 'Экспорт в Figma' }).click();
+  await page.locator('#documentTabsMenuExport').click();
+  await page.locator('#figmaExportBtn').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать .kartofx' }).click()]);
   const { decodeExchange } = await import('../../src/exchange/index.mjs');
   const { value } = decodeExchange(new Uint8Array(await readFile(await download.path())));
@@ -457,7 +459,8 @@ test('mobile import and re-export use bundled Roboto offline', async ({ page, co
   await save(page);
   await page.getByRole('button', { name: 'Открыть документ' }).click();
   await page.locator('#documentTabsMenuToggle').click();
-  await page.getByRole('button', { name: 'Экспорт в Figma' }).click();
+  await page.locator('#documentTabsMenuExport').click();
+  await page.locator('#figmaExportBtn').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать .kartofx' }).click()]);
   const output = decodeExchange(await readFile(await download.path())).value;
   const updated = output.documents[0].slides[0].nodes[1].text;
@@ -478,7 +481,7 @@ test('image copies survive repeated import from open document tabs without reloa
   await openHome(page);
   const baseline = await records(page, 'docs');
   await openLibraryDocument(page, baseline[0].id);
-  await page.locator('#brandHomeBtn').click();
+  await page.locator('#documentTabsHome').click();
   await chooseFile(page, images);
   await save(page);
   await page.getByRole('button', { name: 'Открыть документ' }).click();
@@ -487,7 +490,7 @@ test('image copies survive repeated import from open document tabs without reloa
   const x = page.locator('#inspector input[data-key="x"]');
   await x.fill('285');
   await x.press('Enter');
-  await page.locator('#brandHomeBtn').click();
+  await page.locator('#documentTabsHome').click();
   await chooseFile(page, images);
   await ready(page);
   await page.locator('#figmaExchangeCancel').click();

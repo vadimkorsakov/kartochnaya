@@ -7,10 +7,11 @@ test('editor creates an independent card and activates its new tab while retaini
  const template=await exportedDocument(page);
  expect(template.type).toBe('template');
  expect(template.elements).toHaveLength(1);
- await expect(page.locator('#newCardBtn')).toBeVisible();
- await page.locator('#newCardBtn').click();
+ await page.keyboard.press('Escape');
+ await expect(page.locator('#inspector [data-action=makeCard]')).toBeVisible();
+ await page.locator('#inspector [data-action=makeCard]').click();
 
- await expect(page.locator('#typeChip')).toHaveText('КАРТОЧКА');
+ await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-type')).toHaveText('▣');
  await expect(page.locator('#documentTabsScroll .document-tab')).toHaveCount(2);
  const card=await exportedDocument(page);
  expect(card.id).not.toBe(template.id);
@@ -23,7 +24,7 @@ test('editor creates an independent card and activates its new tab while retaini
  await addShape(page);
  expect((await exportedDocument(page)).elements).toHaveLength(2);
  await page.locator(`[data-tab-id="${template.id}"]`).click();
- await expect(page.locator('#typeChip')).toHaveText('ШАБЛОН');
+ await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-type')).toHaveText('▧');
  expect((await exportedDocument(page)).elements).toHaveLength(1);
  await page.locator(`[data-tab-id="${card.id}"]`).click();
  expect((await exportedDocument(page)).elements).toHaveLength(2);
@@ -47,7 +48,7 @@ test('the inspector create-card action also opens the new document tab',async({p
  const source=await exportedDocument(page);
  await expect(page.locator('#inspector [data-action="makeCard"]')).toBeVisible();
  await page.locator('#inspector [data-action="makeCard"]').click();
- await expect(page.locator('#typeChip')).toHaveText('КАРТОЧКА');
+ await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-type')).toHaveText('▣');
  const created=await exportedDocument(page);
  expect(created.type).toBe('card');
  expect(created.id).not.toBe(source.id);

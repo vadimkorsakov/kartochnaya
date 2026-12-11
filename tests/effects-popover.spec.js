@@ -59,7 +59,7 @@ test('popover switches, is anchored on the left and closes outside without losin
   expect(b.x + b.width).toBeLessThan(a.x);
   await show(page, 'fx-1'); await expect(page.locator('#fxPopoverTitle')).toHaveText('Внешняя тень');
   await expect(page.locator('#fxPopover')).toHaveCount(1); await expect(popover(page).locator('[data-fx-field="fx-0"]')).toHaveCount(0);
-  await page.locator('#projectTitle').click(); await expect(popover(page)).toBeHidden();
+  await page.locator('#rightPanel .panel-head').click(); await expect(popover(page)).toBeHidden();
   await expect(page.locator('#layers [data-layer="text"]')).toHaveClass(/selected/);
 });
 
@@ -178,13 +178,13 @@ test('selection, document navigation, section collapse and mobile breakpoint clo
   await page.locator('#layers [data-layer="text"] .layer-name').click(); await show(page, 'fx-0');
   await page.locator('[data-ins-section="Эффекты"]').click(); await expect(popover(page)).toBeHidden();
   await page.locator('[data-ins-section="Эффекты"]').click(); await show(page, 'fx-0');
-  await page.locator('#brandHomeBtn').click(); await expect(popover(page)).toBeHidden();
+  await page.locator('#documentTabsHome').click(); await expect(popover(page)).toBeHidden();
   await page.locator('#homeEditorBtn').click(); await show(page, 'fx-0');
   await page.setViewportSize({ width: 390, height: 844 }); await expect(popover(page)).toBeHidden();
 });
 
 test('mobile effects still use the bottom sheet and its existing parameter controls', async ({ page }) => {
-  const doc = await open(page); await page.locator('#brandHomeBtn').click();
+  const doc = await open(page); await page.locator('#documentTabsHome').click();
   await page.setViewportSize({ width: 390, height: 844 }); await openLibraryDocument(page, doc.id);
   await page.locator('#mobileContext [data-mobile="effects"]').click();
   await expect(page.locator('.mp-sheet')).toBeVisible();
@@ -214,7 +214,7 @@ test('chooser floats outside inspector without resizing sections; closing is rea
   expect(await chooser.evaluate(p => p.scrollHeight > p.clientHeight)).toBe(true);
   await add.click(); await expect(chooser).toBeHidden();
   await add.click(); await page.keyboard.press('Escape'); await expect(chooser).toBeHidden(); await expect(add).toBeFocused();
-  await add.click(); await page.locator('#projectTitle').click(); await expect(chooser).toBeHidden();
+  await add.click(); await page.locator('#rightPanel .panel-head').click(); await expect(chooser).toBeHidden();
   expect(await exportedDocument(page)).toEqual(before); expect(await history(page)).toBe(h);
   await page.setViewportSize({ width: 800, height: 420 });
   await add.click(); await expect(chooser).toBeVisible(); await contained(page, chooser);

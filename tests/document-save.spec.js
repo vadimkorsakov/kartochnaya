@@ -516,8 +516,8 @@ test("F05 A → A held flushes share one real transaction", async ({ page }) => 
   await expect
     .poll(() => page.evaluate(() => saveAudit.releases.length))
     .toBe(1);
-  await page.locator("#brandHomeBtn").click();
-  await page.locator("#brandHomeBtn").click();
+  await page.locator("#documentTabsHome").click();
+  await page.locator("#documentTabsHome").click();
   expect(docWrites(await audit(page))).toBe(1);
   expect((await audit(page)).commits).toHaveLength(0);
   await expect(page.locator("#saveStatus")).toHaveText("Сохраняем…");
@@ -694,15 +694,16 @@ test('emergency export preserves failed open tabs and project data; штатны
   expect(copy.documents.find(d => d.id === y.id).elements).toHaveLength(1);
   expect(copy.documents).toHaveLength(3);
   await page.evaluate(() => { IDBDatabase.prototype.transaction = emergencyTransaction; saveAudit.fail = false; });
-  await page.locator('#brandHomeBtn').click();
+  await page.locator('#documentTabsHome').click();
   await expect(page.locator('#homeScreen')).toBeVisible();
   const before = await records(page, 'projects');
   expect(copy.project.resources).toEqual(before.find(p => p.id === copy.project.id).resources);
   expect(copy.project.resourceFolders).toEqual(before.find(p => p.id === copy.project.id).resourceFolders);
   expect(copy.fonts).toHaveLength(1);
   expect(copy.fonts).toEqual(await records(page, 'fonts'));
+  await page.locator('[data-home-nav=export]').click();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Импорт проекта JSON', exact: true }).click();
+  await page.getByRole('button', { name: 'Импорт JSON', exact: true }).click();
   await (await chooser).setFiles({ name: 'emergency.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(copy)) });
   await expect(page.locator('#toast')).toContainText('Импортировано проектов: 1');
   expect(await records(page, 'projects')).toHaveLength(before.length + 1);
@@ -764,9 +765,9 @@ test('emergency action disappears after the failed document saves normally', asy
   await page.evaluate(() => saveAudit.fail = true);
   await addShape(page);
   await expect(page.locator('#emergencyExportBtn')).toBeVisible();
-  await page.locator('#backupsBtn').click();
-  await expect(page.locator('#toast')).toContainText('Сохранение не подтверждено');
-  await expect(page.locator('#zipBackupDialog')).not.toBeVisible();
+  await page.locator('#documentZipExportBtn').click();
+  await expect(page.locator('#zipStatus')).toContainText('Сохранение и создание копии не подтверждены');
+  await page.locator('#zipCancel').click();
   await page.evaluate(() => saveAudit.fail = false);
   await addShape(page); await saved(page);
   await expect(page.locator('#emergencyExportBtn')).toBeHidden();

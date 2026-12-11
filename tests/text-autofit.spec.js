@@ -332,11 +332,12 @@ test('large Russian paste fits in ink geometry and hidden spaces retain native o
 test('My Fonts still imports a custom face and selecting it refits the layer',async({page})=>{
  await drawTextFrame(page,'WWWWWWWWWWWW');
  const initial=await model(page);
- await page.locator('#libraryBtn').click();
- await page.locator('#editorProjectMenu [data-compact-page=fonts]').click();
- await expect(page.getByRole('button',{name:'Добавить шрифты'})).toBeVisible();
+ await page.locator('#documentTabsHome').click();
+ await page.locator('[data-home-nav=fonts]').click();
+ await expect(page.locator('#uploadFontBtn')).toBeVisible();
  await page.locator('#fontInput').setInputFiles(fixturePath('fonts/DejaVuSerif.ttf'));
  await expect(page.locator('#toast')).toContainText('Загружено начертаний: 1');
+ await page.locator('#homeEditorBtn').click();
  await page.locator('#inspector [data-font-open]').click();
  await page.locator('#inspector [data-font-option="DejaVu Serif"]').click();
  const fitted=await model(page);

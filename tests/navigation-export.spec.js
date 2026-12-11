@@ -1,0 +1,175 @@
+const { readFile } = require('node:fs/promises');
+const { test, expect, openHome, createDocument, records, downloadBytes } = require('./helpers');
+const { PNG } = require('pngjs');
+
+const section = (page, name) => page.locator(`[data-home-nav="${name}"]`);
+const exportProject = page => page.getByLabel('Проект', { exact: true });
+const exportDocument = page => page.getByLabel('Документ', { exact: true });
+
+async function chooseFile(page, button, name, buffer, mimeType) {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator(button).click()]);
+  await chooser.setFiles({ name, buffer, mimeType });
+}
+
+async function makeSeries(page) {
+  await createDocument(page, 'Серия W6', 320, 240);
+  await page.locator('#seriesSidebarAdd').click();
+  await page.locator('#seriesNewWidth').fill('410');
+  await page.locator('#seriesNewHeight').fill('510');
+  await page.locator('#seriesCreateBlank').click();
+  await expect(page.locator('#sizeLabel')).toHaveText('410 × 510 px');
+}
+
+function checkLayout(page) {
+  return page.evaluate(() => {
+    const row = document.querySelector('#documentTabs').getBoundingClientRect();
+    const workspace = document.querySelector('#app > .app-body').getBoundingClientRect();
+    return workspace.top - row.bottom;
+  });
+}
+
+test('editor exports the active canvas, complete JSON document and scoped ZIP using the existing formats', async ({ page }) => {
+  await openHome(page);
+  await makeSeries(page);
+  expect(await checkLayout(page)).toBeCloseTo(0);
+  await expect(page.locator('#app .topbar')).toHaveCount(0);
+  await expect(page.locator('#inspector > :first-child')).toHaveAttribute('id', 'documentExport');
+  await expect(page.locator('#saveStatus')).toBeVisible();
+
+  await page.locator('#exportBtn').click();
+  await expect(page.locator('[data-series-export]:checked')).toHaveCount(2);
+  await page.locator('#seriesCheckActive').click();
+  await expect(page.locator('[data-series-export]:checked')).toHaveAttribute('data-series-export', '1');
+  const png = PNG.sync.read((await downloadBytes(page, '#seriesExportConfirm')).bytes);
+  expect([png.width, png.height]).toEqual([410, 510]);
+
+  const json = JSON.parse((await downloadBytes(page, '#documentJsonExportBtn')).bytes);
+  expect(json.format).toBe('kartochnaya-v1');
+  expect(json.document.activeSlideIndex).toBe(1);
+  expect(json.document.slides.map(slide => slide.width)).toEqual([320, 410]);
+
+  await page.locator('#documentZipExportBtn').click();
+  await expect(page.locator('[name=zipScope][value=selected]')).toBeChecked();
+  await expect(page.locator('[data-zip-project]:checked')).toHaveAttribute('data-zip-project', json.document.projectId);
+  const { readBackup } = await import('../src/backup/archive.mjs');
+  const archive = await readBackup((await downloadBytes(page, '#zipConfirm')).bytes);
+  expect(archive.manifest.scope).toBe('selected-projects');
+  expect(archive.data.projects.map(project => project.id)).toEqual([json.document.projectId]);
+  expect(archive.data.docs.find(doc => doc.id === json.document.id).slides).toHaveLength(2);
+});
+
+test('home uses the chosen project and document for file exchange without switching tabs', async ({ page }) => {
+  const { decodeExchange } = await import('../src/exchange/index.mjs');
+  await openHome(page);
+  await makeSeries(page);
+  await page.locator('#documentTabsHome').click();
+  await page.locator('#createProjectBtn').click();
+  await expect(page.locator('#activeProjectName')).toHaveText('Проект 1');
+  await createDocument(page, 'Второй проект');
+  await page.locator('#documentTabsHome').click();
+  await expect(page.locator('.home-nav-item span')).toHaveText(['Проекты', 'Мои шрифты', 'Экспорт', 'Резервные копии', 'Настройки']);
+  await expect(page.locator('#homeWorkspacePane .home-shortcuts button')).toHaveText('+ Проект');
+  await section(page, 'export').click();
+  await expect(section(page, 'export')).toHaveAttribute('aria-current', 'page');
+  const projects = await records(page, 'projects');
+  const first = projects.find(project => project.name === 'Мой проект');
+  const second = projects.find(project => project.name === 'Проект 1');
+  await exportProject(page).selectOption(first.id);
+  await expect(page.locator('#homeFigmaExportBtn')).toBeDisabled();
+  await exportDocument(page).selectOption({ label: 'Серия W6 · Шаблон' });
+  await page.locator('#homeFigmaExportBtn').click();
+  await expect(page.locator('#figmaExchangeItems li')).toHaveCount(1);
+  await expect(page.locator('#figmaExchangeItems')).toContainText('410 × 510');
+  await page.locator('#figmaExchangeScopeSelect').selectOption('series');
+  await expect(page.locator('#figmaExchangeItems li')).toHaveCount(2);
+  const figma = (await downloadBytes(page, '#figmaExchangeConfirm')).bytes;
+  expect(decodeExchange(figma).value.documents[0].slides.map(slide => slide.width)).toEqual([320, 410]);
+  const json = (await downloadBytes(page, '#homeJsonExportBtn')).bytes;
+  expect(JSON.parse(json).document.title).toBe('Серия W6');
+  const projectJson = JSON.parse((await downloadBytes(page, '#homeProjectJsonExportBtn')).bytes);
+  expect(projectJson.format).toBe('kartochnaya-project-v1');
+  expect(projectJson.project.id).toBe(first.id);
+  expect(projectJson.documents.some(doc => doc.title === 'Второй проект')).toBe(false);
+
+  await exportProject(page).selectOption(second.id);
+  await chooseFile(page, '#projectFigmaImportBtn', 'series.kartofx', figma, 'application/zip');
+  await expect(page.locator('#figmaExchangeProject')).toHaveValue(second.id);
+  await page.locator('#figmaExchangeConfirm').click();
+  await expect(page.locator('#figmaExchangeStatus')).toContainText('Создано документов — 1.');
+  await page.locator('#figmaExchangeCancel').click();
+
+  await page.locator('#homeZipExportBtn').click();
+  await expect(page.locator('[name=zipScope][value=workspace]')).toBeChecked();
+  const zip = (await downloadBytes(page, '#zipConfirm')).bytes;
+  await page.locator('#zipCancel').click();
+  await page.locator('#homeZipImportBtn').click();
+  await chooseFile(page, '#zipOpen', 'workspace.zip', zip, 'application/zip');
+  await expect(page.locator('#zipStatus')).toContainText('Проверка пройдена');
+  await page.locator('#zipConfirm').click();
+  await expect(page.locator('#zipStatus')).toContainText('копии проектов добавлены');
+  await page.locator('#zipCancel').click();
+
+  await section(page, 'export').click();
+  await exportProject(page).selectOption(second.id);
+  await chooseFile(page, '#projectJsonImportBtn', 'series.json', json, 'application/json');
+  await expect(page.locator('#homeWorkspacePane')).toBeVisible();
+  expect((await records(page, 'docs')).find(doc => doc.title === 'Серия W6 (импорт)' && doc.projectId === second.id).slides).toHaveLength(2);
+  await expect(page.locator('#documentTabsScroll [role=tab]')).toHaveCount(2);
+  await page.locator('#homeEditorBtn').click();
+  await expect(page.locator('#documentTabsScroll [aria-selected=true]')).toContainText('Второй проект');
+});
+
+test('file drop still imports JSON at home and in the editor and routes ZIP to checked restore', async ({ page }) => {
+  const { createBackup } = await import('../src/backup/archive.mjs');
+  await openHome(page);
+  const json = await readFile(require.resolve('./fixtures/linked-document.json'), 'utf8');
+  const drop = async (target, name, mimeType, bytes) => {
+    const transfer = await page.evaluateHandle(({name,mimeType,bytes}) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([new Uint8Array(bytes)], name, { type:mimeType }));
+      return transfer;
+    }, {name,mimeType,bytes:[...bytes]});
+    await page.locator(target).dispatchEvent('drop', { dataTransfer: transfer });
+  };
+  await drop('#homeWorkspacePane', 'drop.json', 'application/json', Buffer.from(json));
+  await expect(page.locator('#toast')).toContainText('Документ импортирован');
+  await createDocument(page, 'Проверка перетаскивания');
+  await drop('#stageScroller', 'drop.json', 'application/json', Buffer.from(json));
+  await expect(page.locator('#documentTabsScroll [role=tab]')).toHaveCount(2);
+
+  const data = Object.fromEntries(await Promise.all(['projects','docs','fonts','settings'].map(async name => [name,await records(page,name)])));
+  const archive = await createBackup(data);
+  await drop('#stageScroller', 'drop.zip', 'application/zip', archive.bytes);
+  await expect(page.locator('#zipStatus')).toContainText('Проверка пройдена');
+  await page.locator('#zipCancel').click();
+  await expect(page.locator('#app')).toBeVisible();
+});
+
+test.describe('mobile navigation', () => {
+  test.use({ viewport:{width:360,height:640}, isMobile:true, hasTouch:true });
+
+  test('document properties and all home tools remain available', async ({ page }) => {
+    await openHome(page);
+    await createDocument(page, 'Мобильный макет');
+    expect(await checkLayout(page)).toBeCloseTo(0);
+    await expect(page.locator('#historyToggle')).toBeVisible();
+    await page.locator('#documentTabsMenuToggle').tap();
+    await page.locator('#documentTabsMenuExport').tap();
+    for (const id of ['exportBtn','figmaExportBtn','documentJsonExportBtn','documentZipExportBtn'])
+      await expect(page.locator('#'+id)).toBeVisible();
+    await expect(page.locator('#inspector [data-action=makeCard]')).toBeVisible();
+    const png = PNG.sync.read((await downloadBytes(page, '#exportBtn')).bytes);
+    expect([png.width, png.height]).toEqual([320, 240]);
+    await page.locator('#closePanelBtn').tap();
+    await page.locator('#documentTabsHome').tap();
+    for (const name of ['workspace','fonts','export','data','settings']) {
+      const button = section(page,name);
+      await button.tap();
+      await expect(button).toHaveAttribute('aria-current','page');
+    }
+    await expect(page.getByRole('group',{name:'Мобильный редактор текста'})).toBeVisible();
+    await expect(page.locator('#editorBuildInfo')).toContainText('КАРТОЧНАЯ');
+    await page.locator('#homeEditorBtn').tap();
+    await expect(page.locator('#documentTabsMenuLabel')).toHaveText('Мобильный макет');
+  });
+});

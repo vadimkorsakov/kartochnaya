@@ -84,8 +84,8 @@ test('release from the editor and wizard creates independent graphs for every ca
   const original = await savedDocument(page, 'Linked template series', payload.documents[1].elements.length);
   const before = new Set((await records(page, 'docs')).map(d => d.id));
   await openLibraryDocument(page, original.id);
-  await page.locator('#newCardBtn').click();
-  await expect(page.locator('#typeChip')).toHaveText('КАРТОЧКА');
+  await page.locator('#inspector [data-action=makeCard]').click();
+  await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-type')).toHaveText('▣');
   const first = await exportedDocument(page);
   expect(first.activeSlideIndex).toBe(0);
   await switchSlide(page, 1);

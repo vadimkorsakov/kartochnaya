@@ -51,6 +51,15 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox
       - run: npx playwright test -c scripts/figma-round-trip/playwright.config.cjs
       - run: npm run test:browser --prefix integrations/figma -- --preview-production
+      - name: Assemble W1–W4 acceptance files
+        run: |
+          node scripts/figma-round-trip/workflows-qa.mjs
+          (cd dist/workflows-qa && sha256sum --quiet -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: w1-w4-acceptance
+          path: dist/workflows-qa/
+          if-no-files-found: error
       - name: Assemble Desktop QA and record import timings
         run: |
           node --experimental-transform-types scripts/figma-round-trip/package.mjs

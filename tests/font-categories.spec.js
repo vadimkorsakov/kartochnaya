@@ -58,11 +58,13 @@ for (const mobile of [false, true]) test.describe(mobile ? 'font categories mobi
     }
     before = await exportedDocument(page); historyBefore = await history();
     await expect(category).toHaveValue('all');
-    await expect(category.locator('option')).toHaveText(['Все шрифты', 'Пользовательские', 'Шрифты проекта']);
+    await expect(category.locator('option')).toHaveText(['Все шрифты', 'Пользовательские', 'Системные', 'Шрифты проекта']);
     await expect(rows.filter({ hasText: 'Georgia' })).toHaveCount(1);
     await category.selectOption('custom');
     await expect(rows).toHaveCount(0);
     await expect(root).toContainText('В этой категории нет шрифтов');
+    await category.selectOption('system');
+    await expect(rows).toHaveCount(0);
     await category.selectOption('project');
     await expect(rows.filter({ hasText: 'Missing Project Font' })).toContainText('Недоступен');
     if (!mobile) await expect(rows.filter({ hasText: 'Missing Project Font' })).toBeDisabled();

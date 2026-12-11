@@ -310,7 +310,8 @@ jobs:
 
   browser:
     name: browser-shard-${{ matrix.shard }}-of-3
-    runs-on: ubuntu-latest
+    # Keep the OS packages for the recorded browser stable across the matrix.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:

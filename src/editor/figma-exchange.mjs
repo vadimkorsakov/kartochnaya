@@ -1,4 +1,4 @@
-import { planKartochnayaImport, stageKartochnayaDocuments, exchangeFontKey } from '../exchange/adapters/kartochnaya-import.mjs';
+import { estimateKartochnayaDestination, planKartochnayaImport, stageKartochnayaDocuments, exchangeFontKey } from '../exchange/adapters/kartochnaya-import.mjs';
 import { describeExchangeDiagnostic, exchangeDiagnosticLevel } from '../exchange/adapters/kartochnaya-diagnostics.mjs';
 import { createBrowserExchangeFonts } from '../exchange/adapters/browser-fonts.mjs';
 import { validateBrowserRaster } from '../exchange/adapters/browser-raster.mjs';
@@ -17,7 +17,7 @@ const errorText = {
 };
 
 export function installFigmaExchange({
-  getProjects, getFonts, getProjectId, getContext, getReservedIds, generateId,
+  getProjects, getFonts, systemFonts, getProjectId, getContext, getReservedIds, generateId,
   canImport, createExport, exportSlideCount, saveDocuments, publishDocuments, openDocument, download, report,
 }) {
   const get = id => document.getElementById(id);
@@ -34,6 +34,8 @@ export function installFigmaExchange({
   const fontFields = get('figmaExchangeFonts');
   const destination = get('figmaExchangeDestination');
   const project = get('figmaExchangeProject');
+  const documentType = get('figmaExchangeDocumentType');
+  const typeHint = get('figmaExchangeTypeHint');
   const close = get('figmaExchangeClose');
   const cancel = get('figmaExchangeCancel');
   const confirm = get('figmaExchangeConfirm');
@@ -109,6 +111,7 @@ export function installFigmaExchange({
   function reset(operation, text) {
     if (active) return;
     const session = { controller: new AbortController(), phase: 'preparing', context: getContext() };
+    session.closed = new Promise(resolve => { session.finish = resolve; });
     active = session;
     title.textContent = operation;
     status.textContent = text;
@@ -116,7 +119,7 @@ export function installFigmaExchange({
     fontFields.replaceChildren();
     showDiagnostics([]);
     destination.hidden = confirm.hidden = scope.hidden = true;
-    close.disabled = cancel.disabled = project.disabled = false;
+    close.disabled = cancel.disabled = project.disabled = documentType.disabled = false;
     cancel.textContent = 'Отмена';
     confirm.onclick = null;
     dialog.showModal();
@@ -126,9 +129,10 @@ export function installFigmaExchange({
   function dismiss() {
     if (active?.phase === 'commit') return;
     active?.controller.abort();
+    active?.finish();
     active = undefined;
     confirm.onclick = null;
-    project.onchange = scopeSelect.onchange = null;
+    project.onchange = scopeSelect.onchange = documentType.onchange = null;
     fontFields.replaceChildren();
     dialog.close();
   }
@@ -136,9 +140,15 @@ export function installFigmaExchange({
   dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
   window.addEventListener('pagehide', dismiss);
 
-  async function importFile(file) {
+  function openImport(file) {
+    if (active) { report('Завершите или отмените текущую операцию с Figma'); return; }
+    if (!canImport()) return;
     const session = reset('Импорт из Figma', 'Проверяем файл…');
-    if (!session) return;
+    void prepareImport(file, session);
+    return session.closed;
+  }
+
+  async function prepareImport(file, session) {
     const { signal } = session.controller;
     try {
       // Draw the progress state before synchronous ZIP validation.
@@ -150,7 +160,7 @@ export function installFigmaExchange({
       });
       if (!current(session)) return;
       status.textContent = 'Проверяем шрифты…';
-      const catalog = createBrowserExchangeFonts(getFonts());
+      const catalog = createBrowserExchangeFonts(getFonts(), document.fonts, systemFonts);
       const faces = new Map(), missing = [];
       await Promise.all(plan.requiredFonts.map(async font => {
         const match = await catalog.resolve(font);
@@ -159,10 +169,10 @@ export function installFigmaExchange({
       for (const font of plan.requiredFonts) if (!faces.has(exchangeFontKey(font))) missing.push(font);
       const choices = missing.length ? await catalog.choices() : [];
       if (!current(session)) return;
-      for (const { title, type, slides } of plan.documents) {
-        const dims = slides.map(({ label, width, height }) => (slides.length > 1 ? label + ' · ' : '') + width + ' × ' + height);
-        item(summary, 'li', (type === 'card' ? 'Карточка' : 'Шаблон') + ' «' + (title || 'Без названия') + '» · ' + dims.join(', '));
-      }
+      const sourceType = plan.documents[0].type;
+      documentType.options[0].hidden = plan.documents.every(doc => doc.type === sourceType);
+      documentType.value = documentType.options[0].hidden ? sourceType : 'source';
+      const getType = () => documentType.value === 'source' ? undefined : documentType.value;
       project.replaceChildren();
       for (const { id, name } of getProjects()) {
         const option = item(project, 'option', name);
@@ -170,7 +180,7 @@ export function installFigmaExchange({
       }
       project.value = getProjectId();
       destination.hidden = false;
-      const faceLabel = ({ family, style, face }) => family + ' / ' + (face ?? style);
+      const faceLabel = ({ family, label, style, face }) => (label ?? family) + ' / ' + (face ?? style);
       const selections = [];
       if (missing.length) {
         const substitutions = item(fontFields, 'details', '');
@@ -205,12 +215,33 @@ export function installFigmaExchange({
       }
       function updateConfirm() {
         confirm.disabled = !project.value || selections.some(({ selected }) => !selected);
-        showDiagnostics([...plan.diagnostics, ...selections.map(({ font, selected }) => ({
+        summary.replaceChildren();
+        let split = false;
+        for (const { title, type, slides } of plan.documents) {
+          const target = getType() ?? type;
+          const dims = slides.map(({ label, width, height }) => (slides.length > 1 ? label + ' · ' : '') + width + ' × ' + height);
+          split ||= target === 'template' && slides.length > 1;
+          item(summary, 'li', (target === 'card' ? 'Карточка' : slides.length > 1 ? 'Шаблоны' : 'Шаблон') +
+            ' «' + (title || 'Без названия') + '» · ' + dims.join(', '));
+        }
+        typeHint.hidden = !split;
+        typeHint.textContent = split ? 'Каждый холст серии станет отдельным шаблоном.' : '';
+        const diagnostics = [...plan.diagnostics, ...selections.map(({ font, selected }) => ({
           severity: 'warning', code: selected ? 'import.font-substituted' : 'import.font-missing', path: font.path,
           detail: faceLabel(font) + (selected ? ' → ' + faceLabel(choices[Number(selected)]) : ''),
-        }))]);
+        }))];
+        try {
+          const estimate = estimateKartochnayaDestination(plan, getType());
+          status.textContent = (missing.length && !choices.length ? 'Загрузите шрифт в разделе «Мои шрифты» и откройте файл снова. ' : '') +
+            `Размер после подготовки — до ${formatExchangeSize(estimate.storedBytes)}.`;
+        } catch (error) {
+          confirm.disabled = true;
+          status.textContent = describeExchangeDiagnostic(error.diagnostic);
+          diagnostics.push(error.diagnostic);
+        }
+        showDiagnostics(diagnostics);
       }
-      project.onchange = updateConfirm;
+      project.onchange = documentType.onchange = updateConfirm;
       for (const selection of selections) selection.select.onchange = () => {
         selection.selected = selection.select.value;
         updateConfirm();
@@ -219,13 +250,10 @@ export function installFigmaExchange({
       confirm.hidden = false;
       confirm.textContent = 'Импортировать';
       updateConfirm();
-      status.textContent = (missing.length && !choices.length ? 'Загрузите шрифт в разделе «Мои шрифты» и откройте файл снова. ' : '') +
-        `Размер после подготовки — до ${formatExchangeSize(plan.estimate.storedBytes)}.`;
-
       confirm.onclick = async () => {
         if (!current(session) || session.phase !== 'review' || confirm.disabled) return;
         session.phase = 'staging';
-        confirm.disabled = project.disabled = true;
+        confirm.disabled = project.disabled = documentType.disabled = true;
         for (const { font, select, selected } of selections) {
           select.disabled = true;
           faces.set(exchangeFontKey(font), choices[Number(selected)]);
@@ -238,7 +266,7 @@ export function installFigmaExchange({
           status.textContent = 'Подготавливаем редактируемые копии…';
           await new Promise(resolve => setTimeout(resolve, 0));
           const documents = await stageKartochnayaDocuments(plan, {
-            signal, projectId: id, generateId, reservedIds: getReservedIds(), faces,
+            signal, projectId: id, destinationType: getType(), generateId, reservedIds: getReservedIds(), faces,
             progress(phase, count, total) {
               if (current(session)) status.textContent = `Подготавливаем изображения ${count} из ${total}…`;
             },
@@ -302,10 +330,6 @@ export function installFigmaExchange({
     void prepare();
   }
 
-  function openImport(file) {
-    if (active) { report('Завершите или отмените текущую операцию с Figma'); return; }
-    if (canImport()) void importFile(file);
-  }
   input.onchange = () => {
     const file = input.files[0];
     input.value = '';

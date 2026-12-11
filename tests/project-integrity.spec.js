@@ -227,7 +227,7 @@ test('late resource-file decoding cannot recreate a project after its deletion',
   await expect.poll(() => page.evaluate(() => decodeControl.releases.length)).toBeGreaterThan(0);
   await removeProject(page, p.id); await expect.poll(async () => (await records(page, 'projects')).some(x => x.id === p.id)).toBe(false);
   await page.evaluate(() => { decodeControl.enabled = false; decodeControl.releases.splice(0).forEach(f => f()); });
-  await expect(page.locator('#toast')).toContainText('Недостаточно места');
+  await expect(page.locator('#toast')).toContainText('Проект или папка изменились');
   expect((await records(page, 'projects')).some(x => x.id === p.id)).toBe(false);
   await page.reload(); await expect(page.locator('#homeScreen')).toBeVisible(); expect((await records(page, 'projects')).some(x => x.id === p.id)).toBe(false);
 });

@@ -125,7 +125,7 @@ test('native resizing and mixed AUTO leading return semantic text and preserve c
   const decoded = decodeExchange(exported.bytes);
   const [textItem, shapeItem] = decoded.value.documents[0].slides[0].nodes;
   assert.equal(textItem.text.base.lineHeight, 'auto');
-  assert.ok(textItem.text.runs.some(run => run.lineHeight === 1.15));
+  assert.ok(textItem.text.runs.some(run => typeof run.lineHeight === 'number' && Math.abs(run.lineHeight - 1.15) < 1e-9));
   assert.deepEqual(shapeItem.effects.map(effect => effect.kind), ['DROP_SHADOW', 'LAYER_BLUR']);
   assert.ok(exported.diagnostics.some(warning => warning.code === 'text.fixed-box'));
   assert.ok(decoded.manifest.requiredCapabilities.includes('text.auto-line-height'));

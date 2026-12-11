@@ -1,6 +1,7 @@
 import { applyBaselineShift, applyTextCase, applyTextStyle } from '../../model/rich-text.mjs';
 import { resolveRichTextStyle, retainRichTextSizeBase } from '../../render/rich-text-layout.mjs';
 import { mobileTextStyle, mobileWholeLayerRunKeys } from '../mobile-text-style.mjs';
+import { isLineHeight, sameLineHeight } from '../../model/line-height.mjs';
 
 const limits = { fontSize: [1, 100000], letterSpacing: [-Infinity, Infinity], lineHeight: [.05, Infinity], fillOpacity: [0, 100], strokeOpacity: [0, 100], opacity: [0, 100] };
 const toggles = new Set(['bold', 'italic', 'underline', 'strikethrough']);
@@ -17,7 +18,9 @@ export function applyMobileRichFormatting(element, target, key, value, fonts) {
  if ((key === 'textColor' || key === 'fillOpacity' && range) && element.fillType === 'gradient') return element;
  const current = mobileTextStyle(element, target, key);
  let patch;
- if (Object.hasOwn(limits, key)) {
+ if (key === 'lineHeight' && isLineHeight(value)) {
+  patch = { lineHeight: value };
+ } else if (Object.hasOwn(limits, key)) {
   const [min, max] = limits[key], number = Number(value);
   if (String(value).trim() === '' || !Number.isFinite(number) || number < min || number > max) return element;
   value = number;
@@ -42,8 +45,8 @@ export function applyMobileRichFormatting(element, target, key, value, fonts) {
 
  // Solid alpha, stroke paint and quick decorations act across all runs at a caret.
  const wholeLayer = !range && mobileWholeLayerRunKeys.has(key) && !(key === 'fillOpacity' && element.fillType === 'gradient');
- if (current.value === value && !(key === 'fontSize' && element.autoFontSize) &&
-     (!wholeLayer || resolveRichTextStyle(element)[key] === value)) return element;
+ if (sameLineHeight(current.value, value) && !(key === 'fontSize' && element.autoFontSize) &&
+     (!wholeLayer || sameLineHeight(resolveRichTextStyle(element)[key], value))) return element;
  patch ??= { [key]: value };
  const base = { ...element };
  if (key === 'fontSize') {

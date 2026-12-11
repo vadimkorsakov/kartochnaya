@@ -1,4 +1,5 @@
 import {richTextSpans, resolveRichTextStyle} from '../render/rich-text-layout.mjs';
+import {sameLineHeight} from '../model/line-height.mjs';
 
 export const mobileWholeLayerRunKeys = new Set(['underline', 'strikethrough', 'fillOpacity', 'stroke', 'strokeOpacity']);
 
@@ -27,5 +28,5 @@ export function mobileTextStyle(element, target, key) {
  if (!styles.length) return {kind:'unsupported',reason:'Выделение пусто.'};
  const values=styles.map(read);
  if (values.some(v=>v===undefined)) return {kind:'unsupported',reason:'Свойство недоступно.'};
- return values.every(v=>v===values[0])?{kind:'value',value:values[0]}:{kind:'mixed'};
+ return values.every(v=>sameLineHeight(v,values[0]))?{kind:'value',value:values[0]}:{kind:'mixed'};
 }

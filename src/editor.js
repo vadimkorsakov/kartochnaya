@@ -17,6 +17,7 @@ import {applyParagraphListStyle, cleanImportedListMarkers, effectiveParagraphSty
 import {listMarkerGroups, listCounterStyles, isBuiltinListMarker, isEmojiListMarker, listMarkerMaxLength, listMarkerPercent, validateListMarker} from './model/list-presets.mjs';
 import { isTextCase, textCaseValues } from './model/text-case.mjs';
 import { cleanImportedTypography, normalizeTypography, typographyDefaults, nbspDefaults } from './model/text-typography.mjs';
+import { cssLineHeight, isExplicitLineHeight, isLineHeight, lineHeightDistance, lineHeightLimits, lineHeightMinimum, sameLineHeight } from './model/line-height.mjs';
 import { supportsHorizontalTextLayout, richTextFont, richTextSpans, resolveRichTextStyle, retainRichTextSizeBase, createRichTextLayoutEngine } from './render/rich-text-layout.mjs';
 import { createReplacementSession } from './backup/replace.mjs';
 import { createInstanceGuard } from './backup/instances.mjs';
@@ -36,10 +37,13 @@ import { rgbHex, hexRgb, relativeLuminance, hsvRGB, rgbHSV, rgbHSL, hslRGB, norm
 import { readImageResource } from './render/image-resource.mjs';
 import { collectCanvasResources, prepareCanvasResources } from './render/export-resources.mjs';
 import { createFontResources, selectCustomFont } from './render/font-resource.mjs';
+import { createSystemFonts, fontFamilyLabel, isSystemFont, systemFontReference } from './render/system-fonts.mjs';
+import { sha256Hex } from './exchange/sha256.mjs';
 import { createLayerMasks } from './render/layer-masks.mjs';
 import { createPreviewSurfaces } from './render/preview-surfaces.mjs';
 import { createGradientModel, readGradientStops, readGradientGeometry } from './core/gradient-model.mjs';
 import { installFigmaExchange } from './editor/figma-exchange.mjs';
+import { distinctProjectFiles, fileDropPlan, isFontFile, isImageFile } from './editor/file-drop.mjs';
 import { commitExchangeDocuments } from './storage/exchange-import.mjs';
 import { fail as exchangeFail } from './exchange/data.mjs';
 import { encodeKartochnayaSnapshotWithImages } from './exchange/adapters/kartochnaya-export.mjs';
@@ -256,8 +260,12 @@ function inferFontMeta(filename,fallbackFamily=''){
  return {family:(fallbackFamily||cleaned||stem||'Мой шрифт').trim(),weight,style};
 }
 function normaliseFont(f){const meta=inferFontMeta(f.name||'Мой шрифт');f.family=f.family||meta.family;f.weight=Number(f.weight??meta.weight)||400;f.style=f.style||meta.style||'normal';return f}
-function fontFamilies(){const names=[...builtinFonts];for(const raw of app.fonts){const f=normaliseFont(raw);if(!names.some(n=>n.toLowerCase()===f.family.toLowerCase()))names.push(f.family)}return names}
-function fontVariants(family){const variants=app.fonts.filter(f=>normaliseFont(f).family===family);
+function fontFamilies(){return [...new Map([...builtinFonts,...app.fonts.map(f=>normaliseFont(f).family),...systemFonts.families()]
+ .map(name=>[name.toLowerCase(),name])).values()]}
+function fontVariants(family){
+ const system=systemFontReference(family);
+ if(system)return system.faces.map(face=>[`${face.weight}:${face.style}`,face.face]);
+ const variants=app.fonts.filter(f=>normaliseFont(f).family===family);
  if(!variants.length)return [['400','Regular'],['500','Medium'],['600','SemiBold'],['700','Bold'],['800','ExtraBold'],['900','Black']].flatMap(([weight,label])=>[[weight+':normal',label],[weight+':italic',label+' Italic']]);
  return [...new Map(variants.map(f=>[`${f.weight}:${f.style}`,[`${f.weight}:${f.style}`,weightLabel(f.weight,f.style)]])).values()].sort((a,b)=>Number.parseInt(a[0])-Number.parseInt(b[0]));
 }
@@ -269,18 +277,27 @@ function v41ProjectFontFamilies(){
  if(app.doc?.projectId===pid){const ix=docs.findIndex(d=>d.id===app.doc.id);if(ix>=0)docs[ix]=app.doc;else docs.push(app.doc)}
  for(const tab of documentTabSession.tabs){if(tab.doc.projectId!==pid)continue;const ix=docs.findIndex(d=>d.id===tab.doc.id);if(ix>=0)docs[ix]=tab.doc;else docs.push(tab.doc)}
  const names=new Map();for(const d of docs){const slideElements=(d.slides||[]).flatMap(x=>x.elements||[]);for(const e of [...(d.elements||[]),...slideElements])if(e.type==='text'){
-  const name=(e.fontFamily||'Arial').trim();if(!names.has(name.toLowerCase()))names.set(name.toLowerCase(),name);
+  for(const name of [e.fontFamily||'Arial',...(e.textRuns||[]).map(run=>run.style?.fontFamily)].filter(Boolean))
+   if(!names.has(name.toLowerCase()))names.set(name.toLowerCase(),name);
  }}return [...names.values()];
 }
-const v41FontCategories=[['all','Все шрифты'],['custom','Пользовательские'],['project','Шрифты проекта']];
+const v41FontCategories=[['all','Все шрифты'],['custom','Пользовательские'],['system','Системные'],['project','Шрифты проекта']];
 let v41DesktopFontCategory='all';
 function v41FontsByCategory(category){
  if(category==='custom')return [...new Set(app.fonts.map(f=>normaliseFont(f).family))];
+ if(category==='system')return [...new Set([...systemFonts.families(),...app.fonts.filter(f=>isSystemFont(f.family)).map(f=>f.family)])];
  if(category==='project')return v41ProjectFontFamilies();
  return fontFamilies();
 }
-function v41FontUnavailable(name){return !fontFamilies().some(f=>f.toLowerCase()===name.toLowerCase());}
-function v41FontOptions(names,chosen){return names.map(f=>`<button type="button" class="font-family-item ${chosen===f?'current':''}" role="option" data-font-option="${html(f)}" ${v41FontUnavailable(f)?'disabled title="Семейство не установлено"':''} style="font-family:${html(JSON.stringify(f))}">${html(f)}<span>${v41FontUnavailable(f)?'Недоступен':app.fonts.some(x=>normaliseFont(x).family===f)?'Свой':'›'}</span></button>`).join('')||'<div class="v41-font-empty">В этой категории нет шрифтов</div>'}
+function v41FontUnavailable(name){return isSystemFont(name)?!app.fonts.some(f=>f.family===name)&&!systemFonts.has(name)&&!systemFonts.status(name):
+ !builtinFonts.some(f=>f.toLowerCase()===name.toLowerCase())&&!app.fonts.some(f=>f.family.toLowerCase()===name.toLowerCase());}
+function v41FontOptions(names,chosen){
+ const counts=new Map();for(const name of names){const label=fontFamilyLabel(name).toLowerCase();counts.set(label,(counts.get(label)||0)+1)}
+ return names.map(f=>{
+ const unavailable=v41FontUnavailable(f);
+ const label=fontFamilyLabel(f),source=counts.get(label.toLowerCase())>1?(isSystemFont(f)?'ОС':'Файл'):'›';
+ return `<button type="button" class="font-family-item ${chosen===f?'current':''}" role="option" data-font-option="${html(f)}" ${unavailable?'disabled title="Семейство не установлено"':''} ${isSystemFont(f)?'':`style="font-family:${html(JSON.stringify(f))}"`}>${html(label)}<span>${unavailable?'Недоступен':source}</span></button>`;
+ }).join('')||'<div class="v41-font-empty">В этой категории нет шрифтов</div>'}
 // Show the effective font of the selected characters, not the layer default.
 // Range overrides may cover the entire layer while e.fontFamily stays unchanged.
 function inspectorFontFamily(e){
@@ -347,7 +364,7 @@ function inspectorNumericTextStyle(e,key,fallback){
   else values.push(resolveRichTextStyle(layer)[key]);
  }
  const first=values[0]??fallback;
- return values.every(value=>value===first||Math.abs(value-first)<1e-6)?first:null;
+ return values.every(value=>sameLineHeight(value,first)||Math.abs(value-first)<1e-6)?first:null;
 }
 function fontSizeField(e,label='Размер, px'){
  const size=inspectorFontSize(e);
@@ -359,7 +376,56 @@ function letterSpacingField(e){
 }
 function lineHeightField(e){
  const value=inspectorLineHeight(e);
+ if(supportsHorizontalTextLayout(e))return lineHeightControl(value);
  return `<label>Интерлиньяж<input data-key="lineHeight" type="number" value="${typeof value==='number'?fmt(value):''}" min=".05" step=".05"${value===null?' placeholder="Mixed"':value==='auto'?' placeholder="Авто"':''}></label>`;
+}
+function lineHeightUnit(value){return value==='auto'?'auto':isExplicitLineHeight(value)?value.unit:'legacy'}
+function lineHeightDisplay(value){return isExplicitLineHeight(value)?value.value:typeof value==='number'?value:''}
+function resetLineHeight(value){return lineHeightUnit(value)==='legacy'?resolveRichTextStyle({}).lineHeight:'auto'}
+function lineHeightUnitSelect(unit){
+ return `<select data-line-height-unit aria-label="Единицы интерлиньяжа">${[...(unit==='legacy'?[['legacy','×']]:[]),['auto','Авто'],['percent','%'],['px','px']].map(([key,label])=>`<option value="${key}" ${unit===key?'selected':''}>${label}</option>`).join('')}</select>`;
+}
+function lineHeightControl(value){
+ const unit=lineHeightUnit(value),legacy=unit==='legacy';
+ return `<div class="line-height-control"><label>Интерлиньяж<input data-key="lineHeight" data-line-height-input type="number" min="${legacy?.05:lineHeightMinimum}" ${legacy?'':'max="'+(lineHeightLimits[unit]??lineHeightLimits.percent)+'"'} step="${legacy?.05:'any'}" inputmode="decimal" value="${lineHeightDisplay(value)}" placeholder="${value==null?'Mixed':unit==='auto'?'Авто':''}" ${unit==='auto'?'disabled':''}></label>
+ ${lineHeightUnitSelect(unit)}<button type="button" class="mp-spacing-reset" data-line-height-reset title="Сбросить интерлиньяж" aria-label="Сбросить интерлиньяж">${uiIcon('reset')}</button></div>`;
+}
+function syncLineHeightControl(input,value){
+ const unit=lineHeightUnit(value),legacy=unit==='legacy',range=input.type==='range';
+ const select=input.closest('.line-height-control').querySelector('[data-line-height-unit]');
+ if(legacy&&!select.querySelector('[value=legacy]'))select.prepend(new Option('×','legacy'));
+ if(!legacy)select.querySelector('[value=legacy]')?.remove();
+ select.value=unit;
+ input.min=legacy?(range?.5:.05):lineHeightMinimum;input.step=legacy&&(!input.dataset.mpKey||range)?.05:'any';
+ input.disabled=unit==='auto';input.max=legacy?(range?4:''):(range?(unit==='px'?160:400):lineHeightLimits[unit]??lineHeightLimits.percent);
+ input.value=lineHeightDisplay(value);input.placeholder=value==null?(input.dataset.mpKey?'Разные':'Mixed'):unit==='auto'?'Авто':'';
+}
+function readLineHeightInput(input){const unit=input.closest('.line-height-control').querySelector('[data-line-height-unit]').value;return unit==='legacy'?input.valueAsNumber:{unit,value:input.valueAsNumber}}
+function convertLineHeight(element,current,unit,size){
+ if(unit==='auto')return 'auto';
+ size||=resolveRichTextStyle(element).fontSize;
+ const rows=(current==='auto'||current==null||!isExplicitLineHeight(current))?richTextEngine.layout(element).rows:null;
+ const distance=rows?.length>1?rows[1].baseline-rows[0].baseline:rows?.[0]?.height||lineHeightDistance(current,size);
+ return {unit,value:clamp(unit==='px'?distance:100*distance/size,lineHeightMinimum,lineHeightLimits[unit])};
+}
+function bindLineHeightControl(root,mobile=false){
+ const apply=value=>{
+  if(mobile){
+   if(rejectMobilePanelTarget('lineHeight'))return;
+   if(mobileRichFormatting)mobileRichFormatting.session.suspendInput();
+   mobileV36Property('lineHeight',value,true);mobileV36SyncTextStyle();
+  }else{changeProperty('lineHeight',value,true);syncInspectorFontFamily()}
+ };
+ root.addEventListener('change',event=>{
+  const field=event.target;
+  if(!field.matches('[data-line-height-unit]'))return;
+  const e=mobile?mobilePanelElement():active()||picked()[0];if(!e)return;
+  const current=mobile?mobileV36Style('lineHeight').value:inspectorLineHeight(e);
+  apply(convertLineHeight(e,current,field.value,mobile?mobileV36Style('fontSize').value:inspectorFontSize(e)));
+ });
+ root.addEventListener('click',event=>{
+  if(event.target.closest('[data-line-height-reset]'))apply(resetLineHeight(inspectorLineHeight(active()||picked()[0])));
+ });
 }
 // Effective font weight/style may differ from the base layer after a range edit.
 function inspectorFontVariant(e){
@@ -391,7 +457,7 @@ function fontVariantField(e){
  const family=inspectorFontFamily(e)||e?.fontFamily||'Arial',variant=inspectorFontVariant(e);
  return `<label>Начертание<select data-key="fontVariant" data-font-variant-family="${html(family)}">${inspectorVariantOptions(family,variant)}</select></label>`;
 }
-function fontSelectControl(e){const family=inspectorFontFamily(e);return `<div class="font-control"><span class="font-control-label">Семейство шрифта</span><button type="button" class="font-family-trigger" data-font-open="1" aria-haspopup="listbox" aria-expanded="false"><span data-font-current="1" style="font-family:${family?html(JSON.stringify(family)):'inherit'}">${html(family??'Mixed')}</span><span>⌄</span></button><div class="font-family-menu hidden" role="listbox"><div class="v41-font-filters"><label>Категория: <select data-font-filter="1" aria-label="Категория шрифтов">${v41FontCategories.map(([id,name])=>`<option value="${id}" ${v41DesktopFontCategory===id?'selected':''}>${name}</option>`).join('')}</select></label></div><input class="v41-font-search" data-font-search="1" type="search" placeholder="Поиск шрифта" aria-label="Поиск шрифта"><div class="v41-font-list">${v41FontOptions(v41FontsByCategory(v41DesktopFontCategory),family)}</div></div></div>`}
+function fontSelectControl(e){const family=inspectorFontFamily(e);return `<div class="font-control"><span class="font-control-label">Семейство шрифта</span><button type="button" class="font-family-trigger" data-font-open="1" aria-haspopup="listbox" aria-expanded="false"><span data-font-current="1" style="font-family:${family?html(JSON.stringify(family)):'inherit'}">${html(family?fontFamilyLabel(family):'Mixed')}</span><span>⌄</span></button><div class="font-family-menu hidden" role="listbox"><div class="v41-font-filters"><label>Категория: <select data-font-filter="1" aria-label="Категория шрифтов">${v41FontCategories.map(([id,name])=>`<option value="${id}" ${v41DesktopFontCategory===id?'selected':''}>${name}</option>`).join('')}</select></label></div><input class="v41-font-search" data-font-search="1" type="search" placeholder="Поиск шрифта" aria-label="Поиск шрифта"><div class="v41-font-list"></div></div></div>`}
 // Avoid changing the value of a property control while its input/change
 // callback is applying that exact value to selected text.
 let inspectorEditingControl=null;
@@ -407,7 +473,7 @@ function syncInspectorFontFamily(){
  if(strokeRow){const color=inspectorStrokeColor(e);strokeRow.querySelector('.fill-value').textContent=color?color.toUpperCase():'Mixed';strokeRow.querySelector('.fill-preview').style.background=color||'repeating-linear-gradient(45deg,#888 0 4px,#ddd 4px 8px)';}
  const strokeStyle=$('#inspector [data-key="strokeStyle"]');if(strokeStyle&&strokeStyle!==inspectorEditingControl){const value=inspectorStrokeStyleValue(e);if(strokeStyle.value!==(value??'')||!!strokeStyle.querySelector('option[value=""]')!==(value===null))strokeStyle.innerHTML=inspectorStrokeStyleOptions(e);}
  const family=inspectorFontFamily(e);
- label.textContent=family??'Mixed';
+ label.textContent=family?fontFamilyLabel(family):'Mixed';
  label.style.fontFamily=family?JSON.stringify(family):'inherit';
  const sizeInput=$('#inspector [data-key="fontSize"]');
  if(sizeInput&&document.activeElement!==sizeInput&&sizeInput!==inspectorEditingControl){
@@ -424,7 +490,8 @@ function syncInspectorFontFamily(){
  const heightInput=$('#inspector [data-key="lineHeight"]');
  if(heightInput&&document.activeElement!==heightInput&&heightInput!==inspectorEditingControl){
   const value=inspectorLineHeight(e);
-  heightInput.value=typeof value==='number'?fmt(value):'';heightInput.placeholder=value===null?'Mixed':value==='auto'?'Авто':'';
+  if(heightInput.hasAttribute('data-line-height-input'))syncLineHeightControl(heightInput,value);
+  else{heightInput.value=typeof value==='number'?fmt(value):'';heightInput.placeholder=value===null?'Mixed':value==='auto'?'Авто':''}
  }
  const variantSelect=$('#inspector select[data-key="fontVariant"]');
  if(variantSelect&&document.activeElement!==variantSelect&&variantSelect!==inspectorEditingControl){
@@ -445,8 +512,38 @@ function syncInspectorFontFamily(){
  const menu=label.closest('.font-control')?.querySelector('.font-family-menu');
  if(menu&&!menu.classList.contains('hidden'))for(const opt of menu.querySelectorAll('[data-font-option]'))opt.classList.toggle('current',opt.dataset.fontOption===family);
 }
-function v41RefreshDesktopFonts(menu){if(!menu)return;const term=(menu.querySelector('[data-font-search]')?.value||'').toLowerCase().trim();const selected=inspectorFontFamily(active());menu.querySelector('.v41-font-list').innerHTML=v41FontOptions(v41FontsByCategory(v41DesktopFontCategory).filter(n=>n.toLowerCase().includes(term)),selected);menu.querySelector('[data-font-filter]').value=v41DesktopFontCategory;}
+function v41RefreshDesktopFonts(menu){if(!menu)return;const term=(menu.querySelector('[data-font-search]')?.value||'').toLowerCase().trim();const selected=inspectorFontFamily(active());menu.querySelector('.v41-font-list').innerHTML=v41FontOptions(v41FontsByCategory(v41DesktopFontCategory).filter(n=>fontFamilyLabel(n).toLowerCase().includes(term)),selected);menu.querySelector('[data-font-filter]').value=v41DesktopFontCategory;}
 const fontResources=createFontResources({createFace:(...args)=>new FontFace(...args),fontSet:document.fonts});
+const systemFonts=createSystemFonts({
+ query:typeof window.queryLocalFonts==='function'?()=>window.queryLocalFonts():null,
+ createFace:(...args)=>new FontFace(...args),fontSet:document.fonts,
+});
+try{systemFonts.restore(JSON.parse(localStorage.getItem('karto_manual_fonts')||'[]'))}catch{}
+const systemFontWarnings=new Set();
+let systemFontRepaint=0;
+function systemFontUpdated(){
+ if(systemFontRepaint)return;
+ systemFontRepaint=requestAnimationFrame(()=>{
+  systemFontRepaint=0;richTextEngine.invalidate();
+  if(homeVisible())renderLibrary();
+  else{paint();refreshLayers();refreshSeriesResources()}
+  app.mobileRichText?.view?.schedulePreview();
+ });
+}
+function prepareSystemFace(family,weight='400',style='normal',warn=false){
+ const exact=app.fonts.some(font=>font.family===family&&String(font.weight)===String(weight)&&font.style===style);
+ if(exact)return Promise.resolve(true);
+ const task=systemFonts.request(family,weight,style);
+ if(task.started)task.completion.then(ready=>{if(ready)systemFontUpdated()});
+ if(warn){
+  const key=JSON.stringify([family,weight,style]);
+  if(!systemFontWarnings.has(key)){
+   systemFontWarnings.add(key);
+   task.completion.then(ready=>{if(!ready)toast('Системное начертание недоступно: '+fontFamilyLabel(family)+' · '+weightLabel(weight,style)+'. Используется Roboto')});
+  }
+ }
+ return task.completion;
+}
 async function loadFontFace(f){normaliseFont(f);try{
  await prepareCanvasResources({images:[],fonts:[{family:f.family}]},{prepareFont:()=>fontResources.load(f)});
  return true;
@@ -1068,24 +1165,30 @@ function relocateMobileHistory(){
 
 function showInspector(mode='settings'){if(mobileV36Small()&&app.selectedIds.length&&typeof mobileV36Open==='function'){mobileV36Open(mode);return}if(mobileV36Small()){closeMobileOverlays('inspector');app.mobilePane=mode;app.panelOpen=true;$('#rightPanel').classList.add('open');refreshInspector();syncMobileOverlayState()}}
 function hideInspector(){closeListStylePanel();closeUnderlinePanel();cancelRegionEffects();if(mobileV36Small()&&typeof mobileV36Close==='function')mobileV36Close();app.panelOpen=false;app.mobilePane='';$('#rightPanel').classList.remove('open');syncMobileOverlayState()}
-function changeProperty(key,val,final=false){if(app.mobileRichText)return;if(rejectMobileTextTarget(key))return;if(styleInlineSelection(key,val,final)||styleInlineLayer(key,val,final))return;if(app.wysiwyg&&!fallbackInlineWysiwyg('Форматирование'))return;const d=app.doc;const e=active()||(app.selectedIds.length>1?picked()[0]:null);if(e&&isLayerLocked(e)&&['x','y','w','h','rotation'].includes(key))return;if(key.startsWith('_doc')){if(key==='_docWidth'||key==='_docHeight'){const n=clamp(Number(val)||100,100,5000);d[key==='_docWidth'?'width':'height']=Math.round(n);fitCanvas()}else if(key==='_docBackground')d.background=val}else if(e){const multiText=app.selectedIds.length>1&&picked().every(x=>x.type==='text')&&['fontFamily','fontWeight','fontVariant','fontSize','textColor','textAlign','lineHeight','letterSpacing','opacity','strokeWidth','stroke','strokeStyle','strokeOpacity'].includes(key);if(['x','y','w','h','rotation','opacity','fontSize','lineHeight','letterSpacing','strokeWidth','corner','gradientAngle','cropZoom','cropX','cropY','cropRotation','textPathOffset','fillAlpha1','fillAlpha2'].includes(key)){let n=Number(val);if(!Number.isFinite(n))return;if(key==='w'||key==='h'||key==='fontSize')n=Math.max(1,n);if(key==='opacity')n=clamp(n,0,100);if(key==='strokeWidth')n=Math.max(0,n);if(key==='cropZoom')n=clamp(n,.02,20);if(key==='fontSize'&&e.type==='text'){retainRichTextSizeBase(e);e.autoFontSize=false;document.querySelectorAll('[data-text-auto-font]').forEach(box=>box.checked=false)}e[key]=n;if(['cropZoom','cropX','cropY','cropRotation'].includes(key))e.imageFit='crop'}else if(['flipX','flipY'].includes(key))e[key]=(val==='true'||val===true);else if(key==='imageFit')setImageFit(e,val);else if(key==='fontVariant'){const [weight,style]=String(val).split(':');e.fontWeight=weight||'400';e.fontStyle=style||'normal'}else if(key==='text')setTextValue(e,val);else e[key]=val;if(e.type==='text'&&['strokeWidth','stroke'].includes(key))restoreTextRuns(e,applyTextStyle(e,0,e.text.length,{[key]:null}).textRuns);if(multiText)for(const other of picked())if(other.id!==e.id){if(key==='fontVariant'){other.fontWeight=e.fontWeight;other.fontStyle=e.fontStyle}else{if(key==='fontSize')retainRichTextSizeBase(other);other[key]=e[key]}if(['strokeWidth','stroke'].includes(key))restoreTextRuns(other,applyTextStyle(other,0,other.text.length,{[key]:null}).textRuns);if(key==='fontSize')other.autoFontSize=false}if(e.type==='text'&&['w','h','fontFamily','fontWeight','fontVariant','fontStyle','lineHeight','letterSpacing'].includes(key)){const targets=multiText?picked():[e];for(const text of targets)if(autoFitTextFont(text,{preserveSizeBase:true})&&app.editingId===text.id)positionInlineText();if(!multiText)syncTextAutoFontControls(e)}if(key==='fillType'&&e.type==='text'&&val!=='solid'&&(e.fillType==='solid'||!e.fill)){e.fill=e.textColor||'#000000'}if(key==='fillType'&&val==='gradient'){gradientGeometry(e);gradientStops(e)}if(key==='fillType'&&val==='image'&&!e.imageSrc){app.pendingImage={kind:'fill',id:e.id};$('#imageInput').click()}}else if(key==='title'||key.startsWith('doc')){d.title=val}if(key==='title')markCardNameManual(d);if(key==='title'||key==='name'){$('#projectTitle').textContent=d.title;refreshLayers()}if(final)commit();else{paint();saveSoon()}}
-function handleInspectorChange(ev,final=false){const t=ev.target;if(t.dataset.hex){const color=String(t.value).trim();if(/^#[0-9a-f]{6}$/i.test(color)){changeProperty(t.dataset.hex,color,final);const other=$('#inspector [data-key="'+t.dataset.hex+'"]');if(other)other.value=color}else if(final){t.value=active()?.[t.dataset.hex]||app.doc.background||'#ffffff';toast('Укажи цвет в формате #RRGGBB')}return}if(t.dataset.doc){app.doc[t.dataset.doc]=t.value;if(t.dataset.doc==='title')markCardNameManual();updateProjectBadge();if(final)commit();else saveSoon();return}if(!t.dataset.key)return;if(['fontSize','letterSpacing','lineHeight','strokeWidth'].includes(t.dataset.key)&&String(t.value).trim()==='')return;const editedValue=t.value;inspectorEditingControl=t;try{changeProperty(t.dataset.key,editedValue,final)}finally{inspectorEditingControl=null}if(final&&['lineHeight','strokeWidth','strokeStyle'].includes(t.dataset.key))syncInspectorFontFamily();if(t.type==='range')t.parentElement.querySelector('.range-value').textContent=t.value;if(t.type==='color'){const v=$('#inspector [data-hex="'+t.dataset.key+'"]');if(v)v.value=t.value;}if(final&&(['fillType','fontFamily','fontVariant','imageFit'].includes(t.dataset.key))){refreshInspector();if(t.dataset.key==='fontVariant'&&app.editingId)restoreInlineCaret()}}
+function changeProperty(key,val,final=false){if(app.mobileRichText)return;if(rejectMobileTextTarget(key))return;if(styleInlineSelection(key,val,final)||styleInlineLayer(key,val,final))return;if(app.wysiwyg&&!fallbackInlineWysiwyg('Форматирование'))return;const d=app.doc;const e=active()||(app.selectedIds.length>1?picked()[0]:null);if(e&&isLayerLocked(e)&&['x','y','w','h','rotation'].includes(key))return;if(key.startsWith('_doc')){if(key==='_docWidth'||key==='_docHeight'){const n=clamp(Number(val)||100,100,5000);d[key==='_docWidth'?'width':'height']=Math.round(n);fitCanvas()}else if(key==='_docBackground')d.background=val}else if(e){const multiText=app.selectedIds.length>1&&picked().every(x=>x.type==='text')&&['fontFamily','fontWeight','fontVariant','fontSize','textColor','textAlign','lineHeight','letterSpacing','opacity','strokeWidth','stroke','strokeStyle','strokeOpacity'].includes(key);if(key==='lineHeight'&&isLineHeight(val))e.lineHeight=val;else if(['x','y','w','h','rotation','opacity','fontSize','lineHeight','letterSpacing','strokeWidth','corner','gradientAngle','cropZoom','cropX','cropY','cropRotation','textPathOffset','fillAlpha1','fillAlpha2'].includes(key)){let n=Number(val);if(!Number.isFinite(n))return;if(key==='w'||key==='h'||key==='fontSize')n=Math.max(1,n);if(key==='opacity')n=clamp(n,0,100);if(key==='strokeWidth')n=Math.max(0,n);if(key==='cropZoom')n=clamp(n,.02,20);if(key==='fontSize'&&e.type==='text'){retainRichTextSizeBase(e);e.autoFontSize=false;document.querySelectorAll('[data-text-auto-font]').forEach(box=>box.checked=false)}e[key]=n;if(['cropZoom','cropX','cropY','cropRotation'].includes(key))e.imageFit='crop'}else if(['flipX','flipY'].includes(key))e[key]=(val==='true'||val===true);else if(key==='imageFit')setImageFit(e,val);else if(key==='fontVariant'){const [weight,style]=String(val).split(':');e.fontWeight=weight||'400';e.fontStyle=style||'normal'}else if(key==='text')setTextValue(e,val);else e[key]=val;if(e.type==='text'&&['strokeWidth','stroke'].includes(key))restoreTextRuns(e,applyTextStyle(e,0,e.text.length,{[key]:null}).textRuns);if(multiText)for(const other of picked())if(other.id!==e.id){if(key==='fontVariant'){other.fontWeight=e.fontWeight;other.fontStyle=e.fontStyle}else{if(key==='fontSize')retainRichTextSizeBase(other);other[key]=e[key]}if(['strokeWidth','stroke'].includes(key))restoreTextRuns(other,applyTextStyle(other,0,other.text.length,{[key]:null}).textRuns);if(key==='fontSize')other.autoFontSize=false}if(e.type==='text'&&['w','h','fontFamily','fontWeight','fontVariant','fontStyle','lineHeight','letterSpacing'].includes(key)){const targets=multiText?picked():[e];for(const text of targets)if(autoFitTextFont(text,{preserveSizeBase:true})&&app.editingId===text.id)positionInlineText();if(!multiText)syncTextAutoFontControls(e)}if(key==='fillType'&&e.type==='text'&&val!=='solid'&&(e.fillType==='solid'||!e.fill)){e.fill=e.textColor||'#000000'}if(key==='fillType'&&val==='gradient'){gradientGeometry(e);gradientStops(e)}if(key==='fillType'&&val==='image'&&!e.imageSrc){app.pendingImage={kind:'fill',id:e.id};$('#imageInput').click()}}else if(key==='title'||key.startsWith('doc')){d.title=val}if(key==='title')markCardNameManual(d);if(key==='title'||key==='name'){$('#projectTitle').textContent=d.title;refreshLayers()}if(final)commit();else{paint();saveSoon()}}
+function handleInspectorChange(ev,final=false){const t=ev.target;if(t.dataset.hex){const color=String(t.value).trim();if(/^#[0-9a-f]{6}$/i.test(color)){changeProperty(t.dataset.hex,color,final);const other=$('#inspector [data-key="'+t.dataset.hex+'"]');if(other)other.value=color}else if(final){t.value=active()?.[t.dataset.hex]||app.doc.background||'#ffffff';toast('Укажи цвет в формате #RRGGBB')}return}if(t.dataset.doc){app.doc[t.dataset.doc]=t.value;if(t.dataset.doc==='title')markCardNameManual();updateProjectBadge();if(final)commit();else saveSoon();return}if(!t.dataset.key)return;if(['fontSize','letterSpacing','lineHeight','strokeWidth'].includes(t.dataset.key)&&String(t.value).trim()==='')return;const editedValue=t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.value;inspectorEditingControl=t;try{changeProperty(t.dataset.key,editedValue,final)}finally{inspectorEditingControl=null}if(final&&['lineHeight','strokeWidth','strokeStyle'].includes(t.dataset.key))syncInspectorFontFamily();if(t.type==='range')t.parentElement.querySelector('.range-value').textContent=t.value;if(t.type==='color'){const v=$('#inspector [data-hex="'+t.dataset.key+'"]');if(v)v.value=t.value;}if(final&&(['fillType','fontFamily','fontVariant','imageFit'].includes(t.dataset.key))){refreshInspector();if(t.dataset.key==='fontVariant'&&app.editingId)restoreInlineCaret()}}
+bindLineHeightControl($('#inspector'));
 $('#inspector').addEventListener('change',e=>{if(e.target.dataset.clipCheckbox){const elem=app.doc.elements.find(x=>x.id===e.target.dataset.clipCheckbox);if(elem){elem.clipped=!e.target.checked;toggleClip(elem.id)}refreshInspector()}});
 $('#inspector').addEventListener('change',ev=>{if(ev.target.matches('[data-text-auto-font]'))setTextAutoFont(ev.target.checked)});
 $('#inspector').addEventListener('input',e=>handleInspectorChange(e,false));$('#inspector').addEventListener('change',e=>handleInspectorChange(e,true));$('#inspector').addEventListener('click',e=>{const b=e.target.closest('[data-align]');if(b){alignPicked(b.dataset.align,b.closest('[data-align-scope]')?.dataset.alignScope);return}const sw=e.target.closest('[data-fill-open]');if(sw){openFillPopover(sw.dataset.fillOpen,sw);return}});
 
 // v0.15: menu hover previews change only the viewport, never the saved document.
 function clearFontPreview(){if(app.fontPreview){app.fontPreview=null;paint()}}
-function previewFont(family){const es=picked().filter(e=>e.type==='text');if(!es.length)return;const ids=es.map(e=>e.id);const [weight,style]=regularVariant(family).split(':');app.fontPreview={family,weight,style,ids};paint()}
-function applyFontFamily(family){if(rejectMobileTextTarget('fontFamily'))return;const es=picked().filter(e=>e.type==='text');if(!es.length)return;clearFontPreview();const [weight,style]=regularVariant(family).split(':');
+function previewFont(family){if(isSystemFont(family))return;const es=picked().filter(e=>e.type==='text');if(!es.length)return;const ids=es.map(e=>e.id);const [weight,style]=regularVariant(family).split(':');app.fontPreview={family,weight,style,ids};paint()}
+async function applyFontFamily(family){if(rejectMobileTextTarget('fontFamily'))return;const es=picked().filter(e=>e.type==='text');if(!es.length)return;clearFontPreview();const [weight,style]=regularVariant(family).split(':');
+ if(isSystemFont(family)){
+  const doc=app.doc,selected=app.selectedIds;
+  await prepareSystemFace(family,weight,style,true);
+  if(doc!==app.doc||selected!==app.selectedIds||homeVisible())return;
+ }
  if(styleInlineSelection('fontFamily',family,true)){refreshInspector();refreshMobileTools();if(!app.wysiwyg)restoreInlineCaret();return}
  if(app.wysiwyg?.applyLayerStyle({fontFamily:family,fontWeight:weight,fontStyle:style},{key:'fontFamily',final:true})){refreshInspector();refreshMobileTools();return;}
  if(app.wysiwyg&&!fallbackInlineWysiwyg('Шрифт слоя'))return;
  for(const e of es){e.fontFamily=family;e.fontWeight=weight;e.fontStyle=style;autoFitTextFont(e,{preserveSizeBase:true})}
- commit();refreshInspector();refreshMobileTools();if(app.editingId)restoreInlineCaret();toast('Шрифт: '+family);
+ commit();refreshInspector();refreshMobileTools();if(app.editingId)restoreInlineCaret();toast('Шрифт: '+fontFamilyLabel(family));
 }
 $('#inspector').addEventListener('click',ev=>{
- const trigger=ev.target.closest('[data-font-open]');if(trigger){ev.preventDefault();const menu=trigger.parentElement.querySelector('.font-family-menu');menu?.classList.toggle('hidden');trigger.setAttribute('aria-expanded',String(!menu.classList.contains('hidden')));return}
+ const trigger=ev.target.closest('[data-font-open]');if(trigger){ev.preventDefault();const menu=trigger.parentElement.querySelector('.font-family-menu');menu?.classList.toggle('hidden');trigger.setAttribute('aria-expanded',String(!menu.classList.contains('hidden')));if(!menu.classList.contains('hidden'))v41RefreshDesktopFonts(menu);return}
  const opt=ev.target.closest('[data-font-option]');if(opt){ev.preventDefault();applyFontFamily(opt.dataset.fontOption)}
 });
 $('#inspector').addEventListener('change',ev=>{if(ev.target.matches('[data-font-filter]')){v41DesktopFontCategory=ev.target.value;v41RefreshDesktopFonts(ev.target.closest('.font-family-menu'));}});
@@ -1236,7 +1339,7 @@ function imageGeometry(e){
 function imageInside(c,e){const g=imageGeometry(e);if(!g){c.fillStyle='#dee2ee';c.fillRect(0,0,e.w,e.h);c.strokeStyle='#b0b9cf';c.lineWidth=Math.max(e.w/90,1);c.beginPath();c.moveTo(e.w*.24,e.h*.72);c.lineTo(e.w*.48,e.h*.46);c.lineTo(e.w*.64,e.h*.62);c.lineTo(e.w*.77,e.h*.47);c.stroke();c.beginPath();c.arc(e.w*.7,e.h*.28,e.w*.06,0,Math.PI*2);c.fillStyle='#b0b9cf';c.fill();return}
 const {im,dw,dh,dx,dy}=g;c.save();c.translate(dx+dw/2,dy+dh/2);c.rotate((e.cropRotation||0)*Math.PI/180);c.scale(e.cropFlipX?-1:1,e.cropFlipY?-1:1);c.drawImage(im,-dw/2,-dh/2,dw,dh);c.restore()}
 
-function fontString(e){const preview=!pngRendering&&app.fontPreview?.ids?.includes(e.id)?app.fontPreview:null;const family=preview?.family||e.fontFamily||'Arial';const weight=preview?.weight||e.fontWeight||'400';return `${preview?.style||e.fontStyle||'normal'} ${weight} ${Math.max(1,e.fontSize||24)}px "${family.replaceAll('\"','')}"`}
+function fontString(e){const preview=!pngRendering&&app.fontPreview?.ids?.includes(e.id)?app.fontPreview:null;const family=preview?.family||e.fontFamily||'Arial';const weight=preview?.weight||e.fontWeight||'400';return `${preview?.style||e.fontStyle||'normal'} ${weight} ${Math.max(1,e.fontSize||24)}px "${family.replaceAll('\"','')}"${isSystemFont(family)?', Roboto, sans-serif':''}`}
 function legacyWrapLines(c,e){const content=String(e.text??'').replace(/\r/g,'');const maxW=Math.max(10,e.w);const lines=[];const spacing=e.letterSpacing||0;const measure=t=>c.measureText(t).width+Math.max(0,t.length-1)*spacing;for(const paragraph of content.split('\n')){if(paragraph===''){lines.push('');continue}let line='';for(const word of paragraph.split(/(\s+)/)){if(!word)continue;const trial=line+word;if(measure(trial)<=maxW||!line){line=trial;while(measure(line)>maxW&&line.length>1){let count=line.length-1;while(count>1&&measure(line.slice(0,count))>maxW)count--;lines.push(line.slice(0,count));line=line.slice(count)}}else{lines.push(line.trimEnd());line=word.trimStart()}}lines.push(line.trimEnd())}return lines}
 
 // Use the native editor's CSS line breaker at document scale. Canvas, fitting and
@@ -1364,7 +1467,7 @@ function setTextAutoFont(enabled){
 
 function createTextBoxFromDrag(dr){const p=dr.current||dr.start,mode=dr.mode||'horizontal';let x=Math.min(dr.start.x,p.x),y=Math.min(dr.start.y,p.y),w=Math.abs(p.x-dr.start.x),h=Math.abs(p.y-dr.start.y);
  if(w<8||h<8){w=Math.max(w,250);h=Math.max(h,110);x=dr.start.x;y=dr.start.y}
- const e=defaultElement('text');e.name='Текст';e.text='';e.x=Math.round(x);e.y=Math.round(y);e.w=Math.max(12,Math.round(w));e.h=Math.max(12,Math.round(h));e.textMode=mode;e.autoFontSize=mode==='horizontal';
+ const e=defaultElement('text');e.name='Текст';e.text='';e.x=Math.round(x);e.y=Math.round(y);e.w=Math.max(12,Math.round(w));e.h=Math.max(12,Math.round(h));e.textMode=mode;e.autoFontSize=mode==='horizontal';if(mode==='horizontal')e.lineHeight={unit:'percent',value:115};
  if(mode==='path'){e.textPathPoints=[{x:0,y:.72},{x:.25,y:.15},{x:.5,y:.15},{x:.75,y:.72},{x:1,y:.72}];e.textPathOffset=0;e.textPathSide='above'}
  app.doc.elements.push(e);setSelected([e.id],true);activateMove();commit('Создание текстового блока');refreshLayers();openInlineText();
 }
@@ -2357,6 +2460,13 @@ $('#selectionMenu').addEventListener('click',ev=>{const b=ev.target.closest('[da
 $('#maskFromSelection').onclick=applySelectionMask;$('#clearPixelSelection').onclick=clearPixelSelection;
 
 function paintDocument(c,d,withSelection=false,previewScope=null){const model=d;d=boundaryRenderDoc(d);
+ if(!pngRendering)for(const e of d.elements)if(e.type==='text'){
+  if(isSystemFont(e.fontFamily))void prepareSystemFace(e.fontFamily,e.fontWeight,e.fontStyle,withSelection);
+  for(const run of e.textRuns||[])if(isSystemFont(run.style?.fontFamily)||isSystemFont(e.fontFamily)&&!run.style?.fontFamily){
+   const style=resolveRichTextStyle(e,run.style);
+   void prepareSystemFace(style.fontFamily,style.fontWeight,style.fontStyle,withSelection);
+  }
+ }
  if(withSelection){
   if(blurPreviewDocument!==model.id){releaseBlurPreviews();blurPreviewDocument=model.id}
   previewScope=model.slides?.[model.activeSlideIndex]?.id||model.id;
@@ -2485,6 +2595,7 @@ $('#wysiwygRecover').onclick=()=>{if(app.wysiwyg?.recover())$('#wysiwygRecovery'
 // Controls outside changeProperty still hand off before mutating the layer.
 function routeWysiwygPanelAction(ev){
  if(!app.wysiwyg||!ev.target.closest(inlineFormattingRoots+',#fxPopover,#fxMenu,#fxChooser'))return;
+ if(ev.target.closest('[data-line-height-unit],[data-line-height-reset]'))return;
  if(ev.target.closest('[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-ins-section="Списки"],[data-underline-open],[data-typography-open],#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]'))return;
  // Capture-phase synchronization must not rewrite a newly edited input/select
  // before its own bubble-phase changeProperty handler reads the new value.
@@ -2517,6 +2628,7 @@ function richTextLayerFallback(e){
 }
 function mobileRichFontReady(family,weight,style,faces){
  const custom=selectCustomFont({family,weight,style},app.fonts);
+ if(isSystemFont(family)&&!custom)return systemFonts.status(family,weight,style);
  if(family.toLowerCase()==='roboto'&&(!custom||custom.weight!==String(weight)||custom.style!==style))
   return isBundledRobotoReady(family,style,faces);
  if(!custom)return builtinFonts.some(name=>name.toLowerCase()===family.toLowerCase());
@@ -2525,6 +2637,7 @@ function mobileRichFontReady(family,weight,style,faces){
 }
 function mobileRichFontVariants(family){
  if(v41FontUnavailable(family))return [];
+ if(isSystemFont(family))return fontVariants(family);
  const faces=[...document.fonts];
  return fontVariants(family).filter(([id])=>{
   const [weight,style]=id.split(':');
@@ -2635,7 +2748,7 @@ function openInlineText(){const e=active();if(!e||e.type!=='text'||isLayerLocked
  // for replacement. Never collapse that selection in this deferred open frame.
  if(document.activeElement!==editor){editor.focus();editor.setSelectionRange(editor.value.length,editor.value.length)}
  v41KeyboardViewport();requestAnimationFrame(revealInlineText)})}
-function positionInlineText(){const e=app.doc?.elements.find(x=>x.id===app.editingId),editor=$('#inlineText');if(!e)return;editor.style.setProperty('--v41-text-color',e.textColor||e.fill||'#f3f2fc');const host=$('#canvasHost'),hostRect=host.getBoundingClientRect(),canvasRect=canvas.getBoundingClientRect();const parent=editor.offsetParent||host,pr=parent.getBoundingClientRect();const px=(canvasRect.left-pr.left)+(e.x*app.zoom),py=(canvasRect.top-pr.top)+(e.y*app.zoom);editor.style.left=px+'px';editor.style.top=py+'px';editor.style.width=e.w*app.zoom+'px';editor.style.height=Math.max(24,e.h*app.zoom)+'px';editor.style.font=fontString(e).replace(String(e.fontSize||24)+'px',String((e.fontSize||24)*app.zoom)+'px');editor.style.fontFamily='"'+(e.fontFamily||'Arial')+'"';editor.style.fontWeight=e.fontWeight||'400';editor.style.fontSize=e.fontSize*app.zoom+'px';editor.style.lineHeight=e.lineHeight==='auto'?'normal':String(e.lineHeight||1.15);editor.style.letterSpacing=(e.letterSpacing||0)*app.zoom+'px';editor.style.color=e.textColor||'#000';editor.style.textAlign=e.textAlign||'left';editor.style.writingMode=e.textMode==='vertical'?'vertical-lr':'horizontal-tb';editor.style.textOrientation=e.textMode==='vertical'?'upright':'mixed';editor.style.whiteSpace='pre-wrap';editor.style.overflowWrap=e.autoFontSize&&supportsHorizontalTextLayout(e)?'normal':'';editor.style.transform=e.textMode==='vertical'?'none':'rotate('+(e.rotation||0)+'deg)';editor.classList.toggle('vertical-wysiwyg',e.textMode==='vertical');
+function positionInlineText(){const e=app.doc?.elements.find(x=>x.id===app.editingId),editor=$('#inlineText');if(!e)return;editor.style.setProperty('--v41-text-color',e.textColor||e.fill||'#f3f2fc');const host=$('#canvasHost'),hostRect=host.getBoundingClientRect(),canvasRect=canvas.getBoundingClientRect();const parent=editor.offsetParent||host,pr=parent.getBoundingClientRect();const px=(canvasRect.left-pr.left)+(e.x*app.zoom),py=(canvasRect.top-pr.top)+(e.y*app.zoom);editor.style.left=px+'px';editor.style.top=py+'px';editor.style.width=e.w*app.zoom+'px';editor.style.height=Math.max(24,e.h*app.zoom)+'px';editor.style.font=fontString(e).replace(String(e.fontSize||24)+'px',String((e.fontSize||24)*app.zoom)+'px');editor.style.fontFamily='"'+(e.fontFamily||'Arial')+'"';editor.style.fontWeight=e.fontWeight||'400';editor.style.fontSize=e.fontSize*app.zoom+'px';editor.style.lineHeight=cssLineHeight(resolveRichTextStyle(e).lineHeight,resolveRichTextStyle(e).fontSize);editor.style.letterSpacing=(e.letterSpacing||0)*app.zoom+'px';editor.style.color=e.textColor||'#000';editor.style.textAlign=e.textAlign||'left';editor.style.writingMode=e.textMode==='vertical'?'vertical-lr':'horizontal-tb';editor.style.textOrientation=e.textMode==='vertical'?'upright':'mixed';editor.style.whiteSpace='pre-wrap';editor.style.overflowWrap=e.autoFontSize&&supportsHorizontalTextLayout(e)?'normal':'';editor.style.transform=e.textMode==='vertical'?'none':'rotate('+(e.rotation||0)+'deg)';editor.classList.toggle('vertical-wysiwyg',e.textMode==='vertical');
  if(!e.textMode||e.textMode==='horizontal'){
   editor.style.width=Math.max(1,e.w)+'px';editor.style.height=Math.max(1,e.h)+'px';
   editor.style.minWidth='0';editor.style.minHeight='0';
@@ -2763,6 +2876,8 @@ function mobileTextPreviewGesture(key,value,final,target){
  if(key==='textColor'||key==='stroke'){
   if(!/^#[0-9a-fA-F]{6}$/.test(value)){if(final)mobileTextCancelGesture();return true}
   patch={[key]:value};
+ }else if(key==='lineHeight'&&isLineHeight(value)){
+  patch={lineHeight:value};
  }else{
   const n=Number(value),limits={fontSize:[1,100000],letterSpacing:[-Infinity,Infinity],lineHeight:[.05,Infinity],strokeWidth:[0,120],opacity:[0,100]}[key];
   if(String(value).trim()===''||!Number.isFinite(n)||n<limits[0]||n>limits[1]){if(final)mobileTextCancelGesture();return true}
@@ -2780,7 +2895,8 @@ function mobileTextPreviewGesture(key,value,final,target){
    paint();if(final)mobileTextFinishGesture();return true;
   }
   if(key==='fontSize')patch.fontSize*= (base.textRunsBaseFontSize||base.fontSize)/base.fontSize;
-  const unchanged=g.initial.kind==='value'&&g.initial.value===(['textColor','stroke'].includes(key)?value.toLowerCase():Number(value))&&!(key==='fontSize'&&base.autoFontSize);
+  const unchanged=g.initial.kind==='value'&&(key==='lineHeight'?sameLineHeight(g.initial.value,patch[key]):
+   g.initial.value===(['textColor','stroke'].includes(key)?value.toLowerCase():Number(value)))&&!(key==='fontSize'&&base.autoFontSize);
   const next=unchanged?base:applyTextStyle(base,g.target.start,g.target.end,patch);
   // Calculate every preview from the origin; no normalization/auto-fit drift.
   const result=clone(base);
@@ -2808,6 +2924,7 @@ function mobileV36SyncTextStyle(){
   const state=mobileV36Style(key),value=state.kind==='value'?state.value:'';
   input.dataset.styleState=state.kind;input.placeholder=state.kind==='mixed'?'Разные':state.kind==='unsupported'?'Недоступно':'';
   input.disabled=state.kind==='unsupported';input.title=state.reason||'';
+  if(input.hasAttribute('data-line-height-input')){syncLineHeightControl(input,state.kind==='mixed'?null:value);input.disabled||=state.kind==='unsupported';continue}
   if(input.type==='range'){input.value=input.dataset.mpSizeScale?mobileV36SizePosition(value===''?24:value):value===''?input.min:value;input.setAttribute('aria-valuetext',state.kind==='mixed'?'Разные':String(value))}
   else input.value=value;
  }
@@ -2846,7 +2963,8 @@ function mobileV36SyncTextStyle(){
   const defaults=resolveRichTextStyle({});
   for(const button of resets){
    const key=button.dataset.mpSpacingReset,state=mobileV36Style(key);
-   button.disabled=state.kind==='unsupported'||state.value===defaults[key];
+   const initial=key==='lineHeight'?resetLineHeight(state.value):defaults[key];
+   button.disabled=state.kind==='unsupported'||state.value===initial;
   }
  }
  for(const button of mobileV36.querySelectorAll('[data-mp-valign]')){
@@ -4008,7 +4126,7 @@ function inlineSelectionStyle(){const e=active(),c=inlineStyleRange();return ric
 function styleInlineLayer(key,value,final){
  if(!app.wysiwyg||!['fontSize','fontWeight','fontStyle','fontVariant','textColor','letterSpacing','lineHeight','w','h','underline','strikethrough'].includes(key))return false;
  let patch={[key]:value};
- if(['fontSize','letterSpacing','lineHeight','w','h'].includes(key)){
+ if(['fontSize','letterSpacing','lineHeight','w','h'].includes(key)&&!(key==='lineHeight'&&isLineHeight(value))){
   const n=Number(value);if(!Number.isFinite(n)||key==='lineHeight'&&n<=0)return true;
   patch[key]=['fontSize','w','h'].includes(key)?Math.max(1,n):n;
  }
@@ -4039,12 +4157,13 @@ function styleInlineSelection(key,value,final){
  let patch={[key]:value};
  const session=app.inlineSession;
  if(!session.pendingStyle||session.pendingStyle.key!==key)session.pendingStyle={key,fontSize:e.fontSize,baseFontSize:e.textRunsBaseFontSize||e.fontSize};
- if(['fontSize','letterSpacing','lineHeight','strokeWidth','fillOpacity','strokeOpacity'].includes(key)){
+ if(['fontSize','letterSpacing','lineHeight','strokeWidth','fillOpacity','strokeOpacity'].includes(key)&&!(key==='lineHeight'&&isLineHeight(value))){
   if(String(value).trim()==='')return true;
   const n=Number(value);if(!Number.isFinite(n)||key==='lineHeight'&&n<=0||['fillOpacity','strokeOpacity'].includes(key)&&(n<0||n>100))return true;
   patch[key]=key==='fontSize'?Math.max(1,n)*session.pendingStyle.baseFontSize/session.pendingStyle.fontSize:key==='strokeWidth'?Math.max(0,n):n;
  }
  if(key==='fontVariant'){const [weight,style]=String(value).split(':');patch={fontWeight:weight||'400',fontStyle:style||'normal',bold:null,italic:null}}
+ if(key==='fontFamily'&&isSystemFont(value)){const [fontWeight,fontStyle]=regularVariant(value).split(':');Object.assign(patch,{fontWeight,fontStyle,bold:null,italic:null})}
  if(key==='fontWeight')patch.bold=null;
  if(key==='fontStyle')patch.italic=null;
  if(key==='bold')patch={fontWeight:value?'700':'400',bold:null};
@@ -4690,10 +4809,22 @@ window.addEventListener('keydown',ev=>{
  if(action==='fit')fitCanvas();
  else setZoom(nextZoom(app.zoom,action==='in'?1:-1,innerWidth<=760));
 },{capture:true});
-const validImageFiles=files=>[...files].filter(f=>f.type.startsWith('image/'));
-$('#stageScroller').addEventListener('dragover',ev=>{if(ev.dataTransfer?.types&&Array.from(ev.dataTransfer.types).includes('Files')){ev.preventDefault();ev.dataTransfer.dropEffect='copy';$('#stageScroller').classList.add('drag-over')}});
-$('#stageScroller').addEventListener('dragleave',ev=>{if(!$('#stageScroller').contains(ev.relatedTarget))$('#stageScroller').classList.remove('drag-over')});
-$('#stageScroller').addEventListener('drop',async ev=>{ev.preventDefault();$('#stageScroller').classList.remove('drag-over');const f=validImageFiles(ev.dataTransfer?.files||[])[0];if(!f)return;try{const photo=await compressImage(f),p=clientDocPoint(ev),e=defaultElement('image');positionNewImage(e,photo,p);e.imageSrc=photo.src;e.name='Фото · '+f.name.slice(0,32);app.doc.elements.push(e);setSelected([e.id]);commit();refreshLayers();toast('Изображение добавлено на холст')}catch(err){toast('Не удалось добавить фото: '+err.message)}});
+async function addDroppedImages(files, { doc, slide, point }) {
+ const canvasIsCurrent=()=>app.doc===doc&&doc?.activeSlideIndex===slide&&!homeVisible()&&!app.mobileRichText&&!app.editingId;
+ const added=[],failed=[];
+ for(const file of files){
+  try{
+   const photo=await compressImage(file);
+   if(!canvasIsCurrent())break;
+   const e=defaultElement('image');positionNewImage(e,photo,point);
+   e.imageSrc=photo.src;e.name='Фото · '+file.name.slice(0,32);added.push(e);
+  }catch{failed.push(file.name)}
+ }
+ if(!canvasIsCurrent()){toast('Холст изменился. Перетащи изображения на нужный холст ещё раз');return}
+ if(added.length){doc.elements.push(...added);setSelected(added.map(e=>e.id));commit();refreshLayers()}
+ const result=added.length===1?'Изображение добавлено на холст':`Добавлено на холст: ${added.length}`;
+ toast(result+(failed.length?' · Не удалось открыть: '+failed.join(', '):''));
+}
 
 // v0.20: in-editor slide navigator and adjacent add menu.
 let seriesMenuAnchor=null;
@@ -4739,6 +4870,7 @@ function figmaFontRecords(){
   }catch{return font}
  });
 }
+const figmaSystemFonts={families:()=>systemFonts.families(),resolveFace:(...args)=>systemFonts.resolveFace(...args),prepare:(...args)=>prepareSystemFace(...args)};
 const figmaContext=()=>({db:app.db,projectId:app.currentProjectId,doc:app.doc,tab:documentTabSession.activeId,home:homeVisible()});
 const exchangeStyleKey=({family,weight,style})=>JSON.stringify([family,String(weight==='normal'?400:weight==='bold'?700:weight),style]);
 
@@ -4769,7 +4901,7 @@ async function buildFigmaPackage(signal, allSlides){
   if(canvas.rulers?.length)warnings.push({severity:'warning',code:'snapshot.rulers',path:path+'/rulers'});
   if(canvas.palette?.length)warnings.push({severity:'warning',code:'snapshot.palette',path:path+'/palette'});
  }
- const catalog=createBrowserExchangeFonts(fontRecords),faces=new Map();
+ const catalog=createBrowserExchangeFonts(fontRecords,document.fonts,figmaSystemFonts),faces=new Map();
  await Promise.all([...styles].map(async ([key,style])=>{faces.set(key,await catalog.nativeFace(style))}));
  if(signal.aborted)exchangeFail('operation.cancelled','');
  const result=await encodeKartochnayaSnapshotWithImages({format:'kartochnaya-v1',document:doc,fonts:fontRecords},{
@@ -4834,6 +4966,7 @@ async function saveFigmaDocuments(target,documents,initial,signal,begin){
 
 const figmaExchange=installFigmaExchange({
  getProjects:()=>app.projects, getFonts:figmaFontRecords, getProjectId:()=>app.currentProjectId,
+ systemFonts:figmaSystemFonts,
  getContext:figmaContext, getReservedIds:()=>[...app.docs,...documentTabSession.tabs.map(tab=>tab.doc)].flatMap(canvasGraphIds),
  canImport:()=>!projectImportBlocked(),
  generateId:uid, createExport:buildFigmaPackage, exportSlideCount:()=>app.doc?.type==='card'?app.doc.slides?.length??1:1, saveDocuments:saveFigmaDocuments,
@@ -4842,9 +4975,19 @@ const figmaExchange=installFigmaExchange({
 });
 const projectDrop=$('#projectFileDropZone');
 const isFileDrop=event=>Array.from(event.dataTransfer?.types||[]).includes('Files');
-const projectFileKind=file=>/\.kartofx$/i.test(file.name)?'figma':/\.json$/i.test(file.name)?'json':null;
-const otherFileDropZone=target=>target.closest?.('#shapeTray,#uploadFontBtn,[data-drop-folder]')||
- app.filter==='resource'&&target.closest?.('#projectGrid');
+function fileDropZone(target){
+ const shape=target.closest?.('#shapeTray');if(shape)return ['shape',shape,'shape-file-hover'];
+ const resources=target.closest?.('#assetsPopover')||app.filter==='resource'&&target.closest?.('#projectGrid,#resourceBreadcrumbs');
+ if(resources)return ['resource',resources,'asset-drop-active'];
+ const stage=target.closest?.('#stageScroller');if(stage)return ['canvas',stage,'drag-over'];
+ return [null,target.closest?.('#uploadFontBtn'),'dragover'];
+}
+let dropHighlight,dropQueue=Promise.resolve();
+const handledFileDrops=new WeakSet();
+function clearFileDropHighlight(){
+ dropHighlight?.[0]?.classList.remove(dropHighlight[1]);dropHighlight=null;
+ projectDrop.classList.add('hidden');
+}
 let jsonImportPending=false;
 function projectImportBlocked(){
  if(jsonImportPending||projectOperation||zipWorkspaceBusy||replacementFrozen||replacementSealed||!workspaceInstances.writable()){
@@ -4856,37 +4999,47 @@ function projectImportBlocked(){
 window.addEventListener('dragover',event=>{
  if(!isFileDrop(event))return;
  event.preventDefault();
- const {files,items}=event.dataTransfer;
- // Browsers protect file names until drop. Use image MIME hints only for hover.
+ event.dataTransfer.dropEffect='copy';
+ const [,area,highlight]=fileDropZone(event.target);
+ const {items}=event.dataTransfer;
+ // File names are protected until drop. An empty MIME type may be any file.
  const entries=Array.from(items||[]).filter(item=>item.kind==='file');
- const imageDrag=entries.length>0&&entries.every(item=>item.type.startsWith('image/'));
- const projectDrag=files.length?Array.from(files).some(projectFileKind):!imageDrag&&!otherFileDropZone(event.target);
- projectDrop.classList.toggle('hidden',!projectDrag);
- if(projectDrag)event.dataTransfer.dropEffect='copy';
+ const images=entries.some(item=>!item.type||item.type.startsWith('image/'))||!entries.length;
+ const zone=highlight==='dragover'||images?area:null;
+ if(dropHighlight?.[0]!==zone){clearFileDropHighlight();dropHighlight=[zone,highlight];zone?.classList.add(highlight)}
+ projectDrop.classList.toggle('hidden',!!zone||entries.length>0&&entries.every(item=>item.type.startsWith('image/')));
 },{capture:true});
 window.addEventListener('dragleave',event=>{
- if(!event.relatedTarget)projectDrop.classList.add('hidden');
+ if(isFileDrop(event)&&(!event.relatedTarget||!dropHighlight?.[0]?.contains(event.relatedTarget)))clearFileDropHighlight();
 });
 window.addEventListener('drop',event=>{
  if(!isFileDrop(event))return;
- projectDrop.classList.add('hidden');
- event.preventDefault();
- $('#stageScroller').classList.remove('drag-over');
- const files=Array.from(event.dataTransfer.files);
- if(!files.some(projectFileKind)){
-  const target=event.target;
-  const imageZone=target.closest?.('#stageScroller')||app.filter==='resource'&&target.closest?.('#projectGrid');
-  if(!target.closest?.('#shapeTray,#uploadFontBtn')&&!(imageZone&&validImageFiles(files).length))
-   toast('Формат файла не поддерживается. Для импорта проекта выбери .json или .kartofx');
-  return;
- }
- event.stopImmediatePropagation();
- $('#shapeTray').classList.remove('shape-file-hover');
- $('#uploadFontBtn').classList.remove('dragover');
- $('#projectGrid').classList.remove('asset-drop-active');
- if(files.length!==1){toast('Перетащи один файл .json или .kartofx за раз');return}
- if(projectFileKind(files[0])==='figma')figmaExchange.openImport(files[0]);
- else void importJSON(files[0]);
+ clearFileDropHighlight();event.preventDefault();event.stopImmediatePropagation();
+ if(handledFileDrops.has(event.dataTransfer))return;
+ handledFileDrops.add(event.dataTransfer);
+ if(blockMobileRichTextAction()||projectImportBlocked())return;
+ const [zone]=fileDropZone(event.target), entries=Array.from(event.dataTransfer.items||[],item=>item.webkitGetAsEntry?.());
+ const folders=entries.filter(entry=>entry?.isDirectory);
+ const files=Array.from(event.dataTransfer.files).filter(file=>!folders.some(folder=>folder.name===file.name&&!file.type));
+ const plan=fileDropPlan(files,zone);
+ const canvasTarget={doc:app.doc,slide:app.doc?.activeSlideIndex,point:zone==='canvas'?clientDocPoint(event):null};
+ const project=currentProject(),folderId=event.target.closest?.('[data-drop-folder]')?.dataset.dropFolder||app.resourceFolderId||null;
+ dropQueue=dropQueue.then(async()=>{
+  const folderFonts=(await Promise.all(folders.map(folder=>traverseFontEntry(folder)))).flat().filter(isFontFile);
+  if(plan.fonts.length)await importFontFiles(plan.fonts);
+  if(folderFonts.length)await importFontFiles(folderFonts,true);
+  if(plan.images.length){
+   if(zone==='resource')await addProjectResources(plan.images,project,folderId);
+   if(zone==='canvas')await addDroppedImages(plan.images,canvasTarget);
+   if(zone==='shape')await svgFilesToShapes(plan.images);
+  }
+  if(plan.rejected.length)toast('Формат файла не поддерживается в этой области: '+plan.rejected.map(file=>file.name).join(', '));
+  else if(folders.length&&!folderFonts.length)toast('В папке нет подходящих шрифтов');
+  for await(const file of distinctProjectFiles(plan.projects)){
+   if(/\.kartofx$/i.test(file.name))await figmaExchange.openImport(file);
+   else await importJSON(file);
+  }
+ }).catch(error=>{console.warn('Ошибка импорта файлов:',error);toast('Не удалось завершить импорт файлов')});
 },{capture:true});
 $('#projectFigmaImportBtn').onclick=()=>figmaExchange.chooseFile();
 
@@ -4905,6 +5058,7 @@ function toPNGBlob(target){return new Promise((resolve,reject)=>target.toBlob(b=
 async function preparePNGCanvas(d,fonts){
  const dependencies=collectCanvasResources(d,{isVisible:isLayerVisible,hasEffect:type=>!!FX_TYPES[type]});
  await prepareCanvasResources(dependencies,{readImage:imageResource,prepareFont:font=>{
+  if(isSystemFont(font.family))return prepareSystemFace(font.family,font.weight,font.style,true);
   const records=isBundledRobotoReady(font.family,font.style)?fonts.filter(record=>
    record.family?.toLowerCase()!=='roboto'||String(record.weight)===String(font.weight)&&record.style===font.style):fonts;
   return fontResources.ensure(font,records);
@@ -4955,7 +5109,52 @@ async function zipOriginal_exportPNG(){
  }catch(error){toast(error.message||'Ошибка экспорта PNG')}
  finally{pngExportBusy=false}
 }
-function exportJSON(){if(blockMobileRichTextAction())return;syncCurrentSlide();const payload={format:'kartochnaya-v1',document:mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc,shapeCatalog:shapeCatalogSnapshot(),fonts:app.fonts,exportedAt:new Date().toISOString()};const blob=new Blob([JSON.stringify(payload)],{type:'application/json'});downloadBlob(blob,niceName(app.doc.title)+'.json')}
+function referencedSystemFaces(documents){
+ const faces=new Map();
+ for(const doc of documents)for(const card of [doc,...(doc.slides||[])])for(const e of card.elements||[]){
+  if(e.type!=='text')continue;
+  for(const style of [resolveRichTextStyle(e),...(e.textRuns||[]).map(run=>resolveRichTextStyle(e,run.style))]){
+   const {fontFamily:family,fontWeight:weight,fontStyle:styleName}=style;
+   if(isSystemFont(family))faces.set(exchangeStyleKey({family,weight,style:styleName}),{family,weight,style:styleName});
+  }
+ }
+ return [...faces.values()];
+}
+const portableImportedFonts=()=>app.fonts.filter(font=>!isSystemFont(font.family)).map(clone);
+async function exportProjectFonts(documents,references=referencedSystemFaces(documents)){
+ const fonts=portableImportedFonts();
+ if(!references.length)return {fonts,warning:''};
+ const names=[...new Set(references.map(({family})=>fontFamilyLabel(family)))];
+ if(!confirm(`Включить файлы системных шрифтов в JSON?\n${names.join(', ')}\n\nНажми «OK», только если лицензии позволяют передать эти редактируемые файлы. «Отмена» сохранит JSON со ссылками на шрифты.`))
+  return {fonts,warning:'Системные шрифты сохранены как ссылки. На другом устройстве при отсутствии начертания используется Roboto.'};
+ const missing=[];
+ for(const {family,weight,style} of references){
+  const saved=app.fonts.find(font=>font.family===family&&String(font.weight)===String(weight)&&font.style===style);
+  if(saved){fonts.push(clone(saved));continue}
+  try{
+   const result=await systemFonts.portableBytes(family,weight,style);
+   if(result){
+    fonts.push({id:uid(),family,name:family,weight:Number(weight),style,source:'project-local',exchangeStyle:result.face.face,
+     signature:sha256Hex(new Uint8Array(result.buffer)),data:await readDataURL(new Blob([result.buffer],{type:'application/octet-stream'}))});
+    continue;
+   }
+  }catch(error){console.warn('Системное начертание не упаковано',error)}
+  missing.push(fontFamilyLabel(family)+' '+weightLabel(weight,style));
+ }
+ return {fonts,warning:missing.length?'Не включены файлы: '+missing.join(', ')+'. Проверь доступ к каталогу и разрешение встраивания.':''};
+}
+function exportJSON(){
+ if(blockMobileRichTextAction())return;
+ syncCurrentSlide();const document=mobileTextConfirmedDocument(app.doc);
+ const references=referencedSystemFaces([document]),shapeCatalog=shapeCatalogSnapshot();
+ const save=({fonts,warning})=>{
+  const payload={format:'kartochnaya-v1',document,shapeCatalog,fonts,exportedAt:new Date().toISOString()};
+  downloadBlob(new Blob([JSON.stringify(payload)],{type:'application/json'}),niceName(document.title)+'.json');
+  if(warning)toast(warning);
+ };
+ if(references.length)void exportProjectFonts([document],references).then(save).catch(error=>toast('Ошибка подготовки JSON: '+error.message));
+ else save({fonts:portableImportedFonts()});
+}
 function exportProjectDocuments(id=app.currentProjectId){const records=new Map(projectDocs(id).map(d=>[d.id,clone(d)]));for(const tab of documentTabSession.tabs)if(tab.doc.projectId===id)records.set(tab.id,mobileTextConfirmedDocument(tab.doc));if(app.doc?.projectId===id){syncCurrentSlide();records.set(app.doc.id,mobileTextConfirmedDocument(app.doc))}return [...records.values()]}
 async function exportProjectBackup({emergency=false}={}){
  if(blockMobileRichTextAction())return;
@@ -4964,8 +5163,9 @@ async function exportProjectBackup({emergency=false}={}){
  try{
  const project=currentProject();if(!project)throw Error('Текущий проект недоступен');
  const documents=exportProjectDocuments();
- const archive={format:'kartochnaya-project-v1',version:'0.19',exportedAt:new Date().toISOString(),project:clone(project),documents,shapeCatalog:shapeCatalogSnapshot(),fonts:app.fonts.map(f=>clone(f))};
- downloadBlob(new Blob([JSON.stringify(archive)],{type:'application/json'}),niceName(project.name)+(emergency?' - аварийная копия':' - проект Карточной')+'.json');toast(emergency?'Аварийный JSON проекта подготовлен':'Файл JSON проекта подготовлен');
+ const {fonts,warning}=await exportProjectFonts(documents);
+ const archive={format:'kartochnaya-project-v1',version:'0.19',exportedAt:new Date().toISOString(),project:clone(project),documents,shapeCatalog:shapeCatalogSnapshot(),fonts};
+ downloadBlob(new Blob([JSON.stringify(archive)],{type:'application/json'}),niceName(project.name)+(emergency?' - аварийная копия':' - проект Карточной')+'.json');toast(warning||(emergency?'Аварийный JSON проекта подготовлен':'Файл JSON проекта подготовлен'));
  }catch(error){console.error(error);toast('Ошибка подготовки JSON: '+error.message)}
 }
 $('#emergencyExportBtn').onclick=()=>exportProjectBackup({emergency:true});
@@ -4976,6 +5176,47 @@ const deletedProjectIds=new Set();
 function blockProjectInteraction(event){if(!workspaceInstances.writable()||(replacementFrozen&&!event.target.closest?.('#zipBackupDialog,#zipInput'))||projectOperation||zipWorkspaceBusy){event.preventDefault();event.stopImmediatePropagation()}}
 for(const name of ['click','keydown','pointerdown','input','change','drop'])document.addEventListener(name,blockProjectInteraction,true);
 async function importProjectBackup(payload){return importProjectSet(payload,[{project:payload.project,documents:payload.documents}],2000)}
+async function prepareImportedFonts(rawFonts,documents,existing,diagnostics){
+ if(rawFonts!=null&&!Array.isArray(rawFonts))throw Error('Некорректный список шрифтов');
+ const records=[],faces=[],families=new Map();
+ for(const [index,raw] of (rawFonts||[]).entries()){
+  const path=`fonts[${index}]`;
+  if(typeof raw?.data!=='string'){diagnostics.warnings.push({code:'font-without-data',path});continue}
+  const font=normaliseFont({...clone(raw),id:uid(),source:isSystemFont(raw.family)?'project-local':'project'});
+  const key=font.family.toLowerCase();
+  if(!families.has(key))families.set(key,[]);
+  families.get(key).push({font,path});
+ }
+ const replacements=new Map();
+ for(const [family,items] of families){
+  const matches=existing.filter(font=>font.family.toLowerCase()===family);
+  const matchesSlot=(a,b)=>a.weight===b.weight&&a.style===b.style;
+  const conflict=items.find(({font})=>matches.some(stored=>matchesSlot(stored,font)&&!sameFontData(stored,font)));
+  if(conflict&&isSystemFont(conflict.font.family)){
+   diagnostics.warnings.push({code:'system-font-conflicting-file',path:conflict.path});
+   continue;
+  }
+  const signature=conflict&&sha256Hex(new TextEncoder().encode(conflict.font.data));
+  const alias=signature&&conflict.font.family+' · '+signature.slice(0,8);
+  if(alias)replacements.set(family,alias);
+  for(const {font,path} of items){
+   if(alias)font.name=font.family=alias;
+   const slots=[...existing,...records].filter(stored=>stored.family.toLowerCase()===font.family.toLowerCase()&&matchesSlot(stored,font));
+   if(slots.some(stored=>sameFontData(stored,font))){diagnostics.info.push({code:'duplicate-font-skipped',path});continue}
+   if(slots.length){diagnostics.warnings.push({code:'font-slot-conflict',path});continue}
+   try{faces.push(...await fontResources.prepare(font));records.push(font)}
+   catch(error){console.warn('Шрифт пропущен при импорте',error);diagnostics.warnings.push({code:'unsupported-font-skipped',path})}
+  }
+ }
+ if(replacements.size)for(const doc of documents)for(const card of [doc,...(doc.slides||[])])for(const e of card.elements||[]){
+  if(e.type!=='text')continue;
+  for(const style of [e,...(e.textRuns||[]).map(run=>run.style).filter(Boolean)]){
+   const alias=replacements.get(style.fontFamily?.toLowerCase());
+   if(alias)style.fontFamily=alias;
+  }
+ }
+ return {records,faces};
+}
 async function importProjectSet(payload,items,maxDocuments,zipSnapshot=null,checkActive=()=>{}){
  if(projectOperation)throw Error('Дождись завершения операции с проектами');
  projectOperation=true;
@@ -4984,18 +5225,9 @@ async function importProjectSet(payload,items,maxDocuments,zipSnapshot=null,chec
   const plan=prepareProjectImport(items,{generateId:uid,now:Date.now(),existingProjectIds:(zipSnapshot?.projects||app.projects).map(p=>p.id),existingDocumentIds:(zipSnapshot?.docs||app.docs).map(d=>d.id),maxDocuments,maxProjects:zipSnapshot?Number.MAX_SAFE_INTEGER:500});
   const sections=payload.shapeCatalog?validateShapeCatalog(clone(payload.shapeCatalog)):null;
   if(!await flushSave())throw Error('Сохранение не подтверждено. Не закрывай приложение');
-  const fonts=[],faces=[],diagnostics=plan.diagnostics;
-  if(payload.fonts!=null&&!Array.isArray(payload.fonts))throw Error('Некорректный список шрифтов');
+  const diagnostics=plan.diagnostics;
   const accepted=(zipSnapshot?.fonts||app.fonts).map(f=>normaliseFont(clone(f)));
-  for(const [index,raw] of (payload.fonts||[]).entries()){
-   if(!raw||!raw.data){diagnostics.warnings.push({code:'font-without-data',path:`fonts[${index}]`});continue}
-   const f=normaliseFont({...clone(raw),id:uid()});
-   if(accepted.some(x=>x.family===f.family&&x.weight===f.weight&&x.style===f.style)){diagnostics.info.push({code:'duplicate-font-skipped',path:`fonts[${index}]`});continue}
-   try{
-    const loaded=await fontResources.prepare(f);
-    fonts.push(f);faces.push(...loaded);accepted.push(f);
-   }catch(error){console.warn('Шрифт пропущен при импорте',error);diagnostics.warnings.push({code:'unsupported-font-skipped',path:`fonts[${index}]`})}
-  }
+  const {records:fonts,faces}=await prepareImportedFonts(payload.fonts,plan.documents,accepted,diagnostics);
   if(app.currentProjectId!==context.projectId||app.doc!==context.doc||documentTabSession.activeId!==context.tab||homeVisible()!==context.home)throw Error('Контекст изменился; повтори импорт');
   checkActive();
   const stores=['projects','docs'];if(fonts.length)stores.push('fonts');if(sections)stores.push('settings');
@@ -5034,10 +5266,13 @@ async function zipOriginal_importJSON(file){
   if(!Array.isArray(d.elements)||!d.width||!d.height)throw Error('Неверный формат JSON КАРТОЧНОЙ');
   if(d.width>5000||d.height>5000)throw Error('Холст больше 5000 px');
   if(payload.shapeCatalog){applyShapeCatalog(payload.shapeCatalog);await persistShapeCatalog()}
-  for(const f of payload.fonts||[])if(f.data&&!app.fonts.some(v=>v.name===f.name)){
-   f.id=f.id||uid();normaliseFont(f);await loadFontFace(f);await dbOp('fonts','readwrite',s=>s.put(f));app.fonts.push(f);
-  }
   const imp=cloneDocumentGraph(d),invalidMarkers=cleanImportedListMarkers(imp),invalidTypography=cleanImportedTypography(imp);
+  const fontDiagnostics={warnings:[],info:[]};
+  const {records:fonts,faces}=await prepareImportedFonts(payload.fonts,[imp],app.fonts,fontDiagnostics);
+  if(fonts.length){
+   await workspaceBarrier.track(runStoreTransaction(app.db,['fonts'],'readwrite',store=>{for(const font of fonts)store('fonts').add(font)}),{store:'fonts',write:true});
+   app.fonts.push(...fonts);fontResources.register(faces);
+  }
   imp.projectId=app.currentProjectId;imp.title=(imp.title||'Импорт')+' (импорт)';
   imp.type=['template','card'].includes(imp.type)?imp.type:'template';imp.createdAt=Date.now();imp.updatedAt=Date.now();
   const fromHome=homeVisible();
@@ -5046,7 +5281,7 @@ async function zipOriginal_importJSON(file){
    await dbOp('docs','readwrite',s=>s.put(clone(imp)));app.docs.push(clone(imp));app.filter=imp.type;
    closeDialogs();showHome('workspace');
   }else{openDocumentTab(imp);closeDialogs()}
-  toast(invalidMarkers||invalidTypography?'Документ импортирован · недопустимые настройки текста пропущены':'Документ импортирован');
+  toast(invalidMarkers||invalidTypography||fontDiagnostics.warnings.length?'Документ импортирован · часть настроек текста или шрифтов пропущена':'Документ импортирован');
  }catch(e){console.error(e);toast('Ошибка: '+e.message)}
 }
 async function storeNewDocument(doc){try{await dbOp('docs','readwrite',s=>s.put(clone(doc)))}catch(error){return false}app.docs.push(clone(doc));app.filter=doc.type;renderLibrary();toast(doc.type==='card'?'Карточка добавлена в список':'Копия добавлена в список');return true}
@@ -5232,7 +5467,40 @@ async function createProject(){
  }finally{creatingProject=false;button.disabled=false}
 }
 async function switchProject(id){if(id===app.currentProjectId)return;useProjectId(id);app.filter='template';renderLibrary();toast('Проект переключён');}
-async function zipOriginal_addProjectResources(files){const p=currentProject();if(!p||!files.length)return;let added=0;for(const file of files){if(!file.type.startsWith('image/'))continue;try{const image=await compressImage(file);p.resources||=[];p.resources.push({id:uid(),name:file.name,src:image.src,folderId:app.resourceFolderId||null,createdAt:Date.now(),width:image.width,height:image.height});added++}catch(e){console.error(e);toast('Не удалось добавить '+file.name)}}if(added){try{await persistProject(p);renderLibrary();toast('Добавлено ресурсов: '+added)}catch(e){console.error(e);toast('Недостаточно места для сохранения ресурсов')}}}
+async function zipOriginal_addProjectResources(files,p,folderId){
+ if(!p||!files.length)return;
+ const prepared=[],failed=[];
+ for(const file of files){
+  if(!isImageFile(file)){failed.push(file.name);continue}
+  try{
+   // Decode SVG only in image mode and persist the raster, as for the picker.
+   const input=!file.type&&/\.svg$/i.test(file.name)?new Blob([file],{type:'image/svg+xml'}):file;
+   const image=await compressImage(input);
+   prepared.push({id:uid(),name:file.name,src:image.src,folderId,createdAt:Date.now(),width:image.width,height:image.height});
+  }catch{failed.push(file.name)}
+ }
+ if(!app.projects.includes(p)||folderId&&!resourceFolders(p).some(folder=>folder.id===folderId)){
+  toast('Проект или папка изменились. Выбери место назначения и повтори импорт');return;
+ }
+ const resources=[...(p.resources||[])],existing=new Set(resources.filter(asset=>asset.folderId===folderId||!asset.folderId&&!folderId)
+  .map(asset=>asset.name+'\n'+asset.src));
+ let added=0;
+ for(const asset of prepared){
+  const key=asset.name+'\n'+asset.src;
+  if(existing.has(key))continue;
+  existing.add(key);resources.push(asset);added++;
+ }
+ if(added){
+  const next={...p,resources};
+  if(!await persistProjectForUI(next)){toast('Не удалось сохранить ресурсы проекта');return}
+  Object.assign(p,next);
+  if(p===currentProject()){
+   renderLibrary();
+   if(!$('#assetsPopover').classList.contains('hidden'))renderAssetsPopover();
+  }
+ }
+ toast(`Добавлено ресурсов: ${added}${prepared.length>added?' · Дубли: '+(prepared.length-added):''}${failed.length?' · Не удалось открыть: '+failed.join(', '):''}`);
+}
 
 // Folder navigation and moving assets work in both project library and editor popover.
 $('#resourceBreadcrumbs').addEventListener('click',ev=>{const b=ev.target.closest('[data-folder-open]');if(b)openResourceFolder(b.dataset.folderOpen)});
@@ -5268,25 +5536,85 @@ $('#projectGrid').addEventListener('click',async ev=>{
 $('#projectGrid').addEventListener('keydown',ev=>{const preview=ev.target.closest('.project-thumb[role="button"]');if(preview&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();preview.click()}});
 $('#libraryViewControls').addEventListener('click',ev=>{const btn=ev.target.closest('[data-library-view]');if(!btn||app.filter==='resource')return;libraryViews[app.filter]=btn.dataset.libraryView;renderLibrary()});
 
-function renderFonts(){const families=[...new Set(app.fonts.map(f=>normaliseFont(f).family))];$('#fontList').innerHTML=families.map(family=>{const weights=fontVariants(family).map(([,name])=>name).join(', ');return `<div class="font-item font-family-installed"><span style="font-family:${html(JSON.stringify(family))}">${html(family)}</span><small>${html(weights)}</small></div>`}).join('')||'<p class="muted">Ещё нет загруженных семейств.</p>'}
+function renderFonts(){
+ const term=$('#fontCatalogSearch').value.trim().toLocaleLowerCase();
+ $('#fontList').innerHTML=fontFamilies().sort((a,b)=>fontFamilyLabel(a).localeCompare(fontFamilyLabel(b),'ru')).flatMap(family=>{
+  const installed=app.fonts.filter(font=>font.family===family);
+  const system=systemFontReference(family),label=fontFamilyLabel(family);
+  const variants=(family==='Roboto'&&!installed.length?[['100–900','100–900 · Прямое и курсив']]:fontVariants(family));
+  const names=variants.map(([,name])=>name).join(', ');
+  if(!(label+' '+names+' '+(system?.faces.map(face=>face.postscriptName).join(' ')||'')).toLocaleLowerCase().includes(term))return [];
+  const source=installed.length?(installed.some(font=>font.source?.startsWith('project'))?'Из проекта':'Из файлов'):
+   system?'Системный':family==='Roboto'?'Встроенный':'Штатный';
+  return `<details class="font-item font-family-installed"><summary>${html(label)} <small>${source}</small></summary>
+   <small>${html(names)}</small>${installed.length?`<button type="button" class="btn btn-outline" data-remove-font="${html(family)}">Удалить загруженные файлы</button>`:''}</details>`;
+ }).join('')||'<p class="muted">Шрифты не найдены.</p>';
+}
+const systemCatalogButton=$('#systemFontCatalog'),systemStatus=$('#systemFontStatus');
+systemCatalogButton.hidden=!systemFonts.supported;
+if(!systemFonts.supported)systemStatus.textContent='Браузер не предоставляет список системных шрифтов. Можно подключить доступное начертание по имени или добавить файл.';
+systemCatalogButton.onclick=async()=>{
+ systemCatalogButton.disabled=true;
+ try{
+  const count=await systemFonts.refresh();
+  systemStatus.textContent=count?`Системных семейств и вариантов: ${count}. Файлы загружаются при использовании.`:'Браузер не вернул доступных системных шрифтов.';
+  systemCatalogButton.textContent='Обновить системный каталог';
+  systemFontWarnings.clear();renderFonts();systemFontUpdated();
+ }catch(error){
+  systemStatus.textContent=error.name==='NotAllowedError'||error.name==='SecurityError'?
+   'Браузер не разрешил доступ к каталогу. Проверь разрешения сайта или подключи шрифт по имени или файлом.':
+   'Не удалось прочитать системный каталог. Попробуй обновить его или добавь файл шрифта.';
+ }finally{systemCatalogButton.disabled=false}
+};
+$('#systemFontAttach').onsubmit=async event=>{
+ event.preventDefault();const form=event.currentTarget,data=new FormData(form),button=form.querySelector('button');
+ const family=data.get('family').trim(),face=data.get('face').trim();if(!family||!face)return;
+ button.disabled=true;
+ try{
+  const alias=await systemFonts.attach(family,face,Number(data.get('weight')),data.get('style'));
+  if(!alias){systemStatus.textContent='Браузер не подтвердил доступ к этому начертанию. Проверь полное имя или добавь файл.';return}
+  systemStatus.textContent='Подключено начертание: '+fontFamilyLabel(alias);
+  try{localStorage.setItem('karto_manual_fonts',JSON.stringify(systemFonts.manual()))}catch{}
+  renderFonts();systemFontUpdated();
+ }finally{button.disabled=false}
+};
+$('#fontCatalogSearch').oninput=renderFonts;
+$('#fontList').onclick=async event=>{
+ const button=event.target.closest('[data-remove-font]');if(!button)return;
+ const family=button.dataset.removeFont,removed=app.fonts.filter(font=>font.family===family);
+ if(!removed.length||!confirm(`Удалить загруженные начертания «${fontFamilyLabel(family)}»? Документы сохранят исходное имя шрифта.`))return;
+ button.disabled=true;
+ try{
+  await workspaceBarrier.track(runStoreTransaction(app.db,['fonts'],'readwrite',store=>{
+   for(const font of removed)store('fonts').delete(font.id);
+  }),{store:'fonts',write:true});
+  app.fonts=app.fonts.filter(font=>!removed.includes(font));
+  for(const font of removed)fontResources.remove(font,app.fonts);
+  renderFonts();systemFontUpdated();
+ }catch{toast('Не удалось удалить шрифт');button.disabled=false}
+};
 // OpenType name table (TTF/OTF), with filename and folder fallback for compressed fonts.
 function sfntNames(buffer){try{const d=new DataView(buffer),len=d.byteLength;if(len<12)return{};let offset=0;const sfnt=d.getUint32(0);if(sfnt===0x774F4646){const n=d.getUint16(12);for(let i=0;i<n;i++){const p=44+i*20;if(p+20>len)break;if(d.getUint32(p)===0x6e616d65){offset=d.getUint32(p+4);break}}}else {const n=d.getUint16(4);for(let i=0;i<n;i++){const p=12+i*16;if(p+16>len)break;if(d.getUint32(p)===0x6e616d65){offset=d.getUint32(p+8);break}}}
  if(!offset||offset+6>len)return{};const count=d.getUint16(offset+2),storage=offset+d.getUint16(offset+4),names={};
  for(let i=0;i<count;i++){const p=offset+6+i*12;if(p+12>len)break;const platform=d.getUint16(p),nameId=d.getUint16(p+6),n=d.getUint16(p+8),start=storage+d.getUint16(p+10);if(![1,2,16,17].includes(nameId)||start+n>len||names[nameId])continue;let str='';if(platform===0||platform===3){for(let j=0;j+1<n;j+=2)str+=String.fromCharCode(d.getUint16(start+j))}else {for(let j=0;j<n;j++)str+=String.fromCharCode(d.getUint8(start+j))}if(str.trim())names[nameId]=str.trim()}
  return {family:names[16]||names[1],subfamily:names[17]||names[2]};}catch{return{}}}
-async function zipOriginal_importFontFiles(files,fromFolder=false){const list=[...files].filter(file=>/\.(ttf|otf|woff2?)$/i.test(file.name));if(!list.length){toast('В папке нет подходящих шрифтов');return}
+async function zipOriginal_importFontFiles(files,fromFolder=false){const list=[...files].filter(isFontFile);if(!list.length){toast('В папке нет подходящих шрифтов');return}
  const loadedFamilies=new Set(),targetDocument=app.doc;
- let added=0,duplicates=0;for(const file of list){try{
+ let added=0,duplicates=0,failed=0;for(const file of list){try{
  const path=file.webkitRelativePath||'';const folder=file.__importFamily||(path?path.split('/')[0]:'');
- const guessed=inferFontMeta(file.name,fromFolder?folder:'');const names=sfntNames(await file.arrayBuffer());
- const family=(fromFolder?folder:(names.family||guessed.family))||guessed.family;
+ const guessed=inferFontMeta(file.name,fromFolder?folder:'');const buffer=await file.arrayBuffer(),names=sfntNames(buffer);
+ let family=(fromFolder?folder:(names.family||guessed.family))||guessed.family;
  const styleInfo=inferFontMeta(family+' '+(names.subfamily||file.name.replace(/\.(ttf|otf|woff2?)$/i,'')));
  const weight=guessed.weight!==400?guessed.weight:(names.subfamily?styleInfo.weight:guessed.weight),style=guessed.style==='italic'?'italic':(names.subfamily?styleInfo.style:guessed.style);
- if(app.fonts.some(f=>normaliseFont(f).family.toLowerCase()===family.toLowerCase()&&f.weight===weight&&f.style===style)){duplicates++;continue}
- const entry={id:uid(),name:file.name.replace(/\.(ttf|otf|woff2?)$/i,''),family,weight,style,exchangeStyle:names.subfamily,data:await readDataURL(file)};
- const loaded=await loadFontFace(entry);await dbOp('fonts','readwrite',s=>s.put(entry));app.fonts.push(entry);added++;
- if(loaded)loadedFamilies.add(family.toLowerCase());
- }catch(err){console.warn('Шрифт пропущен:',file.name,err)}}
+ const data=await readDataURL(file),signature=sha256Hex(new Uint8Array(buffer));
+ const sameSlot=f=>f.family.toLowerCase()===family.toLowerCase()&&f.weight===weight&&f.style===style;
+ if(app.fonts.some(f=>(sameSlot(f)||f.signature===signature)&&sameFontData(f,{data,signature}))){duplicates++;continue}
+ if(app.fonts.some(sameSlot))family+=' · '+signature.slice(0,8);
+ const entry={id:uid(),name:family===names.family||!family.includes(' · ')?file.name.replace(/\.(ttf|otf|woff2?)$/i,''):family, family,weight,style,exchangeStyle:names.subfamily,signature,data};
+ const loaded=await fontResources.prepare(entry);
+ await dbOp('fonts','readwrite',s=>s.add(entry));fontResources.register(loaded);app.fonts.push(entry);added++;
+ loadedFamilies.add(family.toLowerCase());
+ }catch(err){failed++;console.warn('Шрифт пропущен:',file.name,err)}}
  if(loadedFamilies.size&&targetDocument&&app.doc===targetDocument&&!homeVisible()&&!app.mobileRichText){
   richTextEngine.invalidate();
   let changed=false;
@@ -5299,8 +5627,10 @@ async function zipOriginal_importFontFiles(files,fromFolder=false){const list=[.
   }
   if(changed)commit('Автоподбор после загрузки шрифтов');
  }
- app.mobileRichText?.view?.schedulePreview();renderFonts();refreshInspector();paint();toast(`Загружено начертаний: ${added}${duplicates?`; пропущено дублей: ${duplicates}`:''}`);
+ app.mobileRichText?.view?.schedulePreview();renderFonts();refreshInspector();paint();toast(`Загружено начертаний: ${added}${duplicates?`; пропущено дублей: ${duplicates}`:''}${failed?`; с ошибкой: ${failed}`:''}`);
 }
+function sameFontData(a,b){return typeof a.data==='string'&&typeof b.data==='string'&&
+ a.data.slice(a.data.indexOf(',')+1)===b.data.slice(b.data.indexOf(',')+1)}
 async function readDataURL(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
 function positionNewImage(e,photo,center){const maxW=app.doc.width*.86,maxH=app.doc.height*.86,scale=Math.min(maxW/photo.width,maxH/photo.height,1);e.w=Math.max(1,Math.round(photo.width*scale));e.h=Math.max(1,Math.round(photo.height*scale));e.x=Math.round((center?.x??app.doc.width/2)-e.w/2);e.y=Math.round((center?.y??app.doc.height/2)-e.h/2);e.cropX=0;e.cropY=0;e.cropZoom=1;e.cropRotation=0}
 async function zipOriginal_compressImage(file){if(file.size>35*1024*1024)throw Error('Фото больше 35 МБ');const src=await readDataURL(file);const im=new Image();im.src=src;await im.decode();const maxDim=4096,factor=Math.min(1,maxDim/Math.max(im.naturalWidth,im.naturalHeight));const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(im.naturalWidth*factor));cv.height=Math.max(1,Math.round(im.naturalHeight*factor));const ct=cv.getContext('2d');ct.drawImage(im,0,0,cv.width,cv.height);return {src:cv.toDataURL('image/webp',.9),width:cv.width,height:cv.height}}
@@ -5316,17 +5646,12 @@ $('#jsonInput').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)im
 $('#fontsBtn').onclick=()=>showDialog('fontDialog');
 const fontZone=$('#uploadFontBtn');
 fontZone.onclick=e=>{if(e.shiftKey)$('#fontFolderInput').click();else $('#fontInput').click()};
-fontZone.addEventListener('dragover',ev=>{ev.preventDefault();ev.dataTransfer.dropEffect='copy';fontZone.classList.add('dragover')});
-fontZone.addEventListener('dragleave',()=>fontZone.classList.remove('dragover'));
 async function zipOriginal_traverseFontEntry(entry,prefix=''){if(entry.isFile)return new Promise(resolve=>entry.file(file=>{file.__importFamily=prefix.split('/')[0]||'';resolve([file])},()=>resolve([])));
  if(!entry.isDirectory)return [];
  const reader=entry.createReader(),all=[];
  while(true){const batch=await new Promise(resolve=>reader.readEntries(resolve,()=>resolve([])));if(!batch.length)break;all.push(...batch)}
  const lists=await Promise.all(all.map(child=>traverseFontEntry(child,prefix||entry.name)));return lists.flat();
 }
-fontZone.addEventListener('drop',async ev=>{ev.preventDefault();fontZone.classList.remove('dragover');const files=[];const items=[...(ev.dataTransfer?.items||[])];if(items.some(item=>item.webkitGetAsEntry?.()?.isDirectory)){
- for(const item of items){const entry=item.webkitGetAsEntry?.();if(entry)files.push(...await traverseFontEntry(entry));}
-}else files.push(...(ev.dataTransfer?.files||[]));await importFontFiles(files,files.some(f=>!!f.__importFamily||!!f.webkitRelativePath));});
 
 $('#libraryBtn').onclick=()=>{$('#editorProjectMenu').classList.toggle('hidden')};$('#editorProjectMenu').onclick=ev=>{const button=ev.target.closest('[data-editor-nav]');if(!button)return;$('#editorProjectMenu').classList.add('hidden');flushSave().then(ok=>{if(ok)showHome(button.dataset.editorNav)})};document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#libraryBtn,#editorProjectMenu'))$('#editorProjectMenu').classList.add('hidden')});$('#brandHomeBtn').onclick=()=>{flushSave().then(ok=>{if(ok)showHome('workspace')})};$('#homeEditorBtn').onclick=()=>{const tab=documentTabSession.tabs.find(t=>t.id===documentTabSession.lastDocumentId)||documentTabSession.tabs.at(-1);if(tab)activateDocumentTab(tab.id);else if(app.doc)openDocumentTab(app.doc);else openDocumentTab(projectDocs()[0]||newDoc())};$('#homeBrandBtn').onclick=()=>showHome('workspace');
 $$('[data-home-nav]').forEach(b=>b.onclick=()=>showHome(b.dataset.homeNav));
@@ -5337,11 +5662,8 @@ $('#projectDeleteBtn').onclick=()=>deleteProject(app.currentProjectId);
 $('#projectRenameBtn').onclick=()=>{const el=$('#activeProjectName');const p=currentProject();if(!p)return;const input=document.createElement('input');input.className='rename-project';input.value=p.name;el.replaceWith(input);input.focus();input.select();let finishing=false;const done=async()=>{if(finishing)return;finishing=true;const name=input.value.trim();const next={...clone(p),name:name||p.name};const ok=await persistProjectForUI(next);if(ok)Object.assign(p,next);const heading=document.createElement('h3');heading.id='activeProjectName';heading.textContent=p.name;input.replaceWith(heading);updateProjectBadge();renderLibrary()};input.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();done()}if(ev.key==='Escape'){input.value=p.name;done()}});input.addEventListener('blur',()=>{if(input.isConnected)done()},{once:true})};
 $('#projectCoverBtn').onclick=()=>$('#projectCoverInput').click();
 $('#projectCoverInput').onchange=async ev=>{const file=ev.target.files?.[0];ev.target.value='';if(!file)return;try{const photo=await compressImage(file);const im=new Image();im.src=photo.src;await im.decode();const c=document.createElement('canvas');const scale=Math.min(1,360/Math.max(im.naturalWidth,im.naturalHeight));c.width=Math.round(im.naturalWidth*scale);c.height=Math.round(im.naturalHeight*scale);c.getContext('2d').drawImage(im,0,0,c.width,c.height);const p=currentProject();p.cover=c.toDataURL('image/webp',.84);await persistProject(p);renderLibrary()}catch(e){console.error(e);toast('Обложку не удалось загрузить')}};
-$('#projectGrid').addEventListener('dragover',ev=>{if(app.filter!=='resource'||!ev.dataTransfer?.types?.includes('Files'))return;ev.preventDefault();$('#projectGrid').classList.add('asset-drop-active')});
-$('#projectGrid').addEventListener('dragleave',ev=>{if(!$('#projectGrid').contains(ev.relatedTarget))$('#projectGrid').classList.remove('asset-drop-active')});
-$('#projectGrid').addEventListener('drop',async ev=>{if(app.filter!=='resource')return;ev.preventDefault();$('#projectGrid').classList.remove('asset-drop-active');await addProjectResources([...(ev.dataTransfer?.files||[])]);});
 $('#uploadResourcesBtn').onclick=()=>$('#resourceInput').click();
-$('#resourceInput').onchange=async ev=>{const files=[...ev.target.files];ev.target.value='';await addProjectResources(files);if(!$('#assetsPopover').classList.contains('hidden'))renderAssetsPopover()};
+$('#resourceInput').onchange=ev=>{const files=[...ev.target.files];ev.target.value='';void addProjectResources(files)};
 $('#cardSearch').oninput=renderLibrary;$('#cardSort').onchange=renderLibrary;
 $('#createTemplateBtn').onclick=()=>{
  const kind=app.filter==='card'?'card':'template';
@@ -5546,9 +5868,6 @@ $('#shapeTray').addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-tray-shape]');if(!b)return;makeVectorShape(b.dataset.trayShape);$('#shapeTray').classList.add('hidden');$('#dockShapes').setAttribute('aria-expanded','false')
 });
 $('#shapeSvgInput').onchange=async ev=>{const files=[...ev.target.files];ev.target.value='';await svgFilesToShapes(files)};
-$('#shapeTray').addEventListener('dragover',ev=>{if([...(ev.dataTransfer?.types||[])].includes('Files')){ev.preventDefault();$('#shapeTray').classList.add('shape-file-hover')}});
-$('#shapeTray').addEventListener('dragleave',()=>$('#shapeTray').classList.remove('shape-file-hover'));
-$('#shapeTray').addEventListener('drop',ev=>{ev.preventDefault();$('#shapeTray').classList.remove('shape-file-hover');svgFilesToShapes(ev.dataTransfer?.files||[])});
 
 function positionEffectColorPopover(){
  if(!fxColorAnchor)return;
@@ -7048,7 +7367,7 @@ function mobileV36Property(key,val,done=false){
  changeProperty(key,val,done);
 }
 function mobileV36Commit(){commit();refreshLayers()}
-function mobileV36FontChip(f){return `<button class="mp-font-chip" data-mp-font="${mobileV36Escape(f)}" style="font-family:${mobileV36Escape(JSON.stringify(f))}">${mobileV36Escape(f)}</button>`}
+function mobileV36FontChip(f){return `<button class="mp-font-chip" data-mp-font="${mobileV36Escape(f)}" style="font-family:${mobileV36Escape(JSON.stringify(f))}">${mobileV36Escape(fontFamilyLabel(f))}</button>`}
 function mobileV36Colors(){const vals=[];const add=c=>{if(typeof c==='string'&&/^#[0-9a-fA-F]{6}$/.test(c)&&!vals.some(v=>v.toLowerCase()===c.toLowerCase()))vals.push(c)};
  (app.doc?.elements||[]).forEach(e=>{add(e.textColor);add(e.fill);add(e.fill2);add(e.stroke);(e.gradientStops||[]).forEach(s=>add(s.color))});
  (app.doc?.palette||[]).forEach(p=>add(typeof p==='string'?p:p.color));
@@ -7103,10 +7422,10 @@ function mobilePanelFontUnavailable(family){
 }
 function mobileV36FontRows(category,filter){
  const family=mobileV36StyleValue('fontFamily');
- return v41FontsByCategory(category).filter(name=>name.toLowerCase().includes(filter)).map(name=>{
+ return v41FontsByCategory(category).filter(name=>fontFamilyLabel(name).toLowerCase().includes(filter)).map(name=>{
   const unavailable=mobilePanelFontUnavailable(name);
   const variants=!unavailable&&mobileV36State.fontVariantFamily===name?mobilePanelFontVariants(name):[];
-  return `<button class="mp-font-row ${family===name?'active':''}" data-mp-font="${mobileV36Escape(name)}"><span><strong class="mp-previewfont" style="font-family:${mobileV36Escape(JSON.stringify(name))}">${mobileV36Escape(name)}</strong></span>${unavailable?'<span class="mp-font-indicator">Недоступен</span>':`<span class="mp-font-indicator" aria-hidden="true">${family===name?'✓':'›'}</span>`}</button>${variants.length?`<div class="mp-variant-inline">${variants.map(([id,label])=>`<button data-mp-variant="${mobileV36Escape(id)}">${mobileV36Escape(label)}</button>`).join('')}</div>`:''}`;
+  return `<button class="mp-font-row ${family===name?'active':''}" data-mp-font="${mobileV36Escape(name)}"><span><strong class="mp-previewfont" style="font-family:${mobileV36Escape(JSON.stringify(name))}">${mobileV36Escape(fontFamilyLabel(name))}</strong></span>${unavailable?'<span class="mp-font-indicator">Недоступен</span>':`<span class="mp-font-indicator" aria-hidden="true">${family===name?'✓':'›'}</span>`}</button>${variants.length?`<div class="mp-variant-inline">${variants.map(([id,label])=>`<button data-mp-variant="${mobileV36Escape(id)}">${mobileV36Escape(label)}</button>`).join('')}</div>`:''}`;
  }).join('')||'<div class="mp-dim">В этой категории нет шрифтов</div>';
 }
 function mobileV36FontPanel(){
@@ -7774,6 +8093,16 @@ function mobileV36NumericRow(label,key,value,[min,max,step],[numberMin,numberMax
   ${resetLabel?`<button type="button" class="mp-spacing-reset" data-mp-spacing-reset="${key}" title="${resetLabel}" aria-label="${resetLabel}">${uiIcon('reset')}</button>`:''}
  </div>`;
 }
+function mobileV36LineHeightRow(){
+ const state=mobileV36Style('lineHeight'),value=state.value,unit=lineHeightUnit(value),legacy=unit==='legacy';
+ const exact=lineHeightDisplay(value),attributes=`data-mp-key="lineHeight" data-line-height-input value="${exact}" ${mobileV36StyleAttributes('lineHeight')} ${unit==='auto'?'disabled':''}`;
+ return `<div class="mp-text-number mp-line-height-control line-height-control">
+  <div><label for="mp-number-lineHeight">Интерлиньяж</label>${lineHeightUnitSelect(unit)}</div>
+  <input type="range" aria-label="Интерлиньяж, ползунок" ${attributes} min="${legacy?.5:lineHeightMinimum}" max="${legacy?4:unit==='px'?160:400}" step="${legacy?.05:'any'}">
+  <input id="mp-number-lineHeight" type="number" ${attributes} min="${legacy?.05:lineHeightMinimum}" ${legacy?'':'max="'+(lineHeightLimits[unit]??lineHeightLimits.percent)+'"'} step="any" inputmode="decimal" enterkeyhint="done">
+  <button type="button" class="mp-spacing-reset" data-mp-spacing-reset="lineHeight" title="Сбросить интерлиньяж" aria-label="Сбросить интерлиньяж">${uiIcon('reset')}</button>
+ </div>`;
+}
 function mobileV36RichOpacityPanel(){
  const e=mobilePanelElement();
  return mobileV36Sheet('Прозрачность',`
@@ -7784,8 +8113,9 @@ function mobileV36RichOpacityPanel(){
  `,{className:'mp-text-compact mp-opacity-panel'});
 }
 function mobileV36ResetSpacing(key){
- if(mobileRichFormatting){mobileV36Property(key,resolveRichTextStyle({})[key],true);return}
- const target=mobileTextTarget(key),e=active(),value=resolveRichTextStyle({})[key];
+ const value=key==='lineHeight'?resetLineHeight(mobileV36Style(key).value):resolveRichTextStyle({})[key];
+ if(mobileRichFormatting){mobileV36Property(key,value,true);return}
+ const target=mobileTextTarget(key),e=active();
  if(target.kind==='unsupported'||mobileTextStyle(e,target,key).value===value)return;
  if(target.kind==='range')mobileV36Property(key,value,true);
  else{
@@ -7799,7 +8129,7 @@ function mobileV36SpacingPanel(){
  const e=mobilePanelElement();
  return mobileV36Sheet('Интервалы',`
  ${mobileV36NumericRow('Трекинг, px','letterSpacing',mobileV36StyleValue('letterSpacing'),[-20,100,.5],[-Infinity,Infinity],'Сбросить трекинг')}
- ${mobileV36NumericRow('Интерлиньяж','lineHeight',mobileV36StyleValue('lineHeight'),[.5,4,.05],[.05,Infinity],'Сбросить интерлиньяж')}
+ ${supportsHorizontalTextLayout(e)?mobileV36LineHeightRow():mobileV36NumericRow('Интерлиньяж','lineHeight',mobileV36StyleValue('lineHeight'),[.5,4,.05],[.05,Infinity],'Сбросить интерлиньяж')}
  <div class="mp-text-number mp-vertical-align"><span>По высоте<small>Весь слой</small></span><div class="mp-format-align" role="group" aria-label="Выравнивание по высоте · Весь слой">
  ${[['top','По верху'],['middle','По центру'],['bottom','По низу']].map(([id,label])=>`<button class="mp-choice mp-format-btn" data-mp-valign="${id}" title="${label}" aria-label="${label}" aria-pressed="${(e.verticalAlign||'top')===id}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1" stroke-opacity=".4"/><path d="${id==='top'?'M7 7h10M7 10h10':id==='middle'?'M7 10h10M7 13h10':'M7 14h10M7 17h10'}"/></svg></button>`).join('')}
  </div></div>`,{className:'mp-spacing-sheet mp-text-compact'});
@@ -8024,7 +8354,7 @@ function mobileV36Render(){
  mobileListSettings.unmount();mobileTextPaint.unmount();editorPaintProjection(false);
  let content='';
  if(!s.expanded){
-  if(t==='font')content=mobileV36Pill(`<div class="mp-horizontal">${fontFamilies().map(mobileV36FontChip).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Шрифты и начертания">↑</button>`);
+  if(t==='font')content=mobileV36Pill(`<div class="mp-horizontal">${fontFamilies().slice(0,40).map(mobileV36FontChip).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Шрифты и начертания">↑</button>`);
   if(t==='size'||t==='opacity'){const key=t==='size'?'fontSize':'opacity',val=(t==='size'?mobileV36StyleValue(key):e[key])??100,min=t==='size'?1:0,max=t==='size'?100000:100;content=mobileV36Pill(`${mobileV36Slider(key,val,min,max,1)}${mobileV36Stepper(key,val,min,max,1)}${t==='size'&&e.type==='text'&&supportsHorizontalTextLayout(e)?`<label class="mp-auto-font" title="Подбирать размер под рамку"><input type="checkbox" aria-label="Автоподбор размера · Весь слой" data-text-auto-font ${e.autoFontSize?'checked':''}><span>Авто<small>Слой</small></span></label>`:''}`)}
   if(t==='color')content=mobileV36Pill(`<button class="mp-circle mp-rainbow" data-mp-action="colorEdit" aria-label="${mobileRichFormatting?(e.fillType==='gradient'?'Настроить градиент':'Свой цвет'):'Свой цвет или градиент'}"><span class="mp-color-glyph">${uiIcon('plus')}</span></button><div class="mp-swatches" ${mobileRichFormatting?'data-rich-scroll':''}>${mobileV36Colors().map(color=>mobileV36Swatch(color,true)).join('')}</div><button class="mp-expand" data-mp-action="expand" aria-label="Палитра"><span class="mp-color-glyph">${uiIcon('chevronDown')}</span></button>`,'mp-color-pill');
  }else{
@@ -8506,7 +8836,7 @@ mobileV36.addEventListener('pointermove',ev=>{
 });
 // A matching release still finishes if capture was unavailable or the target moved.
 for(const type of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(type,mobileV36FinishInteraction,true);
-mobileV36.addEventListener('click',ev=>{
+mobileV36.addEventListener('click',async ev=>{
  const b=ev.target.closest('button');if(!b||b.dataset.mpNudge)return;
  if(b.closest(':is(.mp-list-settings,.mp-paint-settings) .mp-body')&&!['strokeColor','underlineColor'].includes(b.dataset.mpAction))return;
  if(mobileRichFormatting&&(!mobileV36.contains(b)||!mobileV36State.tool||![
@@ -8516,6 +8846,13 @@ mobileV36.addEventListener('click',ev=>{
  ].some(key=>key in b.dataset)))return;
  if(!['done','back','expand','fontSearch','fontSearchClose','fontImport','colorEdit','aspect'].includes(b.dataset.mpAction)&&!(b.dataset.mpTab&&mobileV36State.tool==='position')&&rejectMobilePanelTarget('panel',['lock','copy'].includes(b.dataset.mpMore)))return;
  mobileV36FinishInteraction(undefined,!!mobileRichFormatting);mobileTextFinishGesture();
+ const systemFamily=b.dataset.mpFont||(b.dataset.mpVariant&&mobileV36Style('fontFamily').value);
+ if(isSystemFont(systemFamily)){
+  const [weight,style]=(b.dataset.mpVariant||regularVariant(systemFamily)).split(':');
+  const target=mobilePanelElement(),session=mobileRichFormatting;
+  await prepareSystemFace(systemFamily,weight,style,true);
+  if(mobilePanelElement()!==target||mobileRichFormatting!==session||!b.isConnected)return;
+ }
  if(mobileRichFormatting&&mobileV36RichAppearanceClick(b))return;
  if(b.dataset.mpAction){const action=b.dataset.mpAction;
   if(action==='done'){if(mobileRichFormatting){mobileRichFormatting.close();return}mobileV36Close();resumeInlineTextFromButton();return}
@@ -8614,8 +8951,9 @@ mobileV36.addEventListener('input',ev=>{
   t.nextElementSibling.value=t.value+'%';paint();saveSoon();return;
  }
  if(t.dataset.mpEffectKey){const e=active(),f=e.effects?.find(x=>x.type===t.dataset.mpEffectType&&x.enabled!==false);if(f)f[t.dataset.mpEffectKey]=Number(t.value);else e[t.dataset.mpEffectKey]=Number(t.value);paint();saveSoon();const sibling=[...mobileV36.querySelectorAll(`[data-mp-effect-key="${t.dataset.mpEffectKey}"]`)].find(x=>x!==t);if(sibling)sibling.value=t.value;return}
- if(t.dataset.mpKey){const key=t.dataset.mpKey;if(mobileV36State.aspectLock&&['w','h'].includes(key)&&!t.dataset.mpAspectStart){t.dataset.mpAspectStart=JSON.stringify({w:active().w,h:active().h})}const value=t.dataset.mpSizeScale?mobileV36SizeValue(Number(t.value)):t.value;if(!mobileRichFormatting||mobileV36Interaction?.richTarget)mobileV36Property(key,value,false);t.setAttribute('aria-valuetext',String(value));const sibling=[...mobileV36.querySelectorAll(`[data-mp-key="${key}"]`)].find(x=>x!==t);if(sibling){sibling.value=sibling.dataset.mpSizeScale?mobileV36SizePosition(Number(value)):value;sibling.dataset.styleState='value'}return}
+ if(t.dataset.mpKey){const key=t.dataset.mpKey;if(mobileV36State.aspectLock&&['w','h'].includes(key)&&!t.dataset.mpAspectStart){t.dataset.mpAspectStart=JSON.stringify({w:active().w,h:active().h})}const value=t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.dataset.mpSizeScale?mobileV36SizeValue(Number(t.value)):t.value;if(!mobileRichFormatting||mobileV36Interaction?.richTarget)mobileV36Property(key,value,false);const displayed=t.hasAttribute('data-line-height-input')?t.value:value;t.setAttribute('aria-valuetext',String(displayed));const sibling=[...mobileV36.querySelectorAll(`[data-mp-key="${key}"]`)].find(x=>x!==t);if(sibling){sibling.value=sibling.dataset.mpSizeScale?mobileV36SizePosition(Number(value)):displayed;sibling.dataset.styleState='value'}return}
 });
+bindLineHeightControl(mobileV36,true);
 mobileV36.addEventListener('change',ev=>{const t=ev.target;
  if(t.closest('.mp-list-settings'))return;
  if(t.matches('[data-typography-master],[data-typography-rule],[data-typography-nbsp]')){
@@ -8640,7 +8978,7 @@ mobileV36.addEventListener('change',ev=>{const t=ev.target;
   if(t.type!=='range'&&!ticket)return;
   if(t.matches(mobileAppearanceField))mobileV36SetAppearanceField(t,ticket,!!mobileV36Interaction?.richTarget);
   else if(t.dataset.mpHex)mobileV36ApplyRichColor(exact.color,t.value,ticket);
-  else mobileRichFormatting.session.format(t.dataset.mpKey,t.value,ticket);
+  else mobileRichFormatting.session.format(t.dataset.mpKey,t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.value,ticket);
   queueMicrotask(()=>mobileRichFormatting?.sync());
   return;
  }
@@ -8662,7 +9000,7 @@ mobileV36.addEventListener('change',ev=>{const t=ev.target;
   return;
  }
  if(t.hasAttribute('data-mp-effect-alpha')||t.dataset.mpEffectKey){mobileV36CommitEffect('Параметры эффекта');return}
- if(t.dataset.mpKey){const e=active(),k=t.dataset.mpKey;let n=Number(t.value);if(mobileV36State.aspectLock&&['w','h'].includes(k)){let before;try{before=JSON.parse(t.dataset.mpAspectStart)}catch{before=null}if(before){const factor=n/Math.max(1,before[k]),other=k==='w'?'h':'w';e[other]=Math.max(1,Math.round(before[other]*factor*100)/100)}}mobileV36Property(k,t.dataset.mpSizeScale?mobileV36SizeValue(Number(t.value)):t.value,true);if(['w','h','x','y','rotation'].includes(k))requestAnimationFrame(()=>mobileV36Render());else if(mobileV36Text())mobileV36SyncTextStyle();return}
+ if(t.dataset.mpKey){const e=active(),k=t.dataset.mpKey;let n=Number(t.value);if(mobileV36State.aspectLock&&['w','h'].includes(k)){let before;try{before=JSON.parse(t.dataset.mpAspectStart)}catch{before=null}if(before){const factor=n/Math.max(1,before[k]),other=k==='w'?'h':'w';e[other]=Math.max(1,Math.round(before[other]*factor*100)/100)}}mobileV36Property(k,t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.dataset.mpSizeScale?mobileV36SizeValue(Number(t.value)):t.value,true);if(['w','h','x','y','rotation'].includes(k))requestAnimationFrame(()=>mobileV36Render());else if(mobileV36Text())mobileV36SyncTextStyle();return}
 });
 mobileV36.addEventListener('focusin',ev=>{
  const field=ev.target;
@@ -8744,6 +9082,12 @@ for(const root of [$('#inspector'),$('#fxPopover'),$('#fxMenu'),$('#fxChooser'),
     if(field.isConnected)field.dispatchEvent(new Event('change',{bubbles:true}));
    }
    return;
+  }
+  if(field.hasAttribute('data-line-height-input')&&field.step==='any'&&['ArrowUp','ArrowDown'].includes(ev.key)){
+   ev.preventDefault();
+   const n=Number(field.value||100)+(ev.key==='ArrowUp'?1:-1);
+   field.value=clamp(n,lineHeightMinimum,Number(field.max));
+   field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));return;
   }
   if(field.dataset.key==='lineHeight'&&['ArrowUp','ArrowDown'].includes(ev.key)&&field.value===''&&active()?.type==='text'){
    ev.preventDefault();ev.stopPropagation();
@@ -9360,8 +9704,18 @@ async function importJSON(file){
  try{await workspaceBarrier.track(zipOriginal_importJSON(file))}
  finally{jsonImportPending=false}
 }
-function importFontFiles(...args){return workspaceBarrier.track(zipOriginal_importFontFiles(...args))}
-function addProjectResources(...args){return workspaceBarrier.track(zipOriginal_addProjectResources(...args))}
+let fontImports=Promise.resolve();
+function importFontFiles(...args){
+ const pending=fontImports.then(()=>zipOriginal_importFontFiles(...args));
+ fontImports=pending.catch(error=>{console.warn('Шрифты не добавлены:',error);toast('Не удалось добавить шрифты')});
+ return workspaceBarrier.track(fontImports);
+}
+let resourceImports=Promise.resolve();
+function addProjectResources(files,p=currentProject(),folderId=app.resourceFolderId||null){
+ const pending=resourceImports.then(()=>zipOriginal_addProjectResources(files,p,folderId));
+ resourceImports=pending.catch(error=>{console.warn('Ресурсы не сохранены:',error);toast('Не удалось сохранить ресурсы проекта')});
+ return workspaceBarrier.track(resourceImports);
+}
 function insertResourceAsset(...args){return workspaceBarrier.track(zipOriginal_insertResourceAsset(...args))}
 function exportSeriesIndices(...args){if(blockMobileRichTextAction())return;return workspaceBarrier.track(zipOriginal_exportSeriesIndices(...args))}
 function traverseFontEntry(...args){return workspaceBarrier.track(zipOriginal_traverseFontEntry(...args))}

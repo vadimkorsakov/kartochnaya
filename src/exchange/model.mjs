@@ -100,6 +100,9 @@ function checkText(text, path, usage, context) {
   if (context.profileMinor >= 3 && [base, ...runs].some(style => style.lineHeight === 'auto')) {
     requireProfileCapability(context, 'text.auto-line-height', path + '/base/lineHeight');
   }
+  if ([base, ...runs].some(style => typeof style.lineHeight === 'object')) {
+    requireProfileCapability(context, 'text.explicit-line-height', path + '/base/lineHeight');
+  }
   if ([base, ...runs].some(style => style.underline?.thickness !== undefined || style.underline?.offset !== undefined)) {
     requireProfileCapability(context, 'text.underline-metrics', path + '/base/underline');
   }

@@ -781,3 +781,24 @@ test('mixed AUTO keeps Figma hard breaks, blank paragraphs and graphemes through
    'Inter 20Inter 32тестовая строка👩‍🚀 ❤️');
  }
 });
+test('explicit leading can cross glyph bounds while the same legacy multiplier retains old geometry', () => {
+ const engine=createRichTextLayoutEngine(leadingContext);
+ const base={text:'А\nБ\nВ',fontSize:20,lineHeight:.2,w:120,h:200};
+ const legacy=engine.layout(base);
+ assert.deepEqual(legacy.rows.map(row=>row.baseline),[16,36,56]);
+ for(const percent of [150,120,100,80,60,40,20,.001]){
+  const {rows}=engine.layout({...base,lineHeight:{unit:'percent',value:percent}});
+  assert.ok(Math.abs(rows[1].baseline-rows[0].baseline-percent/5)<1e-10);
+  assert.ok(rows.every(row=>row.height>0));
+ }
+ const px={unit:'px',value:2.75};
+ const mixed={...base,text:'А\nБ👩‍🚀\nВ',lineHeight:px,textRuns:[{start:2,end:3,style:{fontSize:40,baselineShift:'super'}}]};
+ const {rows,height}=engine.layout(mixed);
+ assert.equal(rows[1].baseline-rows[0].baseline,2.75);
+ assert.equal(rows[2].baseline-rows[1].baseline,2.75);
+ assert.ok(height>20);
+ const p=engine.layout({...mixed,lineHeight:{unit:'percent',value:20}});
+ assert.equal(p.rows[1].baseline-p.rows[0].baseline,8);
+ assert.equal(p.rows[2].baseline-p.rows[1].baseline,4);
+ assert.ok(engine.layout({...mixed,lineHeight:'auto'}).rows[1].baseline-engine.layout({...mixed,lineHeight:'auto'}).rows[0].baseline>2.75);
+});

@@ -52,7 +52,8 @@ async function createLayer(page,auto){
  await page.keyboard.press('Control+Enter');
  await page.locator('#inspector [data-text-auto-font]').setChecked(auto);
  if(!auto)await field(page,'fontSize',49);
- await field(page,'w',738);await field(page,'h',634);await field(page,'lineHeight',1.1);
+ // This scenario measures native pointer selection with distinct row bands.
+ await field(page,'w',738);await field(page,'h',634);await field(page,'lineHeight',130);
  expect((await model(page)).autoFontSize).toBe(auto);await reopen(page);
 }
 // Measure real text Range rectangles and their alphabetic baselines. The
@@ -112,7 +113,7 @@ for(const auto of [false,true])test(`real Cyrillic UI repeated styling auto=${au
    await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:0,focus:text.length});
   }
   await page.locator('#inspector [data-text-auto-font]').setChecked(!auto);await live(page);await page.locator('#inspector [data-text-auto-font]').setChecked(auto);await live(page);
-  await field(page,'w',720);await live(page);await field(page,'w',738);await field(page,'lineHeight',1.2);await live(page);await field(page,'lineHeight',1.1);
+  await field(page,'w',720);await live(page);await field(page,'w',738);await field(page,'lineHeight',140);await live(page);await field(page,'lineHeight',130);
   await color(page,'#cc2244');states.push(await model(page));
   await page.locator('#inspector [data-key=fontVariant]').selectOption('700:normal');states.push(await model(page));await live(page);
   await field(page,'fontSize',42);await live(page);expect((await model(page)).autoFontSize).toBe(false);await expect(page.locator('#inspector [data-text-auto-font]')).not.toBeChecked();states.push(await model(page));

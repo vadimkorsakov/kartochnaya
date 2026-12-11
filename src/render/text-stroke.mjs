@@ -16,7 +16,7 @@ export function paintHorizontalTextPass(c,e,layout,method='fill') {
  const solid=(e.fillType||'solid')==='solid';
  c.beginPath();c.rect(-pad,-pad,e.w+pad*2,e.h+pad*2);c.clip();
  for(const row of layout.rows){
-  if(row.y>e.h)break;
+  if(row.y>e.h&&!layout.overlapping)break;
   for(const part of inkParts(row)){
    const s=part.style;
    if(method==='stroke'&&!(s.strokeWidth>0))continue;

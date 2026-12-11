@@ -39,6 +39,15 @@ export function createFontResources({createFace,fontSet}) {
   }
   function register(loaded) {for(const face of loaded)fontSet.add(face);}
   async function load(record) {const loaded=await prepare(record);register(loaded);return loaded;}
+  function remove(record, remaining) {
+    for (const [family, weight, style] of [[record.family, String(record.weight), record.style], [record.name, '400', 'normal']]) {
+      if (!family || remaining.some(item => item.family === family && String(item.weight) === weight && item.style === style ||
+          item.name === family && weight === '400' && style === 'normal')) continue;
+      const key=JSON.stringify([record.data,family,weight,style]);
+      const resource=faces.get(key);
+      if(resource){fontSet.delete(resource.face);faces.delete(key);}
+    }
+  }
   async function ensure(font,records) {
     const selected=selectCustomFont(font,records);
     let expected=null;
@@ -48,5 +57,5 @@ export function createFontResources({createFace,fontSet}) {
     // For system/builtin names [] is normal: FontFaceSet cannot attest that a
     // particular locally installed family (or every glyph) exists.
   }
-  return {prepare,register,load,ensure};
+  return {prepare,register,load,ensure,remove};
 }

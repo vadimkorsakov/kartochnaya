@@ -8,7 +8,7 @@ export type Gradient = {
 };
 export type Font = { family: string; style: string };
 export type TextStyle = {
-  font: Font; size: number; fill?: Solid; lineHeight: 'auto' | number; letterSpacing: number;
+  font: Font; size: number; fill?: Solid; lineHeight: 'auto' | number | { unit: 'percent' | 'px'; value: number }; letterSpacing: number;
   decoration: 'NONE' | 'UNDERLINE' | 'STRIKETHROUGH'; textCase?: 'ORIGINAL' | 'UPPER' | 'LOWER';
   underline?: { pattern?: 'DOTTED' | 'WAVY'; color?: Solid; thickness?: number; offset?: number };
 };

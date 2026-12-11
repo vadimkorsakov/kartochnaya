@@ -234,7 +234,23 @@
 <section class="home-pane hidden" id="fontDialog" aria-label="Мои шрифты">
   <div class="home-pane-heading"><div><div class="eyebrow">ТИПОГРАФИКА</div><h1>Мои шрифты</h1><p>Загруженные семейства доступны во всех карточках на этом устройстве.</p></div></div>
   <p class="muted">Импортируй папку с начертаниями (Regular, Medium, Bold) или отдельные файлы TTF, OTF, WOFF/WOFF2. Шрифты сохраняются на этом устройстве.</p>
-  <button id="uploadFontBtn" class="font-dropzone" type="button" title="Нажми для выбора файлов, перетащи сюда папку или Shift+клик для выбора папки"><span class="font-drop-plus">+</span><strong>Добавить</strong><small>Нажми для файлов · перетащи папку · Shift+клик для папки</small></button><div id="fontList" class="font-list"></div>
+  <button id="uploadFontBtn" class="font-dropzone" type="button" title="Нажми для выбора файлов, перетащи сюда папку или Shift+клик для выбора папки"><span class="font-drop-plus">+</span><strong>Добавить</strong><small>Нажми для файлов · перетащи папку · Shift+клик для папки</small></button>
+  <div class="font-management">
+   <button id="systemFontCatalog" type="button" class="btn btn-outline" hidden>Подключить системные шрифты</button>
+   <p id="systemFontStatus" class="muted" role="status"></p>
+   <details><summary>Подключить начертание по имени</summary>
+    <p class="muted">Укажи название семейства и точное полное имя или PostScript-имя установленного начертания. Браузер должен разрешить доступ к нему.</p>
+    <form id="systemFontAttach" class="font-attach-fields">
+     <label>Семейство<input name="family" required maxlength="200" placeholder="DejaVu Sans"></label>
+     <label>Имя начертания<input name="face" required maxlength="200" placeholder="DejaVuSans-Bold"></label>
+     <label>Вес<select name="weight"><option>100</option><option>200</option><option>300</option><option selected>400</option><option>500</option><option>600</option><option>700</option><option>800</option><option>900</option></select></label>
+     <label>Стиль<select name="style"><option value="normal">Прямое</option><option value="italic">Курсив</option></select></label>
+     <button type="submit" class="btn btn-outline">Подключить</button>
+    </form>
+   </details>
+   <label>Поиск по семейству или начертанию<input id="fontCatalogSearch" type="search"></label>
+  </div>
+  <div id="fontList" class="font-list"></div>
 </section>
       <section class="home-pane hidden" id="homeDataPane" aria-label="Резервные копии">
         <div class="home-pane-heading"><div><div class="eyebrow">РЕЗЕРВНОЕ КОПИРОВАНИЕ</div><h1>Резервные копии</h1><p>Сохраняй проекты, документы, ресурсы и шрифты в ZIP-архивах на устройстве или в облаке</p></div></div>
@@ -292,7 +308,7 @@
   <div class="dialog-header"><div><div class="eyebrow">СТРУКТУРА КАРТОЧКИ</div><h2>Слои</h2></div><button class="iconbtn dialog-close">×</button></div>
   <div class="muted">Слои теперь открываются снизу в редакторе.</div>
 </div>
-<div id="projectFileDropZone" class="project-file-drop-zone hidden" aria-hidden="true">Отпусти файл .json или .kartofx для импорта</div>
+<div id="projectFileDropZone" class="project-file-drop-zone hidden" aria-hidden="true">Отпусти файлы шрифтов, .json или .kartofx для импорта</div>
 <dialog id="documentCloseDialog" class="backup-dialog" aria-labelledby="documentCloseTitle">
  <header class="backup-header"><h2 id="documentCloseTitle">Закрыть вкладку</h2></header>
  <div class="backup-body"><p id="documentCloseMessage"></p>
@@ -308,7 +324,13 @@
  <div class="backup-content">
   <div id="figmaExchangeScope" hidden><label for="figmaExchangeScopeSelect">Холсты для экспорта</label><select id="figmaExchangeScopeSelect"><option value="current">Текущая карточка</option><option value="series">Вся серия</option></select></div>
  <ul id="figmaExchangeItems"></ul>
-  <div id="figmaExchangeDestination" hidden><label for="figmaExchangeProject">Проект назначения</label><select id="figmaExchangeProject"></select></div>
+  <div id="figmaExchangeDestination" hidden>
+   <label>Проект назначения<select id="figmaExchangeProject"></select></label>
+   <label>Импортировать как<select id="figmaExchangeDocumentType">
+    <option value="source">Исходные типы</option><option value="card">Карточку</option><option value="template">Шаблон</option>
+   </select></label>
+   <small id="figmaExchangeTypeHint" hidden></small>
+  </div>
   <div id="figmaExchangeFonts"></div>
   <ul id="figmaExchangeIssues" hidden></ul>
   <details id="figmaExchangeDetails" hidden><summary>Подробности проверки</summary><ul id="figmaExchangeMessages"></ul></details>

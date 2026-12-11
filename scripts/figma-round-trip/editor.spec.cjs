@@ -1,7 +1,7 @@
 const path = require('node:path');
 const { readFile } = require('node:fs/promises');
 const { test: browserTest } = require('@playwright/test');
-const { test, expect, openHome, records, openLibraryDocument, canvasPoint, exportPNG, addShape } = require('../../tests/helpers');
+const { test, expect, openHome, records, openLibraryDocument, importPayload, canvasPoint, exportPNG, addShape } = require('../../tests/helpers');
 
 const root = path.resolve(__dirname, '../..');
 const incoming = 'Правки из Figma';
@@ -79,9 +79,6 @@ for (const location of ['library', 'editor']) {
     const pack = droppedFile('figma.KARTOFX', await fixture('template', incoming, 'Roboto'));
     const url = page.url();
 
-    await dropFiles(target, [json, pack]);
-    await expect(page.locator('#toast')).toContainText('один файл');
-    expect(await records(page, 'docs')).toHaveLength(baseline.length);
     await dropFiles(target, [json], true);
     await expect(page.locator('#toast')).toContainText('Импортировано проектов: 1');
     const projects = (await records(page, 'projects')).filter(item => item.name === project.name + ' (импорт)');
@@ -160,6 +157,121 @@ test('image, SVG and internal resource drops still reach their editing tools', a
   await expect.poll(async () => (await records(page, 'projects')).flatMap(project => project.resources)
     .find(item => item.id === assetId)?.folderId).toBe(folderId);
   await expect(page.locator('#projectFileDropZone')).toBeHidden();
+});
+
+test('mixed resource drops install font faces, persist image batches once and report corrupt files', async ({ page }) => {
+  await openHome(page);
+  await page.locator('[data-filter=resource]').click();
+  const grid = page.locator('#projectGrid');
+  const files = [
+    droppedFile('badge.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="blue"/></svg>', 'image/svg+xml'),
+    droppedFile('photo.png', await readFile(path.join(root, 'tests/fixtures/sample.png')), 'image/png'),
+    droppedFile('broken.png', 'invalid PNG', 'image/png'),
+  ];
+  for (const file of ['DejaVuSans.ttf', 'DejaVuSans-Bold.ttf'])
+    files.push(droppedFile(file, await readFile(path.join(root, 'tests/fixtures/fonts', file)), 'font/ttf'));
+  await dropFiles(grid, files, true);
+  await expect(page.locator('#toast')).toContainText('Не удалось открыть: broken.png');
+  expect((await records(page, 'fonts')).map(font => font.weight).sort()).toEqual([400, 700]);
+  const names = async () => (await records(page, 'projects')).flatMap(project => project.resources.map(asset => asset.name));
+  expect(await names()).toEqual(['badge.svg', 'photo.png']);
+  await dropFiles(grid, files.slice(0, 2));
+  await expect(page.locator('#toast')).toContainText('Дубли: 2');
+  await page.reload();
+  await expect.poll(names).toEqual(['badge.svg', 'photo.png']);
+});
+
+test('one Figma package imports as a card and as a reusable independent template', async ({ page }) => {
+  await openHome(page);
+  const buffer = await fixture('card', 'Заготовка из Figma', 'Roboto');
+  await chooseFile(page, buffer);
+  await ready(page);
+  const type = page.locator('#figmaExchangeDocumentType');
+  await expect(type).toHaveValue('card');
+  await save(page);
+  await page.locator('#figmaExchangeCancel').click();
+  await chooseFile(page, buffer);
+  await ready(page);
+  await type.selectOption('template');
+  await save(page);
+  await page.locator('#figmaExchangeCancel').click();
+  const matching = (await records(page, 'docs')).filter(doc => doc.title === 'Заготовка из Figma');
+  expect(matching.map(doc => doc.type).sort()).toEqual(['card', 'template']);
+  const template = matching.find(doc => doc.type === 'template');
+  await page.locator('[data-filter=template]').click();
+  await page.locator(`[data-docid="${template.id}"] [data-projectact=card]`).click();
+  await expect.poll(async () => (await records(page, 'docs')).filter(doc => doc.type === 'card' && /Заготовка/.test(doc.title)).length).toBe(2);
+  const saved = await records(page, 'docs');
+  expect(saved.find(doc => doc.id === template.id)).toEqual(template);
+  expect(saved.filter(doc => doc.type === 'card' && /Заготовка/.test(doc.title)).every(doc =>
+    doc.elements.every(element => !template.elements.some(source => source.id === element.id)))).toBe(true);
+});
+
+test('system font catalog is lazy, persists exact font references and transfers without system access', async ({ page, browser }) => {
+  const font = await readFile(path.join(root, 'tests/fixtures/fonts/DejaVuSans.ttf'));
+  await page.addInitScript(base64 => {
+    window.fontTestEvents = { queries: 0, bytes: 0 };
+    window.queryLocalFonts = async () => {
+      window.fontTestEvents.queries++;
+      if (window.denyFontTest) throw new DOMException('Denied', 'NotAllowedError');
+      return [{ family: 'QA Installed Sans', style: 'Regular', postscriptName: 'QAInstalledSans', fullName: 'QA Installed Sans',
+        blob: async () => { window.fontTestEvents.bytes++; return new Blob([Uint8Array.from(atob(base64), char => char.charCodeAt(0))]); } }];
+    };
+  }, font.toString('base64'));
+  await openHome(page);
+  await page.locator('[data-home-nav=fonts]').click();
+  const catalog = page.locator('#systemFontCatalog');
+  expect(await page.evaluate(() => window.fontTestEvents)).toEqual({ queries: 0, bytes: 0 });
+  await page.evaluate(() => { window.denyFontTest = true; });
+  await catalog.click();
+  await expect(page.locator('#systemFontStatus')).toContainText('не разрешил');
+  await page.evaluate(() => { window.denyFontTest = false; });
+  await catalog.click();
+  await expect(catalog).toContainText('Обновить');
+  await expect(page.locator('#fontList')).toContainText('QA Installed Sans');
+  expect(await page.evaluate(() => window.fontTestEvents.bytes)).toBe(0);
+  await page.locator('[data-home-nav=workspace]').click();
+  await importPayload(page, require('../../tests/fixtures/visual-text.json'));
+  await expect.poll(async () => (await records(page,'docs')).some(doc => doc.title === 'Visual fixed font (импорт)')).toBe(true);
+  const doc = (await records(page, 'docs')).find(doc => doc.title === 'Visual fixed font (импорт)');
+  await openLibraryDocument(page, doc.id);
+  const layer = doc.elements.find(element => element.type === 'text');
+  await page.locator(`#layers [data-layer="${layer.id}"]`).click();
+  await page.locator('[data-font-open]').click();
+  await page.locator('[data-font-search]').fill('QA Installed Sans');
+  await page.getByRole('option', { name: /QA Installed Sans/ }).click();
+  await expect(page.locator('[data-font-current]')).toHaveText('QA Installed Sans');
+  expect(await page.evaluate(() => window.fontTestEvents.bytes)).toBe(1);
+  expect(await records(page, 'fonts')).toEqual([]);
+  await expect.poll(async () => (await records(page,'docs')).find(record=>record.id===doc.id).elements.find(element=>element.id===layer.id).fontFamily).toMatch(/^@system:/);
+  page.once('dialog', dialog => dialog.accept());
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#jsonExportBtn').evaluate(button => button.click())]);
+  const bytes = await readFile(await download.path());
+  const payload = JSON.parse(bytes.toString());
+  expect(payload.fonts).toHaveLength(1);
+  expect(payload.fonts[0].source).toBe('project-local');
+  page.once('dialog', dialog => dialog.dismiss());
+  const [unpacked] = await Promise.all([page.waitForEvent('download'), page.locator('#jsonExportBtn').evaluate(button => button.click())]);
+  const referenceOnly = await readFile(await unpacked.path());
+  expect(JSON.parse(referenceOnly.toString()).fonts).toEqual([]);
+  const target = await browser.newContext({ baseURL: 'http://127.0.0.1:4173' });
+  try {
+    await target.addInitScript(() => { window.queryLocalFonts = undefined; });
+    const receiving = await target.newPage();
+    await openHome(receiving, page.url());
+    await receiving.locator('#jsonInput').setInputFiles({ name: 'references.json', mimeType: 'application/json', buffer: referenceOnly });
+    await expect.poll(async () => (await records(receiving,'docs')).some(record => record.title.endsWith('(импорт)'))).toBe(true);
+    const referenceDoc = (await records(receiving,'docs')).find(record => record.title.endsWith('(импорт)'));
+    await openLibraryDocument(receiving,referenceDoc.id);
+    await expect(receiving.locator('#toast')).toContainText('Используется Roboto');
+    await receiving.locator('#brandHomeBtn').click();
+    await receiving.locator('#jsonInput').setInputFiles({ name: 'portable.json', mimeType: 'application/json', buffer: bytes });
+    await expect.poll(async () => (await records(receiving,'fonts')).map(record => record.source)).toEqual(['project-local']);
+    const newImport = record => record.id !== referenceDoc.id && record.title.endsWith('(импорт)');
+    await expect.poll(async () => (await records(receiving,'docs')).some(newImport)).toBe(true);
+    const imported = (await records(receiving,'docs')).find(newImport);
+    expect(imported.elements.find(element => element.name === layer.name).fontFamily).toBe(payload.fonts[0].family);
+  } finally { await target.close(); }
 });
 
 test('library imports into another project, persists and edits a clipped native text layer, then exports it', async ({ page }) => {
@@ -386,10 +498,9 @@ test('drop packages from Projects and the editor then close inactive history and
   const home = page.locator('#homeScreen');
   await openHome(page);
   await dropFiles(home, [pack, pack]);
-  await expect(page.locator('#toast')).toContainText('один файл');
-  await dropFiles(home, [pack]);
   await save(page);
   await page.getByRole('button',{name:'Открыть документ'}).click();
+  await expect(page.locator('#figmaExchangeDialog')).not.toBeVisible();
   const [first] = (await records(page,'docs')).filter(doc=>doc.title==='AUTO · нативные метрики');
   await dropFiles(page.locator('#stageScroller'), [pack]);
   await save(page);

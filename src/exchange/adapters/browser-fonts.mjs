@@ -1,5 +1,6 @@
 import { exchangeFontKey } from './kartochnaya-import.mjs';
 import { robotoFaceName } from '../font-fallback.mjs';
+import { isSystemFont, systemFamilyName, systemFontReference } from '../../render/system-fonts.mjs';
 
 const regular = ['Regular', '400', 'normal'];
 const bold = ['Bold', '700', 'normal'];
@@ -33,7 +34,7 @@ export function isBundledRobotoReady(family, style, fontSet = document.fonts) {
   return family.toLowerCase() === 'roboto' && robotoSource(fontSet, style)?.status === 'loaded';
 }
 
-export function createBrowserExchangeFonts(records, fontSet = document.fonts) {
+export function createBrowserExchangeFonts(records, fontSet = document.fonts, system) {
   const available = new Map();
   const customFamilies = new Set(records.map(record => record.family.toLowerCase()));
   function add(family, [face, weight, style], probe) {
@@ -72,6 +73,10 @@ export function createBrowserExchangeFonts(records, fontSet = document.fonts) {
         face.family.replaceAll('"', '').toLowerCase() === record.family.toLowerCase() &&
         face.weight === String(record.weight) && face.style === record.style));
   }
+  async function localFace(alias, face) {
+    if (face && await system?.prepare(alias, face.weight, face.style))
+      return { family: alias, face: face.face, weight: String(face.weight), style: face.style };
+  }
   const probes = new Map();
   async function verified(entry) {
     if (!entry) return undefined;
@@ -79,8 +84,19 @@ export function createBrowserExchangeFonts(records, fontSet = document.fonts) {
     if (await probes.get(entry)) return { family: entry.family, face: entry.face, weight: entry.weight, style: entry.style };
   }
   return {
-    resolve: ({ family, style }) => verified(available.get(key(family, style))),
+    async resolve({ family, style }) {
+      const installed = await verified(available.get(key(family, style)));
+      if (installed) return installed;
+      for (const alias of new Set([...(system?.families() ?? []), ...records.filter(record => isSystemFont(record.family)).map(record => record.family)])) {
+        const reference = systemFontReference(alias);
+        if (reference?.family.toLowerCase() !== family.toLowerCase()) continue;
+        const face = reference.faces.find(face => face.face.toLowerCase() === style.toLowerCase());
+        const match = await localFace(alias, face);
+        if (match) return match;
+      }
+    },
     async nativeFace({ family, weight, style }) {
+      if (isSystemFont(family)) return (await localFace(family, system?.resolveFace(family, weight, style)))?.face;
       const expected = String(weight === 'normal' ? 400 : weight === 'bold' ? 700 : weight);
       const entry = [...available.values()].find(item =>
         item.family.toLowerCase() === family.toLowerCase() && item.weight === expected && item.style === style);
@@ -88,7 +104,7 @@ export function createBrowserExchangeFonts(records, fontSet = document.fonts) {
     },
     async choices() {
       const candidates = await Promise.all([...available.values()].map(verified));
-      return candidates.filter(Boolean);
+      return candidates.filter(Boolean).map(face => isSystemFont(face.family) ? { ...face, label: systemFamilyName(face.family) } : face);
     },
   };
 }

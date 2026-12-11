@@ -5036,10 +5036,15 @@ $('#seriesExportDialog').addEventListener('pointerdown',ev=>{if(ev.target.id==='
 function toPNGBlob(target){return new Promise((resolve,reject)=>target.toBlob(b=>b?resolve(b):reject(new Error('PNG недоступен')),'image/png'))}
 async function preparePNGCanvas(d,fonts){
  const dependencies=collectCanvasResources(d,{isVisible:isLayerVisible,hasEffect:type=>!!FX_TYPES[type]});
+ const rejected=Array.isArray(d.rejectedImportedFonts)?d.rejectedImportedFonts.filter(font=>typeof font?.family==='string'):[];
  await prepareCanvasResources(dependencies,{readImage:imageResource,prepareFont:font=>{
   if(isSystemFont(font.family))return prepareSystemFace(font.family,font.weight,font.style,true);
   const records=isBundledRobotoReady(font.family,font.style)?fonts.filter(record=>
    record.family?.toLowerCase()!=='roboto'||String(record.weight)===String(font.weight)&&record.style===font.style):fonts;
+  // Use the same matching as Canvas preparation. A newly installed matching
+  // face takes precedence over the import failure for that slot.
+  if(rejected.length&&rejected.includes(selectCustomFont(font,[...records,...rejected])?.record))
+   throw new Error('Шрифт не загрузился при импорте');
   return fontResources.ensure(font,records);
  }});
 }
@@ -5088,17 +5093,18 @@ async function zipOriginal_exportPNG(){
  }catch(error){toast(error.message||'Ошибка экспорта PNG')}
  finally{pngExportBusy=false}
 }
-function referencedSystemFaces(documents){
+function referencedFontFaces(documents,include=()=>true){
  const faces=new Map();
  for(const doc of documents)for(const card of [doc,...(doc.slides||[])])for(const e of card.elements||[]){
   if(e.type!=='text')continue;
   for(const style of [resolveRichTextStyle(e),...(e.textRuns||[]).map(run=>resolveRichTextStyle(e,run.style))]){
    const {fontFamily:family,fontWeight:weight,fontStyle:styleName}=style;
-   if(isSystemFont(family))faces.set(exchangeStyleKey({family,weight,style:styleName}),{family,weight,style:styleName});
+   if(include(family))faces.set(exchangeStyleKey({family,weight,style:styleName}),{family,weight,style:styleName});
   }
  }
  return [...faces.values()];
 }
+const referencedSystemFaces=documents=>referencedFontFaces(documents,isSystemFont);
 const portableImportedFonts=()=>app.fonts.filter(font=>!isSystemFont(font.family)).map(clone);
 async function exportProjectFonts(documents,references=referencedSystemFaces(documents)){
  const fonts=portableImportedFonts();
@@ -5157,7 +5163,7 @@ for(const name of ['click','keydown','pointerdown','input','change','drop'])docu
 async function importProjectBackup(payload){return importProjectSet(payload,[{project:payload.project,documents:payload.documents}],2000)}
 async function prepareImportedFonts(rawFonts,documents,existing,diagnostics){
  if(rawFonts!=null&&!Array.isArray(rawFonts))throw Error('Некорректный список шрифтов');
- const records=[],faces=[],families=new Map();
+ const records=[],faces=[],rejected=[],families=new Map();
  for(const [index,raw] of (rawFonts||[]).entries()){
   const path=`fonts[${index}]`;
   if(typeof raw?.data!=='string'){diagnostics.warnings.push({code:'font-without-data',path});continue}
@@ -5184,7 +5190,13 @@ async function prepareImportedFonts(rawFonts,documents,existing,diagnostics){
    if(slots.some(stored=>sameFontData(stored,font))){diagnostics.info.push({code:'duplicate-font-skipped',path});continue}
    if(slots.length){diagnostics.warnings.push({code:'font-slot-conflict',path});continue}
    try{faces.push(...await fontResources.prepare(font));records.push(font)}
-   catch(error){console.warn('Шрифт пропущен при импорте',error);diagnostics.warnings.push({code:'unsupported-font-skipped',path})}
+   catch(error){
+    console.warn('Шрифт пропущен при импорте',error);diagnostics.warnings.push({code:'unsupported-font-skipped',path});
+    if(!isSystemFont(font.family)){
+     const {family,name,weight,style}=font;
+     rejected.push({family,name,weight,style});
+    }
+   }
   }
  }
  if(replacements.size)for(const doc of documents)for(const card of [doc,...(doc.slides||[])])for(const e of card.elements||[]){
@@ -5192,6 +5204,16 @@ async function prepareImportedFonts(rawFonts,documents,existing,diagnostics){
   for(const style of [e,...(e.textRuns||[]).map(run=>run.style).filter(Boolean)]){
    const alias=replacements.get(style.fontFamily?.toLowerCase());
    if(alias)style.fontFamily=alias;
+  }
+ }
+ // Keep only face metadata in documents that reference the rejected fonts.
+ // This survives reopening and backups without installing the damaged file.
+ if(rejected.length)for(const doc of documents){
+  const families=new Set(referencedFontFaces([doc]).map(font=>font.family.toLowerCase()));
+  const required=rejected.filter(font=>families.has(font.family.toLowerCase())||families.has(String(font.name||'').toLowerCase()));
+  if(required.length){
+   const previous=Array.isArray(doc.rejectedImportedFonts)?doc.rejectedImportedFonts:[];
+   doc.rejectedImportedFonts=[...new Map([...previous,...required].map(font=>[JSON.stringify(font),font])).values()];
   }
  }
  return {records,faces};

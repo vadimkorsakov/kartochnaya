@@ -765,6 +765,14 @@ html.backup-modal-open,html.backup-modal-open body{overflow:hidden!important;ove
 .series-sidebar-head{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:11px 13px;color:#f1eaff;font-weight:750;font-size:13px;border-bottom:1px solid #453f51}
 .series-sidebar-head small{color:#aba0c4;margin-left:6px}.series-sidebar-head button{background:#6e50cf;color:white;border:0;border-radius:8px;width:29px;height:29px;font-size:21px;cursor:pointer}
 .series-sidebar-list{padding:7px;overflow-y:auto;display:grid;gap:4px}
+@media(max-height:400px){
+ .left-panel .layer-panel-head{display:none}
+ .left-panel .series-sidebar{max-height:30%}
+ .left-panel .series-sidebar-head{padding-block:4px}
+ .left-panel .layers{min-height:0}
+ .left-panel .sidebar-foot{flex:none;grid-template-columns:repeat(2,minmax(0,1fr));padding:4px}
+ .left-panel .sidebar-foot .plainbtn{padding:4px}
+}
 .series-sidebar-row{display:flex;align-items:center;gap:4px;min-width:0;width:100%;padding:4px;border:1px solid transparent;border-radius:9px;color:#cfcad9}
 .series-sidebar-row:hover{background:#393442}.series-sidebar-row.active{background:#49365d;border-color:#9b7cfa;color:#fff}
 .series-switch{display:flex;align-items:center;gap:6px;flex:1;min-width:0;border:0;padding:0;background:transparent;color:inherit;text-align:left;cursor:pointer}

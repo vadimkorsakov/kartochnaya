@@ -107,6 +107,23 @@ test('known failed custom font cannot silently export fallback glyphs',async({pa
     await evidence(info,'failed-font-fallback-pixels',{matchesFallback:[...actual.data].every((v,i)=>v===reference[i]),inkPixels:Array.from({length:actual.width*actual.height},(_,i)=>actual.data[i*4]<128).filter(Boolean).length});
   }
   await evidence(info,'failed-font-downloads',downloads.length);expect(downloads).toHaveLength(0);await expect(page.locator('#toast')).toContainText(/шрифт/i);
+  await expect(page.locator('#toast')).toContainText('Не удалось прочитать шрифт для PNG');
+
+  await page.reload();await openLibraryDocument(page,saved.id);
+  await page.locator('#exportBtn').click();
+  await expect(page.locator('#toast')).toContainText('Не удалось прочитать шрифт для PNG');
+  expect(downloads).toHaveLength(0);
+});
+
+test('an absent system font with a damaged embedded copy still exports with the fallback',async({page})=>{
+  const family='@system:'+encodeURIComponent(JSON.stringify(['Unavailable PNG Face',[[700,'italic','Bold Italic','Missing-BoldItalic','Unavailable PNG Face Bold Italic']]]));
+  await page.addInitScript(()=>{window.queryLocalFonts=async()=>[];});
+  const [saved]=await seed(page,[doc('Missing system face',[text({fontFamily:family})])],
+    [{id:'bad-system',name:family,family,weight:700,style:'italic',data:'data:font/ttf;base64,YmFk'}]);
+  await openLibraryDocument(page,saved.id);
+  const actual=await finish(await start(page));
+  expect([actual.width,actual.height]).toEqual([320,240]);
+  expect(actual.data.some((channel,index)=>index%4===0&&channel<128)).toBe(true);
 });
 
 test('document switch and layer deletion during preparation keep the original PNG snapshot',async({page},info)=>{

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import { root, source, dist, inputs, zip, hash } from './distribution.mjs';
 import { compileHTML } from './compile-html.mjs';
 import { verifyClassicJavaScript } from './compile-javascript.mjs';
 const baseline = JSON.parse(await readFile(resolve(root, 'docs/baseline-v045.json')));
 const historicalFiles = (await readdir(source, { recursive: true, withFileTypes: true }))
-  .filter(e => e.isFile()).map(e => resolve(e.parentPath, e.name).slice(source.length + 1)).sort();
+  .filter(e => e.isFile())
+  .map(e => relative(source, resolve(e.parentPath, e.name)).split(sep).join('/'))
+  .sort();
 assert.equal(historicalFiles.length, 19);
 assert.deepEqual(historicalFiles, Object.keys(baseline.files).sort());
 for (const [name, expected] of Object.entries(baseline.files)) {

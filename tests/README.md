@@ -63,6 +63,26 @@ npm test -- --grep-invert 'visual baseline'
 устраняться установкой штатных зависимостей браузера, а не ослаблением проверок TLS
 или изменением редактора. Скрипт не устанавливает системные пакеты от root.
 
+### Первоначальная настройка на Windows
+
+1. Установи Node.js >=22 (предпочтительно версию из `.node-version`, используемую CI), Git и GitHub CLI (`gh`).
+2. Клонируй репозиторий или обнови `origin/main`. Правила `.gitattributes` сохраняют исходные байты исторических файлов, исходников и `docs/baseline-v045.json` даже при `core.autocrlf=true`. Глобальные настройки Git и политики безопасности PowerShell менять не нужно.
+3. В PowerShell при необходимости используй `npm.cmd` и `npx.cmd`:
+
+```powershell
+npm.cmd ci
+npm.cmd run test:install
+npm.cmd run test:source
+npm.cmd run test:unit
+npm.cmd run build
+npm.cmd run build:verify
+npx.cmd playwright test --project=chromium tests/smoke.spec.js
+npm.cmd run test:bundle-smoke
+```
+
+4. Для поиска по коду при отсутствии `rg` используй `git grep -n`.
+5. Канонические визуальные PNG-эталоны (`npm run test:visual`) привязаны к Linux x64 и Chromium из `baselines/environment.json`, поэтому на Windows проверяются функциональные и unit-сценарии, а визуальные эталоны подтверждаются в GitHub Actions CI.
+
 ## Сервер и изоляция
 
 Playwright сам запускает `scripts/test-server.mjs` на 127.0.0.1:4173 и завершает его

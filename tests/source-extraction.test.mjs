@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { basename, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
 import { compileHTML, compileJavaScript, sourceRoot, slots } from '../scripts/compile-html.mjs';
@@ -32,7 +32,9 @@ test('19 historical files, manifest and original PNG baselines remain immutable'
   assert.equal(hash(manifest), 'f8e56df275b46d7251767becfbb714144768094f63719bf7031c84770d026b62');
   const baseline = JSON.parse(manifest);
   const names = (await readdir(source, { recursive: true, withFileTypes: true }))
-    .filter(e => e.isFile()).map(e => resolve(e.parentPath, e.name).slice(source.length + 1)).sort();
+    .filter(e => e.isFile())
+    .map(e => relative(source, resolve(e.parentPath, e.name)).split(sep).join('/'))
+    .sort();
   assert.equal(names.length, 19);
   assert.deepEqual(names, Object.keys(baseline.files).sort());
   for (const [name, expected] of Object.entries(baseline.files)) {
@@ -388,7 +390,7 @@ async function rejectMissingExports(sources, outputDirectory, name, required) {
     for (const missing of required) {
       assert.equal(typeof api[missing], 'function', missing);
       const remaining = Object.keys(api).filter(key => key !== missing).join(', ');
-      await writeFile(file, `export { ${remaining} } from './${implementation.split('/').at(-1)}';\n`);
+      await writeFile(file, `export { ${remaining} } from './${basename(implementation)}';\n`);
       await assert.rejects(build('all', { sourceDirectory: sources, outputDirectory }), /No matching export/);
       await assert.rejects(readFile(resolve(outputDirectory, 'kartochnaya.html')), /ENOENT/);
     }

@@ -329,6 +329,9 @@ test.describe('Android companion controls',()=>{
    .toEqual({unit:'px',value:.25});
   await page.reload();await openLibraryDocument(page,id);await select(page,caption);await tool(page,'spacing');
   await expect(exact).toHaveValue('0.25');
+  await properties(page).locator('[data-mp-spacing-reset=lineHeight]').tap();
+  await expect(properties(page).locator('[data-line-height-unit]')).toHaveValue('auto');
+  await expect(exact).toBeDisabled();
  });
 
   test('group moves as a sibling block and layer icons show both flags and inherited restrictions',async({page})=>{

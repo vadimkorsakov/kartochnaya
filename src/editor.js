@@ -381,13 +381,14 @@ function lineHeightField(e){
 }
 function lineHeightUnit(value){return value==='auto'?'auto':isExplicitLineHeight(value)?value.unit:'legacy'}
 function lineHeightDisplay(value){return isExplicitLineHeight(value)?value.value:typeof value==='number'?value:''}
-function lineHeightControl(value,mobile=false){
- const unit=lineHeightUnit(value),binding=mobile?'data-mp-key':'data-key';
- const legacy=unit==='legacy',reset=legacy&&mobile?'data-mp-spacing-reset="lineHeight"':'data-line-height-reset';
- const slider=mobile?'<input type="range" data-mp-key="lineHeight" data-line-height-input min="'+(legacy?.5:lineHeightMinimum)+'" max="'+(legacy?4:unit==='px'?160:400)+'" step="'+(legacy?.05:'any')+'" aria-label="Интерлиньяж" value="'+lineHeightDisplay(value)+'" '+(unit==='auto'?'disabled':'')+'>':'';
- return `<div class="line-height-control"><label>Интерлиньяж<input ${binding}="lineHeight" data-line-height-input type="number" min="${legacy?.05:lineHeightMinimum}" ${legacy?'':'max="'+(lineHeightLimits[unit]??lineHeightLimits.percent)+'"'} step="${legacy?.05:'any'}" inputmode="decimal" value="${lineHeightDisplay(value)}" placeholder="${value==null?(mobile?'Разные':'Mixed'):unit==='auto'?'Авто':''}" ${unit==='auto'?'disabled':''}></label>
- ${slider}<select data-line-height-unit aria-label="Единицы интерлиньяжа">${[...(legacy?[['legacy','×']]:[]),['auto','Авто'],['percent','%'],['px','px']].map(([key,label])=>`<option value="${key}" ${unit===key?'selected':''}>${label}</option>`).join('')}</select>
- <button type="button" class="mp-spacing-reset" ${reset} title="Сбросить интерлиньяж" aria-label="Сбросить интерлиньяж">${uiIcon('reset')}</button></div>`;
+function resetLineHeight(value){return lineHeightUnit(value)==='legacy'?resolveRichTextStyle({}).lineHeight:'auto'}
+function lineHeightUnitSelect(unit){
+ return `<select data-line-height-unit aria-label="Единицы интерлиньяжа">${[...(unit==='legacy'?[['legacy','×']]:[]),['auto','Авто'],['percent','%'],['px','px']].map(([key,label])=>`<option value="${key}" ${unit===key?'selected':''}>${label}</option>`).join('')}</select>`;
+}
+function lineHeightControl(value){
+ const unit=lineHeightUnit(value),legacy=unit==='legacy';
+ return `<div class="line-height-control"><label>Интерлиньяж<input data-key="lineHeight" data-line-height-input type="number" min="${legacy?.05:lineHeightMinimum}" ${legacy?'':'max="'+(lineHeightLimits[unit]??lineHeightLimits.percent)+'"'} step="${legacy?.05:'any'}" inputmode="decimal" value="${lineHeightDisplay(value)}" placeholder="${value==null?'Mixed':unit==='auto'?'Авто':''}" ${unit==='auto'?'disabled':''}></label>
+ ${lineHeightUnitSelect(unit)}<button type="button" class="mp-spacing-reset" data-line-height-reset title="Сбросить интерлиньяж" aria-label="Сбросить интерлиньяж">${uiIcon('reset')}</button></div>`;
 }
 function syncLineHeightControl(input,value){
  const unit=lineHeightUnit(value),legacy=unit==='legacy',range=input.type==='range';
@@ -395,7 +396,7 @@ function syncLineHeightControl(input,value){
  if(legacy&&!select.querySelector('[value=legacy]'))select.prepend(new Option('×','legacy'));
  if(!legacy)select.querySelector('[value=legacy]')?.remove();
  select.value=unit;
- input.min=legacy?(range?.5:.05):lineHeightMinimum;input.step=legacy?.05:'any';
+ input.min=legacy?(range?.5:.05):lineHeightMinimum;input.step=legacy&&(!input.dataset.mpKey||range)?.05:'any';
  input.disabled=unit==='auto';input.max=legacy?(range?4:''):(range?(unit==='px'?160:400):lineHeightLimits[unit]??lineHeightLimits.percent);
  input.value=lineHeightDisplay(value);input.placeholder=value==null?(input.dataset.mpKey?'Разные':'Mixed'):unit==='auto'?'Авто':'';
 }
@@ -422,7 +423,9 @@ function bindLineHeightControl(root,mobile=false){
   const current=mobile?mobileV36Style('lineHeight').value:inspectorLineHeight(e);
   apply(convertLineHeight(e,current,field.value,mobile?mobileV36Style('fontSize').value:inspectorFontSize(e)));
  });
- root.addEventListener('click',event=>{if(event.target.closest('[data-line-height-reset]'))apply('auto')});
+ root.addEventListener('click',event=>{
+  if(event.target.closest('[data-line-height-reset]'))apply(resetLineHeight(inspectorLineHeight(active()||picked()[0])));
+ });
 }
 // Effective font weight/style may differ from the base layer after a range edit.
 function inspectorFontVariant(e){
@@ -2921,7 +2924,7 @@ function mobileV36SyncTextStyle(){
   const state=mobileV36Style(key),value=state.kind==='value'?state.value:'';
   input.dataset.styleState=state.kind;input.placeholder=state.kind==='mixed'?'Разные':state.kind==='unsupported'?'Недоступно':'';
   input.disabled=state.kind==='unsupported';input.title=state.reason||'';
-  if(input.hasAttribute('data-line-height-input')){syncLineHeightControl(input,value);input.disabled||=state.kind==='unsupported';continue}
+  if(input.hasAttribute('data-line-height-input')){syncLineHeightControl(input,state.kind==='mixed'?null:value);input.disabled||=state.kind==='unsupported';continue}
   if(input.type==='range'){input.value=input.dataset.mpSizeScale?mobileV36SizePosition(value===''?24:value):value===''?input.min:value;input.setAttribute('aria-valuetext',state.kind==='mixed'?'Разные':String(value))}
   else input.value=value;
  }
@@ -2960,7 +2963,8 @@ function mobileV36SyncTextStyle(){
   const defaults=resolveRichTextStyle({});
   for(const button of resets){
    const key=button.dataset.mpSpacingReset,state=mobileV36Style(key);
-   button.disabled=state.kind==='unsupported'||state.value===defaults[key];
+   const initial=key==='lineHeight'?resetLineHeight(state.value):defaults[key];
+   button.disabled=state.kind==='unsupported'||state.value===initial;
   }
  }
  for(const button of mobileV36.querySelectorAll('[data-mp-valign]')){
@@ -8089,6 +8093,16 @@ function mobileV36NumericRow(label,key,value,[min,max,step],[numberMin,numberMax
   ${resetLabel?`<button type="button" class="mp-spacing-reset" data-mp-spacing-reset="${key}" title="${resetLabel}" aria-label="${resetLabel}">${uiIcon('reset')}</button>`:''}
  </div>`;
 }
+function mobileV36LineHeightRow(){
+ const state=mobileV36Style('lineHeight'),value=state.value,unit=lineHeightUnit(value),legacy=unit==='legacy';
+ const exact=lineHeightDisplay(value),attributes=`data-mp-key="lineHeight" data-line-height-input value="${exact}" ${mobileV36StyleAttributes('lineHeight')} ${unit==='auto'?'disabled':''}`;
+ return `<div class="mp-text-number mp-line-height-control line-height-control">
+  <div><label for="mp-number-lineHeight">Интерлиньяж</label>${lineHeightUnitSelect(unit)}</div>
+  <input type="range" aria-label="Интерлиньяж, ползунок" ${attributes} min="${legacy?.5:lineHeightMinimum}" max="${legacy?4:unit==='px'?160:400}" step="${legacy?.05:'any'}">
+  <input id="mp-number-lineHeight" type="number" ${attributes} min="${legacy?.05:lineHeightMinimum}" ${legacy?'':'max="'+(lineHeightLimits[unit]??lineHeightLimits.percent)+'"'} step="any" inputmode="decimal" enterkeyhint="done">
+  <button type="button" class="mp-spacing-reset" data-mp-spacing-reset="lineHeight" title="Сбросить интерлиньяж" aria-label="Сбросить интерлиньяж">${uiIcon('reset')}</button>
+ </div>`;
+}
 function mobileV36RichOpacityPanel(){
  const e=mobilePanelElement();
  return mobileV36Sheet('Прозрачность',`
@@ -8099,8 +8113,9 @@ function mobileV36RichOpacityPanel(){
  `,{className:'mp-text-compact mp-opacity-panel'});
 }
 function mobileV36ResetSpacing(key){
- if(mobileRichFormatting){mobileV36Property(key,resolveRichTextStyle({})[key],true);return}
- const target=mobileTextTarget(key),e=active(),value=resolveRichTextStyle({})[key];
+ const value=key==='lineHeight'?resetLineHeight(mobileV36Style(key).value):resolveRichTextStyle({})[key];
+ if(mobileRichFormatting){mobileV36Property(key,value,true);return}
+ const target=mobileTextTarget(key),e=active();
  if(target.kind==='unsupported'||mobileTextStyle(e,target,key).value===value)return;
  if(target.kind==='range')mobileV36Property(key,value,true);
  else{
@@ -8114,7 +8129,7 @@ function mobileV36SpacingPanel(){
  const e=mobilePanelElement();
  return mobileV36Sheet('Интервалы',`
  ${mobileV36NumericRow('Трекинг, px','letterSpacing',mobileV36StyleValue('letterSpacing'),[-20,100,.5],[-Infinity,Infinity],'Сбросить трекинг')}
- ${supportsHorizontalTextLayout(e)?lineHeightControl(mobileV36Style('lineHeight').value,true):mobileV36NumericRow('Интерлиньяж','lineHeight',mobileV36StyleValue('lineHeight'),[.5,4,.05],[.05,Infinity],'Сбросить интерлиньяж')}
+ ${supportsHorizontalTextLayout(e)?mobileV36LineHeightRow():mobileV36NumericRow('Интерлиньяж','lineHeight',mobileV36StyleValue('lineHeight'),[.5,4,.05],[.05,Infinity],'Сбросить интерлиньяж')}
  <div class="mp-text-number mp-vertical-align"><span>По высоте<small>Весь слой</small></span><div class="mp-format-align" role="group" aria-label="Выравнивание по высоте · Весь слой">
  ${[['top','По верху'],['middle','По центру'],['bottom','По низу']].map(([id,label])=>`<button class="mp-choice mp-format-btn" data-mp-valign="${id}" title="${label}" aria-label="${label}" aria-pressed="${(e.verticalAlign||'top')===id}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1" stroke-opacity=".4"/><path d="${id==='top'?'M7 7h10M7 10h10':id==='middle'?'M7 10h10M7 13h10':'M7 14h10M7 17h10'}"/></svg></button>`).join('')}
  </div></div>`,{className:'mp-spacing-sheet mp-text-compact'});
@@ -8936,7 +8951,7 @@ mobileV36.addEventListener('input',ev=>{
   t.nextElementSibling.value=t.value+'%';paint();saveSoon();return;
  }
  if(t.dataset.mpEffectKey){const e=active(),f=e.effects?.find(x=>x.type===t.dataset.mpEffectType&&x.enabled!==false);if(f)f[t.dataset.mpEffectKey]=Number(t.value);else e[t.dataset.mpEffectKey]=Number(t.value);paint();saveSoon();const sibling=[...mobileV36.querySelectorAll(`[data-mp-effect-key="${t.dataset.mpEffectKey}"]`)].find(x=>x!==t);if(sibling)sibling.value=t.value;return}
- if(t.dataset.mpKey){const key=t.dataset.mpKey;if(mobileV36State.aspectLock&&['w','h'].includes(key)&&!t.dataset.mpAspectStart){t.dataset.mpAspectStart=JSON.stringify({w:active().w,h:active().h})}const value=t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.dataset.mpSizeScale?mobileV36SizeValue(Number(t.value)):t.value;if(!mobileRichFormatting||mobileV36Interaction?.richTarget)mobileV36Property(key,value,false);t.setAttribute('aria-valuetext',t.value);const sibling=[...mobileV36.querySelectorAll(`[data-mp-key="${key}"]`)].find(x=>x!==t);if(sibling){sibling.value=sibling.dataset.mpSizeScale?mobileV36SizePosition(Number(value)):t.value;sibling.dataset.styleState='value'}return}
+ if(t.dataset.mpKey){const key=t.dataset.mpKey;if(mobileV36State.aspectLock&&['w','h'].includes(key)&&!t.dataset.mpAspectStart){t.dataset.mpAspectStart=JSON.stringify({w:active().w,h:active().h})}const value=t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.dataset.mpSizeScale?mobileV36SizeValue(Number(t.value)):t.value;if(!mobileRichFormatting||mobileV36Interaction?.richTarget)mobileV36Property(key,value,false);const displayed=t.hasAttribute('data-line-height-input')?t.value:value;t.setAttribute('aria-valuetext',String(displayed));const sibling=[...mobileV36.querySelectorAll(`[data-mp-key="${key}"]`)].find(x=>x!==t);if(sibling){sibling.value=sibling.dataset.mpSizeScale?mobileV36SizePosition(Number(value)):displayed;sibling.dataset.styleState='value'}return}
 });
 bindLineHeightControl(mobileV36,true);
 mobileV36.addEventListener('change',ev=>{const t=ev.target;

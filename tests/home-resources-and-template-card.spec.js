@@ -26,7 +26,7 @@ test('new card dialog offers a current-project template picker and creates an in
  await expect(page.locator('#createCardFromTemplateBtn')).toBeVisible();
  await page.locator('#createCardFromTemplateBtn').click();
  await sourceChoice.click();
- await expect(page.locator('#typeChip')).toHaveText('КАРТОЧКА');
+ await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-type')).toHaveText('▣');
  const newCard=await exportedDocument(page);
  expect(newCard.id).not.toBe(original.id);
  expect(newCard.type).toBe('card');

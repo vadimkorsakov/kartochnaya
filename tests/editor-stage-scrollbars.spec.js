@@ -50,7 +50,7 @@ test('artboard-series scrollbars remain unobstructed by the tool dock',async({pa
  await page.setViewportSize({width:1360,height:900});
  await openHome(page);
  await createDocument(page,'Series scrollbars',450,450);
- await page.locator('#newCardBtn').click();
+ await page.locator('#inspector [data-action=makeCard]').click();
  await expect(page.locator('#seriesSidebar')).toBeVisible();
  await page.locator('#seriesSidebarAdd').click();
  await page.locator('#seriesCreateBlank').click();

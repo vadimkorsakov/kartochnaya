@@ -126,9 +126,9 @@ for (const mobile of [false, true]) test(`complete update waits for explicit cli
   await expect(page.locator('#pwaStatus')).toHaveAttribute('data-offline-ready', 'true');
   expect(await page.locator('#pwaStatus').getAttribute('data-version')).not.toBe(old);
   expect((await records(page, 'docs')).find(x => x.id === doc.id).elements).toHaveLength(2);
-  await expect(page.locator('#projectTitle')).toContainText('Update document');
+  await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-label')).toContainText('Update document');
   // The other open editor must retain its view even when the controller changes.
-  await expect(other.locator('#projectTitle')).toContainText('Other window');
+  await expect(other.locator('#documentTabsScroll .document-tab.active .document-tab-label')).toContainText('Other window');
   expect(await other.locator('meta[name=test-deploy]').count()).toBe(0);
   await other.close();
   await context.setOffline(true); await page.reload(); await expect(page.locator('#homeScreen')).toBeVisible();
@@ -155,7 +155,7 @@ test.describe('Android editor preference through a PWA update', () => {
     await expect(beforeSettings.locator(`[value=${mode}]`)).toBeEnabled();
     await beforeSettings.locator(`[value=${mode}]`).tap();
     await expect(beforeSettings.locator(`[value=${mode}]`)).toBeChecked();
-    await page.locator('#compactMenuClose').tap();
+    await page.locator('#homeEditorBtn').tap();
     const stored = () => page.evaluate(key => localStorage.getItem(key), preferenceKey);
     expect(await stored()).toBe(mode);
     await page.locator('#mobilePrimary [data-mobile=text]').tap();
@@ -179,7 +179,7 @@ test.describe('Android editor preference through a PWA update', () => {
     const afterSettings = await settings(page);
     await expect(afterSettings.getByRole('radio', { name: 'Форматированный', exact: true })).toBeVisible();
     await expect(afterSettings.locator(`[value=${mode}]`)).toBeChecked();
-    await page.locator('#compactMenuClose').tap();
+    await page.locator('#homeEditorBtn').tap();
     await page.locator('[data-mobile=layers]:visible').tap();
     await page.locator(`#mobileLayerList [data-layer="${before.elements[0].id}"] .layer-name`).tap();
     await page.locator('#mobileLayersClose').tap();

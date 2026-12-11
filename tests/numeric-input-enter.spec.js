@@ -82,7 +82,7 @@ test('invalid or empty numeric input does not become zero, ordinary blur commits
   expect((await exportedDocument(page)).elements[0].fontSize).toBe(old);
   expect(await steps(page)).toBe(count);
   await font.fill(String(old + 3));
-  await page.locator('#projectTitle').click();
+  await page.locator('#rightPanel .panel-head').click();
   expect((await exportedDocument(page)).elements[0].fontSize).toBe(old + 3);
   expect(await steps(page)).toBe(count + 1);
 });

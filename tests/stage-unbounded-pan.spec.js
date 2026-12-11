@@ -68,7 +68,7 @@ test('hand drag can pan into an empty workspace in all directions; Ctrl+0 recove
 test('artboard series keeps panning and zoom anchoring after its contents leave the screen',async({page})=>{
  await openHome(page);
  await createDocument(page,'Series infinite stage',450,450);
- await page.locator('#newCardBtn').click();
+ await page.locator('#inspector [data-action=makeCard]').click();
  await expect(page.locator('#seriesSidebar')).toBeVisible();
  await page.locator('#seriesSidebarAdd').click();
  await page.locator('#seriesCreateBlank').click();

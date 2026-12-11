@@ -18,7 +18,7 @@ const errorText = {
 
 export function installFigmaExchange({
   getProjects, getFonts, systemFonts, getProjectId, getContext, getReservedIds, generateId,
-  canImport, createExport, exportSlideCount, saveDocuments, publishDocuments, openDocument, download, report,
+  canImport, createExport, saveDocuments, publishDocuments, openDocument, download, report,
 }) {
   const get = id => document.getElementById(id);
   const dialog = get('figmaExchangeDialog');
@@ -38,7 +38,7 @@ export function installFigmaExchange({
   const close = get('figmaExchangeClose');
   const cancel = get('figmaExchangeCancel');
   const confirm = get('figmaExchangeConfirm');
-  let active;
+  let active, pickerProjectId;
   const current = session => active === session && !session.controller.signal.aborted;
   const item = (parent, tag, text) => {
     const node = document.createElement(tag);
@@ -139,15 +139,15 @@ export function installFigmaExchange({
   dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
   window.addEventListener('pagehide', dismiss);
 
-  function openImport(file) {
+  function openImport(file, projectId) {
     if (active) { report('Завершите или отмените текущую операцию с Figma'); return; }
     if (!canImport()) return;
     const session = reset('Импорт из Figma', 'Проверяем файл…');
-    void prepareImport(file, session);
+    void prepareImport(file, session, projectId);
     return session.closed;
   }
 
-  async function prepareImport(file, session) {
+  async function prepareImport(file, session, projectId) {
     const { signal } = session.controller;
     try {
       // Draw the progress state before synchronous ZIP validation.
@@ -177,7 +177,7 @@ export function installFigmaExchange({
         const option = item(project, 'option', name);
         option.value = id;
       }
-      project.value = getProjectId();
+      project.value = projectId || getProjectId();
       destination.hidden = false;
       const faceLabel = ({ family, label, style, face }) => (label ?? family) + ' / ' + (face ?? style);
       const selections = [];
@@ -287,10 +287,10 @@ export function installFigmaExchange({
     } catch (error) { showFailure(session, error); }
   }
 
-  function exportFile() {
+  function exportFile(source) {
     const session = reset('Экспорт в Figma', 'Подготавливаем активный холст…');
     if (!session) return;
-    scope.hidden = exportSlideCount() < 2;
+    scope.hidden = (source.slides?.length ?? 1) < 2;
     scopeSelect.value = 'current';
     const prepare = async () => {
       const allSlides = scopeSelect.value === 'series';
@@ -300,7 +300,7 @@ export function installFigmaExchange({
       showDiagnostics([]);
       cancel.textContent = 'Отмена';
       try {
-        const result = await createExport(session.controller.signal, allSlides);
+        const result = await createExport(session.controller.signal, allSlides, source);
         if (!current(session)) return;
         showDiagnostics(result.diagnostics);
         if (!result.ok) {
@@ -328,11 +328,17 @@ export function installFigmaExchange({
   input.onchange = () => {
     const file = input.files[0];
     input.value = '';
-    if (file) openImport(file);
+    if (file) openImport(file, pickerProjectId);
+    pickerProjectId = undefined;
   };
+  input.oncancel = () => { pickerProjectId = undefined; };
   return {
     openImport,
-    chooseFile() { if (!active) input.click(); },
-    exportFile() { if (!active) void exportFile(); else report('Операция с Figma уже открыта'); },
+    chooseFile(projectId) {
+      if (active) return;
+      pickerProjectId = projectId;
+      input.click();
+    },
+    exportFile(source) { if (!active) void exportFile(source); else report('Операция с Figma уже открыта'); },
   };
 }

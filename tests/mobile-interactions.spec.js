@@ -599,7 +599,7 @@ test('resident long press prevents selection, callout, context menu and dragging
   });
   expect(protection).toEqual({ select: 'none', touch: 'none', label: 'Сдвинуть вправо', prevented: [true, true, true] });
   await t.end();
-  expect(await page.locator('#projectTitle').evaluate(el => el.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true })))).toBe(true);
+  expect(await page.locator('#documentTabsMenuLabel').evaluate(el => el.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true })))).toBe(true);
 });
 
 test('resident measurements use nearest projected visible bounds and expire without model data', async ({ page }) => {

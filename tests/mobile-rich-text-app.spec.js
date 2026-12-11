@@ -110,7 +110,7 @@ async function preference(page, mode) {
  await expect(option).toBeEnabled();
  await option.tap();
  await expect(option).toBeChecked();
- await page.locator('#compactMenuClose').tap();
+ await page.locator('#homeEditorBtn').tap();
 }
 const storedPreference = page => page.evaluate(key => localStorage.getItem(key), preferenceKey);
 async function selectLayer(page, name) {
@@ -218,7 +218,7 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
    const label = releaseDefault === 'classic' ? 'Форматированный (экспериментальный)' : 'Форматированный';
    await expect(settings.getByRole('radio', { name: label, exact: true })).toBeVisible();
    await expect(settings.locator(`[value=${releaseDefault}]`)).toBeChecked();
-   await page.locator('#compactMenuClose').tap();
+   await page.locator('#homeEditorBtn').tap();
    await edit(page);
    if (releaseDefault === 'rich') {
     await expect(source(page)).toBeFocused();
@@ -960,11 +960,10 @@ test.describe('M3 editor switching', () => {
   const classic = page.locator('#inlineText');
   const confirmed = initial + 'Классический';
   await classic.fill(confirmed);
-  const settings = await openEditorSettings(page);
-  await expect(settings.getByRole('radio')).toHaveCount(2);
-  await expect(settings.locator('[value=rich]')).toBeDisabled();
-  await expect(settings.getByRole('status')).toContainText('Завершите текущую правку');
-  await page.locator('#compactMenuClose').tap();
+  const settings = page.getByRole('group', { name: 'Мобильный редактор текста' });
+  await page.locator('#documentTabsMenuSettings').dispatchEvent('click');
+  await expect(settings).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('Заверши текущую правку');
   await expect(classic).toBeVisible();
   await expect(classic).toHaveValue(confirmed);
   expect(await storedPreference(page)).toBe('classic');
@@ -1021,7 +1020,7 @@ test.describe('M3 editor switching', () => {
   await expect(settings.getByRole('status')).toHaveText('Не удалось сохранить настройку в браузере.');
   await expect(settings.locator(`[value=${releaseDefault}]`)).toBeChecked();
   expect(await storedPreference(page)).toBeNull();
-  await page.locator('#compactMenuClose').tap();
+  await page.locator('#homeEditorBtn').tap();
   expect((await exportedDocument(page)).elements).toEqual(template.elements);
  });
 
@@ -1055,7 +1054,7 @@ test.describe('M3 Android Firefox admission (UA emulation)', () => {
   const settings = await openEditorSettings(page);
   await expect(settings.locator('[value=rich]')).toBeEnabled();
   await expect(settings.locator(`[value=${releaseDefault}]`)).toBeChecked();
-  await page.locator('#compactMenuClose').tap();
+  await page.locator('#homeEditorBtn').tap();
   await edit(page);
   if (releaseDefault === 'rich') {
    await expect(source(page)).toBeFocused();
@@ -1084,7 +1083,7 @@ test.describe('M3 Android Firefox admission (UA emulation)', () => {
   await setup(page);
   const settings = await openEditorSettings(page);
   await expect(settings.locator('[value=rich]')).toBeDisabled();
-  await page.locator('#compactMenuClose').tap();
+  await page.locator('#homeEditorBtn').tap();
   await page.evaluate(key => localStorage.setItem(key, 'rich'), preferenceKey);
   await edit(page);
   await expect(page.locator('#inlineText')).toBeFocused();
@@ -1106,7 +1105,7 @@ for (const [family, options] of [
   await setup(page);
   const settings = await openEditorSettings(page);
   await expect(settings.locator('[value=rich]')).toBeDisabled();
-  await page.locator('#compactMenuClose').tap();
+  await page.locator('#homeEditorBtn').tap();
   await edit(page);
   await expect(page.locator('#inlineText')).toBeFocused();
   await page.locator('#mobileConfirm').tap();
@@ -1138,7 +1137,7 @@ test.describe('iOS touch', () => {
   await page.locator('#documentTabsMenuToggle').tap();
   await page.locator('#documentTabsMenuSettings').tap();
   await expect(page.locator('[name=mobile-text-editor][value=rich]')).toBeDisabled();
-  await page.locator('#compactMenuClose').tap();
+  await page.locator('#homeEditorBtn').tap();
   await edit(page);
   await expect(page.locator('#inlineText')).toBeFocused();
   await expect(rich(page)).toHaveCount(0);

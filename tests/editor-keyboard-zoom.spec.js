@@ -92,8 +92,8 @@ test('the zoom keyboard shortcuts work on card documents too',async({page})=>{
  await auditZoomKeys(page);
  await openHome(page);
  await createDocument(page,'Card keyboard zoom',320,240);
- await page.locator('#newCardBtn').click();
- await expect(page.locator('#typeChip')).toHaveText('КАРТОЧКА');
+ await page.locator('#inspector [data-action=makeCard]').click();
+ await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-type')).toHaveText('▣');
  await page.locator('#canvas').focus();
  const fitted=await zoomPercent(page);
  await pressZoom(page,'Control+Minus');

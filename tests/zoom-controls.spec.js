@@ -84,7 +84,7 @@ test('mobile keeps a compact control and a 3% step',async({page})=>{
 });
 
 test('manual zoom and Fit retain multiple artboards',async({page})=>{
- await page.locator('#newCardBtn').click();await page.locator('#seriesSidebarAdd').click();await page.locator('#seriesCreateBlank').click();
+ await page.locator('#inspector [data-action=makeCard]').click();await page.locator('#seriesSidebarAdd').click();await page.locator('#seriesCreateBlank').click();
  await expect(page.locator('.series-board')).toHaveCount(1);
  for(const percent of [100,125]){
   await enterZoom(page,percent);await expectZoom(page,percent);

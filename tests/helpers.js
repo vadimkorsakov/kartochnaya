@@ -42,16 +42,24 @@ async function createDocument(page, title = 'Baseline smoke', width = 320, heigh
   await page.locator('#newDocW').fill(String(width));
   await page.locator('#newDocH').fill(String(height));
   await page.locator('#confirmNewDoc').click();
-  await expect(page.locator('#exportBtn')).toBeVisible();
+  await expect(page.locator('#app')).toBeVisible();
   await expect(page.locator('#sizeLabel')).toHaveText(`${width} × ${height} px`);
-  await expect(page.locator('#projectTitle')).toContainText(title);
+  const mobile = await page.locator('#documentTabsMenuToggle').isVisible();
+  await expect(page.locator(mobile ? '#documentTabsMenuLabel' : '#documentTabsScroll .document-tab.active .document-tab-label')).toContainText(title);
 }
 
 async function downloadBytes(page, selector) {
+  const openMobileExport = selector === '#exportBtn' && !await page.locator(selector).isVisible() &&
+    await page.locator('#documentTabsMenuToggle').isVisible();
+  if (openMobileExport) {
+    await page.locator('#documentTabsMenuToggle').click();
+    await page.locator('#documentTabsMenuExport').click();
+  }
   const pending = page.waitForEvent('download');
   if (selector === '#jsonExportBtn') await page.locator(selector).evaluate(button => button.click());
   else await page.locator(selector).click();
   const download = await pending;
+  if (openMobileExport) await page.locator('#closePanelBtn').click();
   expect(await download.failure()).toBeNull();
   const filename = await download.path();
   expect(filename).toBeTruthy();
@@ -114,7 +122,7 @@ async function importPayload(page, payload, name = 'synthetic.json') {
 
 async function openLibraryDocument(page, id) {
   await page.locator(`[data-docid="${id}"] [data-projectact="open"]`).click();
-  await expect(page.locator('#exportBtn')).toBeVisible();
+  await expect(page.locator('#app')).toBeVisible();
 }
 
 // Read-only browser observation: await transaction completion and close the handle.
@@ -161,6 +169,6 @@ async function emulateAndroidBrowserBrand(page, userAgent, brand = 'Google Chrom
 }
 
 module.exports = {
-  test, expect, fixturePath, openHome, createDocument, exportedDocument, exportPNG,
+  test, expect, fixturePath, openHome, createDocument, exportedDocument, exportPNG, downloadBytes,
   canvasPoint, createText, addShape, importPayload, openLibraryDocument, records, savedDocument, emulateAndroidBrowserBrand,
 };

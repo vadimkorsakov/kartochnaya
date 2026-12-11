@@ -9,7 +9,7 @@ export function fileDropPlan(files, zone) {
   const plan = { fonts: [], images: [], projects: [], rejected: [] };
   for (const file of files) {
     if (isFontFile(file)) plan.fonts.push(file);
-    else if (/\.(json|kartofx)$/i.test(file.name)) plan.projects.push(file);
+    else if (/\.(json|kartofx|zip)$/i.test(file.name)) plan.projects.push(file);
     else if (zone === 'shape' ? /\.svg$/i.test(file.name) : zone && isImageFile(file)) plan.images.push(file);
     else plan.rejected.push(file);
   }
@@ -24,7 +24,8 @@ export async function* distinctProjectFiles(files) {
   }
   for (const file of files) {
     const key = keyOf(file);
-    if (counts.get(key) > 1) {
+    // ZIP verification owns its memory budget and reads each archive only after review can open.
+    if (counts.get(key) > 1 && !/\.zip$/i.test(file.name)) {
       const digest = key + '\n' + sha256Hex(new Uint8Array(await file.arrayBuffer()));
       if (hashes.has(digest)) continue;
       hashes.add(digest);

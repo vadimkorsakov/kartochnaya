@@ -19,22 +19,13 @@
   <button id="documentTabsMenuToggle" class="document-tabs-menu-toggle" type="button" aria-haspopup="dialog" aria-controls="documentTabsMenu" aria-expanded="false"><span id="documentTabsMenuType" aria-hidden="true"></span><span id="documentTabsMenuLabel">Документы</span><span aria-hidden="true">▾</span></button>
   <div id="documentTabsScroll" class="document-tabs-scroll" role="tablist" aria-label="Документы"></div><button id="documentTabsPlus" class="document-tabs-plus" type="button" aria-label="Открыть или создать макет" title="Открыть или создать макет">+</button><div class="document-tabs-end"></div>
 </nav>
-<section id="documentTabsMenu" class="document-tabs-menu hidden" role="dialog" aria-label="Открытые документы"><header><strong>Открытые документы</strong><button id="documentTabsMenuClose" type="button" aria-label="Закрыть список документов">×</button></header><ul id="documentTabsMenuList"></ul><button id="documentTabsMenuAdd" type="button">+ Открыть или создать документ</button><button id="documentTabsMenuFigma" class="hidden" type="button">Экспорт в Figma</button><button id="documentTabsMenuSettings" type="button">Настройки</button></section>
+<section id="documentTabsMenu" class="document-tabs-menu hidden" role="dialog" aria-label="Открытые документы"><header><strong>Открытые документы</strong><button id="documentTabsMenuClose" type="button" aria-label="Закрыть список документов">×</button></header><ul id="documentTabsMenuList"></ul><button id="documentTabsMenuAdd" type="button">+ Открыть или создать документ</button><button id="documentTabsMenuExport" class="hidden" type="button">Экспорт документа</button><button id="documentTabsMenuSettings" type="button">Настройки</button></section>
 <div id="app">
-  <header class="topbar">
-    <button type="button" class="brand" id="brandHomeBtn" title="Открыть главную страницу"><span class="brand-mark">▣</span><span class="brand-word">КАРТОЧНАЯ</span></button>
-    <button id="libraryBtn" class="project-pill" title="Открыть библиотеку"><span id="typeChip">ШАБЛОН</span><span id="projectTitle">Новый шаблон</span><span>⌄</span></button><div id="editorProjectMenu" class="editor-project-menu hidden" role="dialog" aria-label="Быстрые настройки"><div class="compact-menu-head"><button type="button" id="compactMenuBack" class="hidden" title="Назад">←</button><strong id="compactMenuTitle">Быстрый доступ</strong><button type="button" id="compactMenuClose" title="Закрыть">×</button></div><div id="compactMenuContent"></div></div>
-    <div class="top-spacer"></div>
-    
-    <button class="btn btn-outline desktop-btn" id="newCardBtn">+ Из шаблона</button>
-    <button class="btn btn-primary" id="exportBtn">↓ <span class="export-label">PNG</span></button>
-  </header>
   <div class="app-body">
     <aside class="left-panel">
       <section id="seriesSidebar" class="series-sidebar hidden"><div class="series-sidebar-head"><span>Холсты <small id="seriesSidebarCount">1</small></span><button id="seriesSidebarAdd" type="button" title="Добавить холст">+</button></div><div class="series-sidebar-list" id="seriesSidebarList"></div></section><div class="panel-head layer-panel-head"><span>Слои активного холста</span><span class="panel-tag">СТРУКТУРА</span></div>
       <div class="section-label layer-label"><span>СЛОИ ПРОЕКТА <span id="layerCount">0</span></span><button id="newPaintLayerBtn" type="button" title="Создать пустой растровый слой" aria-label="Новый слой">＋ Новый слой</button></div>
       <div id="layers" class="layers"></div><div id="layerPanelResize" class="layer-panel-resize" title="Потяни для изменения ширины панели слоёв"></div>
-      <div class="sidebar-foot"><button class="plainbtn" id="fontsBtn">Аа Мои шрифты</button><button class="plainbtn" id="backupsBtn">Резервные копии</button></div>
     </aside>
     <main class="stage-column">
       <div class="stage-toolbar">
@@ -42,7 +33,7 @@
           <button class="quick" data-add="text">+ Текст</button><button class="quick" data-add="image">+ Фото</button><button class="quick" id="mobileShapeBtn">+ Фигура</button>
           <button class="quick" id="mobileLayersBtn">☷ Слои</button><button class="quick" id="assetsBtn">▧ Ресурсы</button>
         </div>
-        <button class="mobile-header-layers" id="mobileSeriesToggle" title="Холсты документа">▦ Холсты</button><button class="mobile-header-layers" id="mobileLayersHeaderBtn" aria-label="Показать слои">☷ Слои</button><div class="stage-options"><button class="iconbtn" id="zoomOutBtn" title="Уменьшить">−</button><span class="zoom-control"><button class="zoom-percent" id="zoomLabel" title="Изменить масштаб" aria-label="Изменить масштаб в процентах" aria-expanded="false" aria-controls="zoomInput">100%</button><input class="zoom-input hidden" id="zoomInput" type="text" inputmode="numeric" autocomplete="off" aria-label="Масштаб в процентах от 4 до 800" title="Целое число от 4 до 800. Enter — применить, Escape — отменить"></span><button class="iconbtn" id="zoomInBtn" title="Увеличить">+</button><button class="iconbtn" id="fitBtn" title="Вписать холст"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M3 3l7 7M16 21h5v-5m0 5-7-7M16 3h5v5m0-5-7 7M8 21H3v-5m0 5 7-7"/></svg></button><button class="iconbtn" id="toggleRulersBtn" title="Показать/скрыть направляющие (Ctrl+H)" aria-pressed="true">⌗</button><button class="iconbtn" id="clearGuidesTop" title="Удалить все направляющие" aria-label="Удалить все направляющие"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 9h16M4 15h16M3 21 21 3"/></svg></button></div>
+        <button class="mobile-header-layers" id="mobileSeriesToggle" title="Холсты документа">▦ Холсты</button><button class="mobile-header-layers" id="mobileLayersHeaderBtn" aria-label="Показать слои">☷ Слои</button><div id="mobileHistorySlot"></div><div class="stage-options"><button class="iconbtn" id="zoomOutBtn" title="Уменьшить">−</button><span class="zoom-control"><button class="zoom-percent" id="zoomLabel" title="Изменить масштаб" aria-label="Изменить масштаб в процентах" aria-expanded="false" aria-controls="zoomInput">100%</button><input class="zoom-input hidden" id="zoomInput" type="text" inputmode="numeric" autocomplete="off" aria-label="Масштаб в процентах от 4 до 800" title="Целое число от 4 до 800. Enter — применить, Escape — отменить"></span><button class="iconbtn" id="zoomInBtn" title="Увеличить">+</button><button class="iconbtn" id="fitBtn" title="Вписать холст"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M3 3l7 7M16 21h5v-5m0 5-7-7M16 3h5v5m0-5-7 7M8 21H3v-5m0 5 7-7"/></svg></button><button class="iconbtn" id="toggleRulersBtn" title="Показать/скрыть направляющие (Ctrl+H)" aria-pressed="true">⌗</button><button class="iconbtn" id="clearGuidesTop" title="Удалить все направляющие" aria-label="Удалить все направляющие"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 9h16M4 15h16M3 21 21 3"/></svg></button></div>
       </div>
       <canvas id="rulerTop" class="ruler top-ruler" title="Потяни вниз, чтобы добавить горизонтальную направляющую"></canvas><canvas id="rulerLeft" class="ruler left-ruler" title="Потяни вправо, чтобы добавить вертикальную направляющую"></canvas><div id="stageScroller" class="stage-scroller">
         <div id="stageViewport" class="stage-viewport"><div id="canvasHost" class="canvas-host"><canvas id="canvas" tabindex="0"></canvas><canvas id="inkPreview" width="0" height="0" class="hidden" aria-hidden="true"></canvas><canvas id="cropPreview" aria-hidden="true"></canvas><textarea id="inlineText" class="inline-text hidden" spellcheck="false" aria-label="Редактирование текста на холсте"></textarea><div id="inlineWysiwyg" class="inline-text inline-wysiwyg hidden" role="textbox" aria-multiline="true" aria-label="Экспериментальное редактирование текста" spellcheck="false"></div><div class="quick-bubble hidden" id="quickBubble"><button data-quick="edit" title="Текст">✎</button><button data-quick="duplicate" title="Копировать">⧉</button><button data-quick="multi" title="Выбрать несколько">▣</button><button data-quick="group" title="Группа">⊞</button><button data-quick="ungroup" title="Разгруппировать">⊟</button><button data-quick="lock" title="Заблокировать">🔒</button><button data-quick="delete" title="Удалить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 4h6M6 7l1 14h10l1-14M10 11v7M14 11v7"/></svg></button></div></div><div id="artboardSiblings"></div></div>
@@ -60,7 +51,23 @@
     </main>
     <aside class="right-panel" id="rightPanel">
       <div class="panel-head"><span>Свойства</span><button class="iconbtn mobile-close" id="closePanelBtn">×</button></div>
-      <div id="inspector" class="inspector"></div>
+      <div id="inspector" class="inspector">
+        <details id="documentExport" class="ins-section" open>
+          <summary class="ins-section-head">Экспорт<span class="ins-section-arrow" aria-hidden="true"></span></summary>
+          <div class="ins-section-body">
+            <div class="document-export-actions">
+              <button type="button" class="btn btn-primary" id="exportBtn" aria-describedby="documentExportCanvases">↓ PNG</button>
+              <button type="button" class="linebtn" id="figmaExportBtn" aria-describedby="documentExportCanvases">.kartofx</button>
+              <button type="button" class="linebtn" id="documentJsonExportBtn" aria-describedby="documentExportJson">JSON</button>
+              <button type="button" class="linebtn" id="documentZipExportBtn" aria-describedby="documentExportZip">ZIP</button>
+            </div>
+            <p class="ins-caption" id="documentExportCanvases">PNG и .kartofx — активный холст или серия.</p>
+            <p class="ins-caption" id="documentExportJson">JSON — документ со всеми холстами.</p>
+            <p class="ins-caption" id="documentExportZip">ZIP — резервная копия проекта.</p>
+          </div>
+        </details>
+        <div id="inspectorContent"></div>
+      </div>
     </aside>
   </div>
 </div>
@@ -197,7 +204,7 @@
 <div class="context-item submenu-trigger"><span>☷</span>Слой <b>›</b><div class="context-submenu"><div class="context-item" data-menu="front"><span>⇈</span>На передний план</div><div class="context-item" data-menu="forward"><span>↑</span>На слой вперёд</div><div class="context-item" data-menu="backward"><span>↓</span>На слой назад</div><div class="context-item" data-menu="back"><span>⇊</span>На задний план</div></div></div>
 <div class="context-item submenu-trigger"><span>≡</span>Выровнять <b>›</b><div class="context-submenu"><div class="context-item" data-menu="left"><span>⇤</span>Слева</div><div class="context-item" data-menu="hcenter"><span>↔</span>По центру горизонтали</div><div class="context-item" data-menu="right"><span>⇥</span>Справа</div><div class="context-item" data-menu="top"><span>⇡</span>Сверху</div><div class="context-item" data-menu="vcenter"><span>↕</span>По центру вертикали</div><div class="context-item" data-menu="bottom"><span>⇣</span>Снизу</div></div></div>
 <div class="menu-separator"></div><div class="context-item" data-menu="lock"><span>♙</span>Блокировка</div><div class="context-item" data-menu="flipH"><span>⇋</span>Отразить по горизонтали</div><div class="context-item" data-menu="flipV"><span>⇅</span>Отразить по вертикали</div>
-</div><div id="seriesExportDialog" class="series-export-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="seriesExportTitle"><section class="series-export-panel"><h2 id="seriesExportTitle">Экспорт серии в PNG</h2><p>Выбери холсты для экспорта. Изначально отмечены все. Каждый отмеченный холст получит отдельный PNG с последовательным номером.</p><div class="series-export-controls"><button type="button" id="seriesCheckAll">Выбрать все</button><button type="button" id="seriesCheckNone">Снять все</button></div><div id="seriesExportList" class="series-export-list"></div><div class="series-export-controls"><button type="button" id="seriesExportCancel">Отмена</button><button type="button" id="seriesExportConfirm" class="primary">↓ Экспортировать выбранные</button></div></section></div><div id="shade" class="shade hidden"></div>
+</div><div id="seriesExportDialog" class="series-export-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="seriesExportTitle"><section class="series-export-panel"><h2 id="seriesExportTitle">Экспорт серии в PNG</h2><p>Выбери холсты для экспорта. Изначально отмечены все. Каждый отмеченный холст получит отдельный PNG с последовательным номером.</p><div class="series-export-controls"><button type="button" id="seriesCheckAll">Выбрать все</button><button type="button" id="seriesCheckNone">Снять все</button><button type="button" class="btn btn-outline" id="seriesCheckActive">Только активный</button></div><div id="seriesExportList" class="series-export-list"></div><div class="series-export-controls"><button type="button" id="seriesExportCancel">Отмена</button><button type="button" id="seriesExportConfirm" class="primary">↓ Экспортировать выбранные</button></div></section></div><div id="shade" class="shade hidden"></div>
 <section id="homeScreen" class="home-screen hidden" aria-label="Главная страница Карточной">
   <header class="home-topbar">
     <button class="home-brand" type="button" id="homeBrandBtn" title="Главная страница"><span class="brand-mark">▣</span><strong>КАРТОЧНАЯ</strong></button>
@@ -211,14 +218,16 @@
       <nav class="home-nav">
         <button type="button" class="home-nav-item active" data-home-nav="workspace"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg><span>Проекты</span></button>
         <button type="button" class="home-nav-item" data-home-nav="fonts"><svg viewBox="0 0 24 24"><path d="M4 19 11 4l7 15M6 14h10M19 7h3"/></svg><span>Мои шрифты</span></button>
+        <button type="button" class="home-nav-item" data-home-nav="export"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Экспорт</span></button>
         <button type="button" class="home-nav-item" data-home-nav="data"><svg viewBox="0 0 24 24"><path d="M5 4h10l4 4v12H5zM14 4v5h5M8 13h8M8 17h8"/></svg><span>Резервные копии</span></button>
+        <button type="button" class="home-nav-item" data-home-nav="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="#25252f"/><circle cx="15" cy="17" r="2" fill="#25252f"/></svg><span>Настройки</span></button>
       </nav>
       <div class="home-sidebar-bottom"><span class="home-state-dot"></span> Локальное хранилище <small>Файлы и шрифты остаются на этом устройстве. Экспортируй резервные копии важных проектов.</small></div>
     </aside>
     <main class="home-main" id="homeMain">
       <section class="home-pane" id="homeWorkspacePane">
 <div class="project-hub" id="libraryDialog" aria-label="Проекты">
- <div class="home-pane-heading"><div><div class="eyebrow">ВАШЕ РАБОЧЕЕ ПРОСТРАНСТВО</div><h1>Проекты</h1><p>Создавай шаблоны, выпускай карточки и собирай ресурсы в одном месте.</p></div><div class="home-shortcuts"><button class="btn btn-primary" id="createProjectBtn" type="button" title="Создать новый проект">+ Проект</button><button class="btn btn-outline" id="projectJsonImportBtn" type="button" title="Импортировать JSON как отдельный проект после восстановления хранилища">Импорт проекта JSON</button><button class="btn btn-outline" id="projectFigmaImportBtn" type="button">Импорт из Figma</button><button class="btn btn-outline" type="button" data-home-action="export-backup">⇩ ZIP-копия</button></div></div>
+ <div class="home-pane-heading"><div><div class="eyebrow">ВАШЕ РАБОЧЕЕ ПРОСТРАНСТВО</div><h1>Проекты</h1><p>Создавай шаблоны, выпускай карточки и собирай ресурсы в одном месте.</p></div><div class="home-shortcuts"><button class="btn btn-primary" id="createProjectBtn" type="button" title="Создать новый проект">+ Проект</button></div></div>
  <div class="project-hub-top"><div class="project-chooser" id="projectChooser"></div></div>
  <div class="project-hub-heading"><div class="project-hub-title"><div class="eyebrow">ТЕКУЩИЙ ПРОЕКТ</div><div class="project-hub-title-row"><h3 id="activeProjectName">Мой проект</h3><div class="project-hub-cover-actions" role="group" aria-label="Управление текущим проектом"><button id="projectRenameBtn" class="project-icon-action" type="button" title="Переименовать проект" aria-label="Переименовать проект"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l11-11a2.1 2.1 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg></button><button id="projectCoverBtn" class="project-icon-action" type="button" title="Сменить обложку проекта" aria-label="Сменить обложку проекта"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4"/><circle cx="9" cy="9" r="1.6" fill="currentColor" stroke="none"/><path d="m3 17 6-5 4 4 3-3 5 4"/></svg></button><button id="projectDeleteBtn" class="project-icon-action project-icon-danger" type="button" title="Удалить текущий проект" aria-label="Удалить текущий проект"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5h18M9 3h6M5.5 6.5l1.1 14h10.8l1.1-14M10 10v7M14 10v7"/></svg></button></div></div></div></div>
  <div class="tabs project-tabs"><button class="tab active" data-filter="template">Шаблоны</button><button class="tab" data-filter="card">Карточки</button><button class="tab" data-filter="resource">Ресурсы</button></div>
@@ -252,10 +261,48 @@
   </div>
   <div id="fontList" class="font-list"></div>
 </section>
+      <section class="home-pane hidden" id="homeExportPane" aria-labelledby="homeExportTitle">
+        <div class="home-pane-heading"><h1 id="homeExportTitle">Экспорт и импорт</h1></div>
+        <div class="home-transfer-target">
+          <div><label for="homeExportProject">Проект</label><select id="homeExportProject"></select></div>
+          <div><label for="homeExportDocument">Документ</label><select id="homeExportDocument"></select></div>
+        </div>
+        <div class="home-transfer-grid">
+          <section class="home-tool-card" aria-labelledby="homeFigmaTitle">
+            <h2 id="homeFigmaTitle">Figma / .kartofx</h2>
+            <p>Импорт в проект, выбранный в диалоге. Экспорт выбранного документа по холстам.</p>
+            <div class="home-shortcuts">
+              <button type="button" class="btn btn-outline" id="projectFigmaImportBtn">Импорт из Figma</button>
+              <button type="button" class="btn btn-outline" id="homeFigmaExportBtn" data-needs-document>Экспорт в Figma</button>
+            </div>
+          </section>
+          <section class="home-tool-card" aria-labelledby="homeJsonTitle">
+            <h2 id="homeJsonTitle">JSON</h2>
+            <p>Одиночный документ импортируется в выбранный проект. Экспорт документа включает все его холсты.</p>
+            <div class="home-shortcuts">
+              <button type="button" class="btn btn-outline" id="projectJsonImportBtn">Импорт JSON</button>
+              <button type="button" class="btn btn-outline" id="homeJsonExportBtn" data-needs-document>Экспорт документа</button>
+              <button type="button" class="btn btn-outline" id="homeProjectJsonExportBtn" data-needs-project>Экспорт проекта</button>
+            </div>
+          </section>
+          <section class="home-tool-card" aria-labelledby="homeZipTitle">
+            <h2 id="homeZipTitle">ZIP</h2>
+            <p>Резервная копия проектов или всего рабочего пространства. Область копирования и способ восстановления выбираются в диалоге.</p>
+            <div class="home-shortcuts">
+              <button type="button" class="btn btn-outline" id="homeZipImportBtn">Импорт ZIP</button>
+              <button type="button" class="btn btn-outline" id="homeZipExportBtn">Экспорт ZIP</button>
+            </div>
+          </section>
+        </div>
+      </section>
       <section class="home-pane hidden" id="homeDataPane" aria-label="Резервные копии">
         <div class="home-pane-heading"><div><div class="eyebrow">РЕЗЕРВНОЕ КОПИРОВАНИЕ</div><h1>Резервные копии</h1><p>Сохраняй проекты, документы, ресурсы и шрифты в ZIP-архивах на устройстве или в облаке</p></div></div>
         <div class="home-data-grid" role="group" aria-label="Хранилища резервных копий">
         </div>
+      </section>
+      <section class="home-pane hidden" id="homeSettingsPane" aria-labelledby="homeSettingsTitle">
+        <div class="home-pane-heading"><h1 id="homeSettingsTitle" tabindex="-1">Настройки</h1></div>
+        <div id="homeSettingsContent" class="home-transfer-grid"></div>
       </section>
     </main>
   </div>
@@ -308,7 +355,7 @@
   <div class="dialog-header"><div><div class="eyebrow">СТРУКТУРА КАРТОЧКИ</div><h2>Слои</h2></div><button class="iconbtn dialog-close">×</button></div>
   <div class="muted">Слои теперь открываются снизу в редакторе.</div>
 </div>
-<div id="projectFileDropZone" class="project-file-drop-zone hidden" aria-hidden="true">Отпусти файлы шрифтов, .json или .kartofx для импорта</div>
+<div id="projectFileDropZone" class="project-file-drop-zone hidden" aria-hidden="true">Отпусти файлы шрифтов, .json, .kartofx или .zip для импорта</div>
 <dialog id="documentCloseDialog" class="backup-dialog" aria-labelledby="documentCloseTitle">
  <header class="backup-header"><h2 id="documentCloseTitle">Закрыть вкладку</h2></header>
  <div class="backup-body"><p id="documentCloseMessage"></p>

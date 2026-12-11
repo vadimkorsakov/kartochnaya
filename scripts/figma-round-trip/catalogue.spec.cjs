@@ -42,8 +42,7 @@ async function inspectorNumber(page, key, value) {
 }
 
 async function openExport(page) {
-  await page.locator('#libraryBtn').click();
-  await page.getByRole('button', { name: 'Экспорт в Figma' }).click();
+  await page.locator('#figmaExportBtn').click();
 }
 
 async function downloadPackage(page) {
@@ -56,7 +55,8 @@ async function downloadPackage(page) {
 }
 
 async function importPackage(page, bytes) {
-  if (!await page.locator('#homeScreen').isVisible()) await page.locator('#brandHomeBtn').click();
+  if (!await page.locator('#homeScreen').isVisible()) await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=export]').click();
   const [file] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#projectFigmaImportBtn').click()]);
   await file.setFiles({ name: 'return.kartofx', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
   await page.getByRole('button', { name: 'Импортировать', exact: true }).click();
@@ -82,8 +82,10 @@ for (const shape of shapes) {
     expect(source.elements[0]).toMatchObject({ type: 'vector', vectorId: shape.id, w: 150, rotation: 23, flipX: true });
 
     // Reopen the user's saved layer before exporting, using the same UI command.
-    await page.locator('#brandHomeBtn').click();
+    await page.locator('#documentTabsHome').click();
     await expect(page.locator('#homeScreen')).toBeVisible();
+    await expect(page.locator(`[data-docid="${source.id}"]`)).toBeVisible();
+    await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
     await openHome(page);
     await openLibraryDocument(page, source.id);
     const { image: original } = await exportPNG(page);
@@ -175,7 +177,8 @@ test('AUTO survives the product import, library reload, and re-export', async ({
   await importPackage(page, autoLeadingPackage());
   const imported = await exportedDocument(page);
   expect(imported.elements[0].lineHeight).toBe('auto');
-  await page.locator('#brandHomeBtn').click();
+  await page.locator('#documentTabsHome').click();
+  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
   await openHome(page);
   await page.getByRole('button', { name: 'Карточки', exact: true }).click();
   await openLibraryDocument(page, imported.id);
@@ -195,7 +198,8 @@ test('active card canvas round-trips a UI-created list, photo and group', async 
   await expect.poll(async () => (await records(page, 'fonts')).length).toBe(1);
   await createDocument(page, 'Аудит обмена');
   await insert(page, 'basic2');
-  await page.locator('#newCardBtn').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#inspector [data-action=makeCard]').click();
   await page.locator('#seriesSidebarAdd').click();
   await page.locator('#seriesCreateBlank').click();
 
@@ -494,7 +498,8 @@ test('whole series uses the live canvas and preserves order, dimensions and inde
   await openHome(page);
   await createDocument(page, 'Серия из трёх');
   await insert(page, 'basic2');
-  await page.locator('#newCardBtn').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#inspector [data-action=makeCard]').click();
   for (const [width, shape] of [[420, 'abstract7'], [480, 'basic1']]) {
     await page.locator('#seriesSidebarAdd').click();
     await page.locator('#seriesCreateBlank').click();

@@ -8,7 +8,7 @@ const incoming = 'Правки из Figma';
 const change = 'Edited in Kartochnaya';
 const ready = page => expect(page.locator('#figmaExchangeConfirm')).toBeEnabled();
 
-async function fixture(kind = 'card', title = incoming, family = 'Nimbus Sans') {
+async function fixture(kind = 'card', title = incoming, family = 'Nimbus Sans', { series = false } = {}) {
   const { encodeExchange, EXCHANGE_FORMAT, typographyEnvelope } = await import('../../src/exchange/index.mjs');
   const transform = (x, y) => [[1, 0, x], [0, 1, y]];
   const base = { font: { family, style: 'Regular' }, size: 23, letterSpacing: .5, lineHeight: 1.2,
@@ -27,6 +27,10 @@ async function fixture(kind = 'card', title = incoming, family = 'Nimbus Sans') 
     image: { id: sha256Hex(image), mode: 'FIT' } };
   const documents = [{ id: 'incoming', name: title, kind, slides: [{ id: 'frame', name: title, width: 320, height: 240,
     background: { color: '#ffffff', opacity: 1 }, nodes: [rect, layer, photo] }] }];
+  if (series) documents[0].slides.push({
+    id: 'detail', name: 'Второй холст', width: 420, height: 300, background: { color: '#adcbaa', opacity: .8 },
+    nodes: [{ id: 'group', name: 'Фото и текст', kind: 'group', visible: true, locked: false, children: [photo, layer] }],
+  });
   return Buffer.from(encodeExchange({ format: EXCHANGE_FORMAT, ...typographyEnvelope(documents, ['raster.png']),
     producer: { id: 'figma', version: 'test' }, createdAt: '2026-12-01T00:00:00.000Z', diagnostics: [], documents,
     assets: [{ bytes: image }] }).bytes);
@@ -205,6 +209,56 @@ test('one Figma package imports as a card and as a reusable independent template
   expect(saved.find(doc => doc.id === template.id)).toEqual(template);
   expect(saved.filter(doc => doc.type === 'card' && /Заготовка/.test(doc.title)).every(doc =>
     doc.elements.every(element => !template.elements.some(source => source.id === element.id)))).toBe(true);
+});
+
+test('a Figma series imports as one template and exports all canvases for a second import', async ({ page }) => {
+  await openHome(page);
+  const title = 'Серия из Figma';
+  const imported = async () => (await records(page, 'docs')).filter(doc => doc.title === title);
+  const importTemplate = async buffer => {
+    await chooseFile(page, buffer);
+    await ready(page);
+    await page.locator('#figmaExchangeDocumentType').selectOption('template');
+    await expect(page.locator('#figmaExchangeItems li')).toHaveCount(1);
+    await expect(page.locator('#figmaExchangeItems')).toContainText('Второй холст · 420 × 300');
+    await save(page);
+    await expect(page.locator('#figmaExchangeStatus')).toContainText('Создано документов — 1.');
+    await page.locator('#figmaExchangeCancel').click();
+  };
+  await importTemplate(await fixture('card', title, 'Roboto', { series: true }));
+  const [template] = await imported();
+  expect(template.type).toBe('template');
+  expect(template.slides.map(s => s.label)).toEqual([title, 'Второй холст']);
+  await openLibraryDocument(page, template.id);
+  await page.locator('#seriesSidebarList [data-side-slide="1"]').click();
+  await expect(page.locator('#sizeLabel')).toHaveText('420 × 300 px');
+
+  await page.locator('#libraryBtn').click();
+  await page.getByRole('button', { name: 'Экспорт в Figma' }).click();
+  const scope = page.locator('#figmaExchangeScopeSelect');
+  await expect(scope).toBeEnabled();
+  await scope.selectOption('series');
+  await expect(page.locator('#figmaExchangeItems li')).toHaveCount(2);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#figmaExchangeConfirm').click()]);
+  const bytes = await readFile(await download.path());
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { documents: [doc], assets } = decodeExchange(bytes).value;
+  expect(doc.kind).toBe('card');
+  expect(doc.slides.map(s => [s.name, s.width, s.height])).toEqual([[title, 320, 240], ['Второй холст', 420, 300]]);
+  expect(doc.slides[1].background).toEqual({ color: '#adcbaa', opacity: .8 });
+  expect(doc.slides[1].nodes[0].children.map(n => n.kind)).toEqual(['rect', 'text']);
+  expect(assets).toHaveLength(1);
+
+  await page.locator('#documentTabsHome').click();
+  await importTemplate(bytes);
+  const copies = await imported();
+  expect(copies).toHaveLength(2);
+  const other = copies.find(d => d.id !== template.id);
+  expect(other.type).toBe('template');
+  expect(other.slides.map(s => s.label)).toEqual(template.slides.map(s => s.label));
+  expect(other.slides[1].elements[0].imageSrc).toBe(template.slides[1].elements[0].imageSrc);
+  expect(other.slides[1].elements[1].text).toBe(template.slides[1].elements[1].text);
+  expect(other.slides[1].groups[0].name).toBe('Фото и текст');
 });
 
 test('system font catalog is lazy, persists exact font references and transfers without system access', async ({ page, browser }) => {

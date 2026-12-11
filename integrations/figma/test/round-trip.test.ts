@@ -208,3 +208,36 @@ test('reprojects the actual contour bounds of native polygons and stars', async 
   const edited = await exportPackage(host.api, [frame], signal);
   assert.notEqual(decodeExchange(edited.bytes).value.documents[0].slides[0].nodes[1].vector.data, pentagram.vector.data);
 });
+
+test('a template series uses the published card-series path in both directions', async () => {
+  const shape = { id: 'shape', type: 'rect', name: 'Poster', x: 10, y: 12, w: 80, h: 48, fillType: 'solid', fill: '#227744' };
+  const canvases = [
+    { id: 'cover', label: 'Cover', width: 300, height: 400, background: '#ecccee', elements: [shape] },
+    { id: 'details', label: 'Details', width: 480, height: 220, background: '#aed9dd', elements: [{ ...shape, name: 'Price' }] },
+  ];
+  const template = { ...canvases[1], id: 'poster-template', title: 'Poster series', type: 'template', activeSlideIndex: 1, slides: canvases };
+  const result = await encodeKartochnayaSnapshotWithImages(template,
+    { createdAt: '2026-12-01T00:00:00.000Z', allSlides: true });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+
+  const host = mockHost({ imageDimensions: dimensions, fontNames: fonts });
+  const plan = await planImport(host.api, result.bytes, signal, () => {});
+  assert.equal(plan.documents[0].kind, 'card');
+  assert.equal(applyImport(host.api, plan, '', () => true, []).count, 2);
+  const frames = host.api.currentPage.children;
+  assert.deepEqual(frames.map(frame => [frame.name, frame.width, frame.height]), [['Cover', 300, 400], ['Details', 480, 220]]);
+  frames[1].children[0].name = 'Updated in Figma';
+
+  const exported = await exportPackage(host.api, frames, signal, undefined, { series: true });
+  const review = await planKartochnayaImport(exported.bytes);
+  let id = 0;
+  const copies = await stageKartochnayaDocuments(review, {
+    projectId: 'target-project', destinationType: 'template', generateId: () => 'copy-' + ++id,
+  });
+  assert.equal(copies.length, 1);
+  const [copy] = copies;
+  assert.equal(copy.title, template.title);
+  assert.equal(copy.type, 'template');
+  assert.deepEqual(copy.slides.map(s => [s.label, s.width, s.height, s.background, s.elements[0].name]),
+    [['Cover', 300, 400, '#ecccee', 'Poster'], ['Details', 480, 220, '#aed9dd', 'Updated in Figma']]);
+});

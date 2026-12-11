@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { EXCHANGE_FORMAT, encodeExchange, typographyEnvelope } from '../src/exchange/index.mjs';
+import { EXCHANGE_FORMAT, decodeExchange, encodeExchange, typographyEnvelope } from '../src/exchange/index.mjs';
 import { projectExchangeAffine, planKartochnayaImport, stageKartochnayaDocuments, exchangeFontKey } from '../src/exchange/adapters/kartochnaya-import.mjs';
 import { resolveRichTextStyle } from '../src/render/rich-text-layout.mjs';
 import { decodeRaster } from '../src/exchange/raster-pixels.mjs';
+import { encodeKartochnayaSnapshot } from '../src/exchange/adapters/kartochnaya-export.mjs';
 import { remapDocumentGraph } from '../src/model/canvas-graph.mjs';
 
 const font = { family: 'Arial', style: 'Regular' };
@@ -121,24 +122,57 @@ test('uses current raster bytes and fit modes, deduplicates decoding, and counts
   assert.equal((await staged(template))[0].type, 'template');
 });
 
-test('one destination applies to the whole package and a series yields independent native templates', async () => {
+test('a Figma series becomes one template, with a matching mirror and an independent clone', async () => {
   const plan = await planKartochnayaImport(encoded([
-    document('series', 'card', [slide('first', [svgLike]), slide('second', [text])]),
+    document('series', 'card', [slide('first', [svgLike]), {
+      ...slide('second', [text]), width: 400, height: 500, background: solid('#ab1234', .75),
+    }]),
     document('single', 'template', [slide('only', [svgLike])]),
   ]));
   const generateId = generation();
   const stage = destinationType => stageKartochnayaDocuments(plan, { projectId: 'target', destinationType, generateId, faces });
   const cards = await stage('card');
   assert.deepEqual(cards.map(doc => [doc.type, doc.slides.length]), [['card', 2], ['card', 1]]);
-  const templates = await stage('template');
-  assert.deepEqual(templates.map(doc => [doc.title, doc.type]), [
-    ['series · 1. first', 'template'], ['series · 2. second', 'template'], ['single', 'template'],
-  ]);
-  assert.equal(templates[1].elements[0].text, textValue);
-  const copy = remapDocumentGraph(templates[1], generateId);
-  copy.elements[0].text = 'Новая карточка';
-  assert.notEqual(copy.elements[0].id, templates[1].elements[0].id);
-  assert.equal(templates[1].elements[0].text, textValue);
+  const [template, single] = await stage('template');
+  assert.equal(template.title, 'series');
+  assert.equal(template.type, 'template');
+  assert.equal(template.activeSlideIndex, 0);
+  assert.equal(single.title, 'single');
+  assert.equal(single.type, 'template');
+  assert.equal(single.slides, undefined);
+  assert.deepEqual(template.elements, template.slides[0].elements);
+  assert.notEqual(template.elements, template.slides[0].elements);
+  assert.deepEqual(template.slides.map(s => [s.label, s.width, s.height, s.backgroundAlpha]),
+    [['first', 320, 240, 0], ['second', 400, 500, 75]]);
+  const copy = remapDocumentGraph(template, generateId);
+  copy.slides[1].elements[0].text = 'Новая карточка';
+  assert.notEqual(copy.slides[1].elements[0].id, template.slides[1].elements[0].id);
+  assert.equal(template.slides[1].elements[0].text, textValue);
+});
+
+test('export offers either the active template canvas or an existing wire-format series', async () => {
+  const plan = await planKartochnayaImport(encoded([
+    document('series', 'card', [slide('first', [svgLike]), { ...slide('second', [svgLike]), width: 500 }]),
+  ]));
+  const [template] = await stageKartochnayaDocuments(plan, {
+    projectId: 'target', destinationType: 'template', generateId: generation(),
+  });
+  const { id, label, createdAt, ...root } = template.slides[1];
+  Object.assign(template, root, { activeSlideIndex: 1, background: '#112233', backgroundAlpha: 60 });
+  const before = structuredClone(template), options = { createdAt: '2026-12-01T00:00:00.000Z' };
+  const exportDoc = allSlides => {
+    const result = encodeKartochnayaSnapshot(template, { ...options, allSlides });
+    assert.ok(result.ok, JSON.stringify(result.diagnostics));
+    return decodeExchange(result.bytes).value.documents[0];
+  };
+  const single = exportDoc(false);
+  assert.equal(single.kind, 'template');
+  assert.deepEqual(single.slides.map(s => [s.name, s.width]), [[label, 500]]);
+  const series = exportDoc(true);
+  assert.equal(series.kind, 'card');
+  assert.deepEqual(series.slides.map(s => [s.name, s.width]), [['first', 320], ['second', 500]]);
+  assert.deepEqual(series.slides[1].background, solid('#112233', .6));
+  assert.deepEqual(template, before);
 });
 
 test('exchange preserves native percentages and pixel values as separate units', async () => {

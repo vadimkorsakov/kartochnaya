@@ -56,11 +56,7 @@ function selectedCanvas(snapshot, slideIndex, report, allSlides) {
     report.error('snapshot.slides', path + '/slides');
     return;
   }
-  const slides = kind === 'card' ? document.slides ?? [] : [];
-  if (kind === 'template' && document.slides?.length) {
-    report.error('snapshot.template-slides', path + '/slides');
-    return;
-  }
+  const slides = document.slides ?? [];
 
   if (document.activeSlideIndex != null && !Number.isInteger(document.activeSlideIndex)) {
     report.error('snapshot.active-slide', path + '/activeSlideIndex');
@@ -366,7 +362,7 @@ function projectSnapshot(snapshot, { createdAt, slideIndex, allSlides = false, r
   const active = selectedCanvas(snapshot, slideIndex, report, allSlides);
   if (!active) return { report };
   const { document, kind, title } = active;
-  const canvases = allSlides && kind === 'card' && document.slides?.length > 1
+  const canvases = allSlides && document.slides?.length > 1
     ? document.slides.map((_, index) => selectedCanvas(snapshot, index, report, true)) : [active];
   if (report.failed()) return { report };
   const nodeLimit = sources ? FIGMA_EXCHANGE_LIMITS.nodes : EXCHANGE_LIMITS.nodes;
@@ -396,7 +392,10 @@ function projectSnapshot(snapshot, { createdAt, slideIndex, allSlides = false, r
       canvasPath + '/background', report);
     return { id: slideId, name, width, height, background, nodes };
   });
-  const documents = [{ id: document.id, name: title, kind, slides }];
+  // The published plugin expects a multi-frame document to have kind 'card'.
+  const packetKind = slides.length > 1 ? 'card' : kind;
+  if (packetKind !== kind) report.warn('snapshot.template-series', '/document/slides');
+  const documents = [{ id: document.id, name: title, kind: packetKind, slides }];
   return {
     report,
     value: {

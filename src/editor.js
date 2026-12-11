@@ -548,7 +548,7 @@ async function loadFontFace(f){normaliseFont(f);try{
  await prepareCanvasResources({images:[],fonts:[{family:f.family}]},{prepareFont:()=>fontResources.load(f)});
  return true;
 }catch(e){console.warn('Font load failure',f.name,e);toast('Не удалось загрузить '+f.name);return false}}
-// v0.20: A card may contain multiple fully editable canvases. The original root
+// A document may contain multiple fully editable canvases. The original root
 // fields continue to point at the active canvas for the existing paint engine.
 // Windows-safe names, used consistently for live card titles and PNG downloads.
 function sanitizeCardTitle(value){return String(value??'').replace(/[\r\n\t]+/g,' ').replace(/[\\\/:*?"'«»„“”.,]/g,'').replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim().replace(/[ .]+$/,'').slice(0,120)||'Без названия'}
@@ -562,21 +562,23 @@ function markCardNameManual(d=app.doc){if(d?.type==='card')d.hasCustomName=true}
 function resetAutoCardName(){const d=app.doc;if(d?.type!=='card')return;if(document.activeElement?.matches?.('[data-doc=\"title\"]'))document.activeElement.blur();d.hasCustomName=false;syncAutoCardTitle(d);commit('Автоматическое название карточки');refreshInspector();updateProjectBadge()}
 
 function makeSlideFromDoc(d){const s={id:uid(),label:'',createdAt:Date.now()};for(const key of SLIDE_FIELDS)if(d[key]!==undefined)s[key]=clone(d[key]);return s}
-// A template insertion is a new canvas; a root/active-slide mirror is not.
-function makeTemplateSlide(template){return makeSlideFromDoc(remapCanvasGraph(template,uid,{reservedIds:canvasGraphIds(app.doc||{})}))}
+function hasSlides(d){return Array.isArray(d?.slides)&&d.slides.length>0}
 function cloneDocumentGraph(source){return remapDocumentGraph(source,uid,{reservedIds:app.docs.flatMap(canvasGraphIds)})}
-function ensureCardSlides(d){if(d?.type!=='card')return;
- if(!Array.isArray(d.slides)||!d.slides.length){d.slides=[makeSlideFromDoc(d)];d.activeSlideIndex=0}
- d.activeSlideIndex=Math.max(0,Math.min(d.slides.length-1,Number(d.activeSlideIndex)||0));
+function ensureDocumentSlides(d,create=d?.type==='card'){
+ if(!hasSlides(d)){
+  if(!create)return;
+  d.slides=[makeSlideFromDoc(d)];d.activeSlideIndex=0;
+ }
+ d.activeSlideIndex=clamp(Math.trunc(Number(d.activeSlideIndex)||0),0,d.slides.length-1);
  for(const slide of d.slides){slide.id ||= uid();slide.elements ||= [];slide.groups ||= [];slide.background ||= '#ffffff';slide.width ||= d.width;slide.height ||= d.height}
 }
 // Keep absent optional defaults in old slides until their effective values change.
-function syncCurrentSlide(d=app.doc){if(d?.type!=='card')return;ensureCardSlides(d);const old=d.slides[d.activeSlideIndex];if(!old)return;for(const key of SLIDE_FIELDS)if(d[key]!==undefined){if(old[key]===undefined&&((key==='backgroundAlpha'&&d[key]===100)||(['rulers','palette'].includes(key)&&Array.isArray(d[key])&&!d[key].length)))continue;old[key]=clone(d[key])}}
-function slideAsDoc(d,index){if(d.type!=='card'||!d.slides?.length)return d;
+function syncCurrentSlide(d=app.doc){ensureDocumentSlides(d);const old=d?.slides?.[d.activeSlideIndex];if(!old)return;for(const key of SLIDE_FIELDS)if(d[key]!==undefined){if(old[key]===undefined&&((key==='backgroundAlpha'&&d[key]===100)||(['rulers','palette'].includes(key)&&Array.isArray(d[key])&&!d[key].length)))continue;old[key]=clone(d[key])}}
+function slideAsDoc(d,index){if(!hasSlides(d))return d;
  const i=Math.max(0,Math.min(d.slides.length-1,index));const item={...d,rulers:[],palette:[],backgroundAlpha:100};for(const key of SLIDE_FIELDS)if(d.slides[i]?.[key]!==undefined)item[key]=d.slides[i][key];return item;
 }
-function applySlideToRoot(d,index){ensureCardSlides(d);if(d.type!=='card')return;
- const slide=d.slides[index];if(!slide)return;d.rulers=[];d.palette=[];d.backgroundAlpha=100;for(const key of SLIDE_FIELDS)if(slide[key]!==undefined)d[key]=clone(slide[key]);d.activeSlideIndex=index;boundaryRememberDoc(d);
+function applySlideToRoot(d,index){
+ const slide=d.slides?.[index];if(!slide)return;d.rulers=[];d.palette=[];d.backgroundAlpha=100;for(const key of SLIDE_FIELDS)if(slide[key]!==undefined)d[key]=clone(slide[key]);d.activeSlideIndex=index;boundaryRememberDoc(d);
 }
 function newDoc({title='Новый шаблон',width=1080,height=1350,type='template'}={}){return {id:uid(),projectId:app.currentProjectId,title,type,width,height,background:'#ffffff',backgroundAlpha:100,palette:[],rulers:[],elements:[],createdAt:Date.now(),updatedAt:Date.now()}}
 function defaultElement(type){const d=app.doc,W=d.width,H=d.height,base=Math.min(W,H),w=base*.65,h=base*.35;const common={id:uid(),type,name:types[type],x:Math.round((W-w)/2),y:Math.round((H-h)/2),w:Math.round(w),h:Math.round(h),rotation:0,opacity:100,visible:true,locked:false,fillType:'solid',fillOpacity:100,fill:'#ab92fb',fill2:'#fb8c67',gradientAngle:90,fillAlpha1:100,fillAlpha2:100,stroke:'#161926',strokeWidth:0,corner:0,imageSrc:'',cropX:0,cropY:0,cropZoom:1,cropRotation:0,imageFit:'fill'};if(type==='path')return {...common,name:'Контур Безье',pathNodes:[],pathClosed:true,strokeWidth:3};if(type==='text')return {...common,name:'Заголовок',text:'Ваш заголовок',w:Math.round(base*.8),h:Math.round(base*.22),x:Math.round(base*.1),fontSize:Math.round(base*.078),autoFontSize:true,fontFamily:'Arial',fontWeight:'400',textColor:'#10121a',textAlign:'left',lineHeight:1.1,letterSpacing:0};if(type==='image')return {...common,name:'Фото',w:Math.round(base*.8),h:Math.round(base*.8),x:Math.round((W-base*.8)/2),y:Math.round((H-base*.8)/2),fillType:'image'};if(type==='circle')return {...common,w:Math.round(base*.48),h:Math.round(base*.48),x:Math.round((W-base*.48)/2),y:Math.round((H-base*.48)/2)};if(type==='star')return {...common,w:Math.round(base*.4),h:Math.round(base*.4),x:Math.round((W-base*.4)/2),y:Math.round((H-base*.4)/2)};return common}
@@ -864,17 +866,18 @@ function renderMobilePane(){const root=$('#inspector'),es=picked(),e=es[0],d=app
 }
 // Only a byte-matching confirmed input may establish a display-equivalence key.
 // Normalization below prepares memory; it must not rewrite an old stored record.
-function setDoc(d){if(blockMobileRichTextAction())return;mobileTextFinishGesture();const stored=app.docs.find(rec=>rec.id===d.id),fromStorage=app.db&&stored&&JSON.stringify(stored)===JSON.stringify(d);mobileLayerChoice.clear();mobileLayerMulti=false;closeMobileLayerMenu();app.maskEditId=null;inkStop();if(d?.type==='card'){ensureCardSlides(d);applySlideToRoot(d,d.activeSlideIndex)}app.handTool=false;app.spaceDown=false;if(!d.projectId)d.projectId=app.currentProjectId;if(d.projectId&&d.projectId!==app.currentProjectId)useProjectId(d.projectId);app.penDraft=null;app.penEditId=null;app.penNode=-1;app.penTool=false;app.marqueeTool=false;app.insertTool=null;toolDockState();$('#penHint').classList.add('hidden');$('#stageScroller').classList.remove('pen-mode');ensureGroupData(d);app.doc=d;boundaryRememberDoc(d);app.pixelSelection=null;app.pixelDraft=null;app.polyDraft=null;app.selectedGroupIds=[];app.focusGroupId=null;app.selected=null;app.selectedIds=[];app.guides=[];app.cropMode=false;$('.stage-column').classList.remove('crop-active');$('#stageViewport').style.padding='';app.lastZoom=null;app.editingId=null;app.mobileLayersOpen=false;$('#mobileLayersSheet').classList.remove('open');hideInspector();resetHistory();updateProjectBadge();$('#typeChip').textContent=d.type==='template'?'ШАБЛОН':'КАРТОЧКА';$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;refreshLayers();refreshInspector();refreshMobileTools();fitCanvas();$('#newCardBtn').style.display=d.type==='template'?'':'none';renderSlideStrip();const state=saveState(d.id);if(fromStorage&&!state.pending&&!state.error){state.saved=JSON.stringify(d);refreshSaveStatus()}else saveSoon()}
+function setDoc(d){if(blockMobileRichTextAction())return;mobileTextFinishGesture();const stored=app.docs.find(rec=>rec.id===d.id),fromStorage=app.db&&stored&&JSON.stringify(stored)===JSON.stringify(d);mobileLayerChoice.clear();mobileLayerMulti=false;closeMobileLayerMenu();app.maskEditId=null;inkStop();ensureDocumentSlides(d);applySlideToRoot(d,d.activeSlideIndex);app.handTool=false;app.spaceDown=false;if(!d.projectId)d.projectId=app.currentProjectId;if(d.projectId&&d.projectId!==app.currentProjectId)useProjectId(d.projectId);app.penDraft=null;app.penEditId=null;app.penNode=-1;app.penTool=false;app.marqueeTool=false;app.insertTool=null;toolDockState();$('#penHint').classList.add('hidden');$('#stageScroller').classList.remove('pen-mode');ensureGroupData(d);app.doc=d;boundaryRememberDoc(d);app.pixelSelection=null;app.pixelDraft=null;app.polyDraft=null;app.selectedGroupIds=[];app.focusGroupId=null;app.selected=null;app.selectedIds=[];app.guides=[];app.cropMode=false;$('.stage-column').classList.remove('crop-active');$('#stageViewport').style.padding='';app.lastZoom=null;app.editingId=null;app.mobileLayersOpen=false;$('#mobileLayersSheet').classList.remove('open');hideInspector();resetHistory();updateProjectBadge();$('#typeChip').textContent=d.type==='template'?'ШАБЛОН':'КАРТОЧКА';$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;refreshLayers();refreshInspector();refreshMobileTools();fitCanvas();$('#newCardBtn').style.display=d.type==='template'?'':'none';renderSlideStrip();const state=saveState(d.id);if(fromStorage&&!state.pending&&!state.error){state.saved=JSON.stringify(d);refreshSaveStatus()}else saveSoon()}
 function layerSelectionForHistory(){return {ids:[...app.selectedIds],groups:[...(app.selectedGroupIds||[])],focus:app.focusGroupId||null,isolation:app.groupIsolation||null}}
 function rememberLayerSelection(){if(app.history[app.historyIndex]){const state=JSON.parse(app.history[app.historyIndex]);state.layerSelection=layerSelectionForHistory();app.history[app.historyIndex]=JSON.stringify(state)}}
 function restoreLayerSelection(state){const ids=new Set(app.doc.elements.map(e=>e.id)),groups=new Set(app.doc.groups.map(g=>g.id));app.selectedIds=(state?.ids||[]).filter(id=>ids.has(id));app.selected=app.selectedIds.length===1?app.selectedIds[0]:null;app.selectedGroupIds=(state?.groups||[]).filter(id=>groups.has(id));app.focusGroupId=groups.has(state?.focus)?state.focus:null;app.groupIsolation=ids.has(state?.isolation)?state.isolation:null}
-function snapshot(){syncCurrentSlide();const d=app.doc;return JSON.stringify({hasCustomName:!!d.hasCustomName,title:d.title,width:d.width,height:d.height,background:d.background,backgroundAlpha:d.backgroundAlpha??100,palette:d.palette||[],rulers:d.rulers||[],groups:d.groups||[],elements:d.elements,slides:d.type==='card'?d.slides:undefined,activeSlideIndex:d.type==='card'?d.activeSlideIndex:undefined,selection:encodeSelectionForHistory(),layerSelection:layerSelectionForHistory()})}
+function snapshot(){syncCurrentSlide();const d=app.doc;return JSON.stringify({hasCustomName:!!d.hasCustomName,title:d.title,width:d.width,height:d.height,background:d.background,backgroundAlpha:d.backgroundAlpha??100,palette:d.palette||[],rulers:d.rulers||[],groups:d.groups||[],elements:d.elements,slides:d.slides,activeSlideIndex:d.activeSlideIndex,selection:encodeSelectionForHistory(),layerSelection:layerSelectionForHistory()})}
 function describeChange(before,after){try{const a=JSON.parse(before),b=JSON.parse(after);if(JSON.stringify(a.selection)!==JSON.stringify(b.selection))return 'Изменение выделения';if(a.title!==b.title)return 'Переименование документа';if(a.width!==b.width||a.height!==b.height)return 'Изменение размеров холста';if(a.background!==b.background||a.backgroundAlpha!==b.backgroundAlpha)return 'Изменение фона холста';if(JSON.stringify(a.palette||[])!==JSON.stringify(b.palette||[]))return 'Изменение палитры';if((a.slides?.length||0)!==(b.slides?.length||0))return (b.slides?.length||0)>(a.slides?.length||0)?'Добавление холста':'Удаление холста';if((a.groups?.length||0)!==(b.groups?.length||0))return (b.groups?.length||0)>(a.groups?.length||0)?'Группировка слоёв':'Разгруппировка слоёв';if(JSON.stringify(a.groups)!==JSON.stringify(b.groups))return 'Изменение состояния группы';if((a.rulers?.length||0)!==(b.rulers?.length||0))return 'Изменение направляющих';if(a.elements.length!==b.elements.length)return b.elements.length>a.elements.length?'Добавление объекта':'Удаление объекта';const aa=new Map(a.elements.map(e=>[e.id,e]));for(const e of b.elements){const prev=aa.get(e.id);if(!prev)return 'Замена слоя';if(prev.text!==e.text)return 'Изменение текста';if(prev.name!==e.name)return 'Переименование слоя';if(prev.x!==e.x||prev.y!==e.y)return 'Перемещение слоя';if(prev.w!==e.w||prev.h!==e.h||prev.rotation!==e.rotation)return 'Трансформация слоя';if(JSON.stringify(prev.effects)!==JSON.stringify(e.effects))return 'Изменение эффектов';if(prev.fill!==e.fill||prev.fillType!==e.fillType||prev.opacity!==e.opacity||prev.stroke!==e.stroke||prev.strokeWidth!==e.strokeWidth)return 'Изменение оформления';if(prev.fontFamily!==e.fontFamily||prev.fontSize!==e.fontSize||prev.fontWeight!==e.fontWeight)return 'Изменение типографики';}if(a.elements.some((e,i)=>e.id!==b.elements[i]?.id))return 'Изменение порядка слоёв';if(JSON.stringify(a.slides)!==JSON.stringify(b.slides))return 'Изменение холста серии';return 'Изменение свойств';}catch{return 'Изменение макета'}}
 function resetHistory(){if(!app.doc)return;const initial=snapshot();app.historyBase=initial;app.historyPreviewOriginal=false;app.history=[initial];app.historyNames=['Исходное состояние'];app.historyIndex=0;updateHistoryButtons()}
 // Existing property controls join the active inline session; its finalizer releases ownership before committing.
 function commit(label){if(!app.doc)return;if(app.editingId&&(app.inlineSession||mobileV36Small())){recordInlineSession();const e=app.doc.elements.find(x=>x.id===app.editingId),edit=$('#inlineText');if(e&&edit.value!==e.text){edit.value=e.text;restoreInlineCaret(false)}positionInlineText();paint();return;}boundarySyncDoc(app.doc);syncCurrentSlide();syncAutoCardTitle();const state=snapshot(),previous=app.history[app.historyIndex];if(previous!==state){app.history=app.history.slice(0,app.historyIndex+1);app.historyNames=(app.historyNames||[]).slice(0,app.historyIndex+1);app.history.push(state);app.historyNames.push(typeof label==='string'?label:describeChange(previous,state));if(app.history.length>51){const n=app.history.length-51;app.history.splice(1,n);app.historyNames.splice(1,n);}app.historyIndex=app.history.length-1;app.historyPreviewOriginal=false}updateHistoryButtons();const save=saveState(app.doc.id),key=JSON.stringify(app.doc);if(key!==save.saved&&key!==save.pending?.key)app.doc.updatedAt=Date.now();saveSoon();paint();renderSlideStrip()}
 function applyHistorySnapshot(doc,value){
  const {selection,layerSelection,...state}=JSON.parse(value);
+ if(!state.slides){delete doc.slides;delete doc.activeSlideIndex}
  Object.assign(doc,state);
  return {selection,layerSelection};
 }
@@ -882,19 +885,19 @@ function endHistoryPreview(){
  const preview=app.historyPreviewOriginal;
  if(preview)historyGo(preview.index,true);
 }
-function historyGo(index,restorePreview=false){if(blockMobileRichTextAction())return;mobileTextPaint.cancel();closeListStylePanel();closeUnderlinePanel();inkCancel();if(app.editingId)closeInlineText();if(app.penDraft){toast('Сначала завершите работу пером');return}if(!Number.isInteger(index)||index<0||index>=app.history.length||index===app.historyIndex)return;const oldSlide=app.doc.activeSlideIndex;
+function historyGo(index,restorePreview=false){if(blockMobileRichTextAction())return;mobileTextPaint.cancel();closeListStylePanel();closeUnderlinePanel();inkCancel();if(app.editingId)closeInlineText();if(app.penDraft){toast('Сначала завершите работу пером');return}if(!Number.isInteger(index)||index<0||index>=app.history.length||index===app.historyIndex)return;const {activeSlideIndex:oldSlide,width:oldWidth,height:oldHeight}=app.doc;
  const preview=app.historyPreviewOriginal;
  const working=index===0&&app.history.length>1 ? {index:app.historyIndex,value:snapshot()} : false;
  const owner=mobileTextPanelOwner;
  const followLayerPanel=['format','paint','spacing','position','effects'].includes(mobileV36State.tool)&&owner?.doc===app.doc&&
   owner.element===active()&&!owner.session;
- app.historyIndex=index;const {selection:storedSelection,layerSelection:storedLayers}=applyHistorySnapshot(app.doc,restorePreview?preview.value:app.history[index]);boundaryRememberDoc(app.doc);ensureGroupData(app.doc);if(app.doc.type==='card')ensureCardSlides(app.doc);app.selectedGroupIds=[];app.focusGroupId=null;app.selectedIds=[];app.selected=null;app.guides=app.doc.rulers||[];restoreSelectionFromHistory(storedSelection);restoreLayerSelection(storedLayers);
+ app.historyIndex=index;const {selection:storedSelection,layerSelection:storedLayers}=applyHistorySnapshot(app.doc,restorePreview?preview.value:app.history[index]);boundaryRememberDoc(app.doc);ensureGroupData(app.doc);ensureDocumentSlides(app.doc);app.selectedGroupIds=[];app.focusGroupId=null;app.selectedIds=[];app.selected=null;app.guides=app.doc.rulers||[];restoreSelectionFromHistory(storedSelection);restoreLayerSelection(storedLayers);
  // Undo/Redo replaces layer objects. A current layer panel can follow the
  // same layer on the same slide without reusing any native selection.
  const restoreMobilePanel=followLayerPanel&&oldSlide===app.doc.activeSlideIndex&&(owner.element?.id??null)===app.selected&&
   (mobileV36State.tool!=='position'||mobileV36State.positionSelection===mobileV36PositionSelection());
  if(restoreMobilePanel)mobileTextPanelOwner={...owner,element:active()};
- if(oldSlide!==app.doc.activeSlideIndex){$('#sizeLabel').textContent=`${app.doc.width} × ${app.doc.height} px`;applyZoom()}updateHistoryButtons();updateProjectBadge();refreshLayers();refreshInspector();refreshMobileTools();
+ if(oldSlide!==app.doc.activeSlideIndex||oldWidth!==app.doc.width||oldHeight!==app.doc.height){$('#sizeLabel').textContent=`${app.doc.width} × ${app.doc.height} px`;applyZoom()}updateHistoryButtons();updateProjectBadge();refreshLayers();refreshInspector();refreshMobileTools();
  if(restoreMobilePanel){
   mobileV36SyncTextStyle();
   if(mobileV36State.tool==='position')mobileV36SyncPositionControls();
@@ -4826,35 +4829,11 @@ async function addDroppedImages(files, { doc, slide, point }) {
  toast(result+(failed.length?' · Не удалось открыть: '+failed.join(', '):''));
 }
 
-// v0.20: in-editor slide navigator and adjacent add menu.
-let seriesMenuAnchor=null;
-function renderSlideStrip(){const strip=$('#slideStrip');if(!strip)return;const d=app.doc;
- if(!d||d.type!=='card'){strip.classList.add('hidden');$('#slideAddMenu')?.classList.add('hidden');return}
- ensureCardSlides(d);syncCurrentSlide(d);strip.classList.remove('hidden');
- strip.innerHTML='<span class="series-label">Серия</span>'+d.slides.map((s,i)=>`<div class="series-slide ${d.activeSlideIndex===i?'active':''}" data-slide="${i}" title="Холст ${i+1}"><div class="slide-preview" data-slide-preview="${i}"></div><button class="slide-switch" data-slide-switch="${i}" title="Редактировать холст ${i+1}" aria-label="Редактировать холст ${i+1}"></button><span class="slide-number">${i+1}/${d.slides.length}</span>${d.slides.length>1?`<button class="slide-remove" data-slide-remove="${i}" title="Удалить холст ${i+1}" aria-label="Удалить холст ${i+1}">×</button>`:''}</div>`).join('')+'<button type="button" class="series-add-btn" id="seriesAddBtn" title="Добавить холст в серию"><b>+</b>Холст ▾</button>';
- for(let i=0;i<d.slides.length;i++){const node=strip.querySelector(`[data-slide-preview="${i}"]`),small=document.createElement('canvas'),sd=slideAsDoc(d,i);const h=55,w=Math.max(20,Math.min(50,Math.round(h*sd.width/sd.height)));small.width=w;small.height=h;node.appendChild(small);const c=small.getContext('2d');c.save();c.scale(w/sd.width,h/sd.height);paintDocument(c,sd,false);c.restore()}
-}
-function changeSlide(index){const d=app.doc;if(d?.type!=='card')return;ensureCardSlides(d);if(index===d.activeSlideIndex||index<0||index>=d.slides.length)return;
- if(app.cropMode)exitCrop(true);syncCurrentSlide(d);applySlideToRoot(d,index);setSelected([],true);app.penDraft=null;app.pixelSelection=null;resetHistory();$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;refreshLayers();refreshInspector();refreshMobileTools();fitCanvas();commit();renderSlideStrip();toast(`Холст ${index+1} из ${d.slides.length}`)
-}
-function renderSlideAddMenu(){const menu=$('#slideAddMenu'),templates=projectDocs().filter(x=>x.type==='template');
- menu.innerHTML='<div class="menu-title">Добавить холст</div><button data-add-slide-blank="1">＋ Пустой холст <small>Размер активного холста</small></button><div class="template-menu-list"><div class="menu-title">Из шаблона текущего проекта</div>'+ (templates.map(t=>`<button data-add-slide-template="${t.id}">${html(t.title)}<small>${t.width} × ${t.height}</small></button>`).join('')||'<div class="hint">Пока нет шаблонов</div>')+'</div>';
-}
-function showSlideMenu(anchor){const menu=$('#slideAddMenu');renderSlideAddMenu();menu.classList.remove('hidden');const b=anchor.getBoundingClientRect();const w=menu.offsetWidth,h=menu.offsetHeight;menu.style.left=Math.max(8,Math.min(window.innerWidth-w-8,b.left))+'px';menu.style.top=Math.max(8,Math.min(window.innerHeight-h-8,b.top-h-8))+'px'}
-function createSeriesSlide(blank=true,template=null){const d=app.doc;if(d?.type!=='card')return;syncCurrentSlide(d);let slide;
- if(blank){const next=newDoc({title:d.title,width:d.width,height:d.height,type:'card'});slide=makeSlideFromDoc(next)}
- else{slide=makeTemplateSlide(template);slide.createdAt=Date.now()}
- d.slides.push(slide);changeSlide(d.slides.length-1);saveSoon();$('#slideAddMenu').classList.add('hidden')
-}
-async function removeSeriesSlide(index){const d=app.doc;if(d?.type!=='card'||d.slides.length<=1)return;if(!confirm(`Удалить холст ${index+1} из серии? Это действие нельзя отменить после сохранения.`))return;syncCurrentSlide(d);d.slides.splice(index,1);const target=Math.min(index===d.activeSlideIndex?index:d.activeSlideIndex-(index<d.activeSlideIndex?1:0),d.slides.length-1);applySlideToRoot(d,target);setSelected([],true);resetHistory();fitCanvas();renderSlideStrip();commit();toast('Холст удалён')}
-$('#slideStrip').addEventListener('click',ev=>{const del=ev.target.closest('[data-slide-remove]');if(del){ev.preventDefault();ev.stopPropagation();removeSeriesSlide(Number(del.dataset.slideRemove));return}const plus=ev.target.closest('#seriesAddBtn');if(plus){showSlideMenu(plus);return}const s=ev.target.closest('[data-slide-switch]');if(s)changeSlide(Number(s.dataset.slideSwitch))});
-$('#slideAddMenu').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;if(b.hasAttribute('data-add-slide-blank'))createSeriesSlide(true);else if(b.hasAttribute('data-add-slide-template')){const t=projectDocs().find(d=>d.id===b.dataset.addSlideTemplate&&d.type==='template');if(t)createSeriesSlide(false,t)}});
-document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#seriesAddBtn,#slideAddMenu'))$('#slideAddMenu').classList.add('hidden')});
 let seriesExportContext=null,pngExportBusy=false,pngRendering=false;
 // Own the model and font metadata for the lifetime of an export. Normalization
 // and active-slide synchronization operate only on this detached copy.
 function pngExportContext(){
- const d=mobileTextConfirmedDocument(app.doc);ensureCardSlides(d);syncCurrentSlide(d);
+ const d=mobileTextConfirmedDocument(app.doc);ensureDocumentSlides(d);syncCurrentSlide(d);
  const project=app.projects.find(p=>p.id===d.projectId)||currentProject();
  return {doc:d,fonts:app.fonts.map(f=>normaliseFont({...f})),project,
   base:downloadStem(d.title)+' ('+downloadStem(project?.name,'Проект')+')'};
@@ -4969,7 +4948,7 @@ const figmaExchange=installFigmaExchange({
  systemFonts:figmaSystemFonts,
  getContext:figmaContext, getReservedIds:()=>[...app.docs,...documentTabSession.tabs.map(tab=>tab.doc)].flatMap(canvasGraphIds),
  canImport:()=>!projectImportBlocked(),
- generateId:uid, createExport:buildFigmaPackage, exportSlideCount:()=>app.doc?.type==='card'?app.doc.slides?.length??1:1, saveDocuments:saveFigmaDocuments,
+ generateId:uid, createExport:buildFigmaPackage, exportSlideCount:()=>app.doc?.slides?.length||1, saveDocuments:saveFigmaDocuments,
  publishDocuments:documents=>{app.docs.push(...documents);renderLibrary()},
  openDocument:doc=>openDocumentTab(doc),download:downloadBlob,report:toast,
 });
@@ -5099,7 +5078,7 @@ function niceName(s){return sanitizeCardTitle(s).slice(0,100)}
 async function zipOriginal_exportPNG(){
  if(pngExportBusy){toast('PNG уже подготавливается');return}
  const context=pngExportContext(),{doc:d,project,base,fonts}=context;
- if(d.type==='card'&&d.slides.length>1){openSeriesExportDialog(context);return}
+ if(d.slides?.length>1){openSeriesExportDialog(context);return}
  if(d.width*d.height>30000000){toast('Слишком большой холст для телефона');return}
  pngExportBusy=true;
  try{
@@ -5286,14 +5265,14 @@ async function zipOriginal_importJSON(file){
 }
 async function storeNewDocument(doc){try{await dbOp('docs','readwrite',s=>s.put(clone(doc)))}catch(error){return false}app.docs.push(clone(doc));app.filter=doc.type;renderLibrary();toast(doc.type==='card'?'Карточка добавлена в список':'Копия добавлена в список');return true}
 async function makeCardFrom(template){const fromEditor=!homeVisible()&&app.doc?.id===template.id;
- if(!await flushSave())return;const doc=cloneDocumentGraph(template);doc.projectId=template.projectId||app.currentProjectId;doc.type='card';doc.hasCustomName=false;doc.title=template.title+' · карточка';doc.createdAt=doc.updatedAt=Date.now();
- doc.slides=[makeSlideFromDoc(doc)];doc.activeSlideIndex=0;syncAutoCardTitle(doc);
+ if(!await flushSave())return;const source=app.docs.find(d=>d.id===template.id)||template;
+ const doc=createCardFromTemplate(source,source.projectId||app.currentProjectId);
  if(!await storeNewDocument(doc))return;
  // Keep the source template open in its tab; do not unexpectedly navigate away
  // if the user switched documents during the asynchronous save.
  if(fromEditor&&!homeVisible()&&app.doc?.id===template.id)openDocumentTab(doc)}
 async function duplicateDoc(source){if(!await flushSave())return;const doc=cloneDocumentGraph(source);doc.projectId=source.projectId||app.currentProjectId;doc.title=source.title+' · копия';if(doc.type==='card')doc.hasCustomName=true;doc.createdAt=doc.updatedAt=Date.now();
- if(doc.type==='card'){ensureCardSlides(doc);doc.activeSlideIndex=0;applySlideToRoot(doc,0)}
+ ensureDocumentSlides(doc);applySlideToRoot(doc,0);
  if(!await storeNewDocument(doc))return;if(!homeVisible())toast('Копия создана. Открой её из рабочего пространства.')}
 async function removeDoc(source){if(!confirm(`Удалить «${source.title}»? Это действие нельзя отменить.`))return;if(app.doc?.id===source.id&&!await flushSave())return;if(!await closeDocumentTab(source.id))return;try{await dbOp('docs','readwrite',s=>s.delete(source.id))}catch(error){return}app.docs=app.docs.filter(d=>d.id!==source.id);if(app.doc?.id===source.id){app.doc=null}renderDocumentTabs();renderLibrary()}
 function homeVisible(){return !$('#homeScreen').classList.contains('hidden')}
@@ -5402,8 +5381,13 @@ function renderLibrary(){
   docs=docs.filter(d=>d.title.toLocaleLowerCase('ru').includes(query));
   const [field,order]=$('#cardSort').value.split('-');docs.sort((a,b)=>{let v=field==='title'?a.title.localeCompare(b.title,'ru'):Number(a[field==='created'?'createdAt':'updatedAt']||0)-Number(b[field==='created'?'createdAt':'updatedAt']||0);return order==='asc'?v:-v});
  }else docs.sort((a,b)=>b.updatedAt-a.updatedAt);
- grid.innerHTML=docs.map(d=>`<article class="project-card ${d.type==='card'&&d.slides?.length>1?'stack-card':''}" data-docid="${d.id}"><div class="project-thumb" data-thumb="${d.id}" data-projectact="open" role="button" tabindex="0" title="Открыть в редакторе" aria-label="Открыть ${html(d.title)}">${d.type==='card'&&d.slides?.length>1?`<span class="series-count">▣ ${d.slides.length}</span>`:''}</div><div class="project-title" data-rename="doc" title="Дважды нажми для переименования">${html(d.title)}</div><div class="project-meta">${d.width} × ${d.height}<div>Создана: ${new Date(d.createdAt||d.updatedAt).toLocaleDateString('ru-RU')}</div><div>Изменена: ${new Date(d.updatedAt).toLocaleDateString('ru-RU')}</div></div><div class="project-controls">${d.type==='template'?libraryAction('plus','Создать карточку из шаблона','card'):''}${libraryAction('copy',d.type==='template'?'Дублировать шаблон':'Дублировать карточку','duplicate')}${libraryAction('trash',d.type==='template'?'Удалить шаблон':'Удалить карточку','delete','projectact',true)}</div></article>`).join('')||'<div class="empty-state">Здесь пока пусто. Создай макет или карточку.</div>';
- for(const d of docs){const cont=grid.querySelector(`[data-thumb="${d.id}"]`);if(!cont)continue;const canvas=document.createElement('canvas'),sz=mode==='list'?120:210;canvas.width=sz;canvas.height=Math.max(1,Math.round(sz*d.height/d.width));cont.append(canvas);const c=canvas.getContext('2d');c.save();c.scale(sz/d.width,sz/d.width);paintDocument(c,slideAsDoc(d,0),false);c.restore()}
+ grid.innerHTML=docs.map(d=>`<article class="project-card ${d.slides?.length>1?'stack-card':''}" data-docid="${d.id}"><div class="project-thumb" data-thumb="${d.id}" data-projectact="open" role="button" tabindex="0" title="Открыть в редакторе" aria-label="Открыть ${html(d.title)}">${d.slides?.length>1?`<span class="series-count">▣ ${d.slides.length}</span>`:''}</div><div class="project-title" data-rename="doc" title="Дважды нажми для переименования">${html(d.title)}</div><div class="project-meta">${d.width} × ${d.height}<div>Создана: ${new Date(d.createdAt||d.updatedAt).toLocaleDateString('ru-RU')}</div><div>Изменена: ${new Date(d.updatedAt).toLocaleDateString('ru-RU')}</div></div><div class="project-controls">${d.type==='template'?libraryAction('plus','Создать карточку из шаблона','card'):''}${libraryAction('copy',d.type==='template'?'Дублировать шаблон':'Дублировать карточку','duplicate')}${libraryAction('trash',d.type==='template'?'Удалить шаблон':'Удалить карточку','delete','projectact',true)}</div></article>`).join('')||'<div class="empty-state">Здесь пока пусто. Создай макет или карточку.</div>';
+ for(const d of docs){
+  const cont=grid.querySelector(`[data-thumb="${d.id}"]`);if(!cont)continue;
+  const cover=slideAsDoc(d,0),canvas=document.createElement('canvas'),size=mode==='list'?120:210;
+  canvas.width=size;canvas.height=Math.max(1,Math.round(size*cover.height/cover.width));cont.append(canvas);
+  const c=canvas.getContext('2d');c.scale(size/cover.width,size/cover.width);paintDocument(c,cover,false);
+ }
 }
 async function renameLibraryItem(label){
  if(label.querySelector('textarea'))return;
@@ -5793,7 +5777,7 @@ window.addEventListener('keydown',ev=>{if((ev.ctrlKey||ev.metaKey)&&!ev.altKey&&
 // Run editor undo ahead of focused panel inputs and their native undo manager.
 window.addEventListener('keydown',event=>{
  if(app.mobileRichText||!app.doc||event.defaultPrevented)return;
- const target=event.target,insidePanel=!!target?.closest?.('#inspector,#rightPanel,#fxPopover,#fxMenu,#fxChooser,#fillPopover,#inkPopover');
+ const target=event.target,insidePanel=!!target?.closest?.('#inspector,#rightPanel,#fxPopover,#fxMenu,#fxChooser,#fillPopover,#inkPopover,#seriesSidebar,#mobileSeriesSheet');
  if(target===listMarkerInput)return; // The draft has its own native undo history.
  const ctrl=event.ctrlKey||event.metaKey,code=event.code;
  const undoCombo=(ctrl&&code==='KeyZ')||(!ctrl&&event.altKey&&code==='KeyZ');
@@ -6255,7 +6239,7 @@ function paintNextSeriesPreview(){
  }catch(error){visibleSeriesPreviews.delete(job);releaseSeriesCanvas(canvas);console.warn('Preview error',error)}
  if(pending.length>1)scheduleSeriesPreviews();
 }
-function isArtboardSeries(){return !!(app.doc&&app.doc.type==='card'&&Array.isArray(app.doc.slides))}
+function isArtboardSeries(){return hasSlides(app.doc)}
 function seriesSceneDimensions(z=app.zoom){const d=app.doc;const slides=d?.slides||[];const gap=Math.max(38,ARTBOARD_GAP*z);const widths=slides.map(s=>s.width*z);const height=Math.max(0,...slides.map(s=>s.height*z));const content=widths.reduce((a,b)=>a+b,0)+gap*Math.max(0,slides.length-1);return {gap,widths,height,content,sceneW:content+2*ARTBOARD_MARGIN,sceneH:height+160};}
 function seriesLocations(z=app.zoom){const d=app.doc,geometry=seriesSceneDimensions(z),list=[];let x=ARTBOARD_MARGIN;for(let i=0;i<d.slides.length;i++){const slide=d.slides[i];list.push({x,y:80,w:slide.width*z,h:slide.height*z,index:i});x+=slide.width*z+geometry.gap}return {list,geometry}}
 function drawBoardCanvas(canvasEl,sd,maxSide=640,previewScope=null){
@@ -6286,13 +6270,14 @@ function redrawSeriesWorkspace(){
  }
  const sameLayout=seriesLayout.length===d.slides.length&&seriesLayout.every((id,index)=>id===d.slides[index].id);
  for(const slide of d.slides){
-  const index=indices.get(slide.id),active=index===d.activeSlideIndex,caption=`Холст ${index+1} · ${slide.width} × ${slide.height}`;
+  const index=indices.get(slide.id),active=index===d.activeSlideIndex;
+  const name=slide.label||`Холст ${index+1}`,caption=`${name} · ${slide.width} × ${slide.height}`;
   let entry=seriesBoards.get(slide.id);
   if(!entry){
    const board=document.createElement('div'),label=document.createElement('div');
    board.className='series-board';label.className='series-board-label';board.append(label);
-   const desktop=document.createElement('button');desktop.type='button';desktop.className='series-sidebar-row';
-   desktop.innerHTML='<span class="series-mini"></span><span class="series-sidebar-info"><strong></strong><small></small></span><span class="series-remove" title="Удалить этот холст">×</span>';
+   const desktop=document.createElement('div');desktop.className='series-sidebar-row';
+   desktop.innerHTML='<button type="button" class="series-switch"><span class="series-mini"></span><span class="series-sidebar-info"><strong></strong><small></small></span></button><select class="series-actions"><option value="">⋯</option><option value="duplicate">Дублировать</option><option value="earlier">Переместить раньше</option><option value="later">Переместить позже</option><option value="delete">Удалить</option></select>';
    const mobile=desktop.cloneNode(true);
    entry={board,label,desktop,mobile,jobs:[],canvasTargets:[]};seriesBoards.set(slide.id,entry);
    observeSeriesPreview(entry,board,'board');
@@ -6319,11 +6304,16 @@ function redrawSeriesWorkspace(){
    entry.index=index;entry.caption=caption;entry.count=d.slides.length;
    entry.board.dataset.boardIndex=String(index);entry.label.textContent=caption;
    for(const row of [entry.desktop,entry.mobile]){
-    row.dataset.sideSlide=String(index);row.querySelector('strong').textContent=`Холст ${index+1}`;
+    const switcher=row.querySelector('.series-switch');
+    switcher.dataset.sideSlide=String(index);switcher.title=caption;
+    row.querySelector('strong').textContent=name;
     row.querySelector('small').textContent=`${slide.width} × ${slide.height}`;
-    const remove=row.querySelector('.series-remove');
-    remove.hidden=d.slides.length===1;remove.classList.toggle('hidden',remove.hidden);
-    if(remove.hidden)delete remove.dataset.sideRemove;else remove.dataset.sideRemove=String(index);
+    const actions=row.querySelector('.series-actions');
+    actions.dataset.slideActions=String(index);
+    actions.setAttribute('aria-label',`Действия с холстом ${index+1}`);
+    actions.querySelector('[value=earlier]').disabled=index===0;
+    actions.querySelector('[value=later]').disabled=index===d.slides.length-1;
+    actions.querySelector('[value=delete]').disabled=d.slides.length===1;
    }
   }
   entry.desktop.classList.toggle('active',active);entry.mobile.classList.toggle('active',active);
@@ -6332,21 +6322,41 @@ function redrawSeriesWorkspace(){
  scheduleSeriesPreviews();
 }
 function renderSlideStrip(){
- $('#slideStrip')?.classList.add('hidden');$('#slideAddMenu')?.classList.add('hidden');
- const series=isArtboardSeries();
- $('#seriesSidebar').classList.toggle('hidden',!series);$('#mobileSeriesToggle').classList.toggle('hidden',!series);
- if(series)$('#seriesSidebarCount').textContent=String(app.doc.slides.length);
+ const d=app.doc;
+ $('#seriesSidebar').classList.toggle('hidden',!d);$('#mobileSeriesToggle').classList.toggle('hidden',!d);
+ $('#seriesSidebarList').classList.toggle('hidden',!hasSlides(d));
+ if(d)$('#seriesSidebarCount').textContent=String(d.slides?.length||1);
  else $('#mobileSeriesSheet').classList.add('hidden');
  redrawSeriesWorkspace();
 }
-function seriesFocus(index,behavior='smooth'){const geometry=seriesLocations().list[index],sc=$('#stageScroller');if(!geometry)return;const left=stagePanRoom.left+geometry.x+geometry.w/2-sc.clientWidth/2,top=stagePanRoom.top+geometry.y+geometry.h/2-sc.clientHeight/2;sc.scrollTo({left:Math.max(0,left),top:Math.max(0,top),behavior});ensureStagePanRoom()}
-function changeSlide(index,scrollToBoard=false){if(blockMobileRichTextAction())return;const d=app.doc;if(!isArtboardSeries())return;ensureCardSlides(d);if(index<0||index>=d.slides.length)return;const changed=index!==d.activeSlideIndex;
+function seriesFocus(index,behavior='smooth'){if(!isArtboardSeries())return;const geometry=seriesLocations().list[index],sc=$('#stageScroller');if(!geometry)return;const left=stagePanRoom.left+geometry.x+geometry.w/2-sc.clientWidth/2,top=stagePanRoom.top+geometry.y+geometry.h/2-sc.clientHeight/2;sc.scrollTo({left:Math.max(0,left),top:Math.max(0,top),behavior});ensureStagePanRoom()}
+function finishSlideEditing(){
+ mobileTextFinishGesture();
+ if(app.editingId)closeInlineText();
+ inkCancel();
+ if(app.cropMode)exitCrop(true);
+ syncCurrentSlide();
+}
+function activateSeriesSlide(index){
+ const d=app.doc;
+ applySlideToRoot(d,index);
+ app.penDraft=null;app.penEditId=null;app.penNode=-1;app.pixelSelection=null;app.pixelDraft=null;app.polyDraft=null;
+ $('#sizeLabel').textContent=`${d.width} × ${d.height} px`;
+ setSelected([],true);
+ updateHistoryButtons();
+}
+function changeSlide(index,scrollToBoard=false){
+ if(blockMobileRichTextAction()||!isArtboardSeries())return;
+ const d=app.doc;
+ if(!d.slides[index])return;
+ const changed=index!==d.activeSlideIndex;
  if(changed){
-  if(app.editingId)closeInlineText();
-  inkCancel();if(app.cropMode)exitCrop(true);syncCurrentSlide(d);applySlideToRoot(d,index);app.penDraft=null;app.pixelSelection=null;updateHistoryButtons();$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;app.guides=[];app.selectedIds=[];app.selected=null;app.selectedGroupIds=[];app.focusGroupId=null;refreshLayers();refreshInspector();refreshMobileTools();
+  finishSlideEditing();
+  activateSeriesSlide(index);
  }
  // Retain shared zoom and pan across artboards.
- applyZoom();renderSlideStrip();if(scrollToBoard)seriesFocus(index);if(changed)saveSoon();}
+ applyZoom();renderSlideStrip();if(scrollToBoard)seriesFocus(index);if(changed)saveSoon();
+}
 // Extend the scrollable workspace on demand. Space/hand dragging, trackpads and
 // touch scrolling can move every artboard completely out of view without hitting
 // a fixed canvas-edge boundary. No document coordinates or export pixels change.
@@ -6409,7 +6419,7 @@ function centerStageCanvas(target=null){
  stage.scrollTop+=b.top+b.height/2-centerY;
  ensureStagePanRoom();
 }
-function fitCanvas(){if(!app.doc)return;const area=$('#stageScroller');if(isArtboardSeries()){const d=app.doc;ensureCardSlides(d);const total=d.slides.reduce((s,slide)=>s+slide.width,0)+ARTBOARD_GAP*Math.max(0,d.slides.length-1);const mh=Math.max(...d.slides.map(slide=>slide.height));const narrow=mobileV36Small();const margin=narrow?8:90;app.zoom=narrow?clamp(Math.min((area.clientWidth-margin*2)/d.width,(area.clientHeight-margin*2-16)/d.height),.04,3):clamp(Math.min((area.clientWidth-180)/total,(area.clientHeight-175)/mh),.04,3);app.lastZoom=app.zoom;resetStagePanRoom();applyZoom();requestAnimationFrame(()=>seriesFocus(d.activeSlideIndex,'instant'));return}
+function fitCanvas(){if(!app.doc)return;const area=$('#stageScroller');if(isArtboardSeries()){const d=app.doc;ensureDocumentSlides(d);const total=d.slides.reduce((s,slide)=>s+slide.width,0)+ARTBOARD_GAP*Math.max(0,d.slides.length-1);const mh=Math.max(...d.slides.map(slide=>slide.height));const narrow=mobileV36Small();const margin=narrow?8:90;app.zoom=narrow?clamp(Math.min((area.clientWidth-margin*2)/d.width,(area.clientHeight-margin*2-16)/d.height),.04,3):clamp(Math.min((area.clientWidth-180)/total,(area.clientHeight-175)/mh),.04,3);app.lastZoom=app.zoom;resetStagePanRoom();applyZoom();requestAnimationFrame(()=>{if(app.doc===d)seriesFocus(d.activeSlideIndex,'instant')});return}
  const viewport=$('#stageViewport');viewport.classList.remove('multi-artboard');viewport.style.width='';viewport.style.height='';$('#canvasHost').style.left='';$('#canvasHost').style.top='';$('#canvasHost').style.width='';$('#canvasHost').style.height='';const mobile=mobileV36Small(),gutter=mobile?8:34;
  const region=mobile?null:desktopCanvasFitRegion();
  const maxW=Math.max(80,area.clientWidth-gutter*2),maxH=region?.maxHeight??Math.max(80,area.clientHeight-gutter*2);
@@ -6421,7 +6431,7 @@ function resizeStageSurface(d,ratio){
  if(canvas.height!==height)canvas.height=height;
 }
 function applyZoom(anchor){if(!app.doc)return;const d=app.doc,stage=$('#stageScroller'),old=app.lastZoom||app.zoom;
- if(isArtboardSeries()){ensureCardSlides(d);const r=stage.getBoundingClientRect();const target=anchor||{x:r.left+stage.clientWidth/2,y:r.top+stage.clientHeight/2};const screenX=target.x-r.left,screenY=target.y-r.top;const worldX=(stage.scrollLeft+screenX-stagePanRoom.left-ARTBOARD_MARGIN)/old,worldY=(stage.scrollTop+screenY-stagePanRoom.top-80)/old;
+ if(isArtboardSeries()){ensureDocumentSlides(d);const r=stage.getBoundingClientRect();const target=anchor||{x:r.left+stage.clientWidth/2,y:r.top+stage.clientHeight/2};const screenX=target.x-r.left,screenY=target.y-r.top;const worldX=(stage.scrollLeft+screenX-stagePanRoom.left-ARTBOARD_MARGIN)/old,worldY=(stage.scrollTop+screenY-stagePanRoom.top-80)/old;
  const ratio=Math.min(devicePixelRatio||1,8192/(d.width*app.zoom),8192/(d.height*app.zoom),Math.sqrt(23000000/(d.width*d.height*app.zoom*app.zoom)));app.renderScale=ratio;canvas.style.width=Math.max(1,d.width*app.zoom)+'px';canvas.style.height=Math.max(1,d.height*app.zoom)+'px';resizeStageSurface(d,ratio);app.lastZoom=app.zoom;
  $('#zoomLabel').textContent=Math.round(app.zoom*100)+'%';redrawSeriesWorkspace();positionInlineText();renderRulers();stage.scrollLeft=stagePanRoom.left+ARTBOARD_MARGIN+worldX*app.zoom-screenX;stage.scrollTop=stagePanRoom.top+80+worldY*app.zoom-screenY;ensureStagePanRoom();paint();return;}
  const ratio=Math.min(devicePixelRatio||1,8192/(d.width*app.zoom),8192/(d.height*app.zoom),Math.sqrt(24000000/(d.width*d.height*app.zoom*app.zoom))),rect=canvas.getBoundingClientRect(),pointer=anchor||{x:stage.getBoundingClientRect().left+stage.clientWidth/2,y:stage.getBoundingClientRect().top+stage.clientHeight/2};app.renderScale=ratio;const dx=(pointer.x-rect.left)/old,dy=(pointer.y-rect.top)/old;app.lastZoom=app.zoom;canvas.style.width=Math.max(1,d.width*app.zoom)+'px';canvas.style.height=Math.max(1,d.height*app.zoom)+'px';resizeStageSurface(d,ratio);$('#zoomLabel').textContent=Math.round(app.zoom*100)+'%';positionInlineText();updateQuickBubble();requestAnimationFrame(renderRulers);if(Math.abs(old-app.zoom)>.0001){const after=canvas.getBoundingClientRect();stage.scrollLeft+=(after.left+dx*app.zoom-pointer.x);stage.scrollTop+=(after.top+dy*app.zoom-pointer.y)}ensureStagePanRoom();paint()}
@@ -6453,24 +6463,115 @@ for(const id of ['seriesCreateDialog','sizeDialog']){
  modal.addEventListener('input',e=>{if(e.target.matches('input[type=number]'))updateCanvasPresetSelection(modal)});
 }
 
-function openSeriesCreator(){if(!isArtboardSeries()){toast('Серия доступна для карточек');return}const d=app.doc;$('#seriesNewWidth').value=d.width;$('#seriesNewHeight').value=d.height;$('#seriesNewColor').value=/^#[0-9a-f]{6}$/i.test(d.background)?d.background:'#ffffff';const root=$('#seriesTemplateGrid');root.innerHTML='';const templates=projectDocs().filter(doc=>doc.type==='template');if(!templates.length){root.innerHTML='<p>В этом проекте пока нет шаблонов.</p>'}else{for(const t of templates){const b=document.createElement('button');b.className='series-template-item';b.type='button';b.dataset.seriesTemplate=t.id;b.innerHTML=`<strong>${html(t.title)}</strong><small>${t.width} × ${t.height} px</small>`;const canvas=document.createElement('canvas');b.prepend(canvas);root.appendChild(b);try{drawBoardCanvas(canvas,t)}catch(e){console.warn(e)}}}$('#seriesCreateDialog').classList.remove('hidden');updateCanvasPresetSelection($('#seriesCreateDialog'))}
+function openSeriesCreator(){
+ if(!app.doc||blockMobileRichTextAction())return;
+ const d=app.doc;
+ $('#seriesNewWidth').value=d.width;$('#seriesNewHeight').value=d.height;
+ $('#seriesNewColor').value=/^#[0-9a-f]{6}$/i.test(d.background)?d.background:'#ffffff';
+ $('#seriesDuplicateActive').classList.toggle('hidden',hasSlides(d));
+ const root=$('#seriesTemplateGrid'),templates=projectDocs().filter(doc=>doc.type==='template');
+ root.replaceChildren();
+ if(!templates.length)root.innerHTML='<p>В этом проекте пока нет шаблонов.</p>';
+ for(const template of templates){
+  const button=document.createElement('button'),canvas=document.createElement('canvas');
+  button.className='series-template-item';button.type='button';button.dataset.seriesTemplate=template.id;
+  const count=template.slides?.length||1;
+  button.innerHTML=`<strong>${html(template.title)}</strong><small>${count>1?count+' холстов':template.width+' × '+template.height+' px'}</small>`;
+  button.prepend(canvas);root.append(button);
+  try{drawBoardCanvas(canvas,slideAsDoc(template,0))}catch(error){console.warn(error)}
+ }
+ $('#seriesCreateDialog').classList.remove('hidden');
+ updateCanvasPresetSelection($('#seriesCreateDialog'));
+}
 function closeSeriesCreator(){$('#seriesCreateDialog').classList.add('hidden')}
-function addBlankSeries(){if(!isArtboardSeries())return;const w=Number($('#seriesNewWidth').value),h=Number($('#seriesNewHeight').value);if(!(Number.isFinite(w)&&w>=100&&w<=5000&&Number.isFinite(h)&&h>=100&&h<=5000)){toast('Размер от 100 до 5000 px');return}const d=app.doc;syncCurrentSlide(d);const blank=newDoc({title:d.title,type:'card',width:Math.round(w),height:Math.round(h)});blank.background=$('#seriesNewColor').value;const slide=makeSlideFromDoc(blank);d.slides.push(slide);closeSeriesCreator();changeSlide(d.slides.length-1,false);fitCanvas();commit()}
-function addTemplateSeries(id){const template=projectDocs().find(x=>x.id===id&&x.type==='template');if(!template)return;const d=app.doc;syncCurrentSlide(d);d.slides.push(makeTemplateSlide(template));closeSeriesCreator();changeSlide(d.slides.length-1,false);fitCanvas();commit()}
-$('#seriesSidebarAdd').addEventListener('click',openSeriesCreator);$('#seriesCreateClose').addEventListener('click',closeSeriesCreator);$('#seriesCreateDialog').addEventListener('pointerdown',ev=>{if(ev.target.id==='seriesCreateDialog')closeSeriesCreator()});$('#seriesCreateBlank').addEventListener('click',addBlankSeries);$('#seriesTemplateGrid').addEventListener('click',ev=>{const b=ev.target.closest('[data-series-template]');if(b)addTemplateSeries(b.dataset.seriesTemplate)});
-$('#seriesSidebarList').addEventListener('click',ev=>{const remove=ev.target.closest('[data-side-remove]');if(remove){ev.preventDefault();removeSeriesSlide(Number(remove.dataset.sideRemove));return}const row=ev.target.closest('[data-side-slide]');if(row)changeSlide(Number(row.dataset.sideSlide),true)});
+function prepareSeriesEdit(){
+ if(!app.doc||blockMobileRichTextAction())return false;
+ if(app.historyPreviewOriginal){toast('Выйди из предпросмотра истории');return false}
+ finishSlideEditing();
+ return true;
+}
+function copySeriesSlides(slides){
+ const reserved=new Set(canvasGraphIds(app.doc));
+ return slides.map(slide=>{
+  const copied=remapCanvasGraph(slide,uid,{reservedIds:reserved});
+  copied.id=uid();copied.createdAt=Date.now();
+  for(const id of canvasGraphIds(copied))reserved.add(id);
+  return copied;
+ });
+}
+function insertSeriesSlides(index,slides,label){
+ const d=app.doc;
+ d.slides.splice(index,0,...slides);
+ closeSeriesCreator();
+ activateSeriesSlide(index);
+ commit(label);
+ fitCanvas();
+}
+function addBlankSeries(){
+ const w=Number($('#seriesNewWidth').value),h=Number($('#seriesNewHeight').value);
+ if(!(w>=100&&w<=5000&&h>=100&&h<=5000)){toast('Размер от 100 до 5000 px');return}
+ if(!prepareSeriesEdit())return;
+ const d=app.doc;
+ const blank=newDoc({width:Math.round(w),height:Math.round(h)});
+ blank.background=$('#seriesNewColor').value;
+ ensureDocumentSlides(d,true);
+ insertSeriesSlides(d.slides.length,[makeSlideFromDoc(blank)],'Добавление холста');
+}
+function addTemplateSeries(id){
+ const template=projectDocs().find(x=>x.id===id&&x.type==='template');
+ if(!template||!prepareSeriesEdit())return;
+ const d=app.doc,source=template.id===d.id?d:template;
+ const slides=copySeriesSlides(hasSlides(source)?source.slides:[makeSlideFromDoc(source)]);
+ ensureDocumentSlides(d,true);
+ insertSeriesSlides(d.slides.length,slides,'Добавление из шаблона');
+}
+function duplicateSeriesSlide(index){
+ if(!prepareSeriesEdit())return;
+ const d=app.doc;
+ ensureDocumentSlides(d,true);
+ const slide=d.slides[index];
+ if(slide)insertSeriesSlides(index+1,copySeriesSlides([slide]),'Дублирование холста');
+}
+function editSeriesOrder(index,action){
+ const d=app.doc,slide=d?.slides?.[index];
+ if(!slide)return;
+ const remove=action==='delete',target=index+(action==='earlier'?-1:1);
+ if(remove?d.slides.length<=1:!d.slides[target])return;
+ if(remove&&!confirm(`Удалить холст ${index+1} из серии?`))return;
+ if(!prepareSeriesEdit())return;
+ const active=d.slides[d.activeSlideIndex];
+ d.slides.splice(index,1);
+ if(!remove)d.slides.splice(target,0,slide);
+ if(remove&&active===slide)activateSeriesSlide(Math.min(index,d.slides.length-1));
+ else d.activeSlideIndex=d.slides.indexOf(active);
+ commit(remove?'Удаление холста':'Перемещение холста');
+ applyZoom();seriesFocus(d.activeSlideIndex);
+}
+$('#seriesSidebarAdd').addEventListener('click',openSeriesCreator);
+$('#seriesCreateClose').addEventListener('click',closeSeriesCreator);
+$('#seriesCreateDialog').addEventListener('pointerdown',ev=>{if(ev.target.id==='seriesCreateDialog')closeSeriesCreator()});
+$('#seriesCreateBlank').addEventListener('click',addBlankSeries);
+$('#seriesDuplicateActive').addEventListener('click',()=>duplicateSeriesSlide(0));
+$('#seriesTemplateGrid').addEventListener('click',ev=>{const b=ev.target.closest('[data-series-template]');if(b)addTemplateSeries(b.dataset.seriesTemplate)});
 $('#mobileSeriesToggle').addEventListener('click',()=>{const willOpen=$('#mobileSeriesSheet').classList.contains('hidden');if(willOpen)closeMobileOverlays('series');$('#mobileSeriesSheet').classList.toggle('hidden',!willOpen);syncMobileOverlayState()});
-$('#mobileSeriesClose').addEventListener('click',()=>$('#mobileSeriesSheet').classList.add('hidden'));
-$('#mobileSeriesAdd').addEventListener('click',()=>{$('#mobileSeriesSheet').classList.add('hidden');openSeriesCreator()});
-$('#mobileSeriesList').addEventListener('click',ev=>{const rem=ev.target.closest('[data-side-remove]');if(rem){removeSeriesSlide(Number(rem.dataset.sideRemove));return}const row=ev.target.closest('[data-side-slide]');if(row){$('#mobileSeriesSheet').classList.add('hidden');changeSlide(Number(row.dataset.sideSlide),true)}});
-// Panning starts also on gaps and inactive artboards, sharing one scroll offset.
-const scrollerForPan=$('#stageScroller');
-scrollerForPan.style.overflowAnchor='none';
-scrollerForPan.addEventListener('scroll',ensureStagePanRoom,{passive:true});
-new ResizeObserver(ensureStagePanRoom).observe(scrollerForPan);
-scrollerForPan.addEventListener('pointerdown',ev=>{if(!isArtboardSeries()||!(app.handTool||app.spaceDown)||ev.target.closest('#canvasHost')||ev.button!==0)return;ev.preventDefault();ev.stopPropagation();ambientHand={id:ev.pointerId,x:ev.clientX,y:ev.clientY,left:scrollerForPan.scrollLeft,top:scrollerForPan.scrollTop};try{scrollerForPan.setPointerCapture(ev.pointerId)}catch{}},true);
-scrollerForPan.addEventListener('pointermove',ev=>{if(!ambientHand||ambientHand.id!==ev.pointerId)return;scrollerForPan.scrollLeft=ambientHand.left-(ev.clientX-ambientHand.x);scrollerForPan.scrollTop=ambientHand.top-(ev.clientY-ambientHand.y);ensureStagePanRoom()},true);
-for(const type of ['pointerup','pointercancel'])scrollerForPan.addEventListener(type,ev=>{if(ambientHand?.id===ev.pointerId)ambientHand=null},true);
+$('#mobileSeriesClose').addEventListener('click',()=>{$('#mobileSeriesSheet').classList.add('hidden');syncMobileOverlayState()});
+$('#mobileSeriesAdd').addEventListener('click',()=>{$('#mobileSeriesSheet').classList.add('hidden');syncMobileOverlayState();openSeriesCreator()});
+for(const list of [$('#seriesSidebarList'),$('#mobileSeriesList')]){
+ list.addEventListener('click',event=>{
+  const row=event.target.closest('[data-side-slide]');
+  if(!row)return;
+  $('#mobileSeriesSheet').classList.add('hidden');syncMobileOverlayState();
+  changeSlide(Number(row.dataset.sideSlide),true);
+ });
+ list.addEventListener('change',event=>{
+  const select=event.target.closest('[data-slide-actions]');
+  if(!select)return;
+  const index=Number(select.dataset.slideActions),action=select.value;
+  select.value='';
+  if(action==='duplicate')duplicateSeriesSlide(index);
+  else if(action)editSeriesOrder(index,action);
+ });
+}
 $('#artboardSiblings').addEventListener('pointerdown',ev=>{const b=ev.target.closest('[data-board-index]');if(!b||app.handTool||app.spaceDown)return;ev.preventDefault();ev.stopPropagation();const index=Number(b.dataset.boardIndex),rect=b.getBoundingClientRect(),p={x:(ev.clientX-rect.left)/app.zoom,y:(ev.clientY-rect.top)/app.zoom};changeSlide(index,false);const hit=hitElement(p);if(hit)setSelected([hit.id],true);else setSelected([]);});
 
 // Lift the popover out of the top bar stacking context; otherwise artboards intercept clicks.
@@ -6548,7 +6649,7 @@ function captureDocumentTab({save=true}={}){
  if(app.editingId)closeInlineText(false);
  if(app.inkDraft)inkEnd();
  closeEditorTransientUI();
- if(app.doc?.type==='card')syncCurrentSlide(app.doc);
+ syncCurrentSlide(app.doc);
  tab.doc=app.doc;tab.view={};
  for(const field of DOCUMENT_TAB_FIELDS)tab.view[field]=app[field];
  const sc=$('#stageScroller');tab.view.scrollLeft=sc.scrollLeft;tab.view.scrollTop=sc.scrollTop;tab.view.stagePanRoom={...stagePanRoom};
@@ -6868,9 +6969,9 @@ function renderTabPicker(){
  grid.innerHTML=docs.map(d=>`<button type="button" class="tab-picker-item" data-tab-picker-doc="${html(d.id)}"><span class="tab-picker-cover" data-tab-picker-preview="${html(d.id)}"></span><span class="tab-picker-name">${html(d.title)}</span><span class="tab-picker-meta">${d.width} × ${d.height}</span><span class="tab-picker-date">Изменена: ${new Date(d.updatedAt||d.createdAt||Date.now()).toLocaleDateString('ru-RU')}</span></button>`).join('')||`<div class="tab-picker-empty">${category==='card'?'В этом проекте пока нет карточек.':'В этом проекте пока нет шаблонов.'}</div>`;
  requestAnimationFrame(tabPickerImagePreviews);
 }
-function createWizardCardFrom(template,projectId){
+function createCardFromTemplate(template,projectId){
  const doc=cloneDocumentGraph(template);doc.projectId=projectId;doc.type='card';doc.hasCustomName=false;doc.title=template.title+' · карточка';doc.createdAt=doc.updatedAt=Date.now();
- doc.slides=[makeSlideFromDoc(doc)];doc.activeSlideIndex=0;syncAutoCardTitle(doc);return doc;
+ ensureDocumentSlides(doc);applySlideToRoot(doc,0);syncAutoCardTitle(doc);return doc;
 }
 async function tabPickerLaunch(doc){
  if(!doc)return;
@@ -6901,7 +7002,7 @@ $('#tabPickerGrid').onclick=async ev=>{
  if(b.hasAttribute('data-tab-picker-new-blank-card')){
   const doc=newDoc({title:'Новая карточка',type:'card',width:1080,height:1350});doc.projectId=tabPicker.projectId;await tabPickerLaunch(doc);return;
  }
- if(b.dataset.tabPickerFromTemplate){const template=tabPickerDocuments(tabPicker.projectId,'template').find(d=>d.id===b.dataset.tabPickerFromTemplate);if(template)await tabPickerLaunch(createWizardCardFrom(template,tabPicker.projectId));}
+ if(b.dataset.tabPickerFromTemplate){const template=tabPickerDocuments(tabPicker.projectId,'template').find(d=>d.id===b.dataset.tabPickerFromTemplate);if(template)await tabPickerLaunch(createCardFromTemplate(template,tabPicker.projectId));}
 };
 $('#tabPickerCreateRow').onclick=async ev=>{
  const b=ev.target.closest('[data-tab-picker-create]');if(!b)return;
@@ -9692,7 +9793,7 @@ function unifiedColorControl(el){if(!el||el.dataset.unifiedBound)return;el.datas
   const p=$('#fillPopover');p.dataset.effectId='';p.dataset.effectField='color';openFillPopover('_effect',btn);
  });
 }
-const unifyColorControls=()=>document.querySelectorAll('input[type="color"]').forEach(unifiedColorControl);
+const unifyColorControls=()=>document.querySelectorAll('input[type="color"]:not(#seriesNewColor)').forEach(unifiedColorControl);
 new MutationObserver(()=>unifyColorControls()).observe(document.body,{subtree:true,childList:true});unifyColorControls();
 
 // Stage 12: track asynchronous inputs without replacing tab or history algorithms.

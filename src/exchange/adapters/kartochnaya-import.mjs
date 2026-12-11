@@ -150,7 +150,7 @@ function assertGraph(documents, projectId, reserved) {
   }
   for (const document of documents) {
     fresh(document.id);
-    if (document.type === 'template') {
+    if (!document.slides) {
       checkCanvas(document);
       continue;
     }
@@ -178,17 +178,8 @@ export async function stageKartochnayaDocuments(plan, {
   }
   const unavailable = [...reservedIds, ...source.sourceIds, projectId];
   const reserved = new Set(unavailable);
-  // Templates own one canvas. Convert a series into one template per slide
-  // and stage the entire batch for the same atomic write.
-  const targets = source.documents.flatMap(({ title, type, slides }) => {
-    const target = destinationType ?? type;
-    if (target === 'card' || slides.length === 1) return [{ title, type: target, slides }];
-    return slides.map((slide, index) => ({
-      title: (title || 'Без названия') + ` · ${index + 1}. ${slide.label || 'Холст'}`,
-      type: target, slides: [slide],
-    }));
-  });
-  const docs = targets.map(({ title, type, slides }, index) => {
+  const docs = source.documents.map(({ title, type: kind, slides }, index) => {
+    const type = destinationType ?? kind;
     const staged = slides.map(({ label, canvas }, s) => ({
       ...canvas, id: 'exchange-slide-' + s, label, createdAt: now,
       elements: canvas.elements.map(({ exchangeText, exchangeGradient, exchangeRecovery, ...element }) => exchangeText ?
@@ -197,7 +188,8 @@ export async function stageKartochnayaDocuments(plan, {
     const root = Object.fromEntries(slideFields.map(key => [key, staged[0][key]]));
     const localId = 'exchange-document-' + index;
     const draft = { ...root, id: localId, projectId, title: title || 'Без названия', type, createdAt: now, updatedAt: now };
-    if (type === 'card') Object.assign(draft, { hasCustomName: true, activeSlideIndex: 0, slides: staged });
+    if (type === 'card') draft.hasCustomName = true;
+    if (type === 'card' || staged.length > 1) Object.assign(draft, { activeSlideIndex: 0, slides: staged });
     const preliminary = analyzeProject({ id: projectId }, [draft]);
     const problem = preliminary.errors[0] ?? preliminary.warnings[0];
     if (problem) fail('import.staging-graph', problem.path, problem.code);

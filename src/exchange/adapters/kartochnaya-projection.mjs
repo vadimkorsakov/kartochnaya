@@ -162,7 +162,8 @@ export function estimateImport(decoded, archiveBytes, destinationType) {
     }
   }
   for (const document of decoded.value.documents) {
-    document.slides.forEach((slide, i) => account(slide.nodes, (destinationType ?? document.kind) === 'card' && i === 0 ? 2 : 1));
+    const mirrorsFirst = (destinationType ?? document.kind) === 'card' || document.slides.length > 1;
+    document.slides.forEach((slide, i) => account(slide.nodes, mirrorsFirst && i === 0 ? 2 : 1));
   }
   for (const asset of assets.values()) {
     const pixels = asset.width * asset.height * 4;

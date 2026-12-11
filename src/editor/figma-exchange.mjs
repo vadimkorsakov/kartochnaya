@@ -35,7 +35,6 @@ export function installFigmaExchange({
   const destination = get('figmaExchangeDestination');
   const project = get('figmaExchangeProject');
   const documentType = get('figmaExchangeDocumentType');
-  const typeHint = get('figmaExchangeTypeHint');
   const close = get('figmaExchangeClose');
   const cancel = get('figmaExchangeCancel');
   const confirm = get('figmaExchangeConfirm');
@@ -216,16 +215,12 @@ export function installFigmaExchange({
       function updateConfirm() {
         confirm.disabled = !project.value || selections.some(({ selected }) => !selected);
         summary.replaceChildren();
-        let split = false;
         for (const { title, type, slides } of plan.documents) {
           const target = getType() ?? type;
           const dims = slides.map(({ label, width, height }) => (slides.length > 1 ? label + ' · ' : '') + width + ' × ' + height);
-          split ||= target === 'template' && slides.length > 1;
-          item(summary, 'li', (target === 'card' ? 'Карточка' : slides.length > 1 ? 'Шаблоны' : 'Шаблон') +
+          item(summary, 'li', (target === 'card' ? 'Карточка' : 'Шаблон') +
             ' «' + (title || 'Без названия') + '» · ' + dims.join(', '));
         }
-        typeHint.hidden = !split;
-        typeHint.textContent = split ? 'Каждый холст серии станет отдельным шаблоном.' : '';
         const diagnostics = [...plan.diagnostics, ...selections.map(({ font, selected }) => ({
           severity: 'warning', code: selected ? 'import.font-substituted' : 'import.font-missing', path: font.path,
           detail: faceLabel(font) + (selected ? ' → ' + faceLabel(choices[Number(selected)]) : ''),

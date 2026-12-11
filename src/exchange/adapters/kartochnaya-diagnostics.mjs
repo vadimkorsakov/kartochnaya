@@ -40,6 +40,7 @@ const messages = {
   'import.flush-tab': 'Откройте вкладку, указанную в подробностях, и дождитесь её сохранения. Затем повторите импорт.',
   'import.more-warnings': 'У пакета есть дополнительные однотипные предупреждения.',
   'operation.cancelled': 'Операция отменена.',
+  'snapshot.template-series': 'В Figma файл откроется как серия. Чтобы вернуть её в КАРТОЧНУЮ как шаблон, выберите «Шаблон» при импорте.',
   'snapshot.single-canvas': 'В файл войдёт только показанный холст серии.',
   'snapshot.rulers': 'Линейки и направляющие холста не передаются в Figma.',
   'snapshot.palette': 'Палитра документа не передаётся в Figma.',
@@ -99,7 +100,7 @@ const messages = {
   'zip.sha256': 'Содержимое архива не совпадает с заявленным. Запросите файл заново.',
 };
 
-const informationalCodes = new Set(['snapshot.single-canvas', 'image.transcoded']);
+const informationalCodes = new Set(['snapshot.single-canvas', 'snapshot.template-series', 'image.transcoded']);
 export function exchangeDiagnosticLevel({code, severity}) {
   return severity === 'error' ? 'error' : informationalCodes.has(code) ? 'info' : 'warning';
 }

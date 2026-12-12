@@ -20,7 +20,7 @@ export function driveEndpoint(value, method = 'GET') {
 }
 
 // Tokens and account data live only in this closure. No background OAuth/refresh.
-export function createDriveSession({ load = loadGoogleIdentity, request = globalThis.fetch.bind(globalThis), online = () => navigator.onLine, supported = () => location.protocol === 'https:' || (location.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)), changed = () => {}, expectedId = null } = {}) {
+export function createDriveSession({ load = loadGoogleIdentity, request = globalThis.fetch.bind(globalThis), online = () => navigator.onLine, supported = () => location.protocol === 'https:' || (location.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)), changed = () => {}, expectedId = null, validateEndpoint = driveEndpoint } = {}) {
   let clientId = '', oauth = null, token = null, expiresAt = 0;
   let state = { status: 'unconfigured', message: 'Не настроен Client ID.', account: '' };
   let generation = 0, deadline, expiry, abort;
@@ -128,7 +128,7 @@ export function createDriveSession({ load = loadGoogleIdentity, request = global
       check();
       return await Promise.race([cancelled, action({ signal, check, request: async (value, options = {}) => {
         check();
-        const method = options.method || 'GET', endpoint = driveEndpoint(value, method);
+        const method = options.method || 'GET', endpoint = validateEndpoint(value, method);
         const headers = new Headers(options.headers); headers.set('Authorization', 'Bearer ' + token);
         let res;
         try { res = await request(endpoint, { ...options, method, headers, signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]), credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' }); }

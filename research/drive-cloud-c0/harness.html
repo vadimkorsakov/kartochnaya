@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>КАРТОЧНАЯ C0 — Изолированный стенд Google Drive</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; padding: 20px; background: #17151f; color: #f3efff; line-height: 1.45; }
+    main { max-width: 1080px; margin: 0 auto; display: grid; gap: 16px; }
+    .banner { border: 1px solid #735b9e; background: #261e36; border-radius: 10px; padding: 12px 16px; }
+    .card { border: 1px solid #413853; background: #211d2a; border-radius: 10px; padding: 16px; display: grid; gap: 12px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    label { display: grid; gap: 4px; font-size: 13px; color: #cfc6e6; flex: 1 1 260px; }
+    input, select { background: #14111b; color: #f3efff; border: 1px solid #574a70; border-radius: 6px; padding: 8px 10px; font: inherit; }
+    button { border: 1px solid #6f5ca0; background: #34294c; color: #fff; border-radius: 6px; padding: 8px 14px; font: 600 13px/1.2 system-ui; cursor: pointer; }
+    button.primary { background: #6546b8; border-color: #9673ed; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #log { margin: 0; padding: 12px; background: #120f18; border: 1px solid #352d45; border-radius: 8px; max-height: 360px; overflow: auto; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+    .catalog { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+    .doc-card { border: 1px solid #413853; background: #1a1622; border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
+    .doc-card img { width: 100%; height: 150px; object-fit: contain; background: #110e17; border-radius: 6px; }
+    .meta { font-size: 12px; color: #bfb5d9; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="banner">
+      <strong>Изолированный прототип C0 (не production)</strong><br>
+      Использует только синтетические fixtures и отдельную папку <code>КАРТОЧНАЯ — C0 эксперимент</code>. Реальные проекты, IndexedDB v3 редактора и ZIP-бэкапы не затрагиваются. OAuth-токен живёт только в замыкании <code>createDriveSession</code> и не сохраняется.
+    </section>
+
+    <section class="card">
+      <h2>1. Авторизация (drive.file)</h2>
+      <div class="row">
+        <label>Web OAuth Client ID (не сохраняется в отчёт)
+          <input id="clientIdInput" placeholder="….apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+        </label>
+        <label>ID экспериментального проекта
+          <input id="projectIdInput" value="c0-exp-project-1" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+      <div class="row">
+        <button id="prepareBtn" type="button">Подготовить GIS</button>
+        <button id="connectBtn" type="button" class="primary" disabled>Подключить Google Drive</button>
+        <button id="disconnectBtn" type="button" disabled>Отключить</button>
+        <span id="authStatus" class="meta">Статус: не настроен</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Сценарии проверки на реальном Google Drive</h2>
+      <div class="row">
+        <label>Фикстура для одиночного теста / ревизии
+          <select id="fixtureSelect"></select>
+        </label>
+      </div>
+      <div class="row">
+        <button id="runSliceBtn" type="button" class="primary" disabled>Запустить 13-шаговый вертикальный сценарий (все 6 fixtures)</button>
+        <button id="listCatalogBtn" type="button" disabled>Прочитать каталог без скачивания исходников (Устройство 2)</button>
+        <button id="downloadReportBtn" type="button" disabled>Скачать JSON-отчёт (без токенов)</button>
+      </div>
+      <p id="operationStatus" class="meta" role="status" aria-live="polite">Ожидание действий.</p>
+      <div id="catalogGrid" class="catalog"></div>
+    </section>
+
+    <section class="card">
+      <h2>3. Журнал выполнения</h2>
+      <pre id="log"></pre>
+    </section>
+  </main>
+  <script type="module" src="./harness.mjs"></script>
+</body>
+</html>

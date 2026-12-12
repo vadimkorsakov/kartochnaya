@@ -12,6 +12,8 @@ import {
 import { packDocumentPackage } from '../research/drive-cloud-c0/package.mjs';
 import { createDocumentThumbnail } from '../research/drive-cloud-c0/thumbnail.mjs';
 import { createAllFixtures, mutateFixtureForRevision2, syntheticProject } from '../research/drive-cloud-c0/fixtures.mjs';
+import { createHarnessController, assertProjectEmptyForFullScenario } from '../research/drive-cloud-c0/harness-guard.mjs';
+import { DEFAULT_C0_PORT, resolveC0Port } from '../research/drive-cloud-c0/serve.mjs';
 
 const tick = () => new Promise(r => setTimeout(r, 0));
 const json = (value, status = 200, headers = {}) => new Response(JSON.stringify(value), { status, headers });
@@ -546,5 +548,63 @@ test('resumable upload handles multi-chunk (>8 MiB) interruption, 409 pre-genera
   } finally {
     session.disconnect();
     errSession?.disconnect();
+  }
+});
+
+test('harness server defaults to port 4191 (avoiding Firefox ManageSieve 4190) and honors C0_PORT', () => {
+  assert.equal(DEFAULT_C0_PORT, 4191);
+  assert.equal(resolveC0Port({}), 4191);
+  assert.equal(resolveC0Port({ C0_PORT: '' }), 4191);
+  assert.equal(resolveC0Port({ C0_PORT: '4299' }), 4299);
+  assert.throws(() => resolveC0Port({ C0_PORT: '0' }), /Некорректный порт/);
+  assert.throws(() => resolveC0Port({ C0_PORT: 'abc' }), /Некорректный порт/);
+});
+
+test('harness guard blocks parallel runs and prevents duplicate full-scenario initialization in non-empty projects', async () => {
+  const states = [];
+  const ctrl = createHarnessController({ onStateChange: s => states.push(s) });
+  let releaseFirst;
+  const firstRun = ctrl.runExclusive('Сценарий 1', () => new Promise(resolve => { releaseFirst = resolve; }));
+  assert.equal(ctrl.view().busy, true);
+  assert.equal(ctrl.view().activeOperation, 'Сценарий 1');
+
+  await assert.rejects(
+    ctrl.runExclusive('Повторный запуск', async () => {}),
+    { code: 'harness_busy' }
+  );
+
+  releaseFirst('ok');
+  assert.equal(await firstRun, 'ok');
+  assert.equal(ctrl.view().busy, false);
+  assert.equal(states.some(s => s.busy === true), true);
+  assert.equal(states.at(-1).busy, false);
+
+  // Empty project passes preflight
+  assert.doesNotThrow(() => assertProjectEmptyForFullScenario({ entries: [], revisionCount: 0 }, 'c0-fresh'));
+
+  // Non-empty project on mock Drive blocks re-initialization without uploading or deleting anything
+  const mock = createMockDriveServer();
+  const session = await connectSession(mock);
+  const store = createCloudDriveStore({ retryOpts: fastRetry });
+  const project = syntheticProject();
+  const fx = createAllFixtures(project.id)[0];
+  try {
+    const thumb = await createDocumentThumbnail(fx.doc);
+    const packed = await packDocumentPackage({ doc: fx.doc, project, preview: thumb, revisionId: 'rev-init', packageId: 'pkg-init' });
+    await session.withDriveOperation(op => store.uploadDocumentRevision(op, {
+      projectId: project.id, projectName: project.name, packed, thumbnail: thumb,
+    }));
+
+    const filesBefore = mock.state.files.size;
+    const uploadsBefore = mock.state.uploadSeq;
+    const existing = await session.withDriveOperation(op => store.listProjectCatalog(op, { projectId: project.id }));
+    assert.throws(
+      () => assertProjectEmptyForFullScenario(existing, project.id),
+      err => err.code === 'project_not_empty' && /Прочитай существующий каталог/.test(err.message) && /новый ID/.test(err.message)
+    );
+    assert.equal(mock.state.files.size, filesBefore);
+    assert.equal(mock.state.uploadSeq, uploadsBefore);
+  } finally {
+    session.disconnect();
   }
 });

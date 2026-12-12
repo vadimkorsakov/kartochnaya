@@ -4,6 +4,7 @@ import { createCloudDriveStore, CLOUD_ROOT_NAME_C0 } from './layout.mjs';
 import { packDocumentPackage } from './package.mjs';
 import { createDocumentThumbnail } from './thumbnail.mjs';
 import { createAllFixtures, mutateFixtureForRevision2, syntheticProject } from './fixtures.mjs';
+import { createHarnessController, assertProjectEmptyForFullScenario } from './harness-guard.mjs';
 
 const $ = id => document.getElementById(id);
 const logNode = $('log');
@@ -33,17 +34,32 @@ for (const fx of fixtures) {
 }
 
 const store = createCloudDriveStore({ rootName: CLOUD_ROOT_NAME_C0 });
+let statusNotice = 'Ожидание действий.';
+const controller = createHarnessController({ onStateChange: () => updateUi() });
 
 function updateUi() {
   const view = session.view();
+  const opView = controller.view();
   const connected = view.status === 'connected';
+  const locked = view.busy || opView.busy;
   $('authStatus').textContent = `Статус: ${view.status} — ${view.message}`;
-  $('prepareBtn').disabled = view.busy || !validClientId($('clientIdInput').value.trim());
-  $('connectBtn').disabled = view.busy || !view.ready;
+  $('prepareBtn').disabled = locked || !validClientId($('clientIdInput').value.trim());
+  $('connectBtn').disabled = locked || !view.ready;
   $('disconnectBtn').disabled = view.status === 'unconfigured' || view.status === 'disconnected';
-  $('runSliceBtn').disabled = !connected;
-  $('listCatalogBtn').disabled = !connected;
-  $('downloadReportBtn').disabled = !lastReport;
+  $('projectIdInput').disabled = opView.busy;
+  $('fixtureSelect').disabled = opView.busy;
+  $('runSliceBtn').disabled = !connected || opView.busy;
+  $('listCatalogBtn').disabled = !connected || opView.busy;
+  $('downloadReportBtn').disabled = !lastReport || opView.busy;
+  for (const btn of $('catalogGrid').querySelectorAll('button')) {
+    btn.disabled = !connected || opView.busy;
+  }
+  const opStatus = $('operationStatus');
+  if (opStatus) {
+    opStatus.textContent = opView.busy
+      ? `Выполняется: ${opView.activeOperation}… (повторный запуск заблокирован до завершения)`
+      : statusNotice;
+  }
 }
 
 const session = createDriveSession({
@@ -99,12 +115,18 @@ async function renderCatalog(entries) {
     btnOpen.textContent = 'Скачать и проверить пакет';
     btnOpen.onclick = async () => {
       try {
-        const result = await session.withDriveOperation(op => store.downloadDocumentPackage(op, entry));
-        const matchFixture = createAllFixtures(projectIdValue()).find(f => f.doc.id === entry.docId);
-        const equalOriginal = matchFixture ? stableEquals(result.doc, matchFixture.doc) : null;
-        log(`Скачан только ${entry.docId} (${result.bytes.length} Б), SHA-256 подтверждён. Совпадение с эталоном: ${equalOriginal === null ? 'рев. 2 / не сравнивалось' : equalOriginal}`);
+        await controller.runExclusive(`Скачивание и проверка ${entry.docId}`, async () => {
+          const result = await session.withDriveOperation(op => store.downloadDocumentPackage(op, entry));
+          const matchFixture = createAllFixtures(projectIdValue()).find(f => f.doc.id === entry.docId);
+          const equalOriginal = matchFixture ? stableEquals(result.doc, matchFixture.doc) : null;
+          statusNotice = `Скачан и проверен пакет ${entry.docId} (${result.bytes.length} Б).`;
+          log(`Скачан только ${entry.docId} (${result.bytes.length} Б), SHA-256 подтверждён. Совпадение с эталоном: ${equalOriginal === null ? 'рев. 2 / не сравнивалось' : equalOriginal}`);
+        });
       } catch (err) {
-        log(`Ошибка скачивания ${entry.docId}: ${err.message}`);
+        statusNotice = `Ошибка скачивания ${entry.docId}: ${err.message}`;
+        log(statusNotice);
+      } finally {
+        updateUi();
       }
     };
 
@@ -113,33 +135,40 @@ async function renderCatalog(entries) {
     btnRev2.textContent = 'Сохранить новую ревизию';
     btnRev2.onclick = async () => {
       try {
-        const downloaded = await session.withDriveOperation(op => store.downloadDocumentPackage(op, entry));
-        const mutated = mutateFixtureForRevision2({ doc: downloaded.doc, fonts: downloaded.dependencies.fonts, listMarkers: downloaded.dependencies.listMarkers, shapeCatalog: [] });
-        const rev2Id = `rev-${Date.now()}`;
-        const thumb = await createDocumentThumbnail(mutated.doc);
-        const packed = await packDocumentPackage({
-          doc: mutated.doc,
-          project: syntheticProject(projectIdValue()),
-          fonts: mutated.fonts,
-          listMarkers: mutated.listMarkers,
-          preview: thumb,
-          revisionId: rev2Id,
-          parentRevisionId: entry.revisionId,
-          packageId: `pkg-${Date.now()}`,
+        await controller.runExclusive(`Сохранение новой ревизии ${entry.docId}`, async () => {
+          const downloaded = await session.withDriveOperation(op => store.downloadDocumentPackage(op, entry));
+          const mutated = mutateFixtureForRevision2({ doc: downloaded.doc, fonts: downloaded.dependencies.fonts, listMarkers: downloaded.dependencies.listMarkers, shapeCatalog: [] });
+          const rev2Id = `rev-${Date.now()}`;
+          const thumb = await createDocumentThumbnail(mutated.doc);
+          const packed = await packDocumentPackage({
+            doc: mutated.doc,
+            project: syntheticProject(projectIdValue()),
+            fonts: mutated.fonts,
+            listMarkers: mutated.listMarkers,
+            preview: thumb,
+            revisionId: rev2Id,
+            parentRevisionId: entry.revisionId,
+            packageId: `pkg-${Date.now()}`,
+          });
+          const uploaded = await session.withDriveOperation(op => store.uploadDocumentRevision(op, {
+            projectId: projectIdValue(),
+            projectName: 'C0 Экспериментальный проект',
+            packed,
+            thumbnail: thumb,
+          }));
+          statusNotice = `Загружена новая ревизия ${rev2Id} для ${entry.docId}.`;
+          log(`Загружена новая ревизия ${rev2Id} (parent=${entry.revisionId}), fileId=${uploaded.packageFile.id}`);
+          await refreshCatalog();
         });
-        const uploaded = await session.withDriveOperation(op => store.uploadDocumentRevision(op, {
-          projectId: projectIdValue(),
-          projectName: 'C0 Экспериментальный проект',
-          packed,
-          thumbnail: thumb,
-        }));
-        log(`Загружена новая ревизия ${rev2Id} (parent=${entry.revisionId}), fileId=${uploaded.packageFile.id}`);
-        await refreshCatalog();
       } catch (err) {
-        log(`Ошибка ревизии 2: ${err.message}`);
+        statusNotice = `Ошибка ревизии 2: ${err.message}`;
+        log(statusNotice);
+      } finally {
+        updateUi();
       }
     };
 
+    btnOpen.disabled = btnRev2.disabled = controller.view().busy;
     card.append(img, title, meta, btnOpen, btnRev2);
     grid.append(card);
 
@@ -166,9 +195,15 @@ async function refreshCatalog() {
 
 $('listCatalogBtn').addEventListener('click', async () => {
   try {
-    await refreshCatalog();
+    await controller.runExclusive('Чтение каталога проекта', async () => {
+      const cat = await refreshCatalog();
+      statusNotice = `Каталог обновлён: документов=${cat.entries.length}, ревизий=${cat.revisionCount}, миниатюр=${cat.thumbnailCount}.`;
+    });
   } catch (err) {
-    log(`Ошибка чтения каталога: ${err.message}`);
+    statusNotice = `Ошибка чтения каталога: ${err.message}`;
+    log(statusNotice);
+  } finally {
+    updateUi();
   }
 });
 
@@ -180,92 +215,101 @@ $('runSliceBtn').addEventListener('click', async () => {
   const summary = { projectId, executedAt: new Date().toISOString(), fixtures: [], revision2: null };
 
   try {
-    log(`Шаг 2: создание/проверка изолированной папки «${CLOUD_ROOT_NAME_C0}»…`);
-    const folders = await session.withDriveOperation(op => store.ensureWorkspaceFolders(op, { projectId, projectName: proj.name }));
-    log(`Папки готовы: root=${folders.rootId}, project=${folders.projectFolderId}`);
+    await controller.runExclusive('13-шаговый вертикальный сценарий', async () => {
+      log(`Предпроверка проекта «${projectId}» перед повторной инициализацией…`);
+      const existing = await session.withDriveOperation(op => store.listProjectCatalog(op, { projectId }));
+      assertProjectEmptyForFullScenario(existing, projectId);
 
-    for (const fx of all) {
-      const rev1 = `rev1-${runId}-${fx.name}`;
-      const thumb = await createDocumentThumbnail(fx.doc);
-      const packed = await packDocumentPackage({
-        doc: fx.doc,
+      log(`Шаг 2: создание/проверка изолированной папки «${CLOUD_ROOT_NAME_C0}»…`);
+      const folders = await session.withDriveOperation(op => store.ensureWorkspaceFolders(op, { projectId, projectName: proj.name }));
+      log(`Папки готовы: root=${folders.rootId}, project=${folders.projectFolderId}`);
+
+      for (const fx of all) {
+        const rev1 = `rev1-${runId}-${fx.name}`;
+        const thumb = await createDocumentThumbnail(fx.doc);
+        const packed = await packDocumentPackage({
+          doc: fx.doc,
+          project: proj,
+          fonts: fx.fonts,
+          listMarkers: fx.listMarkers,
+          shapeCatalog: fx.shapeCatalog,
+          preview: thumb,
+          revisionId: rev1,
+          packageId: `pkg1-${runId}-${fx.name}`,
+        });
+        const up = await session.withDriveOperation(op => store.uploadDocumentRevision(op, {
+          projectId,
+          projectName: proj.name,
+          packed,
+          thumbnail: thumb,
+        }));
+        log(`Загружен ${fx.name}: .kartodoc=${packed.bytes.length} Б, thumb=${thumb.bytes.length} Б, fileId=${up.packageFile.id}`);
+        summary.fixtures.push({
+          name: fx.name,
+          docId: fx.doc.id,
+          revId: rev1,
+          packageBytes: packed.bytes.length,
+          thumbBytes: thumb.bytes.length,
+          sha256: packed.sha256,
+          fileId: up.packageFile.id,
+        });
+      }
+
+      log('Шаг 6: чтение каталога без скачивания исходников…');
+      const catalog1 = await refreshCatalog();
+
+      const selectedId = $('fixtureSelect').value || all[0].doc.id;
+      const selectedEntry = catalog1.entries.find(e => e.docId === selectedId);
+      const expectedFx = all.find(f => f.doc.id === selectedId);
+      if (!selectedEntry || !expectedFx) throw Error('Выбранный документ не найден в каталоге');
+
+      log(`Шаги 7–11: скачивание только выбранного документа ${selectedId}…`);
+      const restored = await session.withDriveOperation(op => store.downloadDocumentPackage(op, selectedEntry));
+      const exactMatch = stableEquals(restored.doc, expectedFx.doc);
+      if (!exactMatch) throw Error(`Восстановленный документ ${selectedId} не эквивалентен исходному`);
+      log(`Шаг 11 пройден: восстановленные данные ${selectedId} побайтово эквивалентны исходным.`);
+
+      log('Шаг 12: сохранение изменённой ревизии 2…');
+      const mutated = mutateFixtureForRevision2(expectedFx);
+      const rev2 = `rev2-${runId}`;
+      const thumb2 = await createDocumentThumbnail(mutated.doc);
+      const packed2 = await packDocumentPackage({
+        doc: mutated.doc,
         project: proj,
-        fonts: fx.fonts,
-        listMarkers: fx.listMarkers,
-        shapeCatalog: fx.shapeCatalog,
-        preview: thumb,
-        revisionId: rev1,
-        packageId: `pkg1-${runId}-${fx.name}`,
+        fonts: mutated.fonts,
+        listMarkers: mutated.listMarkers,
+        shapeCatalog: mutated.shapeCatalog,
+        preview: thumb2,
+        revisionId: rev2,
+        parentRevisionId: selectedEntry.revisionId,
+        packageId: `pkg2-${runId}`,
       });
-      const up = await session.withDriveOperation(op => store.uploadDocumentRevision(op, {
+      const up2 = await session.withDriveOperation(op => store.uploadDocumentRevision(op, {
         projectId,
         projectName: proj.name,
-        packed,
-        thumbnail: thumb,
+        packed: packed2,
+        thumbnail: thumb2,
       }));
-      log(`Загружен ${fx.name}: .kartodoc=${packed.bytes.length} Б, thumb=${thumb.bytes.length} Б, fileId=${up.packageFile.id}`);
-      summary.fixtures.push({
-        name: fx.name,
-        docId: fx.doc.id,
-        revId: rev1,
-        packageBytes: packed.bytes.length,
-        thumbBytes: thumb.bytes.length,
-        sha256: packed.sha256,
-        fileId: up.packageFile.id,
-      });
-    }
 
-    log('Шаг 6: чтение каталога без скачивания исходников…');
-    const catalog1 = await refreshCatalog();
-
-    const selectedId = $('fixtureSelect').value || all[0].doc.id;
-    const selectedEntry = catalog1.entries.find(e => e.docId === selectedId);
-    const expectedFx = all.find(f => f.doc.id === selectedId);
-    if (!selectedEntry || !expectedFx) throw Error('Выбранный документ не найден в каталоге');
-
-    log(`Шаги 7–11: скачивание только выбранного документа ${selectedId}…`);
-    const restored = await session.withDriveOperation(op => store.downloadDocumentPackage(op, selectedEntry));
-    const exactMatch = stableEquals(restored.doc, expectedFx.doc);
-    if (!exactMatch) throw Error(`Восстановленный документ ${selectedId} не эквивалентен исходному`);
-    log(`Шаг 11 пройден: восстановленные данные ${selectedId} побайтово эквивалентны исходным.`);
-
-    log('Шаг 12: сохранение изменённой ревизии 2…');
-    const mutated = mutateFixtureForRevision2(expectedFx);
-    const rev2 = `rev2-${runId}`;
-    const thumb2 = await createDocumentThumbnail(mutated.doc);
-    const packed2 = await packDocumentPackage({
-      doc: mutated.doc,
-      project: proj,
-      fonts: mutated.fonts,
-      listMarkers: mutated.listMarkers,
-      shapeCatalog: mutated.shapeCatalog,
-      preview: thumb2,
-      revisionId: rev2,
-      parentRevisionId: selectedEntry.revisionId,
-      packageId: `pkg2-${runId}`,
+      log('Шаг 13: повторное чтение каталога…');
+      const catalog2 = await refreshCatalog();
+      const updatedEntry = catalog2.entries.find(e => e.docId === selectedId);
+      summary.revision2 = {
+        docId: selectedId,
+        revId: rev2,
+        parentRev: selectedEntry.revisionId,
+        fileId: up2.packageFile.id,
+        catalogConfirmedRev: updatedEntry?.revisionId,
+      };
+      lastReport = summary;
+      statusNotice = 'УСПЕХ: все 13 шагов вертикального сценария C0 завершены и подтверждены.';
+      log(statusNotice);
     });
-    const up2 = await session.withDriveOperation(op => store.uploadDocumentRevision(op, {
-      projectId,
-      projectName: proj.name,
-      packed: packed2,
-      thumbnail: thumb2,
-    }));
-
-    log('Шаг 13: повторное чтение каталога…');
-    const catalog2 = await refreshCatalog();
-    const updatedEntry = catalog2.entries.find(e => e.docId === selectedId);
-    summary.revision2 = {
-      docId: selectedId,
-      revId: rev2,
-      parentRev: selectedEntry.revisionId,
-      fileId: up2.packageFile.id,
-      catalogConfirmedRev: updatedEntry?.revisionId,
-    };
-    lastReport = summary;
-    updateUi();
-    log('УСПЕХ: все 13 шагов вертикального сценария C0 завершены и подтверждены.');
   } catch (err) {
-    log(`ОШИБКА сценария: ${err.message}`);
+    statusNotice = err.code === 'project_not_empty' ? err.message : `ОШИБКА сценария: ${err.message}`;
+    log(statusNotice);
+  } finally {
+    updateUi();
   }
 });
 

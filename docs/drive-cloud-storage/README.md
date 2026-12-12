@@ -24,7 +24,8 @@
 
 ## Изолированный прототип и проверки
 
-- Прототип: `research/drive-cloud-c0/` (`package.mjs`, `thumbnail.mjs`, `transport.mjs`, `layout.mjs`, `sync-model.mjs`, `fixtures.mjs`, `harness.html`, `harness.mjs`, `serve.mjs`, `measure.mjs`).
+- Прототип: `research/drive-cloud-c0/` (`package.mjs`, `thumbnail.mjs`, `transport.mjs`, `layout.mjs`, `sync-model.mjs`, `fixtures.mjs`, `harness-guard.mjs`, `harness.html`, `harness.mjs`, `serve.mjs`, `measure.mjs`).
 - Тесты: `tests/drive-cloud-c0-package.test.mjs`, `tests/drive-cloud-c0-drive.test.mjs`, `tests/drive-cloud-c0-sync.test.mjs` (`npm run test:c0`, также включены в `npm run test:drive`).
-- Измерения: [measurements.json](measurements.json) (`npm run c0:measure`).
-- Локальный стенд для ручной проверки на реальном Google Drive: `npm run c0:serve` -> `http://localhost:4190/research/drive-cloud-c0/harness.html`.
+- Измерения: [measurements.json](measurements.json) (`npm run c0:measure`) и зафиксированные физические замеры в реальных браузерах Firefox и Brave в [10-measurements-and-roadmap.md](10-measurements-and-roadmap.md).
+- Локальный стенд для ручной проверки на реальном Google Drive: `npm run c0:serve` -> `http://localhost:4191/research/drive-cloud-c0/harness.html` (порт `4191` по умолчанию вместо `4190`, зарезервированного для ManageSieve и блокируемого Firefox; переопределяется через `C0_PORT`).
+- **Статус физической приёмки C0:** базовый 13-шаговый сценарий и кросс-браузерная проверка на реальном Google Drive успешно выполнены владельцем в Firefox и Brave (подробности в [05-manual-verification-guide.md](05-manual-verification-guide.md)).

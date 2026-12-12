@@ -17,6 +17,17 @@ async function stageGeometry(page){
   };
  });
 }
+async function expectFitCenter(page){
+ await expect.poll(()=>page.evaluate(()=>{
+  const rect=selector=>document.querySelector(selector)?.getBoundingClientRect();
+  const stage=document.querySelector('#stageScroller'),s=rect('#stageScroller'),b=rect('#canvas');
+  const label=rect('.series-active-label');
+  const top=rect('#rulerTop').bottom+8+(label?b.top-label.top:0);
+  const bottom=Math.min(s.top+stage.clientHeight,rect('.floating-docks').top)-16;
+  const left=rect('#rulerLeft').right,right=s.left+stage.clientWidth;
+  return Math.max(Math.abs(b.x+b.width/2-(left+right)/2),Math.abs(b.y+b.height/2-(top+bottom)/2));
+ })).toBeLessThan(1.1);
+}
 async function dragWorkspace(page,dx,dy){
  const rect=await page.locator('#stageScroller').boundingBox();
  const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
@@ -57,12 +68,7 @@ test('hand drag can pan into an empty workspace in all directions; Ctrl+0 recove
  expect(previous.canvas.right).toBeLessThan(previous.stage.left);
  expect(previous.canvas.bottom).toBeLessThan(previous.stage.top);
  await page.keyboard.press('Control+Digit0');
- await expect.poll(async()=>{
-  const g=await stageGeometry(page);
-  const dockTop=await page.locator('.floating-docks').evaluate(el=>el.getBoundingClientRect().top);
-  const top=g.stage.top+8,bottom=Math.min(g.stage.top+(await page.locator('#stageScroller').evaluate(el=>el.clientHeight))-8,dockTop-6);
-  return Math.max(Math.abs(g.canvas.cx-g.stage.cx),Math.abs(g.canvas.cy-(top+Math.max(top+80,bottom))/2));
- }).toBeLessThan(4);
+ await expectFitCenter(page);
 });
 
 test('artboard series keeps panning and zoom anchoring after its contents leave the screen',async({page})=>{
@@ -89,8 +95,5 @@ test('artboard series keeps panning and zoom anchoring after its contents leave 
  await page.keyboard.press('Control+Equal');
  await expect(page.locator('#zoomLabel')).not.toHaveText(oldZoom);
  await page.keyboard.press('Control+Digit0');
- await expect.poll(async()=>{
-  const g=await stageGeometry(page);
-  return Math.max(Math.abs(g.canvas.cx-g.stage.cx),Math.abs(g.canvas.cy-g.stage.cy));
- }).toBeLessThan(4);
+ await expectFitCenter(page);
 });

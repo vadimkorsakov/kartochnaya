@@ -73,7 +73,17 @@ for(const viewport of [{width:360,height:640},{width:390,height:844}])test.descr
   expect((await records(page,'docs')).find(d=>d.id===doc.id).elements[0].textRuns).toEqual(original.textRuns);
   await page.mouse.up();const sized=await element(page);
   await tool(page,'color');await page.locator('[data-mp-action=colorEdit]').tap();await touchPlane(page);const colored=await element(page);expect(colored).not.toEqual(sized);
-  await page.locator('#undoBtn').tap();expect(await element(page)).toEqual(sized);await page.locator('#redoBtn').tap();expect(await element(page)).toEqual(colored);
+  // Chromium can deliver touchend without a click on a tap immediately after
+  // the CDP drag. Verify the committed color before starting a new gesture.
+  await expect.poll(async()=>(await records(page,'docs')).find(d=>d.id===doc.id)?.elements[0]).toEqual(colored);
+  const redo=page.locator('#redoBtn');
+  await expect(redo).toBeDisabled();
+  await page.locator('#undoBtn').tap();
+  await expect(redo).toBeEnabled();
+  expect(await element(page)).toEqual(sized);
+  await redo.tap();
+  await expect(redo).toBeDisabled();
+  expect(await element(page)).toEqual(colored);
   await page.locator('#mobileConfirm').tap();const png=(await exportPNG(page)).image.data,final=await exportedDocument(page);
   await expect.poll(async()=>(await records(page,'docs')).find(d=>d.id===doc.id)?.elements).toEqual(final.elements);
   await page.reload();await openLibraryDocument(page,doc.id);expect((await exportedDocument(page)).elements).toEqual(final.elements);expect((await exportPNG(page)).image.data.equals(png)).toBe(true);

@@ -43,6 +43,13 @@ test('editor exports the active canvas, complete JSON document and scoped ZIP us
   const png = PNG.sync.read((await downloadBytes(page, '#seriesExportConfirm')).bytes);
   expect([png.width, png.height]).toEqual([410, 510]);
 
+  await page.locator('#figmaExportBtn').click();
+  await expect(page.locator('#figmaExchangeItems li')).toHaveCount(1);
+  await expect(page.locator('#figmaExchangeItems')).toContainText('410 × 510');
+  const { decodeExchange } = await import('../src/exchange/index.mjs');
+  const exchange = (await downloadBytes(page, '#figmaExchangeConfirm')).bytes;
+  expect(decodeExchange(exchange).value.documents[0].slides.map(s => [s.width,s.height])).toEqual([[410,510]]);
+
   const json = JSON.parse((await downloadBytes(page, '#documentJsonExportBtn')).bytes);
   expect(json.format).toBe('kartochnaya-v1');
   expect(json.document.activeSlideIndex).toBe(1);
@@ -173,3 +180,56 @@ test.describe('mobile navigation', () => {
     await expect(page.locator('#documentTabsMenuLabel')).toHaveText('Мобильный макет');
   });
 });
+
+async function checkCompactExport(page) {
+  const block = page.locator('#documentExport');
+  const actions = block.getByRole('button');
+  const formats = ['PNG','.kartofx','JSON','ZIP'];
+  await expect(actions).toHaveText(formats);
+  for (const [i,name] of formats.entries()) {
+    await expect(actions.nth(i)).toHaveAccessibleName(name);
+    await expect(actions.nth(i).locator('svg[aria-hidden=true]')).toBeVisible();
+  }
+  await expect(block).not.toContainText(/активный холст|документ со всеми|резервная копия/i);
+  const boxes = await actions.evaluateAll(buttons => buttons.map(button => {
+    const rect = button.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(button.lastChild);
+    const label = range.getBoundingClientRect(), icon = button.querySelector('svg').getBoundingClientRect();
+    const parent = button.parentElement.getBoundingClientRect();
+    return {width:rect.width,height:rect.height,y:rect.y,icon:icon.width,
+      fits:label.left>=rect.left && label.right<=rect.right && label.top>=icon.bottom &&
+        label.bottom<=rect.bottom && rect.left>=parent.left && rect.right<=parent.right+.1};
+  }));
+  for (const b of boxes) {
+    expect(b.fits).toBe(true);
+    expect(b.y).toBe(boxes[0].y);
+    expect(Math.abs(b.width-boxes[0].width)).toBeLessThan(.1);
+    expect(b.height).toBe(46);
+    expect(b.icon).toBe(17);
+  }
+  // W7 measured 212.8px desktop and 184.4px mobile.
+  expect((await block.boundingBox()).height).toBeLessThanOrEqual(112);
+  await block.locator('summary').click();
+  await expect(page.locator('#exportBtn')).toBeHidden();
+  await block.locator('summary').press('Enter');
+  await expect(actions.first()).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(actions.first()).toBeFocused();
+}
+
+for (const viewport of [{width:1366,height:768},{width:1024,height:768},{width:360,height:640},{width:390,height:844}]) {
+  test.describe('compact export '+viewport.width, () => {
+    test.use({viewport,hasTouch:viewport.width<500});
+    test('four equal buttons with visible labels, icons and keyboard access', async ({page}) => {
+      await openHome(page);
+      await createDocument(page,'Export');
+      if (viewport.width<500) {
+        await page.locator('#documentTabsMenuToggle').tap();
+        await page.locator('#documentTabsMenuExport').tap();
+        await expect(page.locator('#exportBtn')).toBeVisible();
+      }
+      await checkCompactExport(page);
+    });
+  });
+}

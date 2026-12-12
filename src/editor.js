@@ -840,6 +840,12 @@ iconPaths.mobileSpacing='M3 5v14 M21 5v14 M7 12h10 M10 9l-3 3 3 3 M14 9l3 3-3 3'
 iconPaths.mobileStroke='M3 19 9 5h4l6 14h-4l-1.6-4h-5L7 19z M10 12h2l-1-3z';
 iconPaths.mobileEffects='m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2z M19 15v6 M16 18h6';
 iconPaths.mobileUnlock='M5 11h14v10H5z M9 11V7a5 5 0 0 1 10 0';
+iconPaths.exchange='M3 7h18l-4-4 M21 17H3l4 4';
+iconPaths.code='M8 4H7a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h1 M16 4h1a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-1';
+iconPaths.archive='M3 4h18v5H3z M5 9v11h14V9 M10 13h4';
+for(const button of document.querySelectorAll('.document-export-actions [data-icon]')){
+ button.insertAdjacentHTML('afterbegin',uiIcon(button.dataset.icon));
+}
 function uiIcon(name){return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${iconPaths[name]||iconPaths.more}"/></svg>`}
 function refreshMobileTools(){if(mobileV36Small()){mobileV36RefreshTools();return}
  const has=app.selectedIds.length>0;$('#mobileContext').classList.toggle('hidden',!has);$('#mobilePrimary').classList.toggle('hidden',has);updateQuickBubble();
@@ -1323,9 +1329,10 @@ function drawGradientOverlay(c,e){
  for(const st of stops){const p=gradientScreenPosition(e,st),r=st.id===chosen?.id?8:6;c.beginPath();c.arc(p.x,p.y,r*z,0,Math.PI*2);c.fillStyle=st.color;c.fill();c.strokeStyle=st.id===chosen?.id?'#168bfd':'#fff';c.lineWidth=3*z;c.stroke()}
  c.restore();
 }
+const GRADIENT_HIT_RADIUS=13;
 function gradientHit(e,p){
  if(!e||!selectedGradientVisible())return null;
- const pt=gradientLocalPoint(e,p),g=readGradientGeometry(e),tol=13/app.zoom;
+ const pt=gradientLocalPoint(e,p),g=readGradientGeometry(e),tol=GRADIENT_HIT_RADIUS/app.zoom;
  if(Math.hypot(pt.x-g.b.x,pt.y-g.b.y)<=tol)return {part:'end'};
  if(Math.hypot(pt.x-g.a.x,pt.y-g.a.y)<=tol)return {part:'start'};
  const chosen=$('#fillPopover').dataset.stopId,ordered=readGradientStops(e),stops=[...ordered].sort((a,b)=>Number(b.id===chosen)-Number(a.id===chosen));
@@ -5989,7 +5996,11 @@ function openFillPopover(key,btn){const p=$('#fillPopover'),oldKey=p.dataset.key
  p.classList.toggle('scoped-color-popover',scopedInkPicker(key));
  p.setAttribute('aria-label',key==='_underline'?'Палитра подчёркивания':key==='_listMarker'?'Палитра списка':'Настроить заливку');
  p.dataset.key=key;if(key!=='_effect')p.dataset.effectType='';p.dataset.format='HEX';p.dataset.paletteEdit='0';if(active()?.fillType==='gradient'){gradientGeometry(active());p.dataset.stopId=gradientStops(active())[0]?.id||'';}renderFillPopover();p.classList.remove('hidden');
- refreshPickerVisual();if(scopedInkPicker(key)){if(key==='_listMarker')listColorButton.setAttribute('aria-expanded','true');repositionFillPopover();return}paint();if(fxColorAnchor){positionEffectColorPopover();return}const b=btn.getBoundingClientRect();p.style.left=Math.max(12,b.left-375)+'px';p.style.top=Math.max(55,Math.min(b.top,innerHeight-p.offsetHeight-12))+'px';}
+ refreshPickerVisual();if(scopedInkPicker(key)){if(key==='_listMarker')listColorButton.setAttribute('aria-expanded','true');repositionFillPopover();return}paint();if(fxColorAnchor){positionEffectColorPopover();return}const b=btn.getBoundingClientRect();
+ p.style.left=Math.max(12,b.left-375)+'px';
+ p.style.top=Math.max(55,Math.min(b.top,innerHeight-p.offsetHeight-12))+'px';
+ avoidGradientHandleOverlap(p);
+}
 // Desktop effects have an id in layer.effects; the older mobile glow,
 // outline and background effects store their color directly on the layer.
 // The mobile editor uses the same effect properties as the desktop picker.
@@ -6065,11 +6076,30 @@ function refreshPickerVisual(updateChannels=true){const p=$('#fillPopover');if(p
  if(active()?.fillType==='gradient'){const paint=p.querySelector('.cp-gradient-paint');if(paint)paint.style.background=gradientCSS(active());for(const b of p.querySelectorAll('[data-gstop]')){const st=gradientStops(active()).find(st=>st.id===b.dataset.gstop);if(st){b.style.left=st.pos+'%';b.style.setProperty('--stop',hexAlpha(st.color,st.alpha));b.classList.toggle('active',st.id===getGradientStop()?.id)}}for(const row of p.querySelectorAll('[data-stop-row]')){const st=gradientStops(active()).find(st=>st.id===row.dataset.stopRow);if(st){row.classList.toggle('active',st.id===getGradientStop()?.id);const sw=row.querySelector('.stop-swatch');if(sw)sw.style.background=hexAlpha(st.color,st.alpha);const ae=row.querySelector('[data-stop-alpha]');if(ae&&document.activeElement!==ae)ae.value=Math.round(st.alpha);const he=row.querySelector('[data-stop-hex]');if(he&&document.activeElement!==he)he.value=st.color.toUpperCase()}}}
 }
 function fillPreviewMode(k){const e=active();return k!=='fill'?'solid':e?.fillType||'solid'}
+// A covered endpoint cannot receive pointerdown to capture a gradient drag.
+// Keep the usual inspector placement unless it blocks a visible handle.
+function avoidGradientHandleOverlap(popover){
+ if(mobileV36Small()||!selectedGradientVisible())return;
+ const e=active(),{a,b}=readGradientGeometry(e),board=canvas.getBoundingClientRect();
+ const box=popover.getBoundingClientRect(),radius=GRADIENT_HIT_RADIUS,margin=12;
+ const xs=[a,b].map(point=>{
+  const doc=gradientDocPoint(e,point);
+  return {x:board.left+doc.x*app.zoom,y:board.top+doc.y*app.zoom};
+ }).filter(({x,y})=>x>=0&&x<=innerWidth&&y>=box.top-radius&&y<=box.bottom+radius).map(p=>p.x);
+ const blocked=left=>xs.some(x=>x>=left-radius&&x<=left+box.width+radius);
+ if(!blocked(box.left))return;
+ const gap=radius+margin;
+ const candidates=xs.flatMap(x=>[x+gap,x-gap-box.width]);
+ const left=candidates.find(x=>x>=margin&&x+box.width<=innerWidth-margin&&!blocked(x));
+ if(left!==undefined)popover.style.left=left+'px';
+}
 function repositionFillPopover(){const p=$('#fillPopover');if(p.classList.contains('hidden'))return;
  if(p.dataset.key==='_underline'){if(underlinePanel){const r=underlinePanelNode.getBoundingClientRect();positionInspectorSurface(p,r,r.top);}return;}
  if(p.dataset.key==='_listMarker'){if(listPanel){const r=listPanelNode.getBoundingClientRect();positionInspectorSurface(p,r,r.top);}return;}
  if(fxColorAnchor){positionEffectColorPopover();return}const anchor=$('#inspector [data-fill-open="'+p.dataset.key+'"]');const y=anchor?.getBoundingClientRect()?.top??220;
- p.style.top=Math.max(54,Math.min(y,innerHeight-p.offsetHeight-12))+'px';}
+ p.style.top=Math.max(54,Math.min(y,innerHeight-p.offsetHeight-12))+'px';
+ avoidGradientHandleOverlap(p);
+}
 function renderFillPopover(){const p=$('#fillPopover'),key=p.dataset.key,e=active(),type=fillPreviewMode(key);
  const {savedColors,usedColors}=pickerPaletteColors();
  const managing=p.dataset.paletteEdit==='1';
@@ -6434,7 +6464,10 @@ function renderSlideStrip(){
  else $('#mobileSeriesSheet').classList.add('hidden');
  redrawSeriesWorkspace();
 }
-function seriesFocus(index,behavior='smooth'){if(!isArtboardSeries())return;const geometry=seriesLocations().list[index],sc=$('#stageScroller');if(!geometry)return;const left=stagePanRoom.left+geometry.x+geometry.w/2-sc.clientWidth/2,top=stagePanRoom.top+geometry.y+geometry.h/2-sc.clientHeight/2;sc.scrollTo({left:Math.max(0,left),top:Math.max(0,top),behavior});ensureStagePanRoom()}
+function seriesFocus(index,behavior='smooth'){
+ if(!isArtboardSeries()||index!==app.doc.activeSlideIndex)return;
+ centerStageCanvas(canvasFitRegion(),behavior);
+}
 function finishSlideEditing(){
  mobileTextFinishGesture();
  if(app.editingId)closeInlineText();
@@ -6503,33 +6536,58 @@ function ensureStagePanRoom(){
  stagePanAdjusting=true;
  try{setStagePanRoom(room)}finally{stagePanAdjusting=false}
 }
-// Fit considers the unobstructed editing area, not the full scroll viewport.
-// On desktop the bottom dock overlays the stage, so its actual top edge sets
-// the lower boundary. Both zoom buttons and Ctrl+0 share this measurement.
-function desktopCanvasFitRegion(){
- const stage=$('#stageScroller'),bounds=stage.getBoundingClientRect();
- const top=bounds.top+8,stageBottom=bounds.top+stage.clientHeight-8;
- const dock=$('.floating-docks'),dockBox=dock?.getBoundingClientRect();
- const dockVisible=dockBox&&dockBox.height>0&&getComputedStyle(dock).display!=='none';
- const bottom=dockVisible?Math.min(stageBottom,dockBox.top-6):stageBottom;
- const usableBottom=Math.max(top+80,bottom);
- return {x:bounds.left+stage.clientWidth/2,y:(top+usableBottom)/2,
-  maxHeight:usableBottom-top};
+// Use client dimensions after pan margins establish the scrollbars. Rulers
+// overlay the client box. The series caption sits above the active canvas.
+function canvasFitRegion(){
+ const stage=$('#stageScroller'),bounds=stage.getBoundingClientRect(),mobile=mobileV36Small();
+ const ruler=$('#rulerLeft').getBoundingClientRect().width;
+ let left=bounds.left+ruler,right=bounds.left+stage.clientWidth;
+ let top=bounds.top+$('#rulerTop').getBoundingClientRect().height,bottom=bounds.top+stage.clientHeight;
+ const dock=$('.floating-docks').getBoundingClientRect();
+ if(dock.height)bottom=Math.min(bottom,dock.top);
+ if(mobile){
+  const vv=window.visualViewport;
+  if(vv){
+   left=Math.max(left,vv.offsetLeft);right=Math.min(right,vv.offsetLeft+vv.width);
+   top=Math.max(top,vv.offsetTop);bottom=Math.min(bottom,vv.offsetTop+vv.height);
+  }
+  for(const panel of [$('#mobileToolbars'),$('#rightPanel.open'),$('#mobileLayersSheet.open'),
+    $('#mobileSeriesSheet:not(.hidden)'),mobileV36State.tool&&mobileV36.firstElementChild]){
+   if(!panel)continue;
+   const box=panel.getBoundingClientRect();
+   if(box.height&&box.right>left&&box.left<right)bottom=Math.min(bottom,box.top);
+  }
+ }
+ if(isArtboardSeries())top+=parseFloat(getComputedStyle(stage).getPropertyValue('--series-caption-space'));
+ // Keep the existing desktop width budget (34px per side, including the ruler).
+ const gutter=mobile?8:Math.max(8,34-ruler/2);
+ top+=8;bottom-=mobile?8:16;
+ return {x:(left+right)/2,y:(top+bottom)/2,maxWidth:right-left-2*gutter,maxHeight:bottom-top};
 }
-function centerStageCanvas(target=null){
+function centerStageCanvas(target=null,behavior='instant'){
  const stage=$('#stageScroller'),a=stage.getBoundingClientRect(),b=canvas.getBoundingClientRect();
  const centerX=target?.x??a.left+stage.clientWidth/2;
  const centerY=target?.y??a.top+stage.clientHeight/2;
- stage.scrollLeft+=b.left+b.width/2-centerX;
- stage.scrollTop+=b.top+b.height/2-centerY;
+ stage.scrollTo({left:stage.scrollLeft+b.left+b.width/2-centerX,
+  top:stage.scrollTop+b.top+b.height/2-centerY,behavior});
  ensureStagePanRoom();
 }
-function fitCanvas(){if(!app.doc)return;const area=$('#stageScroller');if(isArtboardSeries()){const d=app.doc;ensureDocumentSlides(d);const total=d.slides.reduce((s,slide)=>s+slide.width,0)+ARTBOARD_GAP*Math.max(0,d.slides.length-1);const mh=Math.max(...d.slides.map(slide=>slide.height));const narrow=mobileV36Small();const margin=narrow?8:90;app.zoom=narrow?clamp(Math.min((area.clientWidth-margin*2)/d.width,(area.clientHeight-margin*2-16)/d.height),.04,3):clamp(Math.min((area.clientWidth-180)/total,(area.clientHeight-175)/mh),.04,3);app.lastZoom=app.zoom;resetStagePanRoom();applyZoom();requestAnimationFrame(()=>{if(app.doc===d)seriesFocus(d.activeSlideIndex,'instant')});return}
- const viewport=$('#stageViewport');viewport.classList.remove('multi-artboard');viewport.style.width='';viewport.style.height='';$('#canvasHost').style.left='';$('#canvasHost').style.top='';$('#canvasHost').style.width='';$('#canvasHost').style.height='';const mobile=mobileV36Small(),gutter=mobile?8:34;
- const region=mobile?null:desktopCanvasFitRegion();
- const maxW=Math.max(80,area.clientWidth-gutter*2),maxH=region?.maxHeight??Math.max(80,area.clientHeight-gutter*2);
- app.zoom=clamp(Math.min(maxW/app.doc.width,maxH/app.doc.height),.04,3);
- app.lastZoom=app.zoom;resetStagePanRoom();applyZoom();centerStageCanvas(region)}
+function fitCanvas(){
+ const d=app.doc;
+ if(!d)return;
+ if(!isArtboardSeries()){
+  const viewport=$('#stageViewport');
+  viewport.classList.remove('multi-artboard');
+  viewport.style.width=viewport.style.height='';
+  Object.assign($('#canvasHost').style,{left:'',top:'',width:'',height:''});
+ }
+ resetStagePanRoom();
+ const region=canvasFitRegion();
+ app.zoom=clamp(Math.min(region.maxWidth/d.width,region.maxHeight/d.height),.04,3);
+ app.lastZoom=app.zoom;
+ applyZoom();
+ centerStageCanvas(region);
+}
 function resizeStageSurface(d,ratio){
  const width=Math.max(1,Math.round(d.width*app.zoom*ratio)),height=Math.max(1,Math.round(d.height*app.zoom*ratio));
  if(canvas.width!==width)canvas.width=width;

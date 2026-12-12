@@ -279,6 +279,11 @@ test('geometry module: rotated gradient endpoint mouse drag preserves points and
   await page.locator('#inspector [data-fill-open="fill"]').click();
   // Local start (20,20) is document (150,70); drag to local (30,10),
   // document (160,80). Fixed values also check the sign of the rotation.
+  // Both rotated handles must be reachable before pointer capture begins.
+  for (const y of [70,130]) {
+    const point=await canvasPoint(page,150,y);
+    expect(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id,point)).toBe('canvas');
+  }
   await dragDocumentPoint(page,[150,70],[160,80]);
   await page.locator('#fillPopover [data-fill-close]').click();
   const document=await exportedDocument(page), e=document.elements[0];

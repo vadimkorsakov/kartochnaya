@@ -840,6 +840,12 @@ iconPaths.mobileSpacing='M3 5v14 M21 5v14 M7 12h10 M10 9l-3 3 3 3 M14 9l3 3-3 3'
 iconPaths.mobileStroke='M3 19 9 5h4l6 14h-4l-1.6-4h-5L7 19z M10 12h2l-1-3z';
 iconPaths.mobileEffects='m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2z M19 15v6 M16 18h6';
 iconPaths.mobileUnlock='M5 11h14v10H5z M9 11V7a5 5 0 0 1 10 0';
+iconPaths.exchange='M3 7h18l-4-4 M21 17H3l4 4';
+iconPaths.code='M8 4H7a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h1 M16 4h1a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-1';
+iconPaths.archive='M3 4h18v5H3z M5 9v11h14V9 M10 13h4';
+for(const button of document.querySelectorAll('.document-export-actions [data-icon]')){
+ button.insertAdjacentHTML('afterbegin',uiIcon(button.dataset.icon));
+}
 function uiIcon(name){return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${iconPaths[name]||iconPaths.more}"/></svg>`}
 function refreshMobileTools(){if(mobileV36Small()){mobileV36RefreshTools();return}
  const has=app.selectedIds.length>0;$('#mobileContext').classList.toggle('hidden',!has);$('#mobilePrimary').classList.toggle('hidden',has);updateQuickBubble();
@@ -6434,7 +6440,10 @@ function renderSlideStrip(){
  else $('#mobileSeriesSheet').classList.add('hidden');
  redrawSeriesWorkspace();
 }
-function seriesFocus(index,behavior='smooth'){if(!isArtboardSeries())return;const geometry=seriesLocations().list[index],sc=$('#stageScroller');if(!geometry)return;const left=stagePanRoom.left+geometry.x+geometry.w/2-sc.clientWidth/2,top=stagePanRoom.top+geometry.y+geometry.h/2-sc.clientHeight/2;sc.scrollTo({left:Math.max(0,left),top:Math.max(0,top),behavior});ensureStagePanRoom()}
+function seriesFocus(index,behavior='smooth'){
+ if(!isArtboardSeries()||index!==app.doc.activeSlideIndex)return;
+ centerStageCanvas(canvasFitRegion(),behavior);
+}
 function finishSlideEditing(){
  mobileTextFinishGesture();
  if(app.editingId)closeInlineText();
@@ -6503,33 +6512,58 @@ function ensureStagePanRoom(){
  stagePanAdjusting=true;
  try{setStagePanRoom(room)}finally{stagePanAdjusting=false}
 }
-// Fit considers the unobstructed editing area, not the full scroll viewport.
-// On desktop the bottom dock overlays the stage, so its actual top edge sets
-// the lower boundary. Both zoom buttons and Ctrl+0 share this measurement.
-function desktopCanvasFitRegion(){
- const stage=$('#stageScroller'),bounds=stage.getBoundingClientRect();
- const top=bounds.top+8,stageBottom=bounds.top+stage.clientHeight-8;
- const dock=$('.floating-docks'),dockBox=dock?.getBoundingClientRect();
- const dockVisible=dockBox&&dockBox.height>0&&getComputedStyle(dock).display!=='none';
- const bottom=dockVisible?Math.min(stageBottom,dockBox.top-6):stageBottom;
- const usableBottom=Math.max(top+80,bottom);
- return {x:bounds.left+stage.clientWidth/2,y:(top+usableBottom)/2,
-  maxHeight:usableBottom-top};
+// Use client dimensions after pan margins establish the scrollbars. Rulers
+// overlay the client box. The series caption sits above the active canvas.
+function canvasFitRegion(){
+ const stage=$('#stageScroller'),bounds=stage.getBoundingClientRect(),mobile=mobileV36Small();
+ const ruler=$('#rulerLeft').getBoundingClientRect().width;
+ let left=bounds.left+ruler,right=bounds.left+stage.clientWidth;
+ let top=bounds.top+$('#rulerTop').getBoundingClientRect().height,bottom=bounds.top+stage.clientHeight;
+ const dock=$('.floating-docks').getBoundingClientRect();
+ if(dock.height)bottom=Math.min(bottom,dock.top);
+ if(mobile){
+  const vv=window.visualViewport;
+  if(vv){
+   left=Math.max(left,vv.offsetLeft);right=Math.min(right,vv.offsetLeft+vv.width);
+   top=Math.max(top,vv.offsetTop);bottom=Math.min(bottom,vv.offsetTop+vv.height);
+  }
+  for(const panel of [$('#mobileToolbars'),$('#rightPanel.open'),$('#mobileLayersSheet.open'),
+    $('#mobileSeriesSheet:not(.hidden)'),mobileV36State.tool&&mobileV36.firstElementChild]){
+   if(!panel)continue;
+   const box=panel.getBoundingClientRect();
+   if(box.height&&box.right>left&&box.left<right)bottom=Math.min(bottom,box.top);
+  }
+ }
+ if(isArtboardSeries())top+=parseFloat(getComputedStyle(stage).getPropertyValue('--series-caption-space'));
+ // Keep the existing desktop width budget (34px per side, including the ruler).
+ const gutter=mobile?8:Math.max(8,34-ruler/2);
+ top+=8;bottom-=mobile?8:16;
+ return {x:(left+right)/2,y:(top+bottom)/2,maxWidth:right-left-2*gutter,maxHeight:bottom-top};
 }
-function centerStageCanvas(target=null){
+function centerStageCanvas(target=null,behavior='instant'){
  const stage=$('#stageScroller'),a=stage.getBoundingClientRect(),b=canvas.getBoundingClientRect();
  const centerX=target?.x??a.left+stage.clientWidth/2;
  const centerY=target?.y??a.top+stage.clientHeight/2;
- stage.scrollLeft+=b.left+b.width/2-centerX;
- stage.scrollTop+=b.top+b.height/2-centerY;
+ stage.scrollTo({left:stage.scrollLeft+b.left+b.width/2-centerX,
+  top:stage.scrollTop+b.top+b.height/2-centerY,behavior});
  ensureStagePanRoom();
 }
-function fitCanvas(){if(!app.doc)return;const area=$('#stageScroller');if(isArtboardSeries()){const d=app.doc;ensureDocumentSlides(d);const total=d.slides.reduce((s,slide)=>s+slide.width,0)+ARTBOARD_GAP*Math.max(0,d.slides.length-1);const mh=Math.max(...d.slides.map(slide=>slide.height));const narrow=mobileV36Small();const margin=narrow?8:90;app.zoom=narrow?clamp(Math.min((area.clientWidth-margin*2)/d.width,(area.clientHeight-margin*2-16)/d.height),.04,3):clamp(Math.min((area.clientWidth-180)/total,(area.clientHeight-175)/mh),.04,3);app.lastZoom=app.zoom;resetStagePanRoom();applyZoom();requestAnimationFrame(()=>{if(app.doc===d)seriesFocus(d.activeSlideIndex,'instant')});return}
- const viewport=$('#stageViewport');viewport.classList.remove('multi-artboard');viewport.style.width='';viewport.style.height='';$('#canvasHost').style.left='';$('#canvasHost').style.top='';$('#canvasHost').style.width='';$('#canvasHost').style.height='';const mobile=mobileV36Small(),gutter=mobile?8:34;
- const region=mobile?null:desktopCanvasFitRegion();
- const maxW=Math.max(80,area.clientWidth-gutter*2),maxH=region?.maxHeight??Math.max(80,area.clientHeight-gutter*2);
- app.zoom=clamp(Math.min(maxW/app.doc.width,maxH/app.doc.height),.04,3);
- app.lastZoom=app.zoom;resetStagePanRoom();applyZoom();centerStageCanvas(region)}
+function fitCanvas(){
+ const d=app.doc;
+ if(!d)return;
+ if(!isArtboardSeries()){
+  const viewport=$('#stageViewport');
+  viewport.classList.remove('multi-artboard');
+  viewport.style.width=viewport.style.height='';
+  Object.assign($('#canvasHost').style,{left:'',top:'',width:'',height:''});
+ }
+ resetStagePanRoom();
+ const region=canvasFitRegion();
+ app.zoom=clamp(Math.min(region.maxWidth/d.width,region.maxHeight/d.height),.04,3);
+ app.lastZoom=app.zoom;
+ applyZoom();
+ centerStageCanvas(region);
+}
 function resizeStageSurface(d,ratio){
  const width=Math.max(1,Math.round(d.width*app.zoom*ratio)),height=Math.max(1,Math.round(d.height*app.zoom*ratio));
  if(canvas.width!==width)canvas.width=width;

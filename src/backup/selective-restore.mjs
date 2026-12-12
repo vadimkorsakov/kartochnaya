@@ -233,7 +233,6 @@ export function collectDocumentResourceDependencies(project, selectedDocs = []) 
   const resources = Array.isArray(project?.resources) ? project.resources : [];
   const folders = Array.isArray(project?.resourceFolders) ? project.resourceFolders : [];
   const usedUrls = new Set();
-  const usedResourceIds = new Set();
   let conservativeFallback = false;
   let fallbackReason = '';
 
@@ -262,9 +261,6 @@ export function collectDocumentResourceDependencies(project, selectedDocs = []) 
       }
       for (const field of ['imageSrc', 'rasterSrc', 'layerMaskSrc', 'maskSrc', 'bgSrc', 'backgroundImage']) {
         if (identity(el[field])) usedUrls.add(el[field]);
-      }
-      for (const idField of ['resourceId', 'assetId']) {
-        if (identity(el[idField])) usedResourceIds.add(el[idField]);
       }
       if (Array.isArray(el.effects)) {
         for (const fx of el.effects) {
@@ -299,9 +295,7 @@ export function collectDocumentResourceDependencies(project, selectedDocs = []) 
     };
   }
 
-  const keptResources = resources.filter(r =>
-    record(r) && ((identity(r.src) && usedUrls.has(r.src)) || (identity(r.id) && usedResourceIds.has(r.id)))
-  );
+  const keptResources = resources.filter(r => record(r) && identity(r.src) && usedUrls.has(r.src));
   const resourceSrcSet = new Set(resources.map(r => r?.src).filter(identity));
   const embeddedImageUrls = [...usedUrls].filter(url => !resourceSrcSet.has(url));
 
@@ -757,14 +751,6 @@ export function selectRestorePlan(data, selection = {}, context = {}) {
     }
     if (entry.unknownDocsCount > 0) {
       warnings.push(`${entry.name}: пропущено документов с неизвестным типом (${entry.unknownDocsCount}).`);
-    }
-
-    const docsById = new Set(docs.map(d => d.id));
-    for (const d of docs) {
-      const ref = d?.templateId || d?.sourceTemplateId;
-      if (identity(ref) && !docsById.has(ref) && entry.documents.some(other => other.id === ref)) {
-        warnings.push(`${entry.name}: «${d.title || d.id}» ссылается на исключённый исходный шаблон (${ref}); исходный документ не добавляется.`);
-      }
     }
 
     const rawResources = entry.project.resources;

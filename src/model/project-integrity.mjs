@@ -118,7 +118,7 @@ export function prepareProjectImport(items, { generateId, now, existingProjectId
     if (!identity(id) || reserved.has(id)) throw new Error('Конфликт нового идентификатора');
     reserved.add(id); return id;
   };
-  const projects = [], documents = [], docIdMap = new Map();
+  const projects = [], documents = [];
   for (const item of items) {
     const project = { ...copy(item.project), id: fresh(), name: String(item.project.name || 'Проект').slice(0, 90) + ' (импорт)', createdAt: now, updatedAt: now, exportCounters: {} };
     if (remapResourceGraph) {
@@ -146,18 +146,11 @@ export function prepareProjectImport(items, { generateId, now, existingProjectId
       const document = remapInternalGraph
         ? { ...remapDocumentGraph(original, fresh), projectId: project.id, createdAt: original.createdAt || now, updatedAt: now }
         : { ...copy(original), id: fresh(), projectId: project.id, createdAt: original.createdAt || now, updatedAt: now };
-      if (identity(original?.id)) docIdMap.set(original.id, document.id);
       if (cleanImportedListMarkers(document)) {
         diagnostics.warnings.push({code:'invalid-list-marker', path:`documents:${document.id}`});
       }
       cleanImportedTypography(document);
       documents.push(document);
-    }
-  }
-  if (remapInternalGraph) {
-    for (const document of documents) {
-      if (identity(document.templateId) && docIdMap.has(document.templateId)) document.templateId = docIdMap.get(document.templateId);
-      if (identity(document.sourceTemplateId) && docIdMap.has(document.sourceTemplateId)) document.sourceTemplateId = docIdMap.get(document.sourceTemplateId);
     }
   }
   return { projects, documents, diagnostics };

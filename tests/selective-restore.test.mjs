@@ -126,7 +126,6 @@ function makeRichSnapshot() {
     id: 'card-a1',
     projectId: 'proj-a',
     type: 'card',
-    sourceTemplateId: 'tpl-a1',
     title: 'Карточка 1 (шаблон в названии)', // intentionally contains "шаблон" to test factual type check!
     width: 1080,
     height: 1350,
@@ -265,7 +264,6 @@ test('selectRestorePlan scenarios 1-11: projects, doc types, resources, fonts, l
   // 3. Cards only (proj-a)
   const p3 = selectRestorePlan(data, { projectIds: ['proj-a'], includeTemplates: false, includeCards: true }, { summary });
   assert.deepEqual(p3.documents.map(d => d.id), ['card-a1', 'card-a2']);
-  assert.ok(p3.warnings.some(w => w.includes('tpl-a1'))); // warns about excluded sourceTemplateId
 
   // 4. Templates + cards together
   const p4 = selectRestorePlan(data, { projectIds: ['proj-a'], includeTemplates: true, includeCards: true }, { summary });

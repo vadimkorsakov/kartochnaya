@@ -147,7 +147,9 @@ test('mask brush draft is isolated from a sibling with the same historical ID an
   await page.locator('#layers [data-select-mask="historical-id"]').click();
   await page.locator('#dockBrush').click();await page.locator('#inkClose').click();
   const p=await canvasPoint(page,80,60,160,120);await page.mouse.move(p.x,p.y);await page.mouse.down();
-  await page.setViewportSize({width:1300,height:920});
+  // Fit keeps the small active board at 300%. Reveal the sibling and its
+  // center during the stroke so its lazy preview is painted with a live draft.
+  await page.setViewportSize({width:2880,height:920});
   await expect.poll(()=>pixels(page.locator('#canvas'),[[.5,.5]])).toEqual([white]);
   const probe=page.locator('#artboardSiblings [data-board-index="1"] canvas');
   expect(await pixels(probe,[[.5,.5]])).toEqual([red]);

@@ -183,8 +183,8 @@ async function fitDocumentPixels(page){
   const available=await page.evaluate(()=>{
    const stage=document.querySelector('#stageScroller'),dock=document.querySelector('.floating-docks');
    const s=stage.getBoundingClientRect(),d=dock.getBoundingClientRect();
-   const top=s.top+8,bottom=Math.min(s.top+stage.clientHeight-8,d.top-6);
-   return Math.max(top+80,bottom)-top;
+   const top=s.top+document.querySelector("#rulerTop").getBoundingClientRect().height+8,bottom=Math.min(s.top+stage.clientHeight,d.top)-16;
+   return bottom-top;
   });
   const delta=Math.round(240-available);
   if(delta===0)break;

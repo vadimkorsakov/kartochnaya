@@ -7,8 +7,8 @@ async function fitGeometry(page){
   const sc=document.querySelector('#stageScroller'),board=document.querySelector('#canvas');
   const dock=document.querySelector('.floating-docks');
   const s=sc.getBoundingClientRect(),b=board.getBoundingClientRect(),d=dock.getBoundingClientRect();
-  const top=s.top+8,bottom=Math.min(s.top+sc.clientHeight-8,d.top-6);
-  const centerX=s.left+sc.clientWidth/2,centerY=(top+Math.max(top+80,bottom))/2;
+  const top=s.top+document.querySelector("#rulerTop").getBoundingClientRect().height+8,bottom=Math.min(s.top+sc.clientHeight,d.top)-16;
+  const centerX=s.left+(sc.clientWidth+document.querySelector("#rulerLeft").getBoundingClientRect().width)/2,centerY=(top+bottom)/2;
   return {
    top,bottom,centerX,centerY,board:{top:b.top,bottom:b.bottom,left:b.left,right:b.right,
     centerX:b.left+b.width/2,centerY:b.top+b.height/2,width:b.width,height:b.height},

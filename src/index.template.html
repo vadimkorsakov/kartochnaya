@@ -56,14 +56,11 @@
           <summary class="ins-section-head">Экспорт<span class="ins-section-arrow" aria-hidden="true"></span></summary>
           <div class="ins-section-body">
             <div class="document-export-actions">
-              <button type="button" class="btn btn-primary" id="exportBtn" aria-describedby="documentExportCanvases">↓ PNG</button>
-              <button type="button" class="linebtn" id="figmaExportBtn" aria-describedby="documentExportCanvases">.kartofx</button>
-              <button type="button" class="linebtn" id="documentJsonExportBtn" aria-describedby="documentExportJson">JSON</button>
-              <button type="button" class="linebtn" id="documentZipExportBtn" aria-describedby="documentExportZip">ZIP</button>
+              <button type="button" class="linebtn" id="exportBtn" data-icon="image" title="Активный холст или серия" aria-description="Активный холст или серия">PNG</button>
+              <button type="button" class="linebtn" id="figmaExportBtn" data-icon="exchange" title="Активный холст или серия" aria-description="Активный холст или серия">.kartofx</button>
+              <button type="button" class="linebtn" id="documentJsonExportBtn" data-icon="code" title="Документ со всеми холстами" aria-description="Документ со всеми холстами">JSON</button>
+              <button type="button" class="linebtn" id="documentZipExportBtn" data-icon="archive" title="Резервная копия проекта" aria-description="Резервная копия проекта">ZIP</button>
             </div>
-            <p class="ins-caption" id="documentExportCanvases">PNG и .kartofx — активный холст или серия.</p>
-            <p class="ins-caption" id="documentExportJson">JSON — документ со всеми холстами.</p>
-            <p class="ins-caption" id="documentExportZip">ZIP — резервная копия проекта.</p>
           </div>
         </details>
         <div id="inspectorContent"></div>

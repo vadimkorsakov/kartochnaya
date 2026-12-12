@@ -343,7 +343,10 @@ test('absent slide defaults stay independent of the active slide through preview
   d.slides=[0,1].map(i=>({id:`alpha-${i}`,width:320,height:240,background:'#ffffff',elements:[],groups:[]}));
   Object.assign(d.slides[0],{backgroundAlpha:40,rulers:[{axis:'x',pos:30}],palette:['#123456']});
   await openHome(page);const id=await importDocument(page,d);
-  const preview=page.locator('.series-board[data-board-index="1"] canvas');
+  // Pan to the lazy preview without switching away from the first slide.
+  const sibling=page.locator('.series-board[data-board-index="1"]');
+  await sibling.scrollIntoViewIfNeeded();
+  const preview=sibling.locator('canvas');
   expect(await preview.evaluate(c=>[...c.getContext('2d').getImageData(0,0,1,1).data])).toEqual([255,255,255,255]);
   await page.locator('#seriesSidebarList [data-side-slide="1"]').click();
   const second=await exportedDocument(page);expect(second).toMatchObject({backgroundAlpha:100,rulers:[],palette:[]});

@@ -1329,9 +1329,10 @@ function drawGradientOverlay(c,e){
  for(const st of stops){const p=gradientScreenPosition(e,st),r=st.id===chosen?.id?8:6;c.beginPath();c.arc(p.x,p.y,r*z,0,Math.PI*2);c.fillStyle=st.color;c.fill();c.strokeStyle=st.id===chosen?.id?'#168bfd':'#fff';c.lineWidth=3*z;c.stroke()}
  c.restore();
 }
+const GRADIENT_HIT_RADIUS=13;
 function gradientHit(e,p){
  if(!e||!selectedGradientVisible())return null;
- const pt=gradientLocalPoint(e,p),g=readGradientGeometry(e),tol=13/app.zoom;
+ const pt=gradientLocalPoint(e,p),g=readGradientGeometry(e),tol=GRADIENT_HIT_RADIUS/app.zoom;
  if(Math.hypot(pt.x-g.b.x,pt.y-g.b.y)<=tol)return {part:'end'};
  if(Math.hypot(pt.x-g.a.x,pt.y-g.a.y)<=tol)return {part:'start'};
  const chosen=$('#fillPopover').dataset.stopId,ordered=readGradientStops(e),stops=[...ordered].sort((a,b)=>Number(b.id===chosen)-Number(a.id===chosen));
@@ -5995,7 +5996,11 @@ function openFillPopover(key,btn){const p=$('#fillPopover'),oldKey=p.dataset.key
  p.classList.toggle('scoped-color-popover',scopedInkPicker(key));
  p.setAttribute('aria-label',key==='_underline'?'Палитра подчёркивания':key==='_listMarker'?'Палитра списка':'Настроить заливку');
  p.dataset.key=key;if(key!=='_effect')p.dataset.effectType='';p.dataset.format='HEX';p.dataset.paletteEdit='0';if(active()?.fillType==='gradient'){gradientGeometry(active());p.dataset.stopId=gradientStops(active())[0]?.id||'';}renderFillPopover();p.classList.remove('hidden');
- refreshPickerVisual();if(scopedInkPicker(key)){if(key==='_listMarker')listColorButton.setAttribute('aria-expanded','true');repositionFillPopover();return}paint();if(fxColorAnchor){positionEffectColorPopover();return}const b=btn.getBoundingClientRect();p.style.left=Math.max(12,b.left-375)+'px';p.style.top=Math.max(55,Math.min(b.top,innerHeight-p.offsetHeight-12))+'px';}
+ refreshPickerVisual();if(scopedInkPicker(key)){if(key==='_listMarker')listColorButton.setAttribute('aria-expanded','true');repositionFillPopover();return}paint();if(fxColorAnchor){positionEffectColorPopover();return}const b=btn.getBoundingClientRect();
+ p.style.left=Math.max(12,b.left-375)+'px';
+ p.style.top=Math.max(55,Math.min(b.top,innerHeight-p.offsetHeight-12))+'px';
+ avoidGradientHandleOverlap(p);
+}
 // Desktop effects have an id in layer.effects; the older mobile glow,
 // outline and background effects store their color directly on the layer.
 // The mobile editor uses the same effect properties as the desktop picker.
@@ -6071,11 +6076,30 @@ function refreshPickerVisual(updateChannels=true){const p=$('#fillPopover');if(p
  if(active()?.fillType==='gradient'){const paint=p.querySelector('.cp-gradient-paint');if(paint)paint.style.background=gradientCSS(active());for(const b of p.querySelectorAll('[data-gstop]')){const st=gradientStops(active()).find(st=>st.id===b.dataset.gstop);if(st){b.style.left=st.pos+'%';b.style.setProperty('--stop',hexAlpha(st.color,st.alpha));b.classList.toggle('active',st.id===getGradientStop()?.id)}}for(const row of p.querySelectorAll('[data-stop-row]')){const st=gradientStops(active()).find(st=>st.id===row.dataset.stopRow);if(st){row.classList.toggle('active',st.id===getGradientStop()?.id);const sw=row.querySelector('.stop-swatch');if(sw)sw.style.background=hexAlpha(st.color,st.alpha);const ae=row.querySelector('[data-stop-alpha]');if(ae&&document.activeElement!==ae)ae.value=Math.round(st.alpha);const he=row.querySelector('[data-stop-hex]');if(he&&document.activeElement!==he)he.value=st.color.toUpperCase()}}}
 }
 function fillPreviewMode(k){const e=active();return k!=='fill'?'solid':e?.fillType||'solid'}
+// A covered endpoint cannot receive pointerdown to capture a gradient drag.
+// Keep the usual inspector placement unless it blocks a visible handle.
+function avoidGradientHandleOverlap(popover){
+ if(mobileV36Small()||!selectedGradientVisible())return;
+ const e=active(),{a,b}=readGradientGeometry(e),board=canvas.getBoundingClientRect();
+ const box=popover.getBoundingClientRect(),radius=GRADIENT_HIT_RADIUS,margin=12;
+ const xs=[a,b].map(point=>{
+  const doc=gradientDocPoint(e,point);
+  return {x:board.left+doc.x*app.zoom,y:board.top+doc.y*app.zoom};
+ }).filter(({x,y})=>x>=0&&x<=innerWidth&&y>=box.top-radius&&y<=box.bottom+radius).map(p=>p.x);
+ const blocked=left=>xs.some(x=>x>=left-radius&&x<=left+box.width+radius);
+ if(!blocked(box.left))return;
+ const gap=radius+margin;
+ const candidates=xs.flatMap(x=>[x+gap,x-gap-box.width]);
+ const left=candidates.find(x=>x>=margin&&x+box.width<=innerWidth-margin&&!blocked(x));
+ if(left!==undefined)popover.style.left=left+'px';
+}
 function repositionFillPopover(){const p=$('#fillPopover');if(p.classList.contains('hidden'))return;
  if(p.dataset.key==='_underline'){if(underlinePanel){const r=underlinePanelNode.getBoundingClientRect();positionInspectorSurface(p,r,r.top);}return;}
  if(p.dataset.key==='_listMarker'){if(listPanel){const r=listPanelNode.getBoundingClientRect();positionInspectorSurface(p,r,r.top);}return;}
  if(fxColorAnchor){positionEffectColorPopover();return}const anchor=$('#inspector [data-fill-open="'+p.dataset.key+'"]');const y=anchor?.getBoundingClientRect()?.top??220;
- p.style.top=Math.max(54,Math.min(y,innerHeight-p.offsetHeight-12))+'px';}
+ p.style.top=Math.max(54,Math.min(y,innerHeight-p.offsetHeight-12))+'px';
+ avoidGradientHandleOverlap(p);
+}
 function renderFillPopover(){const p=$('#fillPopover'),key=p.dataset.key,e=active(),type=fillPreviewMode(key);
  const {savedColors,usedColors}=pickerPaletteColors();
  const managing=p.dataset.paletteEdit==='1';

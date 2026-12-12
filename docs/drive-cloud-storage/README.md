@@ -1,0 +1,30 @@
+# C0 — Архитектура облачного хранения КАРТОЧНОЙ на Google Drive
+
+Этап C0 фиксирует архитектуру покомпонентного облачного хранения нативных документов КАРТОЧНОЙ на Google Drive и подтверждает её изолированным рабочим прототипом. Production-код редактора (`src/editor.js`), схема IndexedDB v3, ZIP-бэкапы и Figma-плагин в C0 не изменяются.
+
+## Разделение ролей хранилищ
+
+- **Google Drive** — опциональное облачное хранилище нативных пакетов документов (`.kartodoc`), миниатюр, метаданных и будущих очередей экспорта.
+- **IndexedDB** — локальное хранилище локальных проектов, рабочих копий и управляемого кэша облачных документов.
+- **ZIP (`kartochnaya-backup-v1`)** — независимые полные и выборочные резервные копии с прежней обратной совместимостью.
+- **Figma** — дополнительный визуальный архив редактируемых дизайнов через пакетную выгрузку (не основное хранилище исходников).
+
+## Структура документации
+
+1. [01 — Аудит существующей архитектуры](01-architecture-audit.md)
+2. [02 — Спецификация нативного пакета документа (`.kartodoc`)](02-native-document-package.md)
+3. [03 — Физическая структура Google Drive, OAuth и транспорт](03-drive-layout-and-transport.md)
+4. [04 — Контракт каталога и миниатюр](04-catalog-and-thumbnails.md)
+5. [05 — Инструкция физической проверки на реальном Google Drive](05-manual-verification-guide.md)
+6. [06 — Модель синхронизации, ревизий и конфликтов](06-sync-revisions-conflicts.md)
+7. [07 — Контракт локального кэша и будущая миграция IndexedDB v4](07-local-cache-and-idb-v4.md)
+8. [08 — Архитектура выборочного восстановления ZIP (этап C1)](08-selective-zip-restore-c1.md)
+9. [09 — Архитектура пакетного бэкапа в Figma](09-figma-batch-backup.md)
+10. [10 — Фактические измерения, масштабирование и roadmap C1–C8](10-measurements-and-roadmap.md)
+
+## Изолированный прототип и проверки
+
+- Прототип: `research/drive-cloud-c0/` (`package.mjs`, `thumbnail.mjs`, `transport.mjs`, `layout.mjs`, `sync-model.mjs`, `fixtures.mjs`, `harness.html`, `harness.mjs`, `serve.mjs`, `measure.mjs`).
+- Тесты: `tests/drive-cloud-c0-package.test.mjs`, `tests/drive-cloud-c0-drive.test.mjs`, `tests/drive-cloud-c0-sync.test.mjs` (`npm run test:c0`, также включены в `npm run test:drive`).
+- Измерения: [measurements.json](measurements.json) (`npm run c0:measure`).
+- Локальный стенд для ручной проверки на реальном Google Drive: `npm run c0:serve` -> `http://localhost:4190/research/drive-cloud-c0/harness.html`.

@@ -430,3 +430,17 @@ for (const outcome of ['retry', 'disconnect', 'generation']) test('F-08 Yandex r
   expect(seen.redirects).toBe(1); expect(seen.finals).toBe(1);
   expect((await page.evaluate(() => navigator.locks.query())).held.some(l => l.mode === 'exclusive')).toBe(false);
 });
+
+test('C1 Yandex handoff supports selective restore mode without duplicating UI', async ({ page, context }) => {
+  await cloudDownloadMock(context); await cloudList(page); await cloudToLocal(page);
+  const before = await cloudRecords(page);
+  await page.locator('[name=zipRestoreMode][value=selective]').check();
+  await expect(page.locator('#zipSelectivePanel')).toBeVisible();
+  await expect(page.locator('#zipConfirm')).toHaveText('Восстановить выбранное');
+  await expect(page.locator('#zipConfirm')).toBeEnabled();
+  await page.locator('#zipConfirm').click();
+  await expect(page.locator('#zipStatus')).toContainText('Транзакция завершена: проектов 1');
+  const after = await cloudRecords(page);
+  expect(after.projects).toHaveLength(before.projects.length + 1);
+  expect(after.projects).toEqual(expect.arrayContaining(before.projects));
+});

@@ -209,7 +209,7 @@ test('existing v3 synthetic records retain IDs, image, slides, font, resources, 
   expect(await records(page, 'settings')).toEqual([seed.settings]);
   await openLibraryDocument(page, seed.text.id);
   expect((await exportedDocument(page)).elements).toEqual(seed.text.elements);
-  expect(await page.evaluate(async () => { const db = await new Promise(r => { const q = indexedDB.open('kartochnaya_local_v1'); q.onsuccess = () => r(q.result); }); const info = { name: db.name, version: db.version, stores: [...db.objectStoreNames] }; db.close(); return info; })).toEqual({ name: 'kartochnaya_local_v1', version: 3, stores: ['docs', 'fonts', 'projects', 'settings'] });
+  expect(await page.evaluate(async () => { const db = await new Promise(r => { const q = indexedDB.open('kartochnaya_local_v1'); q.onsuccess = () => r(q.result); }); const info = { name: db.name, version: db.version, stores: [...db.objectStoreNames] }; db.close(); return info; })).toEqual({ name: 'kartochnaya_local_v1', version: 4, stores: ['cloud_catalog', 'cloud_docs', 'cloud_fonts', 'cloud_projects', 'cloud_thumbs', 'docs', 'fonts', 'projects', 'settings'] });
 });
 
 test('real request ConstraintError rolls back earlier writes in the same transaction', async ({ page }) => {
@@ -414,4 +414,56 @@ test('closing a tab with a stalled transaction can discard without a late write'
   expect((await records(page, 'docs')).find(doc => doc.id === original.id).elements).toEqual(original.elements);
   await openLibraryDocument(page, original.id);
   expect((await exportedDocument(page)).elements).toEqual(original.elements);
+});
+
+test('C3: blocked v3 upgrade gives recovery instructions, empty existing project never gets starter documents', async ({page,context})=>{
+  const legacy = await context.newPage();
+  await legacy.route('**/__tests/legacy',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}));
+  await legacy.goto('/__tests/legacy');
+  await legacy.evaluate(()=>new Promise((resolve,reject)=>{
+    const req = indexedDB.open('kartochnaya_local_v1',3);
+    req.onupgradeneeded = () => {
+      for (const name of ['projects','docs','settings','fonts'])
+        req.result.createObjectStore(name,{keyPath:name==='settings'?'key':'id'});
+    };
+    req.onsuccess = () => {
+      window.legacyDB = req.result;
+      const tx = legacyDB.transaction('projects','readwrite');
+      tx.objectStore('projects').add({id:'empty',name:'Пустой',resources:[],resourceFolders:[],exportCounters:{}});
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    };
+  }));
+  await openHome(page);
+  await expect(page.locator('#homeWorkspacePane [role=alert]')).toContainText('закрой другие вкладки');
+  await legacy.close();
+  await page.reload();
+  await expect(page.locator('#activeProjectName')).toHaveText('Пустой');
+  await expect(page.locator('#projectGrid [data-docid]')).toHaveCount(0);
+  expect(await records(page,'docs')).toEqual([]);
+  expect((await records(page,'projects')).map(p=>p.id)).toEqual(['empty']);
+  await createDocument(page,'После обновления');
+  await savedDocument(page,'После обновления',0);
+});
+
+test('C3: an empty restored v3 workspace remains empty until explicit project creation',async ({page})=>{
+  await page.route('**/__tests/empty',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}));
+  await page.goto('/__tests/empty');
+  await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const req = indexedDB.open('kartochnaya_local_v1',3);
+    req.onupgradeneeded = () => {
+      for (const name of ['projects','docs','settings','fonts'])
+        req.result.createObjectStore(name,{keyPath:name==='settings'?'key':'id'});
+    };
+    req.onsuccess = () => { req.result.close(); resolve(); };
+    req.onerror = () => reject(req.error);
+  }));
+  await page.goto('/');
+  await expect(page.locator('#libraryDialog')).toHaveClass(/no-local-project/);
+  expect(await records(page,'projects')).toEqual([]);
+  expect(await records(page,'docs')).toEqual([]);
+  await page.click('#createProjectBtn');
+  await expect(page.locator('#activeProjectName')).toHaveText('Проект 1');
+  expect(await records(page,'projects')).toHaveLength(1);
+  expect(await records(page,'docs')).toHaveLength(1);
 });

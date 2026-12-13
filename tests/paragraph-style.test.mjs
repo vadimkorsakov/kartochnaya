@@ -293,7 +293,7 @@ test('wide ordered columns, hanging indents, alignment, justify, fit metrics and
  assert.equal(engine.layout({...bullet,textMode:'vertical'}).rows[0].marker,undefined);
 });
 
-test('JSON, ZIP and IndexedDB v3 keep formatted records, canonical text and legacy fields',async()=>{
+test('JSON, ZIP and IndexedDB v4 keep formatted records, canonical text and legacy fields',async()=>{
  const before={id:'layer',type:'text',text:'• Keep 😀\nCurrent!',mobileList:'bullet',
   mobileListRawText:'Stale',mobileListRawTextRuns:[{start:0,end:1,style:{bold:true}}],
   textRuns:[{start:7,end:9,style:{baselineShift:'sub',textCase:'upper',underline:true}}]};

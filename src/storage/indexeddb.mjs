@@ -54,21 +54,33 @@ export function runStoreRequest(db, storeName, mode, operation, signal) {
   });
 }
 
-export function openDatabase({ indexedDB: factory, onBlocked, onVersionChange, onClose } = {}) {
+export function openDatabase({ indexedDB: factory, onCreated, onBlocked, onVersionChange, onClose } = {}) {
   return new Promise((resolve, reject) => {
     let request, settled = false;
     const fail = error => { if (!settled) { settled = true; reject(error); } };
     try {
       if (factory === undefined) factory = globalThis.indexedDB;
       if (!factory) throw new DOMException('IndexedDB is unavailable', 'InvalidStateError');
-      request = factory.open('kartochnaya_local_v1', 3);
-      request.onupgradeneeded = () => {
+      request = factory.open('kartochnaya_local_v1', 4);
+      let fresh = false;
+      request.onupgradeneeded = event => {
+        fresh = event?.oldVersion === 0;
         try {
           const db = request.result;
           if (!db.objectStoreNames.contains('docs')) db.createObjectStore('docs', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('fonts')) db.createObjectStore('fonts', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+          const cloudKeys = {
+            cloud_projects: ['clientId', 'accountId', 'projectId'],
+            cloud_catalog: ['clientId', 'accountId', 'projectId', 'docId', 'revisionId'],
+            cloud_thumbs: ['clientId', 'accountId', 'thumbFileId', 'revisionId'],
+            cloud_docs: ['clientId', 'accountId', 'projectId', 'docId', 'revisionId'],
+            cloud_fonts: ['clientId', 'accountId', 'sha256'],
+          };
+          for (const [name, keyPath] of Object.entries(cloudKeys)) {
+            if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath });
+          }
         } catch (error) {
           try { request.transaction?.abort(); } catch { /* Retain the upgrade error. */ }
           fail(error);
@@ -87,6 +99,7 @@ export function openDatabase({ indexedDB: factory, onBlocked, onVersionChange, o
         db.onversionchange = event => { db.close(); onVersionChange?.(event); };
         db.onclose = event => onClose?.(event);
         settled = true;
+        if (fresh) onCreated?.();
         resolve(db);
       };
     } catch (error) { fail(error); }

@@ -3,6 +3,7 @@ import { describeExchangeDiagnostic, exchangeDiagnosticLevel } from '../exchange
 import { createBrowserExchangeFonts } from '../exchange/adapters/browser-fonts.mjs';
 import { validateBrowserRaster } from '../exchange/adapters/browser-raster.mjs';
 import { robotoFallbacks } from '../exchange/font-fallback.mjs';
+import { installFigmaBatchExport } from './figma-batch-ui.mjs';
 
 function formatExchangeSize(bytes) {
   const mib = bytes / 1024 ** 2;
@@ -38,7 +39,18 @@ export function installFigmaExchange({
   const close = get('figmaExchangeClose');
   const cancel = get('figmaExchangeCancel');
   const confirm = get('figmaExchangeConfirm');
-  let active, pickerProjectId;
+  let active, pickerProjectId, batchBusy = false;
+  const batchExport = installFigmaBatchExport({
+    getProjects,
+    getProjectId,
+    getContext,
+    getFonts,
+    createExport,
+    download,
+    report,
+    isSingleOpActive: () => Boolean(active),
+    onActiveChange: busy => { batchBusy = Boolean(busy); },
+  });
   const current = session => active === session && !session.controller.signal.aborted;
   const item = (parent, tag, text) => {
     const node = document.createElement(tag);
@@ -140,7 +152,7 @@ export function installFigmaExchange({
   window.addEventListener('pagehide', dismiss);
 
   function openImport(file, projectId) {
-    if (active) { report('Завершите или отмените текущую операцию с Figma'); return; }
+    if (active || batchBusy) { report('Завершите или отмените текущую операцию с Figma'); return; }
     if (!canImport()) return;
     const session = reset('Импорт из Figma', 'Проверяем файл…');
     void prepareImport(file, session, projectId);
@@ -335,10 +347,11 @@ export function installFigmaExchange({
   return {
     openImport,
     chooseFile(projectId) {
-      if (active) return;
+      if (active || batchBusy) { report('Завершите или отмените текущую операцию с Figma'); return; }
       pickerProjectId = projectId;
       input.click();
     },
-    exportFile(source) { if (!active) void exportFile(source); else report('Операция с Figma уже открыта'); },
+    exportFile(source) { if (!active && !batchBusy) void exportFile(source); else report('Операция с Figma уже открыта'); },
+    openBatchExport: batchExport.open,
   };
 }

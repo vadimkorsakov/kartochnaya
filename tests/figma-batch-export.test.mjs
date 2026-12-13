@@ -22,6 +22,7 @@ import {
 } from '../src/editor/figma-batch-source.mjs';
 import {
   BATCH_DOC_STATUS,
+  BATCH_HISTORY_MAX_JOBS,
   createEmptyBatchHistory,
   getDocumentArchiveState,
   getUnconfirmedDocumentIds,
@@ -47,6 +48,7 @@ import {
   deriveRevisionId,
   planBatchParts,
   prepareBatchDocuments,
+  releaseAssembledParts,
   sanitizeArchiveFileName,
 } from '../src/editor/figma-batch-exporter.mjs';
 
@@ -680,7 +682,7 @@ test('export history journal, download vs confirmed import separation, and stric
   const applied1 = applyFigmaBatchReport(history, validReport, '2026-12-13T12:10:00.000Z');
   history = saveBatchHistory(applied1.history, storage);
   assert.equal(applied1.appliedCount, 2);
-  assert.deepEqual(applied1.summary, { imported: 1, skipped: 0, failed: 1, unknown: 0 });
+  assert.deepEqual(applied1.summary, { imported: 1, skipped: 0, skippedExisting: 0, failed: 1, unknown: 0 });
   assert.deepEqual(applied1.retryDocumentIds, ['d2']);
   assert.equal(
     getDocumentArchiveState(history, 'p1', 'd1', { updatedAt: '2026-12-13T11:00:00.000Z' }).state,
@@ -702,4 +704,160 @@ test('export history journal, download vs confirmed import separation, and stric
     getDocumentArchiveState(history, 'p1', 'd1', { updatedAt: '2026-12-13T14:00:00.000Z' }).state,
     'changed-since-confirmed',
   );
+});
+
+test('P1 strict skip reason: exact-duplicate confirms, existing-document-skipped and missing reason stay unconfirmed', () => {
+  const storage = makeMemoryStorage();
+  let history = recordBuiltJob(createEmptyBatchHistory(), {
+    jobId: 'job-skip-check',
+    projectId: 'p1',
+    projectName: 'Проект 1',
+    createdAt: '2026-12-13T12:00:00.000Z',
+    groupingMode: 'week',
+    partIndex: 1,
+    partCount: 1,
+    fileName: 'p1.kartobatch',
+    documents: [
+      { docIndex: 0, documentId: 'd-exact', title: 'Точный дубликат', kind: 'card', isSeries: false, slideCount: 1, revisionId: 'rev-1', contentFingerprint: '1'.repeat(64), updatedAt: '2026-12-13T10:00:00.000Z', partIndex: 1 },
+      { docIndex: 1, documentId: 'd-existing', title: 'Новая ревизия пропущена', kind: 'card', isSeries: false, slideCount: 1, revisionId: 'rev-2', contentFingerprint: '2'.repeat(64), updatedAt: '2026-12-13T11:00:00.000Z', partIndex: 1 },
+      { docIndex: 2, documentId: 'd-noreason', title: 'Без причины пропуска', kind: 'card', isSeries: false, slideCount: 1, revisionId: 'rev-3', contentFingerprint: '3'.repeat(64), updatedAt: '2026-12-13T11:30:00.000Z', partIndex: 1 },
+    ],
+  });
+
+  const validated = parseAndValidateFigmaReport(JSON.stringify({
+    jobId: 'job-skip-check',
+    projectId: 'p1',
+    status: 'completed',
+    documents: [
+      { docIndex: 0, documentId: 'd-exact', revisionId: 'rev-1', outcome: 'skipped', reason: 'exact-duplicate' },
+      { docIndex: 1, documentId: 'd-existing', revisionId: 'rev-2', outcome: 'skipped', reason: 'existing-document-skipped' },
+      { docIndex: 2, documentId: 'd-noreason', revisionId: 'rev-3', outcome: 'skipped' },
+    ],
+  }), history);
+
+  const applied = applyFigmaBatchReport(history, validated, '2026-12-13T12:05:00.000Z');
+  history = saveBatchHistory(applied.history, storage);
+  assert.deepEqual(applied.summary, { imported: 0, skipped: 1, skippedExisting: 1, failed: 0, unknown: 1 });
+  assert.deepEqual(applied.retryDocumentIds.sort(), ['d-existing', 'd-noreason']);
+
+  assert.equal(getDocumentArchiveState(history, 'p1', 'd-exact', { updatedAt: '2026-12-13T10:00:00.000Z' }).state, 'confirmed-current');
+  assert.equal(getDocumentArchiveState(history, 'p1', 'd-existing', { updatedAt: '2026-12-13T11:00:00.000Z' }).state, 'pending-confirmation');
+  assert.equal(getDocumentArchiveState(history, 'p1', 'd-noreason', { updatedAt: '2026-12-13T11:30:00.000Z' }).state, 'pending-confirmation');
+
+  const docsForFilter = [
+    { documentId: 'd-exact', projectId: 'p1', title: 'Точный дубликат', kind: 'card', isSeries: false, slideCount: 1, createdAt: '2026-12-13T10:00:00.000Z', updatedAt: '2026-12-13T10:00:00.000Z' },
+    { documentId: 'd-existing', projectId: 'p1', title: 'Новая ревизия пропущена', kind: 'card', isSeries: false, slideCount: 1, createdAt: '2026-12-13T11:00:00.000Z', updatedAt: '2026-12-13T11:00:00.000Z' },
+    { documentId: 'd-noreason', projectId: 'p1', title: 'Без причины пропуска', kind: 'card', isSeries: false, slideCount: 1, createdAt: '2026-12-13T11:30:00.000Z', updatedAt: '2026-12-13T11:30:00.000Z' },
+  ];
+  const remaining = filterBatchDocuments(docsForFilter, { mode: FILTER_MODES.NEW_AND_CHANGED }, history);
+  assert.deepEqual(remaining.items.map(d => d.documentId).sort(), ['d-existing', 'd-noreason']);
+});
+
+test('P2 memory budget defers overflow documents and releases buffers on assemble, download/release, and cancel', async () => {
+  const project = { id: 'proj-mem', name: 'Память' };
+  const docs = [
+    makeDoc({ id: 'm1', projectId: 'proj-mem', title: 'Карточка 1' }),
+    makeDoc({ id: 'm2', projectId: 'proj-mem', title: 'Карточка 2' }),
+    makeDoc({ id: 'm3', projectId: 'proj-mem', title: 'Карточка 3' }),
+  ];
+  const { db } = await openFakeDb(3, dbInst => {
+    dbInst.createObjectStore('docs', { keyPath: 'id' });
+    dbInst.createObjectStore('projects', { keyPath: 'id' });
+  }, [project], docs);
+
+  const source = createLocalBatchSource({ getProjects: () => [project], getContext: () => ({ db }), getFonts: () => [] });
+  const selected = await source.listDocuments('proj-mem');
+
+  // Measure single doc size, set memory budget to hold 1 doc and defer 2 docs
+  const probe = await testCreateExport(undefined, true, docs[0]);
+  const budget = Math.floor(probe.bytes.byteLength * 1.5);
+  const prep = await prepareBatchDocuments({
+    source,
+    project,
+    selectedDocs: selected,
+    createExport: testCreateExport,
+    memoryBudgetBytes: budget,
+  });
+  assert.equal(prep.memoryLimitReached, true);
+  assert.equal(prep.readyItems.length, 1);
+  assert.equal(prep.deferredItems.length, 2);
+  assert.equal(prep.deferredItems[0].status, DOC_PREP_STATUS.DEFERRED);
+
+  // Assembling with releaseInputs: true clears kartofxBytes on readyItems and omits them from sourceDocs
+  const { parts } = assembleBatchParts({
+    project,
+    preparedReadyItems: prep.readyItems,
+    releaseInputs: true,
+    jobIdPrefix: 'mem-job',
+  });
+  assert.equal(prep.readyItems[0].kartofxBytes, null);
+  assert.equal('kartofxBytes' in parts[0].sourceDocs[0], false);
+  assert.ok(parts[0].bytes instanceof Uint8Array);
+
+  // Releasing assembled parts clears part.bytes
+  releaseAssembledParts(parts);
+  assert.equal(parts[0].bytes, null);
+
+  // Cancellation releases already-prepared readyItems
+  const ac = new AbortController();
+  const cancelled = await prepareBatchDocuments({
+    source,
+    project,
+    selectedDocs: selected,
+    signal: ac.signal,
+    async createExport(signal, allSlides, snapshot) {
+      const res = await testCreateExport(signal, allSlides, snapshot);
+      if (snapshot.id === 'm1') ac.abort();
+      return res;
+    },
+  });
+  assert.equal(cancelled.cancelled, true);
+  assert.equal(cancelled.readyItems.length, 0);
+  assert.equal(cancelled.accumulatedBytes, 0);
+
+  db.close();
+});
+
+test('history eviction never treats evicted or cleared records as confirmed', () => {
+  const storage = makeMemoryStorage();
+  let history = createEmptyBatchHistory();
+  for (let i = 0; i < BATCH_HISTORY_MAX_JOBS + 5; i++) {
+    const jobId = `evict-job-${i}`;
+    history = recordBuiltJob(history, {
+      jobId,
+      projectId: 'p-evict',
+      projectName: 'Проект',
+      createdAt: `2026-12-13T12:${String(i % 60).padStart(2, '0')}:00.000Z`,
+      groupingMode: 'week',
+      partIndex: 1,
+      partCount: 1,
+      fileName: `p-${i}.kartobatch`,
+      documents: [{
+        docIndex: 0,
+        documentId: `doc-${i}`,
+        title: `Док ${i}`,
+        kind: 'card',
+        isSeries: false,
+        slideCount: 1,
+        revisionId: `rev-${i}`,
+        contentFingerprint: String(i).padStart(64, '0'),
+        updatedAt: '2026-12-13T10:00:00.000Z',
+        partIndex: 1,
+      }],
+    });
+    const rep = parseAndValidateFigmaReport(JSON.stringify({
+      jobId,
+      projectId: 'p-evict',
+      status: 'completed',
+      documents: [{ docIndex: 0, documentId: `doc-${i}`, revisionId: `rev-${i}`, outcome: 'imported' }],
+    }), history);
+    history = saveBatchHistory(applyFigmaBatchReport(history, rep).history, storage);
+  }
+
+  assert.equal(history.jobs.length, BATCH_HISTORY_MAX_JOBS);
+  // Earliest doc-0 was evicted -> must return 'never', never 'confirmed-current'
+  assert.equal(getDocumentArchiveState(history, 'p-evict', 'doc-0', { updatedAt: '2026-12-13T10:00:00.000Z' }).state, 'never');
+  // Latest doc is still confirmed
+  const lastIdx = BATCH_HISTORY_MAX_JOBS + 4;
+  assert.equal(getDocumentArchiveState(history, 'p-evict', `doc-${lastIdx}`, { updatedAt: '2026-12-13T10:00:00.000Z' }).state, 'confirmed-current');
 });

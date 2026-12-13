@@ -16,6 +16,49 @@ import {
 
 const UNSAFE_FILENAME_RE = /[<>:"/\\|?*\u0000-\u001f]/g;
 const CONSERVATIVE_ZIP_CONTAINER_MARGIN = 4 * 1024 * 1024;
+const MiB = 1024 ** 2;
+
+export const BATCH_MEMORY_BUDGET = Object.freeze({
+  desktopBytes: 64 * MiB,
+  mobileBytes: 24 * MiB,
+});
+
+export function resolveBatchMemoryBudget() {
+  try {
+    const devMem = typeof navigator !== 'undefined' ? Number(navigator.deviceMemory) : NaN;
+    if (Number.isFinite(devMem) && devMem > 0 && devMem <= 4) {
+      return BATCH_MEMORY_BUDGET.mobileBytes;
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      if (window.matchMedia('(max-width: 760px), (pointer: coarse)').matches) {
+        return BATCH_MEMORY_BUDGET.mobileBytes;
+      }
+    }
+  } catch {
+    // Non-browser environment.
+  }
+  return BATCH_MEMORY_BUDGET.desktopBytes;
+}
+
+export function releasePreparedItems(items) {
+  if (!Array.isArray(items)) return;
+  for (const item of items) {
+    if (item && typeof item === 'object' && 'kartofxBytes' in item) {
+      item.kartofxBytes = null;
+    }
+  }
+}
+
+export function releaseAssembledParts(parts) {
+  if (!Array.isArray(parts)) return;
+  for (const part of parts) {
+    if (!part || typeof part !== 'object') continue;
+    part.bytes = null;
+    if (Array.isArray(part.sourceDocs)) {
+      releasePreparedItems(part.sourceDocs);
+    }
+  }
+}
 
 export function deriveRevisionId(contentFingerprint) {
   return 'rev-' + String(contentFingerprint).slice(0, 12);
@@ -117,11 +160,13 @@ export const DOC_PREP_STATUS = Object.freeze({
   WARNING: 'warning',
   ERROR: 'error',
   OVERSIZED: 'oversized',
+  DEFERRED: 'deferred',
   CANCELLED: 'cancelled',
 });
 
 /**
  * Sequentially reads saved snapshots from `source`, exports each whole document via `createExport`,
+ * enforces a bounded per-run RAM budget (deferring remaining documents to a follow-up group),
  * validates `.kartofx` limits, computes canonical `contentFingerprint` and per-date `calendar` keys,
  * and discards raw snapshots immediately to keep memory bounded.
  */
@@ -134,12 +179,16 @@ export async function prepareBatchDocuments({
   signal,
   onProgress,
   packageBytesLimit = BATCH_LIMITS.packageBytes,
+  memoryBudgetBytes = resolveBatchMemoryBudget(),
 }) {
   const items = [];
   const readyItems = [];
   const failedItems = [];
+  const deferredItems = [];
   const total = selectedDocs.length;
   let cancelled = false;
+  let memoryLimitReached = false;
+  let accumulatedBytes = 0;
 
   for (let i = 0; i < total; i++) {
     const docMeta = selectedDocs[i];
@@ -249,6 +298,27 @@ export async function prepareBatchDocuments({
         continue;
       }
 
+      // Enforce per-operation memory budget without deadlocking the first valid document.
+      if (readyItems.length > 0 && memoryBudgetBytes > 0 && accumulatedBytes + exportResult.bytes.byteLength > memoryBudgetBytes) {
+        memoryLimitReached = true;
+        for (let rest = i; rest < total; rest++) {
+          const rem = selectedDocs[rest];
+          const deferred = {
+            documentId: rem.documentId,
+            title: rem.title,
+            kind: rem.kind,
+            isSeries: rem.isSeries,
+            slideCount: rem.slideCount,
+            status: DOC_PREP_STATUS.DEFERRED,
+            diagnostics: [{ severity: 'info', code: 'batch-export.memory-budget-deferred', path: '/document' }],
+            message: 'Отложено для следующей группы выгрузки по лимиту памяти.',
+          };
+          items.push(deferred);
+          deferredItems.push(deferred);
+        }
+        break;
+      }
+
       const decoded = decodeExchange(exportResult.bytes, { limits: FIGMA_EXCHANGE_LIMITS });
       const contentFingerprint = computeContentFingerprint(decoded.value);
       const revisionId = deriveRevisionId(contentFingerprint);
@@ -274,6 +344,7 @@ export async function prepareBatchDocuments({
         status: hasWarnings ? DOC_PREP_STATUS.WARNING : DOC_PREP_STATUS.READY,
         diagnostics,
       };
+      accumulatedBytes += exportResult.bytes.byteLength;
       items.push(ready);
       readyItems.push(ready);
     } catch (error) {
@@ -310,8 +381,23 @@ export async function prepareBatchDocuments({
     }
   }
 
+  if (cancelled) {
+    releasePreparedItems(readyItems);
+    readyItems.length = 0;
+    accumulatedBytes = 0;
+  }
+
   onProgress?.({ index: total, total, documentId: null, title: '' });
-  return { cancelled, items, readyItems, failedItems };
+  return {
+    cancelled,
+    memoryLimitReached,
+    memoryBudgetBytes,
+    accumulatedBytes,
+    items,
+    readyItems,
+    failedItems,
+    deferredItems,
+  };
 }
 
 export function assembleBatchParts({
@@ -323,6 +409,7 @@ export function assembleBatchParts({
   limits = BATCH_LIMITS,
   jobIdPrefix,
   createdAt = new Date().toISOString(),
+  releaseInputs = true,
 }) {
   const planned = planBatchParts(preparedReadyItems, limits);
   const partCount = planned.length;
@@ -360,6 +447,24 @@ export function assembleBatchParts({
       })),
     });
 
+    const compactDocs = part.docs.map(doc => ({
+      documentId: doc.documentId,
+      title: doc.title,
+      kind: doc.kind,
+      sourceKind: doc.sourceKind ?? doc.kind,
+      isSeries: doc.isSeries,
+      slideCount: doc.slideCount,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+      revisionId: doc.revisionId,
+      contentFingerprint: doc.contentFingerprint,
+      diagnostics: doc.diagnostics,
+    }));
+
+    if (releaseInputs) {
+      releasePreparedItems(part.docs);
+    }
+
     parts.push({
       partIndex,
       partCount,
@@ -370,7 +475,7 @@ export function assembleBatchParts({
       stats: built.stats,
       documentCount: part.docs.length,
       slideCount: part.slideCount,
-      sourceDocs: part.docs,
+      sourceDocs: compactDocs,
     });
   }
 

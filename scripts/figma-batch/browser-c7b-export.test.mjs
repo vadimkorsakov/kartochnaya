@@ -115,10 +115,25 @@ try {
   assert.equal(await page.locator('#homeFigmaBatchExportBtn').isVisible(), true);
   assert.match(await page.locator('#homeFigmaBatchExportBtn').textContent(), /Бэкап в Figma/);
 
-  // 4. Open Batch Export dialog
+  // 4. Open Batch Export dialog and verify P3 single dark scrollbar layout
   await page.locator('#homeFigmaBatchExportBtn').click();
   await page.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
   assert.match(await page.locator('#figmaBatchExportDialog').textContent(), /Экспортируются сохранённые версии документов/);
+  const scrollMetrics = await page.locator('#figmaBatchExportDialog').evaluate(dialog => {
+    const dialogStyle = getComputedStyle(dialog);
+    const contentStyle = getComputedStyle(dialog.querySelector('.backup-content'));
+    const statusStyle = getComputedStyle(dialog.querySelector('.backup-status'));
+    return {
+      colorScheme: dialogStyle.colorScheme,
+      dialogOverflow: dialogStyle.overflow,
+      contentOverflowY: contentStyle.overflowY,
+      statusOverflowY: statusStyle.overflowY,
+    };
+  });
+  assert.match(scrollMetrics.colorScheme, /dark/);
+  assert.equal(scrollMetrics.dialogOverflow, 'hidden');
+  assert.equal(scrollMetrics.contentOverflowY, 'auto');
+  assert.equal(scrollMetrics.statusOverflowY, 'hidden');
 
   // Default shows cards only (2 items)
   assert.equal(await page.locator('#figmaBatchList .fb-item').count(), 2);
@@ -148,9 +163,12 @@ try {
   assert.match(await page.locator('#figmaBatchResultsSummary').textContent(), /Сформировано архивов: 1 · Документов: 4 · Холстов: 5/);
 
   const dlPromise = page.waitForEvent('download');
-  await page.locator('#figmaBatchPartsList button').first().click();
+  const dlBtn = page.locator('#figmaBatchPartsList button').first();
+  await dlBtn.click();
   const download = await dlPromise;
   assert.match(download.suggestedFilename(), /\.kartobatch$/);
+  assert.equal(await dlBtn.isDisabled(), true);
+  assert.match(await dlBtn.textContent(), /память освобождена/);
   const dlStream = await download.createReadStream();
   const chunks = [];
   for await (const chunk of dlStream) chunks.push(chunk);

@@ -8,6 +8,7 @@ export const BATCH_DOC_STATUS = Object.freeze({
   DOWNLOADED: 'downloaded',
   IMPORTED: 'imported',
   SKIPPED: 'skipped',
+  SKIPPED_EXISTING: 'skipped-existing',
   FAILED: 'failed',
   UNKNOWN: 'unknown',
 });
@@ -16,7 +17,8 @@ export const BATCH_DOC_STATUS_LABELS = Object.freeze({
   [BATCH_DOC_STATUS.BUILT]: 'Пакет сформирован (импорт в Figma не подтверждён)',
   [BATCH_DOC_STATUS.DOWNLOADED]: 'Файл скачан (импорт в Figma не подтверждён)',
   [BATCH_DOC_STATUS.IMPORTED]: 'Импорт в Figma подтверждён',
-  [BATCH_DOC_STATUS.SKIPPED]: 'Пропущен в Figma как существующий',
+  [BATCH_DOC_STATUS.SKIPPED]: 'Подтверждён в Figma (точный дубликат)',
+  [BATCH_DOC_STATUS.SKIPPED_EXISTING]: 'Пропущен политикой skip-existing (новая ревизия не выгружена)',
   [BATCH_DOC_STATUS.FAILED]: 'Ошибка импорта в Figma',
   [BATCH_DOC_STATUS.UNKNOWN]: 'Результат импорта неизвестен',
 });

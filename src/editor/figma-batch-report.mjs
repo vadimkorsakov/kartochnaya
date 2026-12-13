@@ -18,9 +18,16 @@ function isPlainRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function mapOutcomeToDocStatus(outcome) {
+function mapOutcomeToDocStatus(outcome, reason) {
   if (outcome === 'imported') return BATCH_DOC_STATUS.IMPORTED;
-  if (outcome === 'skipped') return BATCH_DOC_STATUS.SKIPPED;
+  if (outcome === 'skipped') {
+    // Only an explicit `exact-duplicate` confirms that this exact revision is already in Figma.
+    if (reason === 'exact-duplicate') return BATCH_DOC_STATUS.SKIPPED;
+    // `existing-document-skipped` means Figma only has an older revision; the new revision was NOT imported.
+    if (reason === 'existing-document-skipped') return BATCH_DOC_STATUS.SKIPPED_EXISTING;
+    // Conservative fallback when skip reason is absent or ambiguous.
+    return BATCH_DOC_STATUS.UNKNOWN;
+  }
   if (outcome === 'failed') return BATCH_DOC_STATUS.FAILED;
   return BATCH_DOC_STATUS.UNKNOWN;
 }
@@ -136,13 +143,20 @@ export function parseAndValidateFigmaReport(rawInput, history) {
         String(entry.outcome),
       );
     }
+    if (entry.reason !== undefined && (typeof entry.reason !== 'string' || entry.reason.length > 100)) {
+      throw new BatchReportError(
+        'report.reason',
+        `Некорректная причина пропуска/действия для документа ${expectedDoc.documentId} в отчёте.`,
+      );
+    }
 
     normalizedDocs.push({
       docIndex: entry.docIndex,
       documentId: entry.documentId,
       revisionId: entry.revisionId,
       outcome: entry.outcome,
-      status: mapOutcomeToDocStatus(entry.outcome),
+      reason: entry.reason,
+      status: mapOutcomeToDocStatus(entry.outcome, entry.reason),
       diagnosticsSummary: formatDocDiagnosticsSummary(entry.diagnostics),
     });
   }
@@ -160,7 +174,7 @@ export function applyFigmaBatchReport(history, validatedReport, appliedAt = new 
   const byIndex = new Map(validatedReport.documents.map(doc => [doc.docIndex, doc]));
   let appliedCount = 0;
   let unchangedCount = 0;
-  const summary = { imported: 0, skipped: 0, failed: 0, unknown: 0 };
+  const summary = { imported: 0, skipped: 0, skippedExisting: 0, failed: 0, unknown: 0 };
   const retryDocumentIds = [];
 
   const updatedJobs = jobs.map(job => {
@@ -172,7 +186,10 @@ export function applyFigmaBatchReport(history, validatedReport, appliedAt = new 
       if (!incoming) {
         if (doc.status === BATCH_DOC_STATUS.IMPORTED) summary.imported++;
         else if (doc.status === BATCH_DOC_STATUS.SKIPPED) summary.skipped++;
-        else if (doc.status === BATCH_DOC_STATUS.FAILED) {
+        else if (doc.status === BATCH_DOC_STATUS.SKIPPED_EXISTING) {
+          summary.skippedExisting++;
+          retryDocumentIds.push(doc.documentId);
+        } else if (doc.status === BATCH_DOC_STATUS.FAILED) {
           summary.failed++;
           retryDocumentIds.push(doc.documentId);
         } else {
@@ -184,7 +201,10 @@ export function applyFigmaBatchReport(history, validatedReport, appliedAt = new 
 
       if (incoming.status === BATCH_DOC_STATUS.IMPORTED) summary.imported++;
       else if (incoming.status === BATCH_DOC_STATUS.SKIPPED) summary.skipped++;
-      else if (incoming.status === BATCH_DOC_STATUS.FAILED) {
+      else if (incoming.status === BATCH_DOC_STATUS.SKIPPED_EXISTING) {
+        summary.skippedExisting++;
+        retryDocumentIds.push(doc.documentId);
+      } else if (incoming.status === BATCH_DOC_STATUS.FAILED) {
         summary.failed++;
         retryDocumentIds.push(doc.documentId);
       } else {

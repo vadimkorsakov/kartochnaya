@@ -88,6 +88,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
   let waiter: PendingWaiter | undefined;
   let lastReportJson = '';
   let lastReportFileName = 'kartochnaya-batch-report.json';
+  let summarySource: 'none' | 'run' | 'preview-skipped' = 'none';
 
   const send = (body: CommandBody) => {
     bridge.sendMessage(activeReqId, outSeq++, body);
@@ -206,10 +207,71 @@ export function initBatchUi(bridge: BatchUiBridge) {
     );
 
     previewBox.hidden = false;
-    if (!counts.newCount && !counts.newRevisionCount && !counts.retryCount) {
-      bridge.setStatus('Все документы пакета уже находятся в этом файле Figma (дубликаты пропущены).');
+    const toImportCount = counts.newCount + counts.newRevisionCount + counts.retryCount;
+    if (toImportCount === 0) {
+      let skipStatusText: string;
+      if (counts.skippedDuplicateCount > 0 && counts.skippedExistingCount === 0) {
+        skipStatusText = 'Все документы пакета уже находятся в этом файле Figma в той же ревизии (точные дубликаты пропущены).';
+      } else if (counts.skippedDuplicateCount === 0 && counts.skippedExistingCount > 0) {
+        skipStatusText = 'Все документы пакета пропущены политикой «Пропускать любые ранее выгруженные документы» (новые ревизии не импортированы).';
+      } else {
+        skipStatusText = 'Все документы пакета пропущены: часть как точные дубликаты, часть — по политике «Пропускать любые ранее выгруженные документы» (новые ревизии не импортированы).';
+      }
+      if (summarySource !== 'run') {
+        bridge.setStatus(skipStatusText);
+        if (bindingStatus === 'matched' && manifest.documents.length > 0) {
+          const skippedDocReports = manifest.documents.map((doc, idx) => ({
+            docIndex: idx,
+            documentId: doc.documentId,
+            title: doc.title,
+            revisionId: doc.revisionId,
+            outcome: 'skipped',
+            reason: lastPreview!.items[idx].reason,
+          }));
+          const skippedSummaryMsg = [
+            'Импорт не требовался (0 документов к импорту)',
+            ...(counts.skippedDuplicateCount ? [`Точных дубликатов: ${counts.skippedDuplicateCount}`] : []),
+            ...(counts.skippedExistingCount ? [`Пропущено существующих без обновления: ${counts.skippedExistingCount}`] : []),
+          ].join(' · ');
+          const skippedReport = {
+            jobId: manifest.jobId,
+            projectId: manifest.project.id,
+            status: 'completed',
+            elapsedMs: 0,
+            counts: {
+              imported: 0,
+              skipped: manifest.documents.length,
+              skippedDuplicate: counts.skippedDuplicateCount,
+              skippedExisting: counts.skippedExistingCount,
+              failed: 0,
+              framesCreated: 0,
+            },
+            documents: skippedDocReports,
+            diagnostics: [],
+            metrics: [],
+          };
+          lastReportJson = JSON.stringify(skippedReport, null, 2);
+          lastReportFileName = `kartochnaya-batch-${manifest.jobId}.json`;
+          reportText.value = lastReportJson;
+          summaryText.textContent = skippedSummaryMsg;
+          reportStatus.hidden = true;
+          summaryBox.hidden = false;
+          summarySource = 'preview-skipped';
+        } else {
+          summaryBox.hidden = true;
+          lastReportJson = '';
+          summarySource = 'none';
+        }
+      }
     } else {
-      bridge.setStatus('Пакет проверен. Нажмите «Импортировать пакет».');
+      if (summarySource === 'preview-skipped') {
+        summaryBox.hidden = true;
+        lastReportJson = '';
+        summarySource = 'none';
+      }
+      if (summarySource !== 'run') {
+        bridge.setStatus('Пакет проверен. Нажмите «Импортировать пакет».');
+      }
     }
     renderControls();
   };
@@ -252,6 +314,8 @@ export function initBatchUi(bridge: BatchUiBridge) {
     cancelRequested = false;
     loaded = undefined;
     lastPreview = undefined;
+    summarySource = 'none';
+    lastReportJson = '';
     summaryBox.hidden = true;
     previewBox.hidden = true;
     pickedName.textContent = picked.name;
@@ -489,7 +553,13 @@ export function initBatchUi(bridge: BatchUiBridge) {
       'stopped-on-error': 'Пакет остановлен на ошибке документа',
       failed: 'Пакетный импорт не выполнен',
     };
-    const msg = `${statusLabels[summary.status]} · Импортировано: ${summary.imported} · Пропущено: ${skippedCount} · Ошибок: ${summary.failed} · Фреймов: ${summary.framesCreated}`;
+    const skippedDuplicate = docReports.filter(d => d.outcome === 'skipped' && d.reason === 'exact-duplicate').length;
+    const skippedExisting = docReports.filter(d => d.outcome === 'skipped' && d.reason === 'existing-document-skipped').length;
+    const skipParts = [
+      `Пропущено: ${skippedCount}`,
+      ...(skippedExisting ? [`(дубликатов: ${skippedDuplicate}, существующих без обновления: ${skippedExisting})`] : []),
+    ].join(' ');
+    const msg = `${statusLabels[summary.status]} · Импортировано: ${summary.imported} · ${skipParts} · Ошибок: ${summary.failed} · Фреймов: ${summary.framesCreated}`;
     bridge.setStatus(msg, summary.status === 'failed' || summary.status === 'stopped-on-error');
     summaryText.textContent = msg;
 
@@ -501,6 +571,8 @@ export function initBatchUi(bridge: BatchUiBridge) {
       counts: {
         imported: summary.imported,
         skipped: skippedCount,
+        skippedDuplicate,
+        skippedExisting,
         failed: summary.failed,
         framesCreated: summary.framesCreated,
       },
@@ -511,6 +583,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
     lastReportJson = JSON.stringify(fullReport, null, 2);
     lastReportFileName = `kartochnaya-batch-${summary.jobId}.json`;
     reportText.value = lastReportJson;
+    summarySource = 'run';
     summaryBox.hidden = false;
   }
 
@@ -540,7 +613,10 @@ export function initBatchUi(bridge: BatchUiBridge) {
   });
   groupingSelect.addEventListener('change', () => renderPreview());
   policySelect.addEventListener('change', () => {
-    if (loaded && !running && !reading) void requestInspect();
+    if (loaded && !running && !reading) {
+      summarySource = 'none';
+      void requestInspect();
+    }
   });
   bindConfirm.addEventListener('change', renderControls);
   runBtn.addEventListener('click', () => void runBatch());

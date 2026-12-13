@@ -4,6 +4,9 @@ import {
   assembleBatchParts,
   DOC_PREP_STATUS,
   prepareBatchDocuments,
+  releaseAssembledParts,
+  releasePreparedItems,
+  resolveBatchMemoryBudget,
 } from './figma-batch-exporter.mjs';
 import {
   FILTER_MODES,
@@ -31,7 +34,13 @@ const BUTTON_ID = 'homeFigmaBatchExportBtn';
 const DIALOG_ID = 'figmaBatchExportDialog';
 
 const BATCH_CSS = `
-#${DIALOG_ID} { width: min(860px, calc(100% - 24px)); height: min(760px, calc(100dvh - 24px)); }
+#${DIALOG_ID} { color-scheme: dark; width: min(860px, calc(100% - 24px)); height: min(760px, calc(100dvh - 24px)); overflow: hidden; }
+#${DIALOG_ID} .backup-content { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #6a5f82 #201e29; }
+#${DIALOG_ID} .backup-content::-webkit-scrollbar { width: 8px; height: 8px; }
+#${DIALOG_ID} .backup-content::-webkit-scrollbar-track { background: #201e29; border-radius: 999px; }
+#${DIALOG_ID} .backup-content::-webkit-scrollbar-thumb { background: #6a5f82; border-radius: 999px; border: 2px solid #201e29; }
+#${DIALOG_ID} .backup-content::-webkit-scrollbar-thumb:hover { background: #8577a3; }
+#${DIALOG_ID} .backup-status { overflow: hidden; max-height: none; min-height: 0; padding: 8px 24px; }
 #${DIALOG_ID} .fb-notice { margin: 0 0 12px; padding: 10px 12px; border: 1px solid #594b72; border-radius: 10px; background: #22202d; color: #e8defc; font-size: 13px; }
 #${DIALOG_ID} .fb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin-bottom: 10px; }
 #${DIALOG_ID} .fb-field { display: grid; gap: 4px; min-width: 0; }
@@ -42,7 +51,7 @@ const BATCH_CSS = `
 #${DIALOG_ID} .fb-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
 #${DIALOG_ID} .fb-toolbar .btn { min-height: 36px; padding: 6px 10px; }
 #${DIALOG_ID} .fb-counter { margin-left: auto; font-size: 13px; font-weight: 600; color: #e2d4ff; }
-#${DIALOG_ID} .fb-list { list-style: none; padding: 0; margin: 0; border: 1px solid #484554; border-radius: 10px; overflow: hidden; }
+#${DIALOG_ID} .fb-list { list-style: none; padding: 0; margin: 0; border: 1px solid #484554; border-radius: 10px; overflow: visible; }
 #${DIALOG_ID} .fb-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-bottom: 1px solid #3c3948; }
 #${DIALOG_ID} .fb-item:last-child { border-bottom: 0; }
 #${DIALOG_ID} .fb-item label { display: flex; gap: 10px; align-items: flex-start; width: 100%; min-height: 0; cursor: pointer; }
@@ -65,6 +74,7 @@ const BATCH_CSS = `
 #${DIALOG_ID} .fb-diag-list { margin: 8px 0 0; padding-left: 18px; font-size: 12px; color: #e2d9f5; }
 @media (max-width: 640px) {
   #${DIALOG_ID} { width: calc(100% - 12px); height: calc(100dvh - 12px); }
+  #${DIALOG_ID} .backup-status { padding: 8px 12px; }
   #${DIALOG_ID} .fb-grid { grid-template-columns: 1fr; }
   #${DIALOG_ID} .fb-counter { margin-left: 0; width: 100%; }
   #${DIALOG_ID} .fb-toolbar .btn { flex: 1 1 auto; }
@@ -120,6 +130,10 @@ function el(tag, attrs = {}, text = '') {
 }
 
 function describeArchiveBadge(archiveState) {
+  if (archiveState?.state !== 'confirmed-current' &&
+      archiveState?.lastAttempt?.status === BATCH_DOC_STATUS.SKIPPED_EXISTING) {
+    return { text: 'Пропущен политикой (новая ревизия не выгружена)', cls: 'fb-badge fb-badge-warn' };
+  }
   switch (archiveState?.state) {
     case 'confirmed-current':
       return { text: 'Подтверждён в Figma', cls: 'fb-badge fb-badge-ok' };
@@ -277,6 +291,12 @@ export function installFigmaBatchExport({
           <h3>Готовые архивы .kartobatch</h3>
           <p id="figmaBatchResultsSummary"></p>
           <ul id="figmaBatchPartsList" class="fb-parts"></ul>
+          <div id="figmaBatchDeferredBox" class="fb-notice" hidden>
+            <span id="figmaBatchDeferredText"></span>
+            <div class="fb-toolbar">
+              <button type="button" class="btn btn-primary" id="figmaBatchContinueDeferredBtn">Продолжить оставшиеся</button>
+            </div>
+          </div>
           <details id="figmaBatchWarningsDetails" hidden>
             <summary id="figmaBatchWarningsSummary">Предупреждения совместимости</summary>
             <ul id="figmaBatchWarningsList" class="fb-diag-list"></ul>
@@ -331,6 +351,9 @@ export function installFigmaBatchExport({
   const resultsSection = byId('figmaBatchResultsSection');
   const resultsSummaryEl = byId('figmaBatchResultsSummary');
   const partsListEl = byId('figmaBatchPartsList');
+  const deferredBox = byId('figmaBatchDeferredBox');
+  const deferredText = byId('figmaBatchDeferredText');
+  const continueDeferredBtn = byId('figmaBatchContinueDeferredBtn');
   const warningsDetails = byId('figmaBatchWarningsDetails');
   const warningsSummary = byId('figmaBatchWarningsSummary');
   const warningsList = byId('figmaBatchWarningsList');
@@ -349,9 +372,19 @@ export function installFigmaBatchExport({
   let history = loadBatchHistory();
   let pendingPartial = null;
   let generatedParts = [];
+  let deferredDocIds = [];
   let lastRetryIds = [];
 
   const isOpen = () => Boolean(session) && dialog.open;
+
+  function releaseMemoryBuffers() {
+    releaseAssembledParts(generatedParts);
+    generatedParts = [];
+    if (pendingPartial?.prep?.readyItems) {
+      releasePreparedItems(pendingPartial.prep.readyItems);
+    }
+    pendingPartial = null;
+  }
 
   function setStatus(text, progressDone = null, progressTotal = null) {
     statusEl.textContent = text;
@@ -492,7 +525,7 @@ export function installFigmaBatchExport({
     }
   }
 
-  function finalizeParts(project, readyItems, failedSkippedCount = 0) {
+  function finalizeParts(project, readyItems, failedSkippedCount = 0, deferredItems = [], memoryBudgetBytes = resolveBatchMemoryBudget()) {
     try {
       const timeZone = detectUserTimeZone();
       const { parts } = assembleBatchParts({
@@ -500,8 +533,10 @@ export function installFigmaBatchExport({
         preparedReadyItems: readyItems,
         groupingMode: groupingSelect.value,
         timeZone,
+        releaseInputs: true,
       });
       generatedParts = parts;
+      deferredDocIds = deferredItems.map(d => d.documentId);
 
       for (const part of parts) {
         history = recordBuiltJob(history, {
@@ -542,9 +577,12 @@ export function installFigmaBatchExport({
         );
         const dlBtn = el('button', { type: 'button', className: 'btn btn-primary' }, 'Скачать .kartobatch');
         dlBtn.onclick = () => {
+          if (!part.bytes) return;
           download(new Blob([part.bytes], { type: 'application/zip' }), part.fileName);
+          part.bytes = null;
           history = saveBatchHistory(markJobDownloaded(history, part.jobId));
-          dlBtn.textContent = 'Скачано (ожидает отчёт Figma)';
+          dlBtn.disabled = true;
+          dlBtn.textContent = 'Скачано (память освобождена)';
           updateCounterAndButtons();
         };
         li.append(info, dlBtn);
@@ -559,6 +597,14 @@ export function installFigmaBatchExport({
         }
       }
 
+      if (deferredDocIds.length > 0) {
+        deferredBox.hidden = false;
+        deferredText.textContent = `Достигнут лимит памяти одной операции (${formatSize(memoryBudgetBytes)}). Отложено документов: ${deferredDocIds.length}. Скачайте готовые части и продолжите следующую группу.`;
+        continueDeferredBtn.textContent = `Продолжить оставшиеся (${deferredDocIds.length})`;
+      } else {
+        deferredBox.hidden = true;
+      }
+
       warningsList.replaceChildren();
       warningsDetails.hidden = warningEntries.length === 0;
       warningsSummary.textContent = `Предупреждения совместимости (${warningEntries.length})`;
@@ -569,12 +615,16 @@ export function installFigmaBatchExport({
       const totalDocs = parts.reduce((sum, p) => sum + p.documentCount, 0);
       const totalSlides = parts.reduce((sum, p) => sum + p.slideCount, 0);
       const skippedText = failedSkippedCount > 0 ? ` Исключено с ошибками: ${failedSkippedCount}.` : '';
-      resultsSummaryEl.textContent = `Сформировано архивов: ${parts.length} · Документов: ${totalDocs} · Холстов: ${totalSlides}.${skippedText}`;
+      const deferredSummaryText = deferredDocIds.length > 0 ? ` Отложено в следующую группу: ${deferredDocIds.length}.` : '';
+      resultsSummaryEl.textContent = `Сформировано архивов: ${parts.length} · Документов: ${totalDocs} · Холстов: ${totalSlides}.${skippedText}${deferredSummaryText}`;
       setPhase('done');
       setStatus(failedSkippedCount > 0
         ? `Сформировано с исключениями: ${totalDocs} док. в ${parts.length} архив(ах).`
-        : `Готово: ${parts.length} архив(ов) .kartobatch.`);
+        : deferredDocIds.length > 0
+          ? `Готова группа: ${totalDocs} док. Осталось: ${deferredDocIds.length}.`
+          : `Готово: ${parts.length} архив(ов) .kartobatch.`);
     } catch (error) {
+      releaseMemoryBuffers();
       setPhase('select');
       setStatus(error?.detail || error?.message || 'Не удалось собрать архив .kartobatch.');
     }
@@ -599,8 +649,8 @@ export function installFigmaBatchExport({
     session.runController = runController;
 
     setPhase('preparing');
-    generatedParts = [];
-    pendingPartial = null;
+    releaseMemoryBuffers();
+    deferredDocIds = [];
     setStatus(`Подготавливаем документы: 0 из ${selectedDocs.length}…`, 0, selectedDocs.length);
 
     try {
@@ -611,6 +661,7 @@ export function installFigmaBatchExport({
         createExport,
         timeZone: detectUserTimeZone(),
         signal: runController.signal,
+        memoryBudgetBytes: resolveBatchMemoryBudget(),
         onProgress({ index, total, title }) {
           if (!session || runController.signal.aborted) return;
           if (index < total) {
@@ -621,8 +672,12 @@ export function installFigmaBatchExport({
         },
       });
 
-      if (!session) return;
+      if (!session) {
+        releasePreparedItems(prep.readyItems);
+        return;
+      }
       if (prep.cancelled || runController.signal.aborted) {
+        releasePreparedItems(prep.readyItems);
         setPhase('select');
         setStatus('Подготовка пакетного экспорта отменена. Архив не сформирован.');
         return;
@@ -647,7 +702,7 @@ export function installFigmaBatchExport({
         return;
       }
 
-      finalizeParts(project, prep.readyItems, 0);
+      finalizeParts(project, prep.readyItems, 0, prep.deferredItems, prep.memoryBudgetBytes);
     } finally {
       session?.controller.signal.removeEventListener('abort', onParentAbort);
       if (session) session.runController = null;
@@ -663,9 +718,12 @@ export function installFigmaBatchExport({
       const applied = applyFigmaBatchReport(history, validated);
       history = saveBatchHistory(applied.history);
       lastRetryIds = applied.retryDocumentIds;
+      const skippedExistingPart = applied.summary.skippedExisting > 0
+        ? `, пропущено без обновления новой ревизии ${applied.summary.skippedExisting}`
+        : '';
       const msg = applied.alreadyApplied
-        ? `Отчёт уже был применён (${applied.jobId}): подтверждено ${applied.summary.imported + applied.summary.skipped}, ошибок ${applied.summary.failed}.`
-        : `Отчёт ${applied.jobId} применён: импортировано ${applied.summary.imported}, пропущено ${applied.summary.skipped}, ошибок ${applied.summary.failed}, неизвестно ${applied.summary.unknown}.`;
+        ? `Отчёт уже был применён (${applied.jobId}): подтверждено ${applied.summary.imported + applied.summary.skipped}${skippedExistingPart}, ошибок ${applied.summary.failed}.`
+        : `Отчёт ${applied.jobId} применён: импортировано ${applied.summary.imported}, подтверждено дубликатов ${applied.summary.skipped}${skippedExistingPart}, ошибок ${applied.summary.failed}, неизвестно ${applied.summary.unknown}.`;
       reportStatusEl.textContent = msg;
       setStatus(msg);
       renderFilteredList();
@@ -681,8 +739,8 @@ export function installFigmaBatchExport({
     session.runController?.abort();
     session.controller.abort();
     session = null;
-    generatedParts = [];
-    pendingPartial = null;
+    releaseMemoryBuffers();
+    deferredDocIds = [];
     onActiveChange(false);
     if (dialog.open) dialog.close();
   }
@@ -698,8 +756,8 @@ export function installFigmaBatchExport({
     }
     session = { controller: new AbortController(), runController: null, phase: 'loading' };
     onActiveChange(true);
-    generatedParts = [];
-    pendingPartial = null;
+    releaseMemoryBuffers();
+    deferredDocIds = [];
     reportStatusEl.textContent = '';
 
     projects = await source.listProjects({ signal: session.controller.signal }).catch(() => []);
@@ -727,6 +785,8 @@ export function installFigmaBatchExport({
   }
 
   projectSelect.onchange = () => {
+    releaseMemoryBuffers();
+    deferredDocIds = [];
     if (session) void loadProjectDocuments(projectSelect.value);
   };
   for (const ctrl of [modeSelect, dateFieldSelect, presetSelect, fromDateInput, toDateInput, includeCardsCheck, includeTemplatesCheck, includeUndatedCheck]) {
@@ -774,7 +834,7 @@ export function installFigmaBatchExport({
 
   runBtn.onclick = () => void startBatchExport();
   backToSelectBtn.onclick = () => {
-    pendingPartial = null;
+    releaseMemoryBuffers();
     setPhase('select');
     setStatus('Измените набор документов или исправьте ошибки перед повторной сборкой.');
   };
@@ -782,10 +842,23 @@ export function installFigmaBatchExport({
     if (!pendingPartial) return;
     const { project, prep } = pendingPartial;
     pendingPartial = null;
-    finalizeParts(project, prep.readyItems, prep.failedItems.length);
+    finalizeParts(project, prep.readyItems, prep.failedItems.length, prep.deferredItems, prep.memoryBudgetBytes);
+  };
+  continueDeferredBtn.onclick = () => {
+    const nextIds = [...deferredDocIds];
+    releaseMemoryBuffers();
+    deferredDocIds = [];
+    selectedIds = new Set(nextIds.filter(id => projectDocs.some(d => d.documentId === id && d.validStructure)));
+    modeSelect.value = FILTER_MODES.MANUAL;
+    includeCardsCheck.checked = true;
+    includeTemplatesCheck.checked = true;
+    setPhase('select');
+    renderFilteredList();
+    setStatus(`Выбрана следующая группа документов (${selectedIds.size}). Нажмите «Сформировать пакет».`);
   };
   newRunBtn.onclick = () => {
-    generatedParts = [];
+    releaseMemoryBuffers();
+    deferredDocIds = [];
     setPhase('select');
     renderFilteredList();
   };

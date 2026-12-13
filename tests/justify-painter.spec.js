@@ -8,7 +8,7 @@ async function seed(page,patch={},url='/'){
  await page.setViewportSize({width:1600,height:1100});
  await page.route('**/__shipping/**',async route=>{
   const name=new URL(route.request().url()).pathname.slice('/__shipping/'.length);
-  if(!['render/rich-text-layout.mjs','render/text-baseline-shift.mjs','render/text-decorations.mjs','render/system-fonts.mjs',
+  if(!['render/rich-text-layout.mjs','render/text-baseline-shift.mjs','render/text-decorations.mjs','render/system-fonts.mjs','render/font-metadata.mjs',
    'model/rich-text.mjs','model/text-case.mjs','model/text-projection.mjs','model/text-typography.mjs',
    'model/paragraph-style.mjs','model/text-paragraphs.mjs','model/list-presets.mjs','model/line-height.mjs','render/card-paint.mjs',
    'render/text-stroke.mjs','core/primitives.mjs','core/gradient-model.mjs','core/colors.mjs',

@@ -1,4 +1,5 @@
 import { installWindowResize } from './window-resize-ui.ts';
+import { initBatchUi } from './batch-ui.ts';
 import { WINDOW_PRESETS } from './window-size.ts';
 import { exchangeDownloadName } from '../../../src/core/download-name.mjs';
 import { describeExchangeDiagnostic, exchangeDiagnosticLevel } from '../../../src/exchange/adapters/kartochnaya-diagnostics.mjs';
@@ -53,15 +54,23 @@ const status = element('status');
 const progress = element<HTMLProgressElement>('progress');
 const review = element('review');
 const toolsToggle = element('tools-toggle');
-toolsToggle.addEventListener('click', () => {
-  const panel = element('tools-panel');
-  element('workspace').hidden = panel.hidden;
-  panel.hidden = !panel.hidden;
-  toolsToggle.setAttribute('aria-expanded', String(!panel.hidden));
-  const label = panel.hidden ? 'Техническая диагностика' : 'Вернуться к обмену';
+const batchToggle = element('batch-toggle');
+const batchPanel = element('batch-panel');
+const toolsPanel = element('tools-panel');
+let activeView: 'workspace' | 'batch' | 'tools' = 'workspace';
+function setView(view: 'workspace' | 'batch' | 'tools') {
+  activeView = view;
+  element('workspace').hidden = view !== 'workspace';
+  batchPanel.hidden = view !== 'batch';
+  toolsPanel.hidden = view !== 'tools';
+  toolsToggle.setAttribute('aria-expanded', String(view === 'tools'));
+  batchToggle.setAttribute('aria-expanded', String(view === 'batch'));
+  const label = view === 'tools' ? 'Вернуться к обмену' : 'Техническая диагностика';
   toolsToggle.title = label;
   toolsToggle.setAttribute('aria-label', label);
-});
+}
+toolsToggle.addEventListener('click', () => setView(activeView === 'tools' ? 'workspace' : 'tools'));
+batchToggle.addEventListener('click', () => setView(activeView === 'batch' ? 'workspace' : 'batch'));
 element('copy-sha').addEventListener('click', async () => {
   const details = element<HTMLTextAreaElement>('build-details');
   details.value = build.sha;
@@ -109,9 +118,38 @@ const f61EchoMs = new Map([[1, 1068], [8, 8554], [24, 25343]]);
 
 let current: Operation | undefined;
 let request = 0, connected = false, dev = false, buildMismatch = false;
+let batchActive = false, batchProgressVisible = false;
 let queued: File | undefined;
 const isActive = (op: Operation) => current === op;
 let readyFile: { blob: Blob; name: string } | undefined;
+
+const batchUi = initBatchUi({
+  isConnected: () => connected,
+  isSingleOpActive: () => Boolean(current),
+  setBatchActive: active => {
+    batchActive = active;
+    if (!active) batchProgressVisible = false;
+    controls();
+  },
+  newRequestId: () => ++request,
+  sendMessage: (reqId, seq, body) => {
+    parent.postMessage({ pluginMessage: { ...body, request: reqId, v: VERSION, session, seq } }, '*');
+  },
+  setStatus: (text, error) => setStatus(text, error),
+  setProgress: (value, max) => {
+    if (value === null) {
+      batchProgressVisible = false;
+      progress.hidden = true;
+      progress.removeAttribute('value');
+    } else {
+      batchProgressVisible = true;
+      progress.hidden = false;
+      if (max !== undefined) progress.max = max;
+      progress.value = value;
+    }
+  },
+  getFault: () => (dev ? (element<HTMLSelectElement>('fault').value as Fault) : ''),
+});
 
 const explanations: Record<string, string> = {
   'export.frame-clip-projection': 'Вложенная или скруглённая обрезка отключится. Закрытые ей части слоёв могут стать видимыми.',
@@ -359,24 +397,25 @@ for (const control of [exportMode, exportFrame, exportSeriesName]) control.addEv
 function controls() {
   const op = current;
   const awaitingDecision = op?.state === 'ready';
-  file.disabled = !connected || (!!op && !awaitingDecision);
+  file.disabled = !connected || batchActive || (!!op && !awaitingDecision);
   const selectionReady = selectedFrames === undefined || selectedFrames.length > 0;
-  exportButton.disabled = !connected || !!op || !selectionReady ||
+  exportButton.disabled = !connected || batchActive || !!op || !selectionReady ||
     (exportMode.value === 'documents' && (selectedFrames?.length ?? 0) > 16);
-  png.disabled = !connected || !!op || (selectedFrames !== undefined && selectedFrames.length !== 1);
-  exportMode.disabled = exportFrame.disabled = exportSeriesName.disabled = !!op;
-  if (op) element('exportFrames').querySelectorAll('button').forEach(button => { button.disabled = true; });
-  if (probe) probe.disabled = !connected || !!op;
-  if (inspect) inspect.disabled = !connected || !!op;
-  if (shaBenchmark) shaBenchmark.disabled = !dev || !!op;
-  apply.disabled = !awaitingDecision || Boolean(op?.review?.missing.length ||
+  png.disabled = !connected || batchActive || !!op || (selectedFrames !== undefined && selectedFrames.length !== 1);
+  exportMode.disabled = exportFrame.disabled = exportSeriesName.disabled = batchActive || !!op;
+  if (op || batchActive) element('exportFrames').querySelectorAll('button').forEach(button => { button.disabled = true; });
+  if (probe) probe.disabled = !connected || batchActive || !!op;
+  if (inspect) inspect.disabled = !connected || batchActive || !!op;
+  if (shaBenchmark) shaBenchmark.disabled = !dev || batchActive || !!op;
+  apply.disabled = batchActive || !awaitingDecision || Boolean(op?.review?.missing.length ||
     (op?.review && warningEntries(op.review.diagnostics) && !accept.checked));
   cancel.disabled = !op || op.state === 'cancel-pending' || op.state === 'applying';
   cancel.hidden = !op;
   review.hidden = !awaitingDecision;
   download.hidden = !readyFile;
-  download.disabled = Boolean(op) || Boolean(element('export-consent').querySelector('input:not(:checked)'));
-  progress.hidden = !op || awaitingDecision || op.state === 'cancel-pending';
+  download.disabled = batchActive || Boolean(op) || Boolean(element('export-consent').querySelector('input:not(:checked)'));
+  progress.hidden = batchProgressVisible ? false : (!op || awaitingDecision || op.state === 'cancel-pending');
+  batchUi.renderControls();
 }
 
 const fontLabel = ({ family, style }: Font) => family + ' / ' + style;
@@ -675,6 +714,7 @@ function receive(message: Event) {
     if (dev) element('dev').hidden = false;
     setStatus('');
     setSelection(message.frames);
+    batchUi.renderControls();
     return;
   }
   if (connected && message.kind === 'window-size' && message.request === 0) {
@@ -687,6 +727,7 @@ function receive(message: Event) {
     setSelection(message.frames);
     return;
   }
+  if (batchUi.handleEvent(message)) return;
   const op = current;
   if (!op || message.request !== op.id || op.state === 'reading' || message.seq < op.inSeq) return;
   if (message.seq !== op.inSeq && !(op.state === 'cancel-pending' && message.kind === 'error')) {
@@ -848,19 +889,43 @@ const workspace = element('workspace');
 document.addEventListener('dragover', e => {
   if (!e.dataTransfer?.types.includes('Files')) return;
   e.preventDefault();
+  if (!batchPanel.hidden && !batchUi.fileInput.disabled) {
+    e.dataTransfer.dropEffect = 'copy';
+    batchUi.picker.classList.add('over');
+    return;
+  }
   if (file.disabled || workspace.hidden) return;
   e.dataTransfer.dropEffect = 'copy';
   picker.classList.add('over');
 });
-document.addEventListener('dragleave', e => { if (!e.relatedTarget) picker.classList.remove('over'); });
+document.addEventListener('dragleave', e => {
+  if (!e.relatedTarget) {
+    picker.classList.remove('over');
+    batchUi.picker.classList.remove('over');
+  }
+});
 document.addEventListener('drop', e => {
   if (!e.dataTransfer?.types.includes('Files')) return;
   e.preventDefault();
   picker.classList.remove('over');
+  batchUi.picker.classList.remove('over');
+  const files = e.dataTransfer.files;
+  if (files.length !== 1) {
+    setStatus(batchPanel.hidden ? 'Перетащите один файл .kartofx за раз.' : 'Перетащите один файл .kartobatch за раз.', true);
+    return;
+  }
+  if (/\.kartobatch$/i.test(files[0].name)) {
+    if (batchUi.isBusy() || current || !connected) return;
+    setView('batch');
+    void batchUi.loadFile(files[0]);
+    return;
+  }
+  if (!batchPanel.hidden) {
+    setStatus('Для пакетного импорта нужен файл .kartobatch.', true);
+    return;
+  }
   if (workspace.hidden) return;
   if (file.disabled) return;
-  const files = e.dataTransfer.files;
-  if (files.length !== 1) { setStatus('Перетащите один файл .kartofx за раз.', true); return; }
   if (!/\.kartofx$/i.test(files[0].name)) { setStatus('Для импорта нужен файл .kartofx.', true); return; }
   void read(files[0]);
 });

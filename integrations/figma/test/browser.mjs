@@ -9,7 +9,7 @@ import { photos } from './photo-layouts.mjs';
 import { sha256Hex } from '../../../src/exchange/sha256.mjs';
 import { decodeExchange } from '../../../src/exchange/index.mjs';
 
-const file = name => new URL('../dist/fixtures/' + name + '.kartofx', import.meta.url).pathname;
+const file = name => fileURLToPath(new URL('../dist/fixtures/' + name + '.kartofx', import.meta.url));
 const productionPreview = process.argv.includes('--preview-production');
 const bundleDir = productionPreview ? '../dist-no-qa/' : '../dist/';
 const contents = new Map(await Promise.all([

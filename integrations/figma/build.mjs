@@ -36,7 +36,7 @@ const selectSandboxHash = {
   },
 };
 const [sandbox, ui] = await Promise.all(['main', 'ui'].map(name =>
-  build({ ...common, entryPoints: [new URL('src/' + name + '.ts', import.meta.url).pathname],
+  build({ ...common, entryPoints: [fileURLToPath(new URL('src/' + name + '.ts', import.meta.url))],
     plugins: name === 'main' ? [selectSandboxHash] : [] })));
 const inputs = bundle => Object.values(bundle.metafile.outputs).flatMap(output => Object.keys(output.inputs));
 const sandboxInputs = inputs(sandbox);

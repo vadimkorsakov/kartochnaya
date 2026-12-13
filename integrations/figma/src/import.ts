@@ -120,8 +120,21 @@ function sameChildren(container: FrameNode | GroupNode, expected: SceneNode[]) {
   return actual.length === expected.length && expected.every((node, index) => actual[index].id === node.id);
 }
 
+export type ImportPlacement = {
+  parent: PageNode | SectionNode;
+  x: number;
+  y: number;
+  name?: string;
+  afterCreate?: (frame: FrameNode, index: number) => void;
+};
+
+export type ApplyImportOptions = {
+  placements?: ImportPlacement[];
+  skipCommitUndo?: boolean;
+};
+
 export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
-  isCurrent: () => boolean, metrics: Metric[]) {
+  isCurrent: () => boolean, metrics: Metric[], options?: ApplyImportOptions) {
   const created: SceneNode[] = [];
   const diagnostics: Diagnostic[] = [];
   const time = Date.now();
@@ -155,16 +168,23 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
     for (const [index, { kind, slide, series }] of slides.entries()) {
       requireCurrent();
       path = '/canvases/' + index;
+      const placement = options?.placements?.[index];
       const frame = remember(api.createFrame());
       frame.resize(slide.width, slide.height);
-      frame.name = slide.name;
+      frame.name = placement?.name ?? slide.name;
       if (kind === 'template') frame.setPluginData(TEMPLATE_FRAME, '1');
       if (series) frame.setPluginData(SERIES_FRAME, series);
       frame.fills = slide.background ? [paint(slide.background)] : [];
       frame.clipsContent = true;
-      frame.x = x;
-      frame.y = center.y;
-      x += slide.width + 80;
+      if (placement) {
+        if (placement.parent !== api.currentPage) placement.parent.appendChild(frame);
+        frame.x = placement.x;
+        frame.y = placement.y;
+      } else {
+        frame.x = x;
+        frame.y = center.y;
+        x += slide.width + 80;
+      }
       const expected: { path: string; spec: Exclude<Node, { kind: 'group' }>; node: SceneNode; recoveryNode?: SceneNode }[] = [];
       const create = (item: Node, at: string): SceneNode => {
         path = at;
@@ -241,10 +261,11 @@ export function applyImport(api: PluginAPI, plan: Plan, fault: Fault,
         }
         if (Object.keys(recovery).length) storeRecovery(recoveryNode ?? node, recovery);
       }
+      placement?.afterCreate?.(frame, index);
     }
     requireCurrent();
     injected('commit');
-    api.commitUndo();
+    if (!options?.skipCommitUndo) api.commitUndo();
     metrics.push({ name: 'apply-ms', value: Date.now() - time });
     return { count: slides.length, diagnostics };
   } catch (error) {

@@ -52,9 +52,11 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
         return { x: transform[0][2], y: transform[1][2], width: this.width + (faults.textInkWidth?.(this) ?? 0),
           height: this.height };
       },
+      get absoluteBoundingBox() { return this.absoluteRenderBounds; },
       getPluginData(key) { return pluginData.get(key) ?? ''; },
       setPluginData(key, value) { pluginData.set(key, value); },
       resize(w, h) { this.width = w; this.height = h; },
+      resizeWithoutConstraints(w, h) { this.width = w; this.height = h; },
       appendChild(child) { this.insertChild(this.children.length, child); },
       insertChild(i, child) {
         if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1);
@@ -222,8 +224,9 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
     if (parent) parent.children.splice(index, 0, node);
     return node;
   }
+  const root = make('DOCUMENT');
   function newPage() {
-    page = make('PAGE');
+    page = make('PAGE', root);
     page.selection = [];
     return page;
   }
@@ -235,10 +238,10 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
   const fonts = (fontNames ?? ['Regular', 'Bold', 'Italic'].map(style => ({ family: 'Inter', style })))
     .map(fontName => ({ fontName }));
   const api = {
-    editorType: 'figma', mode: 'default', ui: { postMessage: send }, viewport: { center: { x: 90, y: 120 } },
+    editorType: 'figma', mode: 'default', root, ui: { postMessage: send }, viewport: { center: { x: 90, y: 120 } },
     showUI() {}, get currentPage() { return page; },
     on(type, callback) { handlers.set(type, callback); },
-    createFrame: () => create('FRAME'), createRectangle: () => create('RECTANGLE'),
+    createFrame: () => create('FRAME'), createSection: () => create('SECTION'), createRectangle: () => create('RECTANGLE'),
     createLine: () => create('LINE'), createEllipse: () => create('ELLIPSE'), createText: () => create('TEXT'), createVector: () => create('VECTOR'),
     async listAvailableFontsAsync() { stats.fontsLists++; return fonts; },
     async loadFontAsync(font) {

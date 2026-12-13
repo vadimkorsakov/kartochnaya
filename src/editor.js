@@ -22,6 +22,8 @@ import { supportsHorizontalTextLayout, richTextFont, richTextSpans, resolveRichT
 import { createReplacementSession } from './backup/replace.mjs';
 import { createInstanceGuard } from './backup/instances.mjs';
 import { installBackupUI } from './backup/ui.mjs';
+import { packDocumentPackage, readDocumentFile, PACKAGE_MIME, DEFAULT_LIMITS, MOBILE_LIMITS } from './cloud/package.mjs';
+import { importNativeCopy } from './storage/native-import.mjs';
 import { selectRestorePlan, executeSelectiveRestoreTransaction } from './backup/selective-restore.mjs';
 import { readWorkspaceSnapshot, createWorkspaceBarrier } from './backup/storage.mjs';
 import { openDatabase, runStoreRequest, runStoreTransaction } from './storage/indexeddb.mjs';
@@ -5019,7 +5021,8 @@ window.addEventListener('drop',event=>{
   if(plan.rejected.length)toast('Формат файла не поддерживается в этой области: '+plan.rejected.map(file=>file.name).join(', '));
   else if(folders.length&&!folderFonts.length)toast('В папке нет подходящих шрифтов');
   for await(const file of distinctProjectFiles(plan.projects)){
-   if(/\.kartofx$/i.test(file.name))await figmaExchange.openImport(file,importProjectId);
+   if(/\.kartodoc$/i.test(file.name))await importNative(file,importProjectId);
+   else if(/\.kartofx$/i.test(file.name))await figmaExchange.openImport(file,importProjectId);
    else if(/\.zip$/i.test(file.name)){
     await zipBackupUI.importFile(file);
     const dialog=$('#zipBackupDialog');
@@ -5234,7 +5237,7 @@ async function prepareImportedFonts(rawFonts,documents,existing,diagnostics){
    doc.rejectedImportedFonts=[...new Map([...previous,...required].map(font=>[JSON.stringify(font),font])).values()];
   }
  }
- return {records,faces};
+ return {records,faces,replacements};
 }
 async function importProjectSet(payload,items,maxDocuments,zipSnapshot=null,checkActive=()=>{}){
  if(projectOperation)throw Error('Дождись завершения операции с проектами');
@@ -5713,6 +5716,96 @@ $('#figmaExportBtn').onclick=()=>exportFigma(app.doc);
 $('#documentJsonExportBtn').onclick=()=>exportJSON();
 // Shared fixture entry point for tests that inspect live models during an edit.
 $('#jsonExportBtn').onclick=()=>exportJSON();
+const nativeLimits=()=>mobileV36Small()?MOBILE_LIMITS:DEFAULT_LIMITS;
+async function nativePreview(doc){
+ if(doc.width*doc.height>8000000)return null;
+ try{
+  await preparePNGCanvas(doc,app.fonts);
+  const canvas=document.createElement('canvas');
+  pngRendering=true;
+  try{drawBoardCanvas(canvas,structuredClone(doc),288)}finally{pngRendering=false}
+  return {ext:'png',bytes:new Uint8Array(await (await toPNGBlob(canvas)).arrayBuffer())};
+ }catch{return null}
+}
+async function exportNative(source){
+ if(!source||blockMobileRichTextAction())return;
+ const tab=documentTabSession.tabs.find(t=>t.id===source.id);
+ const active=tab&&tab.id===documentTabSession.activeId;
+ const view=active?app:tab?.view;
+ if(view?.historyPreviewOriginal||view?.cropMode||active&&(app.inkDraft||app.drag)){
+  toast('Заверши правку или выйди из предпросмотра перед экспортом');return;
+ }
+ try{
+  if(active){
+   if(app.editingId)closeInlineText(false);
+   cancelListPreview();cancelUnderlinePreview();
+  }
+  const doc=mobileTextConfirmedDocument(active?app.doc:source);
+  if(tab)syncCurrentSlide(doc);
+  const limits=nativeLimits(),project=app.projects.find(p=>p.id===doc.projectId);
+  const system=referencedSystemFaces([doc]);
+  const available=system.length&&app.fonts.some(f=>system.some(face=>face.family===f.family&&f.data));
+  const include=available&&confirm('Включить встроенные системные шрифты в .kartodoc? Подтверди, если лицензии позволяют передачу файлов. Отмена сохранит ссылки на шрифты.');
+  const fonts=app.fonts.filter(f=>include||!isSystemFont(f.family));
+  const result=await packDocumentPackage({doc,project,fonts,limits,shapeCatalog:shapeCatalogSnapshot(),preview:await nativePreview(doc)});
+  downloadBlob(new Blob([result.bytes],{type:PACKAGE_MIME}),result.filename);
+  if(result.warnings.length)toast(result.warnings.join(' '));
+ }catch(error){toast('Ошибка экспорта .kartodoc: '+error.message)}
+}
+async function checkNativeImage(bytes,type){
+ const image=new Image(),url=URL.createObjectURL(new Blob([bytes],{type}));
+ try{
+  image.src=url;
+  await image.decode();
+  if(image.naturalWidth*image.naturalHeight>25000000)throw Error();
+ }catch{throw Error('Повреждённое или неподдерживаемое изображение в .kartodoc')}
+ finally{image.src='';URL.revokeObjectURL(url)}
+}
+async function importNative(file,projectId){
+ if(projectImportBlocked()||blockMobileRichTextAction())return;
+ if($('#figmaExchangeDialog').open){toast('Заверши импорт из Figma');return}
+ const project=app.projects.find(p=>p.id===projectId),home=homeVisible();
+ const checkActive=()=>{
+  if(!project||!app.projects.includes(project)||deletingProjectId===projectId||deletedProjectIds.has(projectId)||
+    replacementSealed||replacementFrozen||!workspaceInstances.writable()||homeVisible()!==home)
+   throw Error('Выбранный проект недоступен. Повтори импорт');
+ };
+ projectOperation=true;
+ try{
+  await workspaceBarrier.track((async()=>{
+   checkActive();
+   const decoded=await readDocumentFile(file,nativeLimits(),checkNativeImage);
+   await fontImports;
+   if(!home&&!await flushSave())throw Error('Сохранение активного документа не подтверждено');
+   checkActive();
+   const result=await importNativeCopy(app.db,decoded,{
+    projectId,generateId:uid,reservedIds:app.docs.flatMap(canvasGraphIds),prepareFonts:prepareImportedFonts,
+    checkActive,fallbackShapes:shapeCatalogSnapshot(),
+   });
+   app.docs.push(result.doc);
+   app.fonts.push(...result.addedFonts);fontResources.register(result.faces);
+   if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
+   if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
+   renderFonts();
+   if(home){useProjectId(projectId);app.filter=result.doc.type;showHome('workspace')}
+   else openDocumentTab(clone(result.doc));
+   toast('Документ импортирован'+(result.warnings.length?' · '+result.warnings.join(' '):''));
+  })());
+ }catch(error){toast('Ошибка импорта .kartodoc: '+error.message)}
+ finally{projectOperation=false}
+}
+let nativePickerProject;
+$('#projectNativeImportBtn').onclick=()=>{
+ nativePickerProject=homeTransferProject.value;
+ $('#nativeInput').click();
+};
+$('#nativeInput').onchange=event=>{
+ const file=event.target.files[0];
+ event.target.value='';
+ if(file)void importNative(file,nativePickerProject);
+};
+$('#documentNativeExportBtn').onclick=()=>exportNative(app.doc);
+$('#homeNativeExportBtn').onclick=()=>exportNative(selectedTransferDocument());
 let jsonPickerProjectId;
 $('#projectJsonImportBtn').onclick=()=>{
  jsonPickerProjectId=homeTransferProject.value;

@@ -916,6 +916,8 @@ export async function executeSelectiveRestoreTransaction(
     archiveShapeSections = null,
     generateId,
     expectedFonts = null,
+    targetProjectId = null,
+    fallbackShapes = null,
     checkActive = () => {},
   } = {},
 ) {
@@ -946,6 +948,8 @@ export async function executeSelectiveRestoreTransaction(
         try {
           checkActive();
           const projectKeySet = new Set(liveProjectKeys);
+          if (targetProjectId !== null && (!projectKeySet.has(targetProjectId) || documents.some(doc => doc.projectId !== targetProjectId)))
+            throw Error('Выбранный проект недоступен');
           const docKeySet = new Set(liveDocKeys);
           const fontKeySet = new Set(liveFonts.map(f => f?.id).filter(Boolean));
 
@@ -989,7 +993,7 @@ export async function executeSelectiveRestoreTransaction(
           }
 
           if (shapesReq) {
-            shapeResult = mergeShapeCatalogs(liveShapes, archiveShapeSections, documents, { generateId });
+            shapeResult = mergeShapeCatalogs(liveShapes ?? (fallbackShapes && { sections: fallbackShapes }), archiveShapeSections, documents, { generateId });
             warnings.push(...shapeResult.warnings);
             if (shapeResult.changed) {
               store('settings').put({ key: 'shapes-v1', sections: shapeResult.sections });

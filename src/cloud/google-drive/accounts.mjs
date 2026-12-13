@@ -1,3 +1,4 @@
+import { documentDriveEndpoint } from './transport.mjs';
 import { createDriveSession, CLIENT_ID_KEY, validClientId } from './session.mjs';
 import { createDriveClient, prepareDriveBackup } from './client.mjs';
 export const ACCOUNTS_KEY = 'kartochnaya-cloud-accounts-v1';
@@ -53,7 +54,7 @@ export function createDriveAccounts({ storage, sessionFactory = createDriveSessi
   function persist() {
     storage.setItem(ACCOUNTS_KEY, JSON.stringify([...accounts.values()].map(a => ({ provider: 'google-drive', id: a.id, name: a.name, clientId }))));
   }
-  function makeSession(id = null, callback = notify) { const session = sessionFactory({ expectedId: id, changed: callback }); session.configure(clientId); return session; }
+  function makeSession(id = null, callback = notify) { const session = sessionFactory({ validateEndpoint: documentDriveEndpoint, expectedId: id, changed: callback }); session.configure(clientId); return session; }
   function record(id, name) {
     const a = { provider: 'google-drive', id, name, session: null, client: clientFactory(), operation: null, result: '', verified: null };
     a.session = makeSession(id, () => {

@@ -25,6 +25,7 @@ header { background: #151822; color: #fff; padding: 11px 14px; display: flex; ga
 h1 { margin: 0; font-size: 13px; letter-spacing: .08em; }
 #build-info { color: var(--muted); overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, monospace; }
 header button { background: #292d39; color: white; border-color: #5a586a; min-width: 34px; min-height: 34px; padding: 3px 7px; font-size: 19px; }
+#batch-toggle { font-size: 13px; padding: 3px 9px; font-weight: 600; }
 main { min-height: 0; padding: 12px 4px 12px 14px; overflow: auto; overscroll-behavior: contain; }
 main, footer { margin-right: var(--grip-size); }
 .panel + .panel { margin-top: 10px; }
@@ -55,15 +56,15 @@ button:enabled, summary { cursor: pointer; }
 button:disabled, input:disabled { opacity: .55; }
 button.primary, .picker-button { background: #5f42d4; color: #fff; border: 1px solid transparent; }
 :focus-visible { outline: 2px solid #9876ff; outline-offset: 2px; }
-#file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#file, #batch-file { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .picker-button { display: inline-flex; align-items: center; padding: 6px 10px; min-height: 38px;
   margin-top: 8px; border-radius: 8px; font-weight: 600; cursor: pointer; }
-#picker:focus-within .picker-button { outline: 2px solid #9876ff; outline-offset: 3px; }
-#file:disabled + .picker-button { opacity: .55; cursor: default; }
-#picked-name { display: inline; padding-left: 7px; color: var(--muted); overflow-wrap: anywhere; }
+#picker:focus-within .picker-button, #batch-picker:focus-within .picker-button { outline: 2px solid #9876ff; outline-offset: 3px; }
+#file:disabled + .picker-button, #batch-file:disabled + .picker-button { opacity: .55; cursor: default; }
+#picked-name, #batch-picked-name { display: inline; padding-left: 7px; color: var(--muted); overflow-wrap: anywhere; }
 input[type=checkbox], progress { accent-color: var(--accent); }
-#picker { display: block; padding: 10px; border: 1px dashed var(--accent); border-radius: 8px; background: var(--tint); }
-#picker.over { outline: 2px solid var(--accent); outline-offset: -2px; }
+#picker, #batch-picker { display: block; padding: 10px; border: 1px dashed var(--accent); border-radius: 8px; background: var(--tint); }
+#picker.over, #batch-picker.over { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .muted, #build-message { color: var(--muted); }
 footer { padding: 8px 14px 10px; border-top: 1px solid var(--stroke); background: var(--panel); }
@@ -86,11 +87,16 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
 .frame-list li { padding: 5px 0; overflow-wrap: anywhere; }
 .frame-list button { margin-left: .3rem; padding: 0 .4rem; min-width: 32px; min-height: 32px; }
 .dev .row { margin-block: 8px; }
+#batch-doc-list { margin: 6px 0; padding-left: 18px; max-height: 180px; overflow: auto; }
+#batch-binding-warning[data-error] { color: var(--danger); font-weight: 600; }
+.batch-grid { display: grid; gap: 8px; margin-top: 8px; }
+.batch-grid label { display: grid; gap: 3px; min-width: 0; }
 </style>
 </head>
 <body>
 <header>
   <div class="brand"><span class="brand-mark" aria-hidden="true">▣</span><h1>КАРТОЧНАЯ</h1></div>
+  <button id="batch-toggle" type="button" aria-label="Пакетный архив" aria-expanded="false" aria-controls="batch-panel" title="Пакетный архив (.kartobatch)">Архив</button>
   <button id="tools-toggle" type="button" aria-label="Техническая диагностика" aria-expanded="false" aria-controls="tools-panel" title="Техническая диагностика">⚙</button>
   <select id="window-preset" aria-label="Размер окна" disabled>
     <option value="" hidden>Размер окна</option>
@@ -130,6 +136,54 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
     <button id="export" type="button" class="primary" disabled>Подготовить .kartofx</button>
     <button id="png" type="button" disabled>Подготовить PNG</button>
     <button id="download" type="button" class="primary" hidden>Скачать</button>
+  </div>
+</section>
+</main>
+<main id="batch-panel" hidden>
+<section class="panel" aria-labelledby="batch-title">
+  <h2 id="batch-title">Пакетный архив в Figma (.kartobatch)</h2>
+  <p class="muted">Офлайн-импорт множества карточек и серий с раскладкой по датам и контролем дубликатов.</p>
+  <label id="batch-picker">Перетащите файл .kartobatch<br>
+    <input id="batch-file" type="file" accept=".kartobatch" aria-label="Выбрать файл .kartobatch" disabled>
+    <span class="picker-button" aria-hidden="true">Выбрать .kartobatch</span><span id="batch-picked-name"></span>
+  </label>
+  <div id="batch-preview-box" hidden>
+    <p id="batch-project-info"></p>
+    <p id="batch-stats-info" class="muted"></p>
+    <p id="batch-plan-info"></p>
+    <p id="batch-binding-warning" hidden></p>
+    <p id="batch-bind-row" hidden><label><input id="batch-bind-confirm" type="checkbox"> Привязать открытый файл Figma к этому проекту</label></p>
+    <div class="batch-grid">
+      <label>Группировка по дате создания
+        <select id="batch-grouping">
+          <option value="day">День (Месяц → День)</option>
+          <option value="week">Неделя ISO 8601 (Год → Неделя)</option>
+          <option value="month">Месяц</option>
+        </select>
+      </label>
+      <label>Политика повторного импорта
+        <select id="batch-policy">
+          <option value="keep-new-revision">Пропускать неизменённые, новые ревизии рядом</option>
+          <option value="skip-existing">Пропускать любые ранее выгруженные документы</option>
+        </select>
+      </label>
+    </div>
+    <p><label><input id="batch-stop-on-error" type="checkbox"> Остановить пакет при первой ошибке документа</label></p>
+    <p><label><input id="batch-accept-warnings" type="checkbox" checked> Принимать предупреждения совместимости</label></p>
+    <details><summary>Документы в пакете</summary><ul id="batch-doc-list"></ul></details>
+  </div>
+  <div class="row">
+    <button id="batch-run" type="button" class="primary" disabled>Импортировать пакет</button>
+    <button id="batch-cancel-btn" type="button" disabled hidden>Отменить пакет</button>
+  </div>
+  <div id="batch-summary-box" hidden>
+    <p id="batch-summary-text"></p>
+    <details><summary>Диагностический отчёт пакета</summary><textarea id="batch-report-text" aria-label="Диагностический отчёт пакета" rows="6" readonly></textarea></details>
+    <div class="row">
+      <button id="batch-copy-report" type="button">Скопировать отчёт</button>
+      <button id="batch-download-report" type="button">Скачать отчёт JSON</button>
+    </div>
+    <p id="batch-report-status" class="muted" role="status" hidden></p>
   </div>
 </section>
 </main>

@@ -5,6 +5,7 @@ import { pluginBuildInfo, sameBuild } from './build-info.ts';
 import { chooseFrames, previewFrames } from './frame-selection.ts';
 import { Sha256Stats } from '../../../src/exchange/sha256.mjs';
 import { asDiagnostic, checkpoint, fontKey, GateError, type Diagnostic } from './model.ts';
+import { applyBatchDocument, createBatchSession, inspectBatchState, type BatchSession } from './batch-controller.ts';
 import { applyImport } from './import.ts';
 import { inspectText } from './qa-text.ts';
 import { runShaBenchmark } from './qa-sha.ts';
@@ -20,12 +21,13 @@ declare const __F2_DEV__: boolean;
 
 type Operation = {
   request: number; context: string; inputSeq: number; outputSeq: number; timer?: ReturnType<typeof setTimeout>;
-  state: 'receiving' | 'preflight' | 'review' | 'applying' | 'exporting' | 'sending' | 'benchmarking';
-  signal: { aborted: boolean }; cancelReason?: string; running: boolean; action: 'import' | 'export' | 'probe' | 'benchmark';
+  state: 'receiving' | 'preflight' | 'review' | 'applying' | 'exporting' | 'sending' | 'benchmarking' | 'batch-idle';
+  signal: { aborted: boolean }; cancelReason?: string; running: boolean; action: 'import' | 'export' | 'probe' | 'benchmark' | 'batch';
   raster?: RasterTransfer; input?: Transfer; output?: { bytes: Uint8Array; sha: string; offset: number };
   probe?: { chunk: ChunkSize; appendMs: number; sliceMs: number; hashMs: number };
   hashStats?: Sha256Stats; started: number; waitingSince?: number; waitingMs: number;
   plan?: Plan; revision: number; ready: boolean; warnings: Diagnostic[]; metrics: Metric[]; count: number;
+  batchSession?: BatchSession; batchDoc?: Extract<Command, { kind: 'batch-doc-start' }>;
 };
 const wireText = (value: string | undefined, limit: number) =>
   value?.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, '');
@@ -63,7 +65,8 @@ export function controller(api: PluginAPI, dev: boolean) {
   };
   const emit = (op: Operation, body: EventBody) => post(body, op.request, op.outputSeq++);
   const current = (op: Operation) => !closed && active === op &&
-    (op.action === 'probe' || op.action === 'benchmark' || op.context === contextKey(api));
+    (op.action === 'probe' || op.action === 'benchmark' ||
+      (op.action === 'batch' ? op.batchSession?.pageId === api.currentPage.id : op.context === contextKey(api)));
   const measurements = (op: Operation) => op.hashStats ? {
     hashes: op.hashStats.snapshot(),
     metrics: [...op.metrics, { name: 'host-active-ms' as const, value: Math.max(0, (op.waitingSince ?? Date.now()) - op.started - op.waitingMs) }],
@@ -76,13 +79,14 @@ export function controller(api: PluginAPI, dev: boolean) {
     if (active !== op) return;
     clearTimeout(op.timer);
     op.signal.aborted = true;
-    op.input = op.output = op.plan = undefined;
+    op.input = op.output = op.plan = op.batchSession = op.batchDoc = undefined;
     active = undefined;
     emit(op, body);
   };
   type Completion = Omit<Extract<EventBody, { kind: 'error' }>, 'metrics' | 'hashes'> |
-    Omit<Extract<EventBody, { kind: 'done' }>, 'metrics' | 'hashes'>;
-  const finish = (op: Operation, body: Completion) => terminate(op, { ...body, ...measurements(op) });
+    Omit<Extract<EventBody, { kind: 'done' }>, 'metrics' | 'hashes'> |
+    Omit<Extract<EventBody, { kind: 'batch-summary' }>, 'metrics' | 'hashes'>;
+  const finish = (op: Operation, body: Completion) => terminate(op, { ...body, ...measurements(op) } as EventBody);
   const fail = (op: Operation, error: unknown) => finish(op, {
     kind: 'error', diagnostics: wire(op.cancelReason ? [asDiagnostic(new GateError(op.cancelReason))] :
       error instanceof ExportBlocked ? error.diagnostics : [asDiagnostic(error)]),
@@ -251,6 +255,32 @@ export function controller(api: PluginAPI, dev: boolean) {
     }
     if (message.request === 0) return;
     try {
+      if (message.kind === 'batch-inspect') {
+        if (active || message.seq !== 0 || message.request <= lastRequest) return;
+        lastRequest = message.request;
+        try {
+          post(inspectBatchState(api, message), message.request, 0);
+        } catch (error) {
+          post({ kind: 'error', diagnostics: wire([asDiagnostic(error)]), metrics: [], hashes: undefined }, message.request, 0);
+        }
+        return;
+      }
+      if (message.kind === 'batch-begin') {
+        if (active || message.seq !== 0 || message.request <= lastRequest) return;
+        lastRequest = message.request;
+        const op: Operation = {
+          request: message.request, inputSeq: 1, outputSeq: 0, action: 'batch',
+          context: api.currentPage.id, state: 'batch-idle', signal: { aborted: false },
+          running: false, started: Date.now(), waitingMs: 0,
+          hashStats: dev ? new Sha256Stats() : undefined,
+          revision: 0, ready: false, warnings: [], metrics: [], count: 0,
+        };
+        active = op;
+        op.batchSession = createBatchSession(api, message);
+        timer(op, PREFLIGHT_MS);
+        emit(op, { kind: 'batch-ready' });
+        return;
+      }
       if (message.kind === 'start' || message.kind === 'export' || message.kind === 'inspect' || message.kind === 'sha-benchmark') {
         start(message);
         return;
@@ -263,6 +293,82 @@ export function controller(api: PluginAPI, dev: boolean) {
       }
       if (message.seq !== op.inputSeq++) throw new GateError('transport.sequence');
       demandContext(op);
+      if (op.action === 'batch' && op.batchSession) {
+        if (message.kind === 'batch-doc-start' && op.state === 'batch-idle') {
+          if (message.fault && !dev) throw new GateError('dev.disabled');
+          op.batchDoc = message;
+          op.input = new Transfer(message.size, message.sha);
+          op.state = 'receiving';
+          timer(op);
+          emit(op, { kind: 'ack', offset: 0 });
+        } else if (message.kind === 'chunk' && op.state === 'receiving' && op.input) {
+          op.input.append(message.offset, message.bytes);
+          timer(op);
+          emit(op, { kind: 'ack', offset: op.input.offset });
+        } else if (message.kind === 'batch-doc-finish' && op.state === 'receiving' && op.input && op.batchDoc) {
+          const input = op.input;
+          const docMeta = op.batchDoc;
+          const batchSession = op.batchSession;
+          const bytes = input.finish(op.hashStats);
+          op.input = undefined;
+          op.batchDoc = undefined;
+          op.state = 'preflight';
+          void process(op, async () => {
+            const docResult = await applyBatchDocument(
+              api, batchSession, docMeta, bytes, op.signal,
+              (phase, done, total) => progress(op, phase, done, total),
+              op.hashStats,
+            );
+            demandContext(op);
+            if (docResult.status === 'imported') {
+              batchSession.imported++;
+              batchSession.framesCreated += docResult.frameCount;
+            } else {
+              batchSession.failed++;
+            }
+            for (const d of docResult.diagnostics) {
+              if (batchSession.diagnostics.length < 224) batchSession.diagnostics.push(d);
+            }
+            op.metrics = docResult.metrics;
+            op.state = 'batch-idle';
+            timer(op, PREFLIGHT_MS);
+            emit(op, {
+              kind: 'batch-doc-done',
+              docIndex: docMeta.docIndex,
+              status: docResult.status,
+              frameCount: docResult.frameCount,
+              bucketLabel: docMeta.bucketLabel,
+              diagnostics: wire(docResult.diagnostics.slice(0, 224)),
+              metrics: docResult.metrics.slice(0, 16),
+            });
+          }, PREFLIGHT_MS * 2);
+        } else if (message.kind === 'batch-complete' && op.state === 'batch-idle') {
+          const bs = op.batchSession;
+          const status = message.cancelled
+            ? 'cancelled'
+            : bs.failed === 0
+              ? 'completed'
+              : bs.stopOnError && bs.imported > 0
+                ? 'stopped-on-error'
+                : bs.imported > 0
+                  ? 'partial'
+                  : 'failed';
+          finish(op, {
+            kind: 'batch-summary',
+            status,
+            jobId: bs.jobId,
+            projectId: bs.project.id,
+            imported: bs.imported,
+            skipped: bs.skipped,
+            failed: bs.failed,
+            framesCreated: bs.framesCreated,
+            diagnostics: wire(bs.diagnostics.slice(0, 224)),
+          });
+        } else {
+          throw new GateError('operation.stage');
+        }
+        return;
+      }
       if (message.kind === 'raster-pull' || message.kind === 'raster-result' ||
           message.kind === 'raster-chunk' || message.kind === 'raster-failed') {
         if (!op.raster || op.state !== 'exporting') throw new GateError('operation.stage');

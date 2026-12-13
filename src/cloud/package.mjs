@@ -723,5 +723,5 @@ export async function unpackDocumentPackage(bytes, { limits = DEFAULT_LIMITS, ve
       await verifyImage(entry.bytes, 'image/' + (ext === 'jpg' ? 'jpeg' : ext));
     }
   }
-  return { doc, dependencies: { ...deps, fonts }, manifest, warnings, preview, packageSha256 };
+  return { doc, dependencies: { ...deps, fonts }, manifest, warnings, fontWarnings: selected.warnings, preview, packageSha256 };
 }

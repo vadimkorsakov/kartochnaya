@@ -7,7 +7,7 @@ import { runStoreRequest } from './indexeddb.mjs';
 // FontFace preparation is asynchronous. Do it before opening the write
 // transaction and register the returned faces only after commit.
 export async function importNativeCopy(db, decoded, {
-  projectId, generateId, reservedIds, prepareFonts, checkActive, fallbackShapes,
+  projectId, generateId, reservedIds, prepareFonts, checkActive, fallbackShapes, readySystemFaces,
 }) {
   const { dependencies } = decoded;
   const doc = remapDocumentGraph(decoded.doc, generateId, { reservedIds });
@@ -15,7 +15,7 @@ export async function importNativeCopy(db, decoded, {
   doc.createdAt = doc.updatedAt = Date.now();
   const existing = await runStoreRequest(db, 'fonts', 'readonly', store => store.getAll());
   existing.forEach(normaliseFont);
-  const selection = selectArchiveFonts(dependencies.fonts, [doc], 'needed', existing);
+  const selection = selectArchiveFonts(dependencies.fonts, [doc], 'needed', existing, undefined, readySystemFaces);
   // The loader also registers a face by filename. Do not let an incoming
   // secondary name shadow a family already used by other documents.
   const occupied = new Set(existing.flatMap(f => [f.name, f.family]).filter(Boolean).map(s => s.toLowerCase()));
@@ -46,7 +46,10 @@ export async function importNativeCopy(db, decoded, {
     includeShapeCatalog: !!dependencies.shapeCatalogEntries.length,
     archiveShapeSections: shapeSections(dependencies.shapeCatalogEntries), fallbackShapes,
   });
-  const warnings = [...new Set([...decoded.warnings, ...selection.warnings, ...result.warnings,
+  // Decoder warnings describe an empty destination. Re-evaluate fonts against
+  // the actual project and the browser's loaded faces.
+  const sourceWarnings = decoded.warnings.filter(w => !decoded.fontWarnings?.includes(w));
+  const warnings = [...new Set([...sourceWarnings, ...selection.warnings, ...result.warnings,
     ...diagnostics.warnings.map(item => 'Пропущено начертание ' + item.path + ' (' + item.code + ')')])];
   return { ...result, warnings, doc, faces };
 }

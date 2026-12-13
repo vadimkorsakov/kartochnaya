@@ -7,7 +7,7 @@ import { validateShapeCatalog } from '../core/shape-catalog.mjs';
 import { BUILTIN_SHAPE_SECTIONS } from '../core/builtin-shapes.mjs';
 import { resolveRichTextStyle } from '../render/rich-text-layout.mjs';
 import { selectCustomFont, normaliseFont, sameFontData } from '../render/font-resource.mjs';
-import { isSystemFont } from '../render/system-fonts.mjs';
+import { fontFamilyLabel, isSystemFont, systemFontReference } from '../render/system-fonts.mjs';
 
 export const BUILTIN_FONT_FAMILIES = Object.freeze([
   'Arial', 'Georgia', 'Verdana', 'Tahoma', 'Trebuchet MS',
@@ -358,7 +358,7 @@ export function collectReferencedFontFaces(documents = []) {
   return [...faces.values()];
 }
 
-export function selectArchiveFonts(archiveFonts = [], selectedDocs = [], mode = 'all', existingFonts = [], builtinFonts = BUILTIN_FONT_FAMILIES) {
+export function selectArchiveFonts(archiveFonts = [], selectedDocs = [], mode = 'all', existingFonts = [], builtinFonts = BUILTIN_FONT_FAMILIES, readySystemFaces = []) {
   const warnings = [];
   const normalizedArchive = [];
   for (const raw of Array.isArray(archiveFonts) ? archiveFonts : []) {
@@ -383,11 +383,13 @@ export function selectArchiveFonts(archiveFonts = [], selectedDocs = [], mode = 
     for (const ref of referencedFaces) {
       const refFamilyLower = ref.family.toLowerCase();
       for (const candidate of normalizedArchive) {
-        const sameFamily = candidate.family.toLowerCase() === refFamilyLower || String(candidate.name || '').toLowerCase() === refFamilyLower;
+        const sameFamily = isSystemFont(ref.family) ? candidate.family === ref.family :
+          candidate.family.toLowerCase() === refFamilyLower || String(candidate.name || '').toLowerCase() === refFamilyLower;
         if (sameFamily && String(candidate.weight) === String(ref.weight) && normalizeFontStyleString(candidate.style) === ref.style) {
           chosenSet.add(candidate);
         }
       }
+      if (isSystemFont(ref.family)) continue;
       const fallbackSelected = selectCustomFont(ref, normalizedArchive);
       if (fallbackSelected?.record) chosenSet.add(fallbackSelected.record);
     }
@@ -423,14 +425,15 @@ export function selectArchiveFonts(archiveFonts = [], selectedDocs = [], mode = 
   }
 
   const combinedAfterImport = [...normalizedExisting, ...selected];
+  const availableSystemFaces = [...combinedAfterImport, ...readySystemFaces];
   const missingFamilies = new Set();
   const missingExactFaces = [];
   for (const ref of referencedFaces) {
     const familyLower = ref.family.toLowerCase();
     if (isSystemFont(ref.family)) {
-      const hasLocalOrSelected = combinedAfterImport.some(f => f.family === ref.family && String(f.weight) === String(ref.weight) && normalizeFontStyleString(f.style) === ref.style);
+      const hasLocalOrSelected = availableSystemFaces.some(f => f.family === ref.family && String(f.weight) === String(ref.weight) && normalizeFontStyleString(f.style) === ref.style);
       if (!hasLocalOrSelected) {
-        missingExactFaces.push(`${ref.family.slice(8, 32)} (${ref.weight}${ref.style === 'italic' ? ' italic' : ''})`);
+        missingExactFaces.push(`${systemFontReference(ref.family) ? fontFamilyLabel(ref.family) : 'Системный шрифт'} (${ref.weight}${ref.style === 'italic' ? ' italic' : ''})`);
       }
       continue;
     }

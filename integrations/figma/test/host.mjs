@@ -7,7 +7,7 @@ const multiply = (a, b) => a.map(([x, y, z]) => [
 
 export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariations = {}, send = () => {} } = {}) {
   const handlers = new Map(), nodes = [], images = new Map();
-  const stats = { creates: 0, imageCalls: 0, loads: [], commits: 0, removes: [], fontsLists: 0 };
+  const stats = { creates: 0, imageCalls: 0, loads: [], commits: 0, removes: [], fontsLists: 0, pageLoads: 0 };
   const faults = {};
   let sequence = 0;
   let page;
@@ -27,11 +27,13 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
     const variationSettings = namedVariations[JSON.stringify([font.family, font.style])];
     return variationSettings ? { ...font, variationSettings: { ...variationSettings, ...font.variationSettings } } : font;
   };
-  function make(type, parent, index = parent?.children.length) {
+  function make(type, parent, index = parent?._children?.length ?? parent?.children?.length) {
     const pluginData = new Map();
+    const backingChildren = [];
+    let pageLoaded = true;
     const node = {
       type, id: 'n:' + ++sequence, name: type, visible: true, locked: false, removed: false,
-      parent, children: [], width: 100, height: 100, relativeTransform: identity(),
+      parent, _children: backingChildren, width: 100, height: 100, relativeTransform: identity(),
       opacity: 1, fills: [], strokes: [], strokeAlign: 'CENTER', strokeWeight: 1, strokeJoin: 'MITER', strokeCap: 'NONE', dashPattern: [],
       cornerRadius: 0, cornerSmoothing: 0, layoutMode: 'NONE', effects: [], blendMode: 'NORMAL',
       arcData: { startingAngle: 0, endingAngle: 2 * Math.PI, innerRadius: 0 }, clipsContent: true,
@@ -52,26 +54,39 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
         return { x: transform[0][2], y: transform[1][2], width: this.width + (faults.textInkWidth?.(this) ?? 0),
           height: this.height };
       },
-      get absoluteBoundingBox() { return this.absoluteRenderBounds; },
+      get absoluteBoundingBox() {
+        const t = this.absoluteTransform;
+        const corners = [[0, 0], [this.width, 0], [0, this.height], [this.width, this.height]];
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const [cx, cy] of corners) {
+          const px = t[0][0] * cx + t[0][1] * cy + t[0][2];
+          const py = t[1][0] * cx + t[1][1] * cy + t[1][2];
+          if (px < minX) minX = px;
+          if (py < minY) minY = py;
+          if (px > maxX) maxX = px;
+          if (py > maxY) maxY = py;
+        }
+        return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+      },
       getPluginData(key) { return pluginData.get(key) ?? ''; },
       setPluginData(key, value) { pluginData.set(key, value); },
       resize(w, h) { this.width = w; this.height = h; },
       resizeWithoutConstraints(w, h) { this.width = w; this.height = h; },
-      appendChild(child) { this.insertChild(this.children.length, child); },
+      appendChild(child) { this.insertChild(this._children.length, child); },
       insertChild(i, child) {
-        if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1);
+        if (child.parent) child.parent._children.splice(child.parent._children.indexOf(child), 1);
         child.parent = this;
-        this.children.splice(i, 0, child);
+        this._children.splice(i, 0, child);
       },
       remove() {
         if (faults.remove?.(this)) throw new Error('removal refused');
         stats.removes.push(this.id);
         const discard = item => {
           item.removed = true;
-          item.children.forEach(discard);
+          item._children.forEach(discard);
         };
         discard(this);
-        if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
+        if (this.parent) this.parent._children.splice(this.parent._children.indexOf(this), 1);
       },
       exportAsync: async () => imageBytes,
       getRangeFontName(start, end) {
@@ -220,17 +235,37 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
         },
       });
     }
+    Object.defineProperty(node, 'children', {
+      get() {
+        if (type === 'PAGE' && !pageLoaded) {
+          throw new Error('Cannot access children on an unloaded page under dynamic-page');
+        }
+        return backingChildren;
+      },
+    });
+    if (type === 'PAGE') {
+      node._setLoaded = value => { pageLoaded = value; };
+      node.loadAsync = async () => {
+        if (!pageLoaded) {
+          stats.pageLoads++;
+          pageLoaded = true;
+        }
+      };
+    }
     nodes.push(node);
-    if (parent) parent.children.splice(index, 0, node);
+    if (parent) parent._children.splice(index, 0, node);
     return node;
   }
   const root = make('DOCUMENT');
-  function newPage() {
-    page = make('PAGE', root);
-    page.selection = [];
-    return page;
+  function newPage(name = 'Page ' + (root._children.length + 1), loaded = true) {
+    const p = make('PAGE', root);
+    p.name = name;
+    p.selection = [];
+    p._setLoaded(loaded);
+    if (loaded) page = p;
+    return p;
   }
-  newPage();
+  newPage('Page 1', true);
   const create = type => {
     stats.creates++;
     return make(type, page);
@@ -269,6 +304,9 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
       for (const child of children) group.appendChild(child);
       return group;
     },
+    async loadAllPagesAsync() {
+      for (const p of root.children) await p.loadAsync();
+    },
     commitUndo() {
       if (faults.undo) throw new Error('commit failure');
       stats.commits++;
@@ -279,5 +317,11 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
     sentinel() { return make('FRAME', page); },
     select(nodes) { page.selection = nodes; handlers.get('selectionchange')?.(); },
     changePage() { newPage(); handlers.get('currentpagechange')?.(); },
+    addPage(name, loaded = false) { return newPage(name, loaded); },
+    moveToPage(node, targetPage) {
+      if (node.parent) node.parent._children.splice(node.parent._children.indexOf(node), 1);
+      node.parent = targetPage;
+      targetPage._children.push(node);
+    },
   };
 }

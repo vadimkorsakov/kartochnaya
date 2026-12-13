@@ -96,7 +96,7 @@ async function runScenario(count) {
   const preflightMs = +(performance.now() - tInspect0).toFixed(2);
 
   const host = mockHost({ imageBytes: png });
-  const session = createBatchSession(host.api, {
+  const session = await createBatchSession(host.api, {
     kind: 'batch-begin',
     jobId: built.manifest.jobId,
     project: built.manifest.project,

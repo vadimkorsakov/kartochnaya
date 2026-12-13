@@ -44,6 +44,8 @@ const batchExplanations: Record<string, string> = {
   'batch.binding-corrupt': 'Служебная привязка проекта в этом файле повреждена.',
   'batch.font-missing': 'В Figma отсутствуют требуемые шрифты документа.',
   'batch.warnings-unconfirmed': 'Импорт требует подтверждения предупреждений совместимости.',
+  'batch.partial-series-restored': 'Восстановлены только недостающие холсты серии.',
+  'batch.partial-recovery-ambiguous': 'Восстановление серии пропущено во избежание дубликатов.',
   'operation.context': 'Страница Figma изменилась во время операции.',
   'operation.cancelled': 'Пакетный импорт отменён.',
 };
@@ -150,7 +152,10 @@ export function initBatchUi(bridge: BatchUiBridge) {
             : 'Ошибка привязки файла';
 
     projectInfo.textContent = `Проект: ${manifest.project.name} (${manifest.project.id}) · ${bindingLabel}`;
-    statsInfo.textContent = `Документов: ${manifest.documents.length} · Холстов: ${totalSlides} · Даты: ${rangeText}`;
+    const scopeText = lastPreview.indexScope === 'partial'
+      ? ' · поиск дубликатов: частичный (часть страниц не загружена)'
+      : '';
+    statsInfo.textContent = `Документов: ${manifest.documents.length} · Холстов: ${totalSlides} · Даты: ${rangeText}${scopeText}`;
 
     const { counts } = lastPreview;
     planInfo.textContent = [

@@ -244,6 +244,45 @@ function assertNoSiblingOverlaps(container: { children: readonly any[] }) {
   }
 }
 
+function isAncestor(ancestor: any, node: any): boolean {
+  let cur = node?.parent;
+  while (cur) {
+    if (cur === ancestor) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+function assertNoAbsoluteOverlaps(page: any) {
+  assertNoSiblingOverlaps(page);
+  const all = collectAllNodes(page).filter(n => n.type === 'SECTION' || n.type === 'FRAME');
+  for (const child of all) {
+    if (child.parent && child.parent.type === 'SECTION') {
+      const cb = child.absoluteBoundingBox;
+      const pb = child.parent.absoluteBoundingBox;
+      assert.ok(cb.x >= pb.x - 0.01 && cb.y >= pb.y - 0.01, `Child ${child.name} extends above/left of ${child.parent.name}`);
+      assert.ok(
+        cb.x + cb.width <= pb.x + pb.width + 0.01 && cb.y + cb.height <= pb.y + pb.height + 0.01,
+        `Child ${child.name} extends beyond right/bottom of ${child.parent.name}`,
+      );
+    }
+  }
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      const a = all[i];
+      const b = all[j];
+      if (isAncestor(a, b) || isAncestor(b, a)) continue;
+      const ab = a.absoluteBoundingBox;
+      const bb = b.absoluteBoundingBox;
+      assert.equal(
+        rectsIntersect(ab, bb, 0),
+        false,
+        `Absolute overlap between ${a.type}:${a.name} (${JSON.stringify(ab)}) and ${b.type}:${b.name} (${JSON.stringify(bb)})`,
+      );
+    }
+  }
+}
+
 test('project binding, re-import idempotency across timestamps and manual renames/moves, and new revisions', async () => {
   const h = createHarness();
   const doc1 = makeCardBytes({ id: 'd1', name: 'Карточка А', createdAt: '2026-03-01T10:00:00.000Z' });
@@ -471,4 +510,337 @@ test('foreign unmanaged nodes untouched, fault rollback per document, resume wit
   assert.equal(resSwitch.abortedError?.diagnostics[0].code, 'operation.context');
   assert.notEqual(h.host.api.currentPage, pageBefore);
   assert.equal(h.host.api.currentPage.children.length, 0);
+});
+
+test('nested section expansion blocked by external sibling or rotated obstacle creates safe continuation', async () => {
+  const h = createHarness();
+  const project = { id: 'proj-nested', name: 'Nested' };
+
+  // 1. Import a week doc -> creates "2026 год" -> "2026-W10 ..."
+  const b1 = buildBatchArchive({
+    jobId: 'n-1',
+    project,
+    grouping: { mode: 'week', utcOffsetMinutes: 180 },
+    documents: [
+      {
+        documentId: 'n-doc-1',
+        createdAt: '2026-03-02T10:00:00+03:00',
+        revisionId: 'r1',
+        kartofxBytes: makeCardBytes({ id: 'n-doc-1', name: 'W10-1' }),
+      },
+    ],
+  });
+  await h.runBatch(b1.bytes, { bindProject: true });
+  assertNoAbsoluteOverlaps(h.host.api.currentPage);
+
+  // 2. Place a rotated unmanaged user frame right below "2026 год"
+  const yearSec = h.host.api.currentPage.children.find(n => n.type === 'SECTION' && n.name === '2026 год')!;
+  assert.ok(yearSec);
+  const rotatedObstacle = h.host.api.createFrame();
+  rotatedObstacle.name = 'Rotated User Obstacle';
+  rotatedObstacle.resize(400, 200);
+  // 90-degree rotation around top-left: occupies x: [0..200]? No, (x=200, y=yearBottom+40, rotated +90 deg -> x in [-0..200], y in [yearBottom+40..yearBottom+440])
+  rotatedObstacle.relativeTransform = [[0, -1, 450], [1, 0, yearSec.y + yearSec.height + 80]];
+
+  // 3. Import a second week ("2026-W11") -> growing "2026 год" would collide with rotatedObstacle -> must create "2026 год (продолжение 2)"!
+  const b2 = buildBatchArchive({
+    jobId: 'n-2',
+    project,
+    grouping: { mode: 'week', utcOffsetMinutes: 180 },
+    documents: [
+      {
+        documentId: 'n-doc-2',
+        createdAt: '2026-03-09T10:00:00+03:00',
+        revisionId: 'r1',
+        kartofxBytes: makeCardBytes({ id: 'n-doc-2', name: 'W11-1' }),
+      },
+    ],
+  });
+  const res2 = await h.runBatch(b2.bytes);
+  assert.equal(res2.summary?.status, 'completed');
+  assertNoAbsoluteOverlaps(h.host.api.currentPage);
+  const contYear = h.host.api.currentPage.children.find(n => n.type === 'SECTION' && n.name === '2026 год (продолжение 2)');
+  assert.ok(contYear, 'Expected continuation section "2026 год (продолжение 2)"');
+  assert.ok(contYear.y >= rotatedObstacle.absoluteBoundingBox.y + rotatedObstacle.absoluteBoundingBox.height);
+});
+
+test('sequential A -> B -> C -> D -> E -> F -> G -> J -> K import in one Draft produces zero absolute overlaps', async () => {
+  const h = createHarness();
+  const project = { id: 'proj-seq', name: 'Seq' };
+
+  const aDocs = Array.from({ length: 6 }, (_, i) => ({
+    documentId: `seq-a-${i + 1}`,
+    title: `Карточка A${i + 1}`,
+    createdAt: `2026-03-10T${String(9 + i).padStart(2, '0')}:15:00+03:00`,
+    revisionId: 'r1',
+    kartofxBytes: makeCardBytes({
+      id: `seq-a-${i + 1}`,
+      name: `A${i + 1}`,
+      slides: [{ id: `seq-a-${i + 1}-s1`, name: `A${i + 1}`, width: 360 + (i % 3) * 80, height: 260 + (i % 2) * 100 }],
+    }),
+  }));
+
+  const seqBatches: Uint8Array[] = [
+    // A: 6 cards same day (day mode)
+    buildBatchArchive({ jobId: 'seq-a', project, grouping: { mode: 'day', utcOffsetMinutes: 180 }, documents: aDocs }).bytes,
+    // B: 12 docs across 3 weeks (week mode)
+    buildBatchArchive({
+      jobId: 'seq-b',
+      project,
+      grouping: { mode: 'week', utcOffsetMinutes: 180 },
+      documents: Array.from({ length: 12 }, (_, i) => ({
+        documentId: `seq-b-${i + 1}`,
+        title: `B${i + 1}`,
+        createdAt: `2026-03-${String(2 + Math.floor(i / 4) * 7 + (i % 4)).padStart(2, '0')}T12:00:00+03:00`,
+        revisionId: 'r1',
+        kartofxBytes: makeCardBytes({ id: `seq-b-${i + 1}`, name: `B${i + 1}` }),
+      })),
+    }).bytes,
+    // C: months and years (week mode)
+    buildBatchArchive({
+      jobId: 'seq-c',
+      project,
+      grouping: { mode: 'week', utcOffsetMinutes: 180 },
+      documents: ['2025-12-29T12:00:00+03:00', '2026-01-01T12:00:00+03:00', '2026-02-28T12:00:00+03:00', '2026-03-01T12:00:00+03:00'].map((ts, i) => ({
+        documentId: `seq-c-${i + 1}`,
+        title: `C${i + 1}`,
+        createdAt: ts,
+        revisionId: 'r1',
+        kartofxBytes: makeCardBytes({ id: `seq-c-${i + 1}`, name: `C${i + 1}` }),
+      })),
+    }).bytes,
+    // D: series with varied sizes (month mode -> forces continuation of 2026-03 below 2026 год!)
+    buildBatchArchive({
+      jobId: 'seq-d',
+      project,
+      grouping: { mode: 'month', utcOffsetMinutes: 180 },
+      documents: [{
+        documentId: 'seq-d-1',
+        title: 'Серия D',
+        createdAt: '2026-03-05T11:00:00+03:00',
+        revisionId: 'r1',
+        kartofxBytes: makeCardBytes({
+          id: 'seq-d-1',
+          name: 'Серия D',
+          slides: [
+            { id: 'sd-1', name: 'S1', width: 320, height: 480 },
+            { id: 'sd-2', name: 'S2', width: 1200, height: 360 },
+          ],
+        }),
+      }],
+    }).bytes,
+    // E: day mode 2026-03-14 (expands 2026-03 continuation)
+    buildBatchArchive({
+      jobId: 'seq-e',
+      project,
+      grouping: { mode: 'day', utcOffsetMinutes: 180 },
+      documents: [{
+        documentId: 'seq-e-1',
+        title: 'E1',
+        createdAt: '2026-03-14T10:00:00+03:00',
+        revisionId: 'r1',
+        kartofxBytes: makeCardBytes({ id: 'seq-e-1', name: 'E1' }),
+      }],
+    }).bytes,
+    // F: re-import A with newer timestamp (0 created)
+    buildBatchArchive({
+      jobId: 'seq-f',
+      project,
+      grouping: { mode: 'day', utcOffsetMinutes: 180 },
+      documents: aDocs.map((d, i) => ({
+        ...d,
+        revisionId: 'r-reexport',
+        kartofxBytes: makeCardBytes({
+          id: `seq-a-${i + 1}`,
+          name: `A${i + 1}`,
+          createdAt: '2026-04-01T12:00:00.000Z',
+          slides: [{ id: `seq-a-${i + 1}-s1`, name: `A${i + 1}`, width: 360 + (i % 3) * 80, height: 260 + (i % 2) * 100 }],
+        }),
+      })),
+    }).bytes,
+    // G: mixed revisions (2 unchanged + 2 new revisions + 2 new)
+    buildBatchArchive({
+      jobId: 'seq-g',
+      project,
+      grouping: { mode: 'day', utcOffsetMinutes: 180 },
+      documents: [
+        aDocs[0],
+        aDocs[1],
+        {
+          documentId: 'seq-a-3',
+          title: 'A3 v2',
+          createdAt: '2026-03-10T11:15:00+03:00',
+          revisionId: 'r2',
+          kartofxBytes: makeCardBytes({ id: 'seq-a-3', name: 'A3 v2', slides: [{ id: 'seq-a-3-s1', name: 'A3 v2', width: 520, height: 360, color: '#00a86b' }] }),
+        },
+        {
+          documentId: 'seq-g-new',
+          title: 'G-new',
+          createdAt: '2026-03-19T10:00:00+03:00',
+          revisionId: 'r1',
+          kartofxBytes: makeCardBytes({ id: 'seq-g-new', name: 'G-new' }),
+        },
+      ],
+    }).bytes,
+    // J: 60 docs across weeks in Feb & Mar 2026 (expands 2026 год heavily -> MUST NOT overlap 2026-03 (продолжение 2)!)
+    buildBatchArchive({
+      jobId: 'seq-j',
+      project,
+      grouping: { mode: 'week', utcOffsetMinutes: 180 },
+      documents: Array.from({ length: 60 }, (_, i) => {
+        const day = 1 + (i % 28);
+        const month = i < 30 ? '02' : '03';
+        return {
+          documentId: `seq-j-${i + 1}`,
+          title: `J-${i + 1}`,
+          createdAt: `2026-${month}-${String(day).padStart(2, '0')}T12:00:00+03:00`,
+          revisionId: 'r1',
+          kartofxBytes: makeCardBytes({
+            id: `seq-j-${i + 1}`,
+            name: `J-${i + 1}`,
+            slides: [{ id: `seq-j-${i + 1}-s1`, name: `J-${i + 1}`, width: 240 + (i % 4) * 40, height: 180 + (i % 3) * 40 }],
+          }),
+        };
+      }),
+    }).bytes,
+    // K: undated + dated
+    buildBatchArchive({
+      jobId: 'seq-k',
+      project,
+      grouping: { mode: 'day', utcOffsetMinutes: 180 },
+      documents: [
+        { documentId: 'seq-k-1', title: 'Undated 1', createdAt: null, revisionId: 'r1', kartofxBytes: makeCardBytes({ id: 'seq-k-1', name: 'Undated 1' }) },
+        { documentId: 'seq-k-2', title: 'Dated 1', createdAt: '2026-03-22T12:00:00+03:00', revisionId: 'r1', kartofxBytes: makeCardBytes({ id: 'seq-k-2', name: 'Dated 1' }) },
+      ],
+    }).bytes,
+  ];
+
+  for (const [stepIdx, bytes] of seqBatches.entries()) {
+    const res = await h.runBatch(bytes, { bindProject: true });
+    if (res.summary) assert.equal(res.summary.status, 'completed', `Batch step ${stepIdx} failed`);
+    assertNoAbsoluteOverlaps(h.host.api.currentPage);
+  }
+
+  // Verify every single expected document frame was created and none lost/overwritten
+  const allManagedFrames = collectAllNodes(h.host.api.currentPage)
+    .filter(n => n.type === 'FRAME' && parseBatchNodeMeta(n.getPluginData(BATCH_NODE_KEY))?.t === 'frame');
+  // 6 (A) + 12 (B) + 4 (C) + 2 (D) + 1 (E) + 0 (F) + 2 (G) + 60 (J) + 2 (K) = 89 frames
+  assert.equal(allManagedFrames.length, 89);
+});
+
+test('partial series recovery restores ONLY missing slide(s) without duplicating or moving surviving slides', async () => {
+  const h = createHarness();
+  const project = { id: 'proj-partial', name: 'Partial' };
+  const seriesBytes = makeCardBytes({
+    id: 'ser-3',
+    name: 'Триптих',
+    slides: [
+      { id: 'ser-s1', name: 'Слайд 1', width: 320, height: 320 },
+      { id: 'ser-s2', name: 'Слайд 2', width: 420, height: 320 },
+      { id: 'ser-s3', name: 'Слайд 3', width: 360, height: 480 },
+    ],
+  });
+  const batch = buildBatchArchive({
+    jobId: 'job-ser-1',
+    project,
+    grouping: { mode: 'day', utcOffsetMinutes: 180 },
+    documents: [
+      { documentId: 'ser-3', createdAt: '2026-03-10T12:00:00+03:00', revisionId: 'r1', kartofxBytes: seriesBytes },
+    ],
+  });
+
+  const first = await h.runBatch(batch.bytes, { bindProject: true });
+  assert.equal(first.summary?.imported, 1);
+  assert.equal(first.summary?.framesCreated, 3);
+
+  const framesBefore = collectAllNodes(h.host.api.currentPage).filter(n => n.type === 'FRAME');
+  assert.equal(framesBefore.length, 3);
+  const [f1, f2, f3] = framesBefore;
+  // Delete slide 2, rename slide 1, move slide 3 manually
+  f2.remove();
+  f1.name = 'Ручное имя 1';
+  f3.x += 20;
+
+  // Re-import: must detect incomplete-retry and restore ONLY 1 missing slide (ser-s2)
+  const retry = await h.runBatch(batch.bytes);
+  assert.equal(retry.preview.counts.retryCount, 1);
+  assert.equal(retry.summary?.imported, 1);
+  assert.equal(retry.summary?.framesCreated, 1);
+  assert.ok(retry.docOutcomes[0].diagnostics.some(d => d.code === 'batch.partial-series-restored'));
+
+  const framesAfter = collectAllNodes(h.host.api.currentPage).filter(n => n.type === 'FRAME');
+  assert.equal(framesAfter.length, 3);
+  assert.equal(f1.name, 'Ручное имя 1');
+  assert.ok(framesAfter.some(f => parseBatchNodeMeta(f.getPluginData(BATCH_NODE_KEY))?.l === 'ser-s2'));
+  assertNoAbsoluteOverlaps(h.host.api.currentPage);
+
+  // Subsequent re-import: all 3 slides present -> 0 created
+  const third = await h.runBatch(batch.bytes);
+  assert.equal(third.preview.counts.skippedDuplicateCount, 1);
+  assert.equal(third.summary, null);
+});
+
+test('cross-page dynamic-page idempotency skips documents moved to another unloaded page without switching currentPage', async () => {
+  const h = createHarness();
+  const project = { id: 'proj-pages', name: 'Pages' };
+  const page1 = h.host.api.currentPage;
+
+  const cardBytes = makeCardBytes({ id: 'p-card', name: 'Переносимая' });
+  const seriesBytes = makeCardBytes({
+    id: 'p-ser',
+    name: 'Разделённая серия',
+    slides: [
+      { id: 'ps-1', name: 'S1', width: 300, height: 300 },
+      { id: 'ps-2', name: 'S2', width: 300, height: 300 },
+      { id: 'ps-3', name: 'S3', width: 300, height: 300 },
+    ],
+  });
+
+  const archive1 = buildBatchArchive({
+    jobId: 'job-p1',
+    project,
+    grouping: { mode: 'month', utcOffsetMinutes: 180 },
+    documents: [
+      { documentId: 'p-card', createdAt: '2026-03-10T10:00:00+03:00', revisionId: 'r1', kartofxBytes: cardBytes },
+      { documentId: 'p-ser', createdAt: '2026-03-10T11:00:00+03:00', revisionId: 'r1', kartofxBytes: seriesBytes },
+    ],
+  });
+  await h.runBatch(archive1.bytes, { bindProject: true });
+
+  // Create Page 2 (initially unloaded under dynamic-page!) and move p-card + 2 slides of p-ser to Page 2, delete slide 3
+  const page2 = h.host.addPage('Page 2', false);
+  const allP1Frames = collectAllNodes(page1).filter(n => n.type === 'FRAME');
+  const movedCard = allP1Frames.find(f => parseBatchNodeMeta(f.getPluginData(BATCH_NODE_KEY))?.d === 'p-card')!;
+  const serFrames = allP1Frames.filter(f => parseBatchNodeMeta(f.getPluginData(BATCH_NODE_KEY))?.d === 'p-ser');
+  h.host.moveToPage(movedCard, page2);
+  h.host.moveToPage(serFrames[0], page2);
+  h.host.moveToPage(serFrames[1], page2);
+  serFrames[2].remove(); // 1 missing slide (ps-3)
+
+  assert.equal(h.host.api.currentPage, page1);
+  const loadsBefore = h.host.stats.pageLoads;
+
+  // Re-import archive1 + a brand-new card while currentPage is still Page 1
+  const newCard = makeCardBytes({ id: 'p-new', name: 'Новая на стр.1' });
+  const archive2 = buildBatchArchive({
+    jobId: 'job-p2',
+    project,
+    grouping: { mode: 'month', utcOffsetMinutes: 180 },
+    documents: [
+      { documentId: 'p-card', createdAt: '2026-03-10T10:00:00+03:00', revisionId: 'r1', kartofxBytes: cardBytes },
+      { documentId: 'p-ser', createdAt: '2026-03-10T11:00:00+03:00', revisionId: 'r1', kartofxBytes: seriesBytes },
+      { documentId: 'p-new', createdAt: '2026-03-10T12:00:00+03:00', revisionId: 'r1', kartofxBytes: newCard },
+    ],
+  });
+
+  const res2 = await h.runBatch(archive2.bytes);
+  assert.equal(h.host.api.currentPage, page1); // Never switched page!
+  assert.ok(h.host.stats.pageLoads > loadsBefore, 'Expected unloaded Page 2 to be loaded via loadAsync()');
+  assert.equal(res2.preview.indexScope, 'document');
+  assert.equal(res2.preview.counts.skippedDuplicateCount, 1); // p-card on Page 2 recognized!
+  assert.equal(res2.preview.counts.retryCount, 1); // p-ser missing only ps-3!
+  assert.equal(res2.preview.counts.newCount, 1); // p-new!
+  assert.equal(res2.summary?.imported, 2);
+  assert.equal(res2.summary?.framesCreated, 2); // Only ps-3 + p-new created on Page 1!
+  assertNoAbsoluteOverlaps(page1);
 });

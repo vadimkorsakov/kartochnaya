@@ -186,6 +186,7 @@ const events = [
       boundProjectId: optional(length(200)),
       boundProjectName: optional(length(200)),
     }),
+    indexScope: optional(equal('document', 'partial')),
     counts: object({
       total: integer(0, 200),
       newCount: integer(0, 200),

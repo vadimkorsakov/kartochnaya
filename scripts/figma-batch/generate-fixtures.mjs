@@ -508,6 +508,34 @@ const kBuilt = buildBatchArchive({
   ],
 });
 
+// Compact 6-doc fixture reproducing nested year->week collision pressure after A -> B -> D without importing 60 docs of J
+const lCollisionDates = [
+  '2026-01-27T12:00:00+03:00', // 2026-W05
+  '2026-02-03T12:00:00+03:00', // 2026-W06
+  '2026-02-10T12:00:00+03:00', // 2026-W07
+  '2026-02-17T12:00:00+03:00', // 2026-W08
+  '2026-03-10T12:00:00+03:00', // 2026-W11 (appends to existing week)
+  '2026-03-24T12:00:00+03:00', // 2026-W13
+];
+const lBuilt = buildBatchArchive({
+  jobId: 'job-l-collision-repro',
+  project: MAIN_PROJECT,
+  grouping: { mode: 'week', timeZone: 'Europe/Moscow', utcOffsetMinutes: 180 },
+  documents: lCollisionDates.map((ts, i) => ({
+    documentId: `doc-l-${i + 1}`,
+    title: `Коллизия L-${i + 1}`,
+    createdAt: ts,
+    revisionId: 'rev-l-1',
+    kartofxBytes: makeSimpleCard({
+      docId: `doc-l-${i + 1}`,
+      title: `Коллизия L-${i + 1}`,
+      width: 440,
+      height: 360,
+      color: '#be123c',
+    }),
+  })),
+});
+
 const outputs = [
   ['A-6-cards-same-day.kartobatch', aBuilt.bytes, aBuilt.manifest],
   ['B-12-docs-3-weeks.kartobatch', bBuilt.bytes, bBuilt.manifest],
@@ -521,6 +549,7 @@ const outputs = [
   ['I-corrupt-nested-kartofx.kartobatch', iCorruptNested, { corrupt: 'nested-kartofx' }],
   ['J-large-60-docs.kartobatch', jBuilt.bytes, jBuilt.manifest],
   ['K-missing-dates.kartobatch', kBuilt.bytes, kBuilt.manifest],
+  ['L-collision-repro.kartobatch', lBuilt.bytes, lBuilt.manifest],
 ];
 
 const shaLines = [];

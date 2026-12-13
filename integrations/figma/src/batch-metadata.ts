@@ -1,9 +1,15 @@
 import type { BatchManifestDocument } from './batch-container.ts';
+import { SERIES_FRAME, type AbortSignal } from './model.ts';
 
 export const BATCH_BINDING_KEY = 'kartochnaya-batch-binding-v1';
 export const BATCH_NODE_KEY = 'kartochnaya-batch-v1';
 export const BATCH_METADATA_SCHEMA = 1;
 const MAX_PLUGIN_DATA_CHARS = 1800;
+
+export const FILE_INDEX_LIMITS = Object.freeze({
+  maxPages: 50,
+  maxNodes: 100_000,
+});
 
 export type ReimportPolicy = 'keep-new-revision' | 'skip-existing';
 
@@ -60,7 +66,11 @@ export type ImportedRevisionRecord = {
   contentFingerprint: string;
   slideCount: number;
   slideIds: Set<string>;
+  slideIndices: Set<number>;
   frameIds: string[];
+  seriesSectionIds: string[];
+  pageIds: Set<string>;
+  seriesPluginKey?: string;
   complete: boolean;
 };
 
@@ -79,6 +89,15 @@ export type ManagedPageIndex = {
   sectionsByBucket: Map<string, ManagedSectionRecord[]>;
   documents: Map<string, ImportedRevisionRecord[]>;
   allTopLevelNodeIds: Set<string>;
+};
+
+export type DocumentIndexResult = {
+  index: ManagedPageIndex;
+  scope: 'document' | 'partial';
+  scannedPages: number;
+  totalPages: number;
+  truncated: boolean;
+  failedPages: number;
 };
 
 export type DocumentActionReason =
@@ -204,73 +223,119 @@ export function writeBatchNodeMeta(node: Pick<SceneNode, 'setPluginData'>, meta:
   node.setPluginData(BATCH_NODE_KEY, serialized);
 }
 
-/**
- * Recursively indexes managed sections and frames across the whole page, so manually
- * moved or renamed frames are still recognized by their `pluginData` identity.
- */
-export function indexManagedPage(page: PageNode, projectId: string): ManagedPageIndex {
-  const sectionsByBucket = new Map<string, ManagedSectionRecord[]>();
-  const groupedRevisions = new Map<string, Map<string, {
-    revisionId: string;
-    contentFingerprint: string;
-    slideCount: number;
-    slideIds: Set<string>;
-    frameIds: string[];
-  }>>();
-  const allTopLevelNodeIds = new Set(page.children.map(child => child.id));
+function readSeriesPluginKey(node: SceneNode): string | undefined {
+  const raw = node.getPluginData(SERIES_FRAME);
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as { key?: unknown };
+    return typeof parsed?.key === 'string' && parsed.key ? parsed.key : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
-  const visit = (node: SceneNode) => {
-    if (node.removed) return;
+type MutableRevisionBucket = {
+  revisionId: string;
+  contentFingerprint: string;
+  slideCount: number;
+  slideIds: Set<string>;
+  slideIndices: Set<number>;
+  frameIds: string[];
+  seriesSectionIds: string[];
+  pageIds: Set<string>;
+  seriesPluginKey?: string;
+};
+
+function scanPageInto(
+  page: PageNode,
+  projectId: string,
+  collectSections: boolean,
+  sectionsByBucket: Map<string, ManagedSectionRecord[]>,
+  groupedRevisions: Map<string, Map<string, MutableRevisionBucket>>,
+  state: { visitedNodes: number; maxNodes: number; truncated: boolean },
+): void {
+  const ensureRev = (docId: string, revId: string, fp: string, slideCount: number): MutableRevisionBucket => {
+    let docRevs = groupedRevisions.get(docId);
+    if (!docRevs) {
+      docRevs = new Map();
+      groupedRevisions.set(docId, docRevs);
+    }
+    const revKey = `${revId}\u0000${fp}`;
+    let rev = docRevs.get(revKey);
+    if (!rev) {
+      rev = {
+        revisionId: revId,
+        contentFingerprint: fp,
+        slideCount,
+        slideIds: new Set(),
+        slideIndices: new Set(),
+        frameIds: [],
+        seriesSectionIds: [],
+        pageIds: new Set(),
+      };
+      docRevs.set(revKey, rev);
+    }
+    return rev;
+  };
+
+  const stack: SceneNode[] = [...page.children];
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (node.removed) continue;
+    state.visitedNodes++;
+    if (state.visitedNodes > state.maxNodes) {
+      state.truncated = true;
+      return;
+    }
+
     const meta = parseBatchNodeMeta(node.getPluginData(BATCH_NODE_KEY));
     if (meta && meta.p === projectId) {
       if (meta.t === 'section' && node.type === 'SECTION') {
-        const list = sectionsByBucket.get(meta.k) ?? [];
-        list.push({
-          nodeId: node.id,
-          bucketKey: meta.k,
-          part: meta.n,
-          label: meta.l,
-          x: node.x,
-          y: node.y,
-          width: node.width,
-          height: node.height,
-        });
-        list.sort((a, b) => a.part - b.part);
-        sectionsByBucket.set(meta.k, list);
+        if (collectSections) {
+          const list = sectionsByBucket.get(meta.k) ?? [];
+          list.push({
+            nodeId: node.id,
+            bucketKey: meta.k,
+            part: meta.n,
+            label: meta.l,
+            x: node.x,
+            y: node.y,
+            width: node.width,
+            height: node.height,
+          });
+          list.sort((a, b) => a.part - b.part);
+          sectionsByBucket.set(meta.k, list);
+        }
+      } else if (meta.t === 'series' && node.type === 'SECTION') {
+        if (collectSections) {
+          const rev = ensureRev(meta.d, meta.r, meta.f, 1);
+          rev.seriesSectionIds.push(node.id);
+        }
       } else if (meta.t === 'frame' && node.type === 'FRAME') {
-        let docRevs = groupedRevisions.get(meta.d);
-        if (!docRevs) {
-          docRevs = new Map();
-          groupedRevisions.set(meta.d, docRevs);
-        }
-        const revKey = `${meta.r}\u0000${meta.f}`;
-        let rev = docRevs.get(revKey);
-        if (!rev) {
-          rev = {
-            revisionId: meta.r,
-            contentFingerprint: meta.f,
-            slideCount: meta.c,
-            slideIds: new Set(),
-            frameIds: [],
-          };
-          docRevs.set(revKey, rev);
-        }
+        const rev = ensureRev(meta.d, meta.r, meta.f, meta.c);
+        rev.slideCount = Math.max(rev.slideCount, meta.c);
         rev.slideIds.add(meta.l);
+        rev.slideIndices.add(meta.i);
         rev.frameIds.push(node.id);
+        rev.pageIds.add(page.id);
+        if (!rev.seriesPluginKey) {
+          const key = readSeriesPluginKey(node);
+          if (key) rev.seriesPluginKey = key;
+        }
       }
     }
 
     if ('children' in node && Array.isArray(node.children)) {
-      for (const child of node.children) {
-        visit(child as SceneNode);
+      for (let i = node.children.length - 1; i >= 0; i--) {
+        stack.push(node.children[i] as SceneNode);
       }
     }
-  };
-
-  for (const child of page.children) {
-    visit(child);
   }
+}
 
+function finalizeGroupedRevisions(
+  groupedRevisions: Map<string, Map<string, MutableRevisionBucket>>,
+): Map<string, ImportedRevisionRecord[]> {
   const documents = new Map<string, ImportedRevisionRecord[]>();
   for (const [docId, revMap] of groupedRevisions) {
     const records: ImportedRevisionRecord[] = [];
@@ -282,8 +347,199 @@ export function indexManagedPage(page: PageNode, projectId: string): ManagedPage
     }
     documents.set(docId, records);
   }
+  return documents;
+}
 
-  return { sectionsByBucket, documents, allTopLevelNodeIds };
+/**
+ * Recursively indexes managed sections and frames across the whole page, so manually
+ * moved or renamed frames are still recognized by their `pluginData` identity.
+ */
+export function indexManagedPage(page: PageNode, projectId: string): ManagedPageIndex {
+  const sectionsByBucket = new Map<string, ManagedSectionRecord[]>();
+  const groupedRevisions = new Map<string, Map<string, MutableRevisionBucket>>();
+  const allTopLevelNodeIds = new Set(page.children.map(child => child.id));
+  const state = { visitedNodes: 0, maxNodes: FILE_INDEX_LIMITS.maxNodes, truncated: false };
+
+  scanPageInto(page, projectId, true, sectionsByBucket, groupedRevisions, state);
+
+  return {
+    sectionsByBucket,
+    documents: finalizeGroupedRevisions(groupedRevisions),
+    allTopLevelNodeIds,
+  };
+}
+
+/**
+ * Scans all pages of the Figma document using public `dynamic-page` API (`page.loadAsync()`)
+ * without switching `api.currentPage`. Layout sections are indexed strictly from `api.currentPage`,
+ * while document/slide identity spans all scanned pages.
+ */
+export async function indexManagedDocument(
+  api: Pick<PluginAPI, 'root' | 'currentPage'>,
+  projectId: string,
+  signal?: AbortSignal,
+  limits: { maxPages?: number; maxNodes?: number } = {},
+): Promise<DocumentIndexResult> {
+  const maxPages = limits.maxPages ?? FILE_INDEX_LIMITS.maxPages;
+  const maxNodes = limits.maxNodes ?? FILE_INDEX_LIMITS.maxNodes;
+  const currentPage = api.currentPage;
+  const pages = api.root && Array.isArray(api.root.children) ? [...api.root.children] : [currentPage];
+  const totalPages = pages.length;
+
+  const sectionsByBucket = new Map<string, ManagedSectionRecord[]>();
+  const groupedRevisions = new Map<string, Map<string, MutableRevisionBucket>>();
+  const allTopLevelNodeIds = new Set(currentPage.children.map(child => child.id));
+  const state = { visitedNodes: 0, maxNodes, truncated: false };
+
+  let scannedPages = 0;
+  let failedPages = 0;
+
+  // Always index currentPage first
+  scanPageInto(currentPage, projectId, true, sectionsByBucket, groupedRevisions, state);
+  scannedPages++;
+
+  for (const page of pages) {
+    if (page === currentPage || page.id === currentPage.id) continue;
+    if (signal?.aborted) break;
+    if (scannedPages >= maxPages || state.truncated) {
+      state.truncated = true;
+      break;
+    }
+    try {
+      if (typeof page.loadAsync === 'function') {
+        await page.loadAsync();
+      }
+      if (signal?.aborted) break;
+      scanPageInto(page, projectId, false, sectionsByBucket, groupedRevisions, state);
+      scannedPages++;
+    } catch {
+      failedPages++;
+    }
+  }
+
+  const completeCoverage = !state.truncated && failedPages === 0 && scannedPages >= totalPages;
+  return {
+    index: {
+      sectionsByBucket,
+      documents: finalizeGroupedRevisions(groupedRevisions),
+      allTopLevelNodeIds,
+    },
+    scope: completeCoverage ? 'document' : 'partial',
+    scannedPages,
+    totalPages,
+    truncated: state.truncated,
+    failedPages,
+  };
+}
+
+/**
+ * Scans ONLY non-current pages so a batch session can cache cross-page identity once and
+ * cheaply merge it with live `indexManagedPage(api.currentPage, ...)` on each document.
+ */
+export async function scanNonCurrentPages(
+  api: Pick<PluginAPI, 'root' | 'currentPage'>,
+  projectId: string,
+  signal?: AbortSignal,
+  limits: { maxPages?: number; maxNodes?: number } = {},
+): Promise<{
+  documents: Map<string, ImportedRevisionRecord[]>;
+  scope: 'document' | 'partial';
+  scannedPages: number;
+  totalPages: number;
+}> {
+  const maxPages = limits.maxPages ?? FILE_INDEX_LIMITS.maxPages;
+  const maxNodes = limits.maxNodes ?? FILE_INDEX_LIMITS.maxNodes;
+  const currentPage = api.currentPage;
+  const pages = api.root && Array.isArray(api.root.children) ? [...api.root.children] : [currentPage];
+  const totalPages = pages.length;
+
+  const dummySections = new Map<string, ManagedSectionRecord[]>();
+  const groupedRevisions = new Map<string, Map<string, MutableRevisionBucket>>();
+  const state = { visitedNodes: 0, maxNodes, truncated: false };
+  let scannedPages = 1; // counting currentPage
+  let failedPages = 0;
+
+  for (const page of pages) {
+    if (page === currentPage || page.id === currentPage.id) continue;
+    if (signal?.aborted) break;
+    if (scannedPages >= maxPages || state.truncated) {
+      state.truncated = true;
+      break;
+    }
+    try {
+      if (typeof page.loadAsync === 'function') {
+        await page.loadAsync();
+      }
+      if (signal?.aborted) break;
+      scanPageInto(page, projectId, false, dummySections, groupedRevisions, state);
+      scannedPages++;
+    } catch {
+      failedPages++;
+    }
+  }
+
+  const completeCoverage = !state.truncated && failedPages === 0 && scannedPages >= totalPages;
+  return {
+    documents: finalizeGroupedRevisions(groupedRevisions),
+    scope: completeCoverage ? 'document' : 'partial',
+    scannedPages,
+    totalPages,
+  };
+}
+
+export function mergeManagedIndices(
+  currentPageIndex: ManagedPageIndex,
+  otherPagesDocuments: ReadonlyMap<string, ImportedRevisionRecord[]>,
+): ManagedPageIndex {
+  if (!otherPagesDocuments.size) return currentPageIndex;
+  const mergedDocs = new Map<string, ImportedRevisionRecord[]>();
+
+  const cloneRev = (r: ImportedRevisionRecord): ImportedRevisionRecord => ({
+    revisionId: r.revisionId,
+    contentFingerprint: r.contentFingerprint,
+    slideCount: r.slideCount,
+    slideIds: new Set(r.slideIds),
+    slideIndices: new Set(r.slideIndices),
+    frameIds: [...r.frameIds],
+    seriesSectionIds: [...r.seriesSectionIds],
+    pageIds: new Set(r.pageIds),
+    seriesPluginKey: r.seriesPluginKey,
+    complete: r.complete,
+  });
+
+  for (const [docId, revs] of currentPageIndex.documents) {
+    mergedDocs.set(docId, revs.map(cloneRev));
+  }
+
+  for (const [docId, otherRevs] of otherPagesDocuments) {
+    const existingList = mergedDocs.get(docId);
+    if (!existingList) {
+      mergedDocs.set(docId, otherRevs.map(cloneRev));
+      continue;
+    }
+    for (const other of otherRevs) {
+      const target = existingList.find(
+        r => r.contentFingerprint === other.contentFingerprint && r.revisionId === other.revisionId,
+      );
+      if (!target) {
+        existingList.push(cloneRev(other));
+      } else {
+        target.slideCount = Math.max(target.slideCount, other.slideCount);
+        for (const id of other.slideIds) target.slideIds.add(id);
+        for (const idx of other.slideIndices) target.slideIndices.add(idx);
+        for (const fid of other.frameIds) target.frameIds.push(fid);
+        for (const pid of other.pageIds) target.pageIds.add(pid);
+        if (!target.seriesPluginKey && other.seriesPluginKey) target.seriesPluginKey = other.seriesPluginKey;
+        target.complete = target.slideIds.size >= target.slideCount;
+      }
+    }
+  }
+
+  return {
+    sectionsByBucket: currentPageIndex.sectionsByBucket,
+    documents: mergedDocs,
+    allTopLevelNodeIds: currentPageIndex.allTopLevelNodeIds,
+  };
 }
 
 export function classifyBatchDocuments(
@@ -294,8 +550,22 @@ export function classifyBatchDocuments(
   const seenInBatch = new Set<string>();
   return docs.map(doc => {
     const prior = index.documents.get(doc.documentId) ?? [];
-    const completePrior = prior.filter(r => r.complete);
-    const matchingComplete = completePrior.find(r => r.contentFingerprint === doc.contentFingerprint);
+    // Also merge across revisionIds if the same contentFingerprint was split across partial saves/pages
+    const byFingerprint = new Map<string, { slideIds: Set<string>; slideCount: number; complete: boolean }>();
+    for (const r of prior) {
+      let agg = byFingerprint.get(r.contentFingerprint);
+      if (!agg) {
+        agg = { slideIds: new Set(r.slideIds), slideCount: r.slideCount, complete: r.complete };
+        byFingerprint.set(r.contentFingerprint, agg);
+      } else {
+        agg.slideCount = Math.max(agg.slideCount, r.slideCount);
+        for (const s of r.slideIds) agg.slideIds.add(s);
+        agg.complete = agg.slideIds.size >= agg.slideCount;
+      }
+    }
+
+    const completePriorCount = prior.filter(r => r.complete).length;
+    const matchingAgg = byFingerprint.get(doc.contentFingerprint);
 
     const fingerprintKey = `${doc.documentId}\u0000${doc.contentFingerprint}`;
     if (seenInBatch.has(fingerprintKey)) {
@@ -304,35 +574,35 @@ export function classifyBatchDocuments(
         revisionId: doc.revisionId,
         action: 'skip',
         reason: 'exact-duplicate',
-        existingRevisionCount: completePrior.length,
+        existingRevisionCount: completePriorCount,
       };
     }
 
-    if (matchingComplete) {
+    if (matchingAgg?.complete) {
       return {
         documentId: doc.documentId,
         revisionId: doc.revisionId,
         action: 'skip',
         reason: 'exact-duplicate',
-        existingRevisionCount: completePrior.length,
+        existingRevisionCount: completePriorCount,
       };
     }
 
-    if (policy === 'skip-existing' && completePrior.length > 0) {
+    if (policy === 'skip-existing' && completePriorCount > 0) {
       return {
         documentId: doc.documentId,
         revisionId: doc.revisionId,
         action: 'skip',
         reason: 'existing-document-skipped',
-        existingRevisionCount: completePrior.length,
+        existingRevisionCount: completePriorCount,
       };
     }
 
     seenInBatch.add(fingerprintKey);
-    const hasIncomplete = prior.some(r => !r.complete && r.contentFingerprint === doc.contentFingerprint);
+    const hasIncomplete = Boolean(matchingAgg && !matchingAgg.complete);
     const reason: DocumentActionReason = hasIncomplete
       ? 'incomplete-retry'
-      : completePrior.length > 0
+      : completePriorCount > 0
         ? 'new-revision'
         : 'new';
 
@@ -341,7 +611,7 @@ export function classifyBatchDocuments(
       revisionId: doc.revisionId,
       action: 'import',
       reason,
-      existingRevisionCount: completePrior.length,
+      existingRevisionCount: completePriorCount,
     };
   });
 }

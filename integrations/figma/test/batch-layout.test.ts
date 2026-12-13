@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  canResizeSectionWithoutCollision,
   computeSafeOrigin,
   computeSeriesLayout,
+  computeWrappedSectionSize,
   findFreeSlotInContainer,
   LAYOUT_CONSTANTS,
+  planNestedPlacement,
   planNewSectionRect,
   planPlacementInSection,
   rectsIntersect,
+  type NestedParentCandidate,
   type Rect,
 } from '../src/batch-layout.ts';
 
@@ -85,4 +89,41 @@ test('computeSafeOrigin and planNewSectionRect avoid existing unmanaged user lay
   for (const userNode of userNodes) {
     assert.equal(rectsIntersect(newSec, userNode, LAYOUT_CONSTANTS.COLLISION_CLEARANCE), false);
   }
+});
+
+test('planNestedPlacement triggers parent continuation when expanding nested section would collide on page', () => {
+  const parent: NestedParentCandidate = {
+    id: 'year-2026',
+    part: 1,
+    rect: { id: 'year-2026', x: 0, y: 600, width: 1200, height: 600 },
+    childrenRects: [{ id: 'w10', x: 64, y: 88, width: 900, height: 420 }],
+    buckets: [{
+      id: 'w10',
+      part: 1,
+      rect: { id: 'w10', x: 64, y: 88, width: 900, height: 420 },
+      childrenRects: [{ id: 'c1', x: 64, y: 88, width: 400, height: 260 }],
+    }],
+  };
+  // External section sitting right below year-2026 (like "2026-03 (продолжение 2)" in Desktop QA)
+  const monthCont: Rect = { id: 'month-cont', x: 0, y: 1400, width: 1400, height: 700 };
+  const allPageSiblings: Rect[] = [parent.rect, monthCont];
+
+  // 1. Horizontal expansion that keeps parent bottom above monthCont succeeds in-place
+  const fitDecision = planNestedPlacement([parent], allPageSiblings, { width: 500, height: 300 }, 1, 1);
+  assert.equal(fitDecision.mode, 'append-bucket');
+
+  // 2. Adding a tall item that pushes parent bottom past y=1400 triggers parent continuation!
+  const decision = planNestedPlacement([parent], allPageSiblings, { width: 500, height: 700 }, 1, 1);
+  assert.equal(decision.mode, 'new-parent-continuation');
+  if (decision.mode === 'new-parent-continuation') {
+    assert.equal(decision.parentPart, 2);
+    assert.equal(rectsIntersect(decision.parentRect, parent.rect, LAYOUT_CONSTANTS.COLLISION_CLEARANCE), false);
+    assert.equal(rectsIntersect(decision.parentRect, monthCont, LAYOUT_CONSTANTS.COLLISION_CLEARANCE), false);
+  }
+
+  // Verify canResizeSectionWithoutCollision & computeWrappedSectionSize directly
+  assert.equal(canResizeSectionWithoutCollision(parent.rect, 1200, 900, [monthCont]), false);
+  assert.equal(canResizeSectionWithoutCollision(parent.rect, 1200, 720, [monthCont]), true);
+  const wrapped = computeWrappedSectionSize({ width: 400, height: 300 }, [{ x: 64, y: 88, width: 800, height: 400 }]);
+  assert.deepEqual(wrapped, { width: 800 + 64 + LAYOUT_CONSTANTS.SECTION_PAD, height: 400 + 88 + LAYOUT_CONSTANTS.SECTION_PAD });
 });

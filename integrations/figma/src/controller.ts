@@ -258,11 +258,14 @@ export function controller(api: PluginAPI, dev: boolean) {
       if (message.kind === 'batch-inspect') {
         if (active || message.seq !== 0 || message.request <= lastRequest) return;
         lastRequest = message.request;
-        try {
-          post(inspectBatchState(api, message), message.request, 0);
-        } catch (error) {
-          post({ kind: 'error', diagnostics: wire([asDiagnostic(error)]), metrics: [], hashes: undefined }, message.request, 0);
-        }
+        void inspectBatchState(api, message).then(
+          preview => {
+            if (!closed) post(preview, message.request, 0);
+          },
+          error => {
+            if (!closed) post({ kind: 'error', diagnostics: wire([asDiagnostic(error)]), metrics: [], hashes: undefined }, message.request, 0);
+          },
+        );
         return;
       }
       if (message.kind === 'batch-begin') {
@@ -270,15 +273,19 @@ export function controller(api: PluginAPI, dev: boolean) {
         lastRequest = message.request;
         const op: Operation = {
           request: message.request, inputSeq: 1, outputSeq: 0, action: 'batch',
-          context: api.currentPage.id, state: 'batch-idle', signal: { aborted: false },
+          context: api.currentPage.id, state: 'preflight', signal: { aborted: false },
           running: false, started: Date.now(), waitingMs: 0,
           hashStats: dev ? new Sha256Stats() : undefined,
           revision: 0, ready: false, warnings: [], metrics: [], count: 0,
         };
         active = op;
-        op.batchSession = createBatchSession(api, message);
-        timer(op, PREFLIGHT_MS);
-        emit(op, { kind: 'batch-ready' });
+        void process(op, async () => {
+          op.batchSession = await createBatchSession(api, message, op.signal);
+          demandContext(op);
+          op.state = 'batch-idle';
+          timer(op, PREFLIGHT_MS);
+          emit(op, { kind: 'batch-ready' });
+        });
         return;
       }
       if (message.kind === 'start' || message.kind === 'export' || message.kind === 'inspect' || message.kind === 'sha-benchmark') {

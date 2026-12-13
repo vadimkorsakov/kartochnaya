@@ -1,6 +1,7 @@
 // JSON records only. This module inspects copies and never repairs source data.
 import { cleanImportedListMarkers } from './paragraph-style.mjs';
 import { cleanImportedTypography, normalizeTypography } from './text-typography.mjs';
+import { canvasGraphIds, remapDocumentGraph } from './canvas-graph.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const identity = value => typeof value === 'string' && value.length > 0;
@@ -83,20 +84,35 @@ export function analyzeProject(project, documents = []) {
   return diagnostics;
 }
 
-export function prepareProjectImport(items, { generateId, now, existingProjectIds = [], existingDocumentIds = [], maxProjects = 500, maxDocuments = 5000 } = {}) {
+export function prepareProjectImport(items, { generateId, now, existingProjectIds = [], existingDocumentIds = [], maxProjects = 500, maxDocuments = 5000, remapResourceGraph = false, remapInternalGraph = false } = {}) {
   if (!Array.isArray(items) || items.length > maxProjects || items.reduce((n, item) => n + (Array.isArray(item?.documents) ? item.documents.length : 0), 0) > maxDocuments) throw new Error('Некорректный архив проектов: превышен лимит');
   if (typeof generateId !== 'function' || !Number.isFinite(now)) throw new TypeError('ID generator and time are required');
-  const diagnostics = { errors: [], warnings: [], info: [] }, projectIds = new Set(), documentIds = new Set();
+  const diagnostics = { errors: [], warnings: [], info: [] }, projectIds = new Set(), documentIds = new Set(), graphIds = new Set();
   items.forEach((item, i) => {
     const result = analyzeProject(item?.project, item?.documents);
     if (!Array.isArray(item?.documents)) result.errors.push({ code: 'invalid-documents', path: 'documents' });
     for (const level of Object.keys(diagnostics)) diagnostics[level].push(...result[level].map(message => ({ ...message, path: `projects[${i}].${message.path}` })));
     const check = (id, ids, path) => { if (identity(id)) { if (ids.has(id)) diagnostics.errors.push({ code: 'duplicate-id', path }); ids.add(id); } };
     check(item?.project?.id, projectIds, `projects[${i}].project.id`);
-    for (const doc of (Array.isArray(item?.documents) ? item.documents : [])) check(doc?.id, documentIds, `projects[${i}].documents.id`);
+    if (remapResourceGraph && record(item?.project)) {
+      for (const folder of Array.isArray(item.project.resourceFolders) ? item.project.resourceFolders : []) {
+        if (identity(folder?.id)) graphIds.add(folder.id);
+        if (identity(folder?.parentId)) graphIds.add(folder.parentId);
+      }
+      for (const resource of Array.isArray(item.project.resources) ? item.project.resources : []) {
+        if (identity(resource?.id)) graphIds.add(resource.id);
+        if (identity(resource?.folderId)) graphIds.add(resource.folderId);
+      }
+    }
+    for (const doc of (Array.isArray(item?.documents) ? item.documents : [])) {
+      check(doc?.id, documentIds, `projects[${i}].documents.id`);
+      if (remapInternalGraph && record(doc)) {
+        for (const gid of canvasGraphIds(doc)) graphIds.add(gid);
+      }
+    }
   });
   if (diagnostics.errors.length) { const error = new Error('Повреждённый архив: ' + diagnostics.errors[0].code); error.diagnostics = diagnostics; throw error; }
-  const reserved = new Set([...existingProjectIds, ...existingDocumentIds, ...projectIds, ...documentIds]);
+  const reserved = new Set([...existingProjectIds, ...existingDocumentIds, ...projectIds, ...documentIds, ...graphIds]);
   const fresh = () => {
     const id = generateId();
     if (!identity(id) || reserved.has(id)) throw new Error('Конфликт нового идентификатора');
@@ -105,9 +121,31 @@ export function prepareProjectImport(items, { generateId, now, existingProjectId
   const projects = [], documents = [];
   for (const item of items) {
     const project = { ...copy(item.project), id: fresh(), name: String(item.project.name || 'Проект').slice(0, 90) + ' (импорт)', createdAt: now, updatedAt: now, exportCounters: {} };
+    if (remapResourceGraph) {
+      const folderIdMap = new Map();
+      if (Array.isArray(project.resourceFolders)) {
+        for (const folder of project.resourceFolders) {
+          if (record(folder) && identity(folder.id)) folderIdMap.set(folder.id, fresh());
+        }
+        for (const folder of project.resourceFolders) {
+          if (!record(folder)) continue;
+          if (identity(folder.id)) folder.id = folderIdMap.get(folder.id);
+          if (identity(folder.parentId) && folderIdMap.has(folder.parentId)) folder.parentId = folderIdMap.get(folder.parentId);
+        }
+      }
+      if (Array.isArray(project.resources)) {
+        for (const resource of project.resources) {
+          if (!record(resource)) continue;
+          if (identity(resource.id)) resource.id = fresh();
+          if (identity(resource.folderId) && folderIdMap.has(resource.folderId)) resource.folderId = folderIdMap.get(resource.folderId);
+        }
+      }
+    }
     projects.push(project);
     for (const original of item.documents) {
-      const document = { ...copy(original), id: fresh(), projectId: project.id, createdAt: original.createdAt || now, updatedAt: now };
+      const document = remapInternalGraph
+        ? { ...remapDocumentGraph(original, fresh), projectId: project.id, createdAt: original.createdAt || now, updatedAt: now }
+        : { ...copy(original), id: fresh(), projectId: project.id, createdAt: original.createdAt || now, updatedAt: now };
       if (cleanImportedListMarkers(document)) {
         diagnostics.warnings.push({code:'invalid-list-marker', path:`documents:${document.id}`});
       }

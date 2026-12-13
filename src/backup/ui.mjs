@@ -1,10 +1,11 @@
 import { installCloudBackupUI } from './cloud-ui.mjs';
 import { storageRow, modal, pager } from './dialog.mjs';
 import { createBackup, readBackup, projectItems, readPreferences, MAX_EXPANDED_BYTES } from './archive.mjs';
+import { summarizeBackupArchive, selectRestorePlan, formatApproximateBytes } from './selective-restore.mjs';
 
 // No editor state or storage fallback lives in the UI. All durable reads/writes
 // go through the editor's save barrier and the existing import transaction.
-export function installBackupUI({ snapshot, restore, download, replacement }) {
+export function installBackupUI({ snapshot, restore, restoreSelective, download, replacement }) {
   const card = storageRow({ id: 'zipStorage', title: 'Локальные ZIP-копии', description: 'Сохраняй и восстанавливай рабочее пространство или выбранные проекты', icon: '▣' });
   const dialog = document.createElement('dialog'); dialog.id = 'zipBackupDialog'; dialog.setAttribute('aria-labelledby', 'zipTitle');
   dialog.innerHTML = '<header class="backup-header"><h2 id="zipTitle">Локальные ZIP-копии</h2><button type="button" class="backup-close" data-backup-close aria-label="Закрыть">×</button></header><div class="backup-tabs" role="tablist" aria-label="Режим ZIP"><button type="button" role="tab" id="zipCreate" aria-controls="zipBody">Создать копию</button><button type="button" role="tab" id="zipRestore" aria-controls="zipBody">Восстановить копию</button></div><div id="zipBody" class="backup-content" role="tabpanel"></div><footer class="backup-actions"><button type="button" class="btn btn-outline" id="zipCancel">Отмена</button><button type="button" class="btn btn-primary" id="zipConfirm" disabled>Продолжить</button></footer><p id="zipStatus" class="backup-status" role="status" aria-live="polite"></p>';
@@ -12,6 +13,7 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
   const input = document.createElement('input'); input.type = 'file'; input.accept = '.zip,application/zip'; input.hidden = true; input.id = 'zipInput'; document.body.append(input);
   const find = id => dialog.querySelector('#' + id), body = find('zipBody'), status = find('zipStatus'), confirm = find('zipConfirm'), cancel = find('zipCancel');
   let busy = false, verified = null, mode = null, restoreBytes = null, prepared = false;
+  let selectiveSummary = null, selectiveLocalContext = null, selectiveSelection = null, selectivePlan = null;
   const views = new Map();
   let archiveOwner = null;
   function checkArchive() {
@@ -20,7 +22,9 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
   }
   function releaseArchive() {
     archiveOwner?.signal?.removeEventListener('abort', archiveOwner.abort);
-    const owner = archiveOwner; archiveOwner = null; owner?.release?.(); verified = restoreBytes = null; views.delete('restore'); body.onchange = null;
+    const owner = archiveOwner; archiveOwner = null; owner?.release?.(); verified = restoreBytes = null;
+    selectiveSummary = selectiveLocalContext = selectiveSelection = selectivePlan = null;
+    views.delete('restore'); body.onchange = null;
     for (const extra of dialog.querySelectorAll('[data-zip-extra-action]')) extra.remove();
   }
   const text = (tag, value, parent = body) => { const node = document.createElement(tag); node.textContent = value; parent.append(node); return node; };
@@ -165,10 +169,13 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
       const result = await readBackup(bytes); checkArchive(); restoreBytes = bytes;
       verified = result;
       const { manifest: m, data } = result;
+      selectiveSummary = summarizeBackupArchive(data);
+      selectiveLocalContext = null; selectiveSelection = null; selectivePlan = null;
       const intro = text('div', '');
       filePicker('Выбрать другой ZIP', intro);
       text('p', `Дата: ${new Date(m.createdAt).toLocaleString()} · ${m.format} · приложение ${m.appVersion}`, intro);
       text('p', `${size.toLocaleString()} байт ZIP · ${m.scope === 'workspace' ? 'Всё рабочее пространство' : 'Выбранные проекты'} · ${data.projects.length} проектов · ${data.docs.length} документов`, intro);
+      text('p', 'Этап 1: архив загружен и проверен. Этап 2: выбери режим и состав. Этап 3: запись на устройство после подтверждения.', intro).className = 'home-data-footnote';
       const details = text('details', '', intro); text('summary', 'Состав архива', details);
       const list = text('ul', '', details);
       for (const item of projectItems(data)) text('li', `${item.project.name || 'Проект'}: ${item.documents.length} документов, ${item.project.resources?.length || 0} ресурсов, ${item.project.resourceFolders?.length || 0} папок`, list);
@@ -177,10 +184,140 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
       const copyDescription = text('p', 'Будут добавлены копии проектов и документов с новыми внешними ID и недостающие начертания шрифтов. Существующие проекты, документы, каталог фигур, settings и localStorage не заменяются. Повторное восстановление создаст ещё копии. Неподдерживаемые шрифты могут быть пропущены с предупреждением.');
       if (result.warnings.length) { text('p', 'Предупреждения:'); const warnings = text('ul', ''); for (const value of result.warnings) text('li', value, warnings); }
       const choices = text('div', ''); choices.className = 'backup-choices';
-      for (const [value, label] of [['copies', 'Добавить копии проектов'], ['replace', 'Заменить рабочее пространство']]) {
+      for (const [value, label] of [['copies', 'Добавить копии проектов'], ['selective', 'Выборочное восстановление'], ['replace', 'Заменить рабочее пространство']]) {
         const row = text('label', '', choices); const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'zipRestoreMode'; radio.value = value; radio.checked = value === 'copies'; radio.disabled = value === 'replace' && m.scope !== 'workspace'; row.prepend(radio); text('span', label, row);
       }
       if (m.scope !== 'workspace') text('p', 'Выборочный ZIP нельзя использовать для полной замены.');
+
+      const selectivePanel = document.createElement('div'); selectivePanel.id = 'zipSelectivePanel'; selectivePanel.className = 'backup-selective'; selectivePanel.hidden = true; body.append(selectivePanel);
+      text('p', 'Будут добавлены копии выбранных проектов. Существующие проекты и документы не будут удалены или заменены. При повторном восстановлении того же архива создаются дополнительные копии.', selectivePanel).className = 'backup-selective-notice';
+
+      const projectSection = document.createElement('fieldset'); projectSection.className = 'backup-selective-section'; selectivePanel.append(projectSection);
+      text('legend', 'Проекты в архиве', projectSection);
+      const projToolbar = text('div', '', projectSection); projToolbar.className = 'backup-toolbar';
+      const selectAllBtn = text('button', 'Выбрать все', projToolbar); selectAllBtn.type = 'button'; selectAllBtn.id = 'zipSelectiveAll'; selectAllBtn.className = 'btn btn-outline';
+      const selectNoneBtn = text('button', 'Снять выбор', projToolbar); selectNoneBtn.type = 'button'; selectNoneBtn.id = 'zipSelectiveNone'; selectNoneBtn.className = 'btn btn-outline';
+      const selectiveProjects = document.createElement('div'); selectiveProjects.id = 'zipSelectiveProjects'; selectiveProjects.className = 'backup-selective-projects'; projectSection.append(selectiveProjects);
+      for (const item of selectiveSummary.projects) {
+        const row = text('label', '', selectiveProjects);
+        const check = document.createElement('input'); check.type = 'checkbox'; check.dataset.selectiveProject = item.id; check.checked = true;
+        row.prepend(check);
+        const parts = [];
+        parts.push(`шаблонов: ${item.templatesCount}` + (item.templateSeriesCount ? ` (серий: ${item.templateSeriesCount})` : ''));
+        parts.push(`карточек: ${item.cardsCount}` + (item.cardSeriesCount ? ` (серий: ${item.cardSeriesCount})` : ''));
+        parts.push(`ресурсов: ${item.resourcesCount}`);
+        if (item.templatesCount === 0 && item.cardsCount === 0 && item.unknownDocsCount === 0) parts.push('без документов (структура и ресурсы)');
+        if (item.unknownDocsCount > 0) parts.push(`неизвестных: ${item.unknownDocsCount}`);
+        const copy = text('span', '', row);
+        const title = text('strong', item.name, copy); title.className = 'backup-selective-project-name';
+        const meta = text('small', parts.join(' · '), copy); meta.className = 'backup-selective-meta';
+      }
+
+      const selectiveGrid = document.createElement('div'); selectiveGrid.className = 'backup-selective-grid'; selectivePanel.append(selectiveGrid);
+      const docSection = document.createElement('fieldset'); docSection.className = 'backup-selective-section'; selectiveGrid.append(docSection);
+      text('legend', 'Содержимое проектов', docSection);
+      for (const [opt, label, checked] of [
+        ['includeTemplates', 'Шаблоны и серии шаблонов', true],
+        ['includeCards', 'Созданные карточки и серии карточек', false],
+      ]) {
+        const row = text('label', '', docSection);
+        const check = document.createElement('input'); check.type = 'checkbox'; check.dataset.selectiveOption = opt; check.checked = checked;
+        row.prepend(check); text('span', label, row);
+      }
+
+      const resSection = document.createElement('fieldset'); resSection.className = 'backup-selective-section'; selectiveGrid.append(resSection);
+      text('legend', 'Ресурсы выбранных проектов', resSection);
+      for (const [val, label] of [
+        ['all', 'Все ресурсы выбранных проектов'],
+        ['needed', 'Только необходимые выбранным документам'],
+      ]) {
+        const row = text('label', '', resSection);
+        const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'zipSelectiveResources'; radio.value = val; radio.checked = val === 'all';
+        row.prepend(radio); text('span', label, row);
+      }
+
+      const fontSection = document.createElement('fieldset'); fontSection.className = 'backup-selective-section'; selectiveGrid.append(fontSection);
+      text('legend', 'Пользовательские шрифты', fontSection);
+      for (const [val, label] of [
+        ['all', 'Все пользовательские шрифты архива'],
+        ['needed', 'Только необходимые выбранным документам'],
+      ]) {
+        const row = text('label', '', fontSection);
+        const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'zipSelectiveFonts'; radio.value = val; radio.checked = val === 'all';
+        row.prepend(radio); text('span', label, row);
+      }
+
+      const globalSection = document.createElement('fieldset'); globalSection.className = 'backup-selective-section'; selectiveGrid.append(globalSection);
+      text('legend', 'Глобальные библиотеки', globalSection);
+      for (const [opt, label, checked] of [
+        ['includeMarkers', 'Личные маркеры списков', true],
+        ['includeShapeCatalog', 'Пользовательские фигуры', true],
+      ]) {
+        const row = text('label', '', globalSection);
+        const check = document.createElement('input'); check.type = 'checkbox'; check.dataset.selectiveOption = opt; check.checked = checked;
+        row.prepend(check); text('span', label, row);
+      }
+      text('p', 'Настройки приложения, OAuth, временные состояния и localStorage в этом режиме не переносятся.', globalSection).className = 'home-data-footnote';
+
+      const previewBox = document.createElement('section'); previewBox.id = 'zipSelectivePreview'; previewBox.className = 'backup-selective-preview'; previewBox.setAttribute('aria-live', 'polite'); selectivePanel.append(previewBox);
+      text('h3', 'Предварительный просмотр состава', previewBox);
+      const previewStats = document.createElement('ul'); previewStats.id = 'zipSelectiveStats'; previewStats.className = 'backup-selective-stats'; previewBox.append(previewStats);
+      const previewSize = text('p', '', previewBox); previewSize.id = 'zipSelectiveVolume'; previewSize.className = 'home-data-footnote';
+      const previewEmpty = text('p', '', previewBox); previewEmpty.id = 'zipSelectiveEmpty'; previewEmpty.className = 'backup-warning'; previewEmpty.hidden = true;
+      const previewWarnings = document.createElement('ul'); previewWarnings.id = 'zipSelectiveWarnings'; previewWarnings.className = 'backup-warning'; previewWarnings.hidden = true; previewBox.append(previewWarnings);
+
+      const readSelectiveSelection = () => ({
+        projectIds: [...selectiveProjects.querySelectorAll('[data-selective-project]:checked')].map(x => x.dataset.selectiveProject),
+        includeTemplates: !!selectivePanel.querySelector('[data-selective-option="includeTemplates"]')?.checked,
+        includeCards: !!selectivePanel.querySelector('[data-selective-option="includeCards"]')?.checked,
+        resourcesMode: selectivePanel.querySelector('[name="zipSelectiveResources"]:checked')?.value === 'needed' ? 'needed' : 'all',
+        fontsMode: selectivePanel.querySelector('[name="zipSelectiveFonts"]:checked')?.value === 'needed' ? 'needed' : 'all',
+        includeMarkers: !!selectivePanel.querySelector('[data-selective-option="includeMarkers"]')?.checked,
+        includeShapeCatalog: !!selectivePanel.querySelector('[data-selective-option="includeShapeCatalog"]')?.checked,
+      });
+
+      const refreshSelectivePreview = () => {
+        if (!verified || !selectiveSummary) return;
+        selectiveSelection = readSelectiveSelection();
+        selectivePlan = selectRestorePlan(verified.data, selectiveSelection, {
+          summary: selectiveSummary,
+          existingProjects: selectiveLocalContext?.projects || [],
+          existingDocs: selectiveLocalContext?.docs || [],
+          existingFonts: selectiveLocalContext?.fonts || [],
+          existingSettings: selectiveLocalContext?.settings || [],
+        });
+        const c = selectivePlan.counts;
+        const statsItems = [
+          `Выбрано проектов: ${c.projects}`,
+          `Шаблонов: ${c.templates}` + (c.templateSeries ? ` (серий: ${c.templateSeries})` : ''),
+          `Создаваемых карточек: ${c.cards}` + (c.cardSeries ? ` (серий: ${c.cardSeries})` : ''),
+          `Исключено карточек: ${c.excludedCards}`,
+          `Переносимых ресурсов: ${c.resources} (папок: ${c.folders})`,
+          `Переносимых шрифтов: ${c.fontsSelected} (новых: ${c.fontsNew})`,
+          `Добавлений глобальных библиотек: ${c.globalAdditions} (маркеров: +${c.markersAdded}, фигур: +${c.shapesAdded})`,
+        ];
+        previewStats.replaceChildren(...statsItems.map(line => { const li = document.createElement('li'); li.textContent = line; return li; }));
+        previewSize.textContent = `Ориентировочный объём выбранных данных (сериализованных, не точный размер IndexedDB): ${formatApproximateBytes(selectivePlan.estimates.selectedBytes)} · исключено: ${formatApproximateBytes(selectivePlan.estimates.excludedBytes)}`;
+        previewEmpty.textContent = selectivePlan.emptyReason || '';
+        previewEmpty.hidden = selectivePlan.valid;
+        previewWarnings.replaceChildren(...selectivePlan.warnings.map(msg => { const li = document.createElement('li'); li.textContent = msg; return li; }));
+        previewWarnings.hidden = selectivePlan.warnings.length === 0;
+        if (body.querySelector('[name=zipRestoreMode]:checked')?.value === 'selective') {
+          confirm.disabled = !verified || !selectivePlan.valid;
+        }
+      };
+
+      selectAllBtn.onclick = () => {
+        if (busy) return;
+        for (const box of selectiveProjects.querySelectorAll('[data-selective-project]')) box.checked = true;
+        refreshSelectivePreview();
+      };
+      selectNoneBtn.onclick = () => {
+        if (busy) return;
+        for (const box of selectiveProjects.querySelectorAll('[data-selective-project]')) box.checked = false;
+        refreshSelectivePreview();
+      };
+
       const panel = document.createElement('div'); panel.id = 'zipReplacePanel'; panel.hidden = true; body.append(panel);
       const review = text('div', '', panel); review.id = 'zipReplaceReview';
       const warning = text('p', 'ВНИМАНИЕ: текущие проекты, документы, шрифты и настройки будут заменены содержимым архива. Исходные ID сохраняются.', review); warning.style.cssText = 'border:2px solid #f39873;padding:12px;font-weight:bold';
@@ -215,14 +352,30 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
         status.textContent = 'ZIP подготовлен и передан браузеру для скачивания. Сохрани файл самостоятельно и проверь загрузки: браузер может отменить или заблокировать скачивание.'; update();
       }, { optional: true });
       body.onchange = event => {
-        if (event.target.name !== 'zipRestoreMode' || busy) return;
-        void task('Читаем текущее состояние для сравнения…', async () => {
+        if (busy) return;
+        if (event.target.closest?.('#zipSelectivePanel')) {
+          refreshSelectivePreview();
+          return;
+        }
+        if (event.target.name !== 'zipRestoreMode') return;
+        const nextMode = event.target.value;
+        void task(nextMode === 'replace' ? 'Читаем текущее состояние для сравнения…' : nextMode === 'selective' && !selectiveLocalContext ? 'Читаем текущее состояние для предпросмотра…' : 'Переключаем режим восстановления…', async () => {
           checkArchive();
           await replacement.cancel(); checkArchive(); prepared = false; prepare.disabled = false; review.hidden = false; final.hidden = true;
-          const replace = event.target.value === 'replace'; intro.hidden = replace; panel.hidden = !replace; copyDescription.hidden = replace; prepare.hidden = !replace; confirm.hidden = replace;
-          confirm.textContent = replace ? 'Заменить рабочее пространство' : 'Восстановить копии проектов';
-          if (replace) { const current = await snapshot(); checkArchive(); compare(current); update(); status.textContent = 'Сравни данные и нажми «Подготовить замену».'; }
-          else { confirm.disabled = !verified; status.textContent = 'Будут добавлены копии проектов.'; }
+          const replace = nextMode === 'replace';
+          const selective = nextMode === 'selective';
+          intro.hidden = replace; panel.hidden = !replace; selectivePanel.hidden = !selective;
+          copyDescription.hidden = replace || selective; prepare.hidden = !replace; confirm.hidden = replace;
+          confirm.textContent = replace ? 'Заменить рабочее пространство' : selective ? 'Восстановить выбранное' : 'Восстановить копии проектов';
+          if (replace) {
+            const current = await snapshot(); checkArchive(); compare(current); update(); status.textContent = 'Сравни данные и нажми «Подготовить замену».';
+          } else if (selective) {
+            if (!selectiveLocalContext) { selectiveLocalContext = await snapshot(); checkArchive(); }
+            refreshSelectivePreview();
+            status.textContent = 'Настрой состав восстановления и проверь предпросмотр. Существующие проекты и документы не будут удалены или заменены.';
+          } else {
+            confirm.disabled = !verified; status.textContent = 'Будут добавлены копии проектов.';
+          }
         }, { retryPreparation });
       };
       status.textContent = 'Проверка пройдена. Восстановление начнётся только после нажатия кнопки.'; confirm.disabled = false;
@@ -254,6 +407,17 @@ export function installBackupUI({ snapshot, restore, download, replacement }) {
         checkArchive(); await replacement.commit(bytes, checkArchive);
         releaseArchive(); views.clear();
         status.textContent = 'Транзакция IndexedDB подтверждена. Перезагрузка…';
+      });
+    } else if (mode === 'restore' && verified && body.querySelector('[name=zipRestoreMode]:checked')?.value === 'selective') {
+      if (!selectivePlan?.valid || typeof restoreSelective !== 'function') return;
+      const result = verified, selection = selectiveSelection; verified = null;
+      await task('Записываем выбранные данные одной транзакцией IndexedDB. Дождись подтверждения…', async () => {
+        checkArchive(); const outcome = await restoreSelective(result, selection, checkArchive);
+        releaseArchive(); views.clear();
+        const c = outcome?.counts || {};
+        const warnings = outcome?.warnings || [];
+        status.textContent = `Транзакция завершена: проектов ${c.projects ?? 0}, документов ${c.documents ?? 0}, шрифтов ${c.fonts ?? 0}, маркеров +${c.markersAdded ?? 0}, фигур +${c.shapesAdded ?? 0}. Настройки приложения и localStorage не применялись.` + (warnings.length ? '\nПредупреждения: ' + warnings.join('; ') : '');
+        body.replaceChildren(); filePicker('Выбрать другой ZIP');
       });
     } else if (mode === 'restore' && verified) {
       const result = verified; verified = null;

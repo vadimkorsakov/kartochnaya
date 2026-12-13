@@ -438,3 +438,17 @@ for (const outcome of ['retry', 'disconnect', 'generation']) test('F-08 Drive re
   }
   expect(state.media).toBe(1); expect(await exclusiveDriveLock(page)).toBe(false);
 });
+
+test('C1 Drive handoff supports selective restore mode without duplicating UI', async ({ page }) => {
+  await driveArchive(page); const before = await driveStorage(page);
+  await driveHandoff(page);
+  await page.locator('[name=zipRestoreMode][value=selective]').check();
+  await expect(page.locator('#zipSelectivePanel')).toBeVisible();
+  await expect(page.locator('#zipConfirm')).toHaveText('Восстановить выбранное');
+  await expect(page.locator('#zipConfirm')).toBeEnabled();
+  await page.locator('#zipConfirm').click();
+  await expect(page.locator('#zipStatus')).toContainText('Транзакция завершена: проектов 1');
+  const after = await driveStorage(page);
+  expect(after.projects).toHaveLength(before.projects.length + 1);
+  expect(after.projects).toEqual(expect.arrayContaining(before.projects));
+});

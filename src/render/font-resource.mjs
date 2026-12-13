@@ -1,4 +1,24 @@
 const familyKey=name=>String(name||'').replaceAll('"','').toLowerCase();
+export function inferFontMeta(filename,fallbackFamily='') {
+  const stem=String(filename||'').replace(/\.(ttf|otf|woff2?)$/i,'').replace(/[_]+/g,' ').trim();
+  const match=stem.match(/(?:[-\s]+)(Extra[ -]?Light|Ultra[ -]?Light|Extra[ -]?Bold|Semi[ -]?Bold|Demi[ -]?Bold|Ultra[ -]?Bold|Medium|Regular|Normal|Book|Thin|Light|Bold|Black|Heavy|Italic|Oblique)(?:[ -]?(Italic|Oblique))?$/i);
+  const suffix=match?(match[1]+' '+(match[2]||'')).trim():'';
+  const cleaned=(match?stem.slice(0,match.index):stem).trim().replace(/[ -]+$/,'');
+  const style=/italic|oblique/i.test(suffix)?'italic':'normal';
+  const weight=/thin/i.test(suffix)?100:/extra.?light|ultra.?light/i.test(suffix)?200:/light/i.test(suffix)?300:/medium/i.test(suffix)?500:/semi.?bold|demi.?bold/i.test(suffix)?600:/extra.?bold|ultra.?bold/i.test(suffix)?800:/black|heavy/i.test(suffix)?900:/bold/i.test(suffix)?700:400;
+  return {family:(fallbackFamily||cleaned||stem||'Мой шрифт').trim(),weight,style};
+}
+export function normaliseFont(f) {
+  const meta=inferFontMeta(f.name||'Мой шрифт');
+  f.family=f.family||meta.family;
+  f.weight=Number(f.weight??meta.weight)||400;
+  f.style=f.style||meta.style||'normal';
+  return f;
+}
+export function sameFontData(a,b) {
+  return typeof a?.data==='string'&&typeof b?.data==='string'&&
+    a.data.slice(a.data.indexOf(',')+1)===b.data.slice(b.data.indexOf(',')+1);
+}
 export function fontCSS({family,weight='400',style='normal'}) {
   return `${style} ${weight} 24px "${String(family).replaceAll('"','')}"`;
 }

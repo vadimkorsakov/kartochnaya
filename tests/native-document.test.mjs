@@ -217,3 +217,48 @@ test('system references stay references when no bytes are supplied',async()=>{
   assert.match(result.warnings.join(' '),/ссылки/);
   assert.deepEqual((await unpack(result.bytes)).doc,doc);
 });
+
+test('JPEG survives C2 and C0 packages, including repeated data URLs and a JPEG preview', async () => {
+  const { default: jpeg } = await import('jpeg-js');
+  const { data } = jpeg.encode({ width:8, height:8, data:Buffer.alloc(8*8*4, 192) });
+  const { doc } = seriesCardFixture();
+  const url = 'data:image/jpeg;base64,' + data.toString('base64');
+  for (const canvas of [doc,...doc.slides]) {
+    for (const layer of canvas.elements) if (layer.imageSrc) layer.imageSrc = url;
+  }
+  for (const writer of [pack,c0]) {
+    const { bytes } = await writer({doc,preview:{bytes:data,ext:'jpg'}});
+    const result = await unpack(bytes);
+    assert.deepEqual(result.doc,doc);
+    assert.equal(result.manifest.assetCount,1);
+    assert.equal(result.preview.path,'preview.jpg');
+    assert.deepEqual([...result.preview.bytes],[...data]);
+  }
+  doc.elements[0].imageSrc = 'data:image/jpeg;base64,' + data.subarray(0,-2).toString('base64');
+  await assert.rejects(pack({doc}),/jpeg-header/);
+});
+
+test('C2 acceptance server ignores query strings only for the two local GET routes', async t => {
+  const { createAcceptanceServer } = await import('../scripts/c2/serve.mjs');
+  const { request } = await import('node:http');
+  const server = await createAcceptanceServer();
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  t.after(() => server.close());
+  function fetchRoute(path, method='GET', host='localhost:4191') {
+    return new Promise((resolve,reject) => {
+      request({hostname:'127.0.0.1',port:server.address().port,path,method,headers:{host}}, res => {
+        const chunks = [];
+        res.on('data', chunk => chunks.push(chunk));
+        res.on('end', () => resolve({status:res.statusCode,type:res.headers['content-type'],body:Buffer.concat(chunks)}));
+      }).on('error',reject).end();
+    });
+  }
+  for (const path of ['/','/acceptance.js']) {
+    const plain = await fetchRoute(path);
+    assert.equal(plain.status,200);
+    assert.match(plain.type,path === '/' ? /^text\/html/ : /^text\/javascript/);
+    assert.deepEqual(await fetchRoute(path+'?v=2&next=%2F','GET','127.0.0.1:4191'),plain);
+  }
+  for (const args of [['/missing?x'],['/a/../acceptance.js?v'],['/?v','POST'],['/?v','GET','example.org']])
+    assert.equal((await fetchRoute(...args)).status,404);
+});

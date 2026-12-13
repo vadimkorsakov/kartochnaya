@@ -222,7 +222,7 @@ export function validateImage(bytes, ext, preview = false) {
     width = view.getUint16(6, true);
     height = view.getUint16(8, true);
   } else {
-    const header = inspectImage(bytes, { imageSections: 4096, imageDimension: 8192, imagePixels: 25000000 }, 'image', false);
+    const header = inspectImage(bytes, { imageSections: 4096, imageDimension: 8192, imagePixels: 25000000 }, 'image');
     actual = MIME_TO_EXT.get(header.mime);
     ({ width, height } = header);
   }

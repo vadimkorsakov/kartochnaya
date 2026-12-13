@@ -116,3 +116,26 @@ test('corrupt package leaves the target unchanged and repeated import aliases on
   expect(fonts.filter(f=>f.family==='C2 Demo')).toEqual(first);
   expect(fonts.filter(f=>f.family===family)).toHaveLength(2);
 });
+
+test('browser JPEG embedded in a C0 document survives native import and editor export', async ({page}) => {
+  const { singleCardFixture } = await import('../research/drive-cloud-c0/fixtures.mjs');
+  const { packDocumentPackage } = await import('../research/drive-cloud-c0/package.mjs');
+  const { unpackDocumentPackage } = await import('../src/cloud/package.mjs');
+  await openHome(page);
+  const imageSrc = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#5276de';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/jpeg');
+  });
+  expect(imageSrc).toMatch(/^data:image\/jpeg;base64,/);
+  const { doc } = singleCardFixture();
+  Object.assign(doc.elements[0],{fillType:'image',imageSrc,imageFit:'fill'});
+  await transfer(page);
+  await importFile(page,Buffer.from((await packDocumentPackage({doc})).bytes));
+  const copy = (await records(page,'docs')).find(d=>d.title===doc.title);
+  await openLibraryDocument(page,copy.id);
+  const { bytes } = await downloadBytes(page,'#documentNativeExportBtn');
+  expect((await unpackDocumentPackage(bytes)).doc.elements[0].imageSrc).toBe(imageSrc);
+});

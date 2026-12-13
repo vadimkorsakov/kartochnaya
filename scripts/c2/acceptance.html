@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>КАРТОЧНАЯ · Проверка Drive C2</title>
+<style>
+body{font:16px/1.5 system-ui;max-width:48rem;margin:5vh auto;padding:1rem}
+button,input{font:inherit;margin:4px;padding:6px;max-width:100%;box-sizing:border-box}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f3fc;padding:16px}
+</style>
+<h1>Проверка Drive C2</h1>
+<p>Проверка создаст в «Моём диске» отдельную папку, две ревизии синтетической карточки и две миниатюры. После проверки удалите папку вручную. Содержимое локальной базы не читается.</p>
+<label>Публичный OAuth Web Client ID <input id="client" size="52" autocomplete="off"></label>
+<p><button id="prepare">Подготовить Google</button><button id="connect" disabled>Подключить</button>
+<button id="run" disabled>Создать и прочитать файлы</button><button id="stop">Отключить</button></p>
+<p id="status" role="status"></p><pre id="report" aria-live="polite"></pre>
+<script type="module" src="/acceptance.js"></script>
+</html>

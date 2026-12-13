@@ -63,6 +63,7 @@
             </div>
           </div>
         </details>
+        <button type="button" class="linebtn" id="documentNativeExportBtn" title="Нативный исходник КАРТОЧНОЙ">Скачать .kartodoc</button>
         <div id="inspectorContent"></div>
       </div>
     </aside>
@@ -265,6 +266,14 @@
           <div><label for="homeExportDocument">Документ</label><select id="homeExportDocument"></select></div>
         </div>
         <div class="home-transfer-grid">
+          <section class="home-tool-card" aria-labelledby="homeNativeTitle">
+            <h2 id="homeNativeTitle">Нативный исходник КАРТОЧНОЙ · .kartodoc</h2>
+            <p>Все холсты и встроенные ресурсы. Импорт создаёт копию в выбранном проекте.</p>
+            <div class="home-shortcuts">
+              <button type="button" class="btn btn-outline" id="projectNativeImportBtn" data-needs-project>Импорт .kartodoc</button>
+              <button type="button" class="btn btn-outline" id="homeNativeExportBtn" title="Нативный исходник КАРТОЧНОЙ" data-needs-document>Скачать .kartodoc</button>
+            </div>
+          </section>
           <section class="home-tool-card" aria-labelledby="homeFigmaTitle">
             <h2 id="homeFigmaTitle">Figma / .kartofx</h2>
             <p>Импорт в проект, выбранный в диалоге. Экспорт выбранного документа по холстам.</p>
@@ -352,7 +361,7 @@
   <div class="dialog-header"><div><div class="eyebrow">СТРУКТУРА КАРТОЧКИ</div><h2>Слои</h2></div><button class="iconbtn dialog-close">×</button></div>
   <div class="muted">Слои теперь открываются снизу в редакторе.</div>
 </div>
-<div id="projectFileDropZone" class="project-file-drop-zone hidden" aria-hidden="true">Отпусти файлы шрифтов, .json, .kartofx или .zip для импорта</div>
+<div id="projectFileDropZone" class="project-file-drop-zone hidden" aria-hidden="true">Отпусти файлы шрифтов, .kartodoc, .json, .kartofx или .zip для импорта</div>
 <dialog id="documentCloseDialog" class="backup-dialog" aria-labelledby="documentCloseTitle">
  <header class="backup-header"><h2 id="documentCloseTitle">Закрыть вкладку</h2></header>
  <div class="backup-body"><p id="documentCloseMessage"></p>
@@ -381,6 +390,7 @@
  <p class="backup-status" id="figmaExchangeStatus" role="status" aria-live="polite"></p>
  <footer class="backup-actions"><button class="btn btn-outline" id="figmaExchangeCancel" type="button">Отмена</button><button class="btn btn-primary" id="figmaExchangeConfirm" type="button" hidden></button></footer>
 </dialog>
+<input id="nativeInput" type="file" accept=".kartodoc,application/vnd.kartochnaya.document+zip" hidden>
 <input id="figmaExchangeInput" type="file" accept=".kartofx" hidden>
 <div class="toast" id="toast"></div>
 <input type="file" accept="image/*" id="imageInput" hidden>

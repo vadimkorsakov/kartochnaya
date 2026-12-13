@@ -1,3 +1,5 @@
+import { designFamily, fontBuffer } from './font-metadata.mjs';
+
 const prefix = '@system:';
 const references = new Map();
 const variantKey = ({ weight, style }) => `${weight}:${style}`;
@@ -38,7 +40,7 @@ function normalizedFace(font) {
     /semibold|demibold/.test(name) ? 600 : /bold/.test(name) ? 700 : /medium/.test(name) ? 500 :
     /extralight|ultralight/.test(name) ? 200 : /light/.test(name) ? 300 : /thin|hairline/.test(name) ? 100 : 400;
   const style = /italic|oblique|slanted/.test(name) ? 'italic' : 'normal';
-  return [family, [weight, style, face, font.postscriptName, font.fullName || font.postscriptName]];
+  return [designFamily(family, face), [weight, style, face, font.postscriptName, font.fullName || font.postscriptName]];
 }
 
 export function embeddedFontPermitted(buffer) {
@@ -57,7 +59,7 @@ export function embeddedFontPermitted(buffer) {
   return false;
 }
 
-export function createSystemFonts({ query, createFace, fontSet }) {
+export function createSystemFonts({ query, createFace, fontSet, findFile = () => undefined }) {
   let catalog = new Map(), aliases = new Set();
   const manual = new Set(), loaded = new Map();
   const invalidateFailures = () => {
@@ -96,24 +98,43 @@ export function createSystemFonts({ query, createFace, fontSet }) {
     return faces.find(face => variantKey(face) === variantKey({ weight, style }));
   }
 
+  // A file imported after a failed lookup must be tried immediately. Unbind
+  // old in-memory aliases when their sources are removed or become ambiguous.
+  function filesChanged() {
+    for (const state of loaded.values()) {
+      state.cancelled = true;
+      if (state.registered) fontSet.delete(state.registered);
+    }
+    loaded.clear();
+  }
+
   function request(alias, weight, style) {
     const face = resolveFace(alias, weight, style);
     const key = JSON.stringify([alias, face?.postscriptName]);
     if (loaded.has(key)) return { ...loaded.get(key), started: false };
     const state = { failed: false, ready: false };
+    function register(font) {
+      if (state.cancelled) return false;
+      state.registered = font;
+      fontSet.add(font);
+      return true;
+    }
     state.completion = (async () => {
       if (!face) return false;
       const descriptors = { weight: String(face.weight), style: face.style };
       try {
+        const file = findFile(face);
+        if (file) {
+          try { return register(await createFace(alias, fontBuffer(file.data), descriptors).load()); }
+          catch { /* Still try the exact installed face. */ }
+        }
         const sources = [...new Set([face.postscriptName, face.fullName])].map(name => `local(${JSON.stringify(name)})`);
-        fontSet.add(await createFace(alias, sources.join(','), descriptors).load());
-        return true;
+        return register(await createFace(alias, sources.join(','), descriptors).load());
       } catch {
         try {
           const bytes = await (await catalog.get(face.postscriptName)?.blob())?.arrayBuffer();
           if (!bytes || bytes.byteLength < 12 || new DataView(bytes).getUint32(0) === 0x74746366) return false;
-          fontSet.add(await createFace(alias, bytes, descriptors).load());
-          return true;
+          return register(await createFace(alias, bytes, descriptors).load());
         } catch { return false; }
       }
     })().then(ready => { state.ready = ready; state.failed = !ready; return ready; });
@@ -134,15 +155,23 @@ export function createSystemFonts({ query, createFace, fontSet }) {
 
   async function portableBytes(alias, weight, style) {
     const face = resolveFace(alias, weight, style);
-    const font = catalog.get(face?.postscriptName);
-    if (!font) return;
-    const blob = await font.blob();
-    if (blob.size > 35 * 1024 ** 2) return;
-    const buffer = await blob.arrayBuffer();
+    if (!face) return;
+    const file = findFile(face);
+    const font = catalog.get(face.postscriptName);
+    if (!font && !file) return;
+    const blob = file ? null : await font.blob();
+    const limit = 35 * 1024 ** 2;
+    if (blob?.size > limit) return;
+    const buffer = file ? fontBuffer(file.data) : await blob.arrayBuffer();
+    if (!buffer || buffer.byteLength > limit) return;
     return embeddedFontPermitted(buffer) ? { buffer, face } : undefined;
   }
 
-  return { supported: !!query, refresh, request, attach, resolveFace, portableBytes,
+  return { supported: !!query, refresh, request, attach, resolveFace, portableBytes, filesChanged,
+    canRead(alias, weight, style) {
+      const face = resolveFace(alias, weight, style);
+      return !!face && (catalog.has(face.postscriptName) || !!findFile(face));
+    },
     status: (alias, weight, style) => (weight === undefined ? systemFontReference(alias)?.faces ?? [] : [resolveFace(alias, weight, style)])
       .some(face => face && loaded.get(JSON.stringify([alias, face.postscriptName]))?.ready),
     has: alias => aliases.has(alias) || manual.has(alias),

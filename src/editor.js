@@ -22,7 +22,9 @@ import { supportsHorizontalTextLayout, richTextFont, richTextSpans, resolveRichT
 import { createReplacementSession } from './backup/replace.mjs';
 import { createInstanceGuard } from './backup/instances.mjs';
 import { installBackupUI } from './backup/ui.mjs';
-import { selectRestorePlan, executeSelectiveRestoreTransaction } from './backup/selective-restore.mjs';
+import { packDocumentPackage, readDocumentFile, PACKAGE_MIME, DEFAULT_LIMITS, MOBILE_LIMITS } from './cloud/package.mjs';
+import { importNativeCopy } from './storage/native-import.mjs';
+import { collectReferencedFontFaces, selectRestorePlan, executeSelectiveRestoreTransaction } from './backup/selective-restore.mjs';
 import { readWorkspaceSnapshot, createWorkspaceBarrier } from './backup/storage.mjs';
 import { openDatabase, runStoreRequest, runStoreTransaction } from './storage/indexeddb.mjs';
 import { listMarkerLibraryLimit, loadListMarkers, updateListMarkers } from './storage/list-marker-library.mjs';
@@ -37,8 +39,9 @@ import { html, clamp, fmt } from './core/primitives.mjs';
 import { rgbHex, hexRgb, relativeLuminance, hsvRGB, rgbHSV, rgbHSL, hslRGB, normalizeHex, cpFormatValues } from './core/colors.mjs';
 import { readImageResource } from './render/image-resource.mjs';
 import { collectCanvasResources, prepareCanvasResources } from './render/export-resources.mjs';
-import { createFontResources, selectCustomFont, inferFontMeta, normaliseFont, sameFontData } from './render/font-resource.mjs';
-import { createSystemFonts, fontFamilyLabel, isSystemFont, systemFontReference } from './render/system-fonts.mjs';
+import { readFontMetadata, fontBuffer } from './render/font-metadata.mjs';
+import { createFontResources, selectCustomFont, fileFontMeta, exactFileForFace, existingConflictAlias, normaliseFont, sameFontData } from './render/font-resource.mjs';
+import { embeddedFontPermitted, createSystemFonts, fontFamilyLabel, isSystemFont, systemFontReference } from './render/system-fonts.mjs';
 import { sha256Hex } from './exchange/sha256.mjs';
 import { createLayerMasks } from './render/layer-masks.mjs';
 import { createPreviewSurfaces } from './render/preview-surfaces.mjs';
@@ -505,12 +508,24 @@ function syncInspectorFontFamily(){
 function v41RefreshDesktopFonts(menu){if(!menu)return;const term=(menu.querySelector('[data-font-search]')?.value||'').toLowerCase().trim();const selected=inspectorFontFamily(active());menu.querySelector('.v41-font-list').innerHTML=v41FontOptions(v41FontsByCategory(v41DesktopFontCategory).filter(n=>fontFamilyLabel(n).toLowerCase().includes(term)),selected);menu.querySelector('[data-font-filter]').value=v41DesktopFontCategory;}
 const fontResources=createFontResources({createFace:(...args)=>new FontFace(...args),fontSet:document.fonts});
 const systemFonts=createSystemFonts({
+ findFile:face=>exactFileForFace(face,app.fonts),
  query:typeof window.queryLocalFonts==='function'?()=>window.queryLocalFonts():null,
  createFace:(...args)=>new FontFace(...args),fontSet:document.fonts,
 });
 try{systemFonts.restore(JSON.parse(localStorage.getItem('karto_manual_fonts')||'[]'))}catch{}
 const systemFontWarnings=new Set();
 let systemFontRepaint=0;
+function fontLibraryChanged(){
+ systemFonts.filesChanged();
+ systemFontWarnings.clear();
+ richTextEngine.invalidate();
+}
+function registerImportedFaces(faces){
+ if(!faces.length)return;
+ fontResources.register(faces);
+ fontLibraryChanged();
+ systemFontUpdated();
+}
 function systemFontUpdated(){
  if(systemFontRepaint)return;
  systemFontRepaint=requestAnimationFrame(()=>{
@@ -520,11 +535,15 @@ function systemFontUpdated(){
   app.mobileRichText?.view?.schedulePreview();
  });
 }
+function storedSystemFace({family,weight,style}){
+ return app.fonts.find(font=>font.family===family&&String(font.weight)===String(weight)&&font.style===style);
+}
 function prepareSystemFace(family,weight='400',style='normal',warn=false){
- const exact=app.fonts.some(font=>font.family===family&&String(font.weight)===String(weight)&&font.style===style);
+ const exact=storedSystemFace({family,weight,style})
+  &&[...document.fonts].some(face=>face.family.replaceAll('"','')===family&&face.weight===String(weight)&&face.style===style&&face.status==='loaded');
  if(exact)return Promise.resolve(true);
  const task=systemFonts.request(family,weight,style);
- if(task.started)task.completion.then(ready=>{if(ready)systemFontUpdated()});
+ if(task.started)task.completion.then(ready=>{if(ready){richTextEngine.invalidate();systemFontUpdated()}});
  if(warn){
   const key=JSON.stringify([family,weight,style]);
   if(!systemFontWarnings.has(key)){
@@ -537,7 +556,7 @@ function prepareSystemFace(family,weight='400',style='normal',warn=false){
 async function loadFontFace(f){normaliseFont(f);try{
  await prepareCanvasResources({images:[],fonts:[{family:f.family}]},{prepareFont:()=>fontResources.load(f)});
  return true;
-}catch(e){console.warn('Font load failure',f.name,e);toast('Не удалось загрузить '+f.name);return false}}
+}catch(e){console.warn('Font load failure',f.name,e);toast('Не удалось загрузить '+fontFamilyLabel(f.family||f.name));return false}}
 // A document may contain multiple fully editable canvases. The original root
 // fields continue to point at the active canvas for the existing paint engine.
 // Windows-safe names, used consistently for live card titles and PNG downloads.
@@ -4849,7 +4868,8 @@ function figmaFontRecords(){
   try{
    const encoded=font.data.slice(font.data.indexOf(',')+1);
    const bytes=typeof Uint8Array.fromBase64==='function'?Uint8Array.fromBase64(encoded):Uint8Array.from(atob(encoded),char=>char.charCodeAt(0));
-   return {...font,exchangeStyle:sfntNames(bytes.buffer).subfamily};
+   const names=readFontMetadata(bytes.buffer);
+   return {...font,exchangeStyle:names.typographicSubfamily||names.subfamily};
   }catch{return font}
  });
 }
@@ -5019,7 +5039,8 @@ window.addEventListener('drop',event=>{
   if(plan.rejected.length)toast('Формат файла не поддерживается в этой области: '+plan.rejected.map(file=>file.name).join(', '));
   else if(folders.length&&!folderFonts.length)toast('В папке нет подходящих шрифтов');
   for await(const file of distinctProjectFiles(plan.projects)){
-   if(/\.kartofx$/i.test(file.name))await figmaExchange.openImport(file,importProjectId);
+   if(/\.kartodoc$/i.test(file.name))await importNative(file,importProjectId);
+   else if(/\.kartofx$/i.test(file.name))await figmaExchange.openImport(file,importProjectId);
    else if(/\.zip$/i.test(file.name)){
     await zipBackupUI.importFile(file);
     const dialog=$('#zipBackupDialog');
@@ -5112,20 +5133,28 @@ function referencedFontFaces(documents,include=()=>true){
  }
  return [...faces.values()];
 }
-const referencedSystemFaces=documents=>referencedFontFaces(documents,isSystemFont);
+const referencedSystemFaces=documents=>collectReferencedFontFaces(documents).filter(face=>isSystemFont(face.family));
+async function prepareSystemReferences(doc){
+ const ready=[];
+ await Promise.all(referencedSystemFaces([doc]).map(async face=>{
+  if(await prepareSystemFace(face.family,face.weight,face.style))ready.push(face);
+ }));
+ return ready;
+}
 const portableImportedFonts=()=>app.fonts.filter(font=>!isSystemFont(font.family)).map(clone);
-async function exportProjectFonts(documents,references=referencedSystemFaces(documents)){
- const fonts=portableImportedFonts();
+async function exportProjectFonts(documents,references=referencedSystemFaces(documents),format='JSON'){
+ const fonts=format==='JSON'?portableImportedFonts():app.fonts.filter(font=>!isSystemFont(font.family));
  if(!references.length)return {fonts,warning:''};
  const names=[...new Set(references.map(({family})=>fontFamilyLabel(family)))];
- if(!confirm(`Включить файлы системных шрифтов в JSON?\n${names.join(', ')}\n\nНажми «OK», только если лицензии позволяют передать эти редактируемые файлы. «Отмена» сохранит JSON со ссылками на шрифты.`))
+ if(!confirm(`Включить файлы системных шрифтов в ${format}?\n${names.join(', ')}\n\nНажми «OK», только если лицензии позволяют передать эти редактируемые файлы. «Отмена» сохранит ${format} со ссылками на шрифты.`))
   return {fonts,warning:'Системные шрифты сохранены как ссылки. На другом устройстве при отсутствии начертания используется Roboto.'};
  const missing=[];
  for(const {family,weight,style} of references){
-  const saved=app.fonts.find(font=>font.family===family&&String(font.weight)===String(weight)&&font.style===style);
-  if(saved){fonts.push(clone(saved));continue}
+  const saved=storedSystemFace({family,weight,style});
   try{
-   const result=await systemFonts.portableBytes(family,weight,style);
+   const buffer=saved&&fontBuffer(saved.data);
+   if(buffer&&embeddedFontPermitted(buffer)){fonts.push(clone(saved));continue}
+   const result=!saved&&await systemFonts.portableBytes(family,weight,style);
    if(result){
     fonts.push({id:uid(),family,name:family,weight:Number(weight),style,source:'project-local',exchangeStyle:result.face.face,
      signature:sha256Hex(new Uint8Array(result.buffer)),data:await readDataURL(new Blob([result.buffer],{type:'application/octet-stream'}))});
@@ -5186,6 +5215,12 @@ async function prepareImportedFonts(rawFonts,documents,existing,diagnostics){
   const path=`fonts[${index}]`;
   if(typeof raw?.data!=='string'){diagnostics.warnings.push({code:'font-without-data',path});continue}
   const font=normaliseFont({...clone(raw),id:uid(),source:isSystemFont(raw.family)?'project-local':'project'});
+  if(isSystemFont(font.family)){
+   const face=systemFonts.resolveFace(font.family,font.weight,font.style);
+   if(sameFontData(font,exactFileForFace(face,existing))){
+    diagnostics.info.push({code:'duplicate-font-skipped',path});continue;
+   }
+  }
   const key=font.family.toLowerCase();
   if(!families.has(key))families.set(key,[]);
   families.get(key).push({font,path});
@@ -5199,8 +5234,14 @@ async function prepareImportedFonts(rawFonts,documents,existing,diagnostics){
    diagnostics.warnings.push({code:'system-font-conflicting-file',path:conflict.path});
    continue;
   }
-  const signature=conflict&&sha256Hex(new TextEncoder().encode(conflict.font.data));
-  const alias=signature&&conflict.font.family+' · '+signature.slice(0,8);
+  // Use the same binary identity for files, JSON, selective ZIP and native copies.
+  let alias;
+  if(conflict){
+   const {font}=conflict;
+   const bytes=fontBuffer(font.data);
+   alias=existingConflictAlias(font,items.map(item=>item.font),existing)||
+    font.family+' · '+sha256Hex(bytes?new Uint8Array(bytes):new TextEncoder().encode(font.data)).slice(0,8);
+  }
   if(alias)replacements.set(family,alias);
   for(const {font,path} of items){
    if(alias)font.name=font.family=alias;
@@ -5234,7 +5275,7 @@ async function prepareImportedFonts(rawFonts,documents,existing,diagnostics){
    doc.rejectedImportedFonts=[...new Map([...previous,...required].map(font=>[JSON.stringify(font),font])).values()];
   }
  }
- return {records,faces};
+ return {records,faces,replacements};
 }
 async function importProjectSet(payload,items,maxDocuments,zipSnapshot=null,checkActive=()=>{}){
  if(projectOperation)throw Error('Дождись завершения операции с проектами');
@@ -5258,7 +5299,7 @@ async function importProjectSet(payload,items,maxDocuments,zipSnapshot=null,chec
   });
   app.projects.push(...plan.projects);app.docs.push(...plan.documents);app.fonts.push(...fonts);
   // Registration is outside IndexedDB atomicity; loading happened before the transaction.
-  fontResources.register(faces);
+  registerImportedFaces(faces);
   if(sections)applyShapeCatalog(sections);
   if(diagnostics.warnings.length)console.warn('Диагностика импорта',diagnostics);
   if(app.currentProjectId===context.projectId&&app.doc===context.doc&&documentTabSession.activeId===context.tab&&homeVisible()===context.home&&plan.projects.length){
@@ -5291,7 +5332,7 @@ async function zipOriginal_importJSON(file,projectId){
   const {records:fonts,faces}=await prepareImportedFonts(payload.fonts,[imp],app.fonts,fontDiagnostics);
   if(fonts.length){
    await workspaceBarrier.track(runStoreTransaction(app.db,['fonts'],'readwrite',store=>{for(const font of fonts)store('fonts').add(font)}),{store:'fonts',write:true});
-   app.fonts.push(...fonts);fontResources.register(faces);
+   app.fonts.push(...fonts);registerImportedFaces(faces);
   }
   imp.projectId=projectId;imp.title=(imp.title||'Импорт')+' (импорт)';
   imp.type=['template','card'].includes(imp.type)?imp.type:'template';imp.createdAt=Date.now();imp.updatedAt=Date.now();
@@ -5615,33 +5656,28 @@ $('#fontList').onclick=async event=>{
   }),{store:'fonts',write:true});
   app.fonts=app.fonts.filter(font=>!removed.includes(font));
   for(const font of removed)fontResources.remove(font,app.fonts);
-  renderFonts();systemFontUpdated();
+  fontLibraryChanged();renderFonts();systemFontUpdated();
  }catch{toast('Не удалось удалить шрифт');button.disabled=false}
 };
-// OpenType name table (TTF/OTF), with filename and folder fallback for compressed fonts.
-function sfntNames(buffer){try{const d=new DataView(buffer),len=d.byteLength;if(len<12)return{};let offset=0;const sfnt=d.getUint32(0);if(sfnt===0x774F4646){const n=d.getUint16(12);for(let i=0;i<n;i++){const p=44+i*20;if(p+20>len)break;if(d.getUint32(p)===0x6e616d65){offset=d.getUint32(p+4);break}}}else {const n=d.getUint16(4);for(let i=0;i<n;i++){const p=12+i*16;if(p+16>len)break;if(d.getUint32(p)===0x6e616d65){offset=d.getUint32(p+8);break}}}
- if(!offset||offset+6>len)return{};const count=d.getUint16(offset+2),storage=offset+d.getUint16(offset+4),names={};
- for(let i=0;i<count;i++){const p=offset+6+i*12;if(p+12>len)break;const platform=d.getUint16(p),nameId=d.getUint16(p+6),n=d.getUint16(p+8),start=storage+d.getUint16(p+10);if(![1,2,16,17].includes(nameId)||start+n>len||names[nameId])continue;let str='';if(platform===0||platform===3){for(let j=0;j+1<n;j+=2)str+=String.fromCharCode(d.getUint16(start+j))}else {for(let j=0;j<n;j++)str+=String.fromCharCode(d.getUint8(start+j))}if(str.trim())names[nameId]=str.trim()}
- return {family:names[16]||names[1],subfamily:names[17]||names[2]};}catch{return{}}}
 async function zipOriginal_importFontFiles(files,fromFolder=false){const list=[...files].filter(isFontFile);if(!list.length){toast('В папке нет подходящих шрифтов');return}
  const loadedFamilies=new Set(),targetDocument=app.doc;
  let added=0,duplicates=0,failed=0;for(const file of list){try{
  const path=file.webkitRelativePath||'';const folder=file.__importFamily||(path?path.split('/')[0]:'');
- const guessed=inferFontMeta(file.name,fromFolder?folder:'');const buffer=await file.arrayBuffer(),names=sfntNames(buffer);
- let family=(fromFolder?folder:(names.family||guessed.family))||guessed.family;
- const styleInfo=inferFontMeta(family+' '+(names.subfamily||file.name.replace(/\.(ttf|otf|woff2?)$/i,'')));
- const weight=guessed.weight!==400?guessed.weight:(names.subfamily?styleInfo.weight:guessed.weight),style=guessed.style==='italic'?'italic':(names.subfamily?styleInfo.style:guessed.style);
+ const buffer=await file.arrayBuffer(),names=readFontMetadata(buffer);
+ let {family,weight,style,exchangeStyle}=fileFontMeta(file.name,names,fromFolder?folder:'');
  const data=await readDataURL(file),signature=sha256Hex(new Uint8Array(buffer));
  const sameSlot=f=>f.family.toLowerCase()===family.toLowerCase()&&f.weight===weight&&f.style===style;
- if(app.fonts.some(f=>(sameSlot(f)||f.signature===signature)&&sameFontData(f,{data,signature}))){duplicates++;continue}
+ if(app.fonts.some(f=>!isSystemFont(f.family)&&sameFontData(f,{data}))){duplicates++;continue}
  if(app.fonts.some(sameSlot))family+=' · '+signature.slice(0,8);
- const entry={id:uid(),name:family===names.family||!family.includes(' · ')?file.name.replace(/\.(ttf|otf|woff2?)$/i,''):family, family,weight,style,exchangeStyle:names.subfamily,signature,data};
+ const filename=file.name.replace(/\.(ttf|otf|woff2?)$/i,'');
+ const occupied=filename.toLowerCase()===family.toLowerCase()||app.fonts.some(f=>[f.family,f.name].some(v=>v?.toLowerCase()===filename.toLowerCase()));
+ const entry={id:uid(),name:occupied||family.includes(' · ')?family:filename,family,weight,style,exchangeStyle,signature,data};
  const loaded=await fontResources.prepare(entry);
  await dbOp('fonts','readwrite',s=>s.add(entry));fontResources.register(loaded);app.fonts.push(entry);added++;
  loadedFamilies.add(family.toLowerCase());
  }catch(err){failed++;console.warn('Шрифт пропущен:',file.name,err)}}
+ if(added){fontLibraryChanged();systemFontUpdated()}
  if(loadedFamilies.size&&targetDocument&&app.doc===targetDocument&&!homeVisible()&&!app.mobileRichText){
-  richTextEngine.invalidate();
   let changed=false;
   for(const e of app.doc.elements){
    if(e.type!=='text'||!e.autoFontSize||!e.text||isLayerLocked(e)||!supportsHorizontalTextLayout(e))continue;
@@ -5713,6 +5749,99 @@ $('#figmaExportBtn').onclick=()=>exportFigma(app.doc);
 $('#documentJsonExportBtn').onclick=()=>exportJSON();
 // Shared fixture entry point for tests that inspect live models during an edit.
 $('#jsonExportBtn').onclick=()=>exportJSON();
+const nativeLimits=()=>mobileV36Small()?MOBILE_LIMITS:DEFAULT_LIMITS;
+async function nativePreview(doc){
+ if(doc.width*doc.height>8000000)return null;
+ try{
+  await preparePNGCanvas(doc,app.fonts);
+  const canvas=document.createElement('canvas');
+  pngRendering=true;
+  try{drawBoardCanvas(canvas,structuredClone(doc),288)}finally{pngRendering=false}
+  return {ext:'png',bytes:new Uint8Array(await (await toPNGBlob(canvas)).arrayBuffer())};
+ }catch{return null}
+}
+async function exportNative(source){
+ if(!source||blockMobileRichTextAction())return;
+ const tab=documentTabSession.tabs.find(t=>t.id===source.id);
+ const active=tab&&tab.id===documentTabSession.activeId;
+ const view=active?app:tab?.view;
+ if(view?.historyPreviewOriginal||view?.cropMode||active&&(app.inkDraft||app.drag)){
+  toast('Заверши правку или выйди из предпросмотра перед экспортом');return;
+ }
+ try{
+  if(active){
+   if(app.editingId)closeInlineText(false);
+   cancelListPreview();cancelUnderlinePreview();
+  }
+  const doc=mobileTextConfirmedDocument(active?app.doc:source);
+  if(tab)syncCurrentSlide(doc);
+  const limits=nativeLimits(),project=app.projects.find(p=>p.id===doc.projectId);
+  const system=referencedSystemFaces([doc]);
+  const available=system.some(face=>storedSystemFace(face)||systemFonts.canRead(face.family,face.weight,face.style));
+  const {fonts}=await exportProjectFonts([doc],available?system:[],'.kartodoc');
+  const result=await packDocumentPackage({doc,project,fonts,limits,shapeCatalog:shapeCatalogSnapshot(),preview:await nativePreview(doc)});
+  downloadBlob(new Blob([result.bytes],{type:PACKAGE_MIME}),result.filename);
+  if(result.warnings.length)toast(result.warnings.join(' '));
+ }catch(error){toast('Ошибка экспорта .kartodoc: '+error.message)}
+}
+async function checkNativeImage(bytes,type){
+ const image=new Image(),url=URL.createObjectURL(new Blob([bytes],{type}));
+ try{
+  image.src=url;
+  await image.decode();
+  if(image.naturalWidth*image.naturalHeight>25000000)throw Error();
+ }catch{throw Error('Повреждённое или неподдерживаемое изображение в .kartodoc')}
+ finally{image.src='';URL.revokeObjectURL(url)}
+}
+async function importNative(file,projectId){
+ if(projectImportBlocked()||blockMobileRichTextAction())return;
+ if($('#figmaExchangeDialog').open){toast('Заверши импорт из Figma');return}
+ const project=app.projects.find(p=>p.id===projectId),home=homeVisible();
+ const checkActive=()=>{
+  if(!project||!app.projects.includes(project)||deletingProjectId===projectId||deletedProjectIds.has(projectId)||
+    replacementSealed||replacementFrozen||!workspaceInstances.writable()||homeVisible()!==home)
+   throw Error('Выбранный проект недоступен. Повтори импорт');
+ };
+ projectOperation=true;
+ try{
+  await workspaceBarrier.track((async()=>{
+   checkActive();
+   const decoded=await readDocumentFile(file,nativeLimits(),checkNativeImage);
+   await fontImports;
+   if(!home&&!await flushSave())throw Error('Сохранение активного документа не подтверждено');
+   checkActive();
+   const readySystemFaces=await prepareSystemReferences(decoded.doc);
+   checkActive();
+   const result=await importNativeCopy(app.db,decoded,{
+    readySystemFaces,
+    projectId,generateId:uid,reservedIds:app.docs.flatMap(canvasGraphIds),prepareFonts:prepareImportedFonts,
+    checkActive,fallbackShapes:shapeCatalogSnapshot(),
+   });
+   app.docs.push(result.doc);
+   app.fonts.push(...result.addedFonts);registerImportedFaces(result.faces);
+   if(result.faces.length)await prepareSystemReferences(result.doc);
+   if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
+   if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
+   renderFonts();
+   if(home){useProjectId(projectId);app.filter=result.doc.type;showHome('workspace')}
+   else openDocumentTab(clone(result.doc));
+   toast('Документ импортирован'+(result.warnings.length?' · '+result.warnings.join(' '):''));
+  })());
+ }catch(error){toast('Ошибка импорта .kartodoc: '+error.message)}
+ finally{projectOperation=false}
+}
+let nativePickerProject;
+$('#projectNativeImportBtn').onclick=()=>{
+ nativePickerProject=homeTransferProject.value;
+ $('#nativeInput').click();
+};
+$('#nativeInput').onchange=event=>{
+ const file=event.target.files[0];
+ event.target.value='';
+ if(file)void importNative(file,nativePickerProject);
+};
+$('#documentNativeExportBtn').onclick=()=>exportNative(app.doc);
+$('#homeNativeExportBtn').onclick=()=>exportNative(selectedTransferDocument());
 let jsonPickerProjectId;
 $('#projectJsonImportBtn').onclick=()=>{
  jsonPickerProjectId=homeTransferProject.value;
@@ -10095,7 +10224,7 @@ const zipBackupUI=installBackupUI({
    app.projects.push(...importPlan.projects);
    app.docs.push(...importPlan.documents);
    app.fonts.push(...txResult.addedFonts);
-   fontResources.register(faces);
+   registerImportedFaces(faces);
    if(txResult.shapeResult?.changed)applyShapeCatalog(txResult.shapeResult.sections);
    if(txResult.markersResult?.changed){renderListMarkerLibrary(txResult.markersResult.markers);mobileListSettings.sync();}
    renderFonts();

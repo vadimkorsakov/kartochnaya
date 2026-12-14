@@ -94,19 +94,26 @@ function opening() {
   const db = { objectStoreNames: { contains: name => stores.has(name) },
     createObjectStore(name, options) { stores.set(name, options); }, closed: 0, close() { this.closed++; } };
   const request = { result: db, error: null };
-  const factory = { open(name, version) { assert.equal(name, 'kartochnaya_local_v1'); assert.equal(version, 3); return request; } };
+  const factory = { open(name, version) { assert.equal(name, 'kartochnaya_local_v1'); assert.equal(version, 4); return request; } };
   return { db, request, factory, stores };
 }
 test('open creates exactly existing schema and closes connection', async () => {
   const h = opening(), promise = openDatabase({ indexedDB: h.factory });
   h.request.onupgradeneeded(); h.request.onsuccess(); assert.equal(await promise, h.db);
-  assert.deepEqual([...h.stores], [['docs', { keyPath: 'id' }], ['fonts', { keyPath: 'id' }], ['projects', { keyPath: 'id' }], ['settings', { keyPath: 'key' }]]);
+  assert.deepEqual([...h.stores], [['docs', { keyPath: 'id' }], ['fonts', { keyPath: 'id' }], ['projects', { keyPath: 'id' }], ['settings', { keyPath: 'key' }],
+    ['cloud_projects', { keyPath: ['clientId', 'accountId', 'projectId'] }],
+    ['cloud_catalog', { keyPath: ['clientId', 'accountId', 'projectId', 'docId', 'revisionId'] }],
+    ['cloud_thumbs', { keyPath: ['clientId', 'accountId', 'thumbFileId', 'revisionId'] }],
+    ['cloud_docs', { keyPath: ['clientId', 'accountId', 'projectId', 'docId', 'revisionId'] }],
+    ['cloud_fonts', { keyPath: ['clientId', 'accountId', 'sha256'] }],
+  ]);
   h.db.close(); assert.equal(h.db.closed, 1);
 });
 test('existing stores are not recreated', async () => {
   const h = opening(); for (const name of ['docs', 'fonts', 'projects', 'settings']) h.stores.set(name, { existing: true });
   const promise = openDatabase({ indexedDB: h.factory }); h.request.onupgradeneeded(); h.request.onsuccess(); await promise;
-  assert.ok([...h.stores.values()].every(v => v.existing));
+  assert.deepEqual([...h.stores].filter(([,v]) => v.existing).map(([k]) => k), ['docs','fonts','projects','settings']);
+  assert.equal(h.stores.size, 9);
 });
 test('opening error retains exact cause', async () => {
   const h = opening(), cause = new Error('open'), promise = openDatabase({ indexedDB: h.factory });

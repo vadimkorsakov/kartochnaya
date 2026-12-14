@@ -1,10 +1,11 @@
+import { installLibrary } from './library-ui.mjs';
 import { storageRow, modal, tabs, pager } from '../../backup/dialog.mjs';
 import { CLIENT_ID_KEY, validClientId } from './session.mjs';
 import { createDriveAccounts, ACCOUNTS_KEY } from './accounts.mjs';
 import { MAX_CLOUD_BYTES } from './client.mjs';
 import { readPreferences } from '../../backup/archive.mjs';
 
-export function installGoogleDriveUI({ snapshot, download, backupUI }) {
+export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI }) {
   const grid = document.querySelector('#homeDataPane .home-data-grid');
   if (!grid) return;
   const card = storageRow({ id: 'googleDriveCard', title: 'Google Drive', description: 'Облачные ZIP-копии в нескольких аккаунтах', icon: '☁', status: 'Не настроен' });
@@ -93,6 +94,10 @@ export function installGoogleDriveUI({ snapshot, download, backupUI }) {
     const supported = location.protocol === 'https:' || (location.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname));
     const online = navigator.onLine;
     find('driveStatus').textContent = notice || view.message || (!supported ? 'Авторизация недоступна в file://. Открой КАРТОЧНУЮ на HTTPS-сайте.' : !online ? 'Отсутствует интернет. Локальные проекты и ZIP доступны.' : auth?.message || (!view.clientId ? 'Не настроен Client ID.' : !accounts.length ? 'Требуется повторное подключение. Нажми «Добавить Google-аккаунт».' : 'Аккаунтов: ' + accounts.length + '.'));
+    if (mainDialog.classList.contains('drive-library-access') && !notice && !view.message && !auth && supported && online) {
+      find('driveStatus').textContent = !view.clientId ? 'Сначала настрой вход в Google.' :
+        !accounts.length ? 'Добавь аккаунт, чтобы открыть проекты в Google Drive.' : 'Для возврата нажми «К библиотеке».';
+    }
     card.querySelector('.storage-status').textContent = view.message || (view.batch || auth?.busy || accounts.some(a => a.operation) ? 'Выполняется операция' : !view.clientId ? 'Не настроен' : accounts.some(a => a.session.view().status === 'connected') ? 'Подключён' : 'Требуется подключение');
     find('driveStatus').dataset.state = auth?.status || (accounts.some(a => a.session.view().status === 'connected') ? 'connected' : 'disconnected');
     find('driveAdd').disabled = !view.clientId || !online || !supported || !!auth?.busy;
@@ -117,6 +122,7 @@ export function installGoogleDriveUI({ snapshot, download, backupUI }) {
           button('Отключить', () => manager.disconnect(a.id)),
           button('Удалить из списка', () => run(() => { manager.remove(a.id); selected.delete(a.id); lists.delete(a.id); if (active === a.id) active = null; render(); })),
           button('Отменить операцию', () => a.operation?.abort()));
+        for (const b of [...actions.children].slice(1, 3)) b.dataset.zipAction = '';
         for (const b of [...actions.children].slice(0, 5)) b.dataset.accountManage = '';
         rows.append(row);
       }
@@ -167,7 +173,33 @@ export function installGoogleDriveUI({ snapshot, download, backupUI }) {
     }
     filePages.update(true);
   }
-  manager = createDriveAccounts({ storage: localStorage, changed: render });
+  let library;
+  manager = createDriveAccounts({ storage: localStorage, changed: () => { render(); library?.changed(); } });
+  if (libraryHost) library = installLibrary({
+    manager, host:libraryHost, download,
+    manage(opener, closed) {
+      // A library sign-in should not expose the separate ZIP backup workflow.
+      const close = mainDialog.querySelector('[data-backup-close]');
+      const configure = find('driveConfigure'), title = find('driveSettingsTitle'), hint = dialog.querySelector('p');
+      const original = [configure.textContent,title.textContent,hint.textContent];
+      configure.textContent = 'Настройки входа';
+      title.textContent = 'Настройка входа в Google';
+      hint.textContent = 'Введи публичный Client ID для этого сайта. Его можно узнать у владельца сайта. Пароль не нужен. При смене настройки потребуется войти заново.';
+      mainDialog.classList.add('drive-library-access');
+      close.textContent = 'К библиотеке';
+      close.setAttribute('aria-label','Вернуться к библиотеке');
+      mainDialog.addEventListener('close', () => {
+        [configure.textContent,title.textContent,hint.textContent] = original;
+        mainDialog.classList.remove('drive-library-access');
+        close.textContent = '×';
+        close.setAttribute('aria-label','Закрыть');
+        closed();
+      }, {once:true});
+      showTab('accounts');
+      shell.open(opener);
+      if (!manager.view().clientId) find('driveConfigure').click();
+    },
+  });
   try { manager.reload(); } catch { notice = 'Не удалось прочитать настройки Google Drive. Локальные проекты и ZIP доступны.'; render(); }
   find('driveAdd').onclick = () => { manager.cancelAuthorization(); authorize(null); };
   find('driveConnect').onclick = () => authorize(authTarget);

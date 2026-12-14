@@ -150,7 +150,7 @@ test('IDB failure before opening replacement transaction leaves original data', 
 test('external database drift after preparation is checked under the replacement transaction lock', async ({ page }) => {
   await openHome(page); await replaceMode(page, (await incoming()).bytes); await prepare(page);
   await page.evaluate(() => new Promise((resolve, reject) => {
-    const r = indexedDB.open('kartochnaya_local_v1', 3); r.onsuccess = () => { const db = r.result, t = db.transaction('settings', 'readwrite'); t.objectStore('settings').put({ key: 'external-change' }); t.oncomplete = () => { db.close(); resolve(); }; t.onerror = reject; };
+    const r = indexedDB.open('kartochnaya_local_v1', 4); r.onsuccess = () => { const db = r.result, t = db.transaction('settings', 'readwrite'); t.objectStore('settings').put({ key: 'external-change' }); t.oncomplete = () => { db.close(); resolve(); }; t.onerror = reject; };
   }));
   const before = await all(page); await confirmReplacement(page); await expect(page.locator('#zipStatus')).toContainText('Не удалось'); expect(await all(page)).toEqual(before);
 });

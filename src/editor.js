@@ -222,7 +222,12 @@ const rasterCache=new Map(); // data URL -> live offscreen canvas for immediate 
 function rememberRaster(src,cv){rasterCache.set(src,cv);if(rasterCache.size>24)rasterCache.delete(rasterCache.keys().next().value)}
 function toast(msg){const n=$('#toast');n.textContent=msg;n.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>n.classList.remove('show'),2900)}
 function storageWarning(error){console.warn('Локальное хранилище:',error);$('#saveStatus').textContent='Хранение недоступно · сохранение не подтверждено';refreshSaveStatus();toast('Локальное хранилище недоступно: невозможно подтвердить сохранение. Не закрывай приложение')}
-async function openDB(){try{return await openDatabase({onVersionChange:()=>{app.db=null;storageWarning('Соединение закрыто: база обновляется в другой вкладке')},onClose:()=>{app.db=null;storageWarning('Соединение закрыто браузером')}})}catch(error){storageWarning(error);return null}}
+let newWorkspace=false;
+async function openDB(){try{return await openDatabase({onCreated:()=>{newWorkspace=true},onBlocked:()=>{
+ const warning=document.createElement('p');warning.setAttribute('role','alert');
+ warning.textContent='Обновление хранилища заблокировано. Сохрани изменения и закрой другие вкладки КАРТОЧНОЙ, затем перезагрузи эту страницу. Изменения здесь не сохраняются.';
+ $('#homeWorkspacePane').prepend(warning);
+},onVersionChange:()=>{app.db=null;storageWarning('Соединение закрыто: база обновляется в другой вкладке')},onClose:()=>{app.db=null;storageWarning('Соединение закрыто браузером')}})}catch(error){storageWarning(error);return null}}
 const workspaceBarrier=createWorkspaceBarrier();
 let zipWorkspaceBusy=false,replacementFrozen=false,replacementSealed=false,replacementStopped=false;
 const workspaceInstances=createInstanceGuard();
@@ -233,11 +238,11 @@ async function loadAll(){
  try{app.docs=await dbOp('docs','readonly',s=>s.getAll())||[]}catch(error){startupReadFailure(error)}
  try{app.projects=await dbOp('projects','readonly',s=>s.getAll())||[]}catch(error){startupReadFailure(error)}
  if(!app.db)for(const d of app.docs)if(d.projectId&&!app.projects.some(p=>p.id===d.projectId))app.projects.push({id:d.projectId,name:'Проект · только в памяти',cover:'',resources:[],exportCounters:{}});
- if(!app.projects.length){const first={id:uid(),name:'Мой проект',cover:'',resources:[],exportCounters:{},createdAt:Date.now(),updatedAt:Date.now()};await startupWrite('projects',first);app.projects.push(first)}
+ if(!app.projects.length&&(newWorkspace||!app.db||app.docs.length)){const first={id:uid(),name:'Мой проект',cover:'',resources:[],exportCounters:{},createdAt:Date.now(),updatedAt:Date.now()};await startupWrite('projects',first);app.projects.push(first)}
  const fallback=app.projects[0];
  for(const d of app.docs){if(!d.projectId||!app.projects.some(p=>p.id===d.projectId)){const record={...d,projectId:fallback.id};if(await startupWrite('docs',record))d.projectId=fallback.id}}
  let remembered='';try{remembered=localStorage.getItem('kartochnaya_current_project')||''}catch(e){}
- app.currentProjectId=app.projects.some(p=>p.id===remembered)?remembered:fallback.id;
+ app.currentProjectId=app.projects.some(p=>p.id===remembered)?remembered:fallback?.id||null;
  await loadShapeCatalog();
  try{app.fonts=await dbOp('fonts','readonly',s=>s.getAll())||[]}catch(error){startupReadFailure(error)}
  for(const f of app.fonts)await loadFontFace(f);
@@ -5434,7 +5439,11 @@ async function deleteResourceFolder(id){const p=currentProject(),folder=resource
 
 function renderLibrary(){
  if(homeExportVisible())renderHomeExport();
- const p=currentProject();if(!p)return;const grid=$('#projectGrid');if(!Array.isArray(p.resourceFolders))p.resourceFolders=[];if(app.resourceFolderId&&!p.resourceFolders.some(f=>f.id===app.resourceFolderId))app.resourceFolderId=null;
+ const p=currentProject();
+ $('#libraryDialog').classList.toggle('no-local-project',!p);
+ $('#homeEditorBtn').disabled=!p;
+ if(!p)return;
+ const grid=$('#projectGrid');if(!Array.isArray(p.resourceFolders))p.resourceFolders=[];if(app.resourceFolderId&&!p.resourceFolders.some(f=>f.id===app.resourceFolderId))app.resourceFolderId=null;
  $('#activeProjectName').textContent=p.name;
  $('#projectChooser').innerHTML=app.projects.map(project=>`<button type="button" class="project-choice ${project.id===app.currentProjectId?'active':''}" data-switch-project="${project.id}" title="${html(project.name)}" aria-current="${project.id===app.currentProjectId?'true':'false'}"><span class="project-choice-cover">${project.cover?`<img src="${project.cover}" alt="" loading="lazy">`:`<span class="project-initial">${html(project.name.slice(0,1).toUpperCase())}</span>`}</span><span class="project-choice-name">${html(project.name)}</span></button>`).join('');
  $$('.project-tabs .tab').forEach(x=>x.classList.toggle('active',x.dataset.filter===app.filter));
@@ -5760,6 +5769,12 @@ async function nativePreview(doc){
   return {ext:'png',bytes:new Uint8Array(await (await toPNGBlob(canvas)).arrayBuffer())};
  }catch{return null}
 }
+async function packNativeSnapshot(doc,project,limits){
+ const system=referencedSystemFaces([doc]);
+ const available=system.some(face=>storedSystemFace(face)||systemFonts.canRead(face.family,face.weight,face.style));
+ const {fonts}=await exportProjectFonts([doc],available?system:[],'.kartodoc');
+ return packDocumentPackage({doc,project,fonts,limits,shapeCatalog:shapeCatalogSnapshot(),preview:await nativePreview(doc)});
+}
 async function exportNative(source){
  if(!source||blockMobileRichTextAction())return;
  const tab=documentTabSession.tabs.find(t=>t.id===source.id);
@@ -5776,10 +5791,7 @@ async function exportNative(source){
   const doc=mobileTextConfirmedDocument(active?app.doc:source);
   if(tab)syncCurrentSlide(doc);
   const limits=nativeLimits(),project=app.projects.find(p=>p.id===doc.projectId);
-  const system=referencedSystemFaces([doc]);
-  const available=system.some(face=>storedSystemFace(face)||systemFonts.canRead(face.family,face.weight,face.style));
-  const {fonts}=await exportProjectFonts([doc],available?system:[],'.kartodoc');
-  const result=await packDocumentPackage({doc,project,fonts,limits,shapeCatalog:shapeCatalogSnapshot(),preview:await nativePreview(doc)});
+  const result=await packNativeSnapshot(doc,project,limits);
   downloadBlob(new Blob([result.bytes],{type:PACKAGE_MIME}),result.filename);
   if(result.warnings.length)toast(result.warnings.join(' '));
  }catch(error){toast('Ошибка экспорта .kartodoc: '+error.message)}
@@ -5793,11 +5805,12 @@ async function checkNativeImage(bytes,type){
  }catch{throw Error('Повреждённое или неподдерживаемое изображение в .kartodoc')}
  finally{image.src='';URL.revokeObjectURL(url)}
 }
-async function importNative(file,projectId){
+async function importNative(file,projectId,cloud){
  if(projectImportBlocked()||blockMobileRichTextAction())return;
  if($('#figmaExchangeDialog').open){toast('Заверши импорт из Figma');return}
  const project=app.projects.find(p=>p.id===projectId),home=homeVisible();
  const checkActive=()=>{
+  cloud?.signal.throwIfAborted();
   if(!project||!app.projects.includes(project)||deletingProjectId===projectId||deletedProjectIds.has(projectId)||
     replacementSealed||replacementFrozen||!workspaceInstances.writable()||homeVisible()!==home)
    throw Error('Выбранный проект недоступен. Повтори импорт');
@@ -5806,7 +5819,7 @@ async function importNative(file,projectId){
  try{
   await workspaceBarrier.track((async()=>{
    checkActive();
-   const decoded=await readDocumentFile(file,nativeLimits(),checkNativeImage);
+   const decoded=cloud?.decoded||await readDocumentFile(file,nativeLimits(),checkNativeImage);
    await fontImports;
    if(!home&&!await flushSave())throw Error('Сохранение активного документа не подтверждено');
    checkActive();
@@ -5817,19 +5830,57 @@ async function importNative(file,projectId){
     projectId,generateId:uid,reservedIds:app.docs.flatMap(canvasGraphIds),prepareFonts:prepareImportedFonts,
     checkActive,fallbackShapes:shapeCatalogSnapshot(),
    });
+   cloud?.committed?.(result.warnings);
    app.docs.push(result.doc);
    app.fonts.push(...result.addedFonts);registerImportedFaces(result.faces);
    if(result.faces.length)await prepareSystemReferences(result.doc);
    if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
    if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
+   if(cloud?.committed)return;
    renderFonts();
    if(home){useProjectId(projectId);app.filter=result.doc.type;showHome('workspace')}
    else openDocumentTab(clone(result.doc));
    toast('Документ импортирован'+(result.warnings.length?' · '+result.warnings.join(' '):''));
   })());
- }catch(error){toast('Ошибка импорта .kartodoc: '+error.message)}
+  return true;
+ }catch(error){if(cloud)throw error;toast('Ошибка импорта .kartodoc: '+error.message)}
  finally{projectOperation=false}
 }
+// Netlify supplies the existing Drive account manager. Only explicit copies
+// cross the boundary between the remote catalog and the local editor.
+const cloudLibraryHost={
+ db:()=>app.db,limits:nativeLimits,verifyImage:checkNativeImage,
+ projects:()=>app.projects.map(({id,name})=>({id,name})),current:()=>app.currentProjectId,
+ originals:()=>new Set(app.docs.map(d=>d.id)),
+ documents:pid=>projectDocs(pid).map(({id,type,title,slides,projectId,width,height,updatedAt,createdAt})=>
+  ({id,docType:type,title,projectId,width,height,updatedAt,createdAt,slideCount:slides?.length||1})),
+ async thumbnail(item,signal){
+  const source=app.docs.find(d=>d.id===item.id&&d.projectId===item.projectId);
+  if(!source)return null;
+  const tab=documentTabSession.tabs.find(t=>t.id===item.id);
+  const doc=tab?.doc||source;
+  const cover=doc.activeSlideIndex?slideAsDoc(doc,0):doc;
+  const resources=collectCanvasResources(cover,{isVisible:isLayerVisible,hasEffect:type=>!!FX_TYPES[type]});
+  await prepareCanvasResources(resources,{readImage:imageResource,signal,prepareFont:font=>
+   isSystemFont(font.family)?prepareSystemFace(font.family,font.weight,font.style):fontResources.ensure(font,app.fonts)});
+  signal.throwIfAborted();
+  const canvas=document.createElement('canvas');
+  drawBoardCanvas(canvas,cover,400);
+  return toPNGBlob(canvas);
+ },
+ async pack(item,target){
+  const source=app.docs.find(d=>d.id===item.id&&d.projectId===item.projectId);
+  const tab=documentTabSession.tabs.find(t=>t.id===item.id);
+  if(!source||tab?.view?.historyPreviewOriginal||tab?.view?.cropMode||replacementFrozen||replacementSealed)
+   throw Error('Исходный документ недоступен или правка не завершена');
+  const doc=mobileTextConfirmedDocument(tab?.doc||source);
+  if(tab)syncCurrentSlide(doc);
+  doc.projectId=target.projectId;
+  return packNativeSnapshot(doc,{id:target.projectId,name:target.name},nativeLimits());
+ },
+ copy:(decoded,projectId,signal,committed)=>importNative(null,projectId,{decoded,signal,committed}),
+ finishCopies(){renderFonts();renderLibrary()},
+};
 let nativePickerProject;
 $('#projectNativeImportBtn').onclick=()=>{
  nativePickerProject=homeTransferProject.value;
@@ -7278,7 +7329,23 @@ $('#tabPickerCreateRow').onclick=async ev=>{
  await tabPickerLaunch(doc);
 };
 
-async function init(){await workspaceInstances.ready;app.db=await openDB();await loadAll();if(app.docs.length===0){const sample=exampleDoc();sample.projectId=app.currentProjectId;if(await startupWrite('docs',sample))confirmDocument(clone(sample));setDoc(sample)}else {const docs=projectDocs().sort((a,b)=>b.updatedAt-a.updatedAt);setDoc(clone(docs[0]||newDoc()))};if(!app.db)toast('Локальное хранилище недоступно: невозможно подтвердить сохранение. Не закрывай приложение');showHome('workspace');showWorkspaceRestoreResult();document.dispatchEvent(new Event('karto-workspace-ready'))}
+async function init(){
+ await workspaceInstances.ready;
+ app.db=await openDB();
+ await loadAll();
+ if(app.docs.length===0&&(newWorkspace||!app.db)){
+  const sample=exampleDoc();sample.projectId=app.currentProjectId;
+  if(await startupWrite('docs',sample))confirmDocument(clone(sample));
+  setDoc(sample);
+ }else{
+  // setDoc(newDoc()) schedules an autosave. Keep intentionally empty projects empty.
+  const docs=projectDocs().sort((a,b)=>b.updatedAt-a.updatedAt);
+  if(docs.length)setDoc(clone(docs[0]));
+ }
+ if(!app.db)toast('Локальное хранилище недоступно: невозможно подтвердить сохранение. Не закрывай приложение');
+ showHome('workspace');showWorkspaceRestoreResult();
+ document.dispatchEvent(new Event('karto-workspace-ready'));
+}
 $$('.tool[data-add]').forEach(t=>{const ico=t.querySelector('.tool-ico');if(ico)ico.innerHTML=uiIcon(t.dataset.add)});
 init();
 // Browser/OS may reserve BrowserBack/BrowserForward before dispatching events to a page.

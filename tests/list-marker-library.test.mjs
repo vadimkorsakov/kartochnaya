@@ -16,7 +16,7 @@ test('personal gallery validates stored markers and deduplicates transactional a
   const indexedDB = new IDBFactory();
   const db = await openDatabase({indexedDB}), second = await openDatabase({indexedDB});
   t.after(() => { db.close(); second.close(); });
-  assert.equal(db.version, 3);
+  assert.equal(db.version, 4);
   assert.deepEqual(await loadListMarkers(db), []);
   await write(db, 'settings', {key, markers:['✔️', '✔️', '•', '', ' ', '<svg>', {}, '\u202e', '🇳🇱']});
   assert.deepEqual(await loadListMarkers(db), ['✔️', '🇳🇱']);

@@ -159,19 +159,27 @@ export async function saveRevision(op, packed, {
   return { entry, file, thumbnailFile };
 }
 
-export async function loadRevision(op, fileId, { limits = DEFAULT_LIMITS, expectedSha256 } = {}) {
+export async function loadRevision(op, fileId, { limits = DEFAULT_LIMITS, expectedSha256, expectedEntry, verifyImage } = {}) {
   const file = await metadata(op, fileId);
   const entry = decodeDocRevisionProperties(file);
   if (!entry || entry.deleted || (expectedSha256 && expectedSha256 !== entry.sourceSha256))
     throw Error('Недоступная или изменённая ревизия');
+  if (expectedEntry) assertRevision(entry, expectedEntry);
   verifyChecksum(file, entry.sourceSha256);
   const bytes = await downloadMedia(op, fileId, entry.sourceSizeBytes, limits.maxArchiveBytes);
   if (sha256Hex(bytes) !== entry.sourceSha256) throw Error('SHA-256 пакета Drive не совпадает');
-  const decoded = await unpackDocumentPackage(bytes, { limits });
+  const decoded = await unpackDocumentPackage(bytes, { limits, verifyImage });
   const expected = properties(decoded.manifest, entry.sourceSha256, entry.thumbFileId);
   if (Object.entries(expected).some(([k,v]) => v !== (file.appProperties[k] ?? '')))
     throw Error('Манифест не совпадает с метаданными Drive');
-  return decoded;
+  return { ...decoded, bytes };
+}
+
+export function assertRevision(entry, expected) {
+  const keys = ['projectId','docId','revisionId','sourceFileId','sourceSizeBytes','sourceSha256',
+    'width','height','slideCount','docType','title','titleTruncated','parentRevisionId','mergedRev',
+    'thumbFileId','createdAt','updatedAt','deleted'];
+  if (keys.some(key => entry[key] !== expected[key])) throw Error('Ревизия отличается от каталога. Обнови каталог.');
 }
 
 export async function loadThumbnail(op, entry) {

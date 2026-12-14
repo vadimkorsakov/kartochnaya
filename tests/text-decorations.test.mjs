@@ -60,7 +60,7 @@ test('combining and ZWJ clusters retain the same first-character ownership for g
  assert.equal(rects.length,1);assert.equal(rects[0].start,1);assert.equal(rects[0].end,6);
 });
 
-test('IndexedDB v3 and backup JSON retain both booleans, false overrides, legacy fields and details',async()=>{
+test('IndexedDB v4 and backup JSON retain both booleans, false overrides, legacy fields and details',async()=>{
  const {IDBFactory}=await import('fake-indexeddb');
  const {openDatabase,runStoreRequest}=await import('../src/storage/indexeddb.mjs');
  const {createBackup,readBackup}=await import('../src/backup/archive.mjs');
@@ -68,7 +68,7 @@ test('IndexedDB v3 and backup JSON retain both booleans, false overrides, legacy
   textRuns:[{start:1,end:3,style:{underline:false,strikethrough:true,underlineDetails:{color:'inherit',opacity:0,offset:0,other:{future:1}}}}]};
  const doc={id:'d',projectId:'p',width:320,height:240,elements:[e]},data={projects:[{id:'p',name:'Decorations'}],docs:[doc],fonts:[],settings:[]};
  const restored=(await readBackup((await createBackup(data)).bytes)).data.docs[0];assert.deepEqual(restored,doc);
- const db=await openDatabase({indexedDB:new IDBFactory()});assert.equal(db.version,3);
+ const db=await openDatabase({indexedDB:new IDBFactory()});assert.equal(db.version,4);
  try{await runStoreRequest(db,'docs','readwrite',s=>s.put(doc));assert.deepEqual(await runStoreRequest(db,'docs','readonly',s=>s.get('d')),doc)}finally{db.close()}
 });
 

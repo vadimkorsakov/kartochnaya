@@ -197,8 +197,13 @@ for (const size of sizes) test('C3: cold and warm catalog with '+size+' rows',as
     console.log(JSON.stringify({size,cache,...result,lists:lists.length,bytes:lists.reduce((n,c)=>n+c.bytes,0),
       thumbs:thumbs.length,sources:sources(),sourceMs}));
   }
+  await page.click('#cloudAll');
+  await expect(page.locator('#cloudPicked')).toContainText('Выбрано '+size);
   await page.click('#cloudNext');
   await expect(page.locator('#cloudRows article')).toHaveCount(24);
+  await expect(page.locator('#cloudRows :checked')).toHaveCount(24);
+  await page.click('#cloudNone');
+  await expect(page.locator('#cloudRows :checked')).toHaveCount(0);
   await page.fill('#cloudQuery','Card '+(size-1));
   await expect(page.locator('#cloudRows article')).toHaveCount(1);
   await page.click('#cloudType [data-type="series"]');
@@ -517,4 +522,175 @@ test('C3.1: search projects, keep the exact destination and explain an empty loc
   await page.click('#cloudAll');
   await expect(page.locator('#cloudPicked')).toContainText(title);
   expect(drive.calls.filter(c=>c.media && c.kind==='doc-rev')).toHaveLength(0);
+});
+
+async function batchFixture(page) {
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await connect(page,drive);
+  await demo(page);
+  await page.click('#cloudLibraryOpen');
+  await newProject(page);
+  await page.click('#cloudAll');
+  await page.click('#cloudSend');
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 3');
+  await page.click('#cloudBrowse');
+  await expect(page.locator('#cloudRows input')).toHaveCount(3);
+  drive.calls.length = 0;
+  return drive;
+}
+const sources = drive => drive.calls.filter(c=>c.media && c.kind==='doc-rev');
+async function batchDestination(page) {
+  await page.click('#cloudSend');
+  const batch = page.locator('.cl-batch');
+  await expect(batch.locator('.cl-primary')).toHaveCount(0);
+  await batch.getByText('Мой проект',{exact:true}).click();
+  await expect(batch).toContainText('Мой проект');
+  return batch;
+}
+
+test('C3.1.1: keep picks across search, filters, details and refresh, import three independent copies',async ({page})=>{
+  const drive = await batchFixture(page);
+  const old = await records(page,'docs');
+  const checks = page.locator('#cloudRows input');
+  await page.fill('#cloudQuery','трёх');
+  await checks.first().press('Space');
+  await page.fill('#cloudQuery','');
+  await page.click('#cloudType [data-type="template"]');
+  await page.click('#cloudAll');
+  await page.click('#cloudType [data-type=""]');
+  await page.click('#cloudRefresh');
+  await expect(page.locator('#cloudStop')).toBeHidden();
+  await expect(page.locator('#cloudRows :checked')).toHaveCount(2);
+  await page.locator('#cloudRows button').first().click();
+  await page.click('#cloudReturn');
+  await expect(page.locator('#cloudPicked')).toContainText('Выбрано 2 документа');
+  await page.click('#cloudNone');
+  await expect(page.locator('#cloudPicked')).toBeHidden();
+  await page.click('#cloudAll');
+  const batch = await batchDestination(page);
+  await batch.getByText('Изменить проект').click();
+  await batch.locator('.cl-choice').filter({hasText:'Проверка переноса'}).click();
+  expect(sources(drive)).toHaveLength(0);
+  await batch.locator('.cl-primary').click();
+  await expect(batch).toContainText('Создано 3 из 3 · Не удалось 0');
+  expect(sources(drive)).toHaveLength(3);
+  const after = await records(page,'docs');
+  expect(after).toEqual(expect.arrayContaining(old));
+  const copies = after.filter(d=>!old.some(o=>o.id===d.id));
+  expect(copies).toHaveLength(3);
+  const series = old.find(d=>d.slides?.length===3);
+  expect(copies.every(d=>d.projectId===series.projectId)).toBe(true);
+  expect(copies.find(d=>d.slides?.length===3).title).toBe(series.title);
+  expect(copies.map(d=>d.type).sort()).toEqual(['card','card','template']);
+  await page.click('#cloudReturn');
+  await expect(page.locator('#cloudPicked')).toBeHidden();
+});
+
+test('C3.1.1: corrupted middle source, continue and retry just the failure',async ({page})=>{
+  const drive = await batchFixture(page);
+  const old = await records(page,'docs');
+  drive.fault = c => {
+    if (c.media && c.kind==='doc-rev' && sources(drive).length===2) return new Response(new Uint8Array([0]));
+  };
+  await page.click('#cloudAll');
+  const batch = await batchDestination(page);
+  await batch.locator('.cl-primary').click();
+  await expect(batch).toContainText('Создано 2 из 3 · Не удалось 1');
+  await expect(batch.locator('li')).toContainText(await page.locator('#cloudRows strong').nth(1).textContent());
+  expect((await records(page,'docs')).length).toBe(old.length+2);
+  await batch.getByText('Повторить неудачные').click();
+  await expect(batch).toContainText('Создано 1 из 1');
+  const calls = sources(drive);
+  expect(calls).toHaveLength(4);
+  expect(calls[3].id).toBe(calls[1].id);
+  expect((await records(page,'docs')).length).toBe(old.length+3);
+});
+
+test.describe('C3.1.1: touch',()=>{
+  test.use({viewport:{width:320,height:640},hasTouch:true,isMobile:true});
+  test('stop after first commit, resume remaining, one cached copy offline',async ({page})=>{
+    const drive = await batchFixture(page);
+    const old = await records(page,'docs');
+    const pending = Promise.withResolvers();
+    drive.fault = c => {
+      if (c.kind==='doc-rev' && c.media && sources(drive).length===2) return pending.promise;
+    };
+    await page.tap('#cloudAll');
+    await expect(page.locator('#cloudSend')).toBeInViewport();
+    const batch = await batchDestination(page);
+    try {
+      await batch.locator('.cl-primary').tap();
+      await expect(batch).toContainText('Готово 1 из 3');
+      await expect(page.locator('#cloudReturn')).toBeDisabled();
+      await page.tap('#cloudStop');
+      await expect(batch).toContainText('Создание копий остановлено');
+      await expect(batch).toContainText('Не обработано 2');
+    } finally { pending.resolve(new Response(null,{status:500})); }
+    await batch.getByText('Повторить оставшиеся').tap();
+    await expect(batch).toContainText('Создано 2 из 2');
+    expect((await records(page,'docs')).length).toBe(old.length+3);
+    await page.tap('#cloudReturn');
+    await page.context().setOffline(true);
+    await page.locator('#cloudRows input').first().tap();
+    const requests = sources(drive).length;
+    await batchDestination(page);
+    await batch.locator('.cl-primary').tap();
+    await expect(batch).toContainText('Создано 1 из 1');
+    expect(sources(drive)).toHaveLength(requests);
+    expect((await records(page,'docs')).length).toBe(old.length+4);
+    expect(await page.locator('#cloudLibrary .backup-content').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  });
+});
+
+test('C3.1.1: ten namesakes, including a series, use one destination and sequential source reads',async ({page})=>{
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await connect(page,drive);
+  await page.click('#cloudLibrary [data-backup-close]');
+  const data = structuredClone(require('../docs/drive-cloud-storage/c3-demo.json'));
+  for (let n=0;n<7;n++) {
+    const card = structuredClone(data.documents[0]);
+    card.id += '-'+n;
+    for (const layer of card.elements) layer.id += '-'+n;
+    data.documents.push(card);
+  }
+  for (const d of data.documents) d.title = 'Коллекция';
+  await page.locator('#jsonInput').setInputFiles({
+    name:'ten.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data)),
+  });
+  await expect(page.locator('#activeProjectName')).toContainText('Проверка переноса');
+  const before = await records(page,'docs');
+  await page.click('#cloudLibraryOpen');
+  await newProject(page);
+  await page.click('#cloudAll');
+  await page.click('#cloudSend');
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 10',{timeout:20000});
+  await page.click('#cloudBrowse');
+  await page.click('#cloudAll');
+  await expect(page.locator('#cloudPicked')).toContainText('Выбрано 10 документов');
+  const batch = await batchDestination(page);
+  expect(sources(drive)).toHaveLength(0);
+  let outstanding = 0, peak = 0;
+  drive.fault = c=>{
+    if (c.media && c.kind==='doc-rev') {
+      peak = Math.max(peak,++outstanding);
+      return new Promise(resolve=>setTimeout(()=>{
+        outstanding--;
+        resolve(new Response(drive.media.get(c.id)));
+      },30));
+    }
+  };
+  await batch.locator('.cl-primary').click();
+  await expect(batch).toContainText('Создано 10 из 10',{timeout:20000});
+  expect(peak).toBe(1);
+  expect(sources(drive)).toHaveLength(10);
+  const target = (await records(page,'projects')).find(p=>p.name==='Мой проект');
+  const after = await records(page,'docs');
+  expect(after).toEqual(expect.arrayContaining(before));
+  const added = after.filter(d=>!before.some(o=>o.id===d.id));
+  expect(added).toHaveLength(10);
+  expect(added.every(d=>d.projectId===target.id && d.title==='Коллекция')).toBe(true);
+  await batch.getByText('Вернуться в каталог').click();
+  await expect(page.locator('#cloudPicked')).toBeHidden();
 });

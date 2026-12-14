@@ -2,7 +2,7 @@ import { modal } from '../../backup/dialog.mjs';
 import { nativeFilename, PACKAGE_MIME } from '../package.mjs';
 import { createCloudLibrary } from './library.mjs';
 import { gallery } from './library-gallery.mjs';
-import { workspace, node, icon, choice, when, kind, problem, unavailable, label, distinguish } from './library-view.mjs';
+import { workspace, node, icon, choice, when, kind, problem, unavailable, label, distinguish, number } from './library-view.mjs';
 import { advice, copyReport, showReport } from './library-feedback.mjs';
 
 export function installLibrary({ manager, host, manage, download }) {
@@ -17,7 +17,7 @@ export function installLibrary({ manager, host, manage, download }) {
   dialog.setAttribute('aria-labelledby','cloudHeading');
   dialog.innerHTML = workspace;
   document.body.append(dialog);
-  const shell = modal(dialog,{opener});
+  const shell = modal(dialog,{opener,close:() => task?.batch ? task.abort() : dialog.close()});
   const ui = id => dialog.querySelector('#cloud'+id);
   const root = dialog.querySelector('.backup-content');
   const progress = dialog.querySelector('progress');
@@ -122,6 +122,7 @@ export function installLibrary({ manager, host, manage, download }) {
   function controls() {
     const online = context?.library.connected();
     const busy = !!task, writing = busy && !task.reading;
+    dialog.querySelector('[data-backup-close]').disabled = !!task?.batch;
     ui('Stop').hidden = !busy;
     ui('Dismiss').hidden = busy;
     ui('Feedback').classList.toggle('cl-working',busy);
@@ -157,11 +158,12 @@ export function installLibrary({ manager, host, manage, download }) {
   }
   ui('Stop').onclick = () => task?.abort();
   ui('Dismiss').onclick = () => message('');
-  async function run(label,action,{reading = false,failure = ''} = {}) {
+  async function run(label,action,{reading = false,failure = '',batch = false} = {}) {
     if (task || !context) return;
     const ctx = context;
     const controller = task = new AbortController();
     controller.reading = reading;
+    controller.batch = batch;
     controls();
     message(label);
     try {
@@ -322,7 +324,7 @@ export function installLibrary({ manager, host, manage, download }) {
     panel.replaceChildren();
     show('Current');
     root.scrollTop = previous.scroll;
-    previous.source.focus({preventScroll:true});
+    (previous.source === ui('Send') && ui('Picked').hidden ? ui('Project') : previous.source).focus({preventScroll:true});
     previous = null;
   }
   ui('Return').onclick = back;
@@ -437,7 +439,114 @@ export function installLibrary({ manager, host, manage, download }) {
     const report = reports.get(context.key);
     download(new Blob([report.text()],{type:'text/plain;charset=utf-8'}),'КАРТОЧНАЯ — копирование.txt');
   };
-  ui('Send').onclick = () => run('Проверяем каталог…',async (ctx,signal) => {
+  function copyToDevice() {
+    openPanel(ui('Send'),'Создать копии на устройстве');
+    const box = node('div',null,'cl-batch');
+    panel.append(box);
+    const total = docs.cloud.size;
+    const count = node('strong','Выбрано '+number(docs.cloud.size));
+    const note = node('p','Копии независимы. Изменения останутся на устройстве. Документы с тем же названием сохранятся.');
+    function choose() {
+      const title = node('h4','В какой проект добавить копии?');
+      title.tabIndex = -1;
+      box.replaceChildren(count,note,title);
+      localChoices(box,null,confirm);
+      title.focus();
+    }
+    function confirm(project) {
+      const change = node('button','Изменить проект');
+      change.onclick = choose;
+      const line = node('div',null,'cl-line');
+      line.append(node('strong',projectName(project)),change);
+      const start = node('button','Создать копии','cl-primary');
+      start.onclick = () => execute(project);
+      box.replaceChildren(count,note,node('small','Проект на устройстве'),line,start);
+      start.focus();
+    }
+    choose();
+
+    function execute(project) {
+      if (!project || !docs.cloud.size || task) return;
+      const items = [...docs.cloud];
+      const meter = node('progress'), status = node('strong'), current = node('p');
+      meter.max = items.length;
+      meter.setAttribute('aria-label','Создание копий');
+      status.setAttribute('role','status');
+      box.replaceChildren(node('h4',projectName(project)),meter,status,current);
+      root.scrollTop = 0;
+      run('Создаём независимые копии…',async (ctx,signal) => {
+        const failed = [], warnings = [];
+        let done = 0, saved = 0, reason = '';
+        for (const row of items) {
+          if (signal.aborted) break;
+          if (!row.cached && !ctx.library.connected()) {
+            failed.push(label(row)+' — подключи Google Drive, чтобы получить файл.');
+            done++;
+            continue;
+          }
+          meter.value = done;
+          status.textContent = 'Готово '+done+' из '+items.length+' · Создано '+saved;
+          current.textContent = 'Получаем файл · '+label(row);
+          let committed = false;
+          try {
+            const decoded = await ctx.library.source(row.projectId,row.docId,row.revisionId,{cancel:signal});
+            signal.throwIfAborted();
+            row.cached = true;
+            current.textContent = 'Добавляем в проект · '+label(row);
+            const ok = await host.copy(decoded,project.id,signal,notes => {
+              // The transaction has committed. Even a later UI error must never retry this row.
+              committed = true;
+              docs.cloud.delete(row);
+              saved++;
+              if (notes.length) warnings.push(label(row)+' — проверь оформление после импорта.');
+            });
+            if (!ok) { reason = 'Заверши текущую операцию в редакторе и повтори.'; break; }
+          } catch (error) {
+            if (committed) { reason = 'Копия сохранена. Перезагрузи страницу для обновления проекта.'; break; }
+            if (signal.aborted) break;
+            failed.push(label(row)+' — '+advice(error));
+            if (error.name === 'QuotaExceededError' || /проект недоступен/i.test(error.message)) {
+              reason = error.name === 'QuotaExceededError' ? advice(error) : 'Проект недоступен. Выбери другой проект.';
+              break;
+            }
+          }
+          done++;
+        }
+        if (context !== ctx) return;
+        if (saved) {
+          host.finishCopies();
+          docs.refreshLocal(localProject?.id);
+        }
+        docs.render();
+        const left = items.length-saved-failed.length;
+        const stopped = !!reason || left > 0;
+        const result = node('h4',stopped ? 'Создание копий остановлено' : 'Создание копий завершено');
+        result.tabIndex = -1;
+        result.setAttribute('role','status');
+        box.replaceChildren(result,node('p','Проект на устройстве · '+projectName(project)),
+          node('strong','Создано '+saved+' из '+items.length+' · Не удалось '+failed.length+(left ? ' · Не обработано '+left : '')));
+        if (reason) box.append(node('p',reason,'cl-note'));
+        if (total !== items.length) box.append(node('p','Всего создано '+(total-docs.cloud.size)+' из '+total));
+        if (docs.cloud.size) {
+          const retry = node('button',left ? 'Повторить оставшиеся' : 'Повторить неудачные','cl-primary');
+          retry.onclick = () => execute(project);
+          box.append(retry,node('small','Уже созданные копии останутся без изменений.'));
+        }
+        const returnButton = node('button','Вернуться в каталог',docs.cloud.size ? '' : 'cl-primary');
+        returnButton.onclick = back;
+        box.append(returnButton);
+        if (failed.length || warnings.length) {
+          const list = node('ul');
+          for (const text of [...failed,...warnings]) list.append(node('li',text,'cl-note'));
+          box.append(list);
+        }
+        message('');
+        result.focus();
+      },{batch:true});
+    }
+  }
+
+  ui('Send').onclick = () => fromDevice ? run('Проверяем каталог…',async (ctx,signal) => {
     const items = [...docs.selection], id = ctx.project.projectId;
     const report = copyReport(projectName(localProject)+' → '+projectName(ctx.project),items);
     reports.set(ctx.key,report);
@@ -479,6 +588,6 @@ export function installLibrary({ manager, host, manage, download }) {
       await scan(ctx,signal);
       message('');
     }
-  },{failure:'Не удалось обновить каталог после копирования. '});
+  },{failure:'Не удалось обновить каталог после копирования. '}) : copyToDevice();
   return {changed};
 }

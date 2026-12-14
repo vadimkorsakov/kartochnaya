@@ -1,17 +1,19 @@
 import { visibleThumbnails } from './visible-thumbnails.mjs';
-import { icon, node, kind, when, number, problem, preview, distinguish } from './library-view.mjs';
+import { icon, node, kind, when, number, problem, preview, distinguish, label } from './library-view.mjs';
 
 const pageSize = 24;
 const filters = () => ({page:0, term:'', type:'', order:'updatedAt', list:false});
 
 export function gallery({ui,root,host,inspect,upload,clearNotice}) {
-  const grid = ui('Rows'), query = ui('Query'), selection = new Set();
+  const grid = ui('Rows'), query = ui('Query'), selection = new Set(), cloud = new Set();
+  const selected = () => state === device ? selection : cloud;
   const types = [...ui('Type').children], pages = ui('Next').parentElement;
   let context, images, remote, device, local, rows, matches, state, existing, locked, blocked;
   function close() {
     images?.close();
     grid.replaceChildren();
     selection.clear();
+    cloud.clear();
     context = images = local = state = null;
     rows = matches = [];
     existing = new Map();
@@ -22,6 +24,13 @@ export function gallery({ui,root,host,inspect,upload,clearNotice}) {
   function catalog(ctx,entries) {
     context = ctx;
     rows = distinguish(entries);
+    if (cloud.size) {
+      // Keep only the exact revisions the user picked, even across a refresh.
+      const key = r => JSON.stringify([r.docId,r.revisionId,r.sourceSha256]);
+      const keys = new Set([...cloud].map(key));
+      cloud.clear();
+      for (const row of rows) if (keys.has(key(row))) cloud.add(row);
+    }
     existing.clear();
     for (const r of rows) {
       if (!existing.has(r.docId) || problem(r)) existing.set(r.docId,r);
@@ -35,6 +44,8 @@ export function gallery({ui,root,host,inspect,upload,clearNotice}) {
   }
   function mode(fromDevice) {
     state = fromDevice ? device : remote;
+    ui('Send').innerHTML = fromDevice ? icon('cloud')+'Скопировать в облако' : icon('copy')+'Создать копии на устройстве';
+    ui('Picked').querySelector('small').hidden = !fromDevice;
     ui('Source').hidden = !fromDevice;
     ui('Browse').setAttribute('aria-pressed',!fromDevice);
     ui('Upload').setAttribute('aria-pressed',fromDevice);
@@ -42,12 +53,12 @@ export function gallery({ui,root,host,inspect,upload,clearNotice}) {
     render();
   }
   function updateSelection() {
-    const n = selection.size;
-    ui('Picked').hidden = !n || state !== device || ui('Current').hidden || locked;
+    const selection = selected(), n = selection.size;
+    ui('Picked').hidden = !n || ui('Current').hidden || locked;
     ui('Picked').querySelector('strong').textContent = 'Выбрано '+number(n);
     ui('All').disabled = locked || !matches.length || (selection.size >= matches.length && matches.every(r => selection.has(r)));
-    ui('Send').disabled = !n || blocked || locked;
-    for (const b of grid.querySelectorAll('button')) b.disabled = locked;
+    ui('Send').disabled = !n || (state === device && blocked) || locked;
+    for (const b of grid.querySelectorAll('button,input')) b.disabled = locked;
   }
   function controls(busy,reason) {
     locked = busy;
@@ -55,21 +66,30 @@ export function gallery({ui,root,host,inspect,upload,clearNotice}) {
     updateSelection();
   }
   function mark(button,item,value) {
+    const selection = selected();
     if (value) selection.add(item);
     else selection.delete(item);
-    button.setAttribute('aria-pressed',value);
+    if (state === device) button.setAttribute('aria-pressed',value);
+    else {
+      button.classList.toggle('cl-selected',value);
+      button.parentElement.querySelector('input').checked = value;
+    }
+  }
+  function markPage(value) {
+    const start = state.page*pageSize;
+    grid.querySelectorAll('.cl-tile').forEach((b,i) => mark(b,matches[start+i],value));
+    updateSelection();
   }
   ui('All').onclick = () => {
+    const selection = selected();
     for (const item of matches) selection.add(item);
-    for (const b of grid.querySelectorAll('.cl-tile')) b.setAttribute('aria-pressed',true);
-    updateSelection();
+    markPage(true);
     ui('None').focus({preventScroll:true});
     if (grid.getBoundingClientRect().top > root.clientHeight-160) ui('Tools').scrollIntoView();
   };
   ui('None').onclick = () => {
-    selection.clear();
-    for (const b of grid.querySelectorAll('.cl-tile')) b.setAttribute('aria-pressed',false);
-    updateSelection();
+    selected().clear();
+    markPage(false);
     ui('All').focus();
   };
   function render() {
@@ -93,7 +113,7 @@ export function gallery({ui,root,host,inspect,upload,clearNotice}) {
     ui('Tools').hidden = !items.length;
     ui('Hint').hidden = fromDevice || !matches.length;
     ui('Options').textContent = type ? types.find(b => b.dataset.type === type).textContent : 'Фильтры';
-    ui('All').hidden = !fromDevice || !matches.length;
+    ui('All').hidden = !matches.length;
     ui('All').textContent = matches.length === items.length ? 'Выбрать все' : 'Выбрать найденные';
     ui('Count').textContent = items.length ? number(matches.length) : '';
     ui('Count').parentElement.hidden = !items.length;
@@ -145,6 +165,22 @@ export function gallery({ui,root,host,inspect,upload,clearNotice}) {
       }
       b.append(frame,info);
       card.append(b);
+      if (!fromDevice) {
+        const pick = node('label',null,'cl-pick');
+        const input = node('input');
+        input.type = 'checkbox';
+        input.setAttribute('aria-label','Выбрать '+label(r)+' · '+kind(r));
+        pick.innerHTML = '<span class="cl-tick">'+icon('check')+'</span>';
+        pick.prepend(input);
+        card.append(pick);
+        mark(b,r,cloud.has(r));
+        input.onchange = () => {
+          clearNotice();
+          mark(b,r,input.checked);
+          updateSelection();
+          card.scrollIntoView({block:'nearest'});
+        };
+      }
       grid.append(card);
     }
     updateSelection();
@@ -170,5 +206,13 @@ export function gallery({ui,root,host,inspect,upload,clearNotice}) {
     render();
   };
   close();
-  return {close,catalog,mode,source,controls,render,selection};
+  return {close,catalog,mode,source,controls,render,selection,cloud,refreshLocal(pid) {
+    // Preserve selected upload items by identity when new copies appear.
+    const ids = new Set([...selection].map(item => item.id));
+    if (pid) {
+      local = distinguish(host.documents(pid));
+      selection.clear();
+      for (const item of local) if (ids.has(item.id)) selection.add(item);
+    }
+  }};
 }

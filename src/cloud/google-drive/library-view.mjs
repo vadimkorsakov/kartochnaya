@@ -134,7 +134,7 @@ export const workspace = `
         <button id="cloudSort">${icon('sort')}<span></span></button>
         <button id="cloudView"></button>
       </div>
-      <div class="cl-line cl-meta"><span id="cloudCount" role="status"></span><button id="cloudAll">Выбрать все</button><span id="cloudHint">Выбери документ, чтобы скачать файл или создать копию</span></div>
+      <div class="cl-line cl-meta"><span id="cloudCount" role="status"></span><button id="cloudAll">Выбрать все</button><span id="cloudHint">Отметь галочкой для копирования или открой документ</span></div>
       <div id="cloudRows"></div>
       <nav class="cl-line" aria-label="Страницы" hidden><button id="cloudPrev">Назад</button><span></span><button id="cloudNext">Далее</button></nav>
     </section>

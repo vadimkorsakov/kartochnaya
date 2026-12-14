@@ -5830,11 +5830,13 @@ async function importNative(file,projectId,cloud){
     projectId,generateId:uid,reservedIds:app.docs.flatMap(canvasGraphIds),prepareFonts:prepareImportedFonts,
     checkActive,fallbackShapes:shapeCatalogSnapshot(),
    });
+   cloud?.committed?.(result.warnings);
    app.docs.push(result.doc);
    app.fonts.push(...result.addedFonts);registerImportedFaces(result.faces);
    if(result.faces.length)await prepareSystemReferences(result.doc);
    if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
    if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
+   if(cloud?.committed)return;
    renderFonts();
    if(home){useProjectId(projectId);app.filter=result.doc.type;showHome('workspace')}
    else openDocumentTab(clone(result.doc));
@@ -5876,7 +5878,8 @@ const cloudLibraryHost={
   doc.projectId=target.projectId;
   return packNativeSnapshot(doc,{id:target.projectId,name:target.name},nativeLimits());
  },
- copy:(decoded,projectId,signal)=>importNative(null,projectId,{decoded,signal}),
+ copy:(decoded,projectId,signal,committed)=>importNative(null,projectId,{decoded,signal,committed}),
+ finishCopies(){renderFonts();renderLibrary()},
 };
 let nativePickerProject;
 $('#projectNativeImportBtn').onclick=()=>{

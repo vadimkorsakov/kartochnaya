@@ -2459,7 +2459,11 @@ html,body{background:#1e1f27!important;}
 #cloudLibrary .cl-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;margin-bottom:24px;gap:18px}
 #cloudLibrary #cloudBack{width:fit-content;justify-content:flex-start;margin-bottom:-14px;max-width:190px}
 #cloudLibrary #cloudOptions{display:none}
-#cloudHint{color:var(--cl-muted)}
+#cloudHint{color:var(--cl-muted);margin-left:auto}
+#cloudLibrary .cl-meta{gap:4px}
+#cloudLibrary .cl-meta #cloudAll{margin-left:auto}
+#cloudLibrary .cl-meta #cloudHint{order:-1}
+#cloudLibrary .cl-meta #cloudCount{order:-2}
 #googleDriveDialog.drive-library-access .backup-tabs,
 #googleDriveDialog.drive-library-access #driveAccounts [data-zip-action],
 #googleDriveDialog.drive-library-access #driveAccountsPanel .home-data-footnote{display:none}
@@ -2495,7 +2499,7 @@ html,body{background:#1e1f27!important;}
   border:1px solid #3c3a49;border-radius:15px;
 }
 #cloudLibrary .cl-tile:hover:not(:disabled){background:#302e3c;border-color:#8977aa}
-#cloudLibrary .cl-tile[aria-pressed=true]{background:#372f4c;border-color:#c0a1ff;box-shadow:0 0 0 2px #ad87ff}
+#cloudLibrary .cl-tile:is([aria-pressed=true],.cl-selected){background:#372f4c;border-color:#c0a1ff;box-shadow:0 0 0 2px #ad87ff}
 #cloudLibrary .cl-preview{
   width:100%;aspect-ratio:1.13;display:grid;place-items:center;position:relative;overflow:hidden;
   border-radius:14px 14px 0 0;background:linear-gradient(140deg,#383747,#302f3c);
@@ -2513,7 +2517,13 @@ html,body{background:#1e1f27!important;}
   display:grid;place-items:center;position:absolute;top:12px;right:12px;width:26px;height:26px;
   border-radius:8px;border:2px solid #b1aec5;background:#252431;color:transparent;
 }
-#cloudLibrary [aria-pressed=true] .cl-tick{background:#b999ff;border-color:#b999ff;color:#211738}
+#cloudRows article{position:relative}
+#cloudLibrary .cl-pick{position:absolute;right:0;top:0;width:46px;height:46px;margin:0;cursor:pointer}
+#cloudLibrary .cl-pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}
+#cloudLibrary .cl-pick .cl-tick{pointer-events:none}
+#cloudLibrary .cl-pick input:focus-visible+.cl-tick{outline:3px solid white;outline-offset:3px}
+#cloudRows.cl-list .cl-info{padding-right:46px}
+#cloudLibrary .cl-pick input:checked+.cl-tick,#cloudLibrary [aria-pressed=true] .cl-tick{background:#b999ff;border-color:#b999ff;color:#211738}
 #cloudLibrary .cl-tick svg{stroke-width:3}
 #cloudRows.cl-list{grid-template-columns:1fr;gap:10px}
 #cloudRows.cl-list .cl-tile{flex-direction:row;align-items:center}
@@ -2619,3 +2629,12 @@ html,body{background:#1e1f27!important;}
   #cloudLibrary .cl-info{padding:9px}
 }
 #libraryDialog.no-local-project>:not(.home-pane-heading){display:none!important}
+
+#cloudPanel>div:has(.cl-batch){max-width:660px;margin:2vh auto}
+#cloudLibrary .cl-batch{margin-top:24px;display:grid;gap:14px}
+#cloudLibrary .cl-batch>button{justify-self:start}
+#cloudLibrary .cl-batch h4,#cloudLibrary .cl-batch p{margin:0}
+#cloudLibrary .cl-batch progress{width:100%;height:12px;accent-color:#b999ff}
+#cloudLibrary .cl-batch li{padding-block:7px}
+#cloudLibrary .cl-batch .cl-line{justify-content:space-between}
+#cloudLibrary .cl-batch strong{overflow-wrap:anywhere}

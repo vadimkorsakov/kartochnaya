@@ -4,5 +4,5 @@
   publish = "dist/netlify"
 
 [build.environment]
-  NODE_VERSION = "22"
+  NODE_VERSION = "26"
 # Static hosting only: no functions directory, plugins or server handlers.

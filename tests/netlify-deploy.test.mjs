@@ -1,13 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
-const workflow = read('.github/workflows/deploy-netlify.yml');
+const workflow = read('.github/workflows/deploy-netlify.yml').replace(/\r\n/g, '\n');
+
+function resolveBash() {
+  if (process.platform !== 'win32') return 'bash';
+  const candidates = [];
+  const execPath = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
+  if (execPath.status === 0) {
+    const gitRoot = resolve(execPath.stdout.trim(), '../../..');
+    candidates.push(join(gitRoot, 'usr/bin/bash.exe'), join(gitRoot, 'bin/bash.exe'));
+  }
+  candidates.push('C:\\Program Files\\Git\\usr\\bin\\bash.exe', 'C:\\Program Files\\Git\\bin\\bash.exe');
+  return candidates.find(candidate => existsSync(candidate)) || 'bash';
+}
+const bashBin = resolveBash();
 // Extract the literal Bash blocks so tests execute the actual workflow commands.
 const blocks = [...workflow.matchAll(/^        run: \|\n((?:          .*\n|\n)+)/gm)]
   .map(match => match[1].replace(/^          /gm, ''));
@@ -44,13 +57,13 @@ test('release workflow is dispatch-only, has no token permissions or application
 
 test('release refuses non-main refs before requesting a deploy', () => {
   for (const ref of ['refs/heads/feature', 'refs/tags/main', 'refs/pull/28/merge', '']) {
-    const result = spawnSync('bash', ['-e', '-c', blocks[0]], {
+    const result = spawnSync(bashBin, ['-e', '-c', blocks[0]], {
       env: { ...process.env, GITHUB_REF: ref }, encoding: 'utf8',
     });
     assert.equal(result.status, 1, ref);
     assert.match(result.stdout, /must be requested from main/);
   }
-  const result = spawnSync('bash', ['-e', '-c', blocks[0]], {
+  const result = spawnSync(bashBin, ['-e', '-c', blocks[0]], {
     env: { ...process.env, GITHUB_REF: 'refs/heads/main' },
   });
   assert.equal(result.status, 0);
@@ -69,9 +82,9 @@ test('hook request: one POST, missing secret, HTTP/transport errors, no secret i
     ]) {
       const argsFile = join(directory, 'args');
       writeFileSync(argsFile, '');
-      const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', blocks[1]], {
+      const result = spawnSync(bashBin, ['-e', '-o', 'pipefail', '-c', blocks[1]], {
         encoding: 'utf8',
-        env: { ...process.env, PATH: `${directory}:${process.env.PATH}`,
+        env: { ...process.env, PATH: `${directory}${delimiter}${process.env.PATH}`,
           NETLIFY_BUILD_HOOK_URL: secret, HOOK_TEST_ARGS: argsFile,
           HOOK_TEST_HTTP: http, HOOK_TEST_EXIT: exit },
       });

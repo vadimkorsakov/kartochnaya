@@ -9,8 +9,8 @@
 ## Установка и запуск
 
 Команды выполняются в корне репозитория, не внутри `kartochnaya v0.45/`.
-Проверенная версия Node.js — 24.19.0 (также записана в `.node-version`).
-Тестовая инфраструктура требует Node.js >=22. Версии devDependencies и транзитивных
+Основная проверяемая версия — Node.js 26 LTS (`26.15.0`, записана в `.node-version`, используется в GitHub Actions CI) с `npm` `11.21.3`.
+В `package.json` и `integrations/figma/package.json` указано `engines.node >=22`. Версии devDependencies и транзитивных
 зависимостей закреплены `package.json` и `package-lock.json`.
 
 ```sh
@@ -65,9 +65,9 @@ npm test -- --grep-invert 'visual baseline'
 
 ### Первоначальная настройка на Windows
 
-1. Установи Node.js >=22 (предпочтительно версию из `.node-version`, используемую CI), Git и GitHub CLI (`gh`).
+1. Установи актуальный Node.js 26 LTS (`26.15.0` из `.node-version`, используемый CI) через Winget (`winget install OpenJS.NodeJS.LTS`), Git и GitHub CLI (`gh`).
 2. Клонируй репозиторий или обнови `origin/main`. Правила `.gitattributes` сохраняют исходные байты исторических файлов, исходников и `docs/baseline-v045.json` даже при `core.autocrlf=true`. Глобальные настройки Git и политики безопасности PowerShell менять не нужно.
-3. В PowerShell при необходимости используй `npm.cmd` и `npx.cmd`:
+3. В Windows PowerShell используй `npm.cmd` и `npx.cmd`:
 
 ```powershell
 npm.cmd ci
@@ -82,6 +82,14 @@ npm.cmd run test:bundle-smoke
 
 4. Для поиска по коду при отсутствии `rg` используй `git grep -n`.
 5. Канонические визуальные PNG-эталоны (`npm run test:visual`) привязаны к Linux x64 и Chromium из `baselines/environment.json`, поэтому на Windows проверяются функциональные и unit-сценарии, а визуальные эталоны подтверждаются в GitHub Actions CI.
+6. Известное ограничение локального Windows-окружения (оставлено за рамками унификации среды): в `tests/netlify.spec.js` проверка установки PWA через `launchPersistentContext` на Windows может упираться в таймаут ожидания `data-offline-ready="true"` (7000 ms), а при использовании системного Chrome возможен `ENOENT` при сохранении trace Playwright. Сама сборка `build:netlify`, `tests/netlify-deploy.test.mjs` и `tests/cloud-library.spec.js` на Windows работают штатно; полная проверка `test:netlify` выполняется в Linux CI.
+
+### Обновление версии Node.js в будущем
+
+1. Обновить точную версию в `.node-version` (единый источник для GitHub Actions workflows).
+2. Согласовать `NODE_VERSION` в `netlify.toml` и при необходимости проверить совместимость сборки Netlify.
+3. Обновить документацию (`AGENTS.md`, `tests/README.md`), не затрагивая исторический файл `baselines/environment.json`.
+4. Выполнить чистую установку `npm ci` в корне и `integrations/figma`, прогнать unit/source/build/verify/Figma-тесты и подтвердить зелёный Linux CI.
 
 ## Сервер и изоляция
 

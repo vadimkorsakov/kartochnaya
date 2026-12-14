@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "build": "npm run typecheck && node build.mjs",
-    "test": "node --experimental-transform-types --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "test": "node ../../scripts/figma-batch/run-ts-tests.mjs",
     "test:startup": "npm run build && node build.mjs --no-qa && npm run fixtures && node --test test/startup.test.mjs",
     "test:browser": "node test/browser.mjs",
     "fixtures": "node fixtures.mjs"

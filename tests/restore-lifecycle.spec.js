@@ -33,7 +33,7 @@ for (const stage of ['comparison', 'prepare', 'recomparison', 'locks']) test('F-
   await page.evaluate(() => { restoreProbe.failReads = false; });
   // A fresh prepare must include data written since the failed attempt.
   await page.evaluate(() => new Promise((resolve, reject) => {
-    const r = indexedDB.open('kartochnaya_local_v1', 3);
+    const r = indexedDB.open('kartochnaya_local_v1', 4);
     r.onsuccess = () => {
       const db = r.result, t = db.transaction('settings', 'readwrite');
       t.objectStore('settings').put({ key: 'f08-new-current', value: 'after failure' });

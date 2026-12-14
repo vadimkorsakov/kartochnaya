@@ -18,7 +18,7 @@ test('Chromium starts the editor without JavaScript errors', async ({ page }) =>
     db.close();
     return schema;
   });
-  expect(schema).toEqual(baseline.storage);
+  expect(schema).toEqual({ ...baseline.storage, version: 4, stores: ['cloud_catalog', 'cloud_docs', 'cloud_fonts', 'cloud_projects', 'cloud_thumbs', ...baseline.storage.stores] });
 });
 
 test('creates a new empty document with requested dimensions', async ({ page }) => {

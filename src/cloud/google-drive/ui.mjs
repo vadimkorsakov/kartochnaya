@@ -1,10 +1,11 @@
+import { installLibrary } from './library-ui.mjs';
 import { storageRow, modal, tabs, pager } from '../../backup/dialog.mjs';
 import { CLIENT_ID_KEY, validClientId } from './session.mjs';
 import { createDriveAccounts, ACCOUNTS_KEY } from './accounts.mjs';
 import { MAX_CLOUD_BYTES } from './client.mjs';
 import { readPreferences } from '../../backup/archive.mjs';
 
-export function installGoogleDriveUI({ snapshot, download, backupUI }) {
+export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI }) {
   const grid = document.querySelector('#homeDataPane .home-data-grid');
   if (!grid) return;
   const card = storageRow({ id: 'googleDriveCard', title: 'Google Drive', description: 'Облачные ZIP-копии в нескольких аккаунтах', icon: '☁', status: 'Не настроен' });
@@ -167,7 +168,16 @@ export function installGoogleDriveUI({ snapshot, download, backupUI }) {
     }
     filePages.update(true);
   }
-  manager = createDriveAccounts({ storage: localStorage, changed: render });
+  let library;
+  manager = createDriveAccounts({ storage: localStorage, changed: () => { render(); library?.changed(); } });
+  if (libraryHost) library = installLibrary({
+    manager, host:libraryHost, download,
+    manage(opener, closed) {
+      mainDialog.addEventListener('close', closed, {once:true});
+      showTab('accounts');
+      shell.open(opener);
+    },
+  });
   try { manager.reload(); } catch { notice = 'Не удалось прочитать настройки Google Drive. Локальные проекты и ZIP доступны.'; render(); }
   find('driveAdd').onclick = () => { manager.cancelAuthorization(); authorize(null); };
   find('driveConnect').onclick = () => authorize(authTarget);

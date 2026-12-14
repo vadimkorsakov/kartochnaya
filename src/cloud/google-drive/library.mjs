@@ -1,0 +1,253 @@
+import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
+import { DEFAULT_LIMITS, unpackDocumentPackage, validateImage } from '../package.mjs';
+import { sha256Hex } from '../../exchange/sha256.mjs';
+import { generateIds } from './transport.mjs';
+import { loadRevision, loadThumbnail, reserveRevision, saveRevision, assertRevision } from './documents.mjs';
+import { listFolders, discoverProjects, ensureProject, scanCatalog, revisionKey, resolveHeads } from './catalog.mjs';
+
+const projects = 'cloud_projects', catalog = 'cloud_catalog', docs = 'cloud_docs', thumbs = 'cloud_thumbs';
+const range = prefix => IDBKeyRange.bound(prefix, [...prefix, []], false, true);
+const offline = () => Error('Нужны интернет и подключение к Google Drive.');
+const cacheInfo = bytes => ({ byteLength: bytes.length, verified: true, lastAccessedAt: Date.now() });
+
+// Each instance belongs to one account and one UI lifetime. No token, GIS
+// client or decoded document is kept in the cache of project metadata.
+export function createCloudLibrary({ db, manager, accountId, signal, limits = DEFAULT_LIMITS, verifyImage }) {
+  const account = manager.get(accountId), clientId = manager.view().clientId;
+  if (!db || !account || !clientId) throw Error('Недоступно хранилище или аккаунт.');
+  const scope = { clientId, accountId }, prefix = [clientId, accountId];
+  const check = () => {
+    signal?.throwIfAborted();
+    if (manager.get(accountId) !== account || manager.view().clientId !== clientId)
+      throw Error('Выбран другой аккаунт.');
+  };
+  function connected() {
+    check();
+    const view = account.session.view();
+    return view.status === 'connected' && view.accountId === accountId && view.clientId === clientId;
+  }
+  function remote(action, cancel) {
+    if (!connected()) throw offline();
+    return account.session.withDriveOperation(action, { signal: cancel && signal ? AbortSignal.any([signal,cancel]) : cancel || signal });
+  }
+  async function request(store, mode, action) {
+    check();
+    const value = await runStoreRequest(db, store, mode, action, signal);
+    check();
+    return value;
+  }
+  const get = (store,...keys) => request(store,'readonly',s => s.get([...prefix,...keys]));
+  const list = (store,...keys) => request(store,'readonly',s => s.getAll(range([...prefix,...keys])));
+  const put = (store,row,method = 'put') => request(store,'readwrite',s => s[method]({ ...row, ...scope }));
+  const cachedProjects = async () => (await list(projects)).filter(p => p.projectId);
+  async function listProjects(cancel) {
+    const found = discoverProjects(await remote(listFolders,cancel));
+    const previous = await cachedProjects(), current = new Map(found.map(p => [p.projectId,p]));
+    check();
+    await runStoreTransaction(db,[projects],'readwrite', store => {
+      for (const p of previous) if (!current.has(p.projectId)) store(projects).put({...p, missingRemote:true});
+      for (const p of found) store(projects).put({...p,...scope});
+    });
+    return cachedProjects();
+  }
+
+  async function createProject(value,cancel) {
+    const name = value.trim();
+    if (!name || name.length > 180) throw Error('Введи название проекта до 180 символов.');
+    let plan = await get(projects,'');
+    if (plan && plan.name !== name) throw Error('Сначала заверши создание проекта «' + plan.name + '» с тем же названием.');
+    if (!plan) {
+      plan = { projectId:'', name, target:crypto.randomUUID(), ids:await remote(op => generateIds(op,6),cancel) };
+      await put(projects,plan,'add');
+    }
+    const result = await remote(async op => ensureProject(op, await listFolders(op), {...plan, projectId:plan.target}),cancel);
+    check();
+    await runStoreTransaction(db,[projects],'readwrite', store => {
+      const table = store(projects);
+      table.put({...result,...scope});
+      const pending = table.get([...prefix,'']);
+      pending.onsuccess = () => { if (pending.result?.target === plan.target) table.delete([...prefix,'']); };
+    });
+    return result;
+  }
+
+  async function withCacheState(projectId, snapshot) {
+    const [rows,keys] = await Promise.all([
+      snapshot || list(catalog,projectId),
+      request(docs,'readonly',s => s.getAllKeys(range([...prefix,projectId]))),
+    ]);
+    const cached = new Set(keys.filter(k => k[4]).map(k => JSON.stringify(k.slice(3))));
+    for (const row of rows) row.cached = cached.has(revisionKey(row));
+    // Fresh scans and IDB reads expose the same order, independent of Drive pagination.
+    if (snapshot) rows.sort((a,b) => {
+      const field = a.docId === b.docId ? 'revisionId' : 'docId';
+      return a[field] < b[field] ? -1 : a[field] > b[field] ? 1 : 0;
+    });
+    return rows;
+  }
+
+  async function listDocuments(projectId, cancel) {
+    const { rows, invalid } = await remote(op => scanCatalog(op,projectId),cancel);
+    const scannedAt = Date.now();
+    const seen = new Map(rows.map(r => [revisionKey(r),r]));
+    check();
+    cancel?.throwIfAborted();
+    await runStoreTransaction(db,[catalog],'readwrite', store => {
+      const table = store(catalog);
+      // Keep a single transaction alive through IDB events. Yield between
+      // batches instead of cloning 10,000 rows in one main-thread task.
+      let offset = 0;
+      function writePage() {
+        if (signal?.aborted || cancel?.aborted) { table.transaction.abort(); return; }
+        let last;
+        const end = Math.min(rows.length,offset+200);
+        while (offset < end) {
+          const row = rows[offset++];
+          Object.assign(row,scope,{scannedAt});
+          last = table.put(row);
+        }
+        if (offset < rows.length) last.onsuccess = writePage;
+      }
+      // Read the previous snapshot under the same write lock. Another tab
+      // can finish its scan while this one is still fetching Drive pages.
+      const previous = table.getAll(range([...prefix,projectId]));
+      previous.onsuccess = () => {
+        for (const r of previous.result) {
+          const next = seen.get(revisionKey(r));
+          if (!next) rows.push({...r, missingRemote:true});
+          else if (next.sourceSha256 !== r.sourceSha256) Object.assign(next,r,{duplicate:true});
+          else if (r.lastAccessedAt) next.lastAccessedAt = r.lastAccessedAt;
+        }
+        resolveHeads(rows);
+        writePage();
+      };
+    });
+    return { rows:await withCacheState(projectId,rows), invalid };
+  }
+
+  async function status(projectId,docId,revisionId) {
+    if (!projectId || !docId || !revisionId) throw Error('Не указана ревизия.');
+    const row = await get(catalog,projectId,docId,revisionId);
+    if (!row) throw Error('Ревизия отсутствует в каталоге.');
+    const key = await request(docs,'readonly',s => s.getKey([...prefix,projectId,docId,revisionId]));
+    return {...row,cached:!!key};
+  }
+
+  async function source(projectId,docId,revisionId,{ cacheOnly = false, cancel } = {}) {
+    const entry = await status(projectId,docId,revisionId);
+    if (entry.sourceSizeBytes > limits.maxArchiveBytes) throw Error('Исходник превышает лимит устройства.');
+    const local = await get(docs,projectId,docId,revisionId);
+    let result;
+    if (local) {
+      if (!local.verified || local.bytes?.length !== entry.sourceSizeBytes ||
+          sha256Hex(local.bytes) !== entry.sourceSha256) throw Error('Повреждён локальный пакет. SHA-256 не совпадает.');
+      result = { ...await unpackDocumentPackage(local.bytes,{limits,verifyImage}), bytes:local.bytes };
+    } else {
+      if (cacheOnly || entry.missingRemote || entry.deleted || entry.duplicate)
+        throw Error('Нет доступной копии этой ревизии.');
+      result = await remote(op => loadRevision(op,entry.sourceFileId,{
+        expectedEntry:entry, expectedSha256:entry.sourceSha256, limits, verifyImage,
+      }),cancel);
+    }
+    const m = result.manifest;
+    if (m.projectId !== projectId || m.docId !== docId || m.revisionId !== revisionId ||
+        result.packageSha256 !== entry.sourceSha256) throw Error('Подмена ревизии.');
+    assertRevision(await status(projectId,docId,revisionId),entry);
+    cancel?.throwIfAborted();
+    if (!local) {
+      await put(docs,{projectId,docId,revisionId,sha256:result.packageSha256,bytes:result.bytes,...cacheInfo(result.bytes)});
+    } else {
+      // Access statistics must never force a second write of a large package
+      // or prevent recovery from a full storage device.
+      await touch(catalog,[projectId,docId,revisionId]);
+    }
+    return result;
+  }
+
+  async function touch(store,keys) {
+    try {
+      await runStoreTransaction(db,[store],'readwrite', access => {
+        const table = access(store), req = table.get([...prefix,...keys]);
+        req.onsuccess = () => {
+          if (req.result && !signal?.aborted) table.put({...req.result,lastAccessedAt:Date.now()});
+        };
+      });
+    } catch (error) {
+      if (error.name !== 'QuotaExceededError') throw error;
+    }
+    check();
+  }
+
+  async function thumbnail(entry,cancel) {
+    if (!entry.thumbFileId || entry.accountId !== accountId || entry.clientId !== clientId) return null;
+    const { projectId,docId,revisionId,thumbFileId } = entry;
+    let item = await get(thumbs,thumbFileId,revisionId);
+    const cached = !!item;
+    if (item) {
+      if (item.projectId !== projectId || item.docId !== docId || item.bytes.length > 512*1024 ||
+          item.sha256 !== sha256Hex(item.bytes)) throw Error('Повреждена миниатюра.');
+      validateImage(item.bytes,({'image/png':'png','image/webp':'webp','image/jpeg':'jpg'})[item.mime],true);
+    } else {
+      if (!connected()) return null;
+      const image = await remote(op => loadThumbnail(op,entry),cancel);
+      item = {...image,projectId,docId,revisionId,thumbFileId,sha256:sha256Hex(image.bytes)};
+    }
+    await verifyImage?.(item.bytes,item.mime);
+    cancel?.throwIfAborted();
+    if (cached) await touch(thumbs,[thumbFileId,revisionId]);
+    else await put(thumbs,{...item,...cacheInfo(item.bytes)});
+    return new Blob([item.bytes],{type:item.mime});
+  }
+
+  // Empty revisionId is the durable first-upload receipt, never a cache hit.
+  // Reserve with add before sending bytes, including when two tabs race.
+  async function copy(projectId, selection, pack, report, cancel) {
+    const project = (await listProjects(cancel)).find(p => p.projectId === projectId);
+    if (!project || project.ambiguous || project.missingRemote ||
+        !['cards-dir','templates-dir','thumbs-dir'].every(k => project.dirs[k]))
+      throw Error('Не удалось однозначно определить папки проекта.');
+    const {rows,invalid} = await listDocuments(projectId,cancel);
+    if (invalid) throw Error('В каталоге повреждены записи. Копирование остановлено во избежание дубликатов.');
+    const existing = new Set(rows.map(r => r.docId));
+    for (const item of selection) {
+      check();
+      if (cancel?.aborted || !connected()) break;
+      const docId = item.id;
+      let pending;
+      try {
+        pending = await get(docs,projectId,docId,'');
+        if (existing.has(docId) || pending?.confirmed) {
+          report(item,'Пропущен · уже есть или ранее отправлен');
+          continue;
+        }
+        if (pending && (!pending.packed?.bytes || pending.packed.manifest.docId !== docId ||
+            pending.packed.manifest.projectId !== projectId || !pending.allocation?.fileId))
+          throw Error('Нельзя восстановить отправку. Проверь файлы в Drive.');
+        const retry = !!pending;
+        if (!pending) {
+          const packed = await pack(item,project);
+          cancel?.throwIfAborted();
+          if (packed.manifest.projectId !== projectId || packed.manifest.docId !== docId ||
+              packed.manifest.parentRevisionId) throw Error('Неверная идентичность пакета.');
+          const allocation = await remote(op => reserveRevision(op,!!packed.manifest.previewPath),cancel);
+          pending = {projectId,docId,revisionId:'',packed,allocation};
+          await put(docs,pending,'add');
+        }
+        const {packed,allocation} = pending;
+        const folderId = project.dirs[packed.manifest.docType === 'template' ? 'templates-dir' : 'cards-dir'];
+        const {entry} = await remote(op => saveRevision(op,packed,{
+          allocation,folderId,thumbnailFolderId:project.dirs['thumbs-dir'],limits,
+        }),cancel);
+        existing.add(docId);
+        report(item,'Загружен · ' + entry.revisionId + (retry ? ' · исходный снимок повторной отправки' : '') + ' ' + packed.warnings.join(' '));
+        await put(docs,{projectId,docId,revisionId:'',confirmed:entry.revisionId,allocation});
+      } catch (error) {
+        report(item,(existing.has(docId) ? 'Не сохранена квитанция' : pending ? 'Не подтверждён' : 'Ошибка') + ' · ' + error.message);
+        if (error.name === 'QuotaExceededError') break;
+      }
+    }
+  }
+
+  return { connected, listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
+    source, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };
+}

@@ -1,0 +1,385 @@
+{
+  "format": "kartochnaya-project-v1",
+  "version": "0.19",
+  "project": {
+    "id": "c3-demo",
+    "name": "C3 · Проверка переноса",
+    "cover": "",
+    "resources": [],
+    "resourceFolders": [],
+    "exportCounters": {
+      "card": 2
+    },
+    "createdAt": 1730000000000,
+    "updatedAt": 1730000100000
+  },
+  "documents": [
+    {
+      "id": "c3-doc-single-card",
+      "projectId": "c3-demo",
+      "title": "Одиночная карточка · C3",
+      "type": "card",
+      "hasCustomName": true,
+      "width": 1080,
+      "height": 1350,
+      "background": "#161822",
+      "backgroundAlpha": 100,
+      "palette": [
+        "#161822",
+        "#6546b8",
+        "#f3efff"
+      ],
+      "rulers": [
+        {
+          "axis": "y",
+          "pos": 120
+        }
+      ],
+      "groups": [],
+      "elements": [
+        {
+          "id": "sc-bg-rect",
+          "type": "rect",
+          "name": "Фоновая плашка",
+          "x": 60,
+          "y": 80,
+          "w": 960,
+          "h": 520,
+          "rotation": 0,
+          "opacity": 100,
+          "visible": true,
+          "locked": false,
+          "fillType": "gradient",
+          "gradientMode": "linear",
+          "gradientStart": [
+            0,
+            0
+          ],
+          "gradientEnd": [
+            1,
+            1
+          ],
+          "gradientStops": [
+            {
+              "pos": 0,
+              "color": "#6546b8",
+              "alpha": 100
+            },
+            {
+              "pos": 1,
+              "color": "#2b1e4a",
+              "alpha": 100
+            }
+          ],
+          "fill": "#6546b8",
+          "fill2": "#2b1e4a",
+          "fillOpacity": 100,
+          "stroke": "#b99aff",
+          "strokeWidth": 3,
+          "strokeOpacity": 80,
+          "corner": 36
+        },
+        {
+          "id": "sc-title",
+          "type": "text",
+          "name": "Заголовок",
+          "isTitleLayer": true,
+          "x": 100,
+          "y": 660,
+          "w": 880,
+          "h": 240,
+          "rotation": 0,
+          "opacity": 100,
+          "visible": true,
+          "locked": false,
+          "text": "Новая коллекция осень-зима",
+          "fontFamily": "Roboto",
+          "fontWeight": "700",
+          "fontStyle": "normal",
+          "fontSize": 64,
+          "textColor": "#f3efff",
+          "textAlign": "left",
+          "verticalAlign": "top",
+          "lineHeight": 1.15,
+          "letterSpacing": 0
+        }
+      ],
+      "createdAt": 1730001000000,
+      "updatedAt": 1730002000000
+    },
+    {
+      "id": "c3-doc-series",
+      "projectId": "c3-demo",
+      "title": "Серия из трёх холстов · C3",
+      "type": "card",
+      "hasCustomName": true,
+      "width": 1080,
+      "height": 1350,
+      "background": "#f7f5ff",
+      "backgroundAlpha": 100,
+      "palette": [
+        "#f7f5ff",
+        "#312352"
+      ],
+      "rulers": [],
+      "groups": [],
+      "elements": [
+        {
+          "id": "ser-img-1",
+          "type": "image",
+          "name": "Обложка серии",
+          "x": 90,
+          "y": 90,
+          "w": 900,
+          "h": 700,
+          "rotation": 0,
+          "opacity": 100,
+          "visible": true,
+          "locked": false,
+          "imageSrc": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAABAklEQVR4Ae3BMU0DAAAF0etPjTB0JGxFQ1ecoKROWNHASBAEEqAJ4QbuvcPp7vxJNCOqEdWIakQ1ohpRjahGVCOqEdWRGzw/vZLvXV8u/NSIakQ1ohpRjahGVCOqEdWIakQ1ohpRjahGVCOqEdWIakQ1ohpRjahGVCOqEdWIakQ1ohpRjahGVCOqEdWRG1xfLuR3jahGVCOqEdWIakQ1ohpRHbnBx/sb/8X9wyN/YUQ1ohpRjahGVCOqEdWIakQ1ojqc7s6fRDOiGlGNqEZUI6oR1YhqRDWiGlGNqEZUI6oR1YhqRDWiGlGNqEZUI6oR1YhqRDWiGlGNqEZUI6oR1YjqC9CqC0GZ7cimAAAAAElFTkSuQmCC",
+          "imageFit": "fill",
+          "cropX": 0,
+          "cropY": 0,
+          "cropZoom": 1,
+          "cropRotation": 0
+        },
+        {
+          "id": "ser-txt-1",
+          "type": "text",
+          "name": "Подпись 1",
+          "isTitleLayer": true,
+          "x": 90,
+          "y": 840,
+          "w": 900,
+          "h": 200,
+          "rotation": 0,
+          "opacity": 100,
+          "visible": true,
+          "locked": false,
+          "text": "Серия из 3 холстов",
+          "fontFamily": "Roboto",
+          "fontWeight": "700",
+          "fontStyle": "normal",
+          "fontSize": 56,
+          "textColor": "#1f1833",
+          "textAlign": "center",
+          "verticalAlign": "middle"
+        }
+      ],
+      "slides": [
+        {
+          "id": "c0-slide-1",
+          "label": "Слайд 1",
+          "width": 1080,
+          "height": 1350,
+          "background": "#f7f5ff",
+          "backgroundAlpha": 100,
+          "palette": [
+            "#f7f5ff",
+            "#312352"
+          ],
+          "rulers": [],
+          "groups": [],
+          "elements": [
+            {
+              "id": "ser-img-1",
+              "type": "image",
+              "name": "Обложка серии",
+              "x": 90,
+              "y": 90,
+              "w": 900,
+              "h": 700,
+              "rotation": 0,
+              "opacity": 100,
+              "visible": true,
+              "locked": false,
+              "imageSrc": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAABAklEQVR4Ae3BMU0DAAAF0etPjTB0JGxFQ1ecoKROWNHASBAEEqAJ4QbuvcPp7vxJNCOqEdWIakQ1ohpRjahGVCOqEdWRGzw/vZLvXV8u/NSIakQ1ohpRjahGVCOqEdWIakQ1ohpRjahGVCOqEdWIakQ1ohpRjahGVCOqEdWIakQ1ohpRjahGVCOqEdWRG1xfLuR3jahGVCOqEdWIakQ1ohpRHbnBx/sb/8X9wyN/YUQ1ohpRjahGVCOqEdWIakQ1ojqc7s6fRDOiGlGNqEZUI6oR1YhqRDWiGlGNqEZUI6oR1YhqRDWiGlGNqEZUI6oR1YhqRDWiGlGNqEZUI6oR1YjqC9CqC0GZ7cimAAAAAElFTkSuQmCC",
+              "imageFit": "fill",
+              "cropX": 0,
+              "cropY": 0,
+              "cropZoom": 1,
+              "cropRotation": 0
+            },
+            {
+              "id": "ser-txt-1",
+              "type": "text",
+              "name": "Подпись 1",
+              "isTitleLayer": true,
+              "x": 90,
+              "y": 840,
+              "w": 900,
+              "h": 200,
+              "rotation": 0,
+              "opacity": 100,
+              "visible": true,
+              "locked": false,
+              "text": "Серия из 3 холстов",
+              "fontFamily": "Roboto",
+              "fontWeight": "700",
+              "fontStyle": "normal",
+              "fontSize": 56,
+              "textColor": "#1f1833",
+              "textAlign": "center",
+              "verticalAlign": "middle"
+            }
+          ],
+          "createdAt": 1730003000000
+        },
+        {
+          "id": "c0-slide-2",
+          "label": "Слайд 2 (квадрат)",
+          "width": 1080,
+          "height": 1080,
+          "background": "#211c30",
+          "backgroundAlpha": 100,
+          "palette": [
+            "#211c30",
+            "#e2b1ff"
+          ],
+          "rulers": [],
+          "groups": [],
+          "elements": [
+            {
+              "id": "ser-img-2",
+              "type": "image",
+              "name": "Повторный ресурс",
+              "x": 140,
+              "y": 140,
+              "w": 800,
+              "h": 520,
+              "rotation": 0,
+              "opacity": 90,
+              "visible": true,
+              "locked": false,
+              "imageSrc": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAABAklEQVR4Ae3BMU0DAAAF0etPjTB0JGxFQ1ecoKROWNHASBAEEqAJ4QbuvcPp7vxJNCOqEdWIakQ1ohpRjahGVCOqEdWRGzw/vZLvXV8u/NSIakQ1ohpRjahGVCOqEdWIakQ1ohpRjahGVCOqEdWIakQ1ohpRjahGVCOqEdWIakQ1ohpRjahGVCOqEdWRG1xfLuR3jahGVCOqEdWIakQ1ohpRHbnBx/sb/8X9wyN/YUQ1ohpRjahGVCOqEdWIakQ1ojqc7s6fRDOiGlGNqEZUI6oR1YhqRDWiGlGNqEZUI6oR1YhqRDWiGlGNqEZUI6oR1YhqRDWiGlGNqEZUI6oR1YjqC9CqC0GZ7cimAAAAAElFTkSuQmCC",
+              "imageFit": "fit",
+              "cropX": 0,
+              "cropY": 0,
+              "cropZoom": 1,
+              "cropRotation": 0
+            }
+          ],
+          "createdAt": 1730003001000
+        },
+        {
+          "id": "c0-slide-3",
+          "label": "Слайд 3 (сторис)",
+          "width": 1080,
+          "height": 1920,
+          "background": "#12151a",
+          "backgroundAlpha": 100,
+          "palette": [
+            "#12151a",
+            "#d9ff00"
+          ],
+          "rulers": [],
+          "groups": [],
+          "elements": [
+            {
+              "id": "ser-shape-3",
+              "type": "star",
+              "name": "Акцент",
+              "x": 240,
+              "y": 400,
+              "w": 600,
+              "h": 600,
+              "rotation": 15,
+              "opacity": 100,
+              "visible": true,
+              "locked": false,
+              "fillType": "solid",
+              "fill": "#d9ff00",
+              "fillOpacity": 100,
+              "stroke": "#ffffff",
+              "strokeWidth": 4
+            }
+          ],
+          "createdAt": 1730003002000
+        }
+      ],
+      "activeSlideIndex": 0,
+      "createdAt": 1730003000000,
+      "updatedAt": 1730004000000
+    },
+    {
+      "id": "c3-doc-template",
+      "projectId": "c3-demo",
+      "title": "Шаблон карточки товара · C3",
+      "type": "template",
+      "width": 1080,
+      "height": 1350,
+      "background": "#ffffff",
+      "backgroundAlpha": 100,
+      "palette": [
+        "#ffffff",
+        "#2d243b",
+        "#8d6ee6"
+      ],
+      "rulers": [
+        {
+          "axis": "x",
+          "pos": 64
+        },
+        {
+          "axis": "x",
+          "pos": 1016
+        }
+      ],
+      "groups": [
+        {
+          "id": "tpl-grp-1",
+          "name": "Бейдж",
+          "parentId": null,
+          "visible": true,
+          "locked": false
+        }
+      ],
+      "elements": [
+        {
+          "id": "tpl-badge-bg",
+          "type": "rect",
+          "name": "Подложка бейджа",
+          "groupId": "tpl-grp-1",
+          "x": 64,
+          "y": 64,
+          "w": 320,
+          "h": 72,
+          "rotation": 0,
+          "opacity": 100,
+          "visible": true,
+          "locked": false,
+          "fillType": "solid",
+          "fill": "#8d6ee6",
+          "fillOpacity": 100,
+          "corner": 16
+        },
+        {
+          "id": "tpl-badge-txt",
+          "type": "text",
+          "name": "Текст бейджа",
+          "groupId": "tpl-grp-1",
+          "isTitleLayer": true,
+          "x": 84,
+          "y": 78,
+          "w": 280,
+          "h": 44,
+          "rotation": 0,
+          "opacity": 100,
+          "visible": true,
+          "locked": false,
+          "text": "ХИТ ПРОДАЖ",
+          "fontFamily": "Roboto",
+          "fontWeight": "700",
+          "fontStyle": "normal",
+          "fontSize": 28,
+          "textColor": "#ffffff",
+          "textAlign": "center",
+          "verticalAlign": "middle"
+        }
+      ],
+      "createdAt": 1730005000000,
+      "updatedAt": 1730006000000
+    }
+  ],
+  "fonts": []
+}

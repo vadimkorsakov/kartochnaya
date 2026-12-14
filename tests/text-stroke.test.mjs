@@ -131,7 +131,7 @@ test('shared painter multiplies incoming alpha once per fill/decor fragment and 
  paintHorizontalTextPass(c,e,layout,'stroke');assert.deepEqual(calls.map(x=>x[2]),[.8*.75,.8*.75,.8*.75]);assert.equal(c.globalAlpha,.8);
  calls.length=0;paintHorizontalTextPass(c,{...e,fillType:'gradient'},layout);assert.ok(calls.every(x=>x[2]===.8));assert.equal(stack.length,0);
 });
-test('IndexedDB v3 and backup roundtrip retain opacity endpoints, partial alpha and layer inheritance',async()=>{
+test('IndexedDB v4 and backup roundtrip retain opacity endpoints, partial alpha and layer inheritance',async()=>{
  const {IDBFactory}=await import('fake-indexeddb');
  const {openDatabase,runStoreRequest}=await import('../src/storage/indexeddb.mjs');
  const {createBackup,readBackup}=await import('../src/backup/archive.mjs');
@@ -139,7 +139,7 @@ test('IndexedDB v3 and backup roundtrip retain opacity endpoints, partial alpha 
  const element=[0,50,100].reduce((e,fillOpacity,i)=>applyTextStyle(e,i===0?0:i===1?1:3,i===0?1:i===1?3:4,{fillOpacity}),base);
  const doc={id:'d',projectId:'p',width:320,height:240,elements:[element]},data={projects:[{id:'p',name:'Opacity'}],docs:[doc],fonts:[],settings:[]};
  assert.deepEqual((await readBackup((await createBackup(data)).bytes)).data.docs[0],doc);
- const indexedDB=new IDBFactory(),db=await openDatabase({indexedDB});assert.equal(db.version,3);
+ const indexedDB=new IDBFactory(),db=await openDatabase({indexedDB});assert.equal(db.version,4);
  await runStoreRequest(db,'docs','readwrite',s=>s.put(doc));db.close();
  const reopened=await openDatabase({indexedDB});
  try{const saved=await runStoreRequest(reopened,'docs','readonly',s=>s.get('d'));assert.deepEqual(saved,doc);assert.deepEqual(normalizeRuns(element.text,saved.elements[0].textRuns,element),element.textRuns);}finally{reopened.close();}
@@ -186,7 +186,7 @@ test('stroke opacity overlapping runs, UTF-16 typing/deletion, JSON and Undo/Red
  const reset=applyTextStyle(e,1,3,{strokeOpacity:null});assert.equal(effectiveTextStyleAt(reset,1).strokeOpacity,75);
 });
 
-test('IndexedDB v3 and backup roundtrip retain stroke opacity endpoints, partial alpha and layer inheritance',async()=>{
+test('IndexedDB v4 and backup roundtrip retain stroke opacity endpoints, partial alpha and layer inheritance',async()=>{
  const {IDBFactory}=await import('fake-indexeddb');
  const {openDatabase,runStoreRequest}=await import('../src/storage/indexeddb.mjs');
  const {createBackup,readBackup}=await import('../src/backup/archive.mjs');
@@ -194,7 +194,7 @@ test('IndexedDB v3 and backup roundtrip retain stroke opacity endpoints, partial
  const element=[0,40,100].reduce((e,strokeOpacity,i)=>applyTextStyle(e,i===0?0:i===1?1:3,i===0?1:i===1?3:4,{strokeOpacity}),base);
  const doc={id:'d',projectId:'p',width:320,height:240,elements:[element]},data={projects:[{id:'p',name:'Opacity'}],docs:[doc],fonts:[],settings:[]};
  assert.deepEqual((await readBackup((await createBackup(data)).bytes)).data.docs[0],doc);
- const indexedDB=new IDBFactory(),db=await openDatabase({indexedDB});assert.equal(db.version,3);
+ const indexedDB=new IDBFactory(),db=await openDatabase({indexedDB});assert.equal(db.version,4);
  await runStoreRequest(db,'docs','readwrite',s=>s.put(doc));db.close();
  const reopened=await openDatabase({indexedDB});
  try{const saved=await runStoreRequest(reopened,'docs','readonly',s=>s.get('d'));assert.deepEqual(saved,doc);assert.deepEqual(normalizeRuns(element.text,saved.elements[0].textRuns,element),element.textRuns);}finally{reopened.close();}
@@ -252,7 +252,7 @@ test('stroke style overlapping runs, UTF-16 typing/deletion, JSON and Undo/Redo 
  const reset=applyTextStyle(e,1,3,{strokeStyle:null});assert.equal(effectiveTextStyleAt(reset,1).strokeStyle,'dashed');
 });
 
-test('IndexedDB v3 and backup roundtrip retain all three stroke styles and layer inheritance',async()=>{
+test('IndexedDB v4 and backup roundtrip retain all three stroke styles and layer inheritance',async()=>{
  const {IDBFactory}=await import('fake-indexeddb');
  const {openDatabase,runStoreRequest}=await import('../src/storage/indexeddb.mjs');
  const {createBackup,readBackup}=await import('../src/backup/archive.mjs');
@@ -260,7 +260,7 @@ test('IndexedDB v3 and backup roundtrip retain all three stroke styles and layer
  const element=['solid','dashed','dotted'].reduce((e,strokeStyle,i)=>applyTextStyle(e,i===0?0:i===1?1:3,i===0?1:i===1?3:4,{strokeStyle}),base);
  const doc={id:'d',projectId:'p',width:320,height:240,elements:[element]},data={projects:[{id:'p',name:'Opacity'}],docs:[doc],fonts:[],settings:[]};
  assert.deepEqual((await readBackup((await createBackup(data)).bytes)).data.docs[0],doc);
- const indexedDB=new IDBFactory(),db=await openDatabase({indexedDB});assert.equal(db.version,3);
+ const indexedDB=new IDBFactory(),db=await openDatabase({indexedDB});assert.equal(db.version,4);
  await runStoreRequest(db,'docs','readwrite',s=>s.put(doc));db.close();
  const reopened=await openDatabase({indexedDB});
  try{const saved=await runStoreRequest(reopened,'docs','readonly',s=>s.get('d'));assert.deepEqual(saved,doc);assert.deepEqual(normalizeRuns(element.text,saved.elements[0].textRuns,element),element.textRuns);}finally{reopened.close();}

@@ -62,7 +62,7 @@ jobs:
           if-no-files-found: error
       - name: Assemble Desktop QA and record import timings
         run: |
-          node --experimental-transform-types scripts/figma-round-trip/package.mjs
+          node --import ./scripts/figma-batch/register-ts-loader.mjs scripts/figma-round-trip/package.mjs
           node scripts/figma-round-trip/measure.mjs > dist/figma-round-trip-perf.json
           node scripts/figma-round-trip/production.mjs
           (cd dist/figma-round-trip-qa && sha256sum --quiet -c SHA256SUMS)

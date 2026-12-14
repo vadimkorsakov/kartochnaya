@@ -10,13 +10,16 @@ const testFiles = readdirSync(testDir)
   .sort()
   .map(name => join(testDir, name));
 
-const loaderUrl = pathToFileURL(join(import.meta.dirname, 'ts-loader.mjs')).href;
-const registerCode = `import { register } from 'node:module'; register(${JSON.stringify(loaderUrl)});`;
-const preloadArg = 'data:text/javascript;base64,' + Buffer.from(registerCode).toString('base64');
+const extraArgs = process.argv.slice(2);
+const targetArgs = extraArgs.some(arg => arg.endsWith('.test.ts'))
+  ? extraArgs
+  : [...extraArgs, ...testFiles];
+
+const preloadUrl = pathToFileURL(join(import.meta.dirname, 'register-ts-loader.mjs')).href;
 
 const result = spawnSync(
   process.execPath,
-  ['--import', preloadArg, '--test', ...testFiles],
+  ['--import', preloadUrl, '--test', ...targetArgs],
   { cwd: figmaDir, stdio: 'inherit' },
 );
 process.exitCode = result.status ?? 1;

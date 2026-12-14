@@ -5830,11 +5830,13 @@ async function importNative(file,projectId,cloud){
     projectId,generateId:uid,reservedIds:app.docs.flatMap(canvasGraphIds),prepareFonts:prepareImportedFonts,
     checkActive,fallbackShapes:shapeCatalogSnapshot(),
    });
+   cloud?.committed?.(result.warnings);
    app.docs.push(result.doc);
    app.fonts.push(...result.addedFonts);registerImportedFaces(result.faces);
    if(result.faces.length)await prepareSystemReferences(result.doc);
    if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
    if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
+   if(cloud?.committed)return;
    renderFonts();
    if(home){useProjectId(projectId);app.filter=result.doc.type;showHome('workspace')}
    else openDocumentTab(clone(result.doc));
@@ -5849,7 +5851,23 @@ async function importNative(file,projectId,cloud){
 const cloudLibraryHost={
  db:()=>app.db,limits:nativeLimits,verifyImage:checkNativeImage,
  projects:()=>app.projects.map(({id,name})=>({id,name})),current:()=>app.currentProjectId,
- documents:pid=>projectDocs(pid).map(({id,type,title,slides,projectId})=>({id,type,title,projectId,slideCount:slides?.length||1})),
+ originals:()=>new Set(app.docs.map(d=>d.id)),
+ documents:pid=>projectDocs(pid).map(({id,type,title,slides,projectId,width,height,updatedAt,createdAt})=>
+  ({id,docType:type,title,projectId,width,height,updatedAt,createdAt,slideCount:slides?.length||1})),
+ async thumbnail(item,signal){
+  const source=app.docs.find(d=>d.id===item.id&&d.projectId===item.projectId);
+  if(!source)return null;
+  const tab=documentTabSession.tabs.find(t=>t.id===item.id);
+  const doc=tab?.doc||source;
+  const cover=doc.activeSlideIndex?slideAsDoc(doc,0):doc;
+  const resources=collectCanvasResources(cover,{isVisible:isLayerVisible,hasEffect:type=>!!FX_TYPES[type]});
+  await prepareCanvasResources(resources,{readImage:imageResource,signal,prepareFont:font=>
+   isSystemFont(font.family)?prepareSystemFace(font.family,font.weight,font.style):fontResources.ensure(font,app.fonts)});
+  signal.throwIfAborted();
+  const canvas=document.createElement('canvas');
+  drawBoardCanvas(canvas,cover,400);
+  return toPNGBlob(canvas);
+ },
  async pack(item,target){
   const source=app.docs.find(d=>d.id===item.id&&d.projectId===item.projectId);
   const tab=documentTabSession.tabs.find(t=>t.id===item.id);
@@ -5860,7 +5878,8 @@ const cloudLibraryHost={
   doc.projectId=target.projectId;
   return packNativeSnapshot(doc,{id:target.projectId,name:target.name},nativeLimits());
  },
- copy:(decoded,projectId,signal)=>importNative(null,projectId,{decoded,signal}),
+ copy:(decoded,projectId,signal,committed)=>importNative(null,projectId,{decoded,signal,committed}),
+ finishCopies(){renderFonts();renderLibrary()},
 };
 let nativePickerProject;
 $('#projectNativeImportBtn').onclick=()=>{

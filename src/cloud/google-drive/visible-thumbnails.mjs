@@ -5,7 +5,7 @@ export function visibleThumbnails(root, library) {
   let active = 0;
   function show(job) {
     for (const img of job.images) {
-      if (!job.url) img.alt = 'Без миниатюры';
+      if (!job.url) img.dispatchEvent(new Event('error'));
       else { img.src = job.url; img.alt = ''; }
     }
   }
@@ -40,7 +40,7 @@ export function visibleThumbnails(root, library) {
   }, {root,rootMargin:'160px 0px'});
   return {
     add(img,row) {
-      const key = JSON.stringify([row.thumbFileId,row.docId,row.revisionId]);
+      const key = JSON.stringify([row.thumbFileId,row.docId ?? row.id,row.revisionId]);
       if (!jobs.has(key)) jobs.set(key,{row,images:new Set()});
       targets.set(img,jobs.get(key));
       observer.observe(img);

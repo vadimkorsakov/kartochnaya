@@ -1,6 +1,7 @@
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { DEFAULT_LIMITS, unpackDocumentPackage, validateImage } from '../package.mjs';
 import { sha256Hex } from '../../exchange/sha256.mjs';
+import { workingCopy, workingStates } from './working-copy.mjs';
 import { generateIds } from './transport.mjs';
 import { loadRevision, loadThumbnail, reserveRevision, saveRevision, assertRevision } from './documents.mjs';
 import { listFolders, discoverProjects, ensureProject, scanCatalog, revisionKey, resolveHeads } from './catalog.mjs';
@@ -12,7 +13,7 @@ const cacheInfo = bytes => ({ byteLength: bytes.length, verified: true, lastAcce
 
 // Each instance belongs to one account and one UI lifetime. No token, GIS
 // client or decoded document is kept in the cache of project metadata.
-export function createCloudLibrary({ db, manager, accountId, signal, limits = DEFAULT_LIMITS, verifyImage }) {
+export function createCloudLibrary({ db, manager, accountId, signal, limits = DEFAULT_LIMITS, verifyImage, locks = globalThis.navigator?.locks }) {
   const account = manager.get(accountId), clientId = manager.view().clientId;
   if (!db || !account || !clientId) throw Error('Недоступно хранилище или аккаунт.');
   const scope = { clientId, accountId }, prefix = [clientId, accountId];
@@ -72,12 +73,17 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   }
 
   async function withCacheState(projectId, snapshot) {
-    const [rows,keys] = await Promise.all([
+    const [rows,keys,states] = await Promise.all([
       snapshot || list(catalog,projectId),
       request(docs,'readonly',s => s.getAllKeys(range([...prefix,projectId]))),
+      workingStates(db,[...prefix,projectId],signal),
     ]);
-    const cached = new Set(keys.filter(k => k[4]).map(k => JSON.stringify(k.slice(3))));
-    for (const row of rows) row.cached = cached.has(revisionKey(row));
+    const cached = new Set(keys.filter(k => typeof k[3] === 'string' && k[4]).map(k => JSON.stringify(k.slice(3))));
+    for (const row of rows) {
+      row.cached = cached.has(revisionKey(row));
+      const state = states.get(row.docId);
+      if (state) row.work = state;
+    }
     // Fresh scans and IDB reads expose the same order, independent of Drive pagination.
     if (snapshot) rows.sort((a,b) => {
       const field = a.docId === b.docId ? 'revisionId' : 'docId';
@@ -248,6 +254,8 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     }
   }
 
-  return { connected, listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
+  const library = { connected, listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
     source, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };
+  library.workingCopy = (projectId,docId) => workingCopy({db,prefix,projectId,docId,library,remote,check,limits,locks});
+  return library;
 }

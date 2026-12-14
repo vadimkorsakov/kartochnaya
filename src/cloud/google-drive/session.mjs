@@ -108,8 +108,16 @@ export function createDriveSession({ load = loadGoogleIdentity, request = global
   }
   function expire() { if (token) fail('Срок доступа истёк. Подключи Google Drive повторно.', 'expired'); }
   function networkChanged() {
-    if (!online()) { fail('Отсутствует интернет. Локальные проекты и ZIP доступны.', 'offline'); }
+    if (!online() && token && state.accountId && ['connected','offline'].includes(state.status)) {
+      // Preserve only an already verified, still expiring in-memory grant.
+      // Abort the current generation. Never revive a login in progress.
+      generation++;
+      for (const controller of operations) controller.abort();
+      emit('offline','Отсутствует интернет. Локальные проекты и ZIP доступны.',state.account,state.accountId);
+    } else if (!online()) { fail('Отсутствует интернет. Локальные проекты и ZIP доступны.', 'offline'); }
     else if (token && Date.now() >= expiresAt) expire();
+    else if (state.status === 'offline' && token && state.accountId)
+      emit('connected','Google Drive подключён.',state.account,state.accountId);
     else if (state.status === 'offline') emit(clientId ? 'disconnected' : 'unconfigured', clientId ? 'Не подключён. Интернет доступен, можно подключиться.' : 'Не настроен Client ID.');
   }
   async function withDriveOperation(action, { signal: external } = {}) {

@@ -1,0 +1,259 @@
+import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
+import { metadata } from './transport.mjs';
+import { assertRevision, decodeDocRevisionProperties, reserveRevision, saveRevision } from './documents.mjs';
+
+const store = 'cloud_docs';
+const range = prefix => IDBKeyRange.bound(prefix, [...prefix, []], false, true);
+const problem = message => Object.assign(Error(message), { userMessage: true });
+const conflict = () => Object.assign(problem('Есть другая версия или файл пропал из Google Drive. Сохрани свои правки в .kartodoc.'), { conflict: true });
+const busy = () => problem('Документ уже открыт или отправляется. Закрой его в другой вкладке или дождись завершения отправки.');
+const same = (base, row) => base && row && base.revisionId === row.revisionId &&
+  base.sourceFileId === row.sourceFileId && base.sourceSha256 === row.sourceSha256;
+
+// Drive IDs are strings. An array in the docId key component cannot collide
+// with any C3 source or receipt, including the empty revisionId sentinel.
+export async function workingStates(db, prefix, signal) {
+  const keys = [...prefix, ['state']];
+  const rows = await runStoreRequest(db, store, 'readonly', s => s.getAll(range(keys)), signal);
+  return new Map(rows.map(row => [row.revisionId, row.value]));
+}
+
+export function canEvictLocalCopy(state, row, hash, { open = false, shared = 0 } = {}) {
+  return !!row?.head && !row.conflict && !row.deleted && !row.duplicate && !row.missingRemote &&
+    !row.missingParent && !row.cycle && !state?.dirty && !state?.pending && !state?.pinned &&
+    !state?.conflict && !state?.error && !open && !shared && !!hash && hash === row.sourceSha256 &&
+    (!state || same(state.base, row));
+}
+
+function acquire(locks, key) {
+  if (!locks) throw problem('Для безопасного редактирования нужен браузер с поддержкой блокировки вкладок (Web Locks).');
+  return new Promise((resolve, reject) => {
+    const held = locks.request('karto-drive:' + JSON.stringify(key), { ifAvailable:true }, lock => {
+      if (!lock) { reject(busy()); return; }
+      return new Promise(release => resolve(() => { release(); return held; }));
+    }).catch(reject);
+  });
+}
+
+function headOf(rows, invalid) {
+  const heads = rows.filter(r => r.head);
+  if (invalid || heads.length !== 1 || rows.some(r => r.conflict || r.duplicate || r.missingParent ||
+      r.deleted || r.missingRemote || r.cycle)) throw conflict();
+  return heads[0];
+}
+
+// One Web Lock spans open → edit → close, including any outstanding upload.
+// Short read-modify-write transactions allow edits during packing and I/O.
+export function workingCopy({ db, prefix, projectId, docId, library, remote, check, limits, locks }) {
+  const scope = [...prefix, projectId];
+  const key = tag => [...scope, [tag], docId];
+  const record = (tag, value) => ({clientId:prefix[0], accountId:prefix[1], projectId,
+    docId:[tag], revisionId:docId, value});
+  let release, sending, state, fresh = false;
+  const read = async tag => (await runStoreRequest(db,store,'readonly',s => s.get(key(tag))))?.value;
+  async function lock() {
+    check();
+    const unlock = await acquire(locks,[...scope,docId]);
+    try {
+      check();
+      state = await read('state');
+      release = unlock;
+    } catch (error) { unlock(); throw error; }
+  }
+  function close() {
+    const unlock = release;
+    if (!unlock) return;
+    if (sending) return sending.then(close,close);
+    release = null;
+    return unlock();
+  }
+  async function update(change, signal) {
+    if (!release) throw busy();
+    let next, failure;
+    await runStoreTransaction(db,[store],'readwrite',access => {
+      const table = access(store), req = table.get(key('state'));
+      req.onsuccess = () => {
+        try {
+          signal?.throwIfAborted();
+          next = change(req.result?.value, table);
+          if (next) table.put(record('state', next));
+          else table.delete(key('state'));
+        } catch (error) { failure = error; table.transaction.abort(); }
+      };
+    }).catch(error => { throw failure || error; });
+    state = next;
+  }
+  async function versions(cancel) {
+    const {rows,invalid} = await library.listDocuments(projectId,cancel);
+    const history = rows.filter(r => r.docId === docId);
+    return {head:headOf(history,invalid), history};
+  }
+  async function graph(cancel) {
+    return (await versions(cancel)).head;
+  }
+  function compatible(row) {
+    const op = state?.pending;
+    return same(state?.base,row) || (op && op.revisionId === row.revisionId &&
+      op.fileId === row.sourceFileId && op.sha256 === row.sourceSha256 && row.parentRevisionId === state.base.revisionId);
+  }
+  async function open(selected,cancel) {
+    await lock();
+    try {
+      if (selected.clientId !== prefix[0] || selected.accountId !== prefix[1]) throw conflict();
+      const local = await library.status(projectId,docId,selected.revisionId);
+      assertRevision(local,selected);
+      let row = local, disputed = false;
+      fresh = false;
+      if (library.connected()) {
+        try { row = await graph(cancel); fresh = true; }
+        catch (error) {
+          cancel?.throwIfAborted();
+          if (error.conflict) disputed = true;
+          else if (!state && !local.cached) throw error;
+        }
+      }
+      if (!fresh) {
+        const rows = (await library.readCatalog(projectId)).filter(r => r.docId === docId);
+        try { row = headOf(rows,0); } catch { disputed = true; }
+      }
+      let data;
+      if (state?.dirty || state?.pending) {
+        data = await read('draft');
+        if (!data || data.generation !== state.generation || data.doc.id !== docId || data.doc.projectId !== projectId)
+          throw problem('Не удалось прочитать правки на устройстве. Исходник сохранён отдельно.');
+        disputed ||= !compatible(row);
+      } else {
+        if (disputed && !state && !local.cached) throw conflict();
+        if (state && (disputed || (!fresh && !row.cached))) row = state.base;
+        const decoded = await library.source(projectId,docId,row.revisionId,{cacheOnly:!fresh,cancel});
+        data = {doc:decoded.doc, dependencies:decoded.dependencies, warnings:decoded.warnings};
+      }
+      check();
+      cancel?.throwIfAborted();
+      const {work, ...base} = row;
+      // Recovery and emergency export must still work when a full device
+      // cannot write even access metadata. A later edit must commit normally.
+      await update(old => ({
+        generation:0, ...old, base:old?.dirty ? old.base : base, conflict:disputed,
+        lastAccessedAt:Date.now(),
+      }),cancel).catch(error => {
+        if (error.name !== 'QuotaExceededError' || !state || (!state.dirty && !same(state.base,base))) throw error;
+        state = {...state,conflict:disputed,base:state.dirty ? state.base : base};
+      });
+      return data;
+    } catch (error) { close(); throw error; }
+  }
+  async function save(data,signal) {
+    if (data.doc.id !== docId || data.doc.projectId !== projectId) throw Error('Неверный документ');
+    // Keep the original account key even if OAuth expires during a local write.
+    await update((old,table) => {
+      const generation = old.generation+1;
+      table.put(record('draft',{...data,generation}));
+      return {...old,generation,dirty:true,lastAccessedAt:Date.now()};
+    },signal);
+  }
+  async function pin(selected,pinned,cancel) {
+    try {
+      if (pinned) await open(selected,cancel);
+      else await lock();
+      await update(old => ({...old,base:old?.base || selected,pinned}),cancel);
+      return state;
+    } finally { await close(); }
+  }
+  async function evict(selected,cancel) {
+    await lock();
+    try {
+      if (state?.dirty || state?.pending || state?.conflict || state?.pinned || state?.error)
+        throw problem('Сначала сними закрепление и дождись подтверждения всех правок.');
+      const {head,history} = await versions(cancel);
+      assertRevision(head,selected);
+      if (selected.clientId !== prefix[0] || selected.accountId !== prefix[1] || !head.cached) throw conflict();
+      // Verify each cached source sequentially. Self-contained packages share
+      // no external blobs. Keep the current head until the last verification.
+      const cached = history.filter(r => r.cached && !r.head).concat(head);
+      let hash;
+      for (const row of cached) {
+        const decoded = await library.source(projectId,docId,row.revisionId,{cacheOnly:true,cancel});
+        hash = decoded.packageSha256;
+        const file = await remote(op => metadata(op,row.sourceFileId),cancel);
+        const actual = decodeDocRevisionProperties(file);
+        if (!actual || file.sha256Checksum !== hash) throw conflict();
+        assertRevision(actual,row);
+      }
+      check();
+      await update((old,table) => {
+        if (!canEvictLocalCopy(old,head,hash)) throw conflict();
+        for (const row of cached) table.delete([...scope,docId,row.revisionId]);
+        return null;
+      },cancel);
+    } finally { await close(); }
+  }
+  async function upload(pack) {
+    check();
+    if (!state?.dirty) return;
+    if (state.conflict) throw conflict();
+    const base = state.base;
+    let operation = await read('outbox');
+    if (!operation) {
+      if (state.pending) throw problem('Не удалось прочитать отправляемый файл. Сохрани правки в .kartodoc.');
+      const draft = await read('draft');
+      const packed = await pack(draft,base.revisionId);
+      const m = packed.manifest;
+      if (m.docId !== docId || m.projectId !== projectId || m.parentRevisionId !== base.revisionId ||
+          m.docType !== base.docType || !m.previewPath) throw Error('Неверный снимок или отсутствует миниатюра');
+      operation = {packed,generation:draft.generation};
+      // Even if allocation fails or the browser closes, retry the same bytes.
+      await update((old,table) => {
+        table.add(record('outbox',operation));
+        return {...old,pending:{revisionId:m.revisionId,sha256:packed.sha256}};
+      });
+    }
+    const {packed,generation} = operation;
+    if (packed.manifest.revisionId !== state.pending?.revisionId || packed.sha256 !== state.pending.sha256 ||
+        packed.manifest.parentRevisionId !== base.revisionId || packed.manifest.docId !== docId ||
+        packed.manifest.projectId !== projectId || generation > state.generation) throw conflict();
+    const project = (await library.listProjects()).find(p => p.projectId === projectId);
+    const folderId = project?.dirs[base.docType === 'template' ? 'templates-dir' : 'cards-dir'];
+    if (!folderId || !project.dirs['thumbs-dir'] || project.ambiguous || project.missingRemote) throw conflict();
+    if (!operation.allocation) {
+      operation.allocation = await remote(op => reserveRevision(op,true));
+      await update((old,table) => {
+        table.put(record('outbox',operation));
+        return {...old,pending:{...old.pending,fileId:operation.allocation.fileId}};
+      });
+    }
+    // A previous attempt may already be visible as the unique head. Replay
+    // both creates with the same IDs so C2 verifies both files via 409/GET.
+    if (!compatible(await graph())) throw conflict();
+    const {entry} = await remote(op => saveRevision(op,packed,{
+      folderId,thumbnailFolderId:project.dirs['thumbs-dir'],allocation:operation.allocation,limits,
+    }));
+    const head = await graph();
+    if (!same(entry,head)) {
+      if (same(base,head)) throw Error('Drive ещё не подтвердил новую версию.');
+      throw conflict();
+    }
+    assertRevision(head,entry);
+    check();
+    await update((old,table) => {
+      if (old.pending?.fileId !== entry.sourceFileId || !same(old.base,base)) throw conflict();
+      const lastAccessedAt = Date.now();
+      table.put({clientId:prefix[0],accountId:prefix[1],projectId,docId,revisionId:entry.revisionId,
+        verified:true,sha256:packed.sha256,bytes:packed.bytes,byteLength:packed.bytes.length,lastAccessedAt});
+      table.delete(key('outbox'));
+      if (old.generation === generation) table.delete(key('draft'));
+      return {...old,base:entry,dirty:old.generation !== generation,pending:null,error:false,lastAccessedAt};
+    });
+    fresh = true;
+  }
+  function send(pack) {
+    if (!release) return Promise.reject(busy());
+    sending ||= upload(pack).catch(async error => {
+      fresh = false;
+      await update(old => ({...old,error:true,conflict:old.conflict || !!error.conflict})).catch(() => {});
+      throw error;
+    }).finally(() => { sending = null; });
+    return sending;
+  }
+  return {open,close,save,send,pin,evict,get state(){return state;},get fresh(){return fresh;}};
+}

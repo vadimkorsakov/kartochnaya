@@ -122,13 +122,26 @@ try {
   await ui.locator('#batch-summary-box').waitFor({ state: 'visible' });
   assert.match(await ui.locator('#batch-summary-text').textContent(), /Импортировано: 6 · Пропущено: 0 · Ошибок: 0 · Фреймов: 6/);
 
-  // 2. Load Scenario F (re-export with newer timestamp, identical design content -> 0 duplicates)
+  // 2. Load Scenario F (re-export with newer timestamp, identical design content -> 0 duplicates, zero-import report available)
+  const nodesBeforeF = await page.evaluate(() => host.stats.creates);
   await ui.locator('#batch-file').setInputFiles(resolve(fixtureDir, 'F-reimport-new-export-timestamp.kartobatch'));
   await ui.locator('#batch-plan-info').filter({ hasText: 'пропуск дубликатов: 6' }).waitFor();
   assert.ok(await ui.locator('#batch-run').isDisabled());
+  await ui.locator('#batch-summary-box').waitFor({ state: 'visible' });
+  await ui.locator('#batch-copy-report').click();
+  await ui.locator('#batch-report-status').filter({ hasText: 'скопирован' }).waitFor();
+  const zeroImportDupReport = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+  assert.equal(zeroImportDupReport.counts.imported, 0);
+  assert.equal(zeroImportDupReport.counts.skippedDuplicate, 6);
+  assert.equal(zeroImportDupReport.counts.skippedExisting, 0);
+  assert.ok(zeroImportDupReport.documents.every(d => d.outcome === 'skipped' && d.reason === 'exact-duplicate'));
+  assert.equal(await page.evaluate(() => host.stats.creates), nodesBeforeF);
 
-  // 3. Load Scenario G (2 unchanged + 2 modified + 2 new)
+  // 3. Load Scenario G (2 unchanged + 2 modified + 2 new): first check skip-existing distinguishes reasons
   await ui.locator('#batch-file').setInputFiles(resolve(fixtureDir, 'G-mixed-revisions.kartobatch'));
+  await ui.locator('#batch-policy').selectOption('skip-existing');
+  await ui.locator('#batch-plan-info').filter({ hasText: 'пропуск существующих: 2' }).waitFor();
+  await ui.locator('#batch-policy').selectOption('keep-new-revision');
   await ui.locator('#batch-plan-info').filter({ hasText: 'новых: 2 · новых ревизий: 2 · пропуск дубликатов: 2' }).waitFor();
   await ui.locator('#batch-run').click();
   await ui.locator('#batch-summary-text').filter({ hasText: 'Импортировано: 4 · Пропущено: 2 · Ошибок: 0 · Фреймов: 4' }).waitFor();

@@ -24,36 +24,56 @@ async function connect(page,drive) {
   await page.click('#driveConnect');
   await expect(page.locator('#driveAccounts')).toContainText('Подключён');
   await page.click('#googleDriveDialog [data-backup-close]');
-  await expect(page.locator('#cloudMessage')).toContainText('Список обновлён');
+  await expect(page.locator('#cloudProjects')).toBeVisible();
+  await expect(page.locator('#cloudStop')).toBeHidden();
+  await expect(page.locator('#cloudAccount')).toContainText('C3');
 }
 
 async function newProject(page) {
-  page.once('dialog',d=>d.accept('C3 demo'));
+  await expect(page.locator('#cloudProjects')).toContainText('Пока нет облачных проектов');
   await page.click('#cloudCreate');
-  await expect(page.locator('#cloudMessage')).toContainText('Каталог обновлён');
-  await page.click('#cloudUpload summary');
+  await page.fill('#cloudName','C3 demo');
+  await page.click('#cloudNew .cl-primary');
+  await expect(page.locator('#cloudProject')).toHaveText('C3 demo');
+  await expect(page.locator('#cloudRows')).toContainText('пока пусто');
+  await page.click('#cloudUpload');
+}
+
+async function demo(page) {
+  await page.click('#cloudLibrary [data-backup-close]');
+  await page.locator('#jsonInput').setInputFiles(join(__dirname,'../docs/drive-cloud-storage/c3-demo.json'));
+  await expect(page.locator('#activeProjectName')).toContainText('Проверка переноса');
 }
 
 test('C3: explicit upload and repeat, second mobile device, lazy media, offline native download and independent copy',async ({page,browser})=>{
   const {mockDrive} = await import('./cloud-drive-mock.mjs');
   const drive = mockDrive();
   await connect(page,drive);
-  await page.click('#cloudLibrary [data-backup-close]');
-  await page.locator('#jsonInput').setInputFiles(join(__dirname,'../docs/drive-cloud-storage/c3-demo.json'));
-  await expect(page.locator('#activeProjectName')).toContainText('Проверка переноса');
+  await demo(page);
   const before = await records(page,'docs');
   await page.click('#cloudLibraryOpen');
   await newProject(page);
   await page.click('#cloudAll');
-  await expect(page.locator('#cloudSend')).toContainText('3 из 3');
+  await expect(page.locator('#cloudRows img.ready')).toHaveCount(3);
+  await expect(page.locator('#cloudPicked')).toContainText('Выбрано 3 документа');
+  await expect(page.locator('#cloudPicked')).toContainText('C3 demo');
   await page.click('#cloudNone');
   await expect(page.locator('#cloudSend')).toBeDisabled();
   await page.click('#cloudAll');
   await page.click('#cloudSend');
-  await expect(page.locator('#cloudReport')).toContainText('Загружен');
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 3');
+  await page.click('#cloudSummary summary');
+  await expect(page.locator('#cloudReport')).toContainText('Скопировано');
+  await expect(page.locator('#cloudReport')).not.toContainText(/\w{8}-\w{4}-\w{4}/);
+  await page.click('#cloudBrowse');
   await expect(page.locator('#cloudRows article')).toHaveCount(3);
   const size = drive.files.size;
+  await page.click('#cloudUpload');
+  await expect(page.locator('#cloudRows .cl-note')).toHaveCount(3);
+  await page.click('#cloudAll');
   await page.click('#cloudSend');
+  await expect(page.locator('#cloudSummary')).toContainText('Пропущено 3');
+  await page.click('#cloudSummary summary');
   await expect(page.locator('#cloudReport')).toContainText('Пропущен');
   await expect(page.locator('#cloudStop')).toBeHidden();
   expect(drive.files.size).toBe(size);
@@ -62,9 +82,10 @@ test('C3: explicit upload and repeat, second mobile device, lazy media, offline 
   try {
     await connect(phone,drive);
     const local = await records(phone,'docs');
-    await phone.selectOption('#cloudProject',{index:1});
+    await phone.click('#cloudProjects .cl-choice');
     await expect(phone.locator('#cloudRows article')).toHaveCount(3);
-    await phone.selectOption('#cloudType','card');
+    await phone.click('#cloudOptions');
+    await phone.click('[data-type="card"]');
     await expect(phone.locator('#cloudRows article')).toHaveCount(2);
     await phone.fill('#cloudQuery','трёх');
     await phone.click('#cloudView');
@@ -75,23 +96,30 @@ test('C3: explicit upload and repeat, second mobile device, lazy media, offline 
     expect(await phone.locator('#cloudLibrary .backup-content').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     const media = () => drive.calls.filter(c=>c.media && c.kind==='doc-rev');
     expect(media()).toHaveLength(0);
-    await card.getByText('Загрузить исходник').click();
-    await expect(card).toContainText('Исходник на устройстве');
+    await card.locator('button').click();
+    const detail = phone.locator('#cloudPanel');
+    await expect(detail).toContainText('архив .kartodoc');
+    await expect(detail).toContainText('Редактировать в «Карточной»');
+    expect(media()).toHaveLength(0);
+    await detail.getByText('Сохранить для работы без интернета').click();
+    await expect(card).toContainText('Доступен без интернета');
     expect(media()).toHaveLength(1);
     expect(await records(phone,'docs')).toEqual(local);
     await phone.context().setOffline(true);
     await expect(phone.locator('#cloudSession')).toContainText('интернет');
     await phone.click('#cloudLibrary [data-backup-close]');
     await phone.click('#cloudLibraryOpen');
-    await phone.selectOption('#cloudProject',{index:1});
+    await phone.click('#cloudProjects .cl-choice');
     await expect(phone.locator('#cloudFresh')).toContainText('Сохранённый каталог');
     await phone.fill('#cloudQuery','трёх');
-    await expect(card).toContainText('Исходник на устройстве');
+    await expect(card).toContainText('Доступен без интернета');
     const download = phone.waitForEvent('download');
-    await card.getByText('Скачать .kartodoc').click();
+    await card.locator('button').click();
+    await detail.getByText('Скачать файл').click();
     expect((await download).suggestedFilename()).toMatch(/\.kartodoc$/);
-    phone.once('dialog',d=>d.accept());
-    await card.getByText('Создать локальную копию').click();
+    await detail.getByText('Создать копию на устройстве').click();
+    await detail.locator('.cl-options button').first().click();
+    await detail.getByRole('button',{name:'Создать копию',exact:true}).click();
     await expect(phone.locator('#cloudLibrary')).toBeHidden();
     const copied = (await records(phone,'docs')).find(d=>d.slides?.length===3);
     expect(copied.id).not.toBe(drive.files.get(media()[0].id).appProperties.docId);
@@ -112,8 +140,8 @@ for (const size of sizes) test('C3: cold and warm catalog with '+size+' rows',as
   const drive = mockDrive();
   await connect(page,drive);
   await newProject(page);
-  await page.click('#cloudUpload summary');
-  const projectId = await page.inputValue('#cloudProject');
+  await page.click('#cloudBrowse');
+  const projectId = [...drive.files.values()].find(f=>f.appProperties.kind==='project-root').appProperties.projId;
   const {doc} = singleCardFixture(projectId);
   const packed = await packDocumentPackage({doc,revisionId:'r',preview:{bytes:createSyntheticPng({width:60,height:75}),ext:'png'}});
   const {file,thumbnailFile} = await saveRevision({request:drive.request,check(){}},packed,{
@@ -138,7 +166,7 @@ for (const size of sizes) test('C3: cold and warm catalog with '+size+' rows',as
       },20);
     });
     await page.click('#cloudRefresh');
-    await expect(page.locator('#cloudCount')).toContainText('записей '+size,{timeout:45000});
+    await expect(page.locator('#cloudCount')).toContainText(size+' документов',{timeout:45000});
     await expect(page.locator('#cloudStop')).toBeHidden({timeout:45000});
     const result = await page.evaluate(()=>{
       clearInterval(c3Timer);
@@ -160,11 +188,333 @@ for (const size of sizes) test('C3: cold and warm catalog with '+size+' rows',as
     const start = Date.now();
     const download = cache==='warm' ? page.waitForEvent('download') : null;
     await first.locator('button').first().click();
+    await page.locator('#cloudPanel').getByText(cache==='warm'?'Скачать файл':'Сохранить для работы без интернета').click();
     if (download) await download;
-    await expect(page.locator('#cloudMessage')).toContainText('Проверено');
+    await expect(page.locator('#cloudMessage')).toContainText('Файл проверен');
+    await page.click('#cloudReturn');
     const sourceMs = Date.now()-start;
     expect(sources()).toBe(cache==='warm'?0:1);
     console.log(JSON.stringify({size,cache,...result,lists:lists.length,bytes:lists.reduce((n,c)=>n+c.bytes,0),
       thumbs:thumbs.length,sources:sources(),sourceMs}));
   }
+  await page.click('#cloudNext');
+  await expect(page.locator('#cloudRows article')).toHaveCount(24);
+  await page.fill('#cloudQuery','Card '+(size-1));
+  await expect(page.locator('#cloudRows article')).toHaveCount(1);
+  await page.click('#cloudType [data-type="series"]');
+  await expect(page.locator('#cloudRows')).toContainText('Ничего не найдено');
+  expect(drive.calls.filter(c=>c.media && c.kind==='doc-rev')).toHaveLength(0);
+});
+
+test('C3.1: 320px, choose source visually, series filter, touch and keyboard selection across filters',async ({page})=>{
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await page.setViewportSize({width:320,height:640});
+  await connect(page,drive);
+  await demo(page);
+  await page.click('#cloudLibraryOpen');
+  await newProject(page);
+  await page.click('#cloudFrom');
+  await page.locator('#cloudPanel .cl-choice').filter({hasText:'Проверка переноса'}).click();
+  await expect(page.locator('#cloudRows img.ready')).toHaveCount(3);
+  const pictures = await page.locator('#cloudRows img').evaluateAll(imgs=>imgs.map(i => [i.src,i.naturalWidth]));
+  expect(new Set(pictures.map(([src])=>src)).size).toBe(3);
+  expect(pictures.every(([,w])=>w>100)).toBe(true);
+  await page.click('#cloudOptions');
+  await page.click('#cloudType [data-type="series"]');
+  const tile = page.locator('#cloudRows button');
+  await expect(tile).toHaveCount(1);
+  await tile.press('Space');
+  await expect(tile).toHaveAttribute('aria-pressed','true');
+  await page.click('#cloudType [data-type="template"]');
+  await tile.click();
+  await expect(page.locator('#cloudPicked')).toContainText('Выбрано 2 документа');
+  await page.click('#cloudType [data-type=""]');
+  await page.click('#cloudAll');
+  await expect(page.locator('#cloudPicked')).toContainText('Выбрано 3 документа');
+  await expect(page.locator('#cloudSend')).toBeInViewport();
+  await page.click('#cloudNone');
+  await expect(page.locator('#cloudPicked')).toBeHidden();
+  await page.click('#cloudAll');
+  await page.click('#cloudSend');
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 3');
+  await page.click('#cloudSummary summary');
+  await expect(page.locator('#cloudSummary li')).toHaveCount(3);
+  for (const width of [320,360,600,768,1024,1280]) {
+    await page.setViewportSize({width,height:640});
+    expect(await page.locator('#cloudLibrary').evaluate(d=>{
+      const scrolls = [...d.querySelectorAll('*')].filter(el=>el.clientHeight &&
+        el.scrollHeight>el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY));
+      return d.scrollWidth<=d.clientWidth && scrolls.length===1 && scrolls[0].matches('.backup-content')
+        && scrolls[0].scrollWidth<=scrolls[0].clientWidth;
+    }),String(width)).toBe(true);
+  }
+  expect(drive.calls.filter(c=>c.media && c.kind==='doc-rev')).toHaveLength(0);
+});
+
+test('C3.1: partial upload, progress, readable result, raw report and safe retry of only the remaining item',async ({page})=>{
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await connect(page,drive);
+  await demo(page);
+  await page.click('#cloudLibraryOpen');
+  await newProject(page);
+  let interrupted = false, uncertain;
+  drive.fault = (c,q) => {
+    // Both the upload response and its reconciliation have unexpected identities.
+    if (c.method==='GET' && c.id===uncertain) return Response.json({id:'another-file'});
+    if (c.method==='PUT' && drive.media.size===2 && !interrupted) {
+      interrupted = true;
+      uncertain = q.get('upload_id');
+      return Response.json({id:'unexpected-response'});
+    }
+  };
+  await page.click('#cloudAll');
+  const pending = Promise.withResolvers();
+  await page.route('**/upload/drive/**',async route=>{
+    if (route.request().method()==='PUT') await pending.promise;
+    await route.fallback();
+  });
+  await page.click('#cloudSend');
+  try {
+    await expect(page.locator('#cloudMessage')).toContainText(/Обработано 0 из 3 · .+/);
+    await expect(page.locator('#cloudRefresh')).toBeDisabled();
+    await expect(page.locator('#cloudFeedback progress')).toBeVisible();
+  } finally { pending.resolve(); }
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 2');
+  await expect(page.locator('#cloudSummary')).toContainText('Требуют внимания 1');
+  await expect(page.locator('#cloudPicked')).toContainText('Выбрано 1 документ');
+  await page.click('#cloudSummary summary');
+  await expect(page.locator('#cloudSummary li')).toHaveCount(3);
+  await expect(page.locator('#cloudSummary ol')).toContainText('Отправка не подтверждена');
+  const download = page.waitForEvent('download');
+  await page.click('#cloudSaveReport');
+  const text = await require('node:fs/promises').readFile(await (await download).path(),'utf8');
+  expect(text).toContain('Не подтверждён');
+  expect(text).toMatch(/\[.+\] · Загружен · .+/);
+  drive.fault = null;
+  await page.click('#cloudSend');
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 1');
+  await page.click('#cloudSummary summary');
+  await expect(page.locator('#cloudSummary ol')).toContainText('первоначальная версия');
+  await page.click('#cloudBrowse');
+  await expect(page.locator('#cloudRows article')).toHaveCount(3);
+});
+
+test('C3.1: incomplete results, competing versions, duplicate, unavailable thumbnail, failed download, expiry',async ({page})=>{
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await page.clock.install();
+  await connect(page,drive);
+  await newProject(page);
+  await page.click('#cloudAll');
+  await page.click('#cloudSend');
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 1');
+  const file = [...drive.files.values()].find(f=>f.appProperties.kind==='doc-rev');
+  drive.media.get(file.appProperties.thumbId)[0]^=1;
+  await page.click('#cloudBrowse');
+  await expect(page.locator('#cloudRows')).toContainText('Нет миниатюры');
+  await expect(page.locator('#cloudRows img')).toHaveCount(0);
+  expect(drive.calls.filter(c=>c.media && c.kind==='doc-rev')).toHaveLength(0);
+  drive.fault = (_,q)=>q.get('q')?.includes('doc-rev') ? Response.json({incompleteSearch:true,files:[]}) : null;
+  await page.click('#cloudRefresh');
+  await expect(page.locator('#cloudMessage')).toContainText('только часть списка');
+  await expect(page.locator('#cloudRows article')).toHaveCount(1);
+  await expect(page.locator('#cloudFresh')).toContainText('Сохранённый каталог');
+  drive.fault = null;
+  drive.files.set('another',{...file,id:'another',appProperties:{...file.appProperties,revId:'competing'}});
+  await page.click('#cloudRefresh');
+  await expect(page.locator('#cloudRows article')).toHaveCount(2);
+  await expect(page.locator('#cloudRows')).toContainText('Несколько версий');
+  drive.files.set('duplicate',{...file,id:'duplicate'});
+  await page.click('#cloudRefresh');
+  await expect(page.locator('#cloudRows')).toContainText('Дубликат версии');
+  await page.locator('#cloudRows button').filter({hasText:'Дубликат версии'}).click();
+  await expect(page.locator('#cloudPanel')).toContainText('Исходник недоступен');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#cloudRows button').filter({hasText:'Дубликат версии'})).toBeFocused();
+  drive.files.delete('duplicate');
+  drive.files.delete('another');
+  drive.media.get(file.id)[0]^=1;
+  await page.click('#cloudRefresh');
+  await expect(page.locator('#cloudRows')).toContainText('Нет в Google Drive');
+  await page.locator('#cloudRows button').filter({hasNotText:'Нет в Google Drive'}).click();
+  await page.locator('#cloudPanel').getByText('Скачать файл').click();
+  await expect(page.locator('#cloudMessage')).toContainText('Файл не прошёл проверку');
+  await page.click('#cloudReturn');
+  await page.clock.fastForward(3601000);
+  await expect(page.locator('#cloudSession')).toContainText('Срок доступа истёк');
+  await expect(page.locator('#cloudSession button')).toBeVisible();
+  await expect(page.locator('#cloudRefresh')).toBeDisabled();
+  await expect(page.locator('#cloudRows article')).toHaveCount(2);
+});
+
+test('C3.1: network outage preserves search and cache, quota blocks download without creating a local document',async ({page})=>{
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await page.addInitScript(()=>{
+    const request = window.fetch;
+    window.fetch = (...args) => window.failCatalog && String(args[0]).startsWith('https://www.googleapis.com/drive/v3/files?')
+      ? Promise.reject(new TypeError('Network failure')) : request(...args);
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(...args) {
+      if (window.fullStorage && this.name==='cloud_docs') throw new DOMException('No space','QuotaExceededError');
+      return put.apply(this,args);
+    };
+  });
+  await connect(page,drive);
+  await newProject(page);
+  await page.click('#cloudAll');
+  await page.click('#cloudSend');
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 1');
+  await page.click('#cloudBrowse');
+  const before = await records(page,'docs');
+  const title = await page.locator('#cloudRows strong').innerText();
+  await page.fill('#cloudQuery',title);
+  await page.evaluate(()=>{window.failCatalog=true;});
+  await page.click('#cloudRefresh');
+  await expect(page.locator('#cloudMessage')).toContainText('Проверь интернет');
+  await expect(page.locator('#cloudQuery')).toHaveValue(title);
+  await expect(page.locator('#cloudRows article')).toHaveCount(1);
+  await page.evaluate(()=>{window.failCatalog=false;window.fullStorage=true;});
+  await page.click('#cloudRows button');
+  await page.locator('#cloudPanel').getByText('Скачать файл').click();
+  await expect(page.locator('#cloudMessage')).toContainText('Освободи место');
+  expect(await records(page,'docs')).toEqual(before);
+  await page.evaluate(()=>{window.fullStorage=false;});
+  const file = page.waitForEvent('download');
+  await page.locator('#cloudPanel').getByText('Скачать файл').click();
+  expect((await file).suggestedFilename()).toMatch(/\.kartodoc$/);
+  expect(await records(page,'docs')).toEqual(before);
+});
+
+test('C3.1: account change clears the catalog, selection, report and thumbnails',async ({page})=>{
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await connect(page,drive);
+  await newProject(page);
+  await page.click('#cloudAll');
+  await page.click('#cloudSend');
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 1');
+  await page.click('#cloudBrowse');
+  await expect(page.locator('#cloudRows img.ready')).toHaveCount(1);
+  await page.click('#cloudAccount');
+  await expect(page.locator('#cloudRows img')).toHaveCount(0);
+  await page.click('#cloudManage');
+  await expect(page.locator('#driveCreateTab')).toBeHidden();
+  await page.route('https://www.googleapis.com/drive/v3/about?*',route=>
+    route.fulfill({json:{user:{permissionId:'second-user',displayName:'Другой аккаунт'}}}));
+  await page.click('#driveAdd');
+  await expect(page.locator('#driveConnect')).toHaveText('Подключить Google Drive');
+  await page.click('#driveConnect');
+  await expect(page.locator('#driveAccounts')).toContainText('Другой аккаунт');
+  drive.files.clear();
+  await page.click('#googleDriveDialog [data-backup-close]');
+  await expect(page.locator('#cloudAccount')).toContainText('Другой аккаунт');
+  await expect(page.locator('#cloudProjects')).toContainText('Пока нет облачных проектов');
+  await expect(page.locator('#cloudPicked')).toBeHidden();
+  await expect(page.locator('#cloudSummary')).toBeHidden();
+  await expect(page.locator('#cloudLibrary')).not.toContainText('second-user');
+});
+
+test.describe('C3.1: touch, 320px',()=>{
+  test.use({viewport:{width:320,height:640},hasTouch:true,isMobile:true});
+  test('first connection is isolated from backups and returns to the library',async ({page})=>{
+    await openHome(page);
+    await page.tap('#cloudLibraryOpen');
+    await expect(page.locator('#cloudAccounts')).toContainText('Копии не синхронизируются');
+    await page.tap('#cloudManage');
+    await expect(page.locator('#driveClientId')).toBeVisible();
+    await expect(page.locator('#driveCreateTab')).toBeHidden();
+    await page.fill('#driveClientId','c3.apps.googleusercontent.com');
+    await page.tap('#driveSave');
+    await expect(page.locator('#driveAdd')).toBeEnabled();
+    await page.tap('#googleDriveDialog [data-backup-close]');
+    await expect(page.locator('#cloudAccounts')).toBeVisible();
+    await page.tap('#cloudLibrary [data-backup-close]');
+    await expect(page.locator('#cloudLibraryOpen')).toBeFocused();
+  });
+
+  test('same-name documents have distinct first-board pixels and can be selected independently',async ({page})=>{
+    const {mockDrive} = await import('./cloud-drive-mock.mjs');
+    const drive = mockDrive();
+    await connect(page,drive);
+    await page.tap('#cloudLibrary [data-backup-close]');
+    const demo = structuredClone(require('../docs/drive-cloud-storage/c3-demo.json'));
+    for (const doc of demo.documents) doc.title = 'Коллекция';
+    await page.locator('#jsonInput').setInputFiles({
+      name:'project.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(demo)),
+    });
+    await expect(page.locator('#activeProjectName')).toContainText('Проверка переноса');
+    await page.tap('#cloudLibraryOpen');
+    await newProject(page);
+    const cards = page.locator('#cloudRows button');
+    await expect(cards.locator('strong')).toHaveText(['Коллекция','Коллекция','Коллекция']);
+    await expect(cards.locator('img.ready')).toHaveCount(3);
+    const distinct = await cards.locator('img').evaluateAll(images=>{
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 32;
+      const ctx = canvas.getContext('2d');
+      return new Set(images.map(img=>{
+        ctx.clearRect(0,0,32,32);
+        ctx.drawImage(img,0,0,32,32);
+        return canvas.toDataURL();
+      })).size;
+    });
+    expect(distinct).toBe(3);
+    const labels = await cards.locator('.cl-kind').allTextContents();
+    expect(labels.every(s=>/[1-3] из 3$/.test(s))).toBe(true);
+    await cards.nth(1).tap();
+    await cards.nth(2).tap();
+    await expect(cards.first()).toHaveAttribute('aria-pressed','false');
+    await expect(page.locator('#cloudPicked')).toContainText('Выбрано 2 документа');
+    await page.tap('#cloudSend');
+    await expect(page.locator('#cloudSummary')).toContainText('Скопировано 2');
+    await page.tap('#cloudSummary summary');
+    for (const caption of labels.slice(1)) await expect(page.locator('#cloudReport')).toContainText(caption.split(' · ').at(-1));
+    await page.tap('#cloudBrowse');
+    await expect(cards.locator('img.ready')).toHaveCount(2);
+    expect(drive.calls.filter(c=>c.media && c.kind==='doc-rev')).toHaveLength(0);
+  });
+});
+
+test('C3.1: search projects, keep the exact destination and explain an empty local project',async ({page})=>{
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await connect(page,drive);
+  await page.click('#cloudLibrary [data-backup-close]');
+  for (let i=1;i<=5;i++) {
+    await page.click('#createProjectBtn');
+    await expect(page.locator('#activeProjectName')).toHaveText('Проект '+i);
+  }
+  // A new local project always starts with one template.
+  page.once('dialog',d=>d.accept());
+  await page.click('.project-card [data-projectact="delete"]');
+  await expect(page.locator('.project-card[data-docid]')).toHaveCount(0);
+  await page.click('#cloudLibraryOpen');
+  await newProject(page);
+  await expect(page.locator('#cloudRows')).toContainText('Здесь пока нет документов');
+  const original = [...drive.files.values()].find(f=>f.appProperties.kind==='project-root');
+  const names = ['C3 demo','Афиши','Фестиваль','Мерч','Лето','Баннеры'];
+  names.forEach((name,i)=>drive.files.set('pr'+i,{...original,id:'pr'+i,name,
+    appProperties:{...original.appProperties,projId:'p'+i}}));
+  await page.click('#cloudBack');
+  const projects = page.locator('#cloudProjects');
+  await projects.locator('input').fill('demo');
+  const twins = projects.locator('.cl-choice');
+  await expect(twins).toHaveCount(2);
+  const title = await twins.first().locator('strong').innerText();
+  expect(title).toContain('1 из 2');
+  await twins.first().click();
+  await expect(page.locator('#cloudProject')).toHaveText(title);
+  await page.click('#cloudUpload');
+  await page.click('#cloudFrom');
+  const panel = page.locator('#cloudPanel');
+  await panel.locator('input').fill('пустой запрос');
+  await expect(panel).toContainText('Ничего не найдено');
+  await panel.locator('input').fill('Мой проект');
+  await panel.locator('.cl-choice:visible').click();
+  await page.click('#cloudAll');
+  await expect(page.locator('#cloudPicked')).toContainText(title);
+  expect(drive.calls.filter(c=>c.media && c.kind==='doc-rev')).toHaveLength(0);
 });

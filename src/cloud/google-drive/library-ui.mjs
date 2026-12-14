@@ -1,341 +1,484 @@
 import { modal } from '../../backup/dialog.mjs';
 import { nativeFilename, PACKAGE_MIME } from '../package.mjs';
 import { createCloudLibrary } from './library.mjs';
-import { visibleThumbnails } from './visible-thumbnails.mjs';
-
-const element = (tag,text) => {
-  const node = document.createElement(tag);
-  if (text) node.textContent = text;
-  return node;
-};
-const button = (text,action) => {
-  const node = element('button',text);
-  node.type = 'button';
-  node.className = 'btn btn-outline';
-  node.onclick = action;
-  return node;
-};
-const kind = (type,count) => (type === 'template' ? 'Шаблон' : 'Карточка') + (count > 1 ? ' · серия × ' + count : '');
-const date = new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'});
-const pageSize = 24;
+import { gallery } from './library-gallery.mjs';
+import { workspace, node, icon, choice, when, kind, problem, unavailable, label, distinguish } from './library-view.mjs';
+import { advice, copyReport, showReport } from './library-feedback.mjs';
 
 export function installLibrary({ manager, host, manage, download }) {
-  const opener = button('☁ Облачные проекты',open);
+  const opener = node('button','Облачная библиотека','btn btn-outline');
+  opener.insertAdjacentHTML('afterbegin',icon('cloud'));
   opener.id = 'cloudLibraryOpen';
+  opener.type = 'button';
   document.querySelector('#createProjectBtn').before(opener);
   document.querySelector('#homeWorkspacePane .project-hub-title .eyebrow').textContent = 'ЛОКАЛЬНЫЙ ПРОЕКТ';
-  const dialog = element('dialog');
+  const dialog = node('dialog');
   dialog.id = 'cloudLibrary';
   dialog.setAttribute('aria-labelledby','cloudHeading');
-  dialog.innerHTML = `
-    <header class="backup-header"><h2 id="cloudHeading">Облачные проекты · Google Drive</h2>
-      <button type="button" class="backup-close" data-backup-close aria-label="Закрыть">×</button></header>
-    <div class="backup-content">
-      <div class="cloud-line"><select id="cloudAccount" aria-label="Google-аккаунт"></select>
-        <button id="cloudManage" class="btn btn-outline">Подключение и аккаунты</button></div>
-      <p class="muted" id="cloudSession"></p>
-      <div id="cloudProjects" hidden>
-        <div class="cloud-line"><select id="cloudProject" aria-label="Облачный проект"></select>
-          <button id="cloudRefresh" class="btn btn-outline">Обновить список</button>
-          <button id="cloudCreate" class="btn btn-primary">+ Облачный проект</button></div>
-        <section id="cloudCurrent" hidden>
-          <p id="cloudFresh"></p>
-          <details id="cloudUpload">
-            <summary>Скопировать с устройства в выбранный облачный проект</summary>
-            <p>Будут отправлены только выбранные документы со всеми холстами. Повтор пропускает ранее отправленные документы. Синхронизации нет.</p>
-            <label>Локальный проект<select id="cloudFrom"></select></label>
-            <div class="backup-toolbar"><button class="btn btn-outline" id="cloudAll">Выбрать все</button>
-              <button class="btn btn-outline" id="cloudNone">Снять выбор</button></div>
-            <div id="cloudChoices"></div>
-            <button class="btn btn-primary" id="cloudSend"></button>
-          </details>
-          <pre id="cloudReport" role="log"></pre>
-          <button class="btn btn-outline" id="cloudSaveReport">Сохранить отчёт</button>
-          <div class="cloud-line"><input id="cloudQuery" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию">
-            <select id="cloudType" aria-label="Тип документа"><option value="">Все типы</option><option value="card">Карточки</option><option value="template">Шаблоны</option></select>
-            <select id="cloudSort" aria-label="Сортировка"><option value="updatedAt">Изменены недавно</option><option value="createdAt">Созданы недавно</option></select>
-            <button class="btn btn-outline" id="cloudView">Список</button></div>
-          <details id="cloudDestination"><summary>Локальные копии · выбор проекта</summary>
-            <p>Копия редактируется независимо. Изменения не попадут на Google Drive.</p>
-            <label>Проект на устройстве<select id="cloudTo"></select></label></details>
-          <div id="cloudRows"></div>
-          <div class="backup-pagination"><button id="cloudPrev" class="btn btn-outline" aria-label="Назад">‹</button>
-            <span id="cloudCount"></span><button id="cloudNext" class="btn btn-outline" aria-label="Далее">›</button></div>
-        </section>
-      </div>
-    </div>
-    <footer class="backup-actions"><button class="btn btn-outline" id="cloudStop" hidden>Отменить</button></footer>
-    <p class="backup-status" id="cloudMessage" role="status"></p>`;
+  dialog.innerHTML = workspace;
   document.body.append(dialog);
   const shell = modal(dialog,{opener});
   const ui = id => dialog.querySelector('#cloud'+id);
-  const message = value => { ui('Message').textContent = value; };
   const root = dialog.querySelector('.backup-content');
+  const progress = dialog.querySelector('progress');
+  const panel = ui('Panel').querySelector('div');
   const reports = new Map();
-  let context, task, images, rows = [], page = 0, selection = [], pickerKey;
-  ui('SaveReport').onclick = () => {
-    download(new Blob([ui('Report').textContent],{type:'text/plain;charset=utf-8'}),'КАРТОЧНАЯ — копирование.txt');
-  };
+  let context, task, accountId, pickerKey, screen, previous, localProject, fromDevice;
+  const docs = gallery({ui,root,host,inspect,upload:() => switchMode(true),clearNotice:() => {
+    if (!task) message('');
+  }});
+  function message(text,error = false) {
+    ui('Feedback').hidden = !text;
+    ui('Feedback').classList.toggle('cl-error',error);
+    ui('Message').textContent = text;
+  }
+  function show(name) {
+    screen = name;
+    for (const id of ['Accounts','Projects','New','Current','Panel']) ui(id).hidden = name !== id;
+    ui('Global').hidden = !['Projects','Current'].includes(name);
+    ui('Session').hidden = !context || name === 'New';
+    ui('Picked').hidden = true;
+    root.scrollTop = 0;
+    message('');
+    controls();
+    ui(name).querySelector('h3')?.focus({preventScroll:true});
+  }
   function reset() {
     context?.controller.abort();
     task?.abort();
-    images?.close();
-    context = task = images = null;
-    rows = [];
-    selection = [];
-    ui('Choices').replaceChildren();
-    ui('Prev').disabled = ui('Next').disabled = true;
-    ui('Rows').replaceChildren();
-    ui('Report').textContent = '';
-    ui('Project').replaceChildren();
-    ui('Current').hidden = ui('Stop').hidden = true;
-    ui('Count').textContent = ui('Fresh').textContent = '';
+    docs.close();
+    context = task = previous = localProject = null;
+    panel.replaceChildren();
+    ui('Projects').querySelector('.cl-options').replaceChildren();
+    ui('Projects').querySelector('input').oninput = null;
+    ui('Accounts').querySelector('.cl-options').replaceChildren();
+    ui('Account').querySelector('span').textContent = '';
+    ui('Account').removeAttribute('aria-label');
+    ui('Account').removeAttribute('title');
+    ui('Latest').textContent = '';
+    ui('Tools').classList.remove('cl-expanded');
+    ui('Options').setAttribute('aria-expanded',false);
+    ui('Project').textContent = ui('Fresh').textContent = '';
+    ui('Name').value = '';
+    ui('Session').replaceChildren();
+    ui('Session').hidden = progress.hidden = true;
+    showReport(ui,null);
     message('');
   }
   dialog.addEventListener('close',reset);
-  ui('Manage').onclick = () => {
-    dialog.addEventListener('close',() => manage(opener,open),{once:true});
-    dialog.close();
-  };
+  opener.onclick = open;
   function open() {
-    shell.open();
-    const local = host.projects();
-    for (const id of ['From','To']) {
-      ui(id).replaceChildren(...local.map(p => new Option(p.name,p.id)));
-      ui(id).value = host.current();
-    }
-    accounts();
+    shell.open(opener);
+    if (!dialog.open) return;
+    const all = manager.list();
+    const connected = all.filter(a => a.session.view().status === 'connected');
+    const chosen = manager.get(accountId) || (connected.length === 1 ? connected[0] : all.length === 1 && all[0]);
+    if (chosen) bind(chosen.id);
+    else accounts();
+  }
+  const key = () => JSON.stringify([manager.view().clientId,manager.list().map(a => a.id)]);
+  function accountName(a) {
+    const same = manager.list().filter(b => b.name === a.name);
+    return (a.name || 'Google-аккаунт')+(same.length > 1 ? ' · '+(same.indexOf(a)+1) : '');
   }
   function accounts() {
-    const previous = ui('Account').value;
-    const all = manager.list();
-    ui('Account').replaceChildren(...all.map(a => new Option((a.name || 'Google')+' · '+a.id,a.id)));
-    if (manager.get(previous)) ui('Account').value = previous;
-    else if (all.length > 1 || previous) {
-      ui('Account').prepend(new Option('Выбери Google-аккаунт',''));
-      ui('Account').value = '';
-    }
-    ui('Account').hidden = !all.length;
-    ui('Upload').hidden = !host.projects().length;
-    bind();
-  }
-  function bind(projectId = '', refresh = false) {
     reset();
-    const accountId = ui('Account').value;
-    const account = manager.get(accountId), clientId = manager.view().clientId;
-    pickerKey = JSON.stringify([clientId,manager.list().map(a => a.id)]);
-    ui('Projects').hidden = true;
-    ui('Session').textContent = !account ? 'Выбери или подключи Google-аккаунт.' : account.session.view().message;
-    if (!account || !clientId) return;
-    const controller = new AbortController();
-    try {
-      const library = createCloudLibrary({db:host.db(),manager,accountId,signal:controller.signal,
-        limits:host.limits(),verifyImage:host.verifyImage});
-      context = {controller,library,projectId,key:JSON.stringify([clientId,accountId,projectId])};
-    } catch (error) { message(error.message); return; }
-    ui('Projects').hidden = false;
-    ui('Project').replaceChildren(new Option('Выбери облачный проект',''));
-    ui('Report').textContent = reports.get(context.key) || '';
-    ui('Upload').open = false;
-    ui('Query').value = ui('Type').value = '';
-    run('Читаем список проектов…',async (ctx,signal) => {
-      const { library } = ctx;
-      const show = projects => {
-        signal.throwIfAborted();
-        const select = ui('Project');
-        select.replaceChildren(new Option(projects.length ? 'Выбери облачный проект' : 'Нет облачных проектов',''));
-        for (const p of projects) select.add(new Option(p.name+' · '+p.projectId.slice(0,8)+
-          (p.missingRemote ? ' · на устройстве' : p.ambiguous ? ' · дубликат' : ''),p.projectId));
-        select.value = projectId;
-      };
-      show(await library.cachedProjects());
-      if (projectId) {
-        const cached = await library.readCatalog(projectId);
-        signal.throwIfAborted();
-        ui('Current').hidden = false;
-        if (cached.length || !library.connected()) catalog(cached,false);
-      }
-      if (library.connected()) {
-        if (!projectId || refresh) show(await library.listProjects(signal));
-        if (projectId) await scan(ctx,signal);
-        else message('Список обновлён. Выбери или создай облачный проект.');
-      } else message('Доступны сохранённые на устройстве данные. Для обновления подключи Google Drive.');
-    });
+    pickerKey = key();
+    const all = manager.list(), page = ui('Accounts');
+    page.querySelector('h3').textContent = all.length ? 'Выбери Google-аккаунт' : 'Твои проекты в Google Drive';
+    page.querySelector('p').textContent = all.length ? 'У каждого аккаунта своя облачная библиотека.' :
+      'Сохраняй выбранные карточки в облаке и открывай их на других устройствах. Копии не синхронизируются.';
+    page.querySelector('.cl-options').replaceChildren(...all.map(a =>
+      choice('user',accountName(a),a.session.view().status === 'connected' ? 'Подключён' : 'Сохранённые документы · требуется вход',() => bind(a.id))));
+    ui('Manage').textContent = all.length ? 'Управление аккаунтами' : 'Подключить Google Drive';
+    show('Accounts');
+    if (!navigator.onLine) message('Нет интернета. Подключись к сети для входа в Google Drive.');
   }
-  ui('Account').onchange = () => bind();
-  ui('Project').onchange = () => bind(ui('Project').value);
-  ui('Refresh').onclick = () => bind(ui('Project').value,true);
-  ui('Create').onclick = () => {
-    const name = prompt('Название нового облачного проекта');
-    if (name?.trim()) run('Создаём папки проекта…',async ({library},signal) => {
-      const project = await library.createProject(name,signal);
-      if (!signal.aborted) bind(project.projectId);
-    });
+  ui('Manage').onclick = () => {
+    const before = manager.list().filter(a => a.session.view().status === 'connected');
+    dialog.addEventListener('close',() => manage(opener,() => {
+      const added = manager.list().find(a => !before.includes(a) && a.session.view().status === 'connected');
+      if (added) accountId = added.id;
+      open();
+    }),{once:true});
+    dialog.close();
   };
-  function controls() {
-    const online = context?.library.connected();
-    ui('Stop').hidden = !task;
-    for (const id of ['Create','Refresh','Send']) ui(id).disabled = !!task || !online;
-    ui('Send').disabled ||= !selection.some(s => s.check.checked);
-    for (const id of ['All','None','From']) ui(id).disabled = !!task;
-    for (const s of selection) s.check.disabled = !!task;
-    for (const b of ui('Rows').querySelectorAll('button')) b.disabled = !!task;
-  }
+  ui('Account').onclick = accounts;
   function changed() {
     if (!dialog.open) return;
-    const key = JSON.stringify([manager.view().clientId,manager.list().map(a => a.id)]);
-    if (pickerKey !== key) { accounts(); return; }
-    const account = manager.get(ui('Account').value);
-    if (!account) return;
-    ui('Session').textContent = account.session.view().message;
-    if (!context?.library.connected() && rows.length) ui('Fresh').textContent = 'Сохранённый каталог на устройстве';
+    if (pickerKey !== key() || (context && manager.get(accountId) !== context.account)) { accounts(); return; }
+    if (!context) return;
     controls();
   }
+  function warning() {
+    const p = context.project;
+    if (p.missingRemote) return 'Проект не найден в Google Drive. Проверь корзину или выбери другой проект.';
+    if (p.ambiguous) return 'Найдено несколько папок проекта. Проверь дубликаты в Drive или выбери другой проект.';
+    if (!['cards-dir','templates-dir','thumbs-dir'].every(k => p.dirs[k]))
+      return 'В проекте не хватает папок. Восстанови их в Drive или выбери другой проект.';
+    if (context.invalid) return 'Каталог обновлён не полностью. Повреждённых записей — '+context.invalid+'. Проверь файлы в Drive и обнови список перед отправкой.';
+    return '';
+  }
+  function controls() {
+    const online = context?.library.connected();
+    const busy = !!task, writing = busy && !task.reading;
+    ui('Stop').hidden = !busy;
+    ui('Dismiss').hidden = busy;
+    ui('Feedback').classList.toggle('cl-working',busy);
+    ui('Create').disabled = ui('Refresh').disabled = busy || !online;
+    ui('Account').disabled = ui('Back').disabled = writing;
+    ui('New').querySelectorAll('button,input').forEach(b => b.disabled = busy);
+    ui('Panel').querySelectorAll('button').forEach(b => b.disabled = busy);
+    ui('From').disabled = busy;
+    ui('Upload').disabled = ui('Browse').disabled = writing || (busy && !context.ready);
+    if (!context) return;
+    const status = context.account.session.view().status;
+    const session = ui('Session');
+    session.hidden = online || screen === 'New';
+    ui('Account').classList.toggle('cl-online',online);
+    if (!online) {
+      session.textContent = (!navigator.onLine || status === 'offline' ? 'Нет интернета.' :
+        status === 'expired' ? 'Срок доступа истёк.' : 'Требуется вход в Google Drive.')+
+        ' Доступны только сохранённые данные. ';
+      const reconnect = node('button','Подключить Google Drive');
+      reconnect.onclick = ui('Manage').onclick;
+      reconnect.disabled = writing;
+      session.append(reconnect);
+    }
+    if (!context.project) return;
+    ui('Fresh').textContent = (context.fresh && online ? 'Google Drive · обновлено' : 'Сохранённый каталог')+
+      (context.scannedAt ? ' · '+when(context.scannedAt) : '');
+    const issue = warning();
+    ui('Warning').textContent = issue;
+    ui('Warning').hidden = !issue;
+    ui('Picked').querySelector('small').textContent = !online ? 'Для отправки подключи Google Drive' :
+      issue ? 'Отправка недоступна. Проверь предупреждение вверху.' : 'В облако · '+projectName(context.project);
+    docs.controls(writing || (busy && !fromDevice),issue || !online || busy);
+  }
   ui('Stop').onclick = () => task?.abort();
-  async function run(label,action) {
+  ui('Dismiss').onclick = () => message('');
+  async function run(label,action,{reading = false,failure = ''} = {}) {
     if (task || !context) return;
-    const current = context;
+    const ctx = context;
     const controller = task = new AbortController();
+    controller.reading = reading;
     controls();
     message(label);
-    try { await action(current,controller.signal); }
-    catch (error) {
-      if (context === current) message(error.name === 'QuotaExceededError' ?
-        'Нет места в хранилище. Данные не удалены. Освободи место и повтори.' : error.message+' Повтори действие.');
+    try {
+      await action(ctx,controller.signal);
+    } catch (error) {
+      if (context !== ctx) return;
+      if (reading) {
+        ctx.fresh = false;
+        if (ctx.project && !ctx.ready) displayCatalog([],false);
+      }
+      message(controller.signal.aborted ? 'Операция остановлена. Обнови список перед повтором.' :
+        failure+advice(error),true);
     } finally {
-      if (context === current) {
-        if (controller.signal.aborted) message('Операция остановлена. Проверь отчёт и обнови список перед повтором.');
+      if (context === ctx) {
+        ui('Latest').textContent = '';
         task = null;
+        progress.hidden = true;
         controls();
       }
     }
   }
 
-  function count() {
-    const n = selection.filter(s => s.check.checked).length;
-    ui('Send').textContent = 'Скопировать · ' + n + ' из ' + selection.length;
-    controls();
+  function bind(id,project = null) {
+    reset();
+    accountId = id;
+    pickerKey = key();
+    const account = manager.get(id), clientId = manager.view().clientId;
+    if (!account || !clientId) { accounts(); return; }
+    const controller = new AbortController();
+    try {
+      const library = createCloudLibrary({db:host.db(),manager,accountId,signal:controller.signal,
+        limits:host.limits(),verifyImage:host.verifyImage});
+      context = {controller,account,library,project,key:JSON.stringify([clientId,id,project?.projectId])};
+    } catch { accounts(); message('Хранилище недоступно. Закрой другие вкладки «Карточной» и перезагрузи страницу.',true); return; }
+    const name = accountName(account);
+    ui('Account').querySelector('span').textContent = name;
+    ui('Account').title = 'Сменить аккаунт · '+name;
+    ui('Account').setAttribute('aria-label','Сменить Google-аккаунт, сейчас '+name);
+    ui('Create').classList.toggle('cl-primary',!project);
+    if (project) {
+      ui('Project').textContent = projectName(project);
+      context.originals = host.originals();
+      show('Current');
+      const local = localProjects();
+      chooseSource(local.find(p => p.id === host.current()) || local[0]);
+      showReport(ui,reports.get(context.key));
+      switchMode(false);
+      ui('Tools').hidden = ui('Count').parentElement.hidden = ui('Next').parentElement.hidden = true;
+    } else {
+      ui('Projects').querySelector('input').value = '';
+      show('Projects');
+    }
+    refresh(true);
   }
-  function choices() {
-    ui('Choices').replaceChildren();
-    selection = host.documents(ui('From').value).map(item => {
-      const label = element('label'), check = element('input');
-      check.type = 'checkbox';
-      check.onchange = count;
-      label.append(check,element('span',kind(item.type,item.slideCount)+' · '+item.title));
-      ui('Choices').append(label);
-      return {item,check};
-    });
-    count();
-  }
-  ui('Upload').ontoggle = () => {
-    if (ui('Upload').open && !selection.length) choices();
-  };
-  ui('From').onchange = choices;
-  for (const name of ['All','None']) ui(name).onclick = () => {
-    for (const s of selection) s.check.checked = name === 'All';
-    count();
-  };
-  ui('Send').onclick = () => run('Проверяем каталог…',async (ctx,signal) => {
-    const items = selection.filter(s => s.check.checked).map(s => s.item);
-    const lines = [];
-    const heading = ui('From').selectedOptions[0].text+' → '+ui('Project').selectedOptions[0].text;
-    ui('Report').textContent = '';
-    const report = (item,result) => {
-      lines.push(item.title+' ['+item.id+'] · '+result);
-      reports.set(ctx.key,heading+'\n'+lines.join('\n'));
-      if (context === ctx) {
-        ui('Report').textContent = reports.get(ctx.key);
-        ui('Report').scrollTop = ui('Report').scrollHeight;
-        message('Обработано ' + lines.length + ' из ' + items.length);
+  const projectName = p => (p.name === p.projectId ? 'Без названия' : p.name)+(p.position ? ' · '+p.position : '');
+  const localProjects = () => distinguish(host.projects(),'name');
+  function projects(list) {
+    const search = ui('Projects').querySelector('input'), box = ui('Projects').querySelector('.cl-options');
+    search.hidden = list.length < 6;
+    if (search.hidden) search.value = '';
+    const entries = distinguish(list,'name');
+    search.oninput = () => {
+      const needle = search.value.toLowerCase().trim();
+      box.replaceChildren();
+      for (const p of entries) {
+        if (!p.name.toLowerCase().includes(needle)) continue;
+        const title = projectName(p);
+        const caption = p.ambiguous ? 'Дубликат папки' : p.missingRemote ? 'Нет в Drive' : 'Открыть проект';
+        box.append(choice('folder',title,caption,() => bind(accountId,p)));
+      }
+      if (!box.childElementCount) {
+        const blank = node('div',null,'cl-intro');
+        blank.innerHTML = icon('folder');
+        blank.append(node('h4',list.length ? 'Ничего не найдено' : context.fresh ? 'Пока нет облачных проектов' : 'Нет сохранённых проектов'),
+          node('p',list.length ? 'Попробуй другое название.' : context.fresh ?
+            'Нажми «Новый проект», чтобы добавить документы с устройства.' : 'Подключи Google Drive и обнови список.'));
+        box.append(blank);
       }
     };
-    await ctx.library.copy(ctx.projectId,items,host.pack,report,signal);
-    signal.throwIfAborted();
-    if (ctx.library.connected()) await scan(ctx,signal);
-    else message('Подключение прервано. Проверь отчёт и обнови список перед повтором.');
-  });
-
-  async function scan(ctx,signal) {
-    const result = await ctx.library.listDocuments(ctx.projectId,signal);
-    signal.throwIfAborted();
-    catalog(result.rows,true);
-    message(result.invalid ? 'Повреждённых записей: '+result.invalid : 'Каталог обновлён. Исходники загружаются по выбору.');
+    search.oninput();
   }
-  function catalog(entries,fresh) {
-    rows = entries;
-    page = 0;
-    ui('Fresh').textContent = (fresh ? 'Каталог обновлён' : 'Сохранённый каталог на устройстве') +
-      (rows.length ? ' · '+date.format(rows[0].scannedAt) : '');
-    render();
-  }
-  for (const name of ['Query','Type','Sort']) ui(name).oninput = () => { page = 0; render(); };
-  ui('View').onclick = () => {
-    ui('View').textContent = ui('Rows').classList.toggle('cloud-list') ? 'Сетка' : 'Список';
-  };
-  ui('Prev').onclick = () => { page--; render(); ui('Rows').scrollIntoView(); };
-  ui('Next').onclick = () => { page++; render(); ui('Rows').scrollIntoView(); };
-  function render() {
-    images?.close();
-    const grid = ui('Rows');
-    grid.replaceChildren();
-    if (!context) return;
-    images = visibleThumbnails(root,context.library);
-    const term = ui('Query').value.trim().toLowerCase(), type = ui('Type').value, order = ui('Sort').value;
-    const matches = rows.filter(r => (!type || r.docType === type) && r.title.toLowerCase().includes(term));
-    matches.sort((a,b) => b[order]-a[order]);
-    const pages = Math.ceil(matches.length/pageSize);
-    ui('Prev').disabled = page === 0;
-    ui('Next').disabled = page+1 >= pages;
-    ui('Count').textContent = matches.length ? (page+1)+' / '+pages+' · записей '+matches.length : '0';
-    if (!matches.length) grid.append(element('p',rows.length ? 'Нет совпадений' : 'Нет документов в каталоге.'));
-    for (const r of matches.slice(page*pageSize,(page+1)*pageSize)) {
-      const card = element('article'), img = element('img'), info = element('div');
-      img.alt = 'Без миниатюры';
-      if (r.thumbFileId && !r.duplicate) images.add(img,r);
-      info.append(element('strong',r.title+(r.titleTruncated ? '…' : '')),
-        element('p',kind(r.docType,r.slideCount)+' · '+r.width+' × '+r.height+' · '+r.slideCount+' холст.'),
-        element('p',(order === 'createdAt' ? 'Создан ' : 'Изменён ')+date.format(r[order])+' · '+Math.ceil(r.sourceSizeBytes/1024)+' КиБ'),
-        element('p',(r.head ? 'Головная ревизия ' : 'Ревизия ')+r.revisionId));
-      const problems = [r.conflict && 'Конфликт',r.missingParent && 'Нет родителя',r.cycle && 'Цикл',
-        r.duplicate && 'Дубликат ревизии',r.deleted && 'Удалено',r.missingRemote && 'Нет в Drive'].filter(Boolean);
-      if (problems.length) info.append(element('b',problems.join(' · ')));
-      const state = element('p',r.cached ? 'Исходник на устройстве' : 'Нет на устройстве');
-      if (r.cached) state.className = 'cloud-cached';
-      info.append(state);
-      const actions = element('div');
-      if (r.cached) actions.append(button('Скачать .kartodoc',() => use(r,'save')),
-        button('Создать локальную копию',() => use(r,'copy')));
-      else if (!r.deleted && !r.missingRemote && !r.duplicate) actions.append(button('Загрузить исходник',() => use(r,'load')));
-      info.append(actions);
-      card.append(img,info);
-      grid.append(card);
-    }
+  function displayCatalog(entries,fresh,invalid = 0) {
+    Object.assign(context,{ready:true,fresh,invalid,scannedAt:fresh ? Date.now() : entries[0]?.scannedAt});
+    docs.catalog(context,entries);
     controls();
   }
-  function use(row,action) {
-    const to = ui('To'), projectId = to.value;
-    if (action === 'copy') {
-      if (!projectId) { message('Создай локальный проект на главной странице.'); return; }
-      ui('Destination').open = true;
-      if (!confirm('Создать независимую копию в проекте «'+to.selectedOptions[0].text+'»? Изменения не синхронизируются. Чтобы выбрать другой проект, нажми «Отмена».')) {
-        to.focus();
-        return;
-      }
-    }
-    run('Проверяем исходник…',async ({library},signal) => {
-      const decoded = await library.source(row.projectId,row.docId,row.revisionId,{cancel:signal});
-      signal.throwIfAborted();
-      row.cached = true;
-      if (action === 'save') download(new Blob([decoded.bytes],{type:PACKAGE_MIME}),nativeFilename(decoded.manifest.title));
-      if (action === 'copy') {
-        if (await host.copy(decoded,projectId,signal)) dialog.close();
-        else message('Дождись завершения текущей операции редактора.');
-        return;
-      }
-      render();
-      message('Проверено · исходник на устройстве.');
-    });
+  async function scan(ctx,signal) {
+    const {rows,invalid} = await ctx.library.listDocuments(ctx.project.projectId,signal);
+    signal.throwIfAborted();
+    displayCatalog(rows,true,invalid);
   }
+  function refresh(initial = false) {
+    return run('Обновляем каталог…',async (ctx,signal) => {
+      const {library,project} = ctx;
+      if (initial) {
+        const cached = project ? await library.readCatalog(project.projectId) : await library.cachedProjects();
+        signal.throwIfAborted();
+        if (cached.length || !library.connected()) {
+          if (project) displayCatalog(cached,false);
+          else projects(cached);
+        }
+      }
+      if (!library.connected()) { message(''); return; }
+      if (!project || !initial) {
+        const list = await library.listProjects(signal);
+        signal.throwIfAborted();
+        if (!project) {
+          ctx.fresh = true;
+          projects(list);
+        } else {
+          ctx.project = distinguish(list,'name').find(p => p.projectId === project.projectId) || {...project,missingRemote:true};
+          ui('Project').textContent = projectName(ctx.project);
+        }
+      }
+      if (project) await scan(ctx,signal);
+      message(initial || project ? '' : 'Список проектов обновлён');
+    },{reading:true,failure:'Не удалось обновить весь каталог. '});
+  }
+  ui('Refresh').onclick = () => refresh();
+  ui('Back').onclick = () => bind(accountId);
+  ui('Create').onclick = () => { show('New'); ui('Name').focus(); };
+  ui('CancelNew').onclick = () => { show(context.project ? 'Current' : 'Projects'); ui('Create').focus(); };
+  ui('New').onsubmit = event => {
+    event.preventDefault();
+    const name = ui('Name').value.trim();
+    if (!name) { message('Введи название проекта.',true); ui('Name').focus(); return; }
+    run('Создаём проект…',async ({library},signal) => {
+      const project = await library.createProject(name,signal);
+      signal.throwIfAborted();
+      bind(accountId,project);
+    },{failure:'Проект не создан или не подтверждён. Для повтора используй то же название. '});
+  };
+
+  function chooseSource(project) {
+    localProject = project;
+    ui('From').querySelector('span').textContent = project ? projectName(project) : 'Нет проектов на устройстве';
+    ui('From').setAttribute('aria-label','Выбрать проект на устройстве, сейчас '+ui('From').querySelector('span').textContent);
+    docs.source(project?.id);
+  }
+  function switchMode(local) {
+    fromDevice = local;
+    ui('Summary').hidden = !local || !reports.has(context.key);
+    docs.mode(local);
+    if (!task) message('');
+    controls();
+  }
+  ui('Upload').onclick = () => switchMode(true);
+  ui('Browse').onclick = () => switchMode(false);
+  function openPanel(source,title) {
+    previous = {source,scroll:root.scrollTop};
+    const heading = node('h3',title);
+    heading.tabIndex = -1;
+    panel.replaceChildren(heading);
+    show('Panel');
+  }
+  function back() {
+    if (previous.cover) previous.source.prepend(previous.cover);
+    panel.replaceChildren();
+    show('Current');
+    root.scrollTop = previous.scroll;
+    previous.source.focus({preventScroll:true});
+    previous = null;
+  }
+  ui('Return').onclick = back;
+  dialog.addEventListener('cancel',e => {
+    if (screen !== 'Panel' && screen !== 'New') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!task) {
+      if (screen === 'Panel') back();
+      else ui('CancelNew').click();
+    }
+  },true);
+  function localChoices(target,selected,action) {
+    const list = localProjects(), options = node('div',null,'cl-options');
+    if (list.length >= 6) {
+      const search = node('input'), empty = node('p','Ничего не найдено. Попробуй другое название.');
+      search.type = 'search';
+      search.placeholder = 'Поиск проектов';
+      search.setAttribute('aria-label','Поиск проектов на устройстве');
+      empty.hidden = true;
+      search.oninput = () => {
+        const needle = search.value.toLowerCase().trim();
+        for (const [i,b] of [...options.children].entries()) b.hidden = !list[i].name.toLowerCase().includes(needle);
+        empty.hidden = !!options.querySelector('button:not([hidden])');
+      };
+      target.append(search,empty);
+    }
+    for (const p of list) {
+      const current = p.id === selected;
+      const b = choice('folder',projectName(p),current ? 'Текущий проект' : 'На устройстве',() => action(p));
+      if (current) b.setAttribute('aria-current','true');
+      options.append(b);
+    }
+    if (!list.length) options.append(node('p','Создай проект на главной странице «Карточной», затем вернись сюда.'));
+    target.append(options);
+  }
+  ui('From').onclick = () => {
+    openPanel(ui('From'),'Проекты на устройстве');
+    if (docs.selection.size) panel.append(node('p','При смене проекта выбор документов сбросится.'));
+    localChoices(panel,localProject?.id,p => {
+      if (p.id !== localProject?.id) { chooseSource(p); docs.mode(true); previous.scroll = 0; }
+      back();
+    });
+  };
+  function inspect(row,source) {
+    openPanel(source,label(row));
+    // Move the observed preview, keeping its URL, pending job and four-worker queue.
+    previous.cover = source.querySelector('.cl-preview');
+    const layout = node('div',null,'cl-detail'), actions = node('div');
+    layout.append(previous.cover,actions);
+    panel.append(layout);
+    const state = node('small',null,'cl-cached');
+    actions.append(node('strong',kind(row)),node('small',row.width+' × '+row.height+' · '+Math.ceil(row.sourceSizeBytes/1024)+' КБ'),
+      node('small','Создан '+when(row.createdAt)+' · Изменён '+when(row.updatedAt)),state);
+    if (problem(row)) actions.append(node('p',problem(row),'cl-note'));
+    if (!row.cached && unavailable(row)) {
+      actions.append(node('p','Исходник недоступен. Проверь файлы в Drive и обнови каталог.'));
+      return;
+    }
+    const save = choice('save','Скачать файл','Сохранить архив .kartodoc в загрузки.',() => use('save'));
+    const copy = choice('copy','Создать копию на устройстве','Редактировать в «Карточной» без изменений в облаке.',destination);
+    const offline = node('button','Сохранить для работы без интернета');
+    offline.onclick = () => use('load');
+    const choices = node('div');
+    choices.append(save,copy,offline);
+    const target = node('div');
+    actions.append(choices,target);
+    function cached() {
+      state.textContent = row.cached ? 'Доступен без интернета' : '';
+      offline.hidden = !!row.cached;
+    }
+    cached();
+    function destination() {
+      choices.hidden = true;
+      const cancel = node('button','Назад к действиям');
+      cancel.onclick = () => { target.replaceChildren(); choices.hidden = false; copy.focus(); };
+      const title = node('h4','В какой проект добавить копию?');
+      title.tabIndex = -1;
+      target.append(title,cancel);
+      localChoices(target,host.current(),p => {
+        const confirm = node('button','Создать копию','cl-primary');
+        confirm.onclick = () => use('copy',p);
+        target.replaceChildren(node('h4','Добавить в «'+projectName(p)+'»?'),
+          node('p','Копия будет независимой. Документы в проекте останутся без изменений.'),cancel,confirm);
+        confirm.focus();
+      });
+      title.focus();
+    }
+    function use(action,p) {
+      run(action === 'copy' ? 'Готовим независимую копию…' : 'Получаем и проверяем файл…',async (ctx,signal) => {
+        const decoded = await ctx.library.source(row.projectId,row.docId,row.revisionId,{cancel:signal});
+        signal.throwIfAborted();
+        if (!row.cached) {
+          row.cached = true;
+          cached();
+          source.querySelector('.cl-info').append(node('small','Доступен без интернета','cl-cached'));
+        }
+        if (action === 'save') {
+          download(new Blob([decoded.bytes],{type:PACKAGE_MIME}),nativeFilename(decoded.manifest.title));
+          message('Файл проверен и передан браузеру. Проверь загрузки.');
+        } else if (action === 'copy') {
+          const success = await host.copy(decoded,p.id,signal);
+          signal.throwIfAborted();
+          if (success) dialog.close();
+          else message('Заверши текущую операцию в редакторе и повтори.',true);
+        } else message('Файл проверен. Теперь он доступен без интернета.');
+      },{failure:action === 'copy' ? 'Не удалось создать копию. ' : 'Не удалось скачать файл. '});
+    }
+  }
+
+  ui('SaveReport').onclick = () => {
+    const report = reports.get(context.key);
+    download(new Blob([report.text()],{type:'text/plain;charset=utf-8'}),'КАРТОЧНАЯ — копирование.txt');
+  };
+  ui('Send').onclick = () => run('Проверяем каталог…',async (ctx,signal) => {
+    const items = [...docs.selection], id = ctx.project.projectId;
+    const report = copyReport(projectName(localProject)+' → '+projectName(ctx.project),items);
+    reports.set(ctx.key,report);
+    showReport(ui,null);
+    progress.hidden = false;
+    progress.max = items.length;
+    progress.value = 0;
+    const update = () => {
+      if (context !== ctx) return;
+      const n = report.results.size;
+      progress.value = n;
+      message('Обработано '+n+' из '+items.length+(items[n] ? ' · '+label(items[n]) : ' · Завершаем…'));
+    };
+    update();
+    let error;
+    try {
+      await ctx.library.copy(id,items,host.pack,(item,result) => {
+        report.record(item,result);
+        if (context === ctx) ui('Latest').textContent = label(item)+' · '+report.results.get(item.id).label;
+        update();
+      },signal);
+    } catch (e) { error = e; }
+    report.finish(signal.aborted ? 'Обнови список перед повтором.' : error ? advice(error) :
+      report.results.size < items.length ? 'Проверь подключение и свободное место.' : '',error);
+    if (context !== ctx) return;
+    for (const result of report.results.values()) {
+      if (result.saved || result.skipped) docs.selection.delete(result.item);
+    }
+    ui('Latest').textContent = '';
+    docs.render();
+    showReport(ui,report);
+    ui('Summary').scrollIntoView({block:'center'});
+    ui('Summary').querySelector('summary').focus({preventScroll:true});
+    progress.hidden = true;
+    message('');
+    ctx.fresh = false;
+    if (!signal.aborted && !error && ctx.library.connected()) {
+      message('Обновляем каталог…');
+      await scan(ctx,signal);
+      message('');
+    }
+  },{failure:'Не удалось обновить каталог после копирования. '});
   return {changed};
 }

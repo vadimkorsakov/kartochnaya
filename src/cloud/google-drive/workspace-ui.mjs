@@ -3,6 +3,8 @@ import { browse, labels } from './unified-model.mjs';
 import { icon, node, number, preview, kind, when, distinguish } from './library-view.mjs';
 import { visibleThumbnails } from './visible-thumbnails.mjs';
 import { advice } from './library-feedback.mjs';
+import { createConflictDialog } from './conflict-ui.mjs';
+import { signature } from './linked-local.mjs';
 
 const $ = selector => document.querySelector(selector);
 const symbols = {outdated:'refresh',both:'synced',cloud:'cloud',local:'device',pending:'clock',busy:'refresh',error:'alert',pinned:'pin'};
@@ -21,7 +23,9 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   const hub = $('#libraryDialog'), grid = $('#projectGrid'), chooser = $('#projectChooser');
   const controls = $('#cardListControls'), search = $('#cardSearch'), sort = $('#cardSort');
   const sync = workspaceSync(manager,host,editor,update);
-  let project, lastLocal, images, operation, page = 0, lastQuery, initialized = false;
+  const conflictDialog = createConflictDialog({ sync, host });
+  editor.setConflictOpener?.(row => conflictDialog.open(row));
+  let project, lastLocal, images, operation, page = 0, lastQuery, lastGridKey = '', initialized = false;
   document.body.classList.add('unified');
   hub.querySelector('.home-pane-heading p').remove();
   hub.querySelector('.home-pane-heading .eyebrow').remove();
@@ -104,7 +108,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   const settings = node('section',null,'home-tool-card ws-settings');
   settings.innerHTML = '<h2>Хранение документов</h2><p role="status"></p><div class="ws-account"><select id="workspaceAccount" aria-label="Аккаунт для документов"></select></div>'+
     '<label><input id="workspaceAuto" type="checkbox"> Сохранять новые документы в Google Drive</label>'+
-    '<p>Сначала сохраняем на устройстве. Уже созданные документы можно подключить из меню каждой карточки. Не редактируй один документ одновременно на разных устройствах.</p>';
+    '<p>Сначала сохраняем на устройстве. Уже созданные документы можно подключить из меню каждой карточки. Изменения синхронизируются между устройствами; при расхождении версий можно сравнить макеты и выбрать нужный.</p>';
   $('#homeSettingsContent').before(settings);
   const account = $('#workspaceAccount'), auto = $('#workspaceAuto');
   const access = button('user','Подключить Google Drive',() => {
@@ -143,7 +147,8 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   };
   auto.onchange = () => sync.select(account.value,auto.checked);
   const shortcut = button('cloud','Хранение',() => host.show('settings'),'btn btn-outline ws-shortcut');
-  const reload = button('refresh','Обновить',() => sync.refresh(),'btn btn-outline ws-refresh');
+  const reload = button('refresh','Обновить',() => sync.refresh(true,true),'btn btn-outline ws-refresh');
+  reload.id = 'workspaceRefresh';
   $('#createProjectBtn').before(shortcut,reload);
   const side = $('.home-sidebar-bottom');
   function status(rows) {
@@ -210,6 +215,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       filter.value = 'all';
       search.value = '';
       page = 0;
+      lastGridKey = '';
     }
     if (host.home()) host.render();
     else host.refreshStatus();
@@ -244,7 +250,26 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     }
   }
   function open(row) {
-    if (row.local) { operation?.abort(); host.localOpen(row.local); return; }
+    if (row.conflict && !row.local) {
+      void conflictDialog.open(row);
+      return;
+    }
+    if (row.local) {
+      if (row.outdated && sync.online) {
+        void perform(row,'Обновляем…',async (ctx,signal) => {
+          await sync.updateOutdated(row,signal);
+          const freshLocal = host.localDocs().find(d => d.id === row.docId);
+          if (freshLocal && !signal.aborted) host.localOpen(freshLocal);
+        });
+        return;
+      }
+      if (row.outdated && !sync.online) {
+        host.notify('Открыта версия на устройстве. В облаке есть более новая.');
+      }
+      operation?.abort();
+      host.localOpen(row.local);
+      return;
+    }
     void perform(row,'Открываем…',(ctx,signal) =>
       editor.open(row.remote,ctx.projects.get(row.projectId),signal,true));
   }
@@ -323,7 +348,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     heading.onclick = () => heading.classList.toggle('expanded');
     heading.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); heading.click(); } };
     info.append(heading,node('p',kind(row)+' · '+row.width+' × '+row.height),
-      node('p',row.failure || (row.conflict ? 'Есть расхождение версий. Сохрани свои правки отдельно.' :
+      node('p',row.failure || (row.conflict ? (row.conflictKind === 'deleted' ? 'Документ удалён в Google Drive. Сохрани копию или проверь статус.' : 'Есть конфликт версий. Сравни варианты перед выбором.') :
         row.changed ? 'Локальный документ изменён вне синхронизации.' : row.busy || labels[row.status]),'ws-'+row.status));
     if (row.pending && row.attention) info.append(node('p','Есть неотправленные правки на устройстве.'));
     info.append(node('p','Изменён '+when(row.updatedAt)));
@@ -353,6 +378,8 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       save('Документ JSON','json');
       if (row.local) save('Для Figma','figma');
     } else {
+      if (row.conflict && !row.busy) item('alert','Разрешить конфликт',() => void conflictDialog.open(row));
+      if (row.outdated && sync.online && !row.busy) item('refresh','Обновить с облака',() => void perform(row,'Обновляем…',async (ctx,signal) => { await sync.updateOutdated(row,signal); }));
       if (row.busy && operation && !row.local) item('close','Отменить',() => operation?.abort());
       else if (row.device || sync.online) item('right','Открыть',() => open(row));
       if (ctx && !sync.online && navigator.onLine) store('user','Подключить Drive',() => host.show('settings'));
@@ -535,15 +562,35 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     actions.classList.toggle('hidden',resource || !target);
     hub.querySelector('[data-filter=resource]').hidden = !!selected?.remote || !target;
     if (grid.querySelector('.project-title-edit') && !resource) return;
-    images?.close();
-    pages.replaceChildren();
-    if (resource) return;
+    if (resource) {
+      lastGridKey = '';
+      images?.close();
+      pages.replaceChildren();
+      return;
+    }
     const options = {query:search.value,sort:sort.value,storage:filter.value,project,type};
     const token = JSON.stringify(options);
     if (token !== lastQuery) { page = 0; lastQuery = token; }
     const rendered = browse(rows,options);
     const total = Math.ceil(rendered.length/pageSize);
     page = Math.max(0,Math.min(page,total-1));
+    const pageRows = rendered.slice(page*pageSize,(page+1)*pageSize);
+    const gridKey = JSON.stringify([
+      token, mode, page, total, rendered.length, !!ctx?.loading, !!target,
+      pageRows.map(r => [
+        r.key, r.status, r.title, r.updatedAt, r.slideCount, r.width, r.height,
+        r.busy || '', r.failure || '', r.conflict, r.outdated, r.pinned, r.pending,
+        r.remote?.revisionId || '', r.remote?.thumbFileId || '',
+        r.local ? signature(r.local) : '',
+        projects.get(r.projectId)?.name || '',
+      ]),
+    ]);
+    if (gridKey === lastGridKey && grid.childElementCount > 0) return;
+    lastGridKey = gridKey;
+    const homeMain = $('#homeMain');
+    const savedMainScroll = homeMain?.scrollTop || 0;
+    images?.close();
+    pages.replaceChildren();
     const navigate = step => {
       page += step;
       host.render();
@@ -558,7 +605,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     }
     images = ctx && visibleThumbnails($('#homeMain'),ctx.library);
     const fragment = document.createDocumentFragment();
-    for (const row of rendered.slice(page*pageSize,(page+1)*pageSize)) {
+    for (const row of pageRows) {
       const card = node('article',null,'project-card ws-card');
       card.dataset.storage = row.status;
       if (row.local) card.dataset.docid = row.docId;
@@ -568,7 +615,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       frame.setAttribute('aria-label','Открыть '+row.title+' · '+labels[row.status]);
       frame.dataset.projectact = 'open';
       const depth = Math.min(row.slideCount || 1,3);
-      if (!row.local) frame.onclick = () => open(row);
+      if (!row.local || row.outdated) frame.onclick = e => { e.stopPropagation(); open(row); };
       if (depth > 1) frame.classList.add('ws-stack');
       for (let i=depth-1;i>=0;i--) {
         const layer = node('span',null,'ws-layer');
@@ -593,13 +640,17 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       const meta = node('div',null,'project-meta');
       const date = when(row.updatedAt);
       meta.title = 'Создан '+when(row.createdAt)+' · Изменён '+date;
-      const label = row.status === 'error' ? 'Проверить' : row.status === 'pending' ? 'Ожидает' :
+      const label = row.conflict ? 'Конфликт' : row.status === 'error' ? 'Проверить' : row.status === 'pending' ? 'Ожидает' :
         row.status === 'outdated' ? 'Обновить' : row.status === 'cloud' ? 'В облаке' : row.status === 'pinned' ? 'Офлайн' : date.split(',')[0];
       const badge = node('span',null,'ws-status ws-'+row.status);
       badge.innerHTML = icon(symbols[row.status]);
       badge.append(document.createTextNode(label));
-      badge.title = row.failure || labels[row.status];
+      badge.title = row.failure || (row.conflict ? 'Есть конфликт версий. Нажми для сравнения.' : labels[row.status]);
       badge.setAttribute('aria-label',badge.title);
+      if (row.conflict) {
+        badge.style.cursor = 'pointer';
+        badge.onclick = e => { e.stopPropagation(); void conflictDialog.open(row); };
+      }
       const more = button('more','Действия · '+row.title,() => details(row,more,card),'ws-more');
       more.setAttribute('aria-haspopup','dialog');
       const projectName = projects.get(row.projectId)?.name;
@@ -623,11 +674,12 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       fragment.append(empty);
     }
     grid.replaceChildren(fragment);
+    if (homeMain && savedMainScroll) homeMain.scrollTop = savedMainScroll;
   }
   document.addEventListener('karto-screen-change',() => {
     if (host.home()) operation?.abort();
   });
-  host.storage = Object.assign(sync,{render});
+  host.storage = Object.assign(sync,{render,openConflict:row => conflictDialog.open(row)});
   document.addEventListener('karto-workspace-ready',() => host.filter('all'),{once:true});
   return sync;
 }

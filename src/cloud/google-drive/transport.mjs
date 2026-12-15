@@ -13,6 +13,11 @@ export function classifyDriveError(status, body = {}) {
     ...(Array.isArray(body?.error?.details) ? body.error.details : []).map(d => d?.reason),
   ].filter(Boolean);
 
+  const message = String(body?.error?.message || '');
+  if (status === 410 || (status === 400 && (reasons.some(r => ['invalid', 'invalidParameter', 'invalidChangeToken', 'invalidPageToken'].includes(r)) ||
+      /pageToken|startPageToken|change.?token/i.test(message)))) {
+    return { code: 'invalid_change_token', status, retryable: false, message: 'Позиция синхронизации устарела. Выполняем полную сверку каталога.' };
+  }
   if (status === 401) return { code: 'auth_expired', status, retryable: false, message: 'Срок доступа истёк (401). Подключи Google Drive повторно.' };
   if (status === 403) {
     if (reasons.some(r => ['storageQuotaExceeded', 'quotaExceeded'].includes(r))) {
@@ -145,12 +150,13 @@ export async function startPageToken(op) {
 export async function changes(op, token, visit) {
   if (!token) throw Error('Нужен токен изменений Drive');
   let next;
-  await paginate(op, pageToken => CHANGES + query({pageToken, pageSize:1000,
+  await paginate(op, pageToken => CHANGES + query({
+    pageToken, pageSize:1000, spaces:'drive', includeRemoved:'true',
     fields:'nextPageToken,newStartPageToken,changes(fileId,removed,time,file(' + FIELDS + '))',
   }), data => {
     if (!Array.isArray(data.changes)) throw Error('Повреждён список изменений Drive');
     next = data.newStartPageToken;
-    return visit(data.changes);
+    return visit(data.changes, { nextPageToken: data.nextPageToken || '', newStartPageToken: data.newStartPageToken || '' });
   }, token);
   if (typeof next !== 'string' || !next) throw Error('Нет следующего токена Drive');
   return next;

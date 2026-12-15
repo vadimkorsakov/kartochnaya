@@ -49,6 +49,7 @@ export function encodeDocRevisionProperties({
   revId,
   parentRev = null,
   mergedRev = null,
+  mergedRevisionIds = [],
   docSha,
   thumbId = '',
   width,
@@ -59,6 +60,12 @@ export function encodeDocRevisionProperties({
   title = '',
   deleted = false,
 }) {
+  const merged = Array.isArray(mergedRevisionIds) && mergedRevisionIds.length
+    ? mergedRevisionIds.map(v => String(v))
+    : mergedRev ? [String(mergedRev)] : [];
+  if (merged.length > 8 || new Set(merged).size !== merged.length ||
+      merged.some(id => !id || id === revId || id === parentRev))
+    throw Error('Неверные объединённые ревизии');
   if (![projectId,docId,revId].every(v => typeof v === 'string' && v.length) ||
       !['template','card'].includes(docType) || !/^[a-f0-9]{64}$/.test(docSha) || parentRev === revId ||
       (thumbId && !validId(thumbId)) || ![width,height,slideCount].every(v => Number.isFinite(v) && v > 0) ||
@@ -74,7 +81,7 @@ export function encodeDocRevisionProperties({
     docType: docType === 'template' ? 'template' : 'card',
     revId: String(revId),
     parentRev: parentRev ? String(parentRev) : '',
-    mergedRev: mergedRev ? String(mergedRev) : '',
+    mergedRev: merged[0] ? String(merged[0]) : '',
     docSha: String(docSha),
     thumbId: String(thumbId || ''),
     dims: `${Math.round(Number(width) || 0)}x${Math.round(Number(height) || 0)}x${Math.max(1, Math.trunc(Number(slideCount) || 1))}`,
@@ -84,6 +91,7 @@ export function encodeDocRevisionProperties({
     titleTrunc: titleInfo.truncated ? '1' : '0',
     deleted: deleted ? '1' : '0',
   };
+  for (let i = 1; i < merged.length; i++) props['mergedRev' + (i + 1)] = merged[i];
   return assertAppPropertiesBudget(props);
 }
 
@@ -94,6 +102,10 @@ export function decodeDocRevisionProperties(file) {
       !['card','template'].includes(p.docType) || !p.projId || !p.docId || !p.revId ||
       p.revId === p.parentRev || (p.thumbId && !validId(p.thumbId)) || !/^[a-f0-9]{64}$/.test(p.docSha)) return null;
   try { assertAppPropertiesBudget(p); } catch { return null; }
+  const mergedRevisionIds = [p.mergedRev, p.mergedRev2, p.mergedRev3, p.mergedRev4,
+    p.mergedRev5, p.mergedRev6, p.mergedRev7, p.mergedRev8].filter(v => typeof v === 'string' && v.length);
+  if (new Set(mergedRevisionIds).size !== mergedRevisionIds.length ||
+      mergedRevisionIds.some(id => id === p.revId || id === p.parentRev)) return null;
   const dims = /^(\d+)x(\d+)x(\d+)$/.exec(p.dims);
   const size = Number(file.size);
   if (!dims || !Number.isSafeInteger(size) || size <= 0 ||
@@ -101,7 +113,7 @@ export function decodeDocRevisionProperties(file) {
       dims.slice(1).some((n,i) => +n <= 0 || +n > (i === 2 ? 500 : 5000))) return null;
   return {
     projectId:p.projId, docId:p.docId, docType:p.docType, revisionId:p.revId,
-    parentRevisionId:p.parentRev || null, mergedRev:p.mergedRev || null,
+    parentRevisionId:p.parentRev || null, mergedRev:mergedRevisionIds[0] || null, mergedRevisionIds,
     sourceFileId:file.id, sourceSizeBytes:size, sourceSha256:p.docSha, thumbFileId:p.thumbId || null,
     width:+dims[1], height:+dims[2], slideCount:+dims[3], createdAt:+p.cAt, updatedAt:+p.uAt,
     title:p.title, titleTruncated:p.titleTrunc === '1', deleted:p.deleted === '1',
@@ -114,7 +126,9 @@ export function decodeDocRevisionProperties(file) {
 function properties(manifest, docSha, thumbId) {
   if (!manifest.projectId) throw Error('Для Drive нужен стабильный ID проекта');
   return encodeDocRevisionProperties({
-    ...manifest, revId:manifest.revisionId, parentRev:manifest.parentRevisionId, docSha, thumbId,
+    ...manifest, revId:manifest.revisionId, parentRev:manifest.parentRevisionId,
+    mergedRev:manifest.mergedRevisionIds?.[0] || null, mergedRevisionIds:manifest.mergedRevisionIds || [],
+    docSha, thumbId,
   });
 }
 
@@ -197,7 +211,8 @@ export function assertRevision(entry, expected) {
     'width','height','slideCount','docType','title','titleTruncated','parentRevisionId','mergedRev',
     'thumbFileId','createdAt','updatedAt','deleted'];
   if (keys.some(key => entry[key] !== expected[key]) || (entry.epoch || '') !== (expected.epoch || '') ||
-      JSON.stringify(entry.extraThumbs || []) !== JSON.stringify(expected.extraThumbs || [])) throw Error('Ревизия отличается от каталога. Обнови каталог.');
+      JSON.stringify(entry.extraThumbs || []) !== JSON.stringify(expected.extraThumbs || []) ||
+      JSON.stringify(entry.mergedRevisionIds || []) !== JSON.stringify(expected.mergedRevisionIds || [])) throw Error('Ревизия отличается от каталога. Обнови каталог.');
 }
 
 export async function loadThumbnail(op, entry) {

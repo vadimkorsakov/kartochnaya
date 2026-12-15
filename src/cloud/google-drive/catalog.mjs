@@ -68,7 +68,37 @@ export async function ensureProject(op, folders, { projectId, name, ids }) {
 }
 
 export const revisionKey = r => JSON.stringify([r.docId, r.revisionId]);
-const parents = r => [r.parentRevisionId, r.mergedRev].filter(Boolean);
+const parents = r => [r.parentRevisionId, ...(r.mergedRevisionIds?.length ? r.mergedRevisionIds : r.mergedRev ? [r.mergedRev] : [])].filter(Boolean);
+
+export function isRevisionAncestor(rows, ancestorRevId, descendantRevId) {
+  if (!ancestorRevId || !descendantRevId || ancestorRevId === descendantRevId) return false;
+  const byRev = new Map();
+  for (const r of rows) if (r && !r.missingRemote && !r.deleted) byRev.set(r.revisionId, r);
+  const seen = new Set();
+  const stack = [descendantRevId];
+  while (stack.length) {
+    const revId = stack.pop();
+    if (seen.has(revId)) continue;
+    seen.add(revId);
+    const row = byRev.get(revId);
+    if (!row) continue;
+    for (const p of parents(row)) {
+      if (p === ancestorRevId) return true;
+      if (!seen.has(p)) stack.push(p);
+    }
+  }
+  return false;
+}
+
+export function validateCatalogRevisionFile(file, projectId) {
+  const r = decodeDocRevisionProperties(file);
+  const p = file?.appProperties;
+  if (!r || (projectId && r.projectId !== projectId) || !['0','1'].includes(p.deleted) ||
+      !['0','1'].includes(p.titleTrunc) || typeof p.title !== 'string' ||
+      ![p.cAt,p.uAt].every(v => /^\d+$/.test(v) && +v <= 8640000000000000) ||
+      (file.sha256Checksum && file.sha256Checksum !== r.sourceSha256)) return null;
+  return r;
+}
 
 // Iterative leaf removal also detects cycles in a disconnected component.
 // Never elect a preferred head by timestamp.
@@ -140,12 +170,8 @@ export async function scanCatalog(op, projectId) {
           continue;
         }
       }
-      const r = decodeDocRevisionProperties(file);
-      const p = file?.appProperties;
-      if (!r || r.projectId !== projectId || !['0','1'].includes(p.deleted) ||
-          !['0','1'].includes(p.titleTrunc) || typeof p.title !== 'string' ||
-          ![p.cAt,p.uAt].every(v => /^\d+$/.test(v) && +v <= 8640000000000000) ||
-          (file.sha256Checksum && file.sha256Checksum !== r.sourceSha256)) {
+      const r = validateCatalogRevisionFile(file, projectId);
+      if (!r) {
         invalid++;
         continue;
       }

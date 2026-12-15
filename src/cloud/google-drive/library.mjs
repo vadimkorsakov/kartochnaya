@@ -1,4 +1,5 @@
 import { changeStorage, removals } from './lifecycle.mjs';
+import { bootstrapChanges, readSyncCheckpoint, syncChanges } from './changes-sync.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { DEFAULT_LIMITS, unpackDocumentPackage, validateImage } from '../package.mjs';
 import { sha256Hex } from '../../exchange/sha256.mjs';
@@ -127,7 +128,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   }
 
   async function listDocuments(projectId, cancel) {
-    const { rows, invalid, epochs, retired } = await remote(op => scanCatalog(op,projectId),cancel);
+    const { rows, invalid, epochs, retired, stops, projectStops } = await remote(op => scanCatalog(op,projectId),cancel);
     const scannedAt = Date.now();
     const seen = new Map(rows.map(r => [revisionKey(r),r]));
     check();
@@ -163,7 +164,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
         writePage();
       };
     });
-    return { rows:await withCacheState(projectId,rows), invalid, epochs, retired };
+    return { rows:await withCacheState(projectId,rows), invalid, epochs, retired, stops, projectStops };
   }
 
   async function status(projectId,docId,revisionId) {
@@ -315,10 +316,14 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     if (row.cached) return source(projectId,docId,revisionId,{cacheOnly:true,cancel});
     return remote(op => loadRevision(op,row.sourceFileId,{limits,verifyImage,expectedEntry:row}),cancel);
   }
+  const combine = cancel => cancel && signal ? AbortSignal.any([signal,cancel]) : cancel || signal;
   const library = { connected, exportSource,
     removals:() => removals(db,clientId,accountId),
     changeStorage:options => changeStorage({...options,db,scope,remote,check,limits,verifyImage}), ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
     source, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };
+  library.syncChanges = cancel => syncChanges({db,prefix,remote,check,signal:combine(cancel),library});
+  library.fullSync = cancel => bootstrapChanges({db,prefix,remote,check,signal:combine(cancel),library});
+  library.syncCheckpoint = () => readSyncCheckpoint(db,prefix,signal);
   library.workingCopy = (projectId,docId) => workingCopy({db,prefix,projectId,docId,library,remote,check,limits,locks});
   return library;
 }

@@ -1,6 +1,7 @@
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { signature } from './linked-local.mjs';
 import { metadata } from './transport.mjs';
+import { isRevisionAncestor } from './catalog.mjs';
 import { assertRevision, decodeDocRevisionProperties, reserveRevision, saveRevision } from './documents.mjs';
 
 const store = 'cloud_docs';
@@ -110,10 +111,10 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
       if (state?.linked || selected.clientId !== prefix[0] || selected.accountId !== prefix[1]) throw conflict();
       const local = await library.status(projectId,docId,selected.revisionId);
       assertRevision(local,selected);
-      let row = local, disputed = false;
+      let row = local, history = [], disputed = false;
       fresh = false;
       if (library.connected()) {
-        try { row = await graph(cancel); fresh = true; }
+        try { ({head:row, history} = await versions(cancel)); fresh = true; }
         catch (error) {
           cancel?.throwIfAborted();
           if (error.conflict) disputed = true;
@@ -121,8 +122,8 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
         }
       }
       if (!fresh) {
-        const rows = (await library.readCatalog(projectId)).filter(r => r.docId === docId);
-        try { row = headOf(rows,0); } catch { disputed = true; }
+        history = (await library.readCatalog(projectId)).filter(r => r.docId === docId);
+        try { row = headOf(history,0); } catch { disputed = true; }
       }
       let data;
       if (state?.dirty || state?.pending) {
@@ -132,6 +133,10 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
         disputed ||= !compatible(row);
       } else {
         if (disputed && !state && !local.cached) throw conflict();
+        if (state && !disputed && row && state.base?.revisionId && row.revisionId !== state.base.revisionId &&
+            !isRevisionAncestor(history, state.base.revisionId, row.revisionId)) {
+          disputed = true;
+        }
         if (state && (disputed || (!fresh && !row.cached))) row = state.base;
         const decoded = await library.source(projectId,docId,row.revisionId,{cacheOnly:!fresh,cancel});
         data = {doc:decoded.doc, dependencies:decoded.dependencies, warnings:decoded.warnings};
@@ -283,6 +288,65 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
       return state;
     } finally { await close(); }
   }
+  async function fastForward(headRow, cancel) {
+    const owned = !!release;
+    if (!owned) await lock();
+    try {
+      if (state?.linked || state?.dirty || state?.pending || state?.conflict) throw conflict();
+      const prevBase = state?.base || null;
+      const { head, history } = await versions(cancel);
+      if (head.revisionId !== headRow.revisionId) throw conflict();
+      if (prevBase?.revisionId && prevBase.revisionId !== head.revisionId &&
+          !isRevisionAncestor(history, prevBase.revisionId, head.revisionId)) throw conflict();
+      const decoded = await library.source(projectId, docId, head.revisionId, { cancel });
+      const { work, ...cleanBase } = head;
+      await update(old => {
+        if (old?.linked || old?.dirty || old?.pending || old?.conflict ||
+            (prevBase && !same(old?.base, prevBase))) throw conflict();
+        return {
+          generation: 0,
+          ...old,
+          base: cleanBase,
+          conflict: false,
+          error: false,
+          lastAccessedAt: Date.now(),
+        };
+      }, cancel);
+      fresh = true;
+      return decoded;
+    } finally {
+      if (!owned) await close();
+    }
+  }
+  async function resolveWithRevision(headRow, packed = null, cancel) {
+    const { work, ...cleanBase } = headRow;
+    await update((old, table) => {
+      table.delete(key('draft'));
+      table.delete(key('outbox'));
+      const lastAccessedAt = Date.now();
+      if (packed?.bytes) {
+        table.put({
+          clientId: prefix[0], accountId: prefix[1], projectId, docId,
+          revisionId: cleanBase.revisionId, verified: true,
+          sha256: packed.sha256, bytes: packed.bytes, byteLength: packed.bytes.length, lastAccessedAt,
+        });
+      }
+      return {
+        generation: 0,
+        ...(old || {}),
+        base: cleanBase,
+        linked: false,
+        dirty: false,
+        pending: null,
+        conflict: false,
+        error: false,
+        summary: null,
+        lastAccessedAt,
+      };
+    }, cancel);
+    fresh = true;
+    return state;
+  }
   function send(pack) {
     if (!release) return Promise.reject(busy());
     sending ||= upload(pack).catch(async error => {
@@ -292,5 +356,5 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     }).finally(() => { sending = null; });
     return sending;
   }
-  return {open,close,save,send,resume,pin,evict,get state(){return state;},get fresh(){return fresh;}};
+  return {open,close,save,send,resume,pin,evict,fastForward,resolveWithRevision,get state(){return state;},get fresh(){return fresh;}};
 }

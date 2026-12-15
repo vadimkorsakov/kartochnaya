@@ -369,6 +369,19 @@ export function inspectDocumentContainer(bytes, limits = DEFAULT_LIMITS) {
   return entries;
 }
 
+function normalizeMergedRevisionIds(value, revisionId, parentRevisionId, maxCount = 16) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > maxCount) throw Error('Некорректный список объединённых ревизий');
+  const seen = new Set();
+  for (const item of value) {
+    if (typeof item !== 'string' || !item || encoder.encode(item).length > 114 ||
+        item === revisionId || item === parentRevisionId || seen.has(item))
+      throw Error('Некорректный ID объединённой ревизии');
+    seen.add(item);
+  }
+  return [...seen];
+}
+
 export async function packDocumentPackage({
   doc,
   project = null,
@@ -377,6 +390,7 @@ export async function packDocumentPackage({
   preview = null,
   revisionId = globalThis.crypto?.randomUUID?.() || `rev-${Date.now()}`,
   parentRevisionId = null,
+  mergedRevisionIds = [],
   packageId = globalThis.crypto?.randomUUID?.() || `pkg-${Date.now()}`,
   now = new Date(),
   appVersion = '0.45',
@@ -496,6 +510,7 @@ export async function packDocumentPackage({
 
   const packedAt = (now instanceof Date ? now : new Date(now)).toISOString();
   const slideCount = Array.isArray(doc.slides) && doc.slides.length ? doc.slides.length : 1;
+  const merged = normalizeMergedRevisionIds(mergedRevisionIds, String(revisionId), parentRevisionId ? String(parentRevisionId) : null);
   const manifest = {
     format: PACKAGE_FORMAT,
     formatVersion: 1,
@@ -510,6 +525,7 @@ export async function packDocumentPackage({
     slideCount,
     revisionId: String(revisionId),
     parentRevisionId: parentRevisionId ? String(parentRevisionId) : null,
+    ...(merged.length && { mergedRevisionIds: merged }),
     createdAt: Number(doc.createdAt || 0),
     updatedAt: Number(doc.updatedAt || 0),
     packedAt,
@@ -601,6 +617,11 @@ function readJson(entries, name) {
 }
 
 function checkMetadata(m, doc, deps) {
+  if (m.mergedRevisionIds !== undefined) {
+    if (!Array.isArray(m.mergedRevisionIds) || !m.mergedRevisionIds.length)
+      throw Error('Некорректный список объединённых ревизий');
+    normalizeMergedRevisionIds(m.mergedRevisionIds, m.revisionId, m.parentRevisionId);
+  }
   if (m.docId !== doc.id || m.projectId !== (doc.projectId || '') || m.docType !== doc.type ||
       m.title !== (doc.title || '') || m.width !== doc.width || m.height !== doc.height ||
       m.slideCount !== (doc.slides?.length || 1) || m.createdAt !== Number(doc.createdAt || 0) ||

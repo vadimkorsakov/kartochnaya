@@ -23,8 +23,9 @@ import { createReplacementSession } from './backup/replace.mjs';
 import { createInstanceGuard } from './backup/instances.mjs';
 import { installBackupUI } from './backup/ui.mjs';
 import { packDocumentPackage, readDocumentFile, nativeFilename, shapeSections, PACKAGE_MIME, DEFAULT_LIMITS, MOBILE_LIMITS } from './cloud/package.mjs';
+import { applyCloudUpdateToLinked } from './cloud/google-drive/linked-local.mjs';
 import { importNativeCopy } from './storage/native-import.mjs';
-import { collectReferencedFontFaces, selectRestorePlan, executeSelectiveRestoreTransaction } from './backup/selective-restore.mjs';
+import { collectReferencedFontFaces, selectArchiveFonts, selectRestorePlan, executeSelectiveRestoreTransaction } from './backup/selective-restore.mjs';
 import { readWorkspaceSnapshot, createWorkspaceBarrier } from './backup/storage.mjs';
 import { openDatabase, runStoreRequest, runStoreTransaction } from './storage/indexeddb.mjs';
 import { listMarkerLibraryLimit, loadListMarkers, updateListMarkers } from './storage/list-marker-library.mjs';
@@ -6057,6 +6058,166 @@ const cloudLibraryHost={
  },
  copy:(decoded,projectId,signal,committed)=>importNative(null,projectId,{decoded,signal,committed}),
  finishCopies(){renderFonts();renderLibrary()},
+ tabSyncState(docId){
+  const tab=documentTabSession.tabs.find(t=>t.id===docId);
+  if(!tab)return {open:false,active:false,clean:false,hasUndoHistory:false,busyGesture:false};
+  const active=documentTabSession.activeId===tab.id;
+  const state=saveState(tab.id);
+  const currentDoc=active?app.doc:tab.doc;
+  const confirmed=active&&mobileTextGesture?mobileTextConfirmedDocument(currentDoc):currentDoc;
+  const busyGesture=active&&!!(app.editingId||app.drag||app.inkDraft||app.penDraft||app.cropMode||app.historyPreviewOriginal||app.mobileRichText);
+  const clean=!state.pending&&!state.error&&!busyGesture&&state.saved===JSON.stringify(confirmed);
+  const hasUndoHistory=(active?app.history.length:tab.view?.history?.length||1)>1;
+  return {open:true,active,clean,hasUndoHistory,busyGesture,doc:clone(confirmed),tabId:tab.id};
+ },
+ replaceOpenDoc(tabId,newDoc,{sessionFonts}={}){
+  const tab=documentTabSession.tabs.find(t=>t.id===tabId);
+  if(!tab)return false;
+  const active=documentTabSession.activeId===tabId;
+  const next=clone(newDoc);
+  next.id=tab.doc.id;
+  next.projectId=tab.doc.projectId;
+  ensureDocumentSlides(next);
+  ensureGroupData(next);
+  const maxSlide=Math.max(0,(next.slides?.length||1)-1);
+  const prevSlide=active?(app.doc?.activeSlideIndex??0):(tab.doc?.activeSlideIndex??0);
+  next.activeSlideIndex=Math.max(0,Math.min(prevSlide,maxSlide));
+  applySlideToRoot(next,next.activeSlideIndex);
+  if(sessionFonts){
+   const cloud=cloudTab(tabId);
+   if(cloud)cloud.fonts=sessionFonts;
+  }
+  const state=saveState(tabId);
+  clearTimeout(app.saveTimer);
+  state.saved=JSON.stringify(next);
+  state.error=null;
+  tab.doc=next;
+  if(!state.cloud)confirmDocument(clone(next));
+  if(active){
+   const sc=$('#stageScroller');
+   const keepZoom=app.zoom,keepLeft=sc.scrollLeft,keepTop=sc.scrollTop,keepPan={...stagePanRoom};
+   app.doc=next;
+   app.guides=next.rulers||[];
+   app.selected=null;app.selectedIds=[];app.selectedGroupIds=[];app.focusGroupId=null;
+   app.editingId=null;app.historyPreviewOriginal=false;
+   boundaryRememberDoc(next);
+   resetHistory();
+   $('#sizeLabel').textContent=`${next.width} × ${next.height} px`;
+   renderDocumentTabs();
+   setStagePanRoom(keepPan);
+   app.zoom=keepZoom;app.lastZoom=keepZoom;applyZoom();
+   sc.scrollLeft=keepLeft;sc.scrollTop=keepTop;
+   refreshLayers();refreshInspector();refreshMobileTools();renderSlideStrip();paint();renderRulers();refreshSaveStatus();
+  }else{
+   delete tab.view.history;
+   delete tab.view.historyNames;
+   delete tab.view.historyIndex;
+   delete tab.view.historyBase;
+   renderDocumentTabs();refreshSaveStatus();
+  }
+  return true;
+ },
+ async applyLinkedCloudUpdate(docId,decoded,headRow,scope,expectedBaseRevId,expectedDigest,{forceReplace=false,detachOnly=false,signal}={}){
+  await fontImports;
+  const existingFonts=await runStoreRequest(app.db,'fonts','readonly',s=>s.getAll());
+  existingFonts.forEach(normaliseFont);
+  const docCopy=clone(decoded.doc);
+  docCopy.id=docId;docCopy.projectId=headRow?.projectId||docCopy.projectId;
+  const readySystemFaces=await prepareSystemReferences(docCopy);
+  const selection=selectArchiveFonts(decoded.dependencies?.fonts||[],[docCopy],'needed',existingFonts,undefined,readySystemFaces);
+  const diagnostics={warnings:[],info:[]};
+  const {records,faces,replacements}=await prepareImportedFonts(selection.selected,[docCopy],existingFonts,diagnostics);
+  if(replacements?.size)for(const canvas of [docCopy,...(docCopy.slides||[])])for(const layer of canvas.elements){
+   if(layer.type!=='text')continue;
+   for(const style of [layer,...(layer.textRuns||[])])for(const field of ['font','fontFamily']){
+    const alias=typeof style[field]==='string'&&replacements.get(style[field].toLowerCase());
+    if(alias)style[field]=alias;
+   }
+  }
+  const deps=decoded.dependencies||{fonts:[],shapeCatalogEntries:[],listMarkers:[]};
+  if(detachOnly){
+   const targetProjectId=docCopy.projectId;
+   const projectName=headRow?.projectName||cloudLibraryHost.storage?.context?.projects?.get(targetProjectId)?.name||'Проект';
+   const newProject=app.projects.some(p=>p.id===targetProjectId)?null:
+    {id:targetProjectId,name:projectName,createdAt:Date.now(),updatedAt:Date.now(),cover:'',resources:[],resourceFolders:[],exportCounters:{}};
+   const res=await importNativeCopy(app.db,{...decoded,doc:docCopy},{
+    projectId:targetProjectId,newProject,
+    detach:doc=>({clientId:scope.clientId,accountId:scope.accountId,projectId:doc.projectId,docId:['local'],revisionId:doc.id,epoch:''}),
+    checkActive:()=>{},generateId:uid,
+    reservedIds:app.docs.flatMap(canvasGraphIds),prepareFonts:prepareImportedFonts,
+    readySystemFaces,fallbackShapes:shapeCatalogSnapshot(),
+   });
+   if(newProject)app.projects.push(newProject);
+   confirmDocument(res.doc);
+   app.fonts.push(...res.addedFonts);registerImportedFaces(res.faces);
+   if(res.shapeResult?.changed)applyShapeCatalog(res.shapeResult.sections);
+   if(res.markersResult?.changed){renderListMarkerLibrary(res.markersResult.markers);mobileListSettings.sync()}
+   renderFonts();
+   return res;
+  }
+  const result=await applyCloudUpdateToLinked(app.db,scope,docId,{
+   doc:docCopy,headRow,expectedBaseRevId,expectedDigest,forceReplace,
+   fontRecords:records,includeMarkers:!!deps.listMarkers?.length,
+   archiveMarkersRecord:{markers:deps.listMarkers||[]},
+   includeShapeCatalog:!!deps.shapeCatalogEntries?.length,
+   archiveShapeSections:shapeSections(deps.shapeCatalogEntries||[]),
+   fallbackShapes:shapeCatalogSnapshot(),generateId:uid,signal,
+  });
+  confirmDocument(clone(result.doc));
+  app.fonts.push(...result.addedFonts);registerImportedFaces(faces);
+  if(faces.length)await prepareSystemReferences(result.doc);
+  if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
+  if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
+  renderFonts();
+  this.replaceOpenDoc(docId,result.doc);
+  return result;
+ },
+ async createIndependentCopy(sec,copyTitle,project,signal){
+  const projectId=project.projectId;
+  const target=app.projects.find(p=>p.id===projectId);
+  if(sec.source==='device'&&!sec.dependencies){
+   const remapped=remapDocumentGraph(clone(sec.doc),uid,{reservedIds:app.docs.flatMap(canvasGraphIds)});
+   remapped.projectId=projectId;
+   remapped.title=copyTitle;
+   remapped.createdAt=remapped.updatedAt=Date.now();
+   if(target){
+    await dbOp('docs','readwrite',s=>s.put(remapped),signal);
+    confirmDocument(clone(remapped));
+   }
+   return {doc:remapped,local:!!target};
+  }
+  await fontImports;
+  const decoded=clone(sec.decoded||{doc:sec.doc,dependencies:sec.dependencies,warnings:[],fontWarnings:[]});
+  decoded.doc.title=copyTitle;
+  decoded.doc.projectId=projectId;
+  if(target){
+   const result=await importNativeCopy(app.db,decoded,{
+    projectId,checkActive:()=>{signal?.throwIfAborted();},generateId:uid,
+    reservedIds:app.docs.flatMap(canvasGraphIds),prepareFonts:prepareImportedFonts,
+    readySystemFaces:await prepareSystemReferences(decoded.doc),fallbackShapes:shapeCatalogSnapshot(),
+   });
+   confirmDocument(result.doc);
+   app.fonts.push(...result.addedFonts);registerImportedFaces(result.faces);
+   if(result.faces.length)await prepareSystemReferences(result.doc);
+   if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
+   if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
+   renderFonts();
+   return {doc:result.doc,decoded,local:true};
+  }
+  const remapped=remapDocumentGraph(decoded.doc,uid,{});
+  remapped.projectId=projectId;
+  remapped.title=copyTitle;
+  remapped.createdAt=remapped.updatedAt=Date.now();
+  return {doc:remapped,decoded:{...decoded,doc:remapped},local:false};
+ },
+ async renderSlidePreview(doc,slideIndex=0,size=360){
+  const cover=this.cover(doc,slideIndex);
+  await preparePNGCanvas(cover,app.fonts);
+  const canvas=document.createElement('canvas');
+  pngRendering=true;
+  try{drawBoardCanvas(canvas,cover,size)}finally{pngRendering=false}
+  return canvas;
+ },
 };
 let nativePickerProject;
 $('#projectNativeImportBtn').onclick=()=>{
@@ -6847,12 +7008,16 @@ function changeSlide(index,scrollToBoard=false){
  const d=app.doc;
  if(!d.slides[index])return;
  const changed=index!==d.activeSlideIndex;
+ const st=changed?saveState(d.id):null;
+ const cleanCloudView=!!(changed&&st?.cloud&&!st.pending&&!st.error&&app.history.length<=1&&
+  st.saved===JSON.stringify(mobileTextConfirmedDocument(d)));
  if(changed){
   finishSlideEditing();
   activateSeriesSlide(index);
+  if(cleanCloudView)st.saved=JSON.stringify(mobileTextConfirmedDocument(d));
  }
  // Retain shared zoom and pan across artboards.
- applyZoom();renderSlideStrip();if(scrollToBoard)seriesFocus(index);if(changed)saveSoon();
+ applyZoom();renderSlideStrip();if(scrollToBoard)seriesFocus(index);if(changed&&!cleanCloudView)saveSoon();
 }
 // Extend the scrollable workspace on demand. Space/hand dragging, trackpads and
 // touch scrolling can move every artboard completely out of view without hitting
@@ -7173,6 +7338,7 @@ function restoreDocumentTab(tab){
  app.guides=app.doc.rulers||[];
  app.lastZoom=app.zoom; // Do not apply the previous document's zoom anchor.
  ensureGroupData(app.doc);
+ if(!Object.hasOwn(view,'history'))resetHistory();
  $('#sizeLabel').textContent=`${app.doc.width} × ${app.doc.height} px`;
  $('#rulerTop').hidden=!app.showRulers;$('#rulerLeft').hidden=!app.showRulers;
  $('#toggleRulersBtn').classList.toggle('on',!!app.showRulers);

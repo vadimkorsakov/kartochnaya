@@ -1,5 +1,8 @@
 import { runStoreTransaction, runStoreRequest } from '../../storage/indexeddb.mjs';
 import { sha256Hex } from '../../exchange/sha256.mjs';
+import { mergePersonalListMarkers, mergeShapeCatalogs } from '../../backup/selective-restore.mjs';
+import { listMarkerLibraryKey } from '../../storage/list-marker-library.mjs';
+import { normaliseFont, sameFontData } from '../../render/font-resource.mjs';
 
 // The local document stays in docs (and in independent ZIP backups). Only
 // account-scoped metadata belongs in cloud_docs. A restore must never enqueue
@@ -71,4 +74,150 @@ export async function protectsOriginal(db,projectId,docId) {
   const keys = await runStoreRequest(db,'cloud_docs','readonly',s => s.getAllKeys());
   return keys.some(([, ,p,tag,id]) => p === projectId && Array.isArray(tag) &&
     tag[0] === 'state' && (!docId || id === docId));
+}
+
+const cleanBaseRow = row => {
+  if (!row) return null;
+  const { work, ...clean } = row;
+  return clean;
+};
+
+export async function applyCloudUpdateToLinked(db, scope, docId, {
+  doc,
+  headRow,
+  expectedBaseRevId = undefined,
+  expectedDigest = undefined,
+  forceReplace = false,
+  fontRecords = [],
+  includeMarkers = false,
+  archiveMarkersRecord = null,
+  includeShapeCatalog = false,
+  archiveShapeSections = null,
+  fallbackShapes = null,
+  generateId = null,
+  signal,
+}) {
+  const { clientId, accountId } = scope;
+  const projectId = headRow.projectId;
+  const stateKey = [clientId, accountId, projectId, ['state'], docId];
+  const updatedDoc = { ...structuredClone(doc), id: docId, projectId };
+  const nextDigest = signature(updatedDoc);
+  const base = cleanBaseRow(headRow);
+  let nextState, markersResult = null, shapeResult = null, addedFonts = [], failure;
+  signal?.throwIfAborted();
+
+  await runStoreTransaction(db, ['docs', 'cloud_docs', 'fonts', 'settings'], 'readwrite', access => {
+    const docsTable = access('docs');
+    const cloudTable = access('cloud_docs');
+    const fontsTable = access('fonts');
+    const settingsTable = access('settings');
+    const failTx = error => {
+      failure ||= error;
+      try { docsTable.transaction.abort(); } catch {}
+    };
+
+    const existingDocReq = docsTable.get(docId);
+    const stateReq = cloudTable.get(stateKey);
+    const fontsReq = fontsTable.getAll();
+    const markersReq = includeMarkers && archiveMarkersRecord ? settingsTable.get(listMarkerLibraryKey) : null;
+    const shapesReq = includeShapeCatalog && Array.isArray(archiveShapeSections) ? settingsTable.get('shapes-v1') : null;
+
+    let remaining = 3 + (markersReq ? 1 : 0) + (shapesReq ? 1 : 0);
+    let existingDoc, existingRecord, liveFonts, liveMarkers, liveShapes;
+
+    const finish = () => {
+      try {
+        signal?.throwIfAborted();
+        const old = existingRecord?.value;
+        if (!forceReplace) {
+          if (!old?.linked || old.dirty || old.pending || old.conflict ||
+              (expectedBaseRevId !== undefined && old.base?.revisionId !== expectedBaseRevId) ||
+              (expectedDigest !== undefined && (!existingDoc || signature(existingDoc) !== expectedDigest))) {
+            throw Object.assign(Error('Документ изменился на устройстве во время обновления.'), { conflict: true, userMessage: true });
+          }
+        }
+        if (fontRecords.length) {
+          const normalized = liveFonts.map(f => normaliseFont({ ...f }));
+          const slotOf = f => {
+            const n = normaliseFont({ ...f });
+            return JSON.stringify([String(n.family || '').toLowerCase(), String(n.weight || 400), String(n.style || 'normal').toLowerCase()]);
+          };
+          const bySlot = new Map();
+          for (const f of normalized) {
+            const k = slotOf(f);
+            if (!bySlot.has(k)) bySlot.set(k, []);
+            bySlot.get(k).push(f);
+          }
+          for (const font of fontRecords) {
+            const matches = bySlot.get(slotOf(font)) || [];
+            if (matches.some(existing => sameFontData(existing, font))) continue;
+            addedFonts.push(font);
+            fontsTable.put(font);
+          }
+        }
+        if (markersReq) {
+          markersResult = mergePersonalListMarkers(liveMarkers, archiveMarkersRecord);
+          if (markersResult.changed) settingsTable.put({ key: listMarkerLibraryKey, markers: markersResult.markers });
+        }
+        if (shapesReq) {
+          shapeResult = mergeShapeCatalogs(liveShapes ?? (fallbackShapes && { sections: fallbackShapes }), archiveShapeSections, [updatedDoc], { generateId });
+          if (shapeResult.changed) settingsTable.put({ key: 'shapes-v1', sections: shapeResult.sections });
+        }
+        docsTable.put(updatedDoc);
+        cloudTable.delete([clientId, accountId, projectId, ['draft'], docId]);
+        cloudTable.delete([clientId, accountId, projectId, ['outbox'], docId]);
+        cloudTable.delete([clientId, accountId, projectId, ['local'], docId]);
+        nextState = {
+          ...(old || {}),
+          base,
+          linked: true,
+          dirty: false,
+          pending: null,
+          conflict: false,
+          error: false,
+          summary: null,
+          epoch: base.epoch || old?.epoch || '',
+          generation: (old?.generation || 0) + 1,
+          digest: nextDigest,
+          lastAccessedAt: Date.now(),
+        };
+        cloudTable.put({ clientId, accountId, projectId, docId: ['state'], revisionId: docId, value: nextState });
+      } catch (error) {
+        failTx(error);
+      }
+    };
+
+    const onSuccess = setter => event => {
+      setter(event.target.result);
+      if (--remaining === 0) finish();
+    };
+    existingDocReq.onsuccess = onSuccess(v => { existingDoc = v; });
+    stateReq.onsuccess = onSuccess(v => { existingRecord = v; });
+    fontsReq.onsuccess = onSuccess(v => { liveFonts = v || []; });
+    if (markersReq) markersReq.onsuccess = onSuccess(v => { liveMarkers = v; });
+    if (shapesReq) shapesReq.onsuccess = onSuccess(v => { liveShapes = v; });
+  }).catch(error => { throw failure || error; });
+
+  if (failure) throw failure;
+  return { doc: updatedDoc, state: nextState, addedFonts, markersResult, shapeResult };
+}
+
+export async function detachLinkedLocal(db, scope, projectId, docId, epoch = '', signal) {
+  const { clientId, accountId } = scope;
+  const range = prefix => IDBKeyRange.bound(prefix, [...prefix, []], false, true);
+  signal?.throwIfAborted();
+  await runStoreTransaction(db, ['cloud_docs', 'cloud_catalog', 'cloud_thumbs'], 'readwrite', access => {
+    const cloud = access('cloud_docs');
+    for (const tag of ['state', 'draft', 'outbox']) cloud.delete([clientId, accountId, projectId, [tag], docId]);
+    cloud.delete(range([clientId, accountId, projectId, docId]));
+    cloud.put({ clientId, accountId, projectId, docId: ['local'], revisionId: docId, epoch: epoch || '' });
+    access('cloud_catalog').delete(range([clientId, accountId, projectId, docId]));
+    const cursor = access('cloud_thumbs').openCursor(range([clientId, accountId]));
+    cursor.onsuccess = () => {
+      const c = cursor.result;
+      if (!c) return;
+      if (c.value.projectId === projectId && c.value.docId === docId) c.delete();
+      c.continue();
+    };
+  });
 }

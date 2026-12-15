@@ -238,22 +238,65 @@ async function startupWrite(store,record){try{await dbOp(store,'readwrite',s=>s.
 async function loadAll(){
  try{app.docs=await dbOp('docs','readonly',s=>s.getAll())||[]}catch(error){startupReadFailure(error)}
  try{app.projects=await dbOp('projects','readonly',s=>s.getAll())||[]}catch(error){startupReadFailure(error)}
- if(!app.db)for(const d of app.docs)if(d.projectId&&!app.projects.some(p=>p.id===d.projectId))app.projects.push({id:d.projectId,name:'Проект · только в памяти',cover:'',resources:[],exportCounters:{}});
- if(!app.projects.length&&(newWorkspace||!app.db||app.docs.length)){const first={id:uid(),name:'Мой проект',cover:'',resources:[],exportCounters:{},createdAt:Date.now(),updatedAt:Date.now()};await startupWrite('projects',first);app.projects.push(first)}
- const fallback=app.projects[0];
- for(const d of app.docs){if(!d.projectId||!app.projects.some(p=>p.id===d.projectId)){const record={...d,projectId:fallback.id};if(await startupWrite('docs',record))d.projectId=fallback.id}}
+ const known=new Set(app.projects.map(p=>p.id));
+ const recover=(id,name)=>({id,name,cover:'',resources:[],resourceFolders:[],exportCounters:{},createdAt:Date.now(),updatedAt:Date.now()});
+ if(!known.size&&!app.docs.length&&(newWorkspace||!app.db)){
+  const first=recover(uid(),'Мой проект');
+  await startupWrite('projects',first);app.projects.push(first);
+ }
+ // Recover a missing parent under its original ID. Only legacy documents
+ // without any project identity need a newly allocated recovery ID.
+ let legacyId;
+ for(const d of app.docs){
+  const id=d.projectId||(legacyId||=uid());
+  if(!known.has(id)){
+   const parent=recover(id,'Восстановленный проект');
+   if(app.db&&!await startupWrite('projects',parent))continue;
+   app.projects.push(parent);known.add(id);
+  }
+  if(!d.projectId&&await startupWrite('docs',{...d,projectId:id}))d.projectId=id;
+ }
  let remembered='';try{remembered=localStorage.getItem('kartochnaya_current_project')||''}catch(e){}
- app.currentProjectId=app.projects.some(p=>p.id===remembered)?remembered:fallback?.id||null;
+ app.currentProjectId=app.projects.some(p=>p.id===remembered)?remembered:app.projects.at(0)?.id||null;
  await loadShapeCatalog();
  try{app.fonts=await dbOp('fonts','readonly',s=>s.getAll())||[]}catch(error){startupReadFailure(error)}
  for(const f of app.fonts)await loadFontFace(f);
  await loadBundledRoboto();
 }
-function currentProject(){return app.projects.find(p=>p.id===app.currentProjectId)||app.projects[0]}
-async function persistProject(p){if(p.id===deletingProjectId||deletedProjectIds.has(p.id))throw Error('Проект удаляется или уже удалён');p.updatedAt=Date.now();await dbOp('projects','readwrite',store=>store.put(clone(p)))}
-async function persistProjectForUI(p){try{await persistProject(p);return true}catch(error){console.warn('Проект не сохранён:',error);return false}}
+function availableProjects(){return cloudLibraryHost.storage?.projects()||app.projects}
+function currentProject(){return availableProjects().find(p=>p.id===app.currentProjectId)}
+async function ensureProject(id){
+ const project=availableProjects().find(p=>p.id===id);
+ if(!project||deletingProjectId===id||deletedProjectIds.has(id))throw Error('Проект недоступен. Проверь выбранный аккаунт и проект.');
+ if(!app.projects.includes(project)){
+  const storage=cloudLibraryHost.storage;
+  await workspaceBarrier.track(storage.materializeProject(project),{store:'projects',write:true});
+  if(!app.projects.includes(project))app.projects.push(project);
+ }
+ return project;
+}
+async function persistProject(p){
+ if(p.id===deletingProjectId||deletedProjectIds.has(p.id))throw Error('Проект удаляется или уже удалён');
+ p.updatedAt=Date.now();
+ const prior=availableProjects().find(project=>project.id===p.id);
+ if(prior){
+  await ensureProject(p.id);
+  if((prior.name!==p.name||prior.cover!==p.cover)&&await cloudLibraryHost.storage?.editMetadata(p,prior))return;
+ }
+ await dbOp('projects','readwrite',store=>store.put(clone(p)));
+}
+async function persistProjectForUI(p){
+ try{await persistProject(p);return true}
+ catch(error){console.warn('Проект не сохранён:',error);toast('Не удалось сохранить проект. Проверь хранилище и выбранный аккаунт.');return false}
+}
 function projectDocs(pid=app.currentProjectId){return app.docs.filter(d=>d.projectId===pid)}
-function useProjectId(id){if(!app.projects.some(p=>p.id===id))return;app.resourceFolderId=null;app.currentProjectId=id;try{localStorage.setItem('kartochnaya_current_project',id)}catch(e){}renderDocumentTabs();const badge=$('#homeProjectBadge');if(badge)badge.textContent=currentProject()?.name||'Проекты'}
+function useProjectId(id){
+ if(id&&!availableProjects().some(p=>p.id===id))return false;
+ app.resumeAfterRestore=null;app.resourceFolderId=null;app.currentProjectId=id||null;
+ try{if(id)localStorage.setItem('kartochnaya_current_project',id);else localStorage.removeItem('kartochnaya_current_project')}catch(e){}
+ renderDocumentTabs();const badge=$('#homeProjectBadge');if(badge)badge.textContent=currentProject()?.name||'Проекты';
+ return true;
+}
 
 function weightLabel(weight,style=''){
  const labels={100:'Thin',200:'ExtraLight',300:'Light',400:'Regular',500:'Medium',600:'SemiBold',700:'Bold',800:'ExtraBold',900:'Black'};
@@ -887,7 +930,7 @@ function renderMobilePane(){const root=$('#inspectorContent'),es=picked(),e=es[0
 }
 // Only a byte-matching confirmed input may establish a display-equivalence key.
 // Normalization below prepares memory; it must not rewrite an old stored record.
-function setDoc(d){if(blockMobileRichTextAction())return;mobileTextFinishGesture();const stored=app.docs.find(rec=>rec.id===d.id),fromStorage=app.db&&stored&&JSON.stringify(stored)===JSON.stringify(d);mobileLayerChoice.clear();mobileLayerMulti=false;closeMobileLayerMenu();app.maskEditId=null;inkStop();ensureDocumentSlides(d);applySlideToRoot(d,d.activeSlideIndex);app.handTool=false;app.spaceDown=false;if(!d.projectId)d.projectId=app.currentProjectId;if(d.projectId&&d.projectId!==app.currentProjectId)useProjectId(d.projectId);app.penDraft=null;app.penEditId=null;app.penNode=-1;app.penTool=false;app.marqueeTool=false;app.insertTool=null;toolDockState();$('#penHint').classList.add('hidden');$('#stageScroller').classList.remove('pen-mode');ensureGroupData(d);app.doc=d;boundaryRememberDoc(d);app.pixelSelection=null;app.pixelDraft=null;app.polyDraft=null;app.selectedGroupIds=[];app.focusGroupId=null;app.selected=null;app.selectedIds=[];app.guides=[];app.cropMode=false;$('.stage-column').classList.remove('crop-active');$('#stageViewport').style.padding='';app.lastZoom=null;app.editingId=null;app.mobileLayersOpen=false;$('#mobileLayersSheet').classList.remove('open');hideInspector();resetHistory();renderDocumentTabs();$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;refreshLayers();refreshInspector();refreshMobileTools();fitCanvas();renderSlideStrip();const state=saveState(d.id);if((fromStorage||state.cloud)&&!state.pending&&!state.error){state.saved=JSON.stringify(d);refreshSaveStatus()}else saveSoon()}
+function setDoc(d){if(blockMobileRichTextAction())return;mobileTextFinishGesture();const stored=app.docs.find(rec=>rec.id===d.id),fromStorage=app.db&&stored&&JSON.stringify(stored)===JSON.stringify(d);mobileLayerChoice.clear();mobileLayerMulti=false;closeMobileLayerMenu();app.maskEditId=null;inkStop();ensureDocumentSlides(d);applySlideToRoot(d,d.activeSlideIndex);app.handTool=false;app.spaceDown=false;if(!d.projectId)d.projectId=app.currentProjectId;if(d.projectId&&d.projectId!==app.currentProjectId&&!useProjectId(d.projectId))useProjectId(null);app.penDraft=null;app.penEditId=null;app.penNode=-1;app.penTool=false;app.marqueeTool=false;app.insertTool=null;toolDockState();$('#penHint').classList.add('hidden');$('#stageScroller').classList.remove('pen-mode');ensureGroupData(d);app.doc=d;boundaryRememberDoc(d);app.pixelSelection=null;app.pixelDraft=null;app.polyDraft=null;app.selectedGroupIds=[];app.focusGroupId=null;app.selected=null;app.selectedIds=[];app.guides=[];app.cropMode=false;$('.stage-column').classList.remove('crop-active');$('#stageViewport').style.padding='';app.lastZoom=null;app.editingId=null;app.mobileLayersOpen=false;$('#mobileLayersSheet').classList.remove('open');hideInspector();resetHistory();renderDocumentTabs();$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;refreshLayers();refreshInspector();refreshMobileTools();fitCanvas();renderSlideStrip();const state=saveState(d.id);if((fromStorage||state.cloud)&&!state.pending&&!state.error){state.saved=JSON.stringify(d);refreshSaveStatus()}else saveSoon()}
 function layerSelectionForHistory(){return {ids:[...app.selectedIds],groups:[...(app.selectedGroupIds||[])],focus:app.focusGroupId||null,isolation:app.groupIsolation||null}}
 function rememberLayerSelection(){if(app.history[app.historyIndex]){const state=JSON.parse(app.history[app.historyIndex]);state.layerSelection=layerSelectionForHistory();app.history[app.historyIndex]=JSON.stringify(state)}}
 function restoreLayerSelection(state){const ids=new Set(app.doc.elements.map(e=>e.id)),groups=new Set(app.doc.groups.map(g=>g.id));app.selectedIds=(state?.ids||[]).filter(id=>ids.has(id));app.selected=app.selectedIds.length===1?app.selectedIds[0]:null;app.selectedGroupIds=(state?.groups||[]).filter(id=>groups.has(id));app.focusGroupId=groups.has(state?.focus)?state.focus:null;app.groupIsolation=ids.has(state?.isolation)?state.isolation:null}
@@ -958,9 +1001,10 @@ function refreshSaveStatus(){
  const state=saveState(app.doc.id);
  $('#saveStatus').textContent=!app.db?'Хранение недоступно · сохранение не подтверждено':state.error?'Ошибка сохранения · не закрывай приложение':!state.pending&&state.saved===JSON.stringify(mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc)?'Сохранено на этом устройстве':'Сохраняем…';
 }
-function writeLocalDocument(rec,signal){
+async function writeLocalDocument(rec,signal){
  const local=()=>dbOp('docs','readwrite',s=>s.put(rec),signal);
  if(typeof cloudLibraryHost==='undefined'||!cloudLibraryHost.storage||!workspaceInstances.writable()||replacementSealed)return local();
+ if(!app.projects.some(p=>p.id===rec.projectId))await ensureProject(rec.projectId);
  return workspaceBarrier.track(cloudLibraryHost.storage.write(rec,signal,local),{store:'docs',write:true});
 }
 function confirmDocument(rec){const i=app.docs.findIndex(x=>x.id===rec.id);if(i<0)app.docs.push(rec);else app.docs[i]=rec}
@@ -4886,7 +4930,7 @@ let seriesExportContext=null,pngExportBusy=false,pngRendering=false;
 // and active-slide synchronization operate only on this detached copy.
 function pngExportContext(){
  const d=mobileTextConfirmedDocument(app.doc);ensureDocumentSlides(d);syncCurrentSlide(d);
- const project=app.projects.find(p=>p.id===d.projectId)||currentProject();
+ const project=availableProjects().find(p=>p.id===d.projectId);
  return {...pngSnapshot(d,project?.name),project};
 }
 function pngSnapshot(doc,projectName){
@@ -4954,6 +4998,7 @@ async function buildFigmaPackage(signal, allSlides, source){
 }
 
 async function saveFigmaDocuments(target,documents,initial,signal,begin){
+ if(!app.projects.some(p=>p.id===target.id))await ensureProject(target.id);
  const checkCurrent=()=>{
   const context=figmaContext();
   if(signal.aborted)exchangeFail('operation.cancelled','');
@@ -4999,7 +5044,7 @@ async function saveFigmaDocuments(target,documents,initial,signal,begin){
 }
 
 const figmaExchange=installFigmaExchange({
- getProjects:()=>app.projects, getFonts:figmaFontRecords, getProjectId:()=>app.currentProjectId,
+ getProjects:availableProjects, getFonts:figmaFontRecords, getProjectId:()=>app.currentProjectId,
  systemFonts:figmaSystemFonts,
  getContext:figmaContext, getReservedIds:()=>[...app.docs,...documentTabSession.tabs.map(tab=>tab.doc)].flatMap(canvasGraphIds),
  canImport:()=>!projectImportBlocked(),
@@ -5220,7 +5265,7 @@ function exportJSON(source=app.doc){
 function exportProjectDocuments(id){
  const records=new Map(projectDocs(id).map(doc=>[doc.id,clone(doc)]));
  for(const tab of documentTabSession.tabs){
-  if(tab.doc.projectId!==id)continue;
+  if(tab.doc.projectId!==id||cloudTab(tab.id))continue;
   const source=tab.doc===app.doc&&documentTabSession.activeId===tab.id?tab.doc:prepareDocumentClose(tab);
   const snapshot=mobileTextConfirmedDocument(source);
   syncCurrentSlide(snapshot);
@@ -5233,7 +5278,9 @@ async function exportProjectBackup({projectId=app.currentProjectId,emergency=fal
  if(emergency){if(!confirm('Аварийная копия содержит доступные данные из памяти. Полнота сохранения не гарантируется'))return}
  else if(app.doc?.projectId===projectId&&!await flushSave())return;
  try{
- const project=app.projects.find(entry=>entry.id===projectId);if(!project)throw Error('Выбранный проект недоступен');
+ const project=availableProjects().find(entry=>entry.id===projectId);if(!project)throw Error('Выбранный проект недоступен');
+ if(!emergency&&cloudLibraryHost.storage?.rows().some(r=>r.projectId===projectId&&!r.local)&&
+    !confirm('JSON проекта включает только локальные документы. Облачные документы можно экспортировать по одному. Продолжить?'))return;
  const documents=exportProjectDocuments(projectId),projectSnapshot=clone(project),shapeCatalog=shapeCatalogSnapshot();
  const {fonts,warning}=await exportProjectFonts(documents);
  const archive={format:'kartochnaya-project-v1',version:'0.19',exportedAt:new Date().toISOString(),project:projectSnapshot,documents,shapeCatalog,fonts};
@@ -5361,7 +5408,7 @@ async function zipOriginal_importJSON(file,projectId){
   if(payload.format==='kartochnaya-workspace-v1'){await importWorkspaceBackup(payload);return}
   if(payload.format==='kartochnaya-project-v1'){await importProjectBackup(payload);return}
   if(projectOperation)throw Error('Дождись завершения операции с проектами');
-  if(!app.projects.some(project=>project.id===projectId))throw Error('Выбранный проект недоступен');
+  await ensureProject(projectId);
   const d=payload.document||payload;
   if(!Array.isArray(d.elements)||!d.width||!d.height)throw Error('Неверный формат JSON КАРТОЧНОЙ');
   if(d.width>5000||d.height>5000)throw Error('Холст больше 5000 px');
@@ -5384,27 +5431,29 @@ async function zipOriginal_importJSON(file,projectId){
   toast(invalidMarkers||invalidTypography||fontDiagnostics.warnings.length?'Документ импортирован · часть настроек текста или шрифтов пропущена':'Документ импортирован');
  }catch(e){console.error(e);toast('Ошибка: '+e.message)}
 }
-async function storeNewDocument(doc){cloudLibraryHost.storage?.created(doc);try{await writeLocalDocument(clone(doc))}catch(error){return false}app.docs.push(clone(doc));app.filter=doc.type;renderLibrary();toast(doc.type==='card'?'Карточка добавлена в список':'Копия добавлена в список');return true}
+async function storeNewDocument(doc){
+ try{await ensureProject(doc.projectId)}catch(error){toast(error.message);return false}
+ cloudLibraryHost.storage?.created(doc);try{await writeLocalDocument(clone(doc))}catch(error){toast('Документ не сохранён. Проверь доступ к хранилищу.');return false}app.docs.push(clone(doc));app.filter=doc.type;renderLibrary();toast(doc.type==='card'?'Карточка добавлена в список':'Копия добавлена в список');return true}
 async function makeCardFrom(template){const fromEditor=!homeVisible()&&app.doc?.id===template.id;
  if(!await flushSave())return;const source=app.docs.find(d=>d.id===template.id)||template;
  const cloud=cloudTab(source.id);
  if(cloud){
   try{
-   const target=app.currentProjectId,origin=cloudLibraryHost.storage?.context;
+   const target=cloud.projectId,origin=cloudLibraryHost.storage?.context;
    const packed=await cloud.export(clone(source));
    const decoded=await readDocumentFile(new Blob([packed.bytes]),nativeLimits(),checkNativeImage);
-   if(app.doc!==source||target!==app.currentProjectId||homeVisible())return;
+   if(app.doc?.id!==source.id||target!==app.currentProjectId||homeVisible())return;
    decoded.doc=createCardFromTemplate(decoded.doc,target);
    await importNative(null,target,{decoded,signal:new AbortController().signal,origin});
   }catch(error){toast('Не удалось создать карточку. '+error.message)}
   return;
  }
- const doc=createCardFromTemplate(source,source.projectId||app.currentProjectId);
+ const doc=createCardFromTemplate(source,source.projectId);
  if(!await storeNewDocument(doc))return;
  // Keep the source template open in its tab; do not unexpectedly navigate away
  // if the user switched documents during the asynchronous save.
  if(fromEditor&&!homeVisible()&&app.doc?.id===template.id)openDocumentTab(doc)}
-async function duplicateDoc(source){if(!await flushSave())return;const doc=cloneDocumentGraph(source);doc.projectId=source.projectId||app.currentProjectId;doc.title=source.title+' · копия';if(doc.type==='card')doc.hasCustomName=true;doc.createdAt=doc.updatedAt=Date.now();
+async function duplicateDoc(source){if(!await flushSave())return;const doc=cloneDocumentGraph(source);doc.projectId=source.projectId;doc.title=source.title+' · копия';if(doc.type==='card')doc.hasCustomName=true;doc.createdAt=doc.updatedAt=Date.now();
  ensureDocumentSlides(doc);applySlideToRoot(doc,0);
  if(!await storeNewDocument(doc))return;if(!homeVisible())toast('Копия создана. Открой её из рабочего пространства.')}
 async function removeDoc(source){if(cloudLibraryHost.storage&&!await cloudLibraryHost.storage.canDelete(source.projectId,source.id))return;if(!confirm(`Удалить «${source.title}»? Это действие нельзя отменить.`))return;if(app.doc?.id===source.id&&!await flushSave())return;if(!await closeDocumentTab(source.id))return;try{await dbOp('docs','readwrite',s=>s.delete(source.id))}catch(error){return}app.docs=app.docs.filter(d=>d.id!==source.id);if(app.doc?.id===source.id){app.doc=null}renderDocumentTabs();renderLibrary()}
@@ -5427,7 +5476,7 @@ function showHome(section='workspace'){
  $('#homeProjectBadge').textContent=currentProject()?.name||'Проекты';
  if(section==='workspace')renderLibrary();
  if(section==='fonts')renderFonts();
- if(section==='export')renderHomeExport();
+ if(section==='export'){homeTransferProject.value='';renderHomeExport()}
  if(section==='settings')renderHomeSettings();
  $('#homeMain').scrollTop=0;
 }
@@ -5443,7 +5492,7 @@ const libraryIcons={
 function libraryIcon(name){return `<svg aria-hidden="true" viewBox="0 0 24 24">${libraryIcons[name]}</svg>`}
 function libraryAction(name,title,act,kind='projectact',danger=false){return `<button type="button" class="card-action${danger?' danger':''}" data-${kind}="${act}" title="${html(title)}" aria-label="${html(title)}">${libraryIcon(name)}</button>`}
 
-function resourceFolders(project=currentProject()){project.resourceFolders||=[];return project.resourceFolders}
+function resourceFolders(project=currentProject()){if(!project)return [];project.resourceFolders||=[];return project.resourceFolders}
 function resourceFolderPath(folderId=app.resourceFolderId,project=currentProject()){
  const folders=resourceFolders(project),path=[];const seen=new Set();let id=folderId;while(id&&!seen.has(id)){seen.add(id);const f=folders.find(f=>f.id===id);if(!f)break;path.unshift(f);id=f.parentId||null}return path;
 }
@@ -5491,12 +5540,14 @@ async function deleteResourceFolder(id){const p=currentProject(),folder=resource
 function renderLibrary(){
  if(homeExportVisible())renderHomeExport();
  const p=currentProject();
- $('#libraryDialog').classList.toggle('no-local-project',!p);
+ $('#libraryDialog').classList.toggle('no-local-project',!p&&!cloudLibraryHost.storage);
  $('#homeEditorBtn').disabled=!p;
- if(!p&&!cloudLibraryHost.storage)return;
- if(!p){cloudLibraryHost.storage.render(app.filter,'grid');return}
- const grid=$('#projectGrid');if(!Array.isArray(p.resourceFolders))p.resourceFolders=[];if(app.resourceFolderId&&!p.resourceFolders.some(f=>f.id===app.resourceFolderId))app.resourceFolderId=null;
- const heading=$('#activeProjectName');if(heading)heading.textContent=p.name;
+ if(!p&&!cloudLibraryHost.storage){
+  $('#projectChooser').replaceChildren();$('#projectGrid').replaceChildren();return;
+ }
+ if(!p&&cloudLibraryHost.storage&&app.filter==='resource')app.filter='all';
+ const grid=$('#projectGrid');if(p&&!Array.isArray(p.resourceFolders))p.resourceFolders=[];if(app.resourceFolderId&&!p?.resourceFolders.some(f=>f.id===app.resourceFolderId))app.resourceFolderId=null;
+ const heading=$('#activeProjectName');if(heading)heading.textContent=p?.name||'';
  if(!cloudLibraryHost.storage)$('#projectChooser').innerHTML=app.projects.map(project=>`<button type="button" class="project-choice ${project.id===app.currentProjectId?'active':''}" data-switch-project="${project.id}" title="${html(project.name)}" aria-current="${project.id===app.currentProjectId?'true':'false'}"><span class="project-choice-cover">${project.cover?`<img src="${project.cover}" alt="" loading="lazy">`:`<span class="project-initial">${html(project.name.slice(0,1).toUpperCase())}</span>`}</span><span class="project-choice-name">${html(project.name)}</span></button>`).join('');
  $$('.project-tabs .tab').forEach(x=>x.classList.toggle('active',x.dataset.filter===app.filter));
  $('#docLibraryActions').classList.toggle('hidden',app.filter==='resource');
@@ -5581,7 +5632,7 @@ async function createProject(){
  const button=$('#createProjectBtn');button.disabled=true;
  try{
   // Existing project names are retained; choose the first free default name.
-  const taken=new Set(app.projects.map(p=>(p.name||'').trim().toLocaleLowerCase('ru')));
+  const taken=new Set(availableProjects().map(p=>(p.name||'').trim().toLocaleLowerCase('ru')));
   let index=1;while(taken.has('проект '+index))index++;
   const name='Проект '+index;
   if(!await flushSave())return;
@@ -5593,7 +5644,7 @@ async function createProject(){
   app.filter='template';renderLibrary();toast('Проект создан');
  }finally{creatingProject=false;button.disabled=false}
 }
-async function switchProject(id){if(id===app.currentProjectId)return;useProjectId(id);app.filter='template';renderLibrary();toast('Проект переключён');}
+async function switchProject(id){app.resumeAfterRestore=null;if(id===app.currentProjectId)return;useProjectId(id);app.filter='template';renderLibrary();toast('Проект переключён');}
 async function zipOriginal_addProjectResources(files,p,folderId){
  if(!p||!files.length)return;
  const prepared=[],failed=[];
@@ -5606,7 +5657,7 @@ async function zipOriginal_addProjectResources(files,p,folderId){
    prepared.push({id:uid(),name:file.name,src:image.src,folderId,createdAt:Date.now(),width:image.width,height:image.height});
   }catch{failed.push(file.name)}
  }
- if(!app.projects.includes(p)||folderId&&!resourceFolders(p).some(folder=>folder.id===folderId)){
+ if(!availableProjects().includes(p)||folderId&&!resourceFolders(p).some(folder=>folder.id===folderId)){
   toast('Проект или папка изменились. Выбери место назначения и повтори импорт');return;
  }
  const resources=[...(p.resources||[])],existing=new Set(resources.filter(asset=>asset.folderId===folderId||!asset.folderId&&!folderId)
@@ -5767,15 +5818,22 @@ function transferOptions(select,records,placeholder){
  select.value=records.some(record=>record.id===previous)?previous:'';
  select.disabled=!records.length;
 }
+const remoteTransferRows=new Map();
 function renderHomeTransferDocuments(){
- const documents=homeTransferProject.value?projectDocs(homeTransferProject.value):[];
+ const projectId=homeTransferProject.value,documents=projectId?projectDocs(projectId):[];
+ remoteTransferRows.clear();
+ if(projectId)for(const row of cloudLibraryHost.storage?.rows()||[]){
+  if(row.projectId!==projectId||row.local||!row.remote||row.conflict)continue;
+  remoteTransferRows.set(row.docId,row);
+  documents.push({id:row.docId,title:row.title,type:row.docType});
+ }
  transferOptions(homeTransferDocument,documents.map(doc=>({
   id:doc.id,name:(doc.title||'Без названия')+(doc.type==='card'?' · Карточка':' · Шаблон'),
  })),documents.length?'Выбери документ':'Нет документов');
  updateHomeTransferActions();
 }
 function renderHomeExport(){
- transferOptions(homeTransferProject,app.projects,'Выбери проект');
+ transferOptions(homeTransferProject,availableProjects(),'Выбери проект');
  homeTransferProject.options[0].disabled=true;
  if(!homeTransferProject.value)homeTransferProject.value=app.currentProjectId;
  renderHomeTransferDocuments();
@@ -5783,6 +5841,7 @@ function renderHomeExport(){
 function updateHomeTransferActions(){
  for(const button of $$('[data-needs-document]'))button.disabled=!homeTransferDocument.value;
  for(const button of $$('[data-needs-project]'))button.disabled=!homeTransferProject.value;
+ if(remoteTransferRows.has(homeTransferDocument.value))$('#homeFigmaExportBtn').disabled=true;
 }
 function selectedTransferDocument(){
  const id=homeTransferDocument.value,projectId=homeTransferProject.value;
@@ -5801,7 +5860,14 @@ function exportFigma(source){
 homeTransferProject.onchange=renderHomeTransferDocuments;
 homeTransferDocument.onchange=updateHomeTransferActions;
 $('#homeFigmaExportBtn').onclick=()=>exportFigma(selectedTransferDocument());
-$('#homeJsonExportBtn').onclick=()=>exportJSON(selectedTransferDocument());
+function exportTransferDocument(format,local){
+ const row=remoteTransferRows.get(homeTransferDocument.value);
+ if(row&&row.projectId===homeTransferProject.value)return cloudLibraryHost.storage.exportRow(row,format);
+ const doc=selectedTransferDocument();
+ if(!doc)return toast('Выбери доступный документ');
+ return local(doc);
+}
+$('#homeJsonExportBtn').onclick=()=>exportTransferDocument('json',exportJSON);
 $('#homeProjectJsonExportBtn').onclick=()=>exportProjectBackup({projectId:homeTransferProject.value});
 $('#projectFigmaImportBtn').onclick=()=>figmaExchange.chooseFile(homeTransferProject.value);
 
@@ -5860,16 +5926,17 @@ async function checkNativeImage(bytes,type){
 async function importNative(file,projectId,cloud){
  if(projectImportBlocked()||blockMobileRichTextAction())return;
  if($('#figmaExchangeDialog').open){toast('Заверши импорт из Figma');return}
- const project=app.projects.find(p=>p.id===projectId),home=homeVisible();
+ const project=availableProjects().find(p=>p.id===projectId),home=homeVisible();
  const checkActive=()=>{
   cloud?.signal.throwIfAborted();
-  if(!project||!app.projects.includes(project)||deletingProjectId===projectId||deletedProjectIds.has(projectId)||
+  if(!project||!availableProjects().includes(project)||deletingProjectId===projectId||deletedProjectIds.has(projectId)||
     replacementSealed||replacementFrozen||!workspaceInstances.writable()||homeVisible()!==home)
    throw Error('Выбранный проект недоступен. Повтори импорт');
  };
  projectOperation=true;
  try{
   await workspaceBarrier.track((async()=>{
+   await ensureProject(projectId);
    checkActive();
    const decoded=cloud?.decoded||await readDocumentFile(file,nativeLimits(),checkNativeImage);
    await fontImports;
@@ -5877,8 +5944,9 @@ async function importNative(file,projectId,cloud){
    checkActive();
    const readySystemFaces=await prepareSystemReferences(decoded.doc);
    checkActive();
+   const link=cloud?.origin&&cloudLibraryHost.storage.newCardLink(cloud.origin,projectId);
    const result=await importNativeCopy(app.db,decoded,{
-    readySystemFaces,
+    readySystemFaces,journal:link?.journal,
     projectId,generateId:uid,reservedIds:app.docs.flatMap(canvasGraphIds),prepareFonts:prepareImportedFonts,
     checkActive,fallbackShapes:shapeCatalogSnapshot(),
    });
@@ -5889,8 +5957,7 @@ async function importNative(file,projectId,cloud){
    if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
    if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
    if(cloud?.committed)return;
-   if(cloud?.origin?.auto&&cloud.origin===cloudLibraryHost.storage.context)
-    await cloudLibraryHost.storage.attach([result.doc]);
+   link?.committed(result.doc);
    renderFonts();
    if(home){useProjectId(projectId);app.filter=result.doc.type;showHome('workspace')}
    else openDocumentTab(clone(result.doc));
@@ -5900,7 +5967,7 @@ async function importNative(file,projectId,cloud){
  }catch(error){if(cloud)throw error;toast('Ошибка импорта .kartodoc: '+error.message)}
  finally{projectOperation=false}
 }
-// Netlify binds the Drive account manager. Only explicit copies enter local projects.
+// Netlify binds the Drive account manager. Project views are resolved by the active workspace.
 const cloudLibraryHost={
  unsettled(projectId,ids){
   return documentTabSession.tabs.some(tab=>{
@@ -5927,7 +5994,7 @@ const cloudLibraryHost={
  async materialize(decoded,project,detach,checkActive){
   const projectId=project.projectId,now=Date.now();
   const newProject=app.projects.some(p=>p.id===projectId)?null:
-   {id:projectId,name:project.name,createdAt:now,updatedAt:now,cover:'',resources:[],resourceFolders:[],exportCounters:{}};
+   {id:projectId,name:project.name,createdAt:now,updatedAt:now,cover:project.cover||'',resources:[],resourceFolders:[],exportCounters:{}};
   await fontImports;
   const result=await importNativeCopy(app.db,decoded,{
    projectId,newProject,detach,checkActive,generateId:uid,reservedIds:app.docs.flatMap(canvasGraphIds),
@@ -5940,7 +6007,7 @@ const cloudLibraryHost={
   if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
   renderFonts();
  },
- removed({plan,fallback}){
+ removed({plan}){
   if(plan.mode==='detach')return;
   const removed=new Set(plan.locals.map(([id])=>id));
   for(const id of removed)documentSaves.delete(id);
@@ -5948,11 +6015,10 @@ const cloudLibraryHost={
   documentTabSession.tabs=documentTabSession.tabs.filter(t=>!removed.has(t.id));
   if(removed.has(documentTabSession.lastDocumentId))documentTabSession.lastDocumentId=documentTabSession.tabs.at(-1)?.id||null;
   if(removed.has(app.doc?.id)){clearTimeout(app.saveTimer);app.doc=null}
-  if(plan.mode==='project'&&plan.projectDigest){
+  if(plan.mode==='project'){
    deletedProjectIds.add(plan.projectId);
    app.projects=app.projects.filter(p=>p.id!==plan.projectId);
-   if(fallback)app.projects.push(fallback);
-   if(app.currentProjectId===plan.projectId)useProjectId(app.projects[0].id);
+   if(app.currentProjectId===plan.projectId)useProjectId(availableProjects().find(p=>p.id!==plan.projectId)?.id||null);
   }
   renderDocumentTabs();
  },
@@ -5978,7 +6044,8 @@ const cloudLibraryHost={
  render:renderLibrary,refreshStatus:refreshSaveStatus,home:homeVisible,
  show:showHome,notify:toast,dismissNotice:()=>$('#toast').classList.remove('show'),rename:renameLibraryItem,
  filter:type=>{app.filter=type;renderLibrary()},
- select:id=>{if(id)useProjectId(id);app.filter='all';renderLibrary()},
+ select:id=>{if(!useProjectId(id))return toast('Выбранный проект недоступен');app.filter='all';renderLibrary()},
+ activateProject:useProjectId,
  canWrite:()=>!replacementSealed&&!replacementFrozen&&workspaceInstances.writable(),
  localCover(doc,container,size,index){
   const canvas=document.createElement('canvas'),cover=slideAsDoc(doc,index??0);
@@ -5990,7 +6057,7 @@ const cloudLibraryHost={
  },
 
  open(doc,session){
-  if(replacementFrozen||replacementSealed||blockMobileRichTextAction()||!homeVisible())throw Error('Заверши текущую операцию');
+  if(replacementFrozen||replacementSealed||blockMobileRichTextAction()||(!homeVisible()&&$('#tabPickerDialog').classList.contains('hidden')))throw Error('Заверши текущую операцию');
   saveState(doc.id).cloud=session;
   openDocumentTab(doc);
  },
@@ -6024,7 +6091,7 @@ const cloudLibraryHost={
   return {ext:'png',bytes:new Uint8Array(await (await toPNGBlob(canvas)).arrayBuffer())};
  },
  db:()=>app.db,limits:nativeLimits,verifyImage:checkNativeImage,
- projects:()=>app.projects.map(({id,name})=>({id,name})),current:()=>app.currentProjectId,
+ projects:()=>availableProjects().map(({id,name})=>({id,name})),current:()=>app.currentProjectId,
  originals:()=>new Set(app.docs.map(d=>d.id)),
  documents:pid=>projectDocs(pid).map(({id,type,title,slides,projectId,width,height,updatedAt,createdAt})=>
   ({id,docType:type,title,projectId,width,height,updatedAt,createdAt,slideCount:slides?.length||1})),
@@ -6139,7 +6206,7 @@ const cloudLibraryHost={
    const targetProjectId=docCopy.projectId;
    const projectName=headRow?.projectName||cloudLibraryHost.storage?.context?.projects?.get(targetProjectId)?.name||'Проект';
    const newProject=app.projects.some(p=>p.id===targetProjectId)?null:
-    {id:targetProjectId,name:projectName,createdAt:Date.now(),updatedAt:Date.now(),cover:'',resources:[],resourceFolders:[],exportCounters:{}};
+    {id:targetProjectId,name:projectName,createdAt:Date.now(),updatedAt:Date.now(),cover:scope.projects?.get(targetProjectId)?.cover||'',resources:[],resourceFolders:[],exportCounters:{}};
    const res=await importNativeCopy(app.db,{...decoded,doc:docCopy},{
     projectId:targetProjectId,newProject,
     detach:doc=>({clientId:scope.clientId,accountId:scope.accountId,projectId:doc.projectId,docId:['local'],revisionId:doc.id,epoch:''}),
@@ -6172,7 +6239,7 @@ const cloudLibraryHost={
   this.replaceOpenDoc(docId,result.doc);
   return result;
  },
- async createIndependentCopy(sec,copyTitle,project,signal){
+ async createIndependentCopy(sec,copyTitle,project,signal,journal){
   const projectId=project.projectId;
   const target=app.projects.find(p=>p.id===projectId);
   if(sec.source==='device'&&!sec.dependencies){
@@ -6181,7 +6248,11 @@ const cloudLibraryHost={
    remapped.title=copyTitle;
    remapped.createdAt=remapped.updatedAt=Date.now();
    if(target){
-    await dbOp('docs','readwrite',s=>s.put(remapped),signal);
+    await runStoreTransaction(app.db,['docs','cloud_docs'],'readwrite',access=>{
+     signal?.throwIfAborted();
+     access('docs').add(remapped);
+     access('cloud_docs').add(journal(remapped));
+    });
     confirmDocument(clone(remapped));
    }
    return {doc:remapped,local:!!target};
@@ -6192,7 +6263,7 @@ const cloudLibraryHost={
   decoded.doc.projectId=projectId;
   if(target){
    const result=await importNativeCopy(app.db,decoded,{
-    projectId,checkActive:()=>{signal?.throwIfAborted();},generateId:uid,
+    projectId,journal,checkActive:()=>{signal?.throwIfAborted();},generateId:uid,
     reservedIds:app.docs.flatMap(canvasGraphIds),prepareFonts:prepareImportedFonts,
     readySystemFaces:await prepareSystemReferences(decoded.doc),fallbackShapes:shapeCatalogSnapshot(),
    });
@@ -6230,7 +6301,7 @@ $('#nativeInput').onchange=event=>{
  if(file)void importNative(file,nativePickerProject);
 };
 $('#documentNativeExportBtn').onclick=()=>exportNative(app.doc);
-$('#homeNativeExportBtn').onclick=()=>exportNative(selectedTransferDocument());
+$('#homeNativeExportBtn').onclick=()=>exportTransferDocument('native',exportNative);
 let jsonPickerProjectId;
 $('#projectJsonImportBtn').onclick=()=>{
  jsonPickerProjectId=homeTransferProject.value;
@@ -6251,15 +6322,31 @@ async function zipOriginal_traverseFontEntry(entry,prefix=''){if(entry.isFile)re
  const lists=await Promise.all(all.map(child=>traverseFontEntry(child,prefix||entry.name)));return lists.flat();
 }
 
-$('#homeEditorBtn').onclick=()=>{const tab=documentTabSession.tabs.find(t=>t.id===documentTabSession.lastDocumentId)||documentTabSession.tabs.at(-1);if(tab)activateDocumentTab(tab.id);else if(app.doc)openDocumentTab(app.doc);else openDocumentTab(projectDocs()[0]||newDoc())};$('#homeBrandBtn').onclick=()=>showHome('workspace');
+$('#homeEditorBtn').onclick=()=>{
+ const resume=documentTabSession.tabs.find(t=>t.id===app.resumeAfterRestore);
+ if(resume)return activateDocumentTab(resume.id);
+ const tabs=documentTabSession.tabs.filter(t=>t.doc.projectId===app.currentProjectId);
+ const tab=tabs.find(t=>t.id===documentTabSession.lastDocumentId)||tabs.at(-1);
+ if(tab)return activateDocumentTab(tab.id);
+ if(app.doc?.projectId===app.currentProjectId&&!cloudTab())return openDocumentTab(app.doc);
+ const doc=projectDocs()[0];
+ if(doc)return openDocumentTab(doc);
+ const remote=cloudLibraryHost.storage?.rows().find(r=>r.projectId===app.currentProjectId);
+ if(remote)return cloudLibraryHost.storage.open(remote);
+ if(currentProject())$('#createTemplateBtn').click();
+};
+$('#homeBrandBtn').onclick=()=>showHome('workspace');
 $$('[data-home-nav]').forEach(b=>b.onclick=()=>showHome(b.dataset.homeNav));
 $('#dockAssets').onclick=showAssets;$('#assetsBtn').onclick=showAssets;
 $('#createProjectBtn').onclick=createProject;
 $('#projectChooser').addEventListener('click',ev=>{const b=ev.target.closest('[data-switch-project]');if(b)switchProject(b.dataset.switchProject)});
 $('#projectDeleteBtn').onclick=()=>deleteProject(app.currentProjectId);
-$('#projectRenameBtn').onclick=()=>{const el=$('#activeProjectName');const p=currentProject();if(!p)return;const input=document.createElement('input');input.className='rename-project';input.value=p.name;el.replaceWith(input);input.focus();input.select();let finishing=false;const done=async()=>{if(finishing)return;finishing=true;const name=input.value.trim();const next={...clone(p),name:name||p.name};const ok=await persistProjectForUI(next);if(ok)Object.assign(p,next);const heading=document.createElement('h3');heading.id='activeProjectName';heading.textContent=p.name;input.replaceWith(heading);renderDocumentTabs();renderLibrary()};input.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();done()}if(ev.key==='Escape'){input.value=p.name;done()}});input.addEventListener('blur',()=>{if(input.isConnected)done()},{once:true})};
-$('#projectCoverBtn').onclick=()=>$('#projectCoverInput').click();
-$('#projectCoverInput').onchange=async ev=>{const file=ev.target.files?.[0];ev.target.value='';if(!file)return;try{const photo=await compressImage(file);const im=new Image();im.src=photo.src;await im.decode();const c=document.createElement('canvas');const scale=Math.min(1,360/Math.max(im.naturalWidth,im.naturalHeight));c.width=Math.round(im.naturalWidth*scale);c.height=Math.round(im.naturalHeight*scale);c.getContext('2d').drawImage(im,0,0,c.width,c.height);const p=currentProject();p.cover=c.toDataURL('image/webp',.84);await persistProject(p);renderLibrary()}catch(e){console.error(e);toast('Обложку не удалось загрузить')}};
+$('#projectRenameBtn').onclick=()=>{const el=$('#activeProjectName');const p=currentProject();if(!p)return;const input=document.createElement('input');input.className='rename-project';input.value=p.name;el.replaceWith(input);input.focus();input.select();let finishing=false;const done=async()=>{if(finishing)return;finishing=true;const name=input.value.trim();const next={...clone(p),name:name||p.name};const ok=p===currentProject()&&name!==p.name&&await persistProjectForUI(next);if(ok)Object.assign(p,next);const heading=document.createElement('h3');heading.id='activeProjectName';heading.textContent=p.name;input.replaceWith(heading);renderDocumentTabs();renderLibrary()};input.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();done()}if(ev.key==='Escape'){input.value=p.name;done()}});input.addEventListener('blur',()=>{if(input.isConnected)done()},{once:true})};
+let coverTarget;
+$('#projectCoverBtn').onclick=()=>{coverTarget=currentProject();$('#projectCoverInput').click()};
+$('#projectCoverInput').oncancel=()=>{coverTarget=undefined};
+$('#projectCoverInput').onchange=async ev=>{const p=coverTarget||currentProject(),file=ev.target.files?.[0];coverTarget=undefined;ev.target.value='';if(!file)return;try{const photo=await compressImage(file);const im=new Image();im.src=photo.src;await im.decode();const c=document.createElement('canvas');const scale=Math.min(1,360/Math.max(im.naturalWidth,im.naturalHeight));c.width=Math.round(im.naturalWidth*scale);c.height=Math.round(im.naturalHeight*scale);c.getContext('2d').drawImage(im,0,0,c.width,c.height);if(!p||p!==currentProject())throw Error('Проект изменился');
+ const next={...p,cover:c.toDataURL('image/webp',.84)};await persistProject(next);Object.assign(p,next);renderLibrary()}catch(e){console.error(e);toast('Обложку не удалось загрузить')}};
 $('#uploadResourcesBtn').onclick=()=>$('#resourceInput').click();
 $('#resourceInput').onchange=ev=>{const files=[...ev.target.files];ev.target.value='';void addProjectResources(files)};
 $('#cardSearch').oninput=renderLibrary;$('#cardSort').onchange=renderLibrary;
@@ -6272,11 +6359,14 @@ $('#createTemplateBtn').onclick=()=>{
  $('#createCardFromTemplateBtn').classList.toggle('hidden',kind!=='card');
  showDialog('sizeDialog');updateCanvasPresetSelection($('#sizeDialog'));
 };
-$('#confirmNewDoc').onclick=()=>{
+$('#confirmNewDoc').onclick=async()=>{
  const width=Number($('#newDocW').value),height=Number($('#newDocH').value);
  if(!(width>=100&&width<=5000&&height>=100&&height<=5000)){toast('Размер: от 100 до 5000 px');return}
  const type=$('#workspaceKind')?.value||(app.filter==='card'?'card':'template'),defaultName=type==='card'?'Новая карточка':'Новый шаблон';
- if($('#workspaceDestination'))useProjectId($('#workspaceDestination').value);
+ const id=$('#workspaceDestination')?.value??app.currentProjectId;
+ if(!id||!useProjectId(id))return toast('Выбери доступный проект');
+ try{await ensureProject(id)}catch(e){return toast(e.message)}
+ if(id!==app.currentProjectId)return toast('Проект изменился. Повтори создание');
  const d=newDoc({title:$('#newDocTitle').value||defaultName,width,height,type});
  cloudLibraryHost.storage?.created(d);
  openDocumentTab(d);
@@ -7331,7 +7421,7 @@ function restoreDocumentTab(tab){
  mobileTextFinishGesture();
   mobileLayerChoice.clear();mobileLayerMulti=false;closeMobileLayerMenu();mobileSelectionUI();
  app.doc=tab.doc;
- if(app.currentProjectId!==tab.doc.projectId)useProjectId(tab.doc.projectId);
+ if(app.currentProjectId!==tab.doc.projectId&&!useProjectId(tab.doc.projectId))useProjectId(null);
  const view=tab.view;
  for(const field of DOCUMENT_TAB_FIELDS)if(Object.hasOwn(view,field))app[field]=view[field];
  app.drag=null;app.scrub=null;app.handDrag=null;app.spaceDown=false;app.editingId=null;
@@ -7596,8 +7686,12 @@ $('#createCardFromTemplateBtn').onclick=()=>{
 };
 function tabPickerDocuments(projectId,type){
  const docs=new Map();
+ for(const row of cloudLibraryHost.storage?.rows()||[]){
+  if(row.projectId!==projectId||row.docType!==type||row.local||row.conflict||row.pending)continue;
+  docs.set(row.docId,{id:row.docId,title:row.title,width:row.width,height:row.height,updatedAt:row.updatedAt,cloudRow:row});
+ }
  for(const doc of projectDocs(projectId))if(doc.type===type)docs.set(doc.id,doc);
- for(const tab of documentTabSession.tabs)if(tab.doc.projectId===projectId&&tab.doc.type===type)docs.set(tab.id,tab.doc);
+ for(const tab of documentTabSession.tabs)if(!cloudTab(tab.id)&&tab.doc.projectId===projectId&&tab.doc.type===type)docs.set(tab.id,tab.doc);
  return [...docs.values()].sort((a,b)=>Number(b.updatedAt||0)-Number(a.updatedAt||0));
 }
 function openTabPicker(){
@@ -7606,10 +7700,12 @@ function openTabPicker(){
 }
 function tabPickerImagePreviews(){
  const root=$('#tabPickerGrid');
+ const previewType=tabPicker.step==='cardSource'?'template':tabPicker.category;
+ const docs=new Map(tabPickerDocuments(tabPicker.projectId,previewType).map(d=>[d.id,d]));
  for(const node of root.querySelectorAll('[data-tab-picker-preview]')){
-  const previewType=tabPicker.step==='cardSource'?'template':tabPicker.category;
-  const doc=tabPickerDocuments(tabPicker.projectId,previewType).find(d=>d.id===node.dataset.tabPickerPreview);
+  const doc=docs.get(node.dataset.tabPickerPreview);
   if(!doc)continue;
+  if(doc.cloudRow){node.textContent=doc.cloudRow.device?'На устройстве':'Google Drive';continue}
   try{
    const thumb=document.createElement('canvas');thumb.width=174;thumb.height=Math.max(1,Math.round(174*doc.height/doc.width));
    const ctx=thumb.getContext('2d');ctx.scale(174/doc.width,174/doc.width);
@@ -7619,7 +7715,7 @@ function tabPickerImagePreviews(){
  }
 }
 function renderTabPicker(){
- const grid=$('#tabPickerGrid'),p=app.projects.find(p=>p.id===tabPicker.projectId);
+ const grid=$('#tabPickerGrid'),p=availableProjects().find(p=>p.id===tabPicker.projectId);
  const first=tabPicker.step==='projects',category=tabPicker.category;
  $('#tabPickerBack').classList.toggle('hidden',first);
  $('#tabPickerSections').classList.toggle('hidden',first||tabPicker.step==='cardSource');
@@ -7628,7 +7724,9 @@ function renderTabPicker(){
  if(first){
   $('#tabPickerEyebrow').textContent='ОТКРЫТЬ В НОВОЙ ВКЛАДКЕ';$('#tabPickerTitle').textContent='Выбери проект';
   $('#tabPickerHint').textContent='Выбери проект, чтобы открыть шаблон или карточку';
-  grid.innerHTML=app.projects.map(project=>`<button type="button" class="tab-picker-item" data-tab-picker-project="${html(project.id)}"><span class="tab-picker-cover">${project.cover?`<img src="${html(project.cover)}" alt="">`:'▧'}</span><span class="tab-picker-name">${html(project.name)}</span><span class="tab-picker-meta">${projectDocs(project.id).length} макетов</span></button>`).join('')||'<div class="tab-picker-empty">Пока нет проектов. Создай первый проект ниже.</div>';
+  const counts=new Map();
+  for(const row of cloudLibraryHost.storage?.rows()||app.docs)counts.set(row.projectId,(counts.get(row.projectId)||0)+1);
+  grid.innerHTML=availableProjects().map(project=>`<button type="button" class="tab-picker-item" data-tab-picker-project="${html(project.id)}"><span class="tab-picker-cover">${project.cover?`<img src="${html(project.cover)}" alt="">`:'▧'}</span><span class="tab-picker-name">${html(project.name)}</span><span class="tab-picker-meta">${counts.get(project.id)||0} макетов</span></button>`).join('')||'<div class="tab-picker-empty">Пока нет проектов. Создай первый проект ниже.</div>';
   return;
  }
  const projectName=p?.name||'Проект';
@@ -7655,6 +7753,8 @@ function createCardFromTemplate(template,projectId){
 }
 async function tabPickerLaunch(doc){
  if(!doc)return;
+ if(doc.cloudRow)return cloudLibraryHost.storage.open(doc.cloudRow);
+ try{await ensureProject(doc.projectId)}catch(e){return toast(e.message)}
  if(!app.docs.some(d=>d.id===doc.id))cloudLibraryHost.storage?.created(doc);
  closeDialogs();openDocumentTab(doc);
  // Persist immediately; creation should not depend on the autosave timer.
@@ -7683,7 +7783,10 @@ $('#tabPickerGrid').onclick=async ev=>{
  if(b.hasAttribute('data-tab-picker-new-blank-card')){
   const doc=newDoc({title:'Новая карточка',type:'card',width:1080,height:1350});doc.projectId=tabPicker.projectId;await tabPickerLaunch(doc);return;
  }
- if(b.dataset.tabPickerFromTemplate){const template=tabPickerDocuments(tabPicker.projectId,'template').find(d=>d.id===b.dataset.tabPickerFromTemplate);if(template)await tabPickerLaunch(createCardFromTemplate(template,tabPicker.projectId));}
+ if(b.dataset.tabPickerFromTemplate){const template=tabPickerDocuments(tabPicker.projectId,'template').find(d=>d.id===b.dataset.tabPickerFromTemplate);if(template?.cloudRow){
+  await cloudLibraryHost.storage.fromTemplate(template.cloudRow);
+  return;
+ }if(template)await tabPickerLaunch(createCardFromTemplate(template,tabPicker.projectId));}
 };
 $('#tabPickerCreateRow').onclick=async ev=>{
  const b=ev.target.closest('[data-tab-picker-create]');if(!b)return;
@@ -7766,22 +7869,18 @@ async function deleteProject(id){
   // Stop new saves of this project, then drain snapshots already issued by this instance.
   deletingProjectId=id;clearTimeout(app.saveTimer);app.saveTimer=null;
   await Promise.all([...documentSaves.values()].map(state=>state.pending?.promise));
-  const now=Date.now(),fallback={id:uid(),name:'Мой проект',cover:'',resources:[],resourceFolders:[],exportCounters:{},createdAt:now,updatedAt:now};
-  let createdFallback=false;
   await runStoreTransaction(app.db,['projects','docs'],'readwrite',store=>{
    const projects=store('projects');projects.delete(id);
-   const count=projects.count();count.onsuccess=()=>{if(!count.result){projects.add(fallback);createdFallback=true}};
    const request=store('docs').openCursor();request.onsuccess=()=>{const cursor=request.result;if(!cursor)return;if(cursor.value.projectId===id)cursor.delete();cursor.continue()};
   });
   deletedProjectIds.add(id);
   app.docs=app.docs.filter(d=>d.projectId!==id);app.projects=app.projects.filter(p=>p.id!==id);
-  if(createdFallback)app.projects.push(fallback);
   const removed=new Set(documentTabSession.tabs.filter(t=>t.doc.projectId===id).map(t=>t.id));
   documentTabSession.tabs=documentTabSession.tabs.filter(t=>!removed.has(t.id));
   if(removed.has(documentTabSession.lastDocumentId))documentTabSession.lastDocumentId=documentTabSession.tabs.at(-1)?.id||null;
   if(removed.has(documentTabSession.activeId))documentTabSession.activeId='home';
   if(app.doc?.projectId===id)app.doc=null;
-  if(app.currentProjectId===id){useProjectId(app.projects[0].id);showHome('workspace')}
+  if(app.currentProjectId===id){useProjectId(availableProjects().at(0)?.id||null);showHome('workspace')}
   renderDocumentTabs();renderLibrary();toast('Проект удалён');
  }catch(error){console.error(error);toast('Не удалось удалить проект; данные сохранены')}
  finally{deletingProjectId=null;projectOperation=false}
@@ -10666,6 +10765,9 @@ const zipBackupUI=installBackupUI({
     const firstProject=importPlan.projects[0];
     const firstDocs=importPlan.documents.filter(doc=>doc.projectId===firstProject.id);
     useProjectId(firstProject.id);
+    // Restore selects the new library contents but retains the pre-restore
+    // editor session until the user explicitly selects a different project.
+    app.resumeAfterRestore=documentTabSession.lastDocumentId;
     app.filter=firstDocs.some(doc=>doc.type==='template')?'template':firstDocs.some(doc=>doc.type==='card')?'card':firstProject.resources?.length?'resource':'template';
     showHome('workspace');
    }else{

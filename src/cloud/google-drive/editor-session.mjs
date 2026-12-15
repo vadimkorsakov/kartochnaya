@@ -204,7 +204,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       const label = history ? 'Предпросмотр' : localError ? 'Ошибка записи на устройстве' :
         writing ? 'Сохранение…' : !navigator.onLine ? 'Нет интернета' :
         conflict ? 'Есть другая версия' : sending ? 'Отправка в облако…' :
-        issue ? 'Не удалось отправить' : linked && !sync.online ? 'Войдите в Google' :
+        issue ? 'Не удалось отправить' : linked && !sync.online ? 'Войдите в Google' : linked && ctx.connectionError ? 'Drive недоступен' :
         hasUpdate ? 'Доступна новая версия' :
         state?.dirty ? 'Ожидает синхронизации' : linked ? 'Сохранено в облаке' : 'На устройстве';
       badge.textContent = title.textContent = label;
@@ -221,7 +221,8 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       button.dataset.tone = localError ? 'danger' : issue || conflict || hasUpdate || !navigator.onLine || linked && !sync.online ? 'warn' : '';
       button.querySelector('svg').outerHTML = icon(linked ? 'cloud' : 'device');
       explanation.textContent = ctx ? 'Google Drive · '+ctx.account.name : 'Локальный режим';
-      warning.hidden = true;
+      warning.textContent = linked && ctx.warning || '';
+      warning.hidden = !warning.textContent;
       resolveBtn.hidden = history || !conflict || !conflictOpener || !ctx;
       resolveBtn.classList.toggle('primary',!resolveBtn.hidden);
       updateBtn.hidden = history || !hasUpdate;
@@ -379,7 +380,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         const label = session.localError ? 'Ошибка записи на устройстве' : session.writing ? 'Сохранение…' :
           effectiveConflict ? 'Есть другая версия' : !navigator.onLine ? 'Нет интернета' :
           !connected() ? 'Войдите в Google' : transfer ? 'Отправка в облако…' :
-          error ? 'Не удалось отправить' : hasUpdate ? 'Доступна новая версия' :
+          error ? 'Не удалось отправить' : host.storage?.context?.connectionError ? 'Drive недоступен' : hasUpdate ? 'Доступна новая версия' :
           dirty || !work.fresh ? 'Сохранено на устройстве' : 'Сохранено в облаке';
         const hint = session.localError ? 'Не закрывай вкладку. Повтори запись или скачай правки.' :
           session.writing ? 'Запись на устройство ещё не завершена.' :
@@ -393,8 +394,8 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         button.dataset.tone = session.localError ? 'danger' : effectiveConflict || hasUpdate || error || !connected() ? 'warn' : '';
         title.textContent = label;
         detail.textContent = hint;
-        warning.hidden = !warnings.size;
-        warning.textContent = [...warnings].join(' ');
+        warning.textContent = [...warnings,host.storage?.context?.warning].filter(Boolean).join(' ');
+        warning.hidden = !warning.textContent;
         explanation.textContent = 'Автоотправка '+(connected() && !effectiveConflict && !error ? 'включена, пока приложение открыто.' : 'приостановлена.')+
           ' '+project.name+' · '+account.name;
         resolveBtn.hidden = !effectiveConflict || !conflictOpener;
@@ -456,7 +457,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       }
       sessions.set(id,session);
       session.online = connected();
-      host.open({...data.doc,id,projectId:id},session);
+      host.open({...data.doc,id,projectId},session);
       data.doc = null;
       if (warnings.size || work.state.conflict) show(true);
       schedule();

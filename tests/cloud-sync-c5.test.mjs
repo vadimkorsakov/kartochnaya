@@ -416,30 +416,41 @@ test('C5: conflict resolution keep-local, keep-cloud (preserves unsent local edi
   assert.equal(info3.versions.length, 3);
 
   const createdCopies = [];
-  const keepBothRes = await resolveConflict({
-    db: devB.db, scope: devB.scope(), library: libB,
+  let interrupt = true;
+  const resolveBoth = (expectedHeadIds = info3.expectedHeadIds) => resolveConflict({
+    db: devB.db, scope: devB.scope(), library: devB.bind(),
     remote: (fn, sig) => fn({ request: drive.request, signal: sig || new AbortController().signal, check() {} }),
     check() {}, limits: undefined, locks: lockManager(),
     projectId: proj.projectId, docId: 'shared-doc',
     strategy: 'keep-both', primaryVersionId: 'local',
-    expectedHeadIds: info3.expectedHeadIds,
+    expectedHeadIds,
     packDoc,
     createIndependentCopy: async (sec, title) => {
+      if (createdCopies.length && interrupt) throw Error('offline between copies');
       const remapped = remapDocumentGraph(structuredClone(sec.decoded.doc), () => crypto.randomUUID(), {});
       remapped.title = title;
       remapped.projectId = proj.projectId;
       const uploaded = await uploadDoc(libB, drive, proj, remapped, { revisionId: crypto.randomUUID() });
       createdCopies.push(uploaded);
+      if (createdCopies.length === 2)
+        await uploadDoc(libA,drive,proj,{...appliedDoc,title:'Ветка D'},{revisionId:'r4d',parentRevisionId:headNow.revisionId});
       return { doc: remapped, entry: uploaded.entry };
     },
   });
+  await assert.rejects(resolveBoth(), /offline between copies/);
+  assert.equal(createdCopies.length, 1);
+  interrupt = false;
+  await assert.rejects(resolveBoth(),error=>error.staleConflict);
   assert.equal(createdCopies.length, 2);
+  const updatedHeads = [...info3.expectedHeadIds,'r4d'];
+  const keepBothRes = await resolveBoth(updatedHeads);
+  assert.equal(createdCopies.length, 3);
   assert.equal(keepBothRes.head.head, true);
-  const finalCatalog = await libB.listDocuments(proj.projectId);
+  const finalCatalog = await devB.bind().listDocuments(proj.projectId);
   const sharedRows = finalCatalog.rows.filter(r => r.docId === 'shared-doc' && !r.deleted && !r.missingRemote);
   assert.equal(sharedRows.filter(r => r.head).length, 1);
   assert.equal(sharedRows.every(r => !r.conflict), true);
-  assert.deepEqual(sharedRows.find(r => r.head).mergedRevisionIds.sort(), ['r4a', 'r4c']);
+  assert.deepEqual(sharedRows.find(r => r.head).mergedRevisionIds.sort(), ['r4a', 'r4c', 'r4d']);
 });
 
 test('C5: C4.1 deletion protection blocks stale offline queue from resurrecting deleted doc on another device', async t => {
@@ -502,4 +513,102 @@ test('C5: C4.1 deletion protection blocks stale offline queue from resurrecting 
   const localB = (await readAll(devB.db, 'docs')).find(d => d.id === 'del-doc');
   assert.equal(localB.title, 'Офлайн правка B');
   assert.equal((await readAll(devB.db, 'cloud_docs')).some(r => Array.isArray(r.docId) && r.docId[0] === 'local' && r.revisionId === 'del-doc'), true);
+});
+
+test('C5.1: resume reconciliation after committing Changes and losing the connection', async t => {
+  const drive = mockDrive(), dev = await createDevice(t, drive);
+  const lib = dev.bind(), project = await lib.createProject('Interrupted');
+  drive.files.set('stop', {id:'stop',appProperties:{app:'karto-cloud-v1',kind:'doc-stop',projId:project.projectId,docId:'x'}});
+  await lib.fullSync();
+  drive.removeFile('stop');
+  lib.listDocuments = async () => { throw Error('interrupted'); };
+  await assert.rejects(lib.syncChanges(), /interrupted/);
+  const reopened = dev.bind();
+  const result = await reopened.syncChanges();
+  assert.ok(result.changedProjects.has(project.projectId));
+  assert.equal((await reopened.syncChanges()).hasChanges,false);
+  const other = await (await createDevice(t,drive)).bind().createProject('New folder');
+  reopened.listProjects = async () => { throw Error('interrupted folder scan'); };
+  await assert.rejects(reopened.syncChanges(), /interrupted folder scan/);
+  const next = dev.bind();
+  assert.ok((await next.syncChanges()).changedProjects.has(other.projectId));
+  assert.equal((await next.syncChanges()).hasChanges,false);
+});
+
+test('C5.1: folder-only projects, verified covers, offline edits, conflict and account scoping',async t=>{
+  const drive=mockDrive(), a=await createDevice(t,drive), b=await createDevice(t,drive);
+  const A=a.bind(), B=b.bind(), project=await A.createProject('Премьера');
+  const id=project.projectId;
+  await B.fullSync();
+  assert.equal((await B.cachedProjects())[0].name,project.name);
+  assert.deepEqual(await readAll(b.db,'projects'),[]);
+  const cover='data:image/png;base64,'+Buffer.from(preview.bytes).toString('base64');
+  const original={id,name:project.name,cover,resources:[{id:'local'}],exportCounters:{png:1}};
+  await putOne(a.db,'projects',original);
+  const remote=await A.syncMetadata(original,(await A.cachedProjects())[0],true);
+  assert.ok(remote.metaId);
+  await B.syncChanges();
+  const [discovered]=await B.cachedProjects();
+  assert.equal(discovered.cover,cover);
+  assert.equal(discovered.resources,undefined);
+  assert.deepEqual(await b.bind('another').cachedProjects(),[]);
+  const local={id,name:project.name,cover,resources:[]};
+  await B.materializeProject(local);
+  assert.ok((await b.bind('another').foreignProjects()).has(id));
+  assert.equal((await B.foreignProjects()).size,0);
+  await assert.rejects(B.materializeProject({...local,cover:''}));
+  const renamed={...local,name:'Новая премьера'};
+  await B.editMetadata(renamed,local);
+  const reopened=b.bind();
+  const updated=await reopened.syncMetadata(renamed,discovered,false);
+  assert.equal(updated.cover,cover);
+  await A.syncChanges();
+  await A.syncMetadata(original,(await A.cachedProjects())[0],true);
+  assert.equal(original.name,renamed.name);
+  assert.deepEqual((await readAll(a.db,'projects'))[0].resources,[{id:'local'}]);
+  const aEdit={...original,name:'Правка A'}, bEdit={...renamed,name:'Правка Б'};
+  await A.editMetadata(aEdit,original);
+  await reopened.editMetadata(bEdit,renamed);
+  const last=await A.syncMetadata(aEdit,updated,true);
+  await assert.rejects(reopened.syncMetadata(bEdit,updated,false),/одновременно/);
+  assert.equal((await readAll(b.db,'projects'))[0].name,bEdit.name);
+  assert.equal((await reopened.listProjects())[0].name,aEdit.name);
+  drive.media.get(last.metaId)[0]^=1;
+  const third=(await createDevice(t,drive)).bind();
+  const [damaged]=await third.listProjects();
+  assert.match(damaged.metaError,/обложку/);
+  assert.equal(damaged.cover,undefined);
+});
+
+test('C5.1: concurrent metadata branches never elect a winner by timestamp',async()=>{
+  const {mergeProjectMetadata,publishProjectMetadata,listProjectMetadata,readProjectMetadata}=await import('../src/cloud/google-drive/project-metadata.mjs');
+  const {ensureProject}=await import('../src/cloud/google-drive/catalog.mjs');
+  const drive=mockDrive(), op={request:drive.request,check(){}};
+  const p=await ensureProject(op,[],{projectId:'test',name:'Test',ids:['root','projects','main','cards','templates','thumbs']});
+  assert.deepEqual(mergeProjectMetadata({name:'New',cover:''},{name:'Old',cover:'image'},{name:'Old',cover:''}),{name:'New',cover:'image'});
+  const results=await Promise.allSettled(['One','Two'].map(name=>publishProjectMetadata(op,p,{name})));
+  assert.ok(results.some(r=>r.status==='rejected'));
+  const versions=(await listProjectMetadata(op)).get('test');
+  assert.equal(versions.size,2);
+  assert.match((await readProjectMetadata(op,p,versions)).metaError,/одновременно/);
+});
+
+test('C5.1: replay a saved copy allocation after uncertain upload, including thumbnail',async t=>{
+  const drive=mockDrive(),dev=await createDevice(t,drive),lib=dev.bind(),op={request:drive.request,check(){}};
+  const p=await lib.createProject('Copies'),doc={...singleFixture.doc,projectId:p.projectId};
+  const packed=await packDocumentPackage({doc,preview});
+  const allocation=await reserveRevision(op,true);
+  const opts={folderId:p.dirs['cards-dir'],thumbnailFolderId:p.dirs['thumbs-dir'],allocation};
+  await putOne(dev.db,'cloud_docs',{...dev.scope(),projectId:p.projectId,docId:['resolution','original','source'],revisionId:'',value:{packed,allocation}});
+  const real=drive.request;
+  op.request=async(url,args)=>{
+    const res=await real(url,args);
+    if (drive.files.has(allocation.fileId)) throw Error('lost acknowledgement');
+    return res;
+  };
+  await assert.rejects(saveRevision(op,packed,opts));
+  const {value}= (await readAll(dev.db,'cloud_docs')).find(r=>r.docId[0]==='resolution');
+  const replay=await saveRevision({request:real,check(){}},value.packed,{...opts,allocation:value.allocation});
+  assert.equal(replay.entry.sourceFileId,allocation.fileId);
+  assert.equal([...drive.files.values()].filter(f=>f.appProperties.docId===doc.id).length,2);
 });

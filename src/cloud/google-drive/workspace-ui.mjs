@@ -102,8 +102,8 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   };
   $('#createTemplateBtn').addEventListener('click',() => {
     typePicker.value = hub.querySelector('.tab.active')?.dataset.filter === 'card' ? 'card' : 'template';
-    destination.replaceChildren(...host.projectList().map(p => new Option(p.name,p.id)));
-    destination.value = host.current();
+    destination.replaceChildren(...distinguish(sync.projects(),'name').map(p => new Option(p.name+(p.position ? ' · '+p.position : ''),p.id)));
+    if (host.current()) destination.value = host.current();
   });
   const settings = node('section',null,'home-tool-card ws-settings');
   settings.innerHTML = '<h2>Хранение документов</h2><p role="status"></p><div class="ws-account"><select id="workspaceAccount" aria-label="Аккаунт для документов"></select></div>'+
@@ -136,7 +136,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   },'btn btn-outline');
   batch.id = 'workspaceBatch';
   settings.append(batch,node('h3','Независимые копии'),node('p','Переноси документы между проектами без синхронизации с оригиналами.'),opener);
-  const localName = () => host.projectList().find(p => p.id === host.current())?.name;
+  const localName = () => sync.projects().find(p => p.id === host.current())?.name;
   account.onchange = () => {
     if (editor.has()) {
       host.notify('Закрой вкладки Drive перед сменой аккаунта.');
@@ -154,7 +154,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   function status(rows) {
     const ctx = sync.context;
     const text = !ctx ? 'Локальный режим' : !navigator.onLine ? 'Нет интернета' :
-      !sync.online ? 'Нужен вход в Google' : 'Drive подключён';
+      !sync.online ? 'Нужен вход в Google' : ctx.loading ? 'Синхронизация…' : ctx.connectionError ? 'Drive недоступен' : 'Drive подключён';
     const pending = rows.filter(r => r.pending).length, issues = rows.filter(r => r.attention).length;
     const summary = text+(ctx ? ' · '+ctx.account.name : '')+(pending ? ' · Ждут отправки — '+pending : '')+
       (issues ? ' · Требуют внимания — '+issues : '');
@@ -205,6 +205,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   };
   function update(reset = false) {
     if (reset) {
+      if (!sync.projects().some(p => p.id === host.current())) host.activateProject(null);
       operation?.abort();
       menu.close();
       grid.querySelector('.project-title-edit')?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
@@ -226,6 +227,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     if (!ctx || operation || ctx.busy.has(row.key)) return;
     if (!row.device && !sync.online) {
       ctx.errors.set(row.key,navigator.onLine ? 'Подключи Google Drive в настройках.' : 'Для загрузки нужен интернет.');
+      host.notify(ctx.errors.get(row.key));
       update();
       return;
     }
@@ -248,6 +250,24 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       ctx.busy.delete(row.key);
       if (ctx === sync.context) update();
     }
+  }
+  async function exportRow(row,format) {
+    const name = sync.projects().find(p => p.id === row.projectId)?.name;
+    if (row.local) {
+      try { await host.exportSnapshot(format,row.local,name); }
+      catch (error) { host.notify(advice(error)); }
+    } else await perform(row,'Готовим экспорт…',async (ctx,signal) => {
+      const data = await ctx.library.exportSource(row.remote,signal);
+      await editor.exportCopy(format,data,name,signal);
+    });
+  }
+  function fromTemplate(row) {
+    if (row.local) return host.card(row.local);
+    return perform(row,'Создаём карточку…',async (ctx,signal) => {
+      const decoded = await ctx.library.exportSource(row.remote,signal);
+      signal.throwIfAborted();
+      await host.templateCard(decoded,row.projectId,signal,ctx);
+    });
   }
   function open(row) {
     if (row.conflict && !row.local) {
@@ -309,14 +329,15 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     const ctx = sync.context;
     const rows = sync.rows().filter(r => r.projectId === selected.id);
     const local = rows.filter(r => r.device).length, cloud = rows.filter(r => r.cloud).length;
-    const blocked = host.unsettled(selected.id) || rows.some(r => r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud);
+    const metaId = ctx?.projects.get(selected.id)?.metaId;
+    const blocked = ctx?.metaErrors.has(selected.id) || ctx?.projects.get(selected.id)?.metaError || host.unsettled(selected.id) || rows.some(r => r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud);
     const online = ctx?.projects.has(selected.id) || cloud;
     const title = node('h2','Удалить проект?');
     title.id = 'ws-question';
     const cancel = button('close','Отмена',() => deletion.close());
     const accept = button('trash','Удалить проект',() => {
       deletion.close();
-      if (ctx === sync.context) void remove({mode:'project',projectId:selected.id,rows,title:selected.name});
+      if (ctx === sync.context) void remove({mode:'project',projectId:selected.id,metaId,rows,title:selected.name});
     },'ws-danger');
     accept.disabled = true;
     const warning = node('p',blocked ? 'Есть неотправленные правки или неподтверждённые версии. Сначала заверши синхронизацию.' :
@@ -325,9 +346,9 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     const actions = node('footer');
     actions.append(cancel,accept);
     deletion.replaceChildren(title,node('strong','«'+selected.name+'» · '+number(rows.length)),
-      node('p',!selected.remote ? 'На устройстве будут удалены проект, его ресурсы и документы ('+local+').' :
+      node('p',host.projectList().includes(selected) ? 'На устройстве будут удалены проект, его ресурсы и документы ('+local+').' :
         local ? 'На устройстве будут удалены загруженные копии ('+local+').' : 'На устройстве копий нет.'),
-      node('p',online ? 'В Google Drive ('+ctx.account.name+') проект исчезнет из библиотеки. Все версии и миниатюры ('+number(cloud)+') попадут в корзину. Служебные папки останутся.' : 'Облачные копии не затрагиваются.'),
+      node('p',online ? 'В Google Drive ('+ctx.account.name+') проект исчезнет из библиотеки. Все версии и миниатюры ('+number(cloud)+'), название и обложка попадут в корзину. Служебные папки останутся.' : 'Облачные копии не затрагиваются.'),
       warning,actions);
     deletion.showModal();
     cancel.focus();
@@ -363,16 +384,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     if (exporting) {
       item('back','Назад',() => details(row,anchor,card));
       divider();
-      const save = (label,format) => item('save',label,async () => {
-        const name = host.projectList().find(p => p.id === row.projectId)?.name || ctx?.projects.get(row.projectId)?.name;
-        if (row.local) {
-          try { await host.exportSnapshot(format,row.local,name); }
-          catch (error) { host.notify(advice(error)); }
-        } else await perform(row,'Готовим экспорт…',async (ctx,signal) => {
-          const data = await ctx.library.exportSource(r,signal);
-          await editor.exportCopy(format,data,name,signal);
-        });
-      });
+      const save = (label,format) => item('save',label,() => exportRow(row,format));
       save(row.slideCount > 1 ? 'PNG · выбрать холсты серии' : 'PNG','png');
       save('Документ .kartodoc','native');
       save('Документ JSON','json');
@@ -429,20 +441,14 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
           store('refresh','Повторить отправку',() => sync.retryDraft(row));
         if (!row.conflict && (row.device || sync.online))
           store('pin',row.pinned ? 'Снять закрепление' : 'Сохранить на устройстве',cache);
-        if (row.docType === 'template' && !row.conflict && !row.pending && (r.cached || sync.online) && localName())
-          item('plus','Создать карточку',() => {
-            const id = host.current();
-            void perform(row,'Создаём карточку…',async (ctx,signal) => {
-              const decoded = await ctx.library.source(r.projectId,r.docId,r.revisionId,{cancel:signal});
-              await host.templateCard(decoded,id,signal,ctx);
-            });
-          });
-        if (!row.conflict && !row.pending && (r.cached || sync.online) && localName())
+        if (row.docType === 'template' && !row.conflict && !row.pending && (r.cached || sync.online) && sync.projects().some(p => p.id === row.projectId))
+          item('plus','Создать карточку',() => fromTemplate(row));
+        if (!row.conflict && !row.pending && (r.cached || sync.online) && sync.projects().some(p => p.id === row.projectId))
           item('copy','Создать копию на устройстве',() => {
-            const id = host.current();
-            if (!confirm('Создать независимую копию в проекте «'+localName()+'»?')) return;
+            const id = row.projectId;
+            if (!confirm('Создать независимую копию в проекте «'+ctx.projects.get(id).name+'»?')) return;
             void perform(row,'Копируем…',async (ctx,signal) => {
-              const decoded = await ctx.library.source(r.projectId,r.docId,r.revisionId,{cancel:signal});
+              const decoded = await ctx.library.exportSource(r,signal);
               await host.copy(decoded,id,signal,() => {});
               host.finishCopies();
             });
@@ -483,15 +489,20 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   new ResizeObserver(revealProject).observe(chooser);
   function render(type,mode) {
     const ctx = sync.context;
-    const locals = host.projectList();
-    const projects = new Map(locals.map(p => [p.id,p]));
+    const projects = new Map(sync.projects().map(p => [p.id,p]));
     for (const p of ctx?.projects.values() || []) if (!projects.has(p.projectId))
-      projects.set(p.projectId,{id:p.projectId,name:p.name,remote:true});
-    if ((initialized && lastLocal !== host.current() && type !== 'all') || type === 'resource') project = host.current();
+      projects.set(p.projectId,{id:p.projectId,name:p.name,unavailable:true});
+    if ((initialized && lastLocal !== host.current() && (project || type !== 'all')) || type === 'resource')
+      project = host.current();
     lastLocal = host.current();
     initialized = true;
     if (!projects.has(project)) project = null;
+    if (host.current() && !projects.has(host.current())) host.activateProject(null);
     const selected = projects.get(project);
+    const emptyWorkspace = !projects.size && !ctx?.loading;
+    hub.querySelector('.project-tabs').classList.toggle('hidden',emptyWorkspace);
+    hub.querySelector('.project-hub-controls').classList.toggle('hidden',emptyWorkspace);
+    hub.querySelector('.project-hub-top').classList.toggle('hidden',emptyWorkspace);
     const rows = sync.rows();
     status(rows);
     const scroll = chooser.scrollLeft;
@@ -503,10 +514,11 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     }
     for (const p of [{id:null,name:'Все проекты'},...distinguish([...projects.values()],'name')]) {
       const title = p.name+(p.position ? ' · '+p.position : '');
-      const choice = button(!p.id ? 'grid' : p.remote ? 'cloud' : 'folder',title,() => {
+      const choice = button(!p.id ? 'grid' : ctx?.projects.has(p.id) ? 'cloud' : 'folder',title,() => {
+        if (p.unavailable) return host.notify('Проект недоступен. Проверь папки и обнови Google Drive.');
         project = p.id;
         search.value = '';
-        host.select(p.remote ? null : p.id);
+        host.select(p.id || host.current());
       },'project-choice');
       const cover = node('span',null,'project-choice-cover');
       const caption = choice.querySelector('span');
@@ -543,7 +555,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     }
     const heading = hub.querySelector('.project-hub-heading');
     heading.hidden = !selected;
-    $('#projectRenameBtn').hidden = $('#projectCoverBtn').hidden = !!selected?.remote;
+    $('#projectRenameBtn').hidden = $('#projectCoverBtn').hidden = !!selected?.unavailable;
     const headingName = $('#activeProjectName');
     if (selected && headingName) headingName.textContent = selected.name;
     $('#projectDeleteBtn').onclick = () => selected && confirmProject(selected);
@@ -551,7 +563,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     layout();
     const resource = type === 'resource';
     controls.classList.toggle('hidden',resource);
-    const target = localName();
+    const target = localName() || (!project && sync.projects().length ? 'Выбери проект' : '');
     if (target) {
       const create = $('#createTemplateBtn');
       if (type === 'all') create.title = 'Создать документ';
@@ -560,7 +572,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     }
     const actions = $('#docLibraryActions');
     actions.classList.toggle('hidden',resource || !target);
-    hub.querySelector('[data-filter=resource]').hidden = !!selected?.remote || !target;
+    hub.querySelector('[data-filter=resource]').hidden = !target;
     if (grid.querySelector('.project-title-edit') && !resource) return;
     if (resource) {
       lastGridKey = '';
@@ -576,7 +588,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     page = Math.max(0,Math.min(page,total-1));
     const pageRows = rendered.slice(page*pageSize,(page+1)*pageSize);
     const gridKey = JSON.stringify([
-      token, mode, page, total, rendered.length, !!ctx?.loading, !!target,
+      token, mode, page, total, rendered.length, emptyWorkspace, !!ctx?.loading, !!target,
       pageRows.map(r => [
         r.key, r.status, r.title, r.updatedAt, r.slideCount, r.width, r.height,
         r.busy || '', r.failure || '', r.conflict, r.outdated, r.pinned, r.pending,
@@ -666,11 +678,14 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     }
     if (!rendered.length) {
       const empty = node('div',null,'empty-state');
-      empty.append(node('strong',ctx?.loading ? 'Загружаем список…' : 'Здесь пока нет документов'));
-      if (search.value || filter.value !== 'all') empty.append(button('refresh','Сбросить фильтры',() => {
+      empty.append(node('strong',ctx?.loading ? 'Загружаем список…' : emptyWorkspace ? 'Пока нет проектов' : 'Здесь пока нет документов'));
+      if (!emptyWorkspace && (search.value || filter.value !== 'all')) empty.append(button('refresh','Сбросить фильтры',() => {
         search.value = ''; filter.value = 'all'; host.filter('all');
       }));
-      else if (!ctx?.loading) empty.append(node('p',target ? 'Нажми «+», чтобы создать документ.' : 'Создай первый проект.'));
+      else if (!ctx?.loading) {
+        if (target) empty.append(node('p','Нажми «+», чтобы создать документ.'));
+        else empty.append(button('plus','Создать проект',() => $('#createProjectBtn').click(),'btn btn-primary'));
+      }
       fragment.append(empty);
     }
     grid.replaceChildren(fragment);
@@ -679,7 +694,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   document.addEventListener('karto-screen-change',() => {
     if (host.home()) operation?.abort();
   });
-  host.storage = Object.assign(sync,{render,openConflict:row => conflictDialog.open(row)});
+  host.storage = Object.assign(sync,{render,open,fromTemplate,exportRow,openConflict:row => conflictDialog.open(row)});
   document.addEventListener('karto-workspace-ready',() => host.filter('all'),{once:true});
   return sync;
 }

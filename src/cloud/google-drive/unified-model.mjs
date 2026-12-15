@@ -73,6 +73,28 @@ export function unifiedRows(locals, context) {
   }).filter(Boolean);
 }
 
+// Views are transient and belong to this account context. Only an actual
+// local write creates a projects record. Device badges come from rows alone.
+export function unifiedProjects(locals,ctx) {
+  if (!ctx) return locals;
+  const byId = new Map(locals.map(p => [p.id,p]));
+  for (const p of ctx.projects.values()) {
+    if (p.clientId !== ctx.clientId || p.accountId !== ctx.accountId ||
+        p.ambiguous || p.missingRemote || p.retired || byId.has(p.projectId)) continue;
+    const id = p.projectId;
+    let view = ctx.views.get(id);
+    if (!view) {
+      const now = Date.now();
+      view = {id,createdAt:now,updatedAt:now,resources:[],resourceFolders:[],exportCounters:{}};
+      ctx.views.set(id,view);
+    }
+    view.name = p.name;
+    view.cover = p.cover || '';
+    byId.set(id,view);
+  }
+  return [...byId.values()];
+}
+
 const collate = new Intl.Collator('ru',{numeric:true});
 export function browse(rows,{query = '', sort = 'updated-desc', type = 'all', project, storage = 'all'} = {}) {
   const term = query.toLocaleLowerCase('ru').trim();

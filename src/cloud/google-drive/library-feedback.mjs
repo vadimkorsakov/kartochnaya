@@ -2,6 +2,7 @@ import { node, label as itemLabel } from './library-view.mjs';
 
 export function advice(error) {
   if (error.userMessage) return error.message;
+  if (['insufficient_permissions','service_disabled','forbidden','server_error'].includes(error.code)) return error.message;
   const text = error.message || String(error);
   if (error.name === 'QuotaExceededError' || /quota exceeded|exceeded the quota|storage quota/i.test(text))
     return 'Недостаточно места на устройстве. Освободи место и повтори.';

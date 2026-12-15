@@ -1822,6 +1822,7 @@ test('Acceptance: interrupted project removal survives reload and explicit recon
   await retry.click();
   await expect(retry).toHaveCount(0);
   await expect(page.locator('#projectChooser')).not.toContainText('Архив');
-  expect([...drive.files.values()].filter(f=>f.trashed)).toHaveLength(4);
+  expect([...drive.files.values()].filter(f=>f.trashed).map(f=>f.appProperties.kind).sort())
+    .toEqual(['doc-rev','doc-thumb','doc-thumb','doc-thumb','project-meta']);
   expect((await records(page,'docs')).length).toBe(before.length-1);
 });

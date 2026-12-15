@@ -1,3 +1,4 @@
+import { listProjectMetadata, checkedMetaFile, metadataHead } from './project-metadata.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { signature } from './linked-local.mjs';
 import { scanCatalog, resolveHeads, listProjectThumbs, listFolders, discoverProjects, epochFor } from './catalog.mjs';
@@ -37,6 +38,10 @@ async function inspectDevice(db,plan) {
     const type = Array.isArray(tag) && tag[0];
     if (type === 'removal' && (c !== client || a !== account || !plan.markerId))
       stop('В этом проекте уже есть незавершённое удаление. Продолжи его в исходном аккаунте.');
+    if (type === 'project' && plan.mode === 'project') {
+      if (c !== client || a !== account) stop('Для удаления проекта выбери исходный аккаунт Drive.');
+      if ((await read(store,s => s.get([c,a,p,tag,id])))?.pending) stop('Сначала сохрани название и обложку в Drive.');
+    }
     if (type === 'folders' && plan.mode === 'project') stop('Сначала заверши создание папок Drive.');
     if (!belongs(plan,type ? id : tag)) continue;
     if (type === 'removal' || type === 'local') continue;
@@ -94,6 +99,11 @@ async function inventory(op,plan) {
     assertRevision(head,expected);
   }
   const files = [];
+  if (plan.mode === 'project') {
+    const infos = (await listProjectMetadata(op,projectId)).get(projectId);
+    if ((metadataHead(project,infos)?.id || '') !== (plan.metaId || '')) stop('Метаданные проекта изменились. Обнови каталог.');
+    for (const file of infos?.values() || []) files.push(checkedMetaFile(project,file));
+  }
   const thumbs = plan.mode === 'device' ? new Map() : await listProjectThumbs(op,projectId);
   const external = new Set(rows.filter(r => !belongs(plan,r.docId)).flatMap(r => [r.thumbFileId,...r.extraThumbs]));
   for (const r of versions) {
@@ -159,6 +169,11 @@ async function executeDrive(op,plan,resuming) {
       if (final || r.duplicate || file?.sha !== r.sourceSha256 || file.revisionId !== r.revisionId ||
           file.docId !== r.docId || refs.some(id => planned.get(id)?.revisionId !== r.revisionId)) stop();
     }
+    if (whole) {
+      const infos = (await listProjectMetadata(op,projectId)).get(projectId);
+      for (const file of infos?.values() || [])
+        if (final || planned.get(file.id)?.sha !== file.appProperties.metaSha) stop();
+    }
     const thumbs = await listProjectThumbs(op,projectId);
     for (const [id,file] of thumbs) if (belongs(plan,file.appProperties.docId) && (final || !planned.has(id))) stop();
   }
@@ -181,8 +196,6 @@ async function executeDrive(op,plan,resuming) {
 async function commitDevice(db,plan,check) {
   const prefix = scoped(plan), {projectId,mode,clientId,accountId} = plan;
   const whole = mode === 'project';
-  const now = Date.now();
-  let fallback;
   await runStoreTransaction(db,['projects','docs',store,'cloud_projects','cloud_catalog','cloud_thumbs'],'readwrite',access => {
     check();
     const docs = access('docs'), cloud = access(store);
@@ -190,12 +203,6 @@ async function commitDevice(db,plan,check) {
     if (whole && plan.projectDigest) {
       const projects = access('projects');
       projects.delete(projectId);
-      const count = projects.count();
-      count.onsuccess = () => {
-        if (count.result) return;
-        fallback = {id:crypto.randomUUID(),name:'Мой проект',createdAt:now,updatedAt:now,resources:[],resourceFolders:[],cover:'',exportCounters:{}};
-        projects.add(fallback);
-      };
     }
     if (!accountId) return;
     if (whole) {
@@ -203,7 +210,8 @@ async function commitDevice(db,plan,check) {
       cloud.delete(range(prefix));
       // Array keys sort after every string ID. Delete each service namespace
       // explicitly rather than treating [] as an inclusive high sentinel.
-      for (const tag of ['state','draft','outbox','local','folders']) cloud.delete(range([...prefix,[tag]]));
+      for (const tag of ['state','draft','outbox','local','folders','project']) cloud.delete(range([...prefix,[tag]]));
+      cloud.delete(IDBKeyRange.bound([...prefix,['resolution']],[...prefix,['resolution',[]]]));
       access('cloud_catalog').delete(range(prefix));
     } else for (const id of plan.ids) {
       cloud.delete(range([...prefix,id]));
@@ -222,11 +230,11 @@ async function commitDevice(db,plan,check) {
     }
     cloud.delete([...prefix,['removal'],'']);
   });
-  return {plan,fallback};
+  return {plan};
 }
 
-function makePlan({mode,projectId,folderId,title,rows,localProject}, {clientId,accountId}) {
-  return {mode,projectId,folderId,title,clientId,accountId,
+function makePlan({mode,projectId,folderId,metaId,title,rows,localProject}, {clientId,accountId}) {
+  return {mode,projectId,folderId,metaId,title,clientId,accountId,
     ids:rows.map(r => r.docId),locals:rows.filter(r => r.local).map(r => [r.docId,signature(r.local)]),
     projectDigest:projectSignature(localProject),
     heads:rows.filter(r => r.remote).map(({remote:{work,...r}}) => r)};
@@ -240,10 +248,10 @@ export function checkProjectRemoval(db,scope,projectId,localProject,rows) {
 
 // Called under the editor's exclusive workspace lock, after its save FIFO and
 // the account upload queue drain. No Drive mutation before the durable plan.
-export async function changeStorage({db,scope,remote,check,limits,verifyImage,mode,projectId,folderId,
+export async function changeStorage({db,scope,remote,check,limits,verifyImage,mode,projectId,folderId,metaId,
   rows,localProject,title,resume,materialize}) {
   check();
-  const plan = resume || makePlan({mode,projectId,folderId,title,rows,localProject},scope);
+  const plan = resume || makePlan({mode,projectId,folderId,metaId,title,rows,localProject},scope);
   if (plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   if (resume) {
     const record = await runStoreRequest(db,store,'readonly',s => s.get([...scoped(plan),['removal'],'']));

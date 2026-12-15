@@ -504,10 +504,33 @@ export async function resolveConflict({
       const createdCopies = [];
       for (const sec of secondaries) {
         if (!createIndependentCopy) throw userError('Не удалось создать копию документа.');
-        const created = await createIndependentCopy(sec, sec.title, project, signal);
+        // Key by the immutable source, not the dialog's current set of heads.
+        // Another branch may appear between attempts.
+        const source = sec.row ? [sec.row.revisionId,sec.row.sourceSha256] : [signature(sec.doc)];
+        const tag = ['resolution',docId,signature(source)];
+        const key = [...keyPrefix,tag,''];
+        const record = value => ({clientId,accountId,projectId,docId:tag,revisionId:'',value});
+        const step = (await runStoreRequest(db,cloudStore,'readonly',s => s.get(key),signal))?.value || {};
+        const save = value => runStoreRequest(db,cloudStore,'readwrite',s => s.put(record(value)),signal);
+        if (step.entry) {
+          const prior = liveRows.find(r => r.sourceFileId === step.entry.sourceFileId &&
+            r.sourceSha256 === step.entry.sourceSha256 && !r.deleted && !r.missingRemote);
+          if (!prior) throw userError('Не найдена сохранённая копия. Проверь версии в Drive.');
+          createdCopies.push(step);
+          continue;
+        }
+        const created = await createIndependentCopy(sec, sec.title, project, signal,{step,record,save});
+        await save({entry:created.entry});
         createdCopies.push(created);
       }
 
+      const latest = await library.listDocuments(projectId,signal);
+      const copies = new Map(latest.rows.filter(r => !r.deleted && !r.missingRemote).map(r => [r.sourceFileId,r]));
+      if (createdCopies.some(({entry}) => copies.get(entry.sourceFileId)?.sourceSha256 !== entry.sourceSha256))
+        throw userError('Не найдена сохранённая копия. Проверь версии в Drive.');
+      if (latest.invalid || latest.retired || !sameIds(expectedHeadIds,latest.rows
+          .filter(r => r.docId === docId && r.head && !r.deleted && !r.missingRemote).map(r => r.revisionId)))
+        throw userError('Пока создавались копии, версии изменились. Проверь список.',{staleConflict:true});
       const result = primary === 'local'
         ? await resolveWithLocal()
         : await resolveWithCloud(primary, { preserveUnsentLocal: false });

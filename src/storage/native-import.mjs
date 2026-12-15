@@ -7,7 +7,7 @@ import { runStoreRequest } from './indexeddb.mjs';
 // FontFace preparation is asynchronous. Do it before opening the write
 // transaction and register the returned faces only after commit.
 export async function importNativeCopy(db, decoded, {
-  projectId, generateId, reservedIds, prepareFonts, checkActive, fallbackShapes, readySystemFaces, detach, newProject,
+  projectId, generateId, reservedIds, prepareFonts, checkActive, fallbackShapes, readySystemFaces, detach, newProject, journal,
 }) {
   const { dependencies } = decoded;
   const doc = remapDocumentGraph(decoded.doc, generateId, { reservedIds });
@@ -45,7 +45,7 @@ export async function importNativeCopy(db, decoded, {
   if (detach && diagnostics.warnings.length) throw Error('Не удалось перенести все шрифты. Удаление остановлено.');
   const result = await executeSelectiveRestoreTransaction(db, {
     targetProjectId: newProject ? null : projectId, projects:newProject ? [newProject] : [],
-    documents: [doc], generateId, checkActive, detach,
+    documents: [doc], generateId, checkActive, detach, journal,
     fonts: records, expectedFonts: existing,
     includeMarkers: !!dependencies.listMarkers.length,
     archiveMarkersRecord: { markers: dependencies.listMarkers },

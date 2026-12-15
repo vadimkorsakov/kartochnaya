@@ -140,6 +140,10 @@ function classifyPage(pageChanges, stopsMap, projectStopsMap) {
     if (p?.app === CLOUD_APP) {
       const kind = p.kind;
       const projId = p.projId;
+      if (kind === 'project-meta' && validId(projId)) {
+        folderEvents.push({fileId,removed,kind,projId});
+        continue;
+      }
       if (file?.mimeType === FOLDER_MIME && ['project-root', 'cards-dir', 'templates-dir', 'thumbs-dir', 'retired-project'].includes(kind)) {
         folderEvents.push({ fileId, removed, file, kind, projId });
         continue;
@@ -198,8 +202,11 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
   const { stopsMap, projectStopsMap } = deserializeStops(initial);
   const changedProjects = new Set();
   const changedDocs = new Set();
-  const reconcileProjects = new Set();
-  let needFolders = false;
+  // Persist follow-up work with each page. A failed list or a reload must
+  // not turn a committed cursor into an acknowledgement of that work.
+  const reconcileProjects = new Set(initial.reconcileProjects || []);
+  let needFolders = !!initial.needFolders;
+  let pageId;
   let changeCount = 0;
   let invalidProjects = 0;
   let lastSyncAt = initial.lastSyncAt || Date.now();
@@ -306,7 +313,7 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
           const touchedStopDocs = new Set();
 
           for (const ev of folderEvents) {
-            if (ev.removed) {
+            if (ev.removed || ev.kind === 'project-meta') {
               needFolders = true;
               if (ev.projId) changedProjects.add(ev.projId);
               continue;
@@ -315,7 +322,7 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
             const existing = projectsById.get(ev.projId);
             if (ev.kind === 'project-root') {
               const nextProj = existing
-                ? { ...existing, name: String(ev.file.name || ev.projId), folderId: ev.fileId, missingRemote: false, retired: false }
+                ? { ...existing, name: existing.metaId ? existing.name : String(ev.file.name || ev.projId), folderId: ev.fileId, missingRemote: false, retired: false }
                 : { ...scope, projectId: ev.projId, name: String(ev.file.name || ev.projId), folderId: ev.fileId, dirs: {} };
               if (!['cards-dir', 'templates-dir', 'thumbs-dir'].every(k => nextProj.dirs?.[k])) needFolders = true;
               projectsById.set(ev.projId, nextProj);
@@ -375,7 +382,7 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
 
           if (unknownRemovedIds.size) {
             for (const p of projectsById.values()) {
-              if (unknownRemovedIds.has(p.folderId) || Object.values(p.dirs || {}).some(id => unknownRemovedIds.has(id))) {
+              if (unknownRemovedIds.has(p.metaId) || unknownRemovedIds.has(p.folderId) || Object.values(p.dirs || {}).some(id => unknownRemovedIds.has(id))) {
                 needFolders = true;
                 changedProjects.add(p.projectId);
               }
@@ -476,6 +483,8 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
           const { stops, projectStops } = serializeStops(stopsMap, projectStopsMap);
           docTable.put(syncRecord(prefix, {
             changeToken: nextToken,
+            pageId: pageId = crypto.randomUUID(),
+            needFolders, reconcileProjects: [...reconcileProjects],
             stops,
             projectStops,
             initializedAt: initial.initializedAt || now,
@@ -499,7 +508,7 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
     const updatedProjects = await library.listProjects(signal);
     for (const p of updatedProjects) {
       if (p.retired) reconcileProjects.add(p.projectId);
-      if (changedProjects.has(p.projectId) || !initial) changedProjects.add(p.projectId);
+      changedProjects.add(p.projectId);
     }
   }
 
@@ -516,11 +525,20 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
       if (projectStops?.size) projectStopsMap.set(projId, projectStops);
       else projectStopsMap.delete(projId);
     }
-    const latest = await readSyncCheckpoint(db, prefix, signal);
-    if (latest) {
-      const serialized = serializeStops(stopsMap, projectStopsMap);
-      await writeSyncCheckpoint(db, prefix, { ...latest, ...serialized, lastSyncAt: Date.now() }, signal);
-    }
+  }
+
+  if (needFolders || reconcileProjects.size) {
+    await runStoreTransaction(db,[docsStore],'readwrite',access => {
+      signal?.throwIfAborted();
+      const table = access(docsStore), req = table.get(syncKey(prefix));
+      req.onsuccess = () => {
+        const latest = req.result?.value;
+        // A different tab may already have advanced the stream.
+        if (!latest || latest.pageId !== pageId) return;
+        const {needFolders, reconcileProjects, ...checkpoint} = latest;
+        table.put(syncRecord(prefix,{...checkpoint,...serializeStops(stopsMap,projectStopsMap)}));
+      };
+    });
   }
 
   return {

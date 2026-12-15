@@ -119,8 +119,8 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
           button('Подключить', () => authorize(a.id)),
           button('Просмотр копий', () => run(() => refresh(a.id))),
           button('Создать копию', () => { showTab('create'); run(() => create([a.id])); }),
-          button('Отключить', () => manager.disconnect(a.id)),
-          button('Удалить из списка', () => run(() => { manager.remove(a.id); selected.delete(a.id); lists.delete(a.id); if (active === a.id) active = null; render(); })),
+          button('Отключить', () => { libraryHost?.storage?.disconnect(a.id); manager.disconnect(a.id); }),
+          button('Удалить из списка', () => run(() => { libraryHost?.storage?.disconnect(a.id); manager.remove(a.id); selected.delete(a.id); lists.delete(a.id); if (active === a.id) active = null; render(); })),
           button('Отменить операцию', () => a.operation?.abort()));
         for (const b of [...actions.children].slice(1, 3)) b.dataset.zipAction = '';
         for (const b of [...actions.children].slice(0, 5)) b.dataset.accountManage = '';
@@ -206,7 +206,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
   find('driveCreateSelected').onclick = () => run(() => create([...selected]));
   find('driveCreate').onclick = () => run(() => create([active]));
   find('driveRefresh').onclick = () => run(() => refresh(active));
-  find('driveDisconnect').onclick = () => manager.disconnect(active);
+  find('driveDisconnect').onclick = () => { libraryHost?.storage?.disconnect(active); manager.disconnect(active); };
   find('driveAbort').onclick = () => { for (const a of manager.list()) a.operation?.abort(); };
   find('driveActiveAccount').onchange = event => { manager.clearArchive(); active = event.target.value; render(); };
   find('driveNewFolder').onclick = () => { const a = manager.get(active); a.client.newFolder(); a.folderUnavailable = false; lists.delete(active); a.result = 'При следующей загрузке папка будет найдена или создана. Старые файлы не переносятся.'; render(); };

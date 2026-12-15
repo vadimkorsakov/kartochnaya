@@ -509,3 +509,77 @@ test('C4: a real edit while the source PUT is stalled survives confirmation and 
   assert.equal((await head()).parentRevisionId,child.revisionId);
   await next.close();
 });
+
+import { unifiedRows, browse, keyFor } from '../src/cloud/google-drive/unified-model.mjs';
+import { writeLinked, signature, protectsOriginal } from '../src/cloud/google-drive/linked-local.mjs';
+
+test('C4.1: scoped identity, one card per graph, independent storage flags and combined filters',() => {
+  const local = {id:'doc',projectId:'p',title:'Зима',type:'card',updatedAt:2};
+  const ctx = {clientId:'client',accountId:'user',catalog:new Map(),states:new Map(),errors:new Map(),busy:new Map()};
+  const head = {clientId:'client',accountId:'user',projectId:'p',docId:'doc',title:'Зима',head:true,revisionId:'2',docType:'card'};
+  ctx.catalog.set('p',[{...head,head:false,revisionId:'1'},head,{...head,accountId:'alien',docId:'hidden'},
+    {...head,clientId:'other',docId:'other'},{...head,projectId:'q',slideCount:4,updatedAt:4},
+    {...head,docId:'b',cached:true,work:{pinned:true,dirty:true,error:true}}]);
+  const key = keyFor('p','doc');
+  ctx.states.set(key,{linked:true,base:head,digest:signature(local)});
+  const docs = [local,{...local,id:'old',title:'Лето',updatedAt:1}];
+  const rows = unifiedRows(docs,ctx);
+  assert.deepEqual(rows.map(r => r.status),['both','local','cloud','error']);
+  assert.deepEqual(browse(rows,{storage:'device',sort:'title-desc'}).map(r=>r.docId),['old','doc','b']);
+  assert.equal(browse(rows,{query:'  зИМ ',storage:'cloud'}).length,3);
+  assert.equal(browse(rows,{type:'series'})[0].projectId,'q');
+  for (const storage of ['pending','attention','pinned']) assert.equal(browse(rows,{storage})[0].docId,'b');
+  assert.equal(browse(rows,{sort:'updated-asc',project:'p',storage:'local'})[0].title,'Лето');
+  ctx.busy.set(key,'Отправка');
+  assert.equal(unifiedRows(docs,ctx)[0].status,'busy');
+  ctx.busy.clear();
+  assert.equal(unifiedRows([{...local,title:'Восстановлен'}],ctx)[0].status,'error');
+  ctx.states.set(key,{base:{...head,revisionId:'1'},pinned:true});
+  assert.equal(unifiedRows([],ctx)[0].status,'outdated');
+  ctx.states.get(key).dirty = true;
+  assert.equal(unifiedRows([],ctx)[0].conflict,true);
+  ctx.states.set(key,{linked:true,base:head,digest:signature(local)});
+  ctx.catalog.get('p').push({...head,conflict:true,revisionId:'branch'});
+  assert.equal(unifiedRows(docs,ctx)[0].conflict,true);
+});
+
+test('C4.1: durable offline intent, first PUT retry, subsequent edits, restore and account boundaries',async t => {
+  const {db,bind,drive} = await setup(t);
+  const scope = {clientId:'c3.apps.googleusercontent.com',accountId:'main'};
+  const lib = bind('main',{locks:lockManager(),projectName:()=>'Весна'});
+  const doc = {...items[0].doc,projectId:'spring'};
+  const send = () => lib.workingCopy(doc.projectId,doc.id).resume(({doc},parentRevisionId) =>
+    packDocumentPackage({doc,preview,parentRevisionId}),true);
+  await writeLinked(db,scope,doc,{attach:true});
+  assert.equal(drive.calls.length,0);
+  assert.equal((await lib.states('spring')).get(doc.id).dirty,true);
+  assert.equal((await bind('other').states('spring')).size,0);
+  assert.equal(await protectsOriginal(db,'spring',doc.id),true);
+  assert.equal(await protectsOriginal(db,'spring','other'),false);
+  // A rescan between the root and its children must not strand the allocation.
+  drive.fault = c => c.method==='POST' && drive.files.size===3 ? Response.json({},{status:403}) : null;
+  await assert.rejects(send());
+  assert.equal((await lib.listProjects())[0].projectId,'spring');
+  drive.fault = c => c.method==='PUT' ? Response.json({},{status:403}) : null;
+  await assert.rejects(send());
+  assert.deepEqual(await read(db,'docs'),[doc]);
+  const allocated = (await lib.states('spring')).get(doc.id).pending.fileId;
+  const edited = {...doc,title:'Май'};
+  await writeLinked(db,scope,edited);
+  drive.fault = null;
+  const first = await send();
+  assert.equal(first.base.sourceFileId,allocated);
+  assert.equal(first.dirty,true);
+  const second = await send();
+  assert.equal(second.base.parentRevisionId,first.base.revisionId);
+  assert.equal(second.dirty,false);
+  await send();
+  assert.equal([...drive.files.values()].filter(f => f.appProperties.kind==='doc-rev').length,2);
+  assert.equal([...drive.files.values()].filter(f => f.appProperties.kind==='project-root').length,1);
+  assert.equal((await lib.readCatalog('spring')).filter(r=>r.head).length,1);
+  await writeLinked(db,scope,{...doc,title:'Новая правка'});
+  await put(db,'docs',doc);
+  await assert.rejects(writeLinked(db,scope,edited,{expected:signature(doc)}),{stale:true});
+  await assert.rejects(send());
+  assert.deepEqual(await read(db,'docs'),[doc]);
+});

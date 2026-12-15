@@ -13,7 +13,7 @@ const cacheInfo = bytes => ({ byteLength: bytes.length, verified: true, lastAcce
 
 // Each instance belongs to one account and one UI lifetime. No token, GIS
 // client or decoded document is kept in the cache of project metadata.
-export function createCloudLibrary({ db, manager, accountId, signal, limits = DEFAULT_LIMITS, verifyImage, locks = globalThis.navigator?.locks }) {
+export function createCloudLibrary({ db, manager, accountId, signal, limits = DEFAULT_LIMITS, verifyImage, projectName, locks = globalThis.navigator?.locks }) {
   const account = manager.get(accountId), clientId = manager.view().clientId;
   if (!db || !account || !clientId) throw Error('Недоступно хранилище или аккаунт.');
   const scope = { clientId, accountId }, prefix = [clientId, accountId];
@@ -68,6 +68,35 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
       table.put({...result,...scope});
       const pending = table.get([...prefix,'']);
       pending.onsuccess = () => { if (pending.result?.target === plan.target) table.delete([...prefix,'']); };
+    });
+    return result;
+  }
+
+  // The local project ID is stable across retries. Persist the folder
+  // allocation before POST, including a race between two new documents.
+  async function ensureLocalProject(projectId) {
+    const name = projectName?.(projectId);
+    if (!name) throw Error('Проект недоступен.');
+    const folders = await remote(listFolders);
+    const found = discoverProjects(folders).find(p => p.projectId === projectId);
+    let plan = await get(docs,projectId,['folders'],'');
+    const complete = found && ['templates-dir','cards-dir','thumbs-dir'].every(k => found.dirs[k]);
+    if (complete && !plan) return found;
+    if (found?.ambiguous || (found && plan?.ids[2] !== found.folderId) ||
+        (!plan && await get(projects,projectId))) throw Error('Проверь папки проекта в Drive.');
+    if (!plan) {
+      plan = {projectId,docId:['folders'],revisionId:'',name,ids:await remote(op => generateIds(op,6))};
+      try { await put(docs,plan,'add'); }
+      catch (error) {
+        if (error.name !== 'ConstraintError') throw error;
+        plan = await get(docs,projectId,['folders'],'');
+      }
+    }
+    const result = complete ? found : await remote(op => ensureProject(op,folders,plan));
+    check();
+    await runStoreTransaction(db,[projects,docs],'readwrite',access => {
+      access(projects).put({...result,...scope});
+      access(docs).delete([...prefix,projectId,['folders'],'']);
     });
     return result;
   }
@@ -254,7 +283,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     }
   }
 
-  const library = { connected, listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
+  const library = { connected, ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
     source, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };
   library.workingCopy = (projectId,docId) => workingCopy({db,prefix,projectId,docId,library,remote,check,limits,locks});
   return library;

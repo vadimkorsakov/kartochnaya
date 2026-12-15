@@ -115,8 +115,9 @@ body:has(#pwaNotice:not([hidden])) #app{height:var(--v41-editor-height,calc(100d
   let expanded = false;
   let preparing = false, confirmedReady = false, announceSuccess = false, displayedWorker, collapseTimer;
   const registrationDisplay = new WeakMap();
+  const statusAnchor = () => screen === 'editor' && document.getElementById('driveDocumentStatus') || toggle;
   function positionPanel() {
-    const rect = toggle.getBoundingClientRect();
+    const rect = statusAnchor().getBoundingClientRect();
     const width = Math.min(340, window.innerWidth - 16);
     panel.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width)) + 'px';
     panel.style.top = Math.max(8, Math.min(window.innerHeight - 110, rect.bottom + 7)) + 'px';
@@ -126,7 +127,7 @@ body:has(#pwaNotice:not([hidden])) #app{height:var(--v41-editor-height,calc(100d
     const host = document.getElementById(mobile.matches ? 'homePwaStatus' : 'documentTabs');
     if (host && toggle.parentNode !== host) host.append(toggle);
     toggle.hidden = !visible;
-    panel.hidden = !visible || !expanded;
+    panel.hidden = !expanded || (!visible && statusAnchor() === toggle);
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
     detailsToggle.setAttribute('aria-expanded', String(!details.hidden));
     if (!panel.hidden) positionPanel();
@@ -144,7 +145,7 @@ body:has(#pwaNotice:not([hidden])) #app{height:var(--v41-editor-height,calc(100d
   }, true);
   function collapse() {
     clearTimeout(collapseTimer); expanded = false; details.hidden = true;
-    if (panel.contains(document.activeElement) && !toggle.hidden) toggle.focus();
+    if (panel.contains(document.activeElement)) statusAnchor().focus();
     layout();
   }
   close.onclick = collapse;

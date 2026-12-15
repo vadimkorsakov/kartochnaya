@@ -2664,3 +2664,163 @@ html,body{background:#1e1f27!important;}
  #driveDocumentStatus:not([hidden]){max-width:39vw;font-size:11px;line-height:1.15;padding:0 6px;gap:4px}
  #driveDocumentStatus svg{width:16px;height:16px}
 }
+
+/* Netlify workspace. Keep the same grid, project controls and resource view. */
+.unified #libraryDialog [hidden],.ws-settings [hidden],.unified #app #saveStatus,
+.unified:has(#homeScreen.hidden) #pwaToggle{display:none!important}
+.unified #libraryDialog.no-local-project>:not(.home-pane-heading):not(.hidden){display:revert!important}
+.unified #libraryDialog .home-pane-heading{align-items:center;margin-bottom:18px;gap:8px}
+.unified #libraryDialog h1{margin:0}
+.unified #libraryDialog .home-shortcuts{width:auto;flex-wrap:nowrap;gap:7px}
+.unified #libraryDialog .home-shortcuts button{white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:7px}
+.unified #libraryDialog .ws-shortcut span{max-width:145px;overflow:hidden;text-overflow:ellipsis}
+.unified .ws-refresh span,.unified .ws-more span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.unified #libraryDialog .ws-refresh{padding:0;width:42px;height:42px}
+.unified #libraryDialog .project-hub-top{padding:0;background:none;border:none;width:100%;margin-bottom:10px}
+.unified #projectChooser{gap:7px;overflow-x:auto;scrollbar-width:thin;padding:2px 2px 6px}
+.unified #projectChooser .project-choice{
+ display:flex;flex-flow:row nowrap;flex:0 0 auto;align-items:center;gap:8px;width:auto;
+ max-width:min(235px,75vw);height:42px;border-radius:10px;padding:0 14px!important;
+ background:#292a35!important;border:1px solid #444453!important;color:#d0cedd
+}
+.unified #projectChooser .project-choice.active{background:#403452!important;color:#eee6ff;border-color:#9673da!important}
+.unified #projectChooser .project-choice:hover{border-color:#bca2ff!important}
+.unified #projectChooser .project-choice span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.unified #projectChooser img{height:28px;width:28px;object-fit:cover;border-radius:6px}
+.unified #libraryDialog .project-hub-heading{margin:8px 0}
+.unified #libraryDialog .project-hub-title-row h3{margin:0;font-size:17px}
+.unified #libraryDialog .project-tabs{margin:0;gap:20px;justify-content:flex-start}
+.unified #libraryDialog .project-tabs .tab{flex:none;padding:10px 0}
+.unified #libraryDialog .project-hub-controls{margin:14px 0;gap:9px}
+.unified #libraryDialog #cardListControls{min-width:0;gap:8px}
+.unified #cardListControls input,.unified #cardListControls select,.ws-settings select{
+ min-width:0;width:auto;border:1px solid #494958;background:#2c2d39;color:#edeaf8;
+ border-radius:10px;padding:0 11px;font-size:13px;min-height:42px
+}
+.unified #cardListControls input::placeholder{color:#bab6c9}
+.unified #cardListControls input{flex:1}
+.unified #cardListControls select{max-width:32%}
+.unified #storageFilter:has(option:not(:first-child):checked){border-color:#ab87ff;color:#e3d6ff}
+.unified #libraryDialog .project-grid:not(.list-view):not(.resource-grid){grid-template-columns:repeat(auto-fill,minmax(192px,1fr))}
+.unified #libraryDialog .ws-card{position:relative;padding:9px;border:1px solid #454553;transition:border-color .15s}
+.unified #libraryDialog .ws-card:hover,.unified #libraryDialog .ws-card:focus-within{border-color:#9878ee}
+.unified #libraryDialog .ws-card[data-storage=error]{border-color:#ba835b}
+.unified #libraryDialog .ws-card .project-thumb{margin:0 0 11px;cursor:pointer;user-select:none}
+.unified #libraryDialog .ws-card .project-title{
+ display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+ margin:0 38px 6px 3px;line-height:1.35;font-size:14px;height:2.7em
+}
+.unified #libraryDialog .ws-card .project-title:has(textarea){display:block;height:auto;overflow:visible}
+.unified #libraryDialog .ws-card .project-meta{display:flex;gap:8px;align-items:center;margin:0 3px 4px;line-height:18px}
+.ws-project{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0;margin-left:auto}
+.ws-status,.ws-series,.ws-notice,.ws-pages,.ws-settings button,#workspaceMenu button,.ws-pages button,.ws-notice button,.unified .empty-state button{
+ display:flex;align-items:center;gap:6px
+}
+.ws-status{flex:none;font-size:12px}
+.ws-both,.ws-local{color:#bcbace}
+.ws-error,.ws-pending,.ws-notice,#workspaceMenu .ws-error{color:#ffcb8f}
+.ws-cloud,.ws-pinned,.ws-busy,.ws-outdated{color:#cbbaff}
+.unified :is(.ws-card,.ws-settings,.ws-notice,.ws-pages,.empty-state,.home-shortcuts,#workspaceMenu,#projectChooser) svg{
+ width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none
+}
+.unified .ws-card .ws-status svg,.unified .ws-card .ws-series svg{width:16px;height:16px}
+.unified .ws-more{position:absolute;right:4px;bottom:32px;width:42px;height:42px;border:0;border-radius:10px;background:none;color:#dfdcea;display:grid;place-items:center}
+.unified .ws-more:hover,#workspaceMenu button:hover,.ws-pages button:hover{background:#48405c}
+.unified .ws-series{position:absolute;top:7px;left:7px;background:#282535ed;color:#f6f3ff;border-radius:7px;padding:4px 7px;font-size:12px}
+.unified .ws-card .cl-preview,.unified .ws-card .cl-placeholder,.unified .project-thumb .ws-busy{
+ width:100%;height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;color:#c9c4de
+}
+.unified .ws-card .cl-placeholder svg{width:30px;height:30px}
+.unified .ws-card .cl-preview img:not(.ready){position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.unified .project-thumb .ws-busy{position:absolute;inset:0;background:#211e32d9;color:white;font-size:13px;font-weight:650}
+.unified .project-thumb .ws-busy:before{content:'';border:2px solid #777182;border-top-color:white;border-radius:50%;width:20px;height:20px;animation:ws-turn 1s linear infinite}
+@keyframes ws-turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.unified .project-thumb .ws-busy:before{animation:none}}
+.unified #libraryDialog .list-view .ws-card{grid-template-columns:92px minmax(0,1fr) 42px;gap:3px 12px}
+.unified #libraryDialog .list-view .ws-card .project-thumb{width:92px;margin:0;height:74px}
+.unified #libraryDialog .list-view .ws-card .project-title{height:auto;max-height:2.7em;margin:0}
+.unified #libraryDialog .list-view .ws-card .project-meta{margin:0;max-width:340px}
+.unified #libraryDialog .list-view .ws-more{position:static;grid-column:3;grid-row:1/3}
+.unified .home-sidebar-bottom{overflow-wrap:anywhere}
+.unified .ws-settings{margin-bottom:16px;overflow-wrap:anywhere}
+.ws-settings label{display:flex;gap:10px;align-items:center;font-weight:650;cursor:pointer;min-height:46px}
+.ws-settings input{width:20px;height:20px;flex:none;accent-color:#9171f4}
+.ws-settings .ws-account{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap;margin:15px 0 6px}
+.ws-settings h3{border-top:1px solid #474554;margin:16px 0 6px;padding-top:16px;font-size:14px}
+.ws-settings .btn{min-height:44px;white-space:normal}
+.ws-settings select{max-width:100%}
+.ws-notice{margin:0 0 14px;min-height:36px;font-size:13px;justify-content:space-between}
+.ws-pages{justify-content:center;margin:18px auto 44px}
+.ws-pages button,.ws-notice button,.unified .empty-state button{
+ background:#343141;color:white;border:1px solid #514865;padding:9px;border-radius:9px;min-height:42px
+}
+.unified .empty-state{grid-column:1/-1}
+.unified .empty-state button{margin:12px auto}
+#workspaceMenu{
+ position:fixed;inset:auto;margin:0;width:min(315px,calc(100vw - 16px));max-width:none;
+ max-height:calc(100dvh - 16px);background:#2c2b38;color:#faf8ff;border:1px solid #56516a;
+ border-radius:16px;padding:0;box-shadow:0 16px 48px #0e0a1a88;overscroll-behavior:contain
+}
+#workspaceMenu::backdrop{background:#09071055}
+#workspaceMenu section{padding:10px}
+#workspaceMenu strong,#workspaceMenu p{display:block;overflow-wrap:anywhere;margin:6px 10px}
+#workspaceMenu p{font-size:12px}
+#workspaceMenu p:last-of-type{padding-bottom:12px;border-bottom:1px solid #514b61}
+#workspaceMenu button{border:0;background:transparent;border-radius:9px;padding:10px;gap:12px;width:100%;min-height:44px;text-align:left;color:inherit}
+#workspaceMenu button:last-child{justify-content:center;color:#c5bfd8}
+.unified :is(#libraryDialog,#workspaceMenu,.ws-settings) :focus-visible{outline:2px solid #c9afff;outline-offset:-2px}
+.unified #cloudActions{background:#2b2a37;border-color:#555168;color:#faf9ff}
+.unified #cloudActions button{border-color:#555168;min-height:44px}
+.unified #cloudActions small{color:#cdc8dc}
+.unified #cloudActions #workspaceOffline{font-size:12px;font-weight:500;line-height:1.4;border:none;text-align:left;color:#cdc8dc;padding:8px 0 0}
+.unified #cloudActions #workspaceOffline:hover{text-decoration:underline}
+.unified:has(#pwaToggle[data-state=error]) #workspaceOffline{color:#ffcb8f}
+.unified #driveDocumentStatus{stroke-linecap:round;stroke-linejoin:round}
+.unified #homeEditorBtn svg{display:block;width:17px;height:17px;stroke:currentColor;stroke-width:2;fill:none}
+.unified #docLibraryActions{position:static;flex:none}
+.unified #createTemplateBtn{width:43px;height:43px;border-radius:11px;box-shadow:none}
+.unified #createTemplateBtn svg{width:23px;height:23px}
+.unified #sizeDialog select{min-width:0;width:100%;height:42px}
+@media(max-width:1000px){
+ .unified #libraryDialog .project-hub-controls:not(:has(#cardListControls.hidden)){
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto
+ }
+ .unified #libraryDialog #cardListControls{display:contents}
+ .unified #libraryDialog #cardSearch{grid-area:1/1/2/3;width:100%}
+ .unified #libraryDialog #libraryViewControls{gap:0;grid-area:1/3/2/4}
+ .unified #libraryDialog #docLibraryActions{grid-area:1/4/2/5}
+ .unified #libraryDialog #cardListControls select{width:100%;max-width:100%;font-size:12px;padding:0 6px}
+ .unified #libraryDialog #cardSort{grid-area:2/1/3/2}
+ .unified #libraryDialog #storageFilter{grid-area:2/2/3/5}
+ .unified #libraryDialog #cardListControls:has(#storageFilter[hidden]) #cardSort{grid-column:1/5}
+}
+@media(max-width:760px){
+ .unified #libraryDialog .home-pane-heading{flex-flow:row nowrap;margin-bottom:12px}
+ .unified #libraryDialog h1{font-size:24px}
+ .unified #libraryDialog .home-shortcuts{gap:5px}
+ .unified #libraryDialog .home-shortcuts .btn{height:42px;min-width:42px;padding:0 9px;font-size:12px}
+ .unified #libraryDialog .ws-shortcut span{display:none}
+ .unified #libraryDialog .project-tabs{gap:0;justify-content:space-between}
+ .unified #libraryDialog .project-tabs .tab{font-size:12px;min-height:43px}
+ .unified #libraryDialog .project-hub-controls{gap:7px;margin:10px 0 12px}
+ .unified #libraryDialog .project-hub-controls:not(:has(#cardListControls.hidden)){grid-template-columns:minmax(0,1fr) minmax(0,1fr) 78px 43px}
+ .unified #libraryDialog #cardSort{grid-column:1/3}
+ .unified #libraryDialog #storageFilter{grid-column:3/5}
+ .unified #libraryDialog #cardListControls select{font-size:12px;text-overflow:ellipsis}
+ .unified #libraryDialog #libraryViewControls button{min-width:34px}
+ .unified #libraryDialog .project-grid:not(.list-view):not(.resource-grid){grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .unified #libraryDialog .ws-card{padding:6px}
+ .unified #libraryDialog .ws-card .project-title{font-size:13px;margin:0 31px 7px 2px}
+ .unified #libraryDialog .ws-card .project-meta{margin:0 2px 2px;gap:4px}
+ .unified .ws-more{right:0;bottom:25px;width:39px;height:44px}
+ .unified .ws-status{font-size:11px;gap:4px}
+ .unified #libraryDialog .list-view .ws-card{grid-template-columns:69px minmax(0,1fr) 42px;gap:4px 8px}
+ .unified #libraryDialog .list-view .ws-card .project-thumb{width:69px;height:68px}
+ .unified #libraryDialog .list-view .ws-card .project-title{margin:0}
+ .unified #libraryDialog .list-view .ws-card .ws-project{display:none}
+ #workspaceMenu{top:auto!important;bottom:0;left:0!important;width:100%;border-radius:20px 20px 0 0;max-height:92dvh;padding-bottom:env(safe-area-inset-bottom)}
+ #workspaceMenu section:before{content:'';display:block;width:40px;height:4px;background:#726c83;border-radius:4px;margin:0 auto 14px}
+ #workspaceMenu button{min-height:48px}
+ #workspaceMenu::backdrop{background:#0907109c}
+ .unified #driveDocumentStatus:not([hidden]){max-width:34vw;font-size:11px}
+}

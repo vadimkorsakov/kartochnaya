@@ -1,4 +1,5 @@
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
+import { signature } from './linked-local.mjs';
 import { metadata } from './transport.mjs';
 import { assertRevision, decodeDocRevisionProperties, reserveRevision, saveRevision } from './documents.mjs';
 
@@ -20,7 +21,7 @@ export async function workingStates(db, prefix, signal) {
 
 export function canEvictLocalCopy(state, row, hash, { open = false, shared = 0 } = {}) {
   return !!row?.head && !row.conflict && !row.deleted && !row.duplicate && !row.missingRemote &&
-    !row.missingParent && !row.cycle && !state?.dirty && !state?.pending && !state?.pinned &&
+    !row.missingParent && !row.cycle && !state?.linked && !state?.dirty && !state?.pending && !state?.pinned &&
     !state?.conflict && !state?.error && !open && !shared && !!hash && hash === row.sourceSha256 &&
     (!state || same(state.base, row));
 }
@@ -86,12 +87,15 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
   async function versions(cancel) {
     const {rows,invalid} = await library.listDocuments(projectId,cancel);
     const history = rows.filter(r => r.docId === docId);
+    // A first upload is the only operation allowed to start without a head.
+    if (!history.length && !invalid && state?.linked && !state.base.revisionId) return {head:null,history};
     return {head:headOf(history,invalid), history};
   }
   async function graph(cancel) {
     return (await versions(cancel)).head;
   }
   function compatible(row) {
+    if (!row) return state?.linked && !state.base.revisionId;
     const op = state?.pending;
     return same(state?.base,row) || (op && op.revisionId === row.revisionId &&
       op.fileId === row.sourceFileId && op.sha256 === row.sourceSha256 && row.parentRevisionId === state.base.revisionId);
@@ -99,7 +103,7 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
   async function open(selected,cancel) {
     await lock();
     try {
-      if (selected.clientId !== prefix[0] || selected.accountId !== prefix[1]) throw conflict();
+      if (state?.linked || selected.clientId !== prefix[0] || selected.accountId !== prefix[1]) throw conflict();
       const local = await library.status(projectId,docId,selected.revisionId);
       assertRevision(local,selected);
       let row = local, disputed = false;
@@ -149,7 +153,9 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     await update((old,table) => {
       const generation = old.generation+1;
       table.put(record('draft',{...data,generation}));
-      return {...old,generation,dirty:true,lastAccessedAt:Date.now()};
+      const {title,updatedAt,width,height,slides} = data.doc;
+      return {...old,generation,dirty:true,lastAccessedAt:Date.now(),
+        summary:{title,updatedAt,width,height,slideCount:slides?.length || 1}};
     },signal);
   }
   async function pin(selected,pinned,cancel) {
@@ -192,11 +198,26 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     check();
     if (!state?.dirty) return;
     if (state.conflict) throw conflict();
+    let local;
+    if (state.linked) {
+      // Local saves do not wait for this Web Lock. Read the durable intent
+      // and the corresponding model together, even during an older replay.
+      let snapshot, model;
+      await runStoreTransaction(db,['docs',store],'readonly',access => {
+        snapshot = access(store).get(key('state'));
+        model = access('docs').get(docId);
+      });
+      state = snapshot.result?.value;
+      local = model.result;
+      if (!state?.linked || !local || signature(local) !== state.digest) throw conflict();
+    }
     const base = state.base;
     let operation = await read('outbox');
     if (!operation) {
       if (state.pending) throw problem('Не удалось прочитать отправляемый файл. Сохрани правки в .kartodoc.');
-      const draft = await read('draft');
+      const draft = state.linked ? {doc:local,generation:state.generation} : await read('draft');
+      if (!draft || draft.generation !== state.generation || draft.doc.id !== docId ||
+          draft.doc.projectId !== projectId) throw conflict();
       const packed = await pack(draft,base.revisionId);
       const m = packed.manifest;
       if (m.docId !== docId || m.projectId !== projectId || m.parentRevisionId !== base.revisionId ||
@@ -212,7 +233,8 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     if (packed.manifest.revisionId !== state.pending?.revisionId || packed.sha256 !== state.pending.sha256 ||
         packed.manifest.parentRevisionId !== base.revisionId || packed.manifest.docId !== docId ||
         packed.manifest.projectId !== projectId || generation > state.generation) throw conflict();
-    const project = (await library.listProjects()).find(p => p.projectId === projectId);
+    const project = state.linked && !base.revisionId ? await library.ensureLocalProject(projectId) :
+      (await library.listProjects()).find(p => p.projectId === projectId);
     const folderId = project?.dirs[base.docType === 'template' ? 'templates-dir' : 'cards-dir'];
     if (!folderId || !project.dirs['thumbs-dir'] || project.ambiguous || project.missingRemote) throw conflict();
     if (!operation.allocation) {
@@ -230,7 +252,7 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     }));
     const head = await graph();
     if (!same(entry,head)) {
-      if (same(base,head)) throw Error('Drive ещё не подтвердил новую версию.');
+      if (!head || same(base,head)) throw Error('Drive ещё не подтвердил новую версию.');
       throw conflict();
     }
     assertRevision(head,entry);
@@ -238,13 +260,21 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     await update((old,table) => {
       if (old.pending?.fileId !== entry.sourceFileId || !same(old.base,base)) throw conflict();
       const lastAccessedAt = Date.now();
-      table.put({clientId:prefix[0],accountId:prefix[1],projectId,docId,revisionId:entry.revisionId,
+      if (!old.linked) table.put({clientId:prefix[0],accountId:prefix[1],projectId,docId,revisionId:entry.revisionId,
         verified:true,sha256:packed.sha256,bytes:packed.bytes,byteLength:packed.bytes.length,lastAccessedAt});
       table.delete(key('outbox'));
       if (old.generation === generation) table.delete(key('draft'));
-      return {...old,base:entry,dirty:old.generation !== generation,pending:null,error:false,lastAccessedAt};
+      return {...old,base:entry,summary:old.generation === generation ? null : old.summary,dirty:old.generation !== generation,pending:null,error:false,lastAccessedAt};
     });
     fresh = true;
+  }
+  async function resume(pack,linked) {
+    await lock();
+    try {
+      if (!state || !!state.linked !== linked) throw conflict();
+      await send(pack);
+      return state;
+    } finally { await close(); }
   }
   function send(pack) {
     if (!release) return Promise.reject(busy());
@@ -255,5 +285,5 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     }).finally(() => { sending = null; });
     return sending;
   }
-  return {open,close,save,send,pin,evict,get state(){return state;},get fresh(){return fresh;}};
+  return {open,close,save,send,resume,pin,evict,get state(){return state;},get fresh(){return fresh;}};
 }

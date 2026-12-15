@@ -1,0 +1,67 @@
+import { signature } from './linked-local.mjs';
+
+export const keyFor = (projectId,docId) => JSON.stringify([projectId,docId]);
+export const labels = {
+  error:'Требует внимания', busy:'Синхронизация…', pending:'Ожидает синхронизации',
+  pinned:'Закреплён для работы офлайн', both:'На устройстве и в облаке',
+  outdated:'В облаке новая версия. Открой с подключением к сети для обновления.',
+  cloud:'Только в облаке', local:'Только на устройстве',
+};
+
+// Scope the join before grouping. A C3 independent copy can share its original's
+// docId but lives under a different project. Never pick a winner by timestamp.
+export function unifiedRows(locals, context) {
+  const groups = new Map();
+  for (const local of locals) {
+    const key = keyFor(local.projectId,local.id);
+    groups.set(key,{key,local});
+  }
+  if (context) for (const versions of context.catalog.values()) for (const r of versions) {
+    if (r.clientId !== context.clientId || r.accountId !== context.accountId) continue;
+    const key = keyFor(r.projectId,r.docId);
+    const group = groups.get(key) || {key};
+    if (r.conflict || r.deleted || r.duplicate || r.cycle || r.missingParent || r.missingRemote)
+      group.problem = true;
+    if (!group.remote || (r.head && !group.remote.head)) group.remote = r;
+    groups.set(key,group);
+  }
+  return [...groups.values()].map(({key,local,remote,problem}) => {
+    const work = context?.states.get(key) || remote?.work;
+    const linked = !!work?.linked;
+    const changed = linked && (!local || signature(local) !== work.digest);
+    const pending = !!(work?.dirty || work?.pending);
+    const differentHead = !!(work?.base && remote?.head && work.base.revisionId !== remote.revisionId &&
+      work.pending?.revisionId !== remote.revisionId);
+    const mismatch = (local && remote && !linked) || (differentHead && (linked || pending));
+    const outdated = differentHead && !linked && !pending;
+    const device = !!(local || remote?.cached || (!linked && (pending || work?.base)));
+    const cloud = !!remote && !remote.missingRemote && !remote.deleted;
+    const pinned = !!work?.pinned;
+    const busy = context?.busy.get(key);
+    const conflict = !!(problem || mismatch || work?.conflict);
+    const failure = context?.errors.get(key);
+    const attention = !!(failure || conflict || changed || work?.error);
+    const status = busy ? 'busy' : attention ? 'error' : pending ? 'pending' : outdated ? 'outdated' : pinned ? 'pinned' :
+      cloud ? device ? 'both' : 'cloud' : 'local';
+    const item = local || {...remote,...work?.summary};
+    return {key,local,remote,work,linked,changed,conflict,outdated,failure,device,cloud,pinned,busy,pending,attention,status,
+      projectId:item.projectId,docId:local?.id ?? remote.docId,docType:local?.type ?? remote.docType,
+      title:(item.title || 'Без названия')+(!local && !work?.summary && remote.titleTruncated ? '…' : ''),
+      slideCount:local ? local.slides?.length || 1 : item.slideCount,
+      width:item.width,height:item.height,createdAt:item.createdAt,updatedAt:item.updatedAt};
+  });
+}
+
+const collate = new Intl.Collator('ru',{numeric:true});
+export function browse(rows,{query = '', sort = 'updated-desc', type = 'all', project, storage = 'all'} = {}) {
+  const term = query.toLocaleLowerCase('ru').trim();
+  const [field,direction] = sort.split('-');
+  const date = field === 'created' ? 'createdAt' : 'updatedAt';
+  return rows.filter(r => (!project || r.projectId === project) &&
+    (type === 'all' || type === r.docType || type === 'series' && r.slideCount > 1) &&
+    (storage === 'all' || (storage === 'local' ? r.device && !r.cloud && !r.linked : r[storage])) &&
+    r.title.toLocaleLowerCase('ru').includes(term)).sort((a,b) => {
+    const diff = field === 'title' ? collate.compare(a.title,b.title) : (a[date] || 0)-(b[date] || 0);
+    return direction === 'asc' ? diff : -diff;
+  });
+}

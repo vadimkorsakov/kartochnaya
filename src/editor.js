@@ -232,7 +232,14 @@ async function openDB(){try{return await openDatabase({onCreated:()=>{newWorkspa
 const workspaceBarrier=createWorkspaceBarrier();
 let zipWorkspaceBusy=false,replacementFrozen=false,replacementSealed=false,replacementStopped=false;
 const workspaceInstances=createInstanceGuard();
-async function dbOp(store,mode,fn,signal){try{if(!workspaceInstances.writable()||(mode==='readwrite'&&replacementSealed))throw Error('Записи остановлены для замены рабочего пространства');return await workspaceBarrier.track(runStoreRequest(app.db,store,mode,fn,signal),{store,write:mode==='readwrite'})}catch(error){if(mode==='readwrite'&&!signal?.aborted){console.warn('Запись не подтверждена:',error);toast('Сохранение не подтверждено. Не закрывай приложение')}throw error}}
+const reportedWriteFailures=new WeakSet();
+function reportWriteFailure(error){
+ if(reportedWriteFailures.has(error))return;
+ if(error instanceof Error)reportedWriteFailures.add(error);
+ console.warn('Запись не подтверждена:',error);
+ toast('Сохранение не подтверждено. Не закрывай приложение');
+}
+async function dbOp(store,mode,fn,signal){try{if(!workspaceInstances.writable()||(mode==='readwrite'&&replacementSealed))throw Error('Записи остановлены для замены рабочего пространства');return await workspaceBarrier.track(runStoreRequest(app.db,store,mode,fn,signal),{store,write:mode==='readwrite'})}catch(error){if(mode==='readwrite'&&!signal?.aborted)reportWriteFailure(error);throw error}}
 function startupReadFailure(error){app.db?.close();app.db=null;storageWarning(error)}
 async function startupWrite(store,record){try{await dbOp(store,'readwrite',s=>s.put(record));return true}catch(error){storageWarning(error);return false}}
 async function loadAll(){
@@ -276,7 +283,7 @@ async function ensureProject(id){
  return project;
 }
 async function persistProject(p){
- if(p.id===deletingProjectId||deletedProjectIds.has(p.id))throw Error('Проект удаляется или уже удалён');
+ if(p.id===deletingProjectId||deletedProjectIds.has(p.id))throw Object.assign(Error('Проект удаляется или уже удалён'),{userMessage:true});
  p.updatedAt=Date.now();
  const prior=availableProjects().find(project=>project.id===p.id);
  if(prior){
@@ -287,7 +294,11 @@ async function persistProject(p){
 }
 async function persistProjectForUI(p){
  try{await persistProject(p);return true}
- catch(error){console.warn('Проект не сохранён:',error);toast('Не удалось сохранить проект. Проверь хранилище и выбранный аккаунт.');return false}
+ catch(error){
+  if(error?.userMessage)toast(error.message);
+  else reportWriteFailure(error);
+  return false;
+ }
 }
 function projectDocs(pid=app.currentProjectId){return app.docs.filter(d=>d.projectId===pid)}
 function useProjectId(id){

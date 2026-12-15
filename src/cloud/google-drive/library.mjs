@@ -23,7 +23,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   const check = () => {
     signal?.throwIfAborted();
     if (manager.get(accountId) !== account || manager.view().clientId !== clientId)
-      throw Error('Выбран другой аккаунт.');
+      throw Object.assign(Error('Выбран другой аккаунт.'),{userMessage:true});
   };
   function connected() {
     check();

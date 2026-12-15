@@ -1,3 +1,5 @@
+import { signature } from './linked-local.mjs';
+import { keyFor } from './unified-model.mjs';
 import { createCloudLibrary } from './library.mjs';
 import { advice } from './library-feedback.mjs';
 import { icon, node } from './library-view.mjs';
@@ -79,27 +81,57 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
   document.body.append(menu);
   const title = node('strong'), detail = node('p'), warning = node('p'), explanation = node('small');
   const save = node('button','Сохранить сейчас'), rescue = node('button','Скачать свои правки .kartodoc');
-  const leave = node('button','К облачному проекту');
-  menu.append(title,detail,warning,explanation,save,rescue,leave);
+  const leave = node('button','К проектам');
+  const offline = node('button');
+  offline.id = 'workspaceOffline';
+  offline.setAttribute('aria-controls','pwaStatus');
+  offline.onclick = () => {
+    show(false);
+    document.querySelector('#pwaToggle').click();
+    document.querySelector('#pwaClose').focus();
+  };
+  const worker = document.querySelector('#pwaMessage');
+  if (worker) new MutationObserver(() => { offline.textContent = 'Приложение · '+worker.textContent; })
+    .observe(worker,{subtree:true,childList:true,characterData:true});
+  offline.textContent = worker ? 'Приложение · '+worker.textContent : '';
+  menu.append(title,detail,warning,explanation,save,rescue,leave,offline);
   const sessions = new Map();
-  let active;
+  let active, local;
   function show(value) {
     menu.hidden = !value;
     button.setAttribute('aria-expanded',String(value));
   }
-  button.onclick = () => show(menu.hidden);
+  button.onclick = () => {
+    show(menu.hidden);
+    if (!menu.hidden && button.matches(':focus-visible')) menu.querySelector('button:not([hidden]):not(:disabled)')?.focus();
+  };
   document.addEventListener('pointerdown',e => {
     if (!button.contains(e.target) && !menu.contains(e.target)) show(false);
   },true);
   document.addEventListener('keydown',e => {
-    if (!active) return;
+    if (!active && !local) return;
     if (e.key === 'Escape' && !menu.hidden) { e.stopImmediatePropagation(); show(false); button.focus(); }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyS') {
       e.preventDefault();
-      if (!document.querySelector('dialog[open]')) void active.saveNow();
+      if (!document.querySelector('dialog[open]')) active ? void active.saveNow() : void saveLocal(false);
     }
   },true);
+  async function saveLocal(manual) {
+    const doc = local, sync = host.storage, ctx = sync.context;
+    if (!doc || !await host.flush(doc.id) || local !== doc || ctx !== sync.context) return;
+    const confirmed = host.localDocs().find(d => d.id === doc.id);
+    if (!confirmed) return;
+    const state = ctx?.states.get(keyFor(doc.projectId,doc.id));
+    if (state?.linked && signature(confirmed) !== state.digest &&
+        (!manual || !confirm('Отправить изменённую локальную версию в Google Drive ('+ctx.account.name+')?'))) return;
+    if (sync.protect(doc) && sync.online) await sync.retry(confirmed);
+    else if (manual && ctx && !sync.online && navigator.onLine) manage(button,() => host.refreshStatus());
+    else if (manual && ctx && sync.online && confirm('Сохранить документ в Google Drive ('+ctx.account.name+') и отправлять последующие изменения?'))
+      await sync.attach([confirmed]);
+    show(false);
+  }
   save.onclick = () => {
+    if (local) { void saveLocal(true); return; }
     if (active && !active.connected() && navigator.onLine && !active.localError) {
       show(false);
       manage(button,() => active?.saveNow());
@@ -107,21 +139,58 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
   };
   rescue.onclick = () => { show(false); host.export(); };
   leave.onclick = () => { show(false); host.leave(); };
-  host.indicate = (session,localError,writing) => {
-    if (active !== session) show(false);
+  host.indicate = (session,localError,writing,doc,history) => {
+    const next = !session && doc;
+    if (active !== session || local !== next) show(false);
+    local = next;
     active = session;
-    button.hidden = !active;
+    button.hidden = !active && !local;
+    if (local) {
+      const sync = host.storage, ctx = sync.context;
+      const key = keyFor(doc.projectId,doc.id), state = ctx?.states.get(key);
+      const linked = state?.linked, sending = ctx?.busy.has(key);
+      const confirmed = linked && host.localDocs().find(d => d.id === doc.id);
+      const changed = confirmed && signature(confirmed) !== state.digest;
+      const conflict = state?.conflict || ctx?.conflicts.has(key);
+      const issue = ctx?.errors.get(key) || state?.error || changed;
+      const label = history ? 'Предпросмотр' : localError ? 'Ошибка записи на устройстве' :
+        writing ? 'Сохранение…' : !navigator.onLine ? 'Нет интернета' :
+        conflict ? 'Есть другая версия' : sending ? 'Отправка в облако…' :
+        issue ? 'Не удалось отправить' : linked && !sync.online ? 'Войдите в Google' :
+        state?.dirty ? 'Ожидает синхронизации' : linked ? 'Сохранено в облаке' : 'На устройстве';
+      badge.textContent = title.textContent = label;
+      detail.textContent = history ? 'Выйди из предпросмотра, чтобы сохранить правки.' :
+        localError ? 'Не закрывай вкладку. Повтори запись или скачай документ.' :
+        writing ? 'Запись на устройство ещё не завершена.' :
+        conflict ? 'Изменения на устройстве защищены. Скачай их и сравни версии.' :
+        changed ? 'Локальная версия изменилась вне синхронизации. Проверь документ перед отправкой.' :
+        issue ? 'Правки на устройстве. '+(ctx.errors.get(key) || 'Проверь подключение к Drive.') :
+        linked && !state.dirty ? 'Сохранено на устройстве и в облаке.' :
+        linked ? 'На устройстве сохранено. Ждём подтверждения Google Drive.' : 'Сохранено только на этом устройстве.';
+      button.title = label+' · '+detail.textContent;
+      button.dataset.tone = localError ? 'danger' : issue || conflict || !navigator.onLine || linked && !sync.online ? 'warn' : '';
+      button.querySelector('svg').outerHTML = icon(linked ? 'cloud' : 'device');
+      explanation.textContent = ctx ? 'Google Drive · '+ctx.account.name : 'Локальный режим';
+      warning.hidden = true;
+      save.textContent = localError ? 'Повторить запись' : !ctx || !navigator.onLine ? 'Сохранить на устройстве' :
+        !sync.online ? 'Подключить Google Drive' : !linked ? 'Сохранить в облаке' : issue ? 'Повторить отправку' : 'Сохранить сейчас';
+      save.hidden = history || (!localError && !!conflict);
+      save.disabled = !!sending && !localError;
+      rescue.classList.toggle('primary',save.hidden);
+      return;
+    }
     if (!active) {
       badge.textContent = button.title = '';
       title.textContent = detail.textContent = warning.textContent = explanation.textContent = '';
       return;
     }
+    button.querySelector('svg').outerHTML = icon('cloud');
     active.localError = localError;
     active.writing = writing;
     active.render();
   };
 
-  async function open(row,project,signal) {
+  async function open(row,project,signal,fromWorkspace = false) {
     const {clientId,accountId,docId,projectId} = row;
     const account = manager.get(accountId);
     const valid = () => account && manager.get(accountId) === account && manager.view().clientId === clientId;
@@ -148,6 +217,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         project,fonts:embedded.fonts.map(f => ({...f,family:resources.aliases.get(f.family.toLowerCase())})),
         async write(rec,signal) {
           await work.save(snapshot(rec),signal);
+          host.storage.publish(row,work.state,transfer);
           schedule();
         },
         export:rec => pack(snapshot(rec),work.state.base.revisionId,true),
@@ -161,7 +231,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
           session.online = connected();
           render();
         },
-        returnToProject() { if (valid()) back(accountId,project); },
+        returnToProject() { if (!fromWorkspace && valid()) back(accountId,project); },
       };
       function connected() { return valid() && navigator.onLine && library.connected(); }
       function snapshot(rec) {
@@ -186,7 +256,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
           preview,fonts:dependencies.fonts,shapeCatalog:shapeSections(dependencies.shapeCatalogEntries),
           limits:host.limits(),parentRevisionId});
         for (const note of packed.warnings) warnings.add(note);
-        return packed;
+        return emergency ? packed : host.derivatives(packed,doc,cover => substitute(cover,resources.aliases));
       }
       function render() {
         if (active !== session) return;
@@ -229,6 +299,8 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         transfer = work.send(pack).catch(reason => { error = reason; }).finally(() => {
           transfer = null;
           if (!connected()) error = null;
+          host.storage.publish(row,work.state,false);
+          if (!error && !closed) refresh(accountId,projectId);
           render();
           if (closed) {
             if (!error && work.state.dirty && connected()) send();
@@ -236,6 +308,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
           } else if (retry && !error) { retry = false; send(); }
           else schedule();
         });
+        host.storage.publish(row,work.state,true);
         render();
         return transfer;
       }
@@ -271,5 +344,27 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       throw failure;
     }
   }
-  return {open,changed() { for (const session of sessions.values()) session.changed(); }};
+  // Resume a closed offline tab without activating it or downloading its
+  // source. Reuse C4's embedded font aliases only for the cover.
+  async function packDraft({doc,dependencies},parentRevisionId,project) {
+    const cover = host.cover(doc);
+    const resources = await prepare({doc:cover,dependencies},new Set());
+    try {
+      return await host.derivatives(await packDocumentPackage({doc,project:{id:doc.projectId,name:project.name},
+        fonts:dependencies.fonts,shapeCatalog:shapeSections(dependencies.shapeCatalogEntries),
+        preview:await host.preview(cover),limits:host.limits(),parentRevisionId}),doc,c => substitute(c,resources.aliases));
+    } finally { resources.dispose(); }
+  }
+  function owns(ctx,row) {
+    const key = JSON.stringify([ctx.clientId,ctx.accountId,row.projectId,row.docId]);
+    return [...sessions.values()].some(session => session.key === key);
+  }
+  async function exportCopy(format,data,name,signal) {
+    const resources = format === 'png' && await prepare(data,new Set());
+    try {
+      signal.throwIfAborted();
+      await host.exportSnapshot(format,data.doc,name,data,resources?.dispose);
+    } catch (error) { resources?.dispose?.(); throw error; }
+  }
+  return {open,packDraft,owns,exportCopy,has:() => !!sessions.size,changed() { for (const session of sessions.values()) session.changed(); }};
 }

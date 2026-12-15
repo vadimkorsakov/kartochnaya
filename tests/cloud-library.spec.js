@@ -1,7 +1,7 @@
 const { test, expect, openHome, records, addShape } = require('./helpers');
 const { join } = require('node:path');
 
-async function connect(page,drive) {
+async function mockSession(page,drive) {
   await page.addInitScript(() => localStorage.setItem('kartochnaya-google-drive-client-id','c3.apps.googleusercontent.com'));
   await page.route('https://accounts.google.com/gsi/client',route => route.fulfill({
     contentType:'text/javascript',
@@ -11,12 +11,17 @@ async function connect(page,drive) {
   }));
   await page.route('https://www.googleapis.com/**',async route => {
     const req = route.request();
-    if (req.url().includes('/about?')) return route.fulfill({json:{user:{permissionId:'c3-user',displayName:'C3'}}});
+    if (req.url().includes('/about?')) return route.fulfill({json:{user:drive.identity || {permissionId:'c3-user',displayName:'C3'}}});
     const res = await drive.request(req.url(),{method:req.method(),body:req.postDataBuffer()});
     const headers = {...Object.fromEntries(res.headers),'Access-Control-Expose-Headers':'Location, Range'};
     await route.fulfill({status:res.status,headers,body:Buffer.from(await res.arrayBuffer())});
   });
   await openHome(page);
+}
+
+async function connect(page,drive) {
+  await mockSession(page,drive);
+  await page.click('[data-home-nav=settings]');
   await page.click('#cloudLibraryOpen');
   await page.click('#cloudManage');
   await page.click('#driveAdd');
@@ -51,6 +56,7 @@ test('C3: explicit upload and repeat, second mobile device, lazy media, offline 
   await connect(page,drive);
   await demo(page);
   const before = await records(page,'docs');
+  await page.click('[data-home-nav=settings]');
   await page.click('#cloudLibraryOpen');
   await newProject(page);
   await page.click('#cloudAll');
@@ -108,6 +114,7 @@ test('C3: explicit upload and repeat, second mobile device, lazy media, offline 
     await phone.context().setOffline(true);
     await expect(phone.locator('#cloudSession')).toContainText('интернет');
     await phone.click('#cloudLibrary [data-backup-close]');
+    await phone.click('[data-home-nav=settings]');
     await phone.click('#cloudLibraryOpen');
     await phone.click('#cloudProjects .cl-choice');
     await expect(phone.locator('#cloudFresh')).toContainText('Сохранённый каталог');
@@ -217,6 +224,7 @@ test('C3.1: 320px, choose source visually, series filter, touch and keyboard sel
   await page.setViewportSize({width:320,height:640});
   await connect(page,drive);
   await demo(page);
+  await page.click('[data-home-nav=settings]');
   await page.click('#cloudLibraryOpen');
   await newProject(page);
   await page.click('#cloudFrom');
@@ -262,6 +270,7 @@ test('C3.1: partial upload, progress, readable result, raw report and safe retry
   const drive = mockDrive();
   await connect(page,drive);
   await demo(page);
+  await page.click('[data-home-nav=settings]');
   await page.click('#cloudLibraryOpen');
   await newProject(page);
   let interrupted = false, uncertain;
@@ -426,6 +435,7 @@ test.describe('C3.1: touch, 320px',()=>{
   test.use({viewport:{width:320,height:640},hasTouch:true,isMobile:true});
   test('first connection is isolated from backups and returns to the library',async ({page})=>{
     await openHome(page);
+    await page.tap('[data-home-nav=settings]');
     await page.tap('#cloudLibraryOpen');
     await expect(page.locator('#cloudAccounts')).toContainText('Копии не синхронизируются');
     await page.tap('#cloudManage');
@@ -451,6 +461,7 @@ test.describe('C3.1: touch, 320px',()=>{
       name:'project.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(demo)),
     });
     await expect(page.locator('#activeProjectName')).toContainText('Проверка переноса');
+    await page.tap('[data-home-nav=settings]');
     await page.tap('#cloudLibraryOpen');
     await newProject(page);
     const cards = page.locator('#cloudRows button');
@@ -488,14 +499,17 @@ test('C3.1: search projects, keep the exact destination and explain an empty loc
   const drive = mockDrive();
   await connect(page,drive);
   await page.click('#cloudLibrary [data-backup-close]');
+  await page.click('[data-home-nav=workspace]');
   for (let i=1;i<=5;i++) {
     await page.click('#createProjectBtn');
     await expect(page.locator('#activeProjectName')).toHaveText('Проект '+i);
   }
   // A new local project always starts with one template.
   page.once('dialog',d=>d.accept());
-  await page.click('.project-card [data-projectact="delete"]');
+  await page.click('.project-card .ws-more');
+  await page.click('#workspaceMenu [data-projectact="delete"]');
   await expect(page.locator('.project-card[data-docid]')).toHaveCount(0);
+  await page.click('[data-home-nav=settings]');
   await page.click('#cloudLibraryOpen');
   await newProject(page);
   await expect(page.locator('#cloudRows')).toContainText('Здесь пока нет документов');
@@ -529,6 +543,7 @@ async function batchFixture(page) {
   const drive = mockDrive();
   await connect(page,drive);
   await demo(page);
+  await page.click('[data-home-nav=settings]');
   await page.click('#cloudLibraryOpen');
   await newProject(page);
   await page.click('#cloudAll');
@@ -661,6 +676,7 @@ test('C3.1.1: ten namesakes, including a series, use one destination and sequent
   });
   await expect(page.locator('#activeProjectName')).toContainText('Проверка переноса');
   const before = await records(page,'docs');
+  await page.click('[data-home-nav=settings]');
   await page.click('#cloudLibraryOpen');
   await newProject(page);
   await page.click('#cloudAll');
@@ -716,6 +732,7 @@ async function editingProject(page) {
   const drive = mockDrive();
   await connect(page,drive);
   await demo(page);
+  await page.click('[data-home-nav=settings]');
   await page.click('#cloudLibraryOpen');
   await newProject(page);
   await page.click('#cloudAll');
@@ -788,7 +805,7 @@ test('C4: same identity, immutable child, new cover, warm reopen and no-op',asyn
     const gate = new Promise(resolve=>{release=resolve;});
     drive.fault = c => {
       prepare ??= Date.now()-start;
-      if (c.id==='generateIds') return gate.then(()=>Response.json({ids:['newDoc','newThumb']}));
+      if (c.id==='generateIds') return gate.then(()=>Response.json({ids:['newDoc','newThumb','secondThumb','thirdThumb']}));
     };
   }
   await page.getByText('Сохранить сейчас',{exact:true}).click();
@@ -844,6 +861,7 @@ test('C4: pinned series, real offline PWA restart, rescue from the draft and sma
   await expect(status(page)).toHaveText('Нет интернета');
   const count = await page.locator('#layers .layer').count();
   await page.reload();
+  await page.click('[data-home-nav=settings]');
   await page.click('#cloudLibraryOpen');
   await page.click('#cloudProjects .cl-choice');
   await expect(tile(page)).toContainText('Правки на устройстве');
@@ -882,6 +900,7 @@ test('C4: write failure, emergency export, bounded retry, concurrent tab and con
   await openCloud(page,'Одиночная');
   const second = await context.newPage();
   await openHome(second);
+  await second.click('[data-home-nav=settings]');
   await second.click('#cloudLibraryOpen');
   await second.click('#cloudProjects .cl-choice');
   await tile(second,'Одиночная').click();
@@ -952,6 +971,7 @@ test('C4: real Chromium profile restart with a pinned offline draft',async ({bro
     await next.setOffline(true);
     const page = next.pages()[0];
     await openHome(page);
+    await page.click('[data-home-nav=settings]');
     await page.click('#cloudLibraryOpen');
     await page.click('#cloudProjects .cl-choice');
     await expect(tile(page,'Шаблон карточки')).toContainText('Правки на устройстве');
@@ -1077,4 +1097,731 @@ test('C4: embedded faces stay in the document and verified manual eviction redow
   await expect(status(page)).toBeVisible();
   expect(sources()).toHaveLength(2);
   expect(sources()[1].id).toBe(child.id);
+});
+
+async function connectWorkspace(page,drive) {
+  await mockSession(page,drive);
+  await page.click('.ws-shortcut');
+  await page.click('#workspaceManage');
+  await page.click('#driveAdd');
+  await expect(page.locator('#driveConnect')).toHaveText('Подключить Google Drive');
+  await page.click('#driveConnect');
+  await expect(page.locator('#driveAccounts')).toContainText('Подключён');
+  await page.click('#googleDriveDialog [data-backup-close]');
+  await expect(page.locator('#workspaceAccount')).toHaveValue('c3-user');
+}
+const workspace = page => page.click('[data-home-nav=workspace]');
+const home = page => page.click('#documentTabsHome');
+const card = (page,text) => page.locator('#projectGrid .ws-card').filter({hasText:text});
+const action = (page,text) => page.locator('#workspaceMenu').getByRole('button',{name:text,exact:true}).click();
+async function captureWorkspace(page,name) {
+  if (!process.env.C41_CAPTURE) return;
+  await page.mouse.move(1,1);
+  await page.locator('#toast.show').waitFor({state:'hidden'});
+  await page.waitForTimeout(450);
+  await page.screenshot({path:join(process.env.C41_CAPTURE,name+'.png'),animations:'disabled'});
+}
+test('C4.1: local first, automatic root, offline edit, retry and second device in the same grid',async ({page,context,browser})=>{
+  test.setTimeout(90000);
+  const {createDocument} = require('./helpers');
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await page.addInitScript(() => {
+    const fetch = window.fetch;
+    window.fetch = (...args) => window.failAllocation && String(args[0]).includes('generateIds') ?
+      Promise.resolve(new Response('{}',{status:403})) : fetch(...args);
+  });
+  await connectWorkspace(page,drive);
+  await expect(page.locator('#workspaceAuto')).not.toBeChecked();
+  await page.check('#workspaceAuto');
+  await workspace(page);
+  await createDocument(page,'Мастерская');
+  await expect(status(page)).toHaveText('Сохранено в облаке',{timeout:15000});
+  expect(revisions(drive)).toHaveLength(1);
+  await context.setOffline(true);
+  await addShape(page);
+  await expect(status(page)).toHaveText('Нет интернета');
+  await home(page);
+  await expect(card(page,'Мастерская')).toHaveAttribute('data-storage','pending');
+  await createDocument(page,'Выставка');
+  await expect(status(page)).toHaveText('Нет интернета');
+  await home(page);
+  await expect(page.locator('[data-storage=pending]')).toHaveCount(2);
+  await context.setOffline(false);
+  await expect(page.locator('[data-storage=both]')).toHaveCount(2,{timeout:20000});
+  expect(revisions(drive)).toHaveLength(3);
+  await page.selectOption('#storageFilter','cloud');
+  await expect(page.locator('.ws-card')).toHaveCount(2);
+  await page.fill('#cardSearch','МАСТЕР');
+  await expect(page.locator('.ws-card')).toHaveCount(1);
+  await page.click('.ws-card .project-thumb');
+  await addShape(page);
+  await page.evaluate(()=>{window.failAllocation=true;});
+  await page.keyboard.press('Control+s');
+  await expect(status(page)).toHaveText('Не удалось отправить');
+  await status(page).click();
+  await captureWorkspace(page,'09-error');
+  await page.evaluate(()=>{window.failAllocation=false;});
+  await page.locator('#cloudActions button').first().click();
+  await expect(status(page)).toHaveText('Сохранено в облаке');
+  expect(revisions(drive)).toHaveLength(4);
+  const phone = await browser.newPage({baseURL:test.info().project.use.baseURL,viewport:{width:360,height:740},hasTouch:true,isMobile:true});
+  try {
+    await connectWorkspace(phone,drive);
+    await workspace(phone);
+    await expect(phone.locator('[data-storage=cloud]')).toHaveCount(2);
+    expect(sources(drive)).toHaveLength(0);
+    const target = card(phone,'Мастерская');
+    await target.locator('.project-thumb').tap();
+    await expect(status(phone)).toHaveText('Сохранено в облаке');
+    await expect(phone.locator('#layers .layer')).toHaveCount(2);
+    await home(phone);
+    await expect(target).toHaveAttribute('data-storage','both');
+    await target.locator('.ws-more').tap();
+    await action(phone,'Сохранить на устройстве');
+    await expect(target).toHaveAttribute('data-storage','pinned');
+    await target.locator('.ws-more').tap();
+    await expect(phone.getByText('Освободить место',{exact:true})).toBeHidden();
+    await action(phone,'Снять закрепление');
+    await expect(target).toHaveAttribute('data-storage','both');
+    await target.locator('.ws-more').tap();
+    phone.once('dialog',d=>d.accept());
+    await action(phone,'Удалить с устройства');
+    await expect(target).toHaveAttribute('data-storage','cloud');
+    expect(revisions(drive)).toHaveLength(4);
+    await target.locator('.ws-more').tap();
+    phone.once('dialog',d=>d.accept('Мастерская · май'));
+    await action(phone,'Переименовать');
+    await expect(card(phone,'Мастерская · май')).toHaveAttribute('data-storage','both',{timeout:15000});
+    await target.locator('.project-thumb').tap();
+    await expect(status(phone)).toBeVisible();
+    await phone.setViewportSize({width:1280,height:900});
+    await phone.context().setOffline(true);
+    await addShape(phone);
+    await expect(status(phone)).toHaveText('Нет интернета');
+    await home(phone);
+    await expect(target).toHaveAttribute('data-storage','pending');
+    await phone.context().setOffline(false);
+    await expect(target).toHaveAttribute('data-storage','both',{timeout:15000});
+    expect(revisions(drive)).toHaveLength(6);
+    await phone.click('.ws-shortcut');
+    await phone.selectOption('#workspaceAccount','');
+    await workspace(phone);
+    await expect(target).toHaveCount(0);
+    await expect(phone.locator('.ws-card')).toHaveCount(1);
+  } finally { await phone.close(); }
+});
+
+async function posters(page,name,offset,count,collection=false) {
+  const bundle = structuredClone(require('../docs/drive-cloud-storage/c3-demo.json'));
+  bundle.project.name = name;
+  if (collection) bundle.project.cover = await posterCover(page,offset);
+  const designs = [
+    ['Летняя школа дизайна','ШКОЛА','ДИЗАЙНА','#ffe765','#222536','#fd5637'],
+    ['Волна · открытие сезона','ВОЛНА','МУЗЫКА','#2039a5','#f7f5ed','#83e6f4'],
+    ['Ночь в музее · афиша','МУЗЕЙ','НОЧЬ','#362445','#f2dfff','#d590ff'],
+    ['Зелёный маркет','МАРКЕТ','САД','#c9eeaa','#122f28','#258358'],
+    ['Форма и цвет · выставка современной графики и типографики','ФОРМА','ЦВЕТ','#fb7257','#291e2e','#ffd3b8'],
+    ['Фестиваль короткого кино','КИНО','ЛЕТО','#eceae2','#233d92','#324de1'],
+    ['Утро в парке','ПАРК','УТРО','#1d443f','#ffefe0','#faae58'],
+    ['Студия танца · абонемент','ТАНЕЦ','РИТМ','#e4c9ff','#281a47','#7443b8'],
+  ];
+  const sample = bundle.documents[0];
+  bundle.documents = Array.from({length:count},(_,i) => designs[(i+offset)%designs.length])
+    .map(([title,a,b,background,ink,accent],i) => {
+    const n = i+offset, d = structuredClone(sample);
+    const [rect,txt] = d.elements;
+    if (count > designs.length) title += ' · '+['Июнь','Июль','Август'][Math.floor(n/8)];
+    Object.assign(d,{id:'doc-'+n,title,background,type:n%3===0?'template':'card',updatedAt:Date.UTC(2026,4,10-n)});
+    const id = () => 'layer-'+n+'-'+d.elements.length;
+    d.elements = [];
+    function text(value,x,y,fontSize) {
+      d.elements.push({...txt,id:id(),text:value,x,y,w:1020,h:fontSize*1.35,fontSize,textColor:ink,isTitleLayer:false});
+    }
+    text('СТУДИЯ   /   '+String(n+1).padStart(2,'0'),65,52,40);
+    text(a,50,126,180);
+    text(b,50,314,154);
+    for (let j=0;j<6;j++) {
+      const w = 860-j*115;
+      d.elements.push({...rect,id:id(),x:540-w/2,y:520+j*48,w,h:640-j*94,
+        rotation:(n%2?1:-1)*j*12,fillType:'solid',fill:j%2?background:accent,strokeWidth:0,corner:n%3===0?300:22});
+    }
+    text('2'+n%8+' '+['ИЮНЯ','ИЮЛЯ','АВГУСТА'][Math.floor(n/8)]+'    /    19:00',65,1224,52);
+    if (collection) {
+      if (n===4) d.title += ' · Программа мероприятий и расписание для посетителей на выходные';
+      const ratio = [1,1.55,0.8,1,1.5,0.8,1,0.8][n%8];
+      d.height = Math.round(d.width/ratio);
+      for (const layer of d.elements) {
+        const scale = d.height/1350;
+        layer.y *= scale;
+        layer.h *= scale;
+        if (layer.fontSize) layer.fontSize *= scale;
+      }
+      if (n%4 !== 0 || !n) {
+        d.activeSlideIndex = 0;
+        d.slides = Array.from({length:n%2 ? 2 : 3},(_,j) => {
+          const slide = structuredClone(d);
+          slide.id = 'slide-'+n+'-'+j;
+          slide.label = 'Плакат '+(j+1);
+          if (j) {
+            slide.background = designs[(n+j)%designs.length][3];
+            for (const layer of slide.elements) layer.id += '-s'+j;
+          }
+          return slide;
+        });
+      }
+    }
+    return d;
+  });
+  await page.locator('#jsonInput').setInputFiles({name:'posters.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(bundle))});
+  await expect(page.locator('#activeProjectName')).toContainText(name);
+  await page.click('#projectRenameBtn');
+  await page.fill('.rename-project',name);
+  await page.press('.rename-project','Enter');
+  await expect(page.locator('#activeProjectName')).toHaveText(name);
+  await page.click('[data-filter=all]');
+}
+
+test('C4.1: consent, batch, mixed gallery, slow and corrupt package, responsive keyboard menu',async ({page,browser})=>{
+  test.setTimeout(120000);
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  const first = await browser.newPage({baseURL:test.info().project.use.baseURL});
+  try {
+    await connectWorkspace(first,drive);
+    await workspace(first);
+    await posters(first,'Афиши',1,5);
+    expect(revisions(drive)).toHaveLength(0);
+    await first.click('.ws-shortcut');
+    first.once('dialog',d=>d.accept());
+    await first.click('#workspaceBatch');
+    await workspace(first);
+    await expect(first.locator('[data-storage=both]')).toHaveCount(5,{timeout:35000});
+    expect(revisions(drive)).toHaveLength(5);
+    await captureWorkspace(first,'11-synced');
+  } finally { await first.close(); }
+  await mockSession(page,drive);
+  await posters(page,'Студия',6,2);
+  await page.locator('#projectChooser button').first().click();
+  await captureWorkspace(page,'01-local');
+  await page.click('.ws-shortcut');
+  await page.click('#workspaceManage');
+  await page.click('#driveAdd');
+  await expect(page.locator('#driveConnect')).toHaveText('Подключить Google Drive');
+  await page.click('#driveConnect');
+  await expect(page.locator('#driveAccounts')).toContainText('Подключён');
+  await page.click('#googleDriveDialog [data-backup-close]');
+  await expect(page.locator('#workspaceAccount')).toHaveValue('c3-user');
+  await captureWorkspace(page,'12-settings');
+  await workspace(page);
+  await expect(page.locator('[data-storage=cloud]')).toHaveCount(5);
+  await expect(page.locator('.ws-card img.ready')).toHaveCount(5);
+  expect(sources(drive)).toHaveLength(0);
+  const pinned = card(page,'Ночь в музее'), target = card(page,'Волна');
+  await pinned.locator('.ws-more').press('Enter');
+  await action(page,'Сохранить на устройстве');
+  await expect(pinned).toHaveAttribute('data-storage','pinned');
+  await card(page,'Утро в парке').locator('.ws-more').click();
+  page.once('dialog',d=>d.accept());
+  await action(page,'Сохранить в облаке');
+  await expect(card(page,'Утро в парке')).toHaveAttribute('data-storage','both');
+  await expect(page.locator('.ws-card')).toHaveCount(8);
+  await page.selectOption('#cardSort','title-asc');
+  await captureWorkspace(page,'02-mixed');
+  await target.locator('.ws-more').click();
+  await captureWorkspace(page,'03-actions');
+  await page.keyboard.press('Escape');
+  await expect(target.locator('.ws-more')).toBeFocused();
+  for (const width of [320,360,390]) {
+    await page.setViewportSize({width,height:820});
+    expect(await page.locator('#homeMain').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await expect(target.locator('.ws-more')).toBeInViewport();
+  }
+  await captureWorkspace(page,'05-mobile');
+  await target.locator('.ws-more').click();
+  await captureWorkspace(page,'06-mobile-actions');
+  await action(page,'Закрыть');
+  const file = revisions(drive).find(f=>f.appProperties.title.includes('Волна'));
+  const original = drive.media.get(file.id);
+  drive.media.set(file.id,Buffer.alloc(original.length));
+  await target.locator('.project-thumb').click();
+  await expect(target).toHaveAttribute('data-storage','error');
+  await expect(page.locator('#app')).toBeHidden();
+  drive.media.set(file.id,original);
+  const request = drive.request;
+  let release;
+  const hold = new Promise(resolve=>{release=resolve;});
+  drive.request = async (url,...args) => {
+    if (url.includes(file.id+'?') && url.includes('alt=media')) await hold;
+    return request(url,...args);
+  };
+  await target.locator('.project-thumb').dblclick();
+  await expect(target).toHaveAttribute('data-storage','busy');
+  await captureWorkspace(page,'10-opening');
+  release();
+  await expect(status(page)).toHaveText('Сохранено в облаке');
+  await status(page).click();
+  await captureWorkspace(page,'07-mobile-status');
+  await page.context().setOffline(true);
+  await expect(status(page)).toHaveText('Нет интернета');
+  await captureWorkspace(page,'08-offline');
+  await page.context().setOffline(false);
+  await page.setViewportSize({width:1280,height:900});
+  await expect(status(page)).toHaveText('Сохранено в облаке');
+  await captureWorkspace(page,'04-status');
+  expect(sources(drive).filter(c=>c.id===file.id)).toHaveLength(2);
+});
+
+for (const size of process.env.C41_MEASURE ? [100,1000,10000] : [100])
+  test('C4.1: main grid pages '+size+' metadata rows without reading sources',async ({page})=>{
+    test.setTimeout(120000);
+    const {mockDrive} = await import('./cloud-drive-mock.mjs');
+    const {singleCardFixture} = await import('../research/drive-cloud-c0/fixtures.mjs');
+    const {createSyntheticPng} = await import('../research/drive-cloud-c0/thumbnail.mjs');
+    const {packDocumentPackage} = await import('../src/cloud/package.mjs');
+    const {saveRevision} = await import('../src/cloud/google-drive/documents.mjs');
+    const {ensureProject} = await import('../src/cloud/google-drive/catalog.mjs');
+    const drive = mockDrive(), op = {request:drive.request,check(){}};
+    const projectId = 'performance';
+    await ensureProject(op,[],{projectId,name:'Каталог',ids:['root','projects','main','cards','templates','thumbs']});
+    const {doc} = singleCardFixture(projectId);
+    const packed = await packDocumentPackage({doc,revisionId:'r',preview:{bytes:createSyntheticPng({width:60,height:75}),ext:'png'}});
+    const {file,thumbnailFile} = await saveRevision(op,packed,{
+      folderId:'cards',thumbnailFolderId:'thumbs',allocation:{fileId:'original',thumbnailId:'thumb'},
+    });
+    for (let i=1;i<size;i++) {
+      const docId = 'doc-'+i, thumbId = 'thumb-'+i;
+      drive.files.set(docId,{...file,id:docId,appProperties:{...file.appProperties,docId,thumbId,title:'Афиша '+i,uAt:String(doc.updatedAt-i)}});
+      drive.files.set(thumbId,{...thumbnailFile,id:thumbId,appProperties:{...thumbnailFile.appProperties,docId}});
+      drive.media.set(thumbId,drive.media.get('thumb'));
+    }
+    let started;
+    const request = drive.request;
+    drive.request = (...args) => { started ??= Date.now(); return request(...args); };
+    await connectWorkspace(page,drive);
+    await workspace(page);
+    await expect(page.locator('.ws-pages')).toContainText(String(size+1)+' документ',{timeout:45000});
+    const catalogMs = Date.now()-started;
+    await page.selectOption('#storageFilter','cloud');
+    await expect(page.locator('.ws-card')).toHaveCount(48);
+    await expect(page.locator('.ws-card img.ready').first()).toBeVisible();
+    await page.selectOption('#cardSort','title-desc');
+    const start = Date.now();
+    await page.fill('#cardSearch','Афиша '+(size-1));
+    await expect(page.locator('.ws-card')).toHaveCount(1);
+    const searchMs = Date.now()-start;
+    await page.fill('#cardSearch','');
+    await page.click('[data-library-view=list]');
+    await expect(page.locator('.ws-card')).toHaveCount(48);
+    expect(sources(drive)).toHaveLength(0);
+    const lists = drive.calls.filter(c=>c.catalog);
+    const thumbnails = drive.calls.filter(c=>c.kind==='doc-thumb'&&c.media);
+    expect(thumbnails.length).toBeLessThan(size);
+    console.log({size,catalogMs,searchMs,requests:lists.length,thumbnails:thumbnails.length,sources:sources(drive).length});
+  });
+
+test('C4.1: switching accounts isolates the catalog and auto setting, explicit disconnect keeps local documents',async ({page})=>{
+  const {createDocument} = require('./helpers');
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const a = mockDrive(), b = mockDrive();
+  await connectWorkspace(page,a);
+  await page.check('#workspaceAuto');
+  await workspace(page);
+  await createDocument(page,'Местный выпуск');
+  await expect(status(page)).toHaveText('Сохранено в облаке');
+  await home(page);
+  const local = await records(page,'docs');
+  // Give account A a second document which does not exist on this device.
+  const source = revisions(a)[0];
+  a.files.set('remote',{...source,id:'remote',appProperties:{...source.appProperties,
+    docId:'a-only',title:'Только первый аккаунт',thumbId:''}});
+  await page.click('.ws-refresh');
+  await expect(card(page,'Только первый аккаунт')).toHaveCount(1);
+  await page.click('.ws-shortcut');
+  a.identity = {permissionId:'b-user',displayName:'Другой аккаунт'};
+  await page.click('#workspaceManage');
+  await page.click('#driveAdd');
+  await expect(page.locator('#driveConnect')).toHaveText('Подключить Google Drive');
+  await page.click('#driveConnect');
+  await expect(page.locator('#driveAccounts')).toContainText('Другой аккаунт');
+  await page.click('#googleDriveDialog [data-backup-close]');
+  await expect(page.locator('#workspaceAccount')).toHaveValue('c3-user');
+  const original = a.request;
+  a.request = b.request;
+  await page.selectOption('#workspaceAccount','b-user');
+  await expect(page.locator('#workspaceAuto')).not.toBeChecked();
+  await workspace(page);
+  await expect(card(page,'Только первый аккаунт')).toHaveCount(0);
+  await expect(card(page,'Местный выпуск')).toHaveAttribute('data-storage','local');
+  await createDocument(page,'Проект без облака');
+  await expect(status(page)).toHaveText('На устройстве');
+  await home(page);
+  expect(revisions(b)).toHaveLength(0);
+  await page.click('.ws-shortcut');
+  a.request = original;
+  await page.selectOption('#workspaceAccount','c3-user');
+  await expect(page.locator('#workspaceAuto')).not.toBeChecked();
+  await page.click('#workspaceManage');
+  await page.locator('#driveAccounts [data-account-id="c3-user"]').getByText('Отключить',{exact:true}).click();
+  await page.click('#googleDriveDialog [data-backup-close]');
+  await expect(page.locator('#workspaceAccount')).toHaveValue('');
+  await workspace(page);
+  await expect(card(page,'Только первый аккаунт')).toHaveCount(0);
+  expect(await records(page,'docs')).toEqual(expect.arrayContaining(local));
+  expect(revisions(a)).toHaveLength(2);
+});
+
+test('C4.1: local creation without Google, select kind, duplicate, rename and keyboard search',async ({page})=>{
+  await openHome(page);
+  await page.click('#createTemplateBtn');
+  await page.selectOption('#workspaceKind','card');
+  await page.fill('#newDocTitle','Мой каталог');
+  await page.click('#confirmNewDoc');
+  await expect(status(page)).toHaveText('На устройстве');
+  await status(page).click();
+  await expect(page.locator('#cloudActions')).toContainText('Локальный режим');
+  await page.keyboard.press('Escape');
+  await home(page);
+  await card(page,'Мой каталог').locator('.ws-more').press('Enter');
+  await action(page,'Дублировать');
+  await expect(card(page,'Мой каталог')).toHaveCount(2);
+  await card(page,'копия').locator('.ws-more').press('Enter');
+  await action(page,'Переименовать');
+  await page.fill('.project-title-edit','Летний каталог');
+  await page.press('.project-title-edit','Enter');
+  await expect(card(page,'Летний каталог')).toHaveCount(1);
+  await page.fill('#cardSearch','летн');
+  await expect(page.locator('.ws-card')).toHaveCount(1);
+  await page.locator('.ws-card .project-thumb').press('Enter');
+  await expect(status(page)).toHaveText('На устройстве');
+  expect((await records(page,'docs')).filter(d=>d.type==='card')).toHaveLength(2);
+});
+
+test('C4.1: + Проект saves its first template and another device makes a new linked card',async ({page,browser})=>{
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await connectWorkspace(page,drive);
+  await page.check('#workspaceAuto');
+  await workspace(page);
+  await page.click('#createProjectBtn');
+  const template = card(page,'Новый шаблон');
+  await expect(template).toHaveAttribute('data-storage','both',{timeout:15000});
+  expect(revisions(drive)).toHaveLength(1);
+  const local = (await records(page,'docs')).find(d=>d.title==='Новый шаблон');
+  expect(local.id).toBe(revisions(drive)[0].appProperties.docId);
+  await page.reload();
+  await expect(template).toHaveAttribute('data-storage','both');
+  await expect(template).toHaveCount(1);
+  const second = await browser.newPage({baseURL:test.info().project.use.baseURL});
+  try {
+    await connectWorkspace(second,drive);
+    await second.check('#workspaceAuto');
+    await workspace(second);
+    await card(second,'Новый шаблон').locator('.ws-more').click();
+    await action(second,'Создать карточку');
+    await expect(second.locator('.ws-card[data-storage=both]')).toHaveCount(1,{timeout:15000});
+    const fromTemplate = (await records(second,'docs')).find(d=>d.type==='card' && d.title.includes('Новый шаблон'));
+    expect(fromTemplate.id).not.toBe(local.id);
+    expect(revisions(drive).map(r=>r.appProperties.docId)).toEqual([local.id,fromTemplate.id]);
+  } finally { await second.close(); }
+});
+
+if (process.env.C41_MEASURE) test('C4.1: dense synced gallery and mobile list',async ({page})=>{
+  test.setTimeout(150000);
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await connectWorkspace(page,drive);
+  await workspace(page);
+  await posters(page,'Летняя программа',0,24);
+  await page.click('.ws-shortcut');
+  page.once('dialog',d=>d.accept());
+  await page.click('#workspaceBatch');
+  await workspace(page);
+  await expect(page.locator('[data-storage=both]')).toHaveCount(24,{timeout:100000});
+  expect(revisions(drive)).toHaveLength(24);
+  await page.setViewportSize({width:1440,height:1100});
+  await captureWorkspace(page,'13-dense');
+  await page.setViewportSize({width:360,height:740});
+  await page.click('[data-library-view=list]');
+  await expect(page.locator('.list-view [data-storage=both]')).toHaveCount(24);
+  await captureWorkspace(page,'14-list');
+  await page.click('.ws-shortcut');
+  await captureWorkspace(page,'15-mobile-settings');
+  expect(await page.locator('#homeMain').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+});
+
+async function posterCover(page,index) {
+  return page.evaluate(i=>{
+    const canvas = document.createElement('canvas'), c = canvas.getContext('2d');
+    canvas.width = canvas.height = 320;
+    const [bg,ink,accent] = [
+      ['#fcbc41','#91234b','#fff7cd'],['#173b9e','#72cfea','#ffe5c0'],
+      ['#44304e','#dd9fff','#ffefcc'],['#c8edb4','#185848','#ffe760'],
+      ['#e6544d','#241636','#ffdba2'],['#ffdbc7','#2953ad','#fffdf2'],
+    ][i%6];
+    c.fillStyle=bg;c.fillRect(0,0,320,320);
+    c.translate(160,160);
+    c.fillStyle=ink;
+    for(let k=0;k<12;k++) {
+      if(i%3===0) {
+        c.beginPath();c.ellipse(0,-74,26,63,0,0,Math.PI*2);c.fill();
+      } else if (i%3===1) c.fillRect(-18,-144,36,134);
+      else {
+        c.beginPath();c.arc(0,-90,35,0,Math.PI*2);c.fill();
+      }
+      c.rotate(Math.PI/6);
+    }
+    c.fillStyle=accent;c.beginPath();c.arc(0,0,i%3===2?78:50,0,Math.PI*2);c.fill();
+    c.fillStyle=bg;c.beginPath();c.arc(0,0,18,0,Math.PI*2);c.fill();
+    return canvas.toDataURL('image/png');
+  },index);
+}
+
+async function menuAction(page,target,label,confirm=false) {
+  await target.locator('.ws-more').click();
+  if (confirm) page.once('dialog',d=>d.accept());
+  await action(page,label);
+}
+
+test('Acceptance: responsive density, covers, stacks, list, local and series export without mutating sources',async ({page})=>{
+  test.setTimeout(100000);
+  page.setDefaultTimeout(10000);
+  await page.setViewportSize({width:1550,height:1140});
+  await openHome(page);
+  await posters(page,'Афиши',1,7,true);
+  const grid = page.locator('#projectGrid'), first = grid.locator('.project-card').first();
+  const columns = page.locator('#workspaceColumns');
+  const count = () => grid.evaluate(g=>getComputedStyle(g).gridTemplateColumns.split(' ').length);
+  await expect(columns).toHaveValue('4');
+  const artWidth = () => first.locator('canvas').last().evaluate(c=>c.getBoundingClientRect().width);
+  const width = await artWidth();
+  for (const n of [2,4,6,8]) {
+    await columns.selectOption(String(n));
+    expect(await count()).toBe(n);
+    const sizes = await grid.locator('.ws-card').evaluateAll(cards=>cards.map(c=>c.offsetWidth));
+    expect(Math.max(...sizes)-Math.min(...sizes)).toBeLessThanOrEqual(1);
+    expect(await artWidth()).toBeGreaterThan(width*3/n);
+    await captureWorkspace(page,'grid-'+n);
+  }
+  await page.reload();
+  await expect(columns).toHaveValue('8');
+  await page.setViewportSize({width:360,height:800});
+  await expect.poll(count).toBe(2);
+  await columns.selectOption('1');
+  await page.setViewportSize({width:1550,height:1140});
+  await expect.poll(count).toBe(8);
+  await columns.selectOption('4');
+  await page.locator('#projectChooser button').filter({hasText:'Афиши'}).click();
+  await expect(grid.locator('.ws-card')).toHaveCount(7);
+  const target = card(page,'Волна');
+  await expect(target.locator('.ws-layer canvas')).toHaveCount(2);
+  await expect(card(page,'Ночь в музее').locator('.ws-layer canvas')).toHaveCount(3);
+  const original = await records(page,'docs');
+  await page.click('[data-library-view=list]');
+  const frame = await target.locator('.project-thumb').boundingBox();
+  expect(frame.width).toBeGreaterThanOrEqual(138);
+  expect(frame.height).toBeGreaterThanOrEqual(111);
+  await captureWorkspace(page,'list');
+  await page.click('[data-library-view=grid]');
+  await menuAction(page,target,'Экспорт');
+  await action(page,'PNG · выбрать холсты серии');
+  await expect(page.locator('#seriesExportDialog')).toBeVisible();
+  const downloads = [];
+  page.on('download',d=>downloads.push(d.suggestedFilename()));
+  await page.click('#seriesExportConfirm');
+  await expect.poll(()=>downloads.filter(f=>f.endsWith('.png')).length).toBe(2);
+  const single = card(page,'Форма и цвет');
+  await single.locator('.ws-more').click();
+  const heading = page.locator('#workspaceMenu strong');
+  expect(await heading.evaluate(h=>h.scrollHeight>h.clientHeight)).toBe(true);
+  await heading.press('Enter');
+  expect(await heading.evaluate(h=>h.scrollHeight<=h.clientHeight)).toBe(true);
+  await action(page,'Закрыть');
+  for (const [label,ext] of [['Документ .kartodoc','.kartodoc'],['Документ JSON','.json'],['PNG','.png']]) {
+    await menuAction(page,single,'Экспорт');
+    const pending = page.waitForEvent('download');
+    await action(page,label);
+    expect((await pending).suggestedFilename().endsWith(ext)).toBe(true);
+  }
+  await menuAction(page,single,'Экспорт');
+  await action(page,'Для Figma');
+  const exchange = page.waitForEvent('download');
+  await page.click('#figmaExchangeConfirm');
+  expect((await exchange).suggestedFilename()).toMatch(/\.kartofx$/);
+  expect(await records(page,'docs')).toEqual(original);
+  await expect(page.locator('#app')).toBeHidden();
+  await page.click('#projectDeleteBtn');
+  await expect(page.locator('#workspaceDelete')).toContainText('7 документов');
+  await page.click('#workspaceDelete .ws-danger');
+  await expect(grid.locator('.ws-card')).toHaveCount(1);
+});
+
+test('Acceptance: removal of original, lazy cloud series export, detach C4 with resources, explicit relink, deletion',async ({page,context})=>{
+  test.setTimeout(90000);
+  page.setDefaultTimeout(10000);
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await connectWorkspace(page,drive);
+  await page.check('#workspaceAuto');
+  await workspace(page);
+  await posters(page,'Мастерская',2,1,true);
+  const target = card(page,'Ночь в музее');
+  await menuAction(page,target,'Сохранить в облаке',true);
+  await expect(target).toHaveAttribute('data-storage','both');
+  await menuAction(page,target,'Удалить с устройства',true);
+  await expect(target).toHaveAttribute('data-storage','cloud',{timeout:12000});
+  await expect(target.locator('img.ready')).toHaveCount(3);
+  expect(sources(drive)).toHaveLength(1);
+  const before = await records(page,'docs');
+  const download = page.waitForEvent('download');
+  await menuAction(page,target,'Экспорт');
+  await action(page,'Документ .kartodoc');
+  expect((await download).suggestedFilename()).toMatch(/\.kartodoc$/);
+  await menuAction(page,target,'Экспорт');
+  await action(page,'PNG · выбрать холсты серии');
+  await expect(page.locator('[data-series-export]:checked')).toHaveCount(3);
+  await page.click('#seriesCheckActive');
+  const png = page.waitForEvent('download');
+  await page.click('#seriesExportConfirm');
+  expect((await png).suggestedFilename()).toMatch(/\.png$/);
+  await expect(target).toHaveAttribute('data-storage','cloud');
+  expect(await records(page,'docs')).toEqual(before);
+  await menuAction(page,target,'Сохранить на устройстве');
+  await expect(target).toHaveAttribute('data-storage','pinned');
+  await context.setOffline(true);
+  await target.locator('.project-thumb').click();
+  await expect(page.locator('#app')).toBeVisible();
+  await home(page);
+  await context.setOffline(false);
+  await expect(page.locator('.ws-refresh')).toBeEnabled();
+  await menuAction(page,target,'Удалить из облака',true);
+  await expect(target).toHaveAttribute('data-storage','local');
+  expect((await records(page,'docs')).find(d=>d.title.includes('Ночь')).slides).toHaveLength(3);
+  expect(revisions(drive).every(f=>f.trashed)).toBe(true);
+  await target.locator('.project-thumb').click();
+  await addShape(page);
+  await home(page);
+  await expect(target).toHaveAttribute('data-storage','local');
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await page.reload();
+  await expect(target).toHaveAttribute('data-storage','local');
+  expect(revisions(drive)).toHaveLength(1);
+  await page.click('.ws-shortcut');
+  await page.click('#workspaceManage');
+  await page.locator('#driveAccounts button').filter({hasText:/^Подключить$/}).click();
+  await page.click('#driveConnect');
+  await expect(page.locator('#driveAccounts')).toContainText('Подключён');
+  await page.click('#googleDriveDialog [data-backup-close]');
+  await workspace(page);
+  await expect(target).toHaveAttribute('data-storage','local');
+  await menuAction(page,target,'Сохранить в облаке',true);
+  await expect(target).toHaveAttribute('data-storage','both');
+  await menuAction(page,target,'Удалить везде',true);
+  await expect(target).toHaveCount(0);
+  expect(revisions(drive).every(f=>f.trashed)).toBe(true);
+});
+
+test('Acceptance: mixed project controls, menus, mobile and project deletion',async ({page})=>{
+  test.setTimeout(110000);
+  page.setDefaultTimeout(10000);
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await page.setViewportSize({width:1550,height:1140});
+  await connectWorkspace(page,drive);
+  await workspace(page);
+  for (const [i,name] of ['Школа дизайна','Волна','Музей','Зелёный маркет · весенняя коллекция для магазина','Фестивали'].entries())
+    await posters(page,name,i,1,true);
+  await posters(page,'Летняя программа',5,6,true);
+  const target = card(page,'Утро в парке'), other = card(page,'Фестиваль короткого кино');
+  await menuAction(page,target,'Сохранить в облаке',true);
+  await expect(target).toHaveAttribute('data-storage','both');
+  await menuAction(page,other,'Сохранить в облаке',true);
+  await expect(other).toHaveAttribute('data-storage','both');
+  await menuAction(page,other,'Удалить с устройства',true);
+  await expect(other).toHaveAttribute('data-storage','cloud');
+  await expect(other.locator('img.ready')).toHaveCount(2);
+  expect(await page.locator('#projectChooser img').count()).toBe(6);
+  expect((await page.locator('#projectChooser img').first().boundingBox()).width).toBeGreaterThanOrEqual(104);
+  await captureWorkspace(page,'covers');
+  for(const [doc,suffix] of [[card(page,'Студия танца'),'local'],[other,'cloud'],[target,'both']]) {
+    await doc.locator('.ws-more').click();
+    await captureWorkspace(page,'menu-'+suffix);
+    if (doc===target) {
+      await action(page,'Экспорт');
+      await captureWorkspace(page,'export');
+      await action(page,'Назад');
+    }
+    await action(page,'Закрыть');
+  }
+  await page.click('#projectDeleteBtn');
+  await expect(page.locator('#workspaceDelete')).toContainText('6 документов');
+  await expect(page.locator('#workspaceDelete .ws-danger')).toBeEnabled();
+  await captureWorkspace(page,'confirm');
+  await page.click('#workspaceDelete button:first-child');
+  await page.setViewportSize({width:390,height:900});
+  await expect.poll(()=>page.locator('#projectChooser .active').evaluate(e=>e.getBoundingClientRect().right)).toBeLessThan(391);
+  for(const width of [320,390]) {
+    await page.setViewportSize({width,height:900});
+    expect(await page.locator('#homeMain').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  }
+  await page.locator('#homeMain').evaluate(el=>el.scrollTop=0);
+  await captureWorkspace(page,'mobile');
+  await target.locator('.ws-more').click();
+  await captureWorkspace(page,'mobile-menu');
+  await action(page,'Экспорт');
+  await captureWorkspace(page,'mobile-export');
+  await action(page,'Назад');
+  await action(page,'Закрыть');
+  await page.click('[data-library-view=list]');
+  await expect(target.locator('.ws-dimensions')).toBeVisible();
+  expect(await page.locator('#homeMain').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await page.locator('#homeMain').evaluate(el=>el.scrollTop=0);
+  await captureWorkspace(page,'mobile-list');
+  await page.click('#projectDeleteBtn');
+  await page.click('#workspaceDelete .ws-danger');
+  await expect(page.locator('#projectChooser')).not.toContainText('Летняя программа');
+  expect(revisions(drive).every(f=>f.trashed)).toBe(true);
+  expect((await records(page,'docs')).length).toBe(6);
+});
+
+test('Acceptance: interrupted project removal survives reload and explicit reconnection',async ({page})=>{
+  test.setTimeout(80000);
+  page.setDefaultTimeout(12000);
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await page.addInitScript(()=>{
+    let count = 0;
+    const send = window.fetch;
+    window.fetch = (...args) => window.breakTrash && args[1]?.method === 'PATCH' && ++count === 2 ?
+      Promise.resolve(new Response('{}',{status:503})) : send(...args);
+  });
+  await connectWorkspace(page,drive);
+  await workspace(page);
+  await posters(page,'Архив',2,1,true);
+  const target = card(page,'Ночь в музее');
+  await menuAction(page,target,'Сохранить в облаке',true);
+  await expect(target).toHaveAttribute('data-storage','both');
+  const before = await records(page,'docs');
+  await page.evaluate(()=>{window.breakTrash = true;});
+  await page.click('#projectDeleteBtn');
+  await page.click('#workspaceDelete .ws-danger');
+  const retry = page.getByRole('button',{name:'Продолжить удаление'});
+  await expect(retry).toBeVisible();
+  expect(await records(page,'docs')).toEqual(before);
+  expect([...drive.files.values()].filter(f=>f.trashed)).toHaveLength(1);
+  await page.reload();
+  await page.click('.ws-shortcut');
+  await page.click('#workspaceManage');
+  await page.locator('#driveAccounts button').filter({hasText:/^Подключить$/}).click();
+  await page.click('#driveConnect');
+  await expect(page.locator('#driveAccounts')).toContainText('Подключён');
+  await page.click('#googleDriveDialog [data-backup-close]');
+  await workspace(page);
+  await expect(page.locator('.ws-refresh')).toBeEnabled();
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(page.locator('#projectChooser')).not.toContainText('Архив');
+  expect([...drive.files.values()].filter(f=>f.trashed)).toHaveLength(4);
+  expect((await records(page,'docs')).length).toBe(before.length-1);
 });

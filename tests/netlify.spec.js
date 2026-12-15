@@ -197,7 +197,9 @@ test('failed candidate integrity leaves old active worker and complete cache ava
   await expect(page.locator('#pwaStatus')).toBeHidden();
   await expect(page.locator('#pwaToggle')).toHaveAttribute('data-state', 'error');
   await expect(page.locator('#pwaToggle')).toHaveAttribute('data-ready', 'true');
-  await page.locator('#pwaToggle').click();
+  await expect(page.locator('#pwaToggle')).toBeHidden();
+  await page.locator('#driveDocumentStatus').click();
+  await page.locator('#workspaceOffline').click();
   await page.locator('#pwaDetailsToggle').click();
   await expect(page.locator('#pwaDetails')).toContainText('Прежняя рабочая копия сохранена');
   expect(await page.evaluate(() => navigator.serviceWorker.controller.scriptURL)).toContain('/sw.js');

@@ -1,3 +1,4 @@
+import { changeStorage, removals } from './lifecycle.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { DEFAULT_LIMITS, unpackDocumentPackage, validateImage } from '../package.mjs';
 import { sha256Hex } from '../../exchange/sha256.mjs';
@@ -13,7 +14,7 @@ const cacheInfo = bytes => ({ byteLength: bytes.length, verified: true, lastAcce
 
 // Each instance belongs to one account and one UI lifetime. No token, GIS
 // client or decoded document is kept in the cache of project metadata.
-export function createCloudLibrary({ db, manager, accountId, signal, limits = DEFAULT_LIMITS, verifyImage, locks = globalThis.navigator?.locks }) {
+export function createCloudLibrary({ db, manager, accountId, signal, limits = DEFAULT_LIMITS, verifyImage, projectName, locks = globalThis.navigator?.locks }) {
   const account = manager.get(accountId), clientId = manager.view().clientId;
   if (!db || !account || !clientId) throw Error('Недоступно хранилище или аккаунт.');
   const scope = { clientId, accountId }, prefix = [clientId, accountId];
@@ -42,11 +43,13 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   const put = (store,row,method = 'put') => request(store,'readwrite',s => s[method]({ ...row, ...scope }));
   const cachedProjects = async () => (await list(projects)).filter(p => p.projectId);
   async function listProjects(cancel) {
-    const found = discoverProjects(await remote(listFolders,cancel));
+    const folders = await remote(listFolders,cancel);
+    const found = discoverProjects(folders);
+    const retired = new Set(folders.filter(f => f.appProperties.kind === 'retired-project').map(f => f.appProperties.projId));
     const previous = await cachedProjects(), current = new Map(found.map(p => [p.projectId,p]));
     check();
     await runStoreTransaction(db,[projects],'readwrite', store => {
-      for (const p of previous) if (!current.has(p.projectId)) store(projects).put({...p, missingRemote:true});
+      for (const p of previous) if (!current.has(p.projectId)) store(projects).put({...p, missingRemote:true,retired:retired.has(p.projectId)});
       for (const p of found) store(projects).put({...p,...scope});
     });
     return cachedProjects();
@@ -72,6 +75,37 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     return result;
   }
 
+  // The local project ID is stable across retries. Persist the folder
+  // allocation before POST, including a race between two new documents.
+  async function ensureLocalProject(projectId) {
+    const name = projectName?.(projectId);
+    if (!name) throw Error('Проект недоступен.');
+    const folders = await remote(listFolders);
+    if (folders.some(f => f.appProperties.kind === 'retired-project' && f.appProperties.projId === projectId))
+      throw Error('Этот проект удалён из Drive.');
+    const found = discoverProjects(folders).find(p => p.projectId === projectId);
+    let plan = await get(docs,projectId,['folders'],'');
+    const complete = found && ['templates-dir','cards-dir','thumbs-dir'].every(k => found.dirs[k]);
+    if (complete && !plan && !found.ambiguous) return found;
+    if (found?.ambiguous || (found && plan?.ids[2] !== found.folderId) ||
+        (!plan && await get(projects,projectId))) throw Error('Проверь папки проекта в Drive.');
+    if (!plan) {
+      plan = {projectId,docId:['folders'],revisionId:'',name,ids:await remote(op => generateIds(op,6))};
+      try { await put(docs,plan,'add'); }
+      catch (error) {
+        if (error.name !== 'ConstraintError') throw error;
+        plan = await get(docs,projectId,['folders'],'');
+      }
+    }
+    const result = complete ? found : await remote(op => ensureProject(op,folders,plan));
+    check();
+    await runStoreTransaction(db,[projects,docs],'readwrite',access => {
+      access(projects).put({...result,...scope});
+      access(docs).delete([...prefix,projectId,['folders'],'']);
+    });
+    return result;
+  }
+
   async function withCacheState(projectId, snapshot) {
     const [rows,keys,states] = await Promise.all([
       snapshot || list(catalog,projectId),
@@ -93,7 +127,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   }
 
   async function listDocuments(projectId, cancel) {
-    const { rows, invalid } = await remote(op => scanCatalog(op,projectId),cancel);
+    const { rows, invalid, epochs, retired } = await remote(op => scanCatalog(op,projectId),cancel);
     const scannedAt = Date.now();
     const seen = new Map(rows.map(r => [revisionKey(r),r]));
     check();
@@ -120,7 +154,8 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
       previous.onsuccess = () => {
         for (const r of previous.result) {
           const next = seen.get(revisionKey(r));
-          if (!next) rows.push({...r, missingRemote:true});
+          if (!next) rows.push({...r, missingRemote:true,
+            deleted:r.deleted || retired || epochs.has(r.docId) && epochs.get(r.docId) !== (r.epoch || '')});
           else if (next.sourceSha256 !== r.sourceSha256) Object.assign(next,r,{duplicate:true});
           else if (r.lastAccessedAt) next.lastAccessedAt = r.lastAccessedAt;
         }
@@ -128,7 +163,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
         writePage();
       };
     });
-    return { rows:await withCacheState(projectId,rows), invalid };
+    return { rows:await withCacheState(projectId,rows), invalid, epochs, retired };
   }
 
   async function status(projectId,docId,revisionId) {
@@ -212,7 +247,8 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     if (!project || project.ambiguous || project.missingRemote ||
         !['cards-dir','templates-dir','thumbs-dir'].every(k => project.dirs[k]))
       throw Error('Не удалось однозначно определить папки проекта.');
-    const {rows,invalid} = await listDocuments(projectId,cancel);
+    const {rows,invalid,epochs,retired} = await listDocuments(projectId,cancel);
+    if (retired) throw Error('Этот проект удалён из Drive.');
     if (invalid) throw Error('В каталоге повреждены записи. Копирование остановлено во избежание дубликатов.');
     const existing = new Set(rows.map(r => r.docId));
     for (const item of selection) {
@@ -222,7 +258,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
       let pending;
       try {
         pending = await get(docs,projectId,docId,'');
-        if (existing.has(docId) || pending?.confirmed) {
+        if (existing.has(docId) || epochs.has(docId) || pending?.confirmed) {
           report(item,'Пропущен · уже есть или ранее отправлен');
           continue;
         }
@@ -235,7 +271,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
           cancel?.throwIfAborted();
           if (packed.manifest.projectId !== projectId || packed.manifest.docId !== docId ||
               packed.manifest.parentRevisionId) throw Error('Неверная идентичность пакета.');
-          const allocation = await remote(op => reserveRevision(op,!!packed.manifest.previewPath),cancel);
+          const allocation = await remote(op => reserveRevision(op,!!packed.manifest.previewPath,packed.extraPreviews?.length),cancel);
           pending = {projectId,docId,revisionId:'',packed,allocation};
           await put(docs,pending,'add');
         }
@@ -254,7 +290,34 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     }
   }
 
-  const library = { connected, listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
+  // Detached exports never create a cache entry or open an editor session.
+  async function exportSource(entry,cancel) {
+    check();
+    const {projectId,docId,revisionId} = entry;
+    if (entry.clientId !== clientId || entry.accountId !== accountId) throw Error('Выбран другой аккаунт.');
+    const draft = await get(docs,projectId,['draft'],docId);
+    if (draft) {
+      const current = await get(docs,projectId,['state'],docId);
+      if (draft.value.generation !== current?.value.generation || draft.value.doc.id !== docId ||
+          draft.value.doc.projectId !== projectId) throw Error('Не удалось прочитать правки.');
+      return structuredClone(draft.value);
+    }
+    const row = await status(projectId,docId,revisionId);
+    if (connected() && !row.missingRemote && !row.deleted) {
+      const current = await remote(op => scanCatalog(op,projectId),cancel);
+      const history = resolveHeads(current.rows.filter(r => r.docId === docId));
+      const head = history.find(r => r.head);
+      if (current.invalid || current.retired || !head || history.some(r => r.deleted || r.conflict || r.missingParent || r.cycle || r.duplicate))
+        throw Object.assign(Error('Проверь версии в Google Drive перед экспортом.'),{userMessage:true});
+      assertRevision(head,entry);
+    }
+    assertRevision(row,entry);
+    if (row.cached) return source(projectId,docId,revisionId,{cacheOnly:true,cancel});
+    return remote(op => loadRevision(op,row.sourceFileId,{limits,verifyImage,expectedEntry:row}),cancel);
+  }
+  const library = { connected, exportSource,
+    removals:() => removals(db,clientId,accountId),
+    changeStorage:options => changeStorage({...options,db,scope,remote,check,limits,verifyImage}), ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
     source, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };
   library.workingCopy = (projectId,docId) => workingCopy({db,prefix,projectId,docId,library,remote,check,limits,locks});
   return library;

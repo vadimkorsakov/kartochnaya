@@ -22,7 +22,7 @@ import { supportsHorizontalTextLayout, richTextFont, richTextSpans, resolveRichT
 import { createReplacementSession } from './backup/replace.mjs';
 import { createInstanceGuard } from './backup/instances.mjs';
 import { installBackupUI } from './backup/ui.mjs';
-import { packDocumentPackage, readDocumentFile, PACKAGE_MIME, DEFAULT_LIMITS, MOBILE_LIMITS } from './cloud/package.mjs';
+import { packDocumentPackage, readDocumentFile, nativeFilename, shapeSections, PACKAGE_MIME, DEFAULT_LIMITS, MOBILE_LIMITS } from './cloud/package.mjs';
 import { importNativeCopy } from './storage/native-import.mjs';
 import { collectReferencedFontFaces, selectRestorePlan, executeSelectiveRestoreTransaction } from './backup/selective-restore.mjs';
 import { readWorkspaceSnapshot, createWorkspaceBarrier } from './backup/storage.mjs';
@@ -940,9 +940,10 @@ function saveState(id){if(!documentSaves.has(id))documentSaves.set(id,{revision:
 function refreshSaveStatus(){
  const cloud=cloudTab();
  if(typeof cloudLibraryHost!=='undefined'&&cloudLibraryHost.indicate){
-  const state=cloud&&saveState(app.doc.id);
-  cloudLibraryHost.indicate(documentTabSession.activeId==='home'?null:cloud,state?.error,
-   cloud&&!!(state.pending||state.saved!==JSON.stringify(mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc)));
+  const editing=documentTabSession.activeId!=='home'&&app.doc;
+  const state=editing&&saveState(app.doc.id);
+  cloudLibraryHost.indicate(editing?cloud:null,state?.error||!app.db,
+   !!state&&(!!state.pending||state.saved!==JSON.stringify(mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc)),editing,!!app.historyPreviewOriginal);
  }
  const projectId=app.currentProjectId||app.doc?.projectId;
  const tabDocs=typeof documentTabSession==='undefined'?[]:documentTabSession.tabs.map(t=>t.doc);
@@ -955,6 +956,11 @@ function refreshSaveStatus(){
  if(cloud)return;
  const state=saveState(app.doc.id);
  $('#saveStatus').textContent=!app.db?'Хранение недоступно · сохранение не подтверждено':state.error?'Ошибка сохранения · не закрывай приложение':!state.pending&&state.saved===JSON.stringify(mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc)?'Сохранено на этом устройстве':'Сохраняем…';
+}
+function writeLocalDocument(rec,signal){
+ const local=()=>dbOp('docs','readwrite',s=>s.put(rec),signal);
+ if(typeof cloudLibraryHost==='undefined'||!cloudLibraryHost.storage||!workspaceInstances.writable()||replacementSealed)return local();
+ return workspaceBarrier.track(cloudLibraryHost.storage.write(rec,signal,local),{store:'docs',write:true});
 }
 function confirmDocument(rec){const i=app.docs.findIndex(x=>x.id===rec.id);if(i<0)app.docs.push(rec);else app.docs[i]=rec}
 // One FIFO per document, including work waiting before dbOp creates a transaction.
@@ -980,7 +986,7 @@ async function saveDocumentSnapshot(rec){
     state.controller=controller;
     if(state.cloud)await state.cloud.write(rec,controller.signal);
     else{
-     await dbOp('docs','readwrite',s=>s.put(rec),controller.signal);
+     await writeLocalDocument(rec,controller.signal);
      confirmDocument(rec);
     }
     state.saved=key;state.confirmed=sequence;confirmedWrite=true;
@@ -4880,8 +4886,11 @@ let seriesExportContext=null,pngExportBusy=false,pngRendering=false;
 function pngExportContext(){
  const d=mobileTextConfirmedDocument(app.doc);ensureDocumentSlides(d);syncCurrentSlide(d);
  const project=app.projects.find(p=>p.id===d.projectId)||currentProject();
- return {doc:d,fonts:app.fonts.map(f=>normaliseFont({...f})),project,
-  base:downloadStem(d.title)+' ('+downloadStem(project?.name,'Проект')+')'};
+ return {...pngSnapshot(d,project?.name),project};
+}
+function pngSnapshot(doc,projectName){
+ return {doc,fonts:app.fonts.map(f=>normaliseFont({...f})),
+  base:downloadStem(doc.title)+' ('+downloadStem(projectName,'Проект')+')'};
 }
 function figmaFontRecords(){
  return app.fonts.map(raw=>{
@@ -5078,7 +5087,7 @@ function openSeriesExportDialog(context=pngExportContext()){
  $('#seriesExportList').innerHTML=d.slides.map((s,i)=>`<label class="series-export-item"><input type="checkbox" data-series-export="${i}" checked><span>Холст ${i+1}</span><small>${s.width} × ${s.height}</small></label>`).join('');
  $('#seriesExportDialog').classList.remove('hidden');$('#seriesExportConfirm').disabled=false;
 }
-function closeSeriesExportDialog(){seriesExportContext=null;$('#seriesExportDialog').classList.add('hidden')}
+function closeSeriesExportDialog(release=true){if(release)seriesExportContext?.dispose?.();seriesExportContext=null;$('#seriesExportDialog').classList.add('hidden')}
 $('#seriesCheckAll').onclick=()=>$$('[data-series-export]').forEach(cb=>cb.checked=true);
 $('#seriesCheckNone').onclick=()=>$$('[data-series-export]').forEach(cb=>cb.checked=false);
 $('#seriesCheckActive').onclick=()=>$$('[data-series-export]').forEach(cb=>{cb.checked=Number(cb.dataset.seriesExport)===seriesExportContext?.doc.activeSlideIndex});
@@ -5127,13 +5136,14 @@ async function zipOriginal_exportSeriesIndices(indices,context=pngExportContext(
 $('#seriesExportConfirm').onclick=async()=>{
  const ids=$$('[data-series-export]:checked').map(x=>Number(x.dataset.seriesExport));if(!ids.length){toast('Выбери хотя бы один холст');return}
  const context=seriesExportContext;if(!context)return;
- $('#seriesExportConfirm').disabled=true;closeSeriesExportDialog();await exportSeriesIndices(ids,context);
+ $('#seriesExportConfirm').disabled=true;closeSeriesExportDialog(false);
+ try{await exportSeriesIndices(ids,context)}finally{context.dispose?.()}
 };
 function downloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;($('#zipBackupDialog[open]')||document.body).append(a);a.click();a.remove();const timer=setTimeout(()=>URL.revokeObjectURL(url),30000);return()=>{clearTimeout(timer);URL.revokeObjectURL(url)}}
 function niceName(s){return sanitizeCardTitle(s).slice(0,100)}
-async function zipOriginal_exportPNG(){
+async function zipOriginal_exportPNG(context=pngExportContext()){
  if(pngExportBusy){toast('PNG уже подготавливается');return}
- const context=pngExportContext(),{doc:d,project,base,fonts}=context;
+ const {doc:d,project,base,fonts}=context;
  if(d.slides?.length>1){openSeriesExportDialog(context);return}
  if(d.width*d.height>30000000){toast('Слишком большой холст для телефона');return}
  pngExportBusy=true;
@@ -5373,18 +5383,18 @@ async function zipOriginal_importJSON(file,projectId){
   toast(invalidMarkers||invalidTypography||fontDiagnostics.warnings.length?'Документ импортирован · часть настроек текста или шрифтов пропущена':'Документ импортирован');
  }catch(e){console.error(e);toast('Ошибка: '+e.message)}
 }
-async function storeNewDocument(doc){try{await dbOp('docs','readwrite',s=>s.put(clone(doc)))}catch(error){return false}app.docs.push(clone(doc));app.filter=doc.type;renderLibrary();toast(doc.type==='card'?'Карточка добавлена в список':'Копия добавлена в список');return true}
+async function storeNewDocument(doc){cloudLibraryHost.storage?.created(doc);try{await writeLocalDocument(clone(doc))}catch(error){return false}app.docs.push(clone(doc));app.filter=doc.type;renderLibrary();toast(doc.type==='card'?'Карточка добавлена в список':'Копия добавлена в список');return true}
 async function makeCardFrom(template){const fromEditor=!homeVisible()&&app.doc?.id===template.id;
  if(!await flushSave())return;const source=app.docs.find(d=>d.id===template.id)||template;
  const cloud=cloudTab(source.id);
  if(cloud){
   try{
-   const target=app.currentProjectId;
+   const target=app.currentProjectId,origin=cloudLibraryHost.storage?.context;
    const packed=await cloud.export(clone(source));
    const decoded=await readDocumentFile(new Blob([packed.bytes]),nativeLimits(),checkNativeImage);
    if(app.doc!==source||target!==app.currentProjectId||homeVisible())return;
    decoded.doc=createCardFromTemplate(decoded.doc,target);
-   await importNative(null,target,{decoded,signal:new AbortController().signal});
+   await importNative(null,target,{decoded,signal:new AbortController().signal,origin});
   }catch(error){toast('Не удалось создать карточку. '+error.message)}
   return;
  }
@@ -5396,7 +5406,7 @@ async function makeCardFrom(template){const fromEditor=!homeVisible()&&app.doc?.
 async function duplicateDoc(source){if(!await flushSave())return;const doc=cloneDocumentGraph(source);doc.projectId=source.projectId||app.currentProjectId;doc.title=source.title+' · копия';if(doc.type==='card')doc.hasCustomName=true;doc.createdAt=doc.updatedAt=Date.now();
  ensureDocumentSlides(doc);applySlideToRoot(doc,0);
  if(!await storeNewDocument(doc))return;if(!homeVisible())toast('Копия создана. Открой её из рабочего пространства.')}
-async function removeDoc(source){if(!confirm(`Удалить «${source.title}»? Это действие нельзя отменить.`))return;if(app.doc?.id===source.id&&!await flushSave())return;if(!await closeDocumentTab(source.id))return;try{await dbOp('docs','readwrite',s=>s.delete(source.id))}catch(error){return}app.docs=app.docs.filter(d=>d.id!==source.id);if(app.doc?.id===source.id){app.doc=null}renderDocumentTabs();renderLibrary()}
+async function removeDoc(source){if(cloudLibraryHost.storage&&!await cloudLibraryHost.storage.canDelete(source.projectId,source.id))return;if(!confirm(`Удалить «${source.title}»? Это действие нельзя отменить.`))return;if(app.doc?.id===source.id&&!await flushSave())return;if(!await closeDocumentTab(source.id))return;try{await dbOp('docs','readwrite',s=>s.delete(source.id))}catch(error){return}app.docs=app.docs.filter(d=>d.id!==source.id);if(app.doc?.id===source.id){app.doc=null}renderDocumentTabs();renderLibrary()}
 function homeVisible(){return !$('#homeScreen').classList.contains('hidden')}
 function showHome(section='workspace'){
  if(blockMobileRichTextAction())return;
@@ -5482,10 +5492,11 @@ function renderLibrary(){
  const p=currentProject();
  $('#libraryDialog').classList.toggle('no-local-project',!p);
  $('#homeEditorBtn').disabled=!p;
- if(!p)return;
+ if(!p&&!cloudLibraryHost.storage)return;
+ if(!p){cloudLibraryHost.storage.render(app.filter,'grid');return}
  const grid=$('#projectGrid');if(!Array.isArray(p.resourceFolders))p.resourceFolders=[];if(app.resourceFolderId&&!p.resourceFolders.some(f=>f.id===app.resourceFolderId))app.resourceFolderId=null;
- $('#activeProjectName').textContent=p.name;
- $('#projectChooser').innerHTML=app.projects.map(project=>`<button type="button" class="project-choice ${project.id===app.currentProjectId?'active':''}" data-switch-project="${project.id}" title="${html(project.name)}" aria-current="${project.id===app.currentProjectId?'true':'false'}"><span class="project-choice-cover">${project.cover?`<img src="${project.cover}" alt="" loading="lazy">`:`<span class="project-initial">${html(project.name.slice(0,1).toUpperCase())}</span>`}</span><span class="project-choice-name">${html(project.name)}</span></button>`).join('');
+ const heading=$('#activeProjectName');if(heading)heading.textContent=p.name;
+ if(!cloudLibraryHost.storage)$('#projectChooser').innerHTML=app.projects.map(project=>`<button type="button" class="project-choice ${project.id===app.currentProjectId?'active':''}" data-switch-project="${project.id}" title="${html(project.name)}" aria-current="${project.id===app.currentProjectId?'true':'false'}"><span class="project-choice-cover">${project.cover?`<img src="${project.cover}" alt="" loading="lazy">`:`<span class="project-initial">${html(project.name.slice(0,1).toUpperCase())}</span>`}</span><span class="project-choice-name">${html(project.name)}</span></button>`).join('');
  $$('.project-tabs .tab').forEach(x=>x.classList.toggle('active',x.dataset.filter===app.filter));
  $('#docLibraryActions').classList.toggle('hidden',app.filter==='resource');
  const newCanvasTitle=app.filter==='card'?'Создать пустую карточку':'Создать пустой шаблон';
@@ -5499,6 +5510,7 @@ function renderLibrary(){
  switcher.querySelectorAll('[data-library-view]').forEach(btn=>{const active=btn.dataset.libraryView===mode;btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',active?'true':'false')});
  grid.classList.toggle('list-view',mode==='list'&&!resource);
  grid.classList.toggle('resource-grid',resource);
+ cloudLibraryHost.storage?.render(app.filter,mode);
  if(resource){
   const folders=resourceFolders(p).filter(f=>(f.parentId||null)===(app.resourceFolderId||null));
   const resources=(p.resources||[]).filter(a=>(a.folderId||null)===(app.resourceFolderId||null));
@@ -5506,6 +5518,7 @@ function renderLibrary(){
   grid.innerHTML=folders.map(f=>folderHTML(f)).join('')+resources.map(asset=>`<article class="project-card asset-card" data-assetid="${html(asset.id)}" draggable="true"><div class="project-thumb" role="button" tabindex="0" data-assetact="insert" title="Добавить на холст"><img src="${asset.src}" alt="${html(asset.name)}" loading="lazy"></div><div class="project-title" data-rename="asset" title="Дважды нажми для переименования">${html(asset.name)}</div><div class="resource-card-footer">${resourceMoveSelect(asset)}<div class="project-controls">${libraryAction('plus','Добавить на холст','insert','assetact')}${libraryAction('trash','Удалить ресурс','remove','assetact',true)}</div></div></article>`).join('')||'<div class="empty-state">В этой папке пусто. Добавь изображения или создай папку.</div>';
   return;
  }
+ if(cloudLibraryHost.storage)return;
  let docs=projectDocs().filter(d=>d.type===app.filter);
  if(app.filter==='card'){
   const query=$('#cardSearch').value.toLocaleLowerCase('ru').trim();
@@ -5515,9 +5528,7 @@ function renderLibrary(){
  grid.innerHTML=docs.map(d=>`<article class="project-card ${d.slides?.length>1?'stack-card':''}" data-docid="${d.id}"><div class="project-thumb" data-thumb="${d.id}" data-projectact="open" role="button" tabindex="0" title="Открыть в редакторе" aria-label="Открыть ${html(d.title)}">${d.slides?.length>1?`<span class="series-count">▣ ${d.slides.length}</span>`:''}</div><div class="project-title" data-rename="doc" title="Дважды нажми для переименования">${html(d.title)}</div><div class="project-meta">${d.width} × ${d.height}<div>Создана: ${new Date(d.createdAt||d.updatedAt).toLocaleDateString('ru-RU')}</div><div>Изменена: ${new Date(d.updatedAt).toLocaleDateString('ru-RU')}</div></div><div class="project-controls">${d.type==='template'?libraryAction('plus','Создать карточку из шаблона','card'):''}${libraryAction('copy',d.type==='template'?'Дублировать шаблон':'Дублировать карточку','duplicate')}${libraryAction('trash',d.type==='template'?'Удалить шаблон':'Удалить карточку','delete','projectact',true)}</div></article>`).join('')||'<div class="empty-state">Здесь пока пусто. Создай макет или карточку.</div>';
  for(const d of docs){
   const cont=grid.querySelector(`[data-thumb="${d.id}"]`);if(!cont)continue;
-  const cover=slideAsDoc(d,0),canvas=document.createElement('canvas'),size=mode==='list'?120:210;
-  canvas.width=size;canvas.height=Math.max(1,Math.round(size*cover.height/cover.width));cont.append(canvas);
-  const c=canvas.getContext('2d');c.scale(size/cover.width,size/cover.width);paintDocument(c,cover,false);
+  cloudLibraryHost.localCover(d,cont,mode==='list'?120:210);
  }
 }
 async function renameLibraryItem(label){
@@ -5530,7 +5541,7 @@ async function renameLibraryItem(label){
  let completed=false;
  async function finish(commit=true){if(completed)return;completed=true;const name=textarea.value.trim();if(commit&&name&&name!==initial){
   try{if(doc){
-   if(!await flushSave())return;
+   if(!await flushSave())throw Error('Сохранение не подтверждено');
    const openTab=documentTabSession.tabs.find(t=>t.id===doc.id);
    if(openTab?.view.historyPreviewOriginal)throw Error('Выйди из предпросмотра истории перед переименованием');
    const live=openTab?.doc||(app.doc?.id===doc.id?app.doc:null);
@@ -5542,7 +5553,7 @@ async function renameLibraryItem(label){
    if(!await saveDocumentSnapshot(record))throw Error('Сохранение названия не подтверждено');
   }else {asset.name=name;await persistProject(project)};toast('Название сохранено')}
   catch(err){console.error(err);toast('Не удалось сохранить название')}
- }renderLibrary()}
+ }textarea.remove();renderLibrary()}
  textarea.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.key==='Enter'&&!ev.shiftKey){ev.preventDefault();finish()}else if(ev.key==='Escape'){ev.preventDefault();finish(false)}});
  textarea.addEventListener('blur',()=>finish(),{once:true});
 }
@@ -5576,7 +5587,7 @@ async function createProject(){
   const p={id:uid(),name,cover:'',resources:[],resourceFolders:[],exportCounters:{},createdAt:Date.now(),updatedAt:Date.now()};
   if(!await persistProjectForUI(p))return;
   app.projects.push(p);useProjectId(p.id);
-  const doc=newDoc({title:'Новый шаблон'});setDoc(doc);
+  const doc=newDoc({title:'Новый шаблон'});cloudLibraryHost.storage?.created(doc);setDoc(doc);
   if(!await flushSave())return;
   app.filter='template';renderLibrary();toast('Проект создан');
  }finally{creatingProject=false;button.disabled=false}
@@ -5877,6 +5888,8 @@ async function importNative(file,projectId,cloud){
    if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
    if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
    if(cloud?.committed)return;
+   if(cloud?.origin?.auto&&cloud.origin===cloudLibraryHost.storage.context)
+    await cloudLibraryHost.storage.attach([result.doc]);
    renderFonts();
    if(home){useProjectId(projectId);app.filter=result.doc.type;showHome('workspace')}
    else openDocumentTab(clone(result.doc));
@@ -5888,6 +5901,93 @@ async function importNative(file,projectId,cloud){
 }
 // Netlify binds the Drive account manager. Only explicit copies enter local projects.
 const cloudLibraryHost={
+ unsettled(projectId,ids){
+  return documentTabSession.tabs.some(tab=>{
+   if(tab.doc.projectId!==projectId||ids&&!ids.has(tab.id))return false;
+   const state=saveState(tab.id);
+   return state.cloud||state.pending||state.error||tab.view?.historyPreviewOriginal||tab.view?.cropMode||
+    state.saved!==JSON.stringify(tab.doc);
+  });
+ },
+ async exclusive({rows,resume,projectId,mode},action){
+  const fail=message=>{throw Object.assign(Error(message),{userMessage:true})};
+  if(projectOperation||zipWorkspaceBusy||!this.canWrite()||!homeVisible())fail('Дождись завершения текущей операции.');
+  projectOperation=true;
+  try{
+   try{await workspaceInstances.acquire()}catch{fail('Для безопасного удаления закрой остальные окна приложения. Нужна поддержка Web Locks.')}
+   await Promise.all([...documentSaves.values()].map(s=>s.pending?.promise));
+   await workspaceBarrier.drain();
+   const ids=new Set(resume?.ids||rows.map(r=>r.docId));
+   if(this.unsettled(projectId,mode==='project'?null:ids))
+    fail('Есть незавершённые правки. Сохрани и закрой документ, затем повтори.');
+   await action();
+  }finally{await workspaceInstances.release();projectOperation=false}
+ },
+ async materialize(decoded,project,detach,checkActive){
+  const projectId=project.projectId,now=Date.now();
+  const newProject=app.projects.some(p=>p.id===projectId)?null:
+   {id:projectId,name:project.name,createdAt:now,updatedAt:now,cover:'',resources:[],resourceFolders:[],exportCounters:{}};
+  await fontImports;
+  const result=await importNativeCopy(app.db,decoded,{
+   projectId,newProject,detach,checkActive,generateId:uid,reservedIds:app.docs.flatMap(canvasGraphIds),
+   prepareFonts:prepareImportedFonts,readySystemFaces:await prepareSystemReferences(decoded.doc),fallbackShapes:shapeCatalogSnapshot(),
+  });
+  if(newProject)app.projects.push(newProject);
+  app.docs.push(result.doc);
+  app.fonts.push(...result.addedFonts);registerImportedFaces(result.faces);
+  if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
+  if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
+  renderFonts();
+ },
+ removed({plan,fallback}){
+  if(plan.mode==='detach')return;
+  const removed=new Set(plan.locals.map(([id])=>id));
+  for(const id of removed)documentSaves.delete(id);
+  app.docs=app.docs.filter(d=>!removed.has(d.id));
+  documentTabSession.tabs=documentTabSession.tabs.filter(t=>!removed.has(t.id));
+  if(removed.has(documentTabSession.lastDocumentId))documentTabSession.lastDocumentId=documentTabSession.tabs.at(-1)?.id||null;
+  if(removed.has(app.doc?.id)){clearTimeout(app.saveTimer);app.doc=null}
+  if(plan.mode==='project'&&plan.projectDigest){
+   deletedProjectIds.add(plan.projectId);
+   app.projects=app.projects.filter(p=>p.id!==plan.projectId);
+   if(fallback)app.projects.push(fallback);
+   if(app.currentProjectId===plan.projectId)useProjectId(app.projects[0].id);
+  }
+  renderDocumentTabs();
+ },
+ async exportSnapshot(format,source,projectName,decoded,dispose){
+  const doc=clone(source);
+  if(format==='figma')return exportFigma(doc);
+  if(format==='json'){
+   if(!decoded)return exportJSON(doc);
+   const payload={format:'kartochnaya-v1',document:doc,fonts:decoded.dependencies.fonts,
+    shapeCatalog:shapeSections(decoded.dependencies.shapeCatalogEntries),exportedAt:new Date().toISOString()};
+   return downloadBlob(new Blob([JSON.stringify(payload)],{type:'application/json'}),niceName(doc.title)+'.json');
+  }
+  if(format==='native'){
+   if(!decoded)return exportNative(doc);
+   const packed=decoded.bytes?decoded:await packDocumentPackage({doc,fonts:decoded.dependencies.fonts,
+    shapeCatalog:shapeSections(decoded.dependencies.shapeCatalogEntries),limits:nativeLimits()});
+   return downloadBlob(new Blob([packed.bytes],{type:PACKAGE_MIME}),nativeFilename(doc.title));
+  }
+  const context={...pngSnapshot(doc,projectName),dispose};
+  try{await exportPNG(context)}finally{if(seriesExportContext!==context)dispose?.()}
+ },
+ localDocs:()=>app.docs,projectList:()=>app.projects,localOpen:openDocumentTab,card:makeCardFrom,duplicate:duplicateDoc,delete:removeDoc,
+ render:renderLibrary,refreshStatus:refreshSaveStatus,home:homeVisible,
+ show:showHome,notify:toast,dismissNotice:()=>$('#toast').classList.remove('show'),rename:renameLibraryItem,
+ filter:type=>{app.filter=type;renderLibrary()},
+ select:id=>{if(id)useProjectId(id);app.filter='all';renderLibrary()},
+ canWrite:()=>!replacementSealed&&!replacementFrozen&&workspaceInstances.writable(),
+ localCover(doc,container,size,index){
+  const canvas=document.createElement('canvas'),cover=slideAsDoc(doc,index??0);
+  if(index===undefined){
+   canvas.width=size;canvas.height=Math.max(1,Math.round(size*cover.height/cover.width));
+   const c=canvas.getContext('2d');c.scale(size/cover.width,size/cover.width);paintDocument(c,cover,false);
+  }else drawBoardCanvas(canvas,cover,size);
+  container.append(canvas);
+ },
+
  open(doc,session){
   if(replacementFrozen||replacementSealed||blockMobileRichTextAction()||!homeVisible())throw Error('Заверши текущую операцию');
   saveState(doc.id).cloud=session;
@@ -5902,15 +6002,24 @@ const cloudLibraryHost={
   return flushSave();
  },
  shapes:shapeCatalogSnapshot,fonts:()=>app.fonts,
- cover(doc){
-  const {slides,...cover}=slideAsDoc(doc,0);
+ cover(doc,index=0){
+  const {slides,...cover}=slideAsDoc(doc,index);
   return clone(cover);
  },
- async preview(cover){
+ async derivatives(packed,doc,adapt=cover=>cover){
+  if(!packed.manifest.previewPath||!(doc.slides?.length>1))return packed;
+  packed.extraPreviews=[];
+  for(let i=1;i<Math.min(3,doc.slides.length);i++){
+   try{packed.extraPreviews.push((await this.preview(adapt(this.cover(doc,i)),192)).bytes)}
+   catch{break} // An unavailable secondary preview cannot block a save.
+  }
+  return packed;
+ },
+ async preview(cover,size=288){
   await preparePNGCanvas(cover,app.fonts);
   const canvas=document.createElement('canvas');
   pngRendering=true;
-  try{drawBoardCanvas(canvas,cover,288)}finally{pngRendering=false}
+  try{drawBoardCanvas(canvas,cover,size)}finally{pngRendering=false}
   return {ext:'png',bytes:new Uint8Array(await (await toPNGBlob(canvas)).arrayBuffer())};
  },
  db:()=>app.db,limits:nativeLimits,verifyImage:checkNativeImage,
@@ -5940,7 +6049,11 @@ const cloudLibraryHost={
   const doc=mobileTextConfirmedDocument(tab?.doc||source);
   if(tab)syncCurrentSlide(doc);
   doc.projectId=target.projectId;
-  return packNativeSnapshot(doc,{id:target.projectId,name:target.name},nativeLimits());
+  return cloudLibraryHost.derivatives(await packNativeSnapshot(doc,{id:target.projectId,name:target.name},nativeLimits()),doc);
+ },
+ templateCard(decoded,projectId,signal,origin){
+  decoded.doc=createCardFromTemplate(decoded.doc,projectId);
+  return importNative(null,projectId,{decoded,signal,origin});
  },
  copy:(decoded,projectId,signal,committed)=>importNative(null,projectId,{decoded,signal,committed}),
  finishCopies(){renderFonts();renderLibrary()},
@@ -6001,9 +6114,12 @@ $('#createTemplateBtn').onclick=()=>{
 $('#confirmNewDoc').onclick=()=>{
  const width=Number($('#newDocW').value),height=Number($('#newDocH').value);
  if(!(width>=100&&width<=5000&&height>=100&&height<=5000)){toast('Размер: от 100 до 5000 px');return}
- const type=app.filter==='card'?'card':'template',defaultName=type==='card'?'Новая карточка':'Новый шаблон';
+ const type=$('#workspaceKind')?.value||(app.filter==='card'?'card':'template'),defaultName=type==='card'?'Новая карточка':'Новый шаблон';
+ if($('#workspaceDestination'))useProjectId($('#workspaceDestination').value);
  const d=newDoc({title:$('#newDocTitle').value||defaultName,width,height,type});
+ cloudLibraryHost.storage?.created(d);
  openDocumentTab(d);
+ if(cloudLibraryHost.storage)void flushSave();
 };
 
 $$('.dialog-close').forEach(x=>x.onclick=closeDialogs);$('#shade').onclick=()=>{closeDialogs();hideInspector()};
@@ -6179,7 +6295,7 @@ window.addEventListener('beforeunload',event=>{
  }
  if(app.doc)flushSave()});
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden&&cloudTab()&&!app.editingId&&!app.drag&&!app.inkDraft)void flushSave();
+ if(document.hidden&&(cloudTab()||app.doc&&cloudLibraryHost.storage?.protect(app.doc))&&!app.editingId&&!app.drag&&!app.inkDraft)void flushSave();
 });
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 
@@ -7093,7 +7209,7 @@ function ensureActiveTabOnScreen(){
  else if(r.left<p.left)list.scrollLeft+=r.left-p.left;
 }
 window.addEventListener('resize',()=>requestAnimationFrame(ensureActiveTabOnScreen));
-function tabSymbol(doc){return cloudTab(doc.id)?'☁':doc.type==='card'?'▣':'▧'}
+function tabSymbol(doc){return doc.type==='card'?'▣':'▧'}
 function renderDocumentTabs(){
  const home=$('#documentTabsHome'),list=$('#documentTabsScroll');if(!home||!list)return;
  home.classList.toggle('active',documentTabSession.activeId==='home');
@@ -7307,8 +7423,8 @@ $('#documentTabsPlus').onclick=openTabPicker;
 // v0.34: project-first tab picker. Browsing the dialog never changes the active editor.
 const tabPicker={step:'projects',projectId:null,category:'template',fromHomeCard:false};
 $('#createCardFromTemplateBtn').onclick=()=>{
- if(app.filter!=='card')return;
- tabPicker.step='cardSource';tabPicker.projectId=app.currentProjectId;
+ if(($('#workspaceKind')?.value||app.filter)!=='card')return;
+ tabPicker.step='cardSource';tabPicker.projectId=$('#workspaceDestination')?.value||app.currentProjectId;
  tabPicker.category='template';tabPicker.fromHomeCard=true;
  showDialog('tabPickerDialog');renderTabPicker();
 };
@@ -7373,6 +7489,7 @@ function createCardFromTemplate(template,projectId){
 }
 async function tabPickerLaunch(doc){
  if(!doc)return;
+ if(!app.docs.some(d=>d.id===doc.id))cloudLibraryHost.storage?.created(doc);
  closeDialogs();openDocumentTab(doc);
  // Persist immediately; creation should not depend on the autosave timer.
  if(app.doc?.id===doc.id)if(!await flushSave())return;
@@ -7470,6 +7587,8 @@ requestAnimationFrame(rearmBackGuard);
 async function deleteProject(id){
  if(projectOperation)return;
  const project=app.projects.find(p=>p.id===id);if(!project)return;
+ if(cloudLibraryHost.storage&&!await cloudLibraryHost.storage.canDelete(id))return;
+ if(projectOperation||!app.projects.includes(project))return;
  if(!confirm(`Удалить проект «${project.name}» и все его ${projectDocs(id).length} документов, ресурсы и настройки?\n\nЭто действие нельзя отменить. Рекомендуется предварительно создать ZIP-копию.`))return;
  projectOperation=true;
  try{

@@ -105,6 +105,8 @@ export function decodeDocRevisionProperties(file) {
     sourceFileId:file.id, sourceSizeBytes:size, sourceSha256:p.docSha, thumbFileId:p.thumbId || null,
     width:+dims[1], height:+dims[2], slideCount:+dims[3], createdAt:+p.cAt, updatedAt:+p.uAt,
     title:p.title, titleTruncated:p.titleTrunc === '1', deleted:p.deleted === '1',
+    epoch:p.epoch || '',
+    extraThumbs:[p.thumb2,p.thumb3].filter(validId),
     remoteModifiedTime:file.modifiedTime || file.createdTime || null,
   };
 }
@@ -118,9 +120,9 @@ function properties(manifest, docSha, thumbId) {
 
 // Keep this small allocation with the pending revision. On an uncertain
 // outcome reuse the same IDs and bytes. Never PATCH a document's contents.
-export async function reserveRevision(op, withThumbnail = false) {
-  const [fileId, thumbnailId] = await generateIds(op, withThumbnail ? 2 : 1);
-  return { fileId, thumbnailId };
+export async function reserveRevision(op, withThumbnail = false, extra = 0) {
+  const [fileId, thumbnailId, ...extraIds] = await generateIds(op, withThumbnail ? 2 + extra : 1);
+  return { fileId, thumbnailId, ...(extra && {extraIds}) };
 }
 
 function verifyChecksum(file, hash) {
@@ -128,7 +130,7 @@ function verifyChecksum(file, hash) {
 }
 
 export async function saveRevision(op, packed, {
-  folderId, thumbnailFolderId, allocation, limits = DEFAULT_LIMITS, progress,
+  folderId, thumbnailFolderId, allocation, limits = DEFAULT_LIMITS, progress, epoch = '',
 }) {
   const { fileId, thumbnailId } = allocation;
   if (!validId(fileId) || !validId(folderId) ||
@@ -137,6 +139,21 @@ export async function saveRevision(op, packed, {
   const { manifest:m, packageSha256, preview } = await unpackDocumentPackage(packed.bytes, {limits});
   if (packageSha256 !== packed.sha256) throw Error('Пакет изменился перед загрузкой');
   const appProperties = properties(m, packageSha256, thumbnailId);
+  if (epoch) appProperties.epoch = epoch;
+  for (const [i,id] of (allocation.extraIds || []).entries()) {
+    const bytes = packed.extraPreviews[i];
+    if (i > 1 || i+1 >= m.slideCount || !validId(id) || bytes.length > thumbLimit) throw Error('Неверная миниатюра серии');
+    validateImage(bytes,'png',true);
+    const thumbSha = sha256Hex(bytes);
+    const file = await resumableUpload(op,bytes,{
+      id,name:fileId+'-'+(i+2)+'.png',mimeType:'image/png',parents:[thumbnailFolderId],
+      appProperties:assertAppPropertiesBudget({app:CLOUD_APP,kind:'doc-thumb',projId:m.projectId,
+        docId:m.docId,revId:m.revisionId,thumbSha,slide:String(i+2)}),
+    },{maxBytes:thumbLimit});
+    verifyChecksum(file,thumbSha);
+    appProperties['thumb'+(i+2)] = id;
+  }
+  assertAppPropertiesBudget(appProperties);
   let thumbnailFile = null;
   if (thumbnailId) {
     if (!preview || preview.bytes.length > thumbLimit) throw Error('Нет подходящей миниатюры');
@@ -179,7 +196,8 @@ export function assertRevision(entry, expected) {
   const keys = ['projectId','docId','revisionId','sourceFileId','sourceSizeBytes','sourceSha256',
     'width','height','slideCount','docType','title','titleTruncated','parentRevisionId','mergedRev',
     'thumbFileId','createdAt','updatedAt','deleted'];
-  if (keys.some(key => entry[key] !== expected[key])) throw Error('Ревизия отличается от каталога. Обнови каталог.');
+  if (keys.some(key => entry[key] !== expected[key]) || (entry.epoch || '') !== (expected.epoch || '') ||
+      JSON.stringify(entry.extraThumbs || []) !== JSON.stringify(expected.extraThumbs || [])) throw Error('Ревизия отличается от каталога. Обнови каталог.');
 }
 
 export async function loadThumbnail(op, entry) {

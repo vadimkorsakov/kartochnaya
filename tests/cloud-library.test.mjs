@@ -509,3 +509,262 @@ test('C4: a real edit while the source PUT is stalled survives confirmation and 
   assert.equal((await head()).parentRevisionId,child.revisionId);
   await next.close();
 });
+
+import { unifiedRows, browse, keyFor } from '../src/cloud/google-drive/unified-model.mjs';
+import { writeLinked, signature, protectsOriginal } from '../src/cloud/google-drive/linked-local.mjs';
+
+test('C4.1: scoped identity, one card per graph, independent storage flags and combined filters',() => {
+  const local = {id:'doc',projectId:'p',title:'Зима',type:'card',updatedAt:2};
+  const ctx = {clientId:'client',accountId:'user',catalog:new Map(),states:new Map(),errors:new Map(),busy:new Map()};
+  const head = {clientId:'client',accountId:'user',projectId:'p',docId:'doc',title:'Зима',head:true,revisionId:'2',docType:'card'};
+  ctx.catalog.set('p',[{...head,head:false,revisionId:'1'},head,{...head,accountId:'alien',docId:'hidden'},
+    {...head,clientId:'other',docId:'other'},{...head,projectId:'q',slideCount:4,updatedAt:4},
+    {...head,docId:'b',cached:true,work:{pinned:true,dirty:true,error:true}}]);
+  const key = keyFor('p','doc');
+  ctx.states.set(key,{linked:true,base:head,digest:signature(local)});
+  const docs = [local,{...local,id:'old',title:'Лето',updatedAt:1}];
+  const rows = unifiedRows(docs,ctx);
+  assert.deepEqual(rows.map(r => r.status),['both','local','cloud','error']);
+  assert.deepEqual(browse(rows,{storage:'device',sort:'title-desc'}).map(r=>r.docId),['old','doc','b']);
+  assert.equal(browse(rows,{query:'  зИМ ',storage:'cloud'}).length,3);
+  assert.equal(browse(rows,{type:'series'})[0].projectId,'q');
+  for (const storage of ['pending','attention','pinned']) assert.equal(browse(rows,{storage})[0].docId,'b');
+  assert.equal(browse(rows,{sort:'updated-asc',project:'p',storage:'local'})[0].title,'Лето');
+  ctx.busy.set(key,'Отправка');
+  assert.equal(unifiedRows(docs,ctx)[0].status,'busy');
+  ctx.busy.clear();
+  assert.equal(unifiedRows([{...local,title:'Восстановлен'}],ctx)[0].status,'error');
+  ctx.states.set(key,{base:{...head,revisionId:'1'},pinned:true});
+  assert.equal(unifiedRows([],ctx)[0].status,'outdated');
+  ctx.states.get(key).dirty = true;
+  assert.equal(unifiedRows([],ctx)[0].conflict,true);
+  ctx.states.set(key,{linked:true,base:head,digest:signature(local)});
+  ctx.catalog.get('p').push({...head,conflict:true,revisionId:'branch'});
+  assert.equal(unifiedRows(docs,ctx)[0].conflict,true);
+});
+
+test('C4.1: durable offline intent, first PUT retry, subsequent edits, restore and account boundaries',async t => {
+  const {db,bind,drive} = await setup(t);
+  const scope = {clientId:'c3.apps.googleusercontent.com',accountId:'main'};
+  const lib = bind('main',{locks:lockManager(),projectName:()=>'Весна'});
+  const doc = {...items[0].doc,projectId:'spring'};
+  const send = () => lib.workingCopy(doc.projectId,doc.id).resume(({doc},parentRevisionId) =>
+    packDocumentPackage({doc,preview,parentRevisionId}),true);
+  await writeLinked(db,scope,doc,{attach:true});
+  assert.equal(drive.calls.length,0);
+  assert.equal((await lib.states('spring')).get(doc.id).dirty,true);
+  assert.equal((await bind('other').states('spring')).size,0);
+  assert.equal(await protectsOriginal(db,'spring',doc.id),true);
+  assert.equal(await protectsOriginal(db,'spring','other'),false);
+  // A rescan between the root and its children must not strand the allocation.
+  drive.fault = c => c.method==='POST' && drive.files.size===3 ? Response.json({},{status:403}) : null;
+  await assert.rejects(send());
+  assert.equal((await lib.listProjects())[0].projectId,'spring');
+  drive.fault = c => c.method==='PUT' ? Response.json({},{status:403}) : null;
+  await assert.rejects(send());
+  assert.deepEqual(await read(db,'docs'),[doc]);
+  const allocated = (await lib.states('spring')).get(doc.id).pending.fileId;
+  const edited = {...doc,title:'Май'};
+  await writeLinked(db,scope,edited);
+  drive.fault = null;
+  const first = await send();
+  assert.equal(first.base.sourceFileId,allocated);
+  assert.equal(first.dirty,true);
+  const second = await send();
+  assert.equal(second.base.parentRevisionId,first.base.revisionId);
+  assert.equal(second.dirty,false);
+  await send();
+  assert.equal([...drive.files.values()].filter(f => f.appProperties.kind==='doc-rev').length,2);
+  assert.equal([...drive.files.values()].filter(f => f.appProperties.kind==='project-root').length,1);
+  assert.equal((await lib.readCatalog('spring')).filter(r=>r.head).length,1);
+  await writeLinked(db,scope,{...doc,title:'Новая правка'});
+  await put(db,'docs',doc);
+  await assert.rejects(writeLinked(db,scope,edited,{expected:signature(doc)}),{stale:true});
+  await assert.rejects(send());
+  assert.deepEqual(await read(db,'docs'),[doc]);
+});
+
+async function lifecycle(t) {
+  const h = await setup(t);
+  const scope = {clientId:'c3.apps.googleusercontent.com',accountId:'writer'};
+  const lib = h.bind('writer',{locks:lockManager(),projectName:()=>'Весна'});
+  const projectId = 'atelier', localProject = {id:projectId,name:'Весна',resources:[{id:'one'}]};
+  await put(h.db,'projects',localProject);
+  const local = {...items[0].doc,projectId};
+  const send = () => lib.workingCopy(projectId,local.id).resume(({doc},parentRevisionId) =>
+    packDocumentPackage({doc,preview,parentRevisionId}),true);
+  const link = (doc,opts) => writeLinked(h.db,scope,doc,opts);
+  await link(local,{attach:true});
+  await send();
+  const project = (await lib.cachedProjects())[0];
+  const options = async mode => {
+    const {rows} = await lib.listDocuments(projectId);
+    return {projectId,localProject,mode,folderId:project.folderId,rows:rows.filter(r=>r.head).map(remote=>({
+      remote,docId:remote.docId,local:remote.docId === local.id ? local : null,cloud:true,
+    }))};
+  };
+  return {...h,lib,scope,local,projectId,project,options,send,link};
+}
+
+test('C4.1 lifecycle: durable detach retires the graph, rejects stale jobs, permits explicit reattachment',async t=>{
+  const {db,lib,local,link,send,drive,options,projectId} = await lifecycle(t);
+  const original = {...local};
+  const staleState = (await read(db,'cloud_docs')).find(r=>r.docId[0]==='state');
+  const staleAccount = (await setup(t));
+  staleAccount.drive.request = drive.request;
+  const stale = staleAccount.bind('writer',{locks:lockManager(),projectName:()=>'Весна'});
+  await put(staleAccount.db,'docs',original);
+  await put(staleAccount.db,'cloud_docs',{...staleState,value:{...staleState.value,dirty:true}});
+  await lib.changeStorage(await options('detach'));
+  assert.deepEqual(await read(db,'docs'),[local]);
+  assert.equal((await lib.states(projectId)).size,0);
+  assert.equal((await lib.listDocuments(projectId)).rows.length,0);
+  assert.equal([...drive.files.values()].filter(f=>f.trashed).length,2);
+  const resume = () => stale.workingCopy(projectId,local.id).resume(({doc},parentRevisionId)=>
+    packDocumentPackage({doc,preview,parentRevisionId}),true);
+  await assert.rejects(resume());
+  await put(staleAccount.db,'cloud_docs',{...staleState,value:{...staleState.value,dirty:true,base:{revisionId:null,docType:local.type}}});
+  await assert.rejects(resume());
+  const {deviceOnlyIds} = await import('../src/cloud/google-drive/linked-local.mjs');
+  assert.ok((await deviceOnlyIds(db,projectId)).has(local.id));
+  await assert.rejects(link(local,{attach:true}),{stale:true});
+  await assert.rejects(send());
+  const edited = {...local,title:'Другое название'};
+  await put(db,'docs',edited);
+  await link(edited,{attach:true,write:false,explicit:true});
+  await send();
+  assert.equal((await lib.listDocuments(projectId)).rows.length,1);
+  assert.equal((await lib.states(projectId)).get(local.id).dirty,false);
+});
+
+test('C4.1 lifecycle: eviction verifies bytes, rejects dirty or alien states and reopens cloud-only',async t=>{
+  const {db,lib,local,link,send,drive,options,projectId} = await lifecycle(t);
+  const before = await options('device'), head = before.rows[0].remote;
+  const bytes = drive.media.get(head.sourceFileId);
+  drive.media.set(head.sourceFileId,Buffer.alloc(bytes.length));
+  await assert.rejects(lib.changeStorage(before),/SHA/);
+  drive.media.set(head.sourceFileId,bytes);
+  const state = (await read(db,'cloud_docs')).find(r=>r.docId[0]==='state');
+  await put(db,'cloud_docs',{...state,accountId:'alien'});
+  await assert.rejects(lib.changeStorage(before),/аккаунт/);
+  await runStoreRequest(db,'cloud_docs','readwrite',s=>s.delete([state.clientId,'alien',projectId,['state'],local.id]));
+  await link(local);
+  await assert.rejects(lib.changeStorage(before),/синхронизируй/);
+  assert.deepEqual(await read(db,'docs'),[local]);
+  await send();
+  await assert.rejects(lib.changeStorage(before));
+  const optionsNow = await options('device');
+  await lib.changeStorage(optionsNow);
+  assert.deepEqual(await read(db,'docs'),[]);
+  const rows = await lib.readCatalog(projectId);
+  assert.equal(rows.length,2);
+  assert.ok(rows.every(r=>!r.cached && !r.work));
+  const work = lib.workingCopy(projectId,local.id);
+  assert.deepEqual((await work.open(rows.find(r=>r.head))).doc,local);
+  await work.close();
+  const all = await options('delete');
+  all.rows[0].local = null;
+  await lib.changeStorage(all);
+  assert.equal((await lib.listDocuments(projectId)).rows.length,0);
+  assert.equal([...drive.files.values()].filter(f=>f.trashed).length,4);
+});
+
+test('C4.1 lifecycle: mixed project, partial trash, lost acknowledgement, restart, other files preserved',async t=>{
+  const {db,lib,bind,drive,options,projectId,project,local} = await lifecycle(t);
+  await lib.copy(projectId,items.slice(1,3),pack,(_,report)=>assert.match(report,/Загружен/));
+  const other = {...local,id:'only-here'};
+  await put(db,'docs',other);
+  const request = await options('project');
+  request.rows.push({local:other,docId:other.id});
+  drive.files.set('zip',{id:'zip',name:'backup.zip',parents:[project.folderId],appProperties:{app:'karto-backup'}});
+  const first = request.rows[0].remote;
+  const file = drive.files.get(first.thumbFileId);
+  file.ownedByMe = false;
+  await assert.rejects(lib.changeStorage(request));
+  assert.equal(drive.calls.filter(c=>c.method==='PATCH').length,0);
+  file.ownedByMe = true;
+  let writes = 0;
+  const sendRequest = drive.request;
+  drive.request = async (url,params={})=>{
+    const response = await sendRequest(url,params);
+    if (params.method === 'PATCH' && ++writes===2) return Response.json({},{status:503});
+    return response;
+  };
+  await assert.rejects(lib.changeStorage(request));
+  assert.equal((await read(db,'docs')).length,2);
+  assert.equal([...drive.files.values()].filter(f=>f.trashed).length,2);
+  assert.deepEqual(await bind('second').removals(),[]);
+  const fresh = bind('writer');
+  const [resume] = await fresh.removals();
+  await assert.rejects(bind('alien').changeStorage({resume}));
+  drive.request = sendRequest;
+  await fresh.changeStorage({resume});
+  assert.equal((await fresh.removals()).length,0);
+  assert.equal((await fresh.states(projectId)).size,0);
+  assert.equal((await read(db,'docs')).length,0);
+  assert.equal((await read(db,'projects'))[0].name,'Мой проект');
+  assert.equal((await fresh.listProjects()).length,0);
+  assert.equal([...drive.files.values()].filter(f=>f.trashed).length,6);
+  assert.equal(drive.files.get('zip').trashed,undefined);
+  assert.equal(drive.files.get(project.folderId).trashed,undefined);
+  assert.equal(drive.files.get(project.folderId).appProperties.kind,'retired-project');
+});
+
+test('C4.1 lifecycle: empty Drive project retires without recursive trash',async t=>{
+  const {lib,drive} = await setup(t);
+  const {projectId,folderId} = await lib.createProject('Пустой');
+  drive.files.set('photo',{id:'photo',parents:[folderId],appProperties:{}});
+  await lib.changeStorage({mode:'project',projectId,folderId,rows:[]});
+  assert.deepEqual(await lib.listProjects(),[]);
+  assert.equal(drive.files.get('photo').trashed,undefined);
+  assert.equal(drive.files.get(folderId).appProperties.kind,'retired-project');
+  await assert.rejects(lib.ensureLocalProject(projectId));
+});
+
+test('C4.1 lifecycle: orphan preview and concurrent writer prevent destructive progress',async t=>{
+  const {lib,drive,options,db,local} = await lifecycle(t);
+  const req = await options('delete');
+  const {thumbFileId,sourceFileId} = req.rows[0].remote;
+  const thumb = drive.files.get(thumbFileId);
+  drive.files.set('orphan',{...thumb,id:'orphan'});
+  await assert.rejects(lib.changeStorage(req),/миниатюра/);
+  assert.deepEqual(await lib.removals(),[]);
+  drive.files.delete('orphan');
+  const request = drive.request;
+  drive.request = async (url,params={})=>{
+    const response = await request(url,params);
+    if (params.method === 'POST' && JSON.parse(params.body).appProperties?.kind === 'doc-stop') {
+      const file = drive.files.get(sourceFileId);
+      drive.files.set('late',{...file,id:'late',appProperties:{...file.appProperties,
+        revId:'later',parentRev:file.appProperties.revId,thumbId:''}});
+    }
+    return response;
+  };
+  await assert.rejects(lib.changeStorage(req));
+  const [resume] = await lib.removals();
+  assert.ok(resume);
+  assert.ok(drive.files.has('late'));
+  await assert.rejects(lib.changeStorage({resume}));
+  assert.deepEqual(await read(db,'docs'),[local]);
+  assert.equal(drive.calls.filter(c=>c.method==='PATCH').length,0);
+});
+
+test('C4.1 lifecycle: after interruption before marker, recheck the full plan before retiring any version',async t=>{
+  const {lib,drive,options,db,local} = await lifecycle(t);
+  const req = await options('detach');
+  drive.fault = c => c.method==='POST' ? Response.json({},{status:403}) : null;
+  await assert.rejects(lib.changeStorage(req));
+  const [resume] = await lib.removals();
+  assert.ok(resume);
+  drive.fault = null;
+  const file = drive.files.get(req.rows[0].remote.sourceFileId);
+  drive.files.set('arrived',{...file,id:'arrived',appProperties:{...file.appProperties,
+    revId:'later',parentRev:file.appProperties.revId,thumbId:''}});
+  await assert.rejects(lib.changeStorage({resume}));
+  assert.equal(drive.files.has(resume.markerId),false);
+  assert.deepEqual(await read(db,'docs'),[local]);
+  drive.files.delete('arrived');
+  await lib.changeStorage({resume});
+  assert.equal(drive.files.get(resume.markerId).appProperties.kind,'doc-stop');
+  assert.deepEqual(await lib.removals(),[]);
+});

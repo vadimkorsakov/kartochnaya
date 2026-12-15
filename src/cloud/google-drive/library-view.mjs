@@ -1,5 +1,12 @@
 // Only static labels and icons go into HTML. Account, Drive and local data use textContent.
 const paths = {
+  more:'M5 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2M12 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2M19 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2',
+  pin:'M9 3h6v5l4 5v2H5v-2l4-5zM12 15v6',
+  synced:'M7 19h11a4.5 4.5 0 0 0 0-9 6.5 6.5 0 0 0-12.5-1A5 5 0 0 0 7 19Z M9 12l2 2 4-5',
+  alert:'M12 3 2 21h20ZM12 10v4m0 3v.2',
+  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2',
+  edit:'M4 20h4L21 7l-4-4L4 16ZM14 6l4 4',
+  trash:'M3 6h18M9 3h6M6 6l1 15h10l1-15M10 10v7m4-7v7',
   cloud:'M7 19h11a4.5 4.5 0 0 0 0-9 6.5 6.5 0 0 0-12.5-1A5 5 0 0 0 7 19Z',
   device:'M3 5h18v12H3z M9 21h6m-3-4v4',
   folder:'M2 7V5a1 1 0 0 1 1-1h6l3 3h9a1 1 0 0 1 1 1v11H2z M2 10h20',
@@ -79,7 +86,7 @@ export function preview(row,images,local = false) {
 export const workspace = `
 <div class="backup-content">
   <header class="cl-bar"><div class="cl-wrap cl-line">
-    <h2 id="cloudHeading">${icon('cloud')}Облачная библиотека</h2>
+    <h2 id="cloudHeading">${icon('cloud')}Перенос документов</h2>
     <div id="cloudGlobal" class="cl-line" hidden>
       <button id="cloudAccount">${icon('user')}<span></span>${icon('down')}</button>
       <button id="cloudRefresh" aria-label="Обновить список" title="Обновить список">${icon('refresh')}</button>

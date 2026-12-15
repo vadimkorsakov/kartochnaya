@@ -7,12 +7,16 @@ import { runStoreRequest } from './indexeddb.mjs';
 // FontFace preparation is asynchronous. Do it before opening the write
 // transaction and register the returned faces only after commit.
 export async function importNativeCopy(db, decoded, {
-  projectId, generateId, reservedIds, prepareFonts, checkActive, fallbackShapes, readySystemFaces,
+  projectId, generateId, reservedIds, prepareFonts, checkActive, fallbackShapes, readySystemFaces, detach, newProject,
 }) {
   const { dependencies } = decoded;
   const doc = remapDocumentGraph(decoded.doc, generateId, { reservedIds });
   doc.projectId = projectId;
-  doc.createdAt = doc.updatedAt = Date.now();
+  if (detach) {
+    doc.id = decoded.doc.id;
+    doc.createdAt = decoded.doc.createdAt;
+    doc.updatedAt = decoded.doc.updatedAt;
+  } else doc.createdAt = doc.updatedAt = Date.now();
   const existing = await runStoreRequest(db, 'fonts', 'readonly', store => store.getAll());
   existing.forEach(normaliseFont);
   const selection = selectArchiveFonts(dependencies.fonts, [doc], 'needed', existing, undefined, readySystemFaces);
@@ -38,8 +42,10 @@ export async function importNativeCopy(db, decoded, {
       }
     }
   }
+  if (detach && diagnostics.warnings.length) throw Error('Не удалось перенести все шрифты. Удаление остановлено.');
   const result = await executeSelectiveRestoreTransaction(db, {
-    targetProjectId: projectId, documents: [doc], generateId, checkActive,
+    targetProjectId: newProject ? null : projectId, projects:newProject ? [newProject] : [],
+    documents: [doc], generateId, checkActive, detach,
     fonts: records, expectedFonts: existing,
     includeMarkers: !!dependencies.listMarkers.length,
     archiveMarkersRecord: { markers: dependencies.listMarkers },

@@ -1,3 +1,4 @@
+import { installWorkspace } from './workspace-ui.mjs';
 import { installDriveEditor } from './editor-session.mjs';
 import { modal } from '../../backup/dialog.mjs';
 import { nativeFilename, PACKAGE_MIME } from '../package.mjs';
@@ -7,12 +8,10 @@ import { workspace, node, icon, choice, when, kind, problem, unavailable, label,
 import { advice, copyReport, showReport } from './library-feedback.mjs';
 
 export function installLibrary({ manager, host, manage, download }) {
-  const opener = node('button','Облачная библиотека','btn btn-outline');
+  const opener = node('button','Перенести документы','btn btn-outline');
   opener.insertAdjacentHTML('afterbegin',icon('cloud'));
   opener.id = 'cloudLibraryOpen';
   opener.type = 'button';
-  document.querySelector('#createProjectBtn').before(opener);
-  document.querySelector('#homeWorkspacePane .project-hub-title .eyebrow').textContent = 'ЛОКАЛЬНЫЙ ПРОЕКТ';
   const dialog = node('dialog');
   dialog.id = 'cloudLibrary';
   dialog.setAttribute('aria-labelledby','cloudHeading');
@@ -34,12 +33,14 @@ export function installLibrary({ manager, host, manage, download }) {
       if (dialog.open) bind(id,project);
     },
     refresh(id,projectId) {
+      if (sync.context?.accountId === id) void sync.refresh(false);
       if (context?.account.id === id && context.project?.projectId === projectId && screen === 'Current') {
         if (task) task.rescan = true;
         else refresh();
       }
     },
   });
+  const sync = installWorkspace({manager,host,manage,editor,opener});
   function message(text,error = false) {
     ui('Feedback').hidden = !text;
     ui('Feedback').classList.toggle('cl-error',error);
@@ -85,7 +86,7 @@ export function installLibrary({ manager, host, manage, download }) {
     if (!dialog.open) return;
     const all = manager.list();
     const connected = all.filter(a => a.session.view().status === 'connected');
-    const chosen = manager.get(accountId) || (connected.length === 1 ? connected[0] : all.length === 1 && all[0]);
+    const chosen = sync.context?.account || manager.get(accountId) || (connected.length === 1 ? connected[0] : all.length === 1 && all[0]);
     if (chosen) bind(chosen.id);
     else accounts();
   }
@@ -99,7 +100,7 @@ export function installLibrary({ manager, host, manage, download }) {
     pickerKey = key();
     const all = manager.list(), page = ui('Accounts');
     page.querySelector('h3').textContent = all.length ? 'Выбери Google-аккаунт' : 'Твои проекты в Google Drive';
-    page.querySelector('p').textContent = all.length ? 'У каждого аккаунта своя облачная библиотека.' :
+    page.querySelector('p').textContent = all.length ? 'Выбери аккаунт для переноса документов.' :
       'Открывай документы из облака в редакторе. Правки сохраняются на устройстве и отправляются в Drive. Копии не синхронизируются с оригиналами.';
     page.querySelector('.cl-options').replaceChildren(...all.map(a =>
       choice('user',accountName(a),a.session.view().status === 'connected' ? 'Подключён' : 'Сохранённые документы · требуется вход',() => bind(a.id))));
@@ -119,6 +120,7 @@ export function installLibrary({ manager, host, manage, download }) {
   ui('Account').onclick = accounts;
   function changed() {
     editor.changed();
+    sync.changed();
     if (!dialog.open) return;
     if (pickerKey !== key() || (context && manager.get(accountId) !== context.account)) { accounts(); return; }
     if (!context) return;
@@ -432,7 +434,10 @@ export function installLibrary({ manager, host, manage, download }) {
     offline.onclick = () => cacheAction(false);
     evict.onclick = () => cacheAction(true);
     const choices = node('div');
-    choices.append(edit,save,copy,offline,evict);
+    if (row.work?.linked) {
+      choices.append(save,copy);
+      actions.append(node('p','Этот документ связан с оригиналом на устройстве. Для редактирования открой его в разделе «Проекты».'));
+    } else choices.append(edit,save,copy,offline,evict);
     if (row.work?.dirty) {
       save.querySelector('small').textContent = 'Версия из Drive. Свои правки скачай в редакторе.';
       copy.querySelector('small').textContent = 'Независимая копия версии из Drive.';

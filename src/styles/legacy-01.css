@@ -2638,3 +2638,29 @@ html,body{background:#1e1f27!important;}
 #cloudLibrary .cl-batch li{padding-block:7px}
 #cloudLibrary .cl-batch .cl-line{justify-content:space-between}
 #cloudLibrary .cl-batch strong{overflow-wrap:anywhere}
+
+/* Drive document status shares the tab strip. The menu floats above the canvas. */
+#driveDocumentStatus:not([hidden]){
+ display:flex;align-items:center;justify-content:center;gap:8px;order:5;flex:0 0 auto;
+ margin-left:auto;height:100%;padding:0 16px;background:#282535;color:#ded3ff;
+ border:0;border-left:1px solid #474151;font-size:12px;font-weight:650
+}
+#driveDocumentStatus svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.75;flex:none}
+#driveDocumentStatus[data-tone=warn]{color:#ffda99}
+#driveDocumentStatus[data-tone=danger]{background:#722331;color:white}
+#driveDocumentStatus:hover,#driveDocumentStatus[aria-expanded=true]{background:#42375d}
+#cloudActions{
+ position:fixed;z-index:500;top:calc(var(--document-tab-height) + 6px);right:8px;
+ width:min(340px,calc(100vw - 16px));max-height:calc(100dvh - var(--document-tab-height) - 16px);
+ overflow:auto;overflow-wrap:anywhere;border-radius:14px;border:1px solid var(--stroke);
+ padding:18px;background:var(--panel);color:var(--ink);box-shadow:0 12px 40px #0004
+}
+#cloudActions p{font-size:13px;margin:6px 0}
+#cloudActions small{display:block;color:var(--muted);margin:10px 0 14px}
+#cloudActions button{width:100%;border:1px solid var(--stroke);border-radius:8px;color:inherit;background:transparent;padding:10px;font-weight:600;margin-top:6px}
+#cloudActions button:first-of-type,#cloudActions button.primary{background:#7050ce;border-color:#805ee3;color:white}
+#cloudLibrary .cl-detail .cl-primary small{color:white}
+@media(max-width:760px){
+ #driveDocumentStatus:not([hidden]){max-width:39vw;font-size:11px;line-height:1.15;padding:0 6px;gap:4px}
+ #driveDocumentStatus svg{width:16px;height:16px}
+}

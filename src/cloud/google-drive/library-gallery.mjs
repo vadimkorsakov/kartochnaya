@@ -23,7 +23,8 @@ export function gallery({ui,root,host,inspect,upload,clearNotice}) {
   }
   function catalog(ctx,entries) {
     context = ctx;
-    rows = distinguish(entries);
+    // Show one editable document, retaining anomalies and competing heads.
+    rows = distinguish(entries.filter(r => r.head || r.missingRemote || r.cycle || r.duplicate || r.deleted));
     if (cloud.size) {
       // Keep only the exact revisions the user picked, even across a refresh.
       const key = r => JSON.stringify([r.docId,r.revisionId,r.sourceSha256]);
@@ -160,7 +161,10 @@ export function gallery({ui,root,host,inspect,upload,clearNotice}) {
       } else {
         if (problem(r)) info.append(node('small',problem(r),'cl-note'));
         if (context.originals.has(r.docId)) info.append(node('small','Оригинал на устройстве','cl-original'));
-        if (r.cached) info.append(node('small','Доступен без интернета','cl-cached'));
+        if (r.work?.dirty) info.append(node('small',r.work.conflict ? 'Есть другая версия · правки на устройстве' :
+          r.work.error ? 'Не удалось отправить · правки на устройстве' : 'Правки на устройстве','cl-note'));
+        if (r.work?.pinned || r.cached) info.append(node('small',r.work?.pinned ?
+          'Закреплён · Доступен без интернета' : 'Доступен без интернета · временный кэш','cl-cached'));
         b.onclick = () => inspect(r,b);
       }
       b.append(frame,info);

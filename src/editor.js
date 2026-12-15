@@ -258,12 +258,12 @@ function weightLabel(weight,style=''){
  const labels={100:'Thin',200:'ExtraLight',300:'Light',400:'Regular',500:'Medium',600:'SemiBold',700:'Bold',800:'ExtraBold',900:'Black'};
  return (labels[Number(weight)]||String(weight))+(style==='italic'?' Italic':'');
 }
-function fontFamilies(){return [...new Map([...builtinFonts,...app.fonts.map(f=>normaliseFont(f).family),...systemFonts.families()]
+function fontFamilies(){return [...new Map([...builtinFonts,...editorFonts().map(f=>normaliseFont(f).family),...systemFonts.families()]
  .map(name=>[name.toLowerCase(),name])).values()]}
 function fontVariants(family){
  const system=systemFontReference(family);
  if(system)return system.faces.map(face=>[`${face.weight}:${face.style}`,face.face]);
- const variants=app.fonts.filter(f=>normaliseFont(f).family===family);
+ const variants=editorFonts().filter(f=>normaliseFont(f).family===family);
  if(!variants.length)return [['400','Regular'],['500','Medium'],['600','SemiBold'],['700','Bold'],['800','ExtraBold'],['900','Black']].flatMap(([weight,label])=>[[weight+':normal',label],[weight+':italic',label+' Italic']]);
  return [...new Map(variants.map(f=>[`${f.weight}:${f.style}`,[`${f.weight}:${f.style}`,weightLabel(f.weight,f.style)]])).values()].sort((a,b)=>Number.parseInt(a[0])-Number.parseInt(b[0]));
 }
@@ -287,8 +287,8 @@ function v41FontsByCategory(category){
  if(category==='project')return v41ProjectFontFamilies();
  return fontFamilies();
 }
-function v41FontUnavailable(name){return isSystemFont(name)?!app.fonts.some(f=>f.family===name)&&!systemFonts.has(name)&&!systemFonts.status(name):
- !builtinFonts.some(f=>f.toLowerCase()===name.toLowerCase())&&!app.fonts.some(f=>f.family.toLowerCase()===name.toLowerCase());}
+function v41FontUnavailable(name){return isSystemFont(name)?!editorFonts().some(f=>f.family===name)&&!systemFonts.has(name)&&!systemFonts.status(name):
+ !builtinFonts.some(f=>f.toLowerCase()===name.toLowerCase())&&!editorFonts().some(f=>f.family.toLowerCase()===name.toLowerCase());}
 function v41FontOptions(names,chosen){
  const counts=new Map();for(const name of names){const label=fontFamilyLabel(name).toLowerCase();counts.set(label,(counts.get(label)||0)+1)}
  return names.map(f=>{
@@ -886,7 +886,7 @@ function renderMobilePane(){const root=$('#inspectorContent'),es=picked(),e=es[0
 }
 // Only a byte-matching confirmed input may establish a display-equivalence key.
 // Normalization below prepares memory; it must not rewrite an old stored record.
-function setDoc(d){if(blockMobileRichTextAction())return;mobileTextFinishGesture();const stored=app.docs.find(rec=>rec.id===d.id),fromStorage=app.db&&stored&&JSON.stringify(stored)===JSON.stringify(d);mobileLayerChoice.clear();mobileLayerMulti=false;closeMobileLayerMenu();app.maskEditId=null;inkStop();ensureDocumentSlides(d);applySlideToRoot(d,d.activeSlideIndex);app.handTool=false;app.spaceDown=false;if(!d.projectId)d.projectId=app.currentProjectId;if(d.projectId&&d.projectId!==app.currentProjectId)useProjectId(d.projectId);app.penDraft=null;app.penEditId=null;app.penNode=-1;app.penTool=false;app.marqueeTool=false;app.insertTool=null;toolDockState();$('#penHint').classList.add('hidden');$('#stageScroller').classList.remove('pen-mode');ensureGroupData(d);app.doc=d;boundaryRememberDoc(d);app.pixelSelection=null;app.pixelDraft=null;app.polyDraft=null;app.selectedGroupIds=[];app.focusGroupId=null;app.selected=null;app.selectedIds=[];app.guides=[];app.cropMode=false;$('.stage-column').classList.remove('crop-active');$('#stageViewport').style.padding='';app.lastZoom=null;app.editingId=null;app.mobileLayersOpen=false;$('#mobileLayersSheet').classList.remove('open');hideInspector();resetHistory();renderDocumentTabs();$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;refreshLayers();refreshInspector();refreshMobileTools();fitCanvas();renderSlideStrip();const state=saveState(d.id);if(fromStorage&&!state.pending&&!state.error){state.saved=JSON.stringify(d);refreshSaveStatus()}else saveSoon()}
+function setDoc(d){if(blockMobileRichTextAction())return;mobileTextFinishGesture();const stored=app.docs.find(rec=>rec.id===d.id),fromStorage=app.db&&stored&&JSON.stringify(stored)===JSON.stringify(d);mobileLayerChoice.clear();mobileLayerMulti=false;closeMobileLayerMenu();app.maskEditId=null;inkStop();ensureDocumentSlides(d);applySlideToRoot(d,d.activeSlideIndex);app.handTool=false;app.spaceDown=false;if(!d.projectId)d.projectId=app.currentProjectId;if(d.projectId&&d.projectId!==app.currentProjectId)useProjectId(d.projectId);app.penDraft=null;app.penEditId=null;app.penNode=-1;app.penTool=false;app.marqueeTool=false;app.insertTool=null;toolDockState();$('#penHint').classList.add('hidden');$('#stageScroller').classList.remove('pen-mode');ensureGroupData(d);app.doc=d;boundaryRememberDoc(d);app.pixelSelection=null;app.pixelDraft=null;app.polyDraft=null;app.selectedGroupIds=[];app.focusGroupId=null;app.selected=null;app.selectedIds=[];app.guides=[];app.cropMode=false;$('.stage-column').classList.remove('crop-active');$('#stageViewport').style.padding='';app.lastZoom=null;app.editingId=null;app.mobileLayersOpen=false;$('#mobileLayersSheet').classList.remove('open');hideInspector();resetHistory();renderDocumentTabs();$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;refreshLayers();refreshInspector();refreshMobileTools();fitCanvas();renderSlideStrip();const state=saveState(d.id);if((fromStorage||state.cloud)&&!state.pending&&!state.error){state.saved=JSON.stringify(d);refreshSaveStatus()}else saveSoon()}
 function layerSelectionForHistory(){return {ids:[...app.selectedIds],groups:[...(app.selectedGroupIds||[])],focus:app.focusGroupId||null,isolation:app.groupIsolation||null}}
 function rememberLayerSelection(){if(app.history[app.historyIndex]){const state=JSON.parse(app.history[app.historyIndex]);state.layerSelection=layerSelectionForHistory();app.history[app.historyIndex]=JSON.stringify(state)}}
 function restoreLayerSelection(state){const ids=new Set(app.doc.elements.map(e=>e.id)),groups=new Set(app.doc.groups.map(g=>g.id));app.selectedIds=(state?.ids||[]).filter(id=>ids.has(id));app.selected=app.selectedIds.length===1?app.selectedIds[0]:null;app.selectedGroupIds=(state?.groups||[]).filter(id=>groups.has(id));app.focusGroupId=groups.has(state?.focus)?state.focus:null;app.groupIsolation=ids.has(state?.isolation)?state.isolation:null}
@@ -929,6 +929,8 @@ function renderHistoryList(){const root=$('#historyEntries');if(!root)return;roo
 function updateHistoryButtons(){if(app.inlineSession?.formatted){$('#undoBtn').disabled=app.inlineSession.index===0;$('#redoBtn').disabled=app.inlineSession.index===app.inlineSession.states.length-1;return}const draft=app.penDraft;$('#undoBtn').disabled=draft?!draft.undoStack?.length:app.historyIndex===0;$('#redoBtn').disabled=draft?!draft.redoStack?.length:app.historyIndex===app.history.length-1;renderHistoryList()}
 // Revisions describe edits; snapshots describe writes; app.docs contains confirmed records.
 const documentSaves=new Map();
+function cloudTab(id=app.doc?.id){return documentSaves.get(id)?.cloud}
+function editorFonts(){const fonts=cloudTab()?.fonts;return fonts?[...fonts,...app.fonts]:app.fonts}
 function stopDocumentWrites(state){
  state.generation++;
  state.controller?.abort();
@@ -936,6 +938,12 @@ function stopDocumentWrites(state){
 }
 function saveState(id){if(!documentSaves.has(id))documentSaves.set(id,{revision:0,sequence:0,confirmed:0,generation:0,controller:null,pending:null,saved:null,error:null});return documentSaves.get(id)}
 function refreshSaveStatus(){
+ const cloud=cloudTab();
+ if(typeof cloudLibraryHost!=='undefined'&&cloudLibraryHost.indicate){
+  const state=cloud&&saveState(app.doc.id);
+  cloudLibraryHost.indicate(documentTabSession.activeId==='home'?null:cloud,state?.error,
+   cloud&&!!(state.pending||state.saved!==JSON.stringify(mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc)));
+ }
  const projectId=app.currentProjectId||app.doc?.projectId;
  const tabDocs=typeof documentTabSession==='undefined'?[]:documentTabSession.tabs.map(t=>t.doc);
  const projectIds=new Set([...(app.docs||[]),...tabDocs].filter(d=>d.projectId===projectId).map(d=>d.id));
@@ -944,6 +952,7 @@ function refreshSaveStatus(){
  $('#saveStatus')?.closest?.('.stage-status')?.classList?.toggle('has-emergency',emergency);
  if(!app.doc)return;
  if(app.historyPreviewOriginal){$('#saveStatus').textContent='Исходное состояние · предпросмотр';return}
+ if(cloud)return;
  const state=saveState(app.doc.id);
  $('#saveStatus').textContent=!app.db?'Хранение недоступно · сохранение не подтверждено':state.error?'Ошибка сохранения · не закрывай приложение':!state.pending&&state.saved===JSON.stringify(mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc)?'Сохранено на этом устройстве':'Сохраняем…';
 }
@@ -969,8 +978,12 @@ async function saveDocumentSnapshot(rec){
    if(state.saved!==key){
     const controller=new AbortController();
     state.controller=controller;
-    await dbOp('docs','readwrite',s=>s.put(rec),controller.signal);
-    confirmDocument(rec);state.saved=key;state.confirmed=sequence;confirmedWrite=true;
+    if(state.cloud)await state.cloud.write(rec,controller.signal);
+    else{
+     await dbOp('docs','readwrite',s=>s.put(rec),controller.signal);
+     confirmDocument(rec);
+    }
+    state.saved=key;state.confirmed=sequence;confirmedWrite=true;
    }
    state.error=null;
    if(confirmedWrite&&typeof homeVisible==='function'&&homeVisible()){
@@ -979,7 +992,11 @@ async function saveDocumentSnapshot(rec){
    }
    return true;
   }catch(error){if(state.generation===generation)state.error=error;return false}
-  finally{if(state.pending===pending)state.pending=null;if(app.doc?.id===rec.id)refreshSaveStatus()}
+  finally{
+   if(state.pending===pending)state.pending=null;
+   if(app.doc?.id===rec.id)refreshSaveStatus();
+   else if(state.cloud&&state.error)toast('Не удалось записать «'+rec.title+'». Вернись во вкладку и скачай правки.');
+  }
  })();
  // The workspace barrier must include queued snapshots, not just issued IDB work.
  workspaceBarrier.track(pending.promise,{store:'docs',write:true});
@@ -1129,7 +1146,7 @@ function syncInspectorTransformDuringDrag(){
  }
 }
 const cardReleaseSection=doc=>doc.type==='template'
- ?propertySection('Выпуск карточки','<button class="btn btn-primary full" data-action="makeCard">Создать карточку из шаблона</button>','duplicate'):'';
+ ?propertySection('Выпуск карточки','<button class="btn btn-primary full" data-action="makeCard">'+(cloudTab(doc.id)?'Создать карточку на устройстве':'Создать карточку из шаблона')+'</button>','duplicate'):'';
 function refreshInspector(){
  mobileListSettings.sync();mobileTextPaint.sync();
  if(typographyOpen)queueMicrotask(syncTypographyPanel);
@@ -2658,7 +2675,7 @@ function richTextLayerFallback(e){
  },mobileRichEffectSupported);
 }
 function mobileRichFontReady(family,weight,style,faces){
- const custom=selectCustomFont({family,weight,style},app.fonts);
+ const custom=selectCustomFont({family,weight,style},editorFonts());
  if(isSystemFont(family)&&!custom)return systemFonts.status(family,weight,style);
  if(family.toLowerCase()==='roboto'&&(!custom||custom.weight!==String(weight)||custom.style!==style))
   return isBundledRobotoReady(family,style,faces);
@@ -5174,6 +5191,12 @@ function exportJSON(source=app.doc){
  if(!source||blockMobileRichTextAction())return;
  const document=mobileTextConfirmedDocument(source);
  syncCurrentSlide(document);
+ const cloud=cloudTab(document.id);
+ if(cloud){
+  const payload={format:'kartochnaya-v1',...cloud.json(document),exportedAt:new Date().toISOString()};
+  downloadBlob(new Blob([JSON.stringify(payload)],{type:'application/json'}),niceName(document.title)+'.json');
+  return;
+ }
  const references=referencedSystemFaces([document]),shapeCatalog=shapeCatalogSnapshot();
  const save=({fonts,warning})=>{
   const payload={format:'kartochnaya-v1',document,shapeCatalog,fonts,exportedAt:new Date().toISOString()};
@@ -5206,7 +5229,7 @@ async function exportProjectBackup({projectId=app.currentProjectId,emergency=fal
  downloadBlob(new Blob([JSON.stringify(archive)],{type:'application/json'}),niceName(project.name)+(emergency?' - аварийная копия':' - проект Карточной')+'.json');toast(warning||(emergency?'Аварийный JSON проекта подготовлен':'Файл JSON проекта подготовлен'));
  }catch(error){console.error(error);toast('Ошибка подготовки JSON: '+error.message)}
 }
-$('#emergencyExportBtn').onclick=()=>exportProjectBackup({emergency:true});
+$('#emergencyExportBtn').onclick=()=>cloudTab()?exportNative(app.doc):exportProjectBackup({emergency:true});
 // One editor instance serializes project operations; the UI cannot change context mid-commit.
 let projectOperation=false,deletingProjectId=null;
 const deletedProjectIds=new Set();
@@ -5353,6 +5376,18 @@ async function zipOriginal_importJSON(file,projectId){
 async function storeNewDocument(doc){try{await dbOp('docs','readwrite',s=>s.put(clone(doc)))}catch(error){return false}app.docs.push(clone(doc));app.filter=doc.type;renderLibrary();toast(doc.type==='card'?'Карточка добавлена в список':'Копия добавлена в список');return true}
 async function makeCardFrom(template){const fromEditor=!homeVisible()&&app.doc?.id===template.id;
  if(!await flushSave())return;const source=app.docs.find(d=>d.id===template.id)||template;
+ const cloud=cloudTab(source.id);
+ if(cloud){
+  try{
+   const target=app.currentProjectId;
+   const packed=await cloud.export(clone(source));
+   const decoded=await readDocumentFile(new Blob([packed.bytes]),nativeLimits(),checkNativeImage);
+   if(app.doc!==source||target!==app.currentProjectId||homeVisible())return;
+   decoded.doc=createCardFromTemplate(decoded.doc,target);
+   await importNative(null,target,{decoded,signal:new AbortController().signal});
+  }catch(error){toast('Не удалось создать карточку. '+error.message)}
+  return;
+ }
  const doc=createCardFromTemplate(source,source.projectId||app.currentProjectId);
  if(!await storeNewDocument(doc))return;
  // Keep the source template open in its tab; do not unexpectedly navigate away
@@ -5365,6 +5400,11 @@ async function removeDoc(source){if(!confirm(`Удалить «${source.title}»
 function homeVisible(){return !$('#homeScreen').classList.contains('hidden')}
 function showHome(section='workspace'){
  if(blockMobileRichTextAction())return;
+ if(documentTabSession.activeId!=='home'&&cloudTab()&&section==='workspace'){
+  void closeDocumentTab(documentTabSession.activeId);
+  return;
+ }
+ cloudLibraryHost.indicate?.(null);
  if(typographyOpen)queueMicrotask(syncTypographyPanel);
  closeDocumentTabsMenu();
  if(documentTabSession.activeId!=='home')captureDocumentTab();else closeEditorTransientUI();documentTabSession.activeId='home';renderDocumentTabs();
@@ -5791,7 +5831,7 @@ async function exportNative(source){
   const doc=mobileTextConfirmedDocument(active?app.doc:source);
   if(tab)syncCurrentSlide(doc);
   const limits=nativeLimits(),project=app.projects.find(p=>p.id===doc.projectId);
-  const result=await packNativeSnapshot(doc,project,limits);
+  const result=await (cloudTab(doc.id)?.export(doc)||packNativeSnapshot(doc,project,limits));
   downloadBlob(new Blob([result.bytes],{type:PACKAGE_MIME}),result.filename);
   if(result.warnings.length)toast(result.warnings.join(' '));
  }catch(error){toast('Ошибка экспорта .kartodoc: '+error.message)}
@@ -5846,9 +5886,33 @@ async function importNative(file,projectId,cloud){
  }catch(error){if(cloud)throw error;toast('Ошибка импорта .kartodoc: '+error.message)}
  finally{projectOperation=false}
 }
-// Netlify supplies the existing Drive account manager. Only explicit copies
-// cross the boundary between the remote catalog and the local editor.
+// Netlify binds the Drive account manager. Only explicit copies enter local projects.
 const cloudLibraryHost={
+ open(doc,session){
+  if(replacementFrozen||replacementSealed||blockMobileRichTextAction()||!homeVisible())throw Error('Заверши текущую операцию');
+  saveState(doc.id).cloud=session;
+  openDocumentTab(doc);
+ },
+ activate:activateDocumentTab,close:closeDocumentTab,leave:()=>activateDocumentTab('home'),
+ export:()=>exportNative(app.doc),
+ async flush(id){
+  if(documentTabSession.activeId!==id||blockMobileRichTextAction())return false;
+  if(app.editingId)closeInlineText(false);
+  if(app.drag||app.inkDraft||app.cropMode||app.penDraft){toast('Заверши правку перед сохранением');return false}
+  return flushSave();
+ },
+ shapes:shapeCatalogSnapshot,fonts:()=>app.fonts,
+ cover(doc){
+  const {slides,...cover}=slideAsDoc(doc,0);
+  return clone(cover);
+ },
+ async preview(cover){
+  await preparePNGCanvas(cover,app.fonts);
+  const canvas=document.createElement('canvas');
+  pngRendering=true;
+  try{drawBoardCanvas(canvas,cover,288)}finally{pngRendering=false}
+  return {ext:'png',bytes:new Uint8Array(await (await toPNGBlob(canvas)).arrayBuffer())};
+ },
  db:()=>app.db,limits:nativeLimits,verifyImage:checkNativeImage,
  projects:()=>app.projects.map(({id,name})=>({id,name})),current:()=>app.currentProjectId,
  originals:()=>new Set(app.docs.map(d=>d.id)),
@@ -6106,7 +6170,17 @@ window.addEventListener('blur',()=>{document.body.classList.remove('alt-held');a
 window.addEventListener('resize',()=>{if(!app.mobileRichText&&!mobileV36Small()&&!app.editingId&&!app.drag&&!homeVisible())fitCanvas()});
 window.addEventListener('beforeunload',event=>{
  if(app.mobileRichText?.view.hasDraft()){event.preventDefault();event.returnValue=''}
- if(app.wysiwyg)closeInlineText();if(app.doc)flushSave()});
+ if(app.wysiwyg)closeInlineText();
+ for(const tab of documentTabSession.tabs){
+  const state=documentSaves.get(tab.id);
+  if(state?.cloud&&(state.pending||state.error||state.saved!==JSON.stringify(tab.doc))){
+   event.preventDefault();event.returnValue='';break;
+  }
+ }
+ if(app.doc)flushSave()});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&cloudTab()&&!app.editingId&&!app.drag&&!app.inkDraft)void flushSave();
+});
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 
 
@@ -7019,6 +7093,7 @@ function ensureActiveTabOnScreen(){
  else if(r.left<p.left)list.scrollLeft+=r.left-p.left;
 }
 window.addEventListener('resize',()=>requestAnimationFrame(ensureActiveTabOnScreen));
+function tabSymbol(doc){return cloudTab(doc.id)?'☁':doc.type==='card'?'▣':'▧'}
 function renderDocumentTabs(){
  const home=$('#documentTabsHome'),list=$('#documentTabsScroll');if(!home||!list)return;
  home.classList.toggle('active',documentTabSession.activeId==='home');
@@ -7026,8 +7101,8 @@ function renderDocumentTabs(){
  const oldScroll=list.scrollLeft;
  list.innerHTML=documentTabSession.tabs.map(tab=>{
   const doc=tab.doc,active=tab.id===documentTabSession.activeId;
-  const project=app.projects.find(p=>p.id===doc.projectId);
-  return `<div class="document-tab ${active?'active':''}" role="tab" aria-selected="${active}" data-tab-id="${html(tab.id)}" tabindex="${active?'0':'-1'}" title="${html((project?.name||'Проект')+' · '+doc.title)}"><span class="document-tab-type" aria-hidden="true">${doc.type==='card'?'▣':'▧'}</span><span class="document-tab-label">${html(doc.title||'Без названия')}</span><span class="document-tab-close" role="button" tabindex="0" aria-label="Закрыть ${html(doc.title||'документ')}" title="Закрыть вкладку">×</span></div>`;
+  const project=cloudTab(doc.id)?.project||app.projects.find(p=>p.id===doc.projectId);
+  return `<div class="document-tab ${active?'active':''}" role="tab" aria-selected="${active}" data-tab-id="${html(tab.id)}" tabindex="${active?'0':'-1'}" title="${html((project?.name||'Проект')+' · '+doc.title)}"><span class="document-tab-type" aria-hidden="true">${tabSymbol(doc)}</span><span class="document-tab-label">${html(doc.title||'Без названия')}</span><span class="document-tab-close" role="button" tabindex="0" aria-label="Закрыть ${html(doc.title||'документ')}" title="Закрыть вкладку">×</span></div>`;
  }).join('');
  list.scrollLeft=oldScroll;
  renderMobileDocumentTabs();
@@ -7088,7 +7163,9 @@ function prepareDocumentClose(tab){
  if(app.penDraft)finishPen();
  if(app.cropMode)exitCrop();
  captureDocumentTab({save:false});
- boundarySyncDoc(tab.doc);syncCurrentSlide(tab.doc);syncAutoCardTitle(tab.doc);
+ if(!cloudTab(tab.id)||saveState(tab.id).saved!==JSON.stringify(tab.doc)){
+  boundarySyncDoc(tab.doc);syncCurrentSlide(tab.doc);syncAutoCardTitle(tab.doc);
+ }
  return tab.doc;
 }
 async function closeDocumentTab(id){
@@ -7130,12 +7207,15 @@ async function closeDocumentTab(id){
   const now=documentTabSession.tabs.indexOf(tab);
   if(now<0)return true;
   documentTabSession.tabs.splice(now,1);
+  const cloud=state.cloud;
+  if(cloud){documentSaves.delete(id);cloud.close()}
   if(blurPreviewDocument===id){releaseBlurPreviews();blurPreviewDocument=undefined;resetSeriesPreviews()}
   if(documentTabSession.lastDocumentId===id)documentTabSession.lastDocumentId=documentTabSession.tabs.at(-1)?.id||null;
   if(documentTabSession.activeId===id){
    const next=documentTabSession.tabs[now]||documentTabSession.tabs[now-1];
    documentTabSession.activeId='home';app.doc=null;
-   if(next)activateDocumentTab(next.id);else showHome('workspace');
+   if(cloud){showHome('workspace');cloud.returnToProject()}
+   else if(next)activateDocumentTab(next.id);else showHome('workspace');
   }else if(app.doc?.id===id){app.doc=null;}
   renderDocumentTabs();refreshSaveStatus();return true;
  }finally{closingDocument=false}
@@ -7152,7 +7232,7 @@ function renderMobileDocumentTabs(){
  const tab=liveDocumentTab(),toggle=$('#documentTabsMenuToggle');
  $('#documentTabsMenuExport').classList.toggle('hidden',!tab);
  $('#documentTabsMenuLabel').textContent=tab?(tab.doc.title||'Без названия'):'Документы'+(documentTabSession.tabs.length?' · '+documentTabSession.tabs.length:'');
- $('#documentTabsMenuType').textContent=tab?(tab.doc.type==='card'?'▣':'▧'):'';
+ $('#documentTabsMenuType').textContent=tab?tabSymbol(tab.doc):'';
  toggle.setAttribute('aria-label','Открытые документы: '+$('#documentTabsMenuLabel').textContent);
  toggle.title=$('#documentTabsMenuLabel').textContent;
  const list=$('#documentTabsMenuList');
@@ -7160,7 +7240,7 @@ function renderMobileDocumentTabs(){
  const focusId=focused?.dataset.mobileTabId,wasClose=document.activeElement?.matches('[data-mobile-tab-close]');
  list.innerHTML=documentTabSession.tabs.map(t=>{
   const active=t.id===documentTabSession.activeId,title=html(t.doc.title||'Без названия');
-  return `<li data-mobile-tab-id="${html(t.id)}" class="${active?'active':''}"><button type="button" data-mobile-tab-activate aria-current="${active?'page':'false'}"><span aria-hidden="true">${t.doc.type==='card'?'▣':'▧'}</span><span class="document-tabs-menu-title">${title}</span>${active?'<span aria-hidden="true">✓</span>':''}</button><button type="button" data-mobile-tab-close aria-label="Закрыть ${title}">×</button></li>`;
+  return `<li data-mobile-tab-id="${html(t.id)}" class="${active?'active':''}"><button type="button" data-mobile-tab-activate aria-current="${active?'page':'false'}"><span aria-hidden="true">${tabSymbol(t.doc)}</span><span class="document-tabs-menu-title">${title}</span>${active?'<span aria-hidden="true">✓</span>':''}</button><button type="button" data-mobile-tab-close aria-label="Закрыть ${title}">×</button></li>`;
  }).join('')||'<li class="document-tabs-menu-empty">Нет открытых документов</li>';
  if(focusId){const row=[...list.children].find(r=>r.dataset.mobileTabId===focusId)||list.firstElementChild;row?.querySelector(wasClose?'[data-mobile-tab-close]':'button')?.focus();if(!documentTabSession.tabs.length)toggle.focus()}
 }
@@ -10205,6 +10285,7 @@ const workspaceReplacement=createReplacementSession({
   clearTimeout(app.saveTimer);app.saveTimer=null;
   clearTimeout(mobileV36NudgeTimer);clearInterval(mobileV36NudgeTimer);mobileV36NudgeTimer=null;
   if(v39Pending){clearTimeout(v39Pending.timer);v39Pending=null}
+  for(const state of documentSaves.values())state.cloud?.close();
   app.doc=null;documentTabSession.tabs.length=0;documentSaves.clear();
   app.db?.close();app.db=null;
  },

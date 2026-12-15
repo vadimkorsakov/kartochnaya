@@ -94,3 +94,29 @@ test('public authorization generation changes on disconnect and reconnect; state
   const disconnected = h.session.view().generation;
   h.session.connect(); assert.ok(h.session.view().generation > disconnected); h.session.disconnect();
 });
+
+test('C4: an offline interval suspends verified grants, disconnect prevents revival',async()=>{
+  let online = true, client;
+  const session = createDriveSession({supported:()=>true,online:()=>online,
+    load:async()=>({initTokenClient(config){client=config;return {requestAccessToken(){}};}}),
+    request:async()=>Response.json({user:{permissionId:'original'}})});
+  session.configure('test.apps.googleusercontent.com');
+  await session.prepare();
+  session.connect();
+  client.callback(response());
+  await tick();
+  assert.equal(session.view().status,'connected');
+  online=false;
+  session.networkChanged();
+  await assert.rejects(session.withDriveOperation(()=>assert.fail()));
+  online=true;
+  session.networkChanged();
+  assert.equal(session.view().accountId,'original');
+  assert.equal(session.view().status,'connected');
+  online=false;
+  session.networkChanged();
+  session.disconnect();
+  online=true;
+  session.networkChanged();
+  assert.equal(session.view().status,'disconnected');
+});

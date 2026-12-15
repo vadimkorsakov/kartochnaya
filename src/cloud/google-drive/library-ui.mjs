@@ -1,3 +1,4 @@
+import { installDriveEditor } from './editor-session.mjs';
 import { modal } from '../../backup/dialog.mjs';
 import { nativeFilename, PACKAGE_MIME } from '../package.mjs';
 import { createCloudLibrary } from './library.mjs';
@@ -27,6 +28,18 @@ export function installLibrary({ manager, host, manage, download }) {
   const docs = gallery({ui,root,host,inspect,upload:() => switchMode(true),clearNotice:() => {
     if (!task) message('');
   }});
+  const editor = installDriveEditor({manager,host,manage,
+    back(id,project) {
+      shell.open(opener);
+      if (dialog.open) bind(id,project);
+    },
+    refresh(id,projectId) {
+      if (context?.account.id === id && context.project?.projectId === projectId && screen === 'Current') {
+        if (task) task.rescan = true;
+        else refresh();
+      }
+    },
+  });
   function message(text,error = false) {
     ui('Feedback').hidden = !text;
     ui('Feedback').classList.toggle('cl-error',error);
@@ -87,7 +100,7 @@ export function installLibrary({ manager, host, manage, download }) {
     const all = manager.list(), page = ui('Accounts');
     page.querySelector('h3').textContent = all.length ? 'Выбери Google-аккаунт' : 'Твои проекты в Google Drive';
     page.querySelector('p').textContent = all.length ? 'У каждого аккаунта своя облачная библиотека.' :
-      'Сохраняй выбранные карточки в облаке и открывай их на других устройствах. Копии не синхронизируются.';
+      'Открывай документы из облака в редакторе. Правки сохраняются на устройстве и отправляются в Drive. Копии не синхронизируются с оригиналами.';
     page.querySelector('.cl-options').replaceChildren(...all.map(a =>
       choice('user',accountName(a),a.session.view().status === 'connected' ? 'Подключён' : 'Сохранённые документы · требуется вход',() => bind(a.id))));
     ui('Manage').textContent = all.length ? 'Управление аккаунтами' : 'Подключить Google Drive';
@@ -105,6 +118,7 @@ export function installLibrary({ manager, host, manage, download }) {
   };
   ui('Account').onclick = accounts;
   function changed() {
+    editor.changed();
     if (!dialog.open) return;
     if (pickerKey !== key() || (context && manager.get(accountId) !== context.account)) { accounts(); return; }
     if (!context) return;
@@ -182,6 +196,7 @@ export function installLibrary({ manager, host, manage, download }) {
         task = null;
         progress.hidden = true;
         controls();
+        if (controller.rescan) refresh();
       }
     }
   }
@@ -380,21 +395,57 @@ export function installLibrary({ manager, host, manage, download }) {
     actions.append(node('strong',kind(row)),node('small',row.width+' × '+row.height+' · '+Math.ceil(row.sourceSizeBytes/1024)+' КБ'),
       node('small','Создан '+when(row.createdAt)+' · Изменён '+when(row.updatedAt)),state);
     if (problem(row)) actions.append(node('p',problem(row),'cl-note'));
-    if (!row.cached && unavailable(row)) {
+    if (!row.cached && !row.work?.dirty && unavailable(row)) {
       actions.append(node('p','Исходник недоступен. Проверь файлы в Drive и обнови каталог.'));
       return;
     }
     const save = choice('save','Скачать файл','Сохранить архив .kartodoc в загрузки.',() => use('save'));
     const copy = choice('copy','Создать копию на устройстве','Редактировать в «Карточной» без изменений в облаке.',destination);
-    const offline = node('button','Сохранить для работы без интернета');
-    offline.onclick = () => use('load');
+    const edit = choice('cloud','Открыть в редакторе',row.work?.dirty ?
+      'Продолжить с правками на устройстве' : 'Изменения вернутся в этот документ',() => {
+      run('Открываем документ…',async (ctx,signal) => {
+        await editor.open(row,ctx.project,signal);
+        dialog.close();
+      });
+    });
+    edit.classList.add('cl-primary');
+    const offline = node('button'), evict = node('button','Освободить место');
+    function cacheAction(remove) {
+      run('Проверяем копию…',async (ctx,signal) => {
+        const work = ctx.library.workingCopy(row.projectId,row.docId);
+        if (remove) {
+          await work.evict(row,signal);
+          row.work = null;
+          row.cached = false;
+        } else {
+          const pin = !row.work?.pinned;
+          row.work = await work.pin(row,pin,signal);
+          if (pin && row.work.base.revisionId === row.revisionId) row.cached = true;
+        }
+        cached();
+        source.querySelector('.cl-cached')?.remove();
+        if (state.textContent) source.querySelector('.cl-info').append(node('small',state.textContent,'cl-cached'));
+        message(remove ? 'Копия удалена с устройства. Документ остался в Drive.' :
+          row.work.pinned ? 'Файл проверен и закреплён. Доступен без интернета.' : 'Закрепление снято.');
+      });
+    }
+    offline.onclick = () => cacheAction(false);
+    evict.onclick = () => cacheAction(true);
     const choices = node('div');
-    choices.append(save,copy,offline);
+    choices.append(edit,save,copy,offline,evict);
+    if (row.work?.dirty) {
+      save.querySelector('small').textContent = 'Версия из Drive. Свои правки скачай в редакторе.';
+      copy.querySelector('small').textContent = 'Независимая копия версии из Drive.';
+    }
     const target = node('div');
     actions.append(choices,target);
     function cached() {
-      state.textContent = row.cached ? 'Доступен без интернета' : '';
-      offline.hidden = !!row.cached;
+      state.textContent = row.work?.pinned ? 'Закреплён · Доступен без интернета' :
+        row.cached ? 'Доступен без интернета · временный кэш' : '';
+      offline.textContent = row.work?.pinned ? 'Снять закрепление' : 'Хранить на устройстве';
+      if (!row.work?.pinned && !row.cached) offline.append(node('small','Сохранить для работы без интернета'));
+      evict.hidden = !row.cached || !!row.work?.pinned || !!row.work?.dirty || !!row.work?.conflict || !!problem(row);
+      offline.hidden = !!problem(row) && !row.work?.pinned;
     }
     cached();
     function destination() {
@@ -430,7 +481,7 @@ export function installLibrary({ manager, host, manage, download }) {
           signal.throwIfAborted();
           if (success) dialog.close();
           else message('Заверши текущую операцию в редакторе и повтори.',true);
-        } else message('Файл проверен. Теперь он доступен без интернета.');
+        }
       },{failure:action === 'copy' ? 'Не удалось создать копию. ' : 'Не удалось скачать файл. '});
     }
   }

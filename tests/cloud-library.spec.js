@@ -1,4 +1,4 @@
-const { test, expect, openHome, records } = require('./helpers');
+const { test, expect, openHome, records, addShape } = require('./helpers');
 const { join } = require('node:path');
 
 async function connect(page,drive) {
@@ -693,4 +693,388 @@ test('C3.1.1: ten namesakes, including a series, use one destination and sequent
   expect(added.every(d=>d.projectId===target.id && d.title==='Коллекция')).toBe(true);
   await batch.getByText('Вернуться в каталог').click();
   await expect(page.locator('#cloudPicked')).toBeHidden();
+});
+
+async function observeDraftTime(page) {
+  if (!process.env.C4_MEASURE) return;
+  await page.addInitScript(()=>{
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(...args) {
+      if (this.name==='cloud_docs' && args[0].docId?.[0]==='draft') {
+        const start = performance.now();
+        this.transaction.addEventListener('complete',()=>{
+          window.draftMs = Math.round((performance.now()-start)*10)/10;
+        },{once:true});
+      }
+      return put.apply(this,args);
+    };
+  });
+}
+async function editingProject(page) {
+  page.setDefaultTimeout(15000);
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await connect(page,drive);
+  await demo(page);
+  await page.click('#cloudLibraryOpen');
+  await newProject(page);
+  await page.click('#cloudAll');
+  await page.click('#cloudSend');
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 3');
+  await page.click('#cloudBrowse');
+  await expect(page.locator('#cloudRows article')).toHaveCount(3);
+  return drive;
+}
+const revisions = drive => [...drive.files.values()].filter(f => f.appProperties.kind==='doc-rev');
+const status = page => page.locator('#driveDocumentStatus');
+const tile = (page,text='трёх') => page.locator('#cloudRows .cl-tile').filter({hasText:text});
+async function openCloud(page,text) {
+  await tile(page,text).click();
+  await page.getByText('Открыть в редакторе',{exact:true}).click();
+  await expect(status(page)).toBeVisible();
+}
+async function capture(page,name) {
+  if (process.env.C4_CAPTURE) await page.screenshot({path:'work/c4/'+name+'.png',animations:'disabled'});
+}
+test('C4: same identity, immutable child, new cover, warm reopen and no-op',async ({page})=>{
+  await observeDraftTime(page);
+  const drive = await editingProject(page);
+  const local = await records(page,'docs');
+  const parent = revisions(drive).find(f=>f.appProperties.title.includes('трёх')).appProperties;
+  await tile(page).click();
+  await expect(page.locator('#cloudPanel img')).toHaveClass(/ready/);
+  await capture(page,'library');
+  drive.calls.length = 0;
+  let start = Date.now();
+  await page.getByText('Открыть в редакторе',{exact:true}).click();
+  await expect(status(page)).toHaveText('Сохранено в облаке');
+  const cold = Date.now()-start;
+  const media = () => drive.calls.filter(c=>c.media && c.kind==='doc-rev').length;
+  const coldCalls = drive.calls.length;
+  expect(media()).toBe(1);
+  await page.keyboard.press('Control+s');
+  expect(drive.calls).toHaveLength(coldCalls);
+  await page.click('#documentTabsHome');
+  await expect(page.locator('#cloudProject')).toHaveText('C3 demo');
+  await expect(page.locator('#cloudStop')).toBeHidden();
+  expect(revisions(drive)).toHaveLength(3);
+  await tile(page).click();
+  await expect(page.locator('#cloudPanel img')).toHaveClass(/ready/);
+  expect(media()).toBe(1);
+  drive.calls.length = 0;
+  start = Date.now();
+  await page.getByText('Открыть в редакторе',{exact:true}).click();
+  await expect(status(page)).toHaveText('Сохранено в облаке');
+  const warm = Date.now()-start, warmCalls = drive.calls.length;
+  expect(media()).toBe(0);
+  const count = await page.locator('#layers .layer').count();
+  await addShape(page);
+  await addShape(page);
+  await page.click('#undoBtn');
+  await expect(page.locator('#layers .layer')).toHaveCount(count+1);
+  await page.click('#redoBtn');
+  await expect(page.locator('#layers .layer')).toHaveCount(count+2);
+  start = Date.now();
+  await expect(status(page)).toHaveText('Сохранено на устройстве');
+  const save = Date.now()-start;
+  const draft = await page.evaluate(()=>window.draftMs);
+  await status(page).click();
+  await capture(page,'editor');
+  drive.calls.length = 0;
+  start = Date.now();
+  let release, prepare;
+  drive.fault = ()=>{prepare ??= Date.now()-start;};
+  if (process.env.C4_CAPTURE) {
+    const gate = new Promise(resolve=>{release=resolve;});
+    drive.fault = c => {
+      prepare ??= Date.now()-start;
+      if (c.id==='generateIds') return gate.then(()=>Response.json({ids:['newDoc','newThumb']}));
+    };
+  }
+  await page.getByText('Сохранить сейчас',{exact:true}).click();
+  if (release) {
+    await expect(status(page)).toHaveText('Отправка в облако…');
+    await capture(page,'sending');
+    drive.fault=null;
+    release();
+  }
+  await expect(status(page)).toHaveText('Сохранено в облаке',{timeout:15000});
+  const sent = Date.now()-start;
+  const child = revisions(drive).at(-1);
+  expect(child.appProperties).toMatchObject({docId:parent.docId,projId:parent.projId,parentRev:parent.revId});
+  expect(child.appProperties.thumbId).not.toBe(parent.thumbId);
+  expect(drive.media.get(child.appProperties.thumbId).equals(drive.media.get(parent.thumbId))).toBe(false);
+  expect(revisions(drive)).toHaveLength(4);
+  const {unpackDocumentPackage} = await import('../src/cloud/package.mjs');
+  const {doc} = await unpackDocumentPackage(new Uint8Array(drive.media.get(child.id)));
+  expect(doc.slides).toHaveLength(3);
+  expect(doc.elements.length).toBe(count+2);
+  expect(doc.id).toBe(parent.docId);
+  const bytes = drive.media.get(child.id).length + drive.media.get(child.appProperties.thumbId).length;
+  const calls = drive.calls.length;
+  start = Date.now();
+  await page.keyboard.press('Control+s');
+  const noop = Date.now()-start;
+  expect(drive.calls).toHaveLength(calls);
+  if (process.env.C4_MEASURE) console.log({cold,coldCalls,warm,warmCalls,save,draft,prepare,sent,noop,calls,bytes});
+  await page.click('#documentTabsHome');
+  await expect(page.locator('#cloudRows article')).toHaveCount(3);
+  await openCloud(page);
+  await expect(page.locator('#layers .layer')).toHaveCount(count+2);
+  expect(revisions(drive)).toHaveLength(4);
+  expect(await records(page,'docs')).toEqual(local);
+});
+
+test('C4: pinned series, real offline PWA restart, rescue from the draft and small screens',async ({page,context})=>{
+  const drive = await editingProject(page);
+  await tile(page).click();
+  await page.getByText('Хранить на устройстве',{exact:false}).click();
+  await expect(page.locator('#cloudMessage')).toContainText('закреплён');
+  await page.setViewportSize({width:320,height:680});
+  await capture(page,'phone-library');
+  await page.getByText('Открыть в редакторе',{exact:true}).click();
+  await expect(status(page)).toBeVisible();
+  for (const width of [320,360,390]) {
+    await page.setViewportSize({width,height:740});
+    await expect(status(page)).toBeInViewport({ratio:1});
+  }
+  await page.setViewportSize({width:1280,height:900});
+  await context.setOffline(true);
+  await addShape(page);
+  await expect(status(page)).toHaveText('Нет интернета');
+  const count = await page.locator('#layers .layer').count();
+  await page.reload();
+  await page.click('#cloudLibraryOpen');
+  await page.click('#cloudProjects .cl-choice');
+  await expect(tile(page)).toContainText('Правки на устройстве');
+  await expect(tile(page)).toContainText('Закреплён');
+  await openCloud(page);
+  await expect(page.locator('#layers .layer')).toHaveCount(count);
+  await page.setViewportSize({width:360,height:740});
+  await status(page).click();
+  await capture(page,'phone-offline');
+  const download = page.waitForEvent('download');
+  await page.getByText('Скачать свои правки .kartodoc').click();
+  const {unpackDocumentPackage} = await import('../src/cloud/package.mjs');
+  const {readFile} = require('node:fs/promises');
+  const {doc} = await unpackDocumentPackage(new Uint8Array(await readFile(await (await download).path())));
+  expect(doc.elements.length).toBe(count);
+  expect(revisions(drive)).toHaveLength(3);
+  await context.setOffline(false);
+  await expect(status(page)).toHaveText('Войдите в Google');
+  await status(page).click();
+  await page.locator('#cloudActions button').first().click();
+  await page.locator('#driveAccounts button').filter({hasText:/^Подключить$/}).click();
+  await page.click('#driveConnect');
+  await expect(page.locator('#driveAccounts')).toContainText('Подключён');
+  await page.click('#googleDriveDialog [data-backup-close]');
+  await expect(status(page)).toHaveText('Сохранено в облаке');
+  expect(revisions(drive)).toHaveLength(4);
+});
+
+test('C4: write failure, emergency export, bounded retry, concurrent tab and conflict',async ({page,context})=>{
+  await page.addInitScript(()=>{
+    const request = window.fetch;
+    window.fetch = (...args) => window.failAllocation && String(args[0]).includes('/files/generateIds')
+      ? Promise.reject(new TypeError('Network failure')) : request(...args);
+  });
+  const drive = await editingProject(page);
+  await openCloud(page,'Одиночная');
+  const second = await context.newPage();
+  await openHome(second);
+  await second.click('#cloudLibraryOpen');
+  await second.click('#cloudProjects .cl-choice');
+  await tile(second,'Одиночная').click();
+  await second.getByText('Открыть в редакторе',{exact:true}).click();
+  await expect(second.locator('#cloudMessage')).toContainText('другой вкладке');
+  await second.close();
+  await page.evaluate(()=>{
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function(stores,mode,...options) {
+      if (mode==='readwrite' && stores.includes('cloud_docs'))
+        throw new DOMException('Full','QuotaExceededError');
+      return transaction.call(this,stores,mode,...options);
+    };
+    window.restoreWrites = ()=>{IDBDatabase.prototype.transaction=transaction;};
+  });
+  await addShape(page);
+  await expect(status(page)).toHaveText('Ошибка записи на устройстве');
+  await status(page).click();
+  const download = page.waitForEvent('download');
+  await page.getByText('Скачать свои правки .kartodoc').click();
+  expect((await download).suggestedFilename()).toMatch(/\.kartodoc$/);
+  await page.evaluate(()=>window.restoreWrites());
+  await page.evaluate(()=>{window.failAllocation=true;});
+  await page.keyboard.press('Control+s');
+  await expect(status(page)).toHaveText('Не удалось отправить');
+  await status(page).click();
+  await capture(page,'network');
+  expect(revisions(drive)).toHaveLength(3);
+  await page.evaluate(()=>{window.failAllocation=false;});
+  await page.getByText('Повторить отправку').click();
+  await expect(status(page)).toHaveText('Сохранено в облаке');
+  const parent = revisions(drive).at(-1);
+  drive.files.set('remote',{...parent,id:'remote',
+    appProperties:{...parent.appProperties,revId:'competing',parentRev:parent.appProperties.revId}});
+  await addShape(page);
+  await page.keyboard.press('Control+s');
+  await expect(status(page)).toHaveText('Есть другая версия');
+  await status(page).click();
+  await capture(page,'conflict');
+  expect(revisions(drive)).toHaveLength(5);
+  await page.click('#documentTabsHome');
+  await expect(tile(page,'Одиночная')).toContainText('правки на устройстве');
+});
+
+test('C4: real Chromium profile restart with a pinned offline draft',async ({browser},info)=>{
+  test.setTimeout(90000);
+  const {mkdtemp,rm} = require('node:fs/promises');
+  const profile = await mkdtemp(join(require('node:os').tmpdir(),'karto-c4-'));
+  const launch = () => browser.browserType().launchPersistentContext(profile,{
+    ...info.project.use.launchOptions,baseURL:info.project.use.baseURL,
+  });
+  const first = await launch();
+  try {
+    const page = first.pages()[0];
+    await editingProject(page);
+    await tile(page,'Шаблон карточки').click();
+    await page.getByText('Хранить на устройстве').click();
+    await expect(page.locator('#cloudMessage')).toContainText('закреплён');
+    await page.getByText('Открыть в редакторе',{exact:true}).click();
+    await expect(status(page)).toBeVisible();
+    await first.setOffline(true);
+    await addShape(page);
+    await expect(status(page)).toHaveText('Нет интернета');
+    await expect(page.locator('#layers')).toContainText('Квадрат');
+  } finally { await first.close(); }
+  const next = await launch();
+  try {
+    await next.setOffline(true);
+    const page = next.pages()[0];
+    await openHome(page);
+    await page.click('#cloudLibraryOpen');
+    await page.click('#cloudProjects .cl-choice');
+    await expect(tile(page,'Шаблон карточки')).toContainText('Правки на устройстве');
+    await openCloud(page,'Шаблон карточки');
+    await expect(page.locator('#layers')).toContainText('Квадрат');
+  } finally { await next.close(); await rm(profile,{recursive:true,force:true}); }
+});
+
+test('C4: recovery after a network interruption automatically publishes one revision',async ({page,context})=>{
+  const drive = await editingProject(page);
+  await openCloud(page);
+  await context.setOffline(true);
+  await addShape(page);
+  await addShape(page);
+  await expect(status(page)).toHaveText('Нет интернета');
+  await context.setOffline(false);
+  await expect(status(page)).toHaveText('Сохранено на устройстве');
+  await expect(status(page)).toHaveText('Сохранено в облаке',{timeout:24000});
+  expect(revisions(drive)).toHaveLength(4);
+});
+
+if (process.env.C4_MEASURE) test('C4: heavy series browser measurements',async ({page})=>{
+  test.setTimeout(120000);
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const {seriesCardFixture} = await import('../research/drive-cloud-c0/fixtures.mjs');
+  const {createSyntheticPng} = await import('../research/drive-cloud-c0/thumbnail.mjs');
+  const {packDocumentPackage} = await import('../src/cloud/package.mjs');
+  const {saveRevision} = await import('../src/cloud/google-drive/documents.mjs');
+  const drive = mockDrive();
+  await observeDraftTime(page);
+  await connect(page,drive);
+  await newProject(page);
+  const projectId = [...drive.files.values()].find(f=>f.appProperties.kind==='project-root').appProperties.projId;
+  const {doc} = seriesCardFixture(projectId);
+  doc.slides = Array.from({length:8},(_,i)=>{
+    const slide = structuredClone(doc.slides[0]);
+    slide.id+='-'+i;
+    for (const e of slide.elements) e.id+='-'+i;
+    const png = createSyntheticPng({width:320,height:480,bgHex:'#d8ebf'+i});
+    slide.elements[0].imageSrc='data:image/png;base64,'+Buffer.from(png).toString('base64');
+    return slide;
+  });
+  doc.elements=structuredClone(doc.slides[0].elements);
+  const packed = await packDocumentPackage({doc,revisionId:'r',preview:{bytes:createSyntheticPng({width:60,height:75}),ext:'png'}});
+  await saveRevision({request:drive.request,check(){}},packed,{
+    folderId:'cards',thumbnailFolderId:'thumbs',allocation:{fileId:'original',thumbnailId:'thumb'},
+  });
+  await page.click('#cloudBrowse');
+  await page.click('#cloudRefresh');
+  await expect(tile(page)).toBeVisible();
+  const result = {archive:packed.bytes.length};
+  for (const key of ['cold','warm']) {
+    await tile(page).click();
+    drive.calls.length=0;
+    const start = Date.now();
+    await page.getByText('Открыть в редакторе',{exact:true}).click();
+    await expect(status(page)).toHaveText('Сохранено в облаке');
+    result[key]=[Date.now()-start,drive.calls.length,drive.calls.filter(c=>c.media).length];
+    if (key==='cold') {
+      await page.click('#documentTabsHome');
+      await expect(page.locator('#cloudStop')).toBeHidden();
+    }
+  }
+  await addShape(page);
+  let start = Date.now();
+  await expect(status(page)).toHaveText('Сохранено на устройстве');
+  result.save = Date.now()-start;
+  result.draft = await page.evaluate(()=>window.draftMs);
+  drive.calls.length=0;
+  start = Date.now();
+  drive.fault = ()=>{result.prepare ??= Date.now()-start;};
+  await page.keyboard.press('Control+s');
+  await expect(status(page)).toHaveText('Сохранено в облаке',{timeout:45000});
+  result.publish = Date.now()-start;
+  result.calls = drive.calls.length;
+  start = Date.now();
+  await page.keyboard.press('Control+s');
+  result.noop = Date.now()-start;
+  expect(drive.calls).toHaveLength(result.calls);
+  const child = revisions(drive).at(-1);
+  result.upload = drive.media.get(child.id).length + drive.media.get(child.appProperties.thumbId).length;
+  expect(revisions(drive)).toHaveLength(2);
+  console.log(result);
+});
+
+test('C4: embedded faces stay in the document and verified manual eviction redownloads the head',async ({page})=>{
+  const {mockDrive} = await import('./cloud-drive-mock.mjs');
+  const {examples} = await import('../scripts/c2/fixtures.mjs');
+  const {packDocumentPackage,unpackDocumentPackage} = await import('../src/cloud/package.mjs');
+  const {saveRevision} = await import('../src/cloud/google-drive/documents.mjs');
+  const drive = mockDrive();
+  await connect(page,drive);
+  await newProject(page);
+  const local = await records(page,'fonts');
+  const {doc,fonts} = (await examples()).find(f=>f.name==='complex-rich-text');
+  doc.title = 'Шрифт C4';
+  doc.hasCustomName = true;
+  doc.projectId = [...drive.files.values()].find(f=>f.appProperties.kind==='project-root').appProperties.projId;
+  const packed = await packDocumentPackage({doc,fonts});
+  await saveRevision({request:drive.request,check(){}},packed,{folderId:'cards',allocation:{fileId:'original'}});
+  await page.click('#cloudBrowse');
+  await page.click('#cloudRefresh');
+  await openCloud(page,'Шрифт C4');
+  const faces = () => page.evaluate(()=>[...document.fonts].filter(f=>f.family.includes('C2 Demo') && f.status==='loaded').length);
+  expect(await faces()).toBeGreaterThan(0);
+  await addShape(page);
+  await page.keyboard.press('Control+s');
+  await expect(status(page)).toHaveText('Сохранено в облаке',{timeout:15000});
+  const child = revisions(drive).at(-1);
+  const restored = await unpackDocumentPackage(new Uint8Array(drive.media.get(child.id)));
+  expect(restored.dependencies.fonts).toEqual((await unpackDocumentPackage(packed.bytes)).dependencies.fonts);
+  expect(restored.doc.elements[0].fontFamily).toBe('C2 Demo');
+  await page.click('#documentTabsHome');
+  await tile(page,'Шрифт C4').click();
+  expect(await faces()).toBe(0);
+  expect(await records(page,'fonts')).toEqual(local);
+  await page.getByText('Освободить место',{exact:true}).click();
+  await expect(page.locator('#cloudMessage')).toContainText('удалена с устройства');
+  const sources = () => drive.calls.filter(c=>c.kind==='doc-rev' && c.media);
+  expect(sources()).toHaveLength(1);
+  await page.getByText('Открыть в редакторе',{exact:true}).click();
+  await expect(status(page)).toHaveText('Сохранено в облаке');
+  await expect(status(page)).toBeVisible();
+  expect(sources()).toHaveLength(2);
+  expect(sources()[1].id).toBe(child.id);
 });

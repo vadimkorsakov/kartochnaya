@@ -264,3 +264,248 @@ test('C3: account change cancels pending requests and IndexedDB quota never clea
   assert.deepEqual(await back.readCatalog(projectId),rows);
   assert.equal((await read(db,'cloud_docs')).length,1); // upload receipt only
 });
+
+// Web Locks are supplied by Chromium in the browser suite. This double also
+// runs under Node 22, where navigator.locks isn't available.
+function lockManager() {
+  const keys = new Set();
+  return {async request(key, options, run) {
+    assert.equal(options.ifAvailable,true);
+    if (keys.has(key)) return run(null);
+    keys.add(key);
+    try { return await run({name:key}); } finally { keys.delete(key); }
+  }};
+}
+async function editing(t, fixture = fixtures[0]) {
+  const h = await setup(t);
+  const locks = lockManager(), lib = h.bind('editor',{locks});
+  const project = await lib.createProject('Проверка');
+  const pid = project.projectId, id = fixture.doc.id;
+  await lib.copy(pid,[{...fixture,id}],pack,(_,report)=>assert.match(report,/Загружен/));
+  const rows = async () => (await lib.listDocuments(pid)).rows;
+  const [base] = await rows();
+  const copy = () => lib.workingCopy(pid,id);
+  const work = copy(), data = await work.open(base);
+  const head = async () => (await rows()).find(r=>r.head);
+  const save = title => work.save({...data,doc:{...data.doc,title}});
+  const revisions = () => [...h.drive.files.values()].filter(f => f.appProperties.kind==='doc-rev');
+  return {...h,lib,base,copy,work,data,head,save,rows,revisions,pid,id};
+}
+const repack = ({doc,dependencies},parentRevisionId) => packDocumentPackage({
+  doc,fonts:dependencies.fonts,shapeCatalog:dependencies.shapeCatalogEntries.map(({sectionName:name,shape})=>({name,shapes:[shape]})),
+  parentRevisionId,preview,
+});
+
+for (const fixture of fixtures) test('C4: immutable round trip '+fixture.name,async t=>{
+  const {lib,work,base,save,head,revisions,pid,id,data,db} = await editing(t,fixture);
+  await work.send(repack);
+  assert.equal(revisions().length,1);
+  await save('Название');
+  await work.send(repack);
+  assert.equal(work.state.dirty,false);
+  const child = await head();
+  assert.equal(child.parentRevisionId,base.revisionId);
+  assert.notEqual(child.thumbFileId,base.thumbFileId);
+  const current = await lib.source(pid,id,child.revisionId,{cacheOnly:true});
+  assert.deepEqual(current.doc,{...data.doc,title:'Название'});
+  assert.deepEqual(current.dependencies.fonts,data.dependencies.fonts);
+  assert.equal((await readWorkspaceSnapshot(db)).docs.length,0);
+  assert.equal((await read(db,'cloud_docs')).filter(r=>r.revisionId==='').length,1);
+  await work.send(repack);
+  assert.equal(revisions().length,2);
+  await work.close();
+});
+
+test('C4: a later edit cannot be acknowledged by an older snapshot, two senders join',async t=>{
+  const {work,save,head,revisions} = await editing(t);
+  await save('Первая');
+  const sending = work.send(async (...args) => { await save('Вторая'); return repack(...args); });
+  assert.equal(work.send(repack),sending);
+  await sending;
+  assert.equal(work.state.dirty,true);
+  const parent = await head();
+  assert.equal(parent.title,'Первая');
+  await work.send(repack);
+  const next = await head();
+  assert.equal(next.title,'Вторая');
+  assert.equal(next.parentRevisionId,parent.revisionId);
+  assert.equal(revisions().length,3);
+  await work.close();
+});
+
+for (const stage of ['thumbnail','source','receipt']) test('C4: restart with uncertain '+stage+', same ID and exact bytes',async t=>{
+  const {drive,work,copy,save,base,head,revisions,db} = await editing(t);
+  await save('Снимок');
+  let accepted = false;
+  drive.fault = (call,q) => {
+    if (stage==='receipt' && revisions().length===2 && call.id==='files') accepted = true;
+    if (stage!=='receipt' && call.method==='POST' && q.has('uploadType') &&
+        (stage==='thumbnail' || drive.files.size===9)) accepted = true;
+    if (accepted) return Response.json({},{status:403});
+  };
+  await assert.rejects(work.send(repack));
+  assert.equal(work.state.dirty,true);
+  const operation = (await read(db,'cloud_docs')).find(r=>r.docId[0]==='outbox').value;
+  await save('Новые правки');
+  await work.close();
+  drive.fault = null;
+  const reopened = copy();
+  assert.equal((await reopened.open(base)).doc.title,'Новые правки');
+  await reopened.send(()=>assert.fail('retry must not repack'));
+  const child = await head();
+  assert.equal(child.sourceFileId,operation.allocation.fileId);
+  assert.deepEqual(drive.media.get(child.sourceFileId),operation.packed.bytes);
+  assert.equal(reopened.state.dirty,true);
+  await reopened.send(repack);
+  assert.equal((await head()).parentRevisionId,child.revisionId);
+  assert.equal(revisions().length,3);
+  await reopened.close();
+});
+
+for (const stage of ['before','after','deleted']) test('C4: protect draft against graph change '+stage,async t=>{
+  const {drive,work,copy,save,base,rows,revisions} = await editing(t);
+  const [parent] = revisions();
+  const branch = () => drive.files.set('remote',{...parent,id:'remote',
+    appProperties:{...parent.appProperties,revId:'other',parentRev:base.revisionId}});
+  await save('Мои правки');
+  if (stage==='deleted') drive.files.delete(parent.id);
+  if (stage==='before') branch();
+  if (stage==='after') drive.fault = call => { if (call.method==='PUT') branch(); };
+  await assert.rejects(work.send(repack),e=>e.conflict);
+  assert.ok(work.state.conflict && work.state.dirty);
+  if (stage==='after') assert.equal((await rows()).filter(r=>r.head).length,2);
+  if (stage==='before') assert.equal(revisions().length,2);
+  await work.close();
+  const resumed = copy();
+  assert.equal((await resumed.open(base)).doc.title,'Мои правки');
+  assert.ok(resumed.state.conflict);
+  await resumed.close();
+  await assert.rejects(copy().evict(base));
+});
+
+test('C4: second tab, pin, eviction, cold reopen, expired session and workspace restore',async t=>{
+  const {drive,work,copy,base,db,sessions,data} = await editing(t);
+  await assert.rejects(copy().open(base),/вкладке/);
+  await assert.rejects(copy().evict(base),/вкладке/);
+  await work.close();
+  await copy().pin(base,true);
+  await assert.rejects(copy().evict(base));
+  await copy().pin(base,false);
+  await copy().evict(base);
+  const media = () => drive.calls.filter(c=>c.media && c.kind==='doc-rev').length;
+  assert.equal(media(),1);
+  const warm = copy();
+  await warm.open(base);
+  assert.equal(media(),2);
+  sessions.get('editor').session.online = false;
+  await warm.save({...data,doc:{...data.doc,title:'Без связи'}});
+  await assert.rejects(warm.send(repack));
+  await warm.close();
+  const zip = await createBackup({projects:[{id:'p'}],docs:[],fonts:[],settings:[]});
+  await replaceWorkspace(db,zip.bytes,await readWorkspaceSnapshot(db));
+  await assert.rejects(copy().evict(base));
+  const recovered = copy();
+  assert.equal((await recovered.open(base)).doc.title,'Без связи');
+  assert.equal(media(),2);
+  await recovered.close();
+});
+
+test('C4: aborted local write retains last committed generation and can be retried',async t=>{
+  const {db,save,work,base,copy} = await editing(t);
+  await save('Подтверждена');
+  const transact = db.transaction.bind(db);
+  db.transaction = (...args) => {
+    const tx = transact(...args);
+    if (args[1]==='readwrite' && args[0].includes('cloud_docs')) {
+      const table = tx.objectStore('cloud_docs'), write = table.put.bind(table);
+      table.put = row => {
+        const request = write(row);
+        if (row.docId[0]==='draft') request.addEventListener('success',()=>tx.abort());
+        return request;
+      };
+    }
+    return tx;
+  };
+  await assert.rejects(save('Не записана'));
+  db.transaction = transact;
+  assert.equal(work.state.generation,1);
+  await work.close();
+  const next = copy();
+  const data = await next.open(base);
+  assert.equal(data.doc.title,'Подтверждена');
+  await next.save({...data,doc:{...data.doc,title:'Повтор'}});
+  assert.equal(next.state.generation,2);
+  await next.close();
+});
+
+test('C4: abort after accepted upload rolls back receipt, restart reconciles before clearing the draft',async t=>{
+  const {db,save,work,copy,head,revisions} = await editing(t);
+  await save('Принята сервером');
+  const transact = db.transaction.bind(db);
+  db.transaction = (...args) => {
+    const tx = transact(...args);
+    if (args[1]==='readwrite' && args[0].includes('cloud_docs')) {
+      const table = tx.objectStore('cloud_docs'), remove = table.delete.bind(table);
+      table.delete = key => {
+        const request = remove(key);
+        if (key[3][0]==='outbox') request.addEventListener('success',()=>tx.abort());
+        return request;
+      };
+    }
+    return tx;
+  };
+  await assert.rejects(work.send(repack));
+  db.transaction = transact;
+  assert.equal(revisions().length,2);
+  assert.ok(work.state.pending && work.state.dirty);
+  await work.close();
+  const next = copy(), child = await head();
+  assert.equal((await next.open(child)).doc.title,'Принята сервером');
+  await next.send(()=>assert.fail('confirmed bytes must survive rollback'));
+  assert.equal(next.state.dirty,false);
+  assert.equal(revisions().length,2);
+  await next.close();
+  await copy().evict(child);
+  const stored = await read(db,'cloud_docs');
+  assert.equal(stored.length,1);
+  assert.equal(stored[0].revisionId,'');
+});
+
+test('C4: eviction fails closed without authoritative checksum or after a client switch',async t=>{
+  const {work,copy,base,revisions,db,switchClient} = await editing(t);
+  await work.close();
+  const [file] = revisions();
+  delete file.sha256Checksum;
+  await assert.rejects(copy().evict(base));
+  switchClient();
+  await assert.rejects(copy().evict(base),/аккаунт/);
+  assert.ok((await read(db,'cloud_docs')).some(r=>r.revisionId===base.revisionId && r.verified));
+});
+
+test('C4: a real edit while the source PUT is stalled survives confirmation and restart',async t=>{
+  const {drive,work,save,copy,head} = await editing(t);
+  await save('A');
+  let arrived, proceed;
+  const waiting = new Promise(resolve=>{arrived=resolve;});
+  const gate = new Promise(resolve=>{proceed=resolve;});
+  const request = drive.request;
+  drive.request = async (url,options)=>{
+    if (options?.method==='PUT' && new URL(url).searchParams.get('upload_id')===work.state.pending?.fileId) {
+      arrived();
+      await gate;
+    }
+    return request(url,options);
+  };
+  const transfer = work.send(repack);
+  await waiting;
+  await save('B');
+  proceed();
+  await transfer;
+  await work.close();
+  const child = await head(), next = copy();
+  assert.equal(child.title,'A');
+  assert.equal((await next.open(child)).doc.title,'B');
+  await next.send(repack);
+  assert.equal((await head()).parentRevisionId,child.revisionId);
+  await next.close();
+});

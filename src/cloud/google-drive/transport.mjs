@@ -4,7 +4,7 @@ export const CHUNK_BYTES = 8 * 1024 * 1024;
 const API = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable';
 export const FOLDER_MIME = 'application/vnd.google-apps.folder';
-const FIELDS = 'id,name,mimeType,size,createdTime,modifiedTime,version,headRevisionId,sha256Checksum,parents,trashed,appProperties';
+const FIELDS = 'id,name,mimeType,size,createdTime,modifiedTime,ownedByMe,version,headRevisionId,sha256Checksum,parents,trashed,appProperties';
 export const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id);
 const query = params => '?' + new URLSearchParams(params);
 export function classifyDriveError(status, body = {}) {
@@ -176,6 +176,21 @@ export async function patchMetadata(op, id, data) {
   const file = await writeMetadata(op, fileUrl(id), 'PATCH', data);
   if (file.id !== id) throw uncertain();
   return file;
+}
+// Only lifecycle operations can trash a verified, individually owned binary.
+export async function trashBinary(op, expected) {
+  const file = await metadata(op,expected.id);
+  const p = file.appProperties;
+  if (!file.ownedByMe || !expected.sha || file.sha256Checksum !== expected.sha ||
+      file.mimeType === FOLDER_MIME || file.mimeType !== expected.mime ||
+      file.parents?.length !== 1 || file.parents[0] !== expected.parent ||
+      p?.app !== 'karto-cloud-v1' || p.kind !== expected.kind || !['doc-rev','doc-thumb'].includes(p.kind) ||
+      p.projId !== expected.projectId || p.docId !== expected.docId || p.revId !== expected.revisionId ||
+      (p.kind === 'doc-thumb' ? p.thumbSha : p.docSha) !== expected.sha)
+    throw Error('Принадлежность файла Drive не подтверждена.');
+  if (file.trashed) return;
+  const result = await writeMetadata(op,fileUrl(file.id),'PATCH',{trashed:true});
+  if (result.id !== file.id || !result.trashed) throw uncertain();
 }
 export async function createFile(op, data) {
   if (data.id != null) fileUrl(data.id);

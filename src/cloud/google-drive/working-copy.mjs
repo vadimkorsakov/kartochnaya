@@ -57,6 +57,9 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     const unlock = await acquire(locks,[...scope,docId]);
     try {
       check();
+      const plan = (await runStoreRequest(db,store,'readonly',s => s.get([...scope,['removal'],''])))?.value;
+      if (plan && (plan.mode === 'project' || plan.ids.includes(docId)))
+        throw problem('Сначала заверши удаление в этом проекте.');
       state = await read('state');
       release = unlock;
     } catch (error) { unlock(); throw error; }
@@ -85,7 +88,8 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     state = next;
   }
   async function versions(cancel) {
-    const {rows,invalid} = await library.listDocuments(projectId,cancel);
+    const {rows,invalid,epochs,retired} = await library.listDocuments(projectId,cancel);
+    if (retired || state?.linked && !state.base.revisionId && (state.epoch || '') !== (epochs.get(docId) || '')) throw conflict();
     const history = rows.filter(r => r.docId === docId);
     // A first upload is the only operation allowed to start without a head.
     if (!history.length && !invalid && state?.linked && !state.base.revisionId) return {head:null,history};
@@ -160,7 +164,10 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
   }
   async function pin(selected,pinned,cancel) {
     try {
-      if (pinned) await open(selected,cancel);
+      if (pinned) {
+        await open(selected,cancel);
+        if (state.conflict) throw conflict();
+      }
       else await lock();
       await update(old => ({...old,base:old?.base || selected,pinned}),cancel);
       return state;
@@ -238,7 +245,7 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     const folderId = project?.dirs[base.docType === 'template' ? 'templates-dir' : 'cards-dir'];
     if (!folderId || !project.dirs['thumbs-dir'] || project.ambiguous || project.missingRemote) throw conflict();
     if (!operation.allocation) {
-      operation.allocation = await remote(op => reserveRevision(op,true));
+      operation.allocation = await remote(op => reserveRevision(op,true,packed.extraPreviews?.length));
       await update((old,table) => {
         table.put(record('outbox',operation));
         return {...old,pending:{...old.pending,fileId:operation.allocation.fileId}};
@@ -248,7 +255,7 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     // both creates with the same IDs so C2 verifies both files via 409/GET.
     if (!compatible(await graph())) throw conflict();
     const {entry} = await remote(op => saveRevision(op,packed,{
-      folderId,thumbnailFolderId:project.dirs['thumbs-dir'],allocation:operation.allocation,limits,
+      folderId,thumbnailFolderId:project.dirs['thumbs-dir'],allocation:operation.allocation,limits,epoch:base.epoch || state.epoch,
     }));
     const head = await graph();
     if (!same(entry,head)) {

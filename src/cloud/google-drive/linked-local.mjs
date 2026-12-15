@@ -11,7 +11,7 @@ export function signature(confirmed) {
   return signatures.get(confirmed);
 }
 
-export async function writeLinked(db,scope,doc,{attach = false, write = true, expected, signal} = {}) {
+export async function writeLinked(db,scope,doc,{attach = false, explicit = false, write = true, expected, signal} = {}) {
   const {clientId,accountId} = scope, projectId = doc.projectId;
   const key = [clientId,accountId,projectId,['state'],doc.id];
   const digest = signature(doc);
@@ -24,9 +24,18 @@ export async function writeLinked(db,scope,doc,{attach = false, write = true, ex
     const cleanup = () => signal?.removeEventListener('abort',cancel);
     local.transaction.addEventListener('abort',cleanup);
     local.transaction.addEventListener('complete',cleanup);
+    const preference = [clientId,accountId,projectId,['local'],doc.id];
+    const localOnly = cloud.get(preference);
+    const removal = cloud.get([clientId,accountId,projectId,['removal'],'']);
     const previous = local.get(doc.id), request = cloud.get(key);
     request.onsuccess = () => {
       const old = request.result?.value;
+      const plan = removal.result?.value;
+      if (plan && (plan.mode === 'project' || plan.ids.includes(doc.id)) || localOnly.result && !explicit) {
+        failure = Object.assign(Error('Документ защищён от автоматической отправки.'),{userMessage:true,stale:true});
+        cancel();
+        return;
+      }
       if (expected && (old?.digest !== expected || !previous.result || signature(previous.result) !== expected)) {
         failure = Object.assign(Error('Документ изменён в другой вкладке. Скачай правки отдельно.'),{stale:true});
         cancel();
@@ -38,13 +47,22 @@ export async function writeLinked(db,scope,doc,{attach = false, write = true, ex
         cancel();
         return;
       }
+      if (localOnly.result) cloud.delete(preference);
       if (write) local.put(doc);
-      result = {base:{revisionId:null,docType:doc.type},...old,linked:true,dirty:true,
+      result = {base:{revisionId:null,docType:doc.type},...old,...(localOnly.result && {epoch:localOnly.result.epoch}),linked:true,dirty:true,
         generation:(old?.generation || 0)+1,digest};
       cloud.put({clientId,accountId,projectId,docId:['state'],revisionId:doc.id,value:result});
     };
   }).catch(error => { throw failure || error; });
   return result;
+}
+
+// A bulk action must respect a deliberate choice of device-only storage,
+// even if the user has since changed the default Drive account.
+export async function deviceOnlyIds(db,projectId) {
+  const keys = await runStoreRequest(db,'cloud_docs','readonly',s => s.getAllKeys());
+  return new Set(keys.filter(([, ,p,tag]) => p === projectId && Array.isArray(tag) && tag[0] === 'local')
+    .map(key => key[4]));
 }
 
 // A disconnected account can still have an unsent local original. Inspect

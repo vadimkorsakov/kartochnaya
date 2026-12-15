@@ -19,6 +19,9 @@ export function unifiedRows(locals, context) {
   if (context) for (const versions of context.catalog.values()) for (const r of versions) {
     if (r.clientId !== context.clientId || r.accountId !== context.accountId) continue;
     const key = keyFor(r.projectId,r.docId);
+    // A retired catalog entry alone is not a document. Keep recoverable
+    // device data visible as a conflict, never as a live cloud link.
+    if (r.deleted && !r.cached && !r.work && !context.states.has(key)) continue;
     const group = groups.get(key) || {key};
     if (r.conflict || r.deleted || r.duplicate || r.cycle || r.missingParent || r.missingRemote)
       group.problem = true;

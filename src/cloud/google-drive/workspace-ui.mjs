@@ -29,6 +29,40 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   search.placeholder = 'Поиск по названию';
   search.setAttribute('aria-label',search.placeholder);
   $('#libraryViewControls').after($('#docLibraryActions'));
+  const density = node('select');
+  density.id = 'workspaceColumns';
+  density.title = 'Столбцов в сетке';
+  density.setAttribute('aria-label',density.title);
+  $('#libraryViewControls').prepend(density);
+  const preference = 'kartochnaya-library-columns';
+  function preferred(key,fallback,min,max) {
+    try {
+      const value = Number(localStorage.getItem(key));
+      if (Number.isInteger(value) && value >= min && value <= max) return value;
+    } catch {}
+    return fallback;
+  }
+  let desktop = preferred(preference,4,2,8), mobile = preferred(preference+'-small',2,1,2);
+  function layout() {
+    const narrow = innerWidth <= 760, width = grid.clientWidth;
+    const min = narrow ? 1 : 2;
+    const max = narrow ? 2 : Math.max(2,Math.min(8,Math.floor((width+12)/148)));
+    if (density.length !== max-min+1 || density.options[0]?.value !== String(min))
+      density.replaceChildren(...Array.from({length:max-min+1},(_,i) => new Option(String(i+min),String(i+min))));
+    const count = Math.min(max,narrow ? mobile : desktop);
+    density.value = count;
+    grid.style.setProperty('--ws-columns',count);
+  }
+  density.onchange = () => {
+    const narrow = innerWidth <= 760;
+    if (narrow) mobile = +density.value;
+    else desktop = +density.value;
+    try { localStorage.setItem(preference+(narrow ? '-small' : ''),density.value); }
+    catch { host.notify('Не удалось запомнить размер сетки.'); }
+    layout();
+  };
+  new ResizeObserver(layout).observe(grid);
+  window.addEventListener('resize',layout);
   $('#homeEditorBtn').firstChild.replaceWith(node('span'));
   $('#homeEditorBtn').firstChild.innerHTML = icon('right');
   const all = node('button','Все','tab');
@@ -85,10 +119,16 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   settings.querySelector('.ws-account').append(access);
   const batch = button('cloud','Сохранить документы проекта',async () => {
     const ctx = sync.context;
-    const docs = sync.rows().filter(r => r.local && r.projectId === host.current() && !r.linked && !r.remote).map(r => r.local);
-    if (!ctx || !docs.length) return;
+    const id = host.current();
+    let excluded;
+    try { excluded = await sync.deviceOnlyIds(id); }
+    catch { host.notify('Не удалось проверить настройки хранения.'); return; }
+    if (!ctx || ctx !== sync.context || id !== host.current()) return;
+    const docs = sync.rows().filter(r => r.local && r.projectId === id && !r.linked && !r.remote &&
+      !excluded.has(r.docId)).map(r => r.local);
+    if (!docs.length) { host.notify('Для этих документов выбрано хранение на устройстве. Включи облако в меню документа.'); return; }
     if (confirm('Сохранить в Google Drive ('+ctx.account.name+') '+number(docs.length)+' из проекта «'+localName()+'» и отправлять последующие изменения?'))
-      await sync.attach(docs);
+      await sync.attach(docs,false);
   },'btn btn-outline');
   batch.id = 'workspaceBatch';
   settings.append(batch,node('h3','Независимые копии'),node('p','Переноси документы между проектами без синхронизации с оригиналами.'),opener);
@@ -133,11 +173,15 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     reload.disabled = !!ctx?.loading;
     filter.hidden = !ctx;
     notice.replaceChildren();
-    const message = ctx?.warning || (!navigator.onLine ? 'Нет сети. Можно работать с документами на устройстве.' :
+    const unfinished = ctx?.removals?.[0];
+    const message = removing ? 'Проверяем данные и выполняем удаление…' :
+      unfinished ? 'Удаление «'+unfinished.title+'» не завершено. Локальные данные сохранены.' : ctx?.warning || (!navigator.onLine ? 'Нет сети. Можно работать с документами на устройстве.' :
       ctx && !sync.online ? 'Подключи Google Drive для синхронизации.' : ctx?.loading ? 'Обновляем список…' : '');
     notice.hidden = !message;
     if (message) {
       notice.append(node('span',message));
+      if (unfinished && sync.online && !removing)
+        notice.append(button('refresh','Продолжить удаление',() => remove({...unfinished,resume:unfinished})));
       if (navigator.onLine && !sync.online) notice.append(button('user','Войти',() => host.show('settings')));
     }
   }
@@ -204,11 +248,81 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     void perform(row,'Открываем…',(ctx,signal) =>
       editor.open(row.remote,ctx.projects.get(row.projectId),signal,true));
   }
-  function details(row,anchor,card) {
+  let removing = false;
+  async function remove(options) {
+    if (removing || operation) return;
+    removing = true;
+    update();
+    try {
+      await sync.remove(options);
+      if (options.mode === 'project') { project = null; host.filter('all'); }
+      host.notify(options.mode === 'detach' ? 'Документ сохранён только на устройстве.' :
+        options.mode === 'device' ? 'Документ остался в Google Drive.' : options.mode === 'project' ? 'Проект удалён.' : 'Документ удалён.');
+    } catch (error) {
+      host.notify('Удаление не завершено. '+advice(error));
+    } finally { removing = false; update(); }
+  }
+  function removeDocument(row,mode) {
+    const what = mode === 'detach' ? 'Переместить все версии и миниатюры в корзину Google Drive? На устройстве останется редактируемый документ. Автоматическая отправка отключится для него.' :
+      mode === 'device' ? 'Удалить документ с устройства, включая офлайн-копию? Документ останется в Google Drive.' :
+      row.cloud ? 'Удалить документ полностью? Все версии и миниатюры попадут в корзину Google Drive. '+
+        (row.device ? 'Копия на этом устройстве будет удалена.' : 'На этом устройстве копии нет.') :
+      'Удалить единственный экземпляр с устройства? Облачной копии нет. Отменить удаление нельзя.';
+    if (row.pending || row.attention || row.outdated || host.unsettled(row.projectId,new Set([row.docId]))) {
+      host.notify('Сначала сохрани правки и проверь версии документа.');
+      return;
+    }
+    if (row.cloud && !sync.online) { host.notify('Для проверки копий подключи Google Drive.'); return; }
+    if (confirm('«'+row.title+'»\n\n'+what))
+      void remove({mode,projectId:row.projectId,rows:[row],title:row.title});
+  }
+  const deletion = node('dialog',null,'ws-confirm');
+  deletion.id = 'workspaceDelete';
+  deletion.setAttribute('aria-labelledby','ws-question');
+  document.body.append(deletion);
+  function confirmProject(selected) {
+    const ctx = sync.context;
+    const rows = sync.rows().filter(r => r.projectId === selected.id);
+    const local = rows.filter(r => r.device).length, cloud = rows.filter(r => r.cloud).length;
+    const blocked = host.unsettled(selected.id) || rows.some(r => r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud);
+    const online = ctx?.projects.has(selected.id) || cloud;
+    const title = node('h2','Удалить проект?');
+    title.id = 'ws-question';
+    const cancel = button('close','Отмена',() => deletion.close());
+    const accept = button('trash','Удалить проект',() => {
+      deletion.close();
+      if (ctx === sync.context) void remove({mode:'project',projectId:selected.id,rows,title:selected.name});
+    },'ws-danger');
+    accept.disabled = true;
+    const warning = node('p',blocked ? 'Есть неотправленные правки или неподтверждённые версии. Сначала заверши синхронизацию.' :
+      ctx?.loading ? 'Дождись обновления каталога.' : online && !sync.online ? 'Подключи Google Drive для проверки версий.' :
+      'Проверяем сохранённые версии и очередь отправки…',blocked ? 'ws-error' : '');
+    const actions = node('footer');
+    actions.append(cancel,accept);
+    deletion.replaceChildren(title,node('strong','«'+selected.name+'» · '+number(rows.length)),
+      node('p',!selected.remote ? 'На устройстве будут удалены проект, его ресурсы и документы ('+local+').' :
+        local ? 'На устройстве будут удалены загруженные копии ('+local+').' : 'На устройстве копий нет.'),
+      node('p',online ? 'В Google Drive ('+ctx.account.name+') проект исчезнет из библиотеки. Все версии и миниатюры ('+number(cloud)+') попадут в корзину. Служебные папки останутся.' : 'Облачные копии не затрагиваются.'),
+      warning,actions);
+    deletion.showModal();
+    cancel.focus();
+    if (blocked || ctx?.loading || online && !sync.online) return;
+    sync.checkDeletion(selected.id,rows).then(() => {
+      if (ctx !== sync.context) { deletion.close(); return; }
+      warning.textContent = 'Неотправленных изменений на этом устройстве нет. ZIP-копии сохранятся.';
+      accept.disabled = false;
+    },error => { warning.textContent = advice(error); warning.className = 'ws-error'; });
+  }
+  function details(row,anchor,card,exporting = false) {
     const ctx = sync.context, r = row.remote;
     const info = node('section');
     menu.replaceChildren(info);
-    info.append(node('strong',row.title),node('p',kind(row)+' · '+row.width+' × '+row.height),
+    const heading = node('strong',row.title);
+    heading.title = row.title;
+    heading.tabIndex = 0;
+    heading.onclick = () => heading.classList.toggle('expanded');
+    heading.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); heading.click(); } };
+    info.append(heading,node('p',kind(row)+' · '+row.width+' × '+row.height),
       node('p',row.failure || (row.conflict ? 'Есть расхождение версий. Сохрани свои правки отдельно.' :
         row.changed ? 'Локальный документ изменён вне синхронизации.' : row.busy || labels[row.status]),'ws-'+row.status));
     if (row.pending && row.attention) info.append(node('p','Есть неотправленные правки на устройстве.'));
@@ -218,81 +332,112 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       info.append(b);
       return b;
     };
-    if (row.busy && operation && !row.local) item('close','Отменить',() => operation?.abort());
-    else if (row.device || sync.online) item('right','Открыть',() => open(row));
-    if (ctx && !sync.online && navigator.onLine) item('user','Подключить Drive',() => host.show('settings'));
-    if (row.local) {
-      const act = value => host[value](row.local);
-      if (row.docType === 'template') item('plus','Создать карточку',() => act('card'));
-      item('edit','Переименовать',() => host.rename(card.querySelector('.project-title')));
-      item('copy','Дублировать',() => act('duplicate'));
-      if (ctx && !row.busy && !row.conflict && (!row.linked || row.pending || row.changed || row.failure)) {
-        item('cloud',!row.linked || row.changed ? 'Сохранить в облаке' : 'Повторить отправку',() => {
-          if (!row.linked || row.changed) {
-            if (!confirm('Сохранить «'+row.title+'» в Google Drive ('+ctx.account.name+') и отправлять последующие изменения?')) return;
-          }
-          if (ctx === sync.context) void sync.retry(row.local);
+    const divider = () => info.append(node('hr'));
+    const storage = [];
+    const store = (...args) => storage.push(() => item(...args));
+    if (exporting) {
+      item('back','Назад',() => details(row,anchor,card));
+      divider();
+      const save = (label,format) => item('save',label,async () => {
+        const name = host.projectList().find(p => p.id === row.projectId)?.name || ctx?.projects.get(row.projectId)?.name;
+        if (row.local) {
+          try { await host.exportSnapshot(format,row.local,name); }
+          catch (error) { host.notify(advice(error)); }
+        } else await perform(row,'Готовим экспорт…',async (ctx,signal) => {
+          const data = await ctx.library.exportSource(r,signal);
+          await editor.exportCopy(format,data,name,signal);
         });
-      }
-      if (!row.linked && !r) item('trash','Удалить с устройства',() => act('delete'),'ws-error').dataset.projectact = 'delete';
-    } else if (!row.busy) {
-      const cache = remove => perform(row,'Проверяем…',async (ctx,signal) => {
-        const work = ctx.library.workingCopy(r.projectId,r.docId);
-        if (remove) await work.evict(r,signal);
-        else await work.pin(r,!row.pinned,signal);
       });
-      if (!row.conflict && (row.device || sync.online) && !editor.owns(ctx,row)) {
-        item('edit','Переименовать',() => {
-          void perform(row,'Открываем…',async (ctx,signal) => {
-            const work = ctx.library.workingCopy(r.projectId,r.docId);
-            let renamed = false;
-            try {
-              const data = await work.open(r,signal);
-              if (work.state.conflict) throw Error('Конфликт версий');
-              const name = prompt('Название документа',data.doc.title)?.trim().slice(0,180);
-              if (!name || name === data.doc.title) return;
-              data.doc.title = name;
-              if (data.doc.type === 'card') data.doc.hasCustomName = true;
-              data.doc.updatedAt = Date.now();
-              await work.save(data,signal);
-              renamed = true;
-            } finally { await work.close(); }
-            if (renamed && ctx === sync.context) {
-              await sync.readProject(ctx,r.projectId,false);
-              if (ctx === sync.context && sync.online) await sync.retryDraft(row);
+      save(row.slideCount > 1 ? 'PNG · выбрать холсты серии' : 'PNG','png');
+      save('Документ .kartodoc','native');
+      save('Документ JSON','json');
+      if (row.local) save('Для Figma','figma');
+    } else {
+      if (row.busy && operation && !row.local) item('close','Отменить',() => operation?.abort());
+      else if (row.device || sync.online) item('right','Открыть',() => open(row));
+      if (ctx && !sync.online && navigator.onLine) store('user','Подключить Drive',() => host.show('settings'));
+      if (row.local) {
+        const act = value => host[value](row.local);
+        if (row.docType === 'template') item('plus','Создать карточку',() => act('card'));
+        item('edit','Переименовать',() => host.rename(card.querySelector('.project-title')));
+        item('copy','Дублировать',() => act('duplicate'));
+        if (ctx && !row.busy && !row.conflict && (!row.linked || row.pending || row.changed || row.failure)) {
+          store('cloud',!row.linked || row.changed ? 'Сохранить в облаке' : 'Повторить отправку',() => {
+            if (!row.linked || row.changed) {
+              if (!confirm('Сохранить «'+row.title+'» в Google Drive ('+ctx.account.name+') и отправлять последующие изменения?')) return;
             }
+            if (ctx === sync.context) void sync.retry(row.local);
           });
+        }
+        if (!ctx) store('cloud','Сохранить в облаке',() => host.show('settings'));
+      } else if (!row.busy) {
+        const cache = () => perform(row,'Проверяем…',async (ctx,signal) => {
+          const work = ctx.library.workingCopy(r.projectId,r.docId);
+          await work.pin(r,!row.pinned,signal);
         });
+        if (!row.conflict && (row.device || sync.online) && !editor.owns(ctx,row)) {
+          item('edit','Переименовать',() => {
+            void perform(row,'Открываем…',async (ctx,signal) => {
+              const work = ctx.library.workingCopy(r.projectId,r.docId);
+              let renamed = false;
+              try {
+                const data = await work.open(r,signal);
+                if (work.state.conflict) throw Error('Конфликт версий');
+                const name = prompt('Название документа',data.doc.title)?.trim().slice(0,180);
+                if (!name || name === data.doc.title) return;
+                data.doc.title = name;
+                if (data.doc.type === 'card') data.doc.hasCustomName = true;
+                data.doc.updatedAt = Date.now();
+                await work.save(data,signal);
+                renamed = true;
+              } finally { await work.close(); }
+              if (renamed && ctx === sync.context) {
+                await sync.readProject(ctx,r.projectId,false);
+                if (ctx === sync.context && sync.online) await sync.retryDraft(row);
+              }
+            });
+          });
+        }
+        if (row.pending && sync.online && !row.conflict && !editor.owns(ctx,row))
+          store('refresh','Повторить отправку',() => sync.retryDraft(row));
+        if (!row.conflict && (row.device || sync.online))
+          store('pin',row.pinned ? 'Снять закрепление' : 'Сохранить на устройстве',cache);
+        if (row.docType === 'template' && !row.conflict && !row.pending && (r.cached || sync.online) && localName())
+          item('plus','Создать карточку',() => {
+            const id = host.current();
+            void perform(row,'Создаём карточку…',async (ctx,signal) => {
+              const decoded = await ctx.library.source(r.projectId,r.docId,r.revisionId,{cancel:signal});
+              await host.templateCard(decoded,id,signal,ctx);
+            });
+          });
+        if (!row.conflict && !row.pending && (r.cached || sync.online) && localName())
+          item('copy','Создать копию на устройстве',() => {
+            const id = host.current();
+            if (!confirm('Создать независимую копию в проекте «'+localName()+'»?')) return;
+            void perform(row,'Копируем…',async (ctx,signal) => {
+              const decoded = await ctx.library.source(r.projectId,r.docId,r.revisionId,{cancel:signal});
+              await host.copy(decoded,id,signal,() => {});
+              host.finishCopies();
+            });
+          });
       }
-      if (row.pending && sync.online && !row.conflict && !editor.owns(ctx,row))
-        item('refresh','Повторить отправку',() => sync.retryDraft(row));
-      if (!row.conflict && (row.device || sync.online))
-        item('pin',row.pinned ? 'Снять закрепление' : 'Закрепить офлайн',() => cache(false));
-      if (row.docType === 'template' && !row.conflict && !row.pending && (r.cached || sync.online) && localName())
-        item('plus','Создать карточку',() => {
-          const id = host.current();
-          void perform(row,'Создаём карточку…',async (ctx,signal) => {
-            const decoded = await ctx.library.source(r.projectId,r.docId,r.revisionId,{cancel:signal});
-            await host.templateCard(decoded,id,signal,ctx);
-          });
-        });
-      if (!row.conflict && !row.pending && (r.cached || sync.online) && localName())
-        item('copy','Создать копию на устройстве',() => {
-          const id = host.current();
-          if (!confirm('Создать независимую копию в проекте «'+localName()+'»?')) return;
-          void perform(row,'Копируем…',async (ctx,signal) => {
-            const decoded = await ctx.library.source(r.projectId,r.docId,r.revisionId,{cancel:signal});
-            await host.copy(decoded,id,signal,() => {});
-            host.finishCopies();
-          });
-        });
-      if (sync.online && r.cached && !row.outdated && !row.pinned && !row.pending && !row.attention)
-        item('device','Освободить место',() => {
-          if (confirm('Убрать копию с устройства? Документ останется в Google Drive.')) void cache(true);
-        });
+      if (!row.busy) {
+        divider();
+        item('save','Экспорт',() => details(row,anchor,card,true),'ws-export').setAttribute('aria-label','Экспорт');
+        if (row.cloud && row.device) store('device','Удалить с устройства',() => removeDocument(row,'device'));
+        if (row.cloud && row.device) store('cloud','Удалить из облака',() => removeDocument(row,'detach'));
+        if (storage.length) { divider(); storage.forEach(add => add()); }
+        if (row.cloud || !row.linked && !r) {
+          divider();
+          item('trash',row.cloud ? row.device ? 'Удалить везде' : 'Удалить из облака' : 'Удалить с устройства',
+            () => removeDocument(row,'delete'),'ws-danger').dataset.projectact = 'delete';
+        }
+      }
     }
     item('close','Закрыть',() => {});
     menu.showModal();
+    info.querySelector('button')?.focus();
+    menu.scrollTop = 0;
     const box = anchor.getBoundingClientRect();
     menu.style.left = Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,box.right-menu.offsetWidth))+'px';
     menu.style.top = Math.max(8,Math.min(innerHeight-menu.offsetHeight-8,box.bottom+4))+'px';
@@ -322,7 +467,13 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     const selected = projects.get(project);
     const rows = sync.rows();
     status(rows);
+    const scroll = chooser.scrollLeft;
     chooser.replaceChildren();
+    const byProject = new Map();
+    for (const row of rows) {
+      if (!byProject.has(row.projectId)) byProject.set(row.projectId,[]);
+      byProject.get(row.projectId).push(row);
+    }
     for (const p of [{id:null,name:'Все проекты'},...distinguish([...projects.values()],'name')]) {
       const title = p.name+(p.position ? ' · '+p.position : '');
       const choice = button(!p.id ? 'grid' : p.remote ? 'cloud' : 'folder',title,() => {
@@ -330,25 +481,47 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
         search.value = '';
         host.select(p.remote ? null : p.id);
       },'project-choice');
+      const cover = node('span',null,'project-choice-cover');
+      const caption = choice.querySelector('span');
+      caption.className = 'project-choice-name';
+      cover.append(choice.querySelector('svg'));
+      choice.prepend(cover);
       if (p.cover) {
         const image = node('img');
+        image.loading = 'lazy';
         image.alt = '';
         image.src = p.cover;
         choice.querySelector('svg').replaceWith(image);
+      }
+      if (p.id && ctx) {
+        const docs = byProject.get(p.id) || [];
+        const remote = ctx.projects.get(p.id);
+        const state = remote?.ambiguous || remote?.missingRemote || docs.some(r => r.attention) ? 'error' :
+          docs.some(r => r.busy || r.pending) ? 'pending' : docs.some(r => r.cloud) || remote ?
+          docs.length && docs.every(r => r.cloud && r.device) ? 'both' : 'cloud' : 'local';
+        const badge = node('span',null,'ws-project-badge ws-'+state);
+        badge.title = state === 'cloud' ? 'Проект в Drive · '+number(docs.filter(d => d.cloud).length)+' в облаке' : labels[state];
+        badge.innerHTML = icon(symbols[state]);
+        choice.title += ' · '+badge.title;
+        choice.append(badge);
       }
       choice.classList.toggle('active',p.id === project);
       choice.setAttribute('aria-current',String(p.id === project));
       chooser.append(choice);
     }
+    chooser.scrollLeft = scroll;
     if (project !== shownProject) {
       shownProject = project;
       requestAnimationFrame(revealProject);
     }
     const heading = hub.querySelector('.project-hub-heading');
-    heading.hidden = !selected || selected.remote;
+    heading.hidden = !selected;
+    $('#projectRenameBtn').hidden = $('#projectCoverBtn').hidden = !!selected?.remote;
     const headingName = $('#activeProjectName');
     if (selected && headingName) headingName.textContent = selected.name;
-    $('#projectDeleteBtn').hidden = rows.some(r => r.linked && r.projectId === project);
+    $('#projectDeleteBtn').onclick = () => selected && confirmProject(selected);
+    density.hidden = mode === 'list' || type === 'resource';
+    layout();
     const resource = type === 'resource';
     controls.classList.toggle('hidden',resource);
     const target = localName();
@@ -394,10 +567,18 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       frame.setAttribute('role','button');
       frame.setAttribute('aria-label','Открыть '+row.title+' · '+labels[row.status]);
       frame.dataset.projectact = 'open';
-      if (row.local) host.localCover(row.local,frame,mode === 'list' ? 120 : 260);
-      else {
-        frame.append(preview(row.remote,images));
-        frame.onclick = () => open(row);
+      const depth = Math.min(row.slideCount || 1,3);
+      if (!row.local) frame.onclick = () => open(row);
+      if (depth > 1) frame.classList.add('ws-stack');
+      for (let i=depth-1;i>=0;i--) {
+        const layer = node('span',null,'ws-layer');
+        layer.style.setProperty('--offset',i-(depth-1)/2);
+        layer.style.setProperty('--ratio',row.width/row.height);
+        frame.append(layer);
+        if (row.local) host.localCover(row.local,layer,mode === 'list' || i ? 256 : 640,i);
+        else if (!i) layer.append(preview(row.remote,images));
+        else if (row.remote.extraThumbs?.[i-1])
+          layer.append(preview({...row.remote,thumbFileId:row.remote.extraThumbs[i-1]},images));
       }
       if (row.slideCount > 1) {
         const series = node('span',null,'ws-series');
@@ -423,6 +604,11 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       more.setAttribute('aria-haspopup','dialog');
       const projectName = projects.get(row.projectId)?.name;
       meta.append(badge,node('span',project ? row.width+' × '+row.height : projectName,'ws-project'));
+      if (mode === 'list') {
+        badge.lastChild.textContent = ['local','both'].includes(row.status) ? labels[row.status] : label;
+        meta.append(node('span',date+' · '+row.width+' × '+row.height,'ws-dimensions'));
+        if (project) meta.querySelector('.ws-project').remove();
+      }
       card.append(frame,title,meta,more);
       card.oncontextmenu = e => { e.preventDefault(); details(row,more,card); };
       fragment.append(card);

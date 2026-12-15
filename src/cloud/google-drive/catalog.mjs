@@ -1,3 +1,4 @@
+import { sha256Hex } from '../../exchange/sha256.mjs';
 import { CLOUD_APP, decodeDocRevisionProperties, assertAppPropertiesBudget } from './documents.mjs';
 import { pages, createFolder, FOLDER_MIME, validId } from './transport.mjs';
 
@@ -104,13 +105,41 @@ export function resolveHeads(rows) {
   return rows;
 }
 
+// Only destructive operations pay for this extra scan. A thumbnail may
+// already exist while its source package is still being uploaded.
+export async function listProjectThumbs(op,projectId) {
+  if (!projectKey(projectId)) throw Error('Неверный ID проекта');
+  const q = [base,prop('kind','doc-thumb'),prop('projId',projectId)].join(' and ');
+  const thumbs = new Map();
+  await pages(op,{q,pageSize:1000},files => {
+    for (const file of files) {
+      const p = file.appProperties;
+      if (!file.trashed && validId(file.id) && p?.app === CLOUD_APP &&
+          p.kind === 'doc-thumb' && p.projId === projectId) thumbs.set(file.id,file);
+    }
+  });
+  return thumbs;
+}
+
 export async function scanCatalog(op, projectId) {
   if (!projectKey(projectId)) throw Error('Неверный ID проекта');
-  const q = [base, prop('kind','doc-rev'), prop('projId',projectId)].join(' and ');
+  const kinds = ['doc-rev','doc-stop','project-stop'].map(k => prop('kind',k)).join(' or ');
+  const q = [base, '('+kinds+')', prop('projId',projectId)].join(' and ');
+  const stops = new Map();
+  const projectStops = new Set();
   const revisions = new Map();
   let invalid = 0;
   await pages(op, { q, pageSize: 1000 }, files => {
     for (const file of files) {
+      const marker = file.appProperties;
+      if (marker?.app === CLOUD_APP && marker.projId === projectId && !file.trashed && validId(file.id)) {
+        if (marker.kind === 'project-stop') { projectStops.add(file.id); continue; }
+        if (marker.kind === 'doc-stop' && marker.docId) {
+          if (!stops.has(marker.docId)) stops.set(marker.docId,new Set());
+          stops.get(marker.docId).add(file.id);
+          continue;
+        }
+      }
       const r = decodeDocRevisionProperties(file);
       const p = file?.appProperties;
       if (!r || r.projectId !== projectId || !['0','1'].includes(p.deleted) ||
@@ -126,5 +155,15 @@ export async function scanCatalog(op, projectId) {
     }
   });
   op.check();
-  return { rows: [...revisions.values()], invalid };
+  // A new root must acknowledge every previous retirement. An old outbox
+  // cannot do this, even if its first upload never received a receipt.
+  const retired = projectStops.size > 0;
+  const epochs = new Map([...stops].map(([id,ids]) => [id,epochFor(ids)]));
+  for (const row of revisions.values())
+    if (retired || row.epoch !== (epochs.get(row.docId) || '')) row.deleted = true;
+  return { rows: [...revisions.values()], invalid, epochs, retired, stops, projectStops };
+}
+
+export function epochFor(ids) {
+  return sha256Hex(new TextEncoder().encode(JSON.stringify([...ids].sort())));
 }

@@ -256,7 +256,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
           preview,fonts:dependencies.fonts,shapeCatalog:shapeSections(dependencies.shapeCatalogEntries),
           limits:host.limits(),parentRevisionId});
         for (const note of packed.warnings) warnings.add(note);
-        return packed;
+        return emergency ? packed : host.derivatives(packed,doc,cover => substitute(cover,resources.aliases));
       }
       function render() {
         if (active !== session) return;
@@ -350,14 +350,21 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
     const cover = host.cover(doc);
     const resources = await prepare({doc:cover,dependencies},new Set());
     try {
-      return await packDocumentPackage({doc,project:{id:doc.projectId,name:project.name},
+      return await host.derivatives(await packDocumentPackage({doc,project:{id:doc.projectId,name:project.name},
         fonts:dependencies.fonts,shapeCatalog:shapeSections(dependencies.shapeCatalogEntries),
-        preview:await host.preview(cover),limits:host.limits(),parentRevisionId});
+        preview:await host.preview(cover),limits:host.limits(),parentRevisionId}),doc,c => substitute(c,resources.aliases));
     } finally { resources.dispose(); }
   }
   function owns(ctx,row) {
     const key = JSON.stringify([ctx.clientId,ctx.accountId,row.projectId,row.docId]);
     return [...sessions.values()].some(session => session.key === key);
   }
-  return {open,packDraft,owns,has:() => !!sessions.size,changed() { for (const session of sessions.values()) session.changed(); }};
+  async function exportCopy(format,data,name,signal) {
+    const resources = format === 'png' && await prepare(data,new Set());
+    try {
+      signal.throwIfAborted();
+      await host.exportSnapshot(format,data.doc,name,data,resources?.dispose);
+    } catch (error) { resources?.dispose?.(); throw error; }
+  }
+  return {open,packDraft,owns,exportCopy,has:() => !!sessions.size,changed() { for (const session of sessions.values()) session.changed(); }};
 }

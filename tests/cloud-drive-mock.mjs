@@ -13,8 +13,14 @@ export function mockDrive() {
       const failure = drive.fault?.(call,q);
       if (failure) return failure;
       if (id === 'generateIds') return Response.json({ids:Array.from({length:+q.get('count')},()=> 'id-'+ ++seq)});
+      if (method === 'PATCH') {
+        const f = files.get(id);
+        if (!f) return Response.json({},{status:404});
+        Object.assign(f,JSON.parse(body));
+        return Response.json(f);
+      }
       if (method === 'POST') {
-        const data = JSON.parse(body);
+        const data = {...JSON.parse(body),ownedByMe:true};
         if (files.has(data.id)) return Response.json({},{status:409});
         if (!q.has('uploadType')) {
           files.set(data.id,data);
@@ -35,8 +41,9 @@ export function mockDrive() {
         call.catalog = query.includes('doc-rev');
         const match = [...query.matchAll(/key='([^']+)' and value='([^']+)'/g)];
         const rows = [...files.values()].filter(f => !f.trashed &&
-          (call.catalog || f.mimeType === FOLDER_MIME) &&
-          match.every(([,k,v]) => f.appProperties[k] === v));
+          (!query.includes('mimeType =') || f.mimeType === FOLDER_MIME) &&
+          (!call.catalog || ['doc-rev','doc-stop','project-stop'].includes(f.appProperties?.kind)) &&
+          match.every(([,k,v]) => call.catalog && k==='kind' || f.appProperties?.[k] === v));
         const start = Number(q.get('pageToken')), end = start+Math.min(drive.pageSize,Number(q.get('pageSize')));
         const json = JSON.stringify({files:rows.slice(start,end),nextPageToken:end < rows.length ? String(end) : undefined});
         call.bytes = Buffer.byteLength(json);

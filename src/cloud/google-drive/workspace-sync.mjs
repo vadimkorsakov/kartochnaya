@@ -1,5 +1,6 @@
+import { changeStorage, checkProjectRemoval } from './lifecycle.mjs';
 import { createCloudLibrary } from './library.mjs';
-import { signature, writeLinked, protectsOriginal } from './linked-local.mjs';
+import { signature, writeLinked, protectsOriginal, deviceOnlyIds } from './linked-local.mjs';
 import { keyFor, unifiedRows } from './unified-model.mjs';
 import { advice } from './library-feedback.mjs';
 import { packDocumentPackage } from '../package.mjs';
@@ -88,18 +89,23 @@ export function workspaceSync(manager,host,editor,update) {
   }
   async function refresh(remote = true,resume = false) {
     const ctx = current;
-    if (!ctx) return;
+    if (!ctx || ctx.removing) return;
     const scan = ++ctx.scan;
     ctx.loading = true;
     ctx.warning = '';
     update();
     try {
+      ctx.removals = await ctx.library.removals();
       const cached = await ctx.library.cachedProjects();
       const localIds = host.projectList().map(p => p.id);
-      for (const p of cached) ctx.projects.set(p.projectId,p);
-      for (const id of new Set([...localIds,...ctx.projects.keys()])) {
+      for (const p of cached) if (!p.retired) ctx.projects.set(p.projectId,p);
+      for (const id of new Set([...localIds,...ctx.projects.keys(),...cached.map(p => p.projectId)])) {
         if (ctx !== current || scan !== ctx.scan) return;
         await readProject(ctx,id,false);
+        if (!ctx.projects.has(id) && ctx.catalog.get(id)?.some(r => r.cached || r.work)) {
+          const prior = cached.find(p => p.projectId === id);
+          if (prior) ctx.projects.set(id,prior);
+        }
       }
       if (ctx !== current || scan !== ctx.scan) return;
       update();
@@ -108,8 +114,9 @@ export function workspaceSync(manager,host,editor,update) {
         for (const p of projects) {
           if (ctx !== current || scan !== ctx.scan) return;
           ctx.projects.set(p.projectId,p);
-          if (!p.missingRemote) await readProject(ctx,p.projectId,true);
-          if (p.missingRemote || p.ambiguous) ctx.warning = 'Проверь папки проекта в Google Drive.';
+          if (!p.missingRemote || p.retired) await readProject(ctx,p.projectId,true);
+          if (p.retired && !ctx.catalog.get(p.projectId)?.some(r => r.cached || r.work)) ctx.projects.delete(p.projectId);
+          if (p.missingRemote && !p.retired || p.ambiguous) ctx.warning = 'Проверь папки проекта в Google Drive.';
         }
       }
     } catch (error) { ctx.warning = advice(error); }
@@ -118,7 +125,8 @@ export function workspaceSync(manager,host,editor,update) {
         ctx.loading = false;
         update();
         if (resume && connected(ctx)) for (const row of rows()) {
-          if (!row.pending || row.changed || row.conflict) continue;
+          if (!row.pending || row.changed || row.conflict || ctx.removals?.some(p =>
+            p.projectId === row.projectId && (p.mode === 'project' || p.ids.includes(row.docId)))) continue;
           if (row.local && row.linked) schedule(ctx,row.local,0);
           else if (!row.local && !editor.owns(ctx,row)) enqueue(ctx,row,true);
         }
@@ -163,7 +171,7 @@ export function workspaceSync(manager,host,editor,update) {
     const key = draft ? doc.key : keyOf(doc);
     clearTimeout(ctx.timers.get(key));
     ctx.queue = ctx.queue.then(async () => {
-      if (!connected(ctx) || !host.canWrite() || !ctx.states.get(key)?.dirty) return;
+      if (!connected(ctx) || ctx.removing || !host.canWrite() || !ctx.states.get(key)?.dirty) return;
       if (draft && editor.owns(ctx,doc)) return;
       const work = ctx.library.workingCopy(doc.projectId,draft ? doc.docId : doc.id);
       ctx.busy.set(key,'Отправка в облако…');
@@ -174,11 +182,13 @@ export function workspaceSync(manager,host,editor,update) {
           (snapshot,parent) => editor.packDraft(snapshot,parent,ctx.projects.get(doc.projectId)) :
           async ({doc},parentRevisionId) => {
           const preview = await host.preview(host.cover(doc));
-          return packDocumentPackage({doc,project:{id:doc.projectId,name:name(doc.projectId)},
+          return host.derivatives(await packDocumentPackage({doc,project:{id:doc.projectId,name:name(doc.projectId)},
             fonts:host.fonts().filter(f => !isSystemFont(f.family)),shapeCatalog:host.shapes(),
-            limits:host.limits(),preview,parentRevisionId});
+            limits:host.limits(),preview,parentRevisionId}),doc);
         },!draft);
         if (ctx !== current) return;
+        if (!ctx.projects.has(doc.projectId))
+          for (const project of await ctx.library.cachedProjects()) ctx.projects.set(project.projectId,project);
         await readProject(ctx,doc.projectId,false);
         if (next.dirty) enqueue(ctx,doc,draft);
       } catch (error) {
@@ -191,14 +201,14 @@ export function workspaceSync(manager,host,editor,update) {
     });
     return ctx.queue;
   }
-  async function attach(docs) {
+  async function attach(docs,explicit = true) {
     const ctx = current;
     if (!ctx || !host.canWrite()) return;
     for (const doc of docs) {
       if (ctx !== current || !host.canWrite()) break;
       const key = keyOf(doc);
       try {
-        const state = await writeLinked(host.db(),ctx,doc,{attach:true,write:false,signal:ctx.controller.signal});
+        const state = await writeLinked(host.db(),ctx,doc,{attach:true,explicit,write:false,signal:ctx.controller.signal});
         ctx.states.set(key,state);
         ctx.errors.delete(key);
         schedule(ctx,doc,0);
@@ -211,7 +221,41 @@ export function workspaceSync(manager,host,editor,update) {
     if (!state?.linked || signature(doc) !== state.digest) return attach([doc]);
     return enqueue(ctx,doc);
   }
-  return {rows,select,changed,refresh,created,write,attach,retry,readProject,
+  async function remove(options) {
+    const ctx = current;
+    if (ctx?.loading || ctx?.removing || editor.has() || ctx?.busy.size)
+      throw Object.assign(Error('Закрой вкладки Drive и дождись завершения синхронизации.'),{userMessage:true});
+    const {projectId,mode} = options;
+    let project = ctx?.projects.get(projectId);
+    if (ctx) { ctx.removing = true; ctx.scan++; }
+    try {
+      await host.exclusive(options,async () => {
+        await ctx?.queue;
+        if (ctx !== current || !host.canWrite()) throw Error('Аккаунт изменился');
+        if (ctx && !project) project = (await ctx.library.cachedProjects()).find(p => p.projectId === projectId);
+        const args = {...options,folderId:project?.folderId,
+          localProject:host.projectList().find(p => p.id === projectId),
+          materialize:(data,detach,check) => host.materialize(data,project,detach,check)};
+        const result = ctx ? await ctx.library.changeStorage(args) :
+          await changeStorage({...args,scope:{},check:() => { if (current) throw Error(); },db:host.db()});
+        host.removed(result);
+        if (!ctx) return;
+        ctx.catalog.delete(projectId);
+        if (mode === 'project') ctx.projects.delete(projectId);
+        for (const id of result.plan.ids) {
+          const key = keyFor(projectId,id);
+          clearTimeout(ctx.timers.get(key));
+          for (const map of [ctx.states,ctx.errors,ctx.busy,ctx.timers,ctx.conflicts]) map.delete(key);
+        }
+      });
+    } finally {
+      if (ctx) ctx.removing = false;
+      if (ctx === current) { await refresh(false,true); update(); }
+    }
+  }
+  return {remove,rows,select,changed,refresh,created,write,attach,retry,readProject,
+    deviceOnlyIds:id => deviceOnlyIds(host.db(),id),
+    checkDeletion:(id,docs) => checkProjectRemoval(host.db(),current || {},id,host.projectList().find(p => p.id === id),docs),
     retryDraft:row => enqueue(current,row,true),
     disconnect(id) { if (id === choice.accountId) select(''); },
     protect:doc => !!current?.states.get(keyOf(doc))?.linked,

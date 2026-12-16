@@ -100,6 +100,7 @@ async function createDevice(browser, drive, {
   const errors = [];
   page.on('pageerror', err => errors.push(`pageerror: ${err.message}`));
   page.on('console', msg => {
+    if (msg.text().includes('test-memory-value')) errors.push('OAuth token logged');
     const optionalFavicon = msg.location().url.endsWith('/favicon.ico') && msg.text().includes('404');
     const allowed = allowConsole.some(pattern => pattern instanceof RegExp ? pattern.test(msg.text()) : msg.text().includes(pattern));
     if (msg.type() === 'error' && !optionalFavicon && !allowed) errors.push(`console: ${msg.text()}`);
@@ -110,7 +111,9 @@ async function createDevice(browser, drive, {
   }, pollMs);
   await context.route('https://accounts.google.com/gsi/client', route => route.fulfill({
     contentType: 'text/javascript',
-    body: `window.google={accounts:{oauth2:{initTokenClient(c){return {requestAccessToken(){
+    body: `window.google={accounts:{oauth2:{initTokenClient(c){return {requestAccessToken(options){
+      (window.oauthRequests ||= []).push({prompt:options.prompt,hint:c.login_hint,active:navigator.userActivation.isActive});
+      if (window.cancelLogin) return c.error_callback({type:'popup_closed'});
       c.callback({access_token:'test-memory-value',scope:c.scope,expires_in:3600})
     }}}}}}`,
   }));
@@ -1854,4 +1857,276 @@ test('C51 final • failure before marker restores card, interrupted trash resum
     await expect(center).not.toContainText('Продолжить удаление');
     expect([...drive.files.values()].filter(f=>!f.trashed && f.appProperties?.kind==='doc-thumb')).toHaveLength(3);
   } finally {await dev.close();}
+});
+
+test('C6 • offline intent, temporary packages, busy tabs, device settings and verified cleanup',async ({browser})=>{
+  test.setTimeout(90000);
+  const drive = await studioLibrary(browser);
+  const device = await createDevice(browser,drive);
+  const {page} = device;
+  page.setDefaultTimeout(11000);
+  const shot = name=>captureC5(page,process.env.C6_CAPTURE,name);
+  const panel = page.locator('#deviceStorage');
+  const media = ()=>drive.calls.filter(c=>c.media && c.kind==='doc-rev').length;
+  async function batch(label) {
+    await page.click('.ws-select');
+    await selectBar(page).getByText('Выбрать все').click();
+    await chooseAction(page,label);
+    await approveBatch(page);
+    await page.click('#workspaceTasks');
+    await expect(page.locator('#workspaceOperations article').first()).toContainText('Готово 4 · Пропущено 1 · Ошибок 0');
+    await page.keyboard.press('Escape');
+  }
+  let release;
+  try {
+    await device.connect({auto:false});
+    await waitCloud(page);
+    await batch('Сохранить на устройстве');
+    await batch('Разрешить автоматическую очистку');
+    await expect(page.locator('[data-storage=both]')).toHaveCount(4);
+    await card(page,'Джаз').locator('.ws-more').click();
+    await shot('07-menu');
+    await action(page,'Сохранить на устройстве');
+    await expect(card(page,'Джаз')).toHaveAttribute('data-storage','pinned');
+    for (const title of ['Киновечера','Летняя школа']) {
+      await card(page,title).locator('.project-thumb').click();
+      await expect(page.locator('#app')).toBeVisible();
+      await home(page);
+    }
+    const before = media();
+    await page.click('.ws-shortcut');
+    await expect(panel.locator('header strong')).toContainText('≈');
+    await page.selectOption('#cacheLimit','500');
+    await expect(page.locator('#cacheAuto')).not.toBeChecked();
+    page.once('dialog',d=>d.accept());
+    await page.check('#cacheAuto');
+    await panel.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await shot('01-desktop');
+    for (const width of [360,390]) {
+      await page.setViewportSize({width,height:844});
+      await panel.evaluate(el=>el.scrollIntoView({block:'center'}));
+      expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+      await shot('02-mobile-'+width);
+    }
+    await page.setViewportSize({width:1280,height:900});
+    await panel.locator('summary').click();
+    await panel.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await expect(panel).toContainText('Документ открыт или занят');
+    await shot('03-details');
+    await panel.locator('summary').click();
+    await page.click('#clearCache');
+    const dialog = page.locator('#cacheConfirm');
+    await expect(dialog).toContainText('документов 1');
+    await shot('04-confirm');
+    expect(media()).toBe(before);
+    const raw = drive.request;
+    const gate = new Promise(resolve=>release=resolve);
+    drive.request = async(url,opts)=>{
+      if (opts.method==='GET' && /\/files\/[^/?]+\?/.test(url)) await gate;
+      return raw(url,opts);
+    };
+    await dialog.locator('.primary').click();
+    await page.click('#workspaceTasks');
+    await expect(page.locator('#workspaceOperations')).toContainText('Очистка кэша');
+    await shot('05-progress');
+    await page.keyboard.press('Escape');
+    await workspace(page);
+    await page.fill('#cardSearch','Джаз');
+    await expect(tiles(page)).toHaveCount(1);
+    await page.fill('#cardSearch','');
+    release();
+    await expect(card(page,'Зелёный')).toHaveAttribute('data-storage','cloud');
+    expect(media()).toBe(before);
+    await page.click('.ws-shortcut');
+    await expect(panel.locator('[role=status]')).toContainText('документов 1');
+    await panel.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await shot('06-after');
+    await page.click('#clearCache');
+    await expect(dialog.locator('.primary')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.selectOption('#cacheLimit','custom');
+    await page.fill('#customLimit input','0.05');
+    await page.locator('#customLimit input').blur();
+    await expect(panel).toContainText('Лимит пока недостижим');
+    await panel.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await shot('08-protected');
+    await page.selectOption('#cacheLimit','500');
+    await workspace(page);
+    await card(page,'Зелёный').locator('.project-thumb').click();
+    await expect(page.locator('#app')).toBeVisible();
+    expect(media()).toBe(before+1);
+    await page.reload();
+    await page.click('.ws-shortcut');
+    await expect(page.locator('#cacheLimit')).toHaveValue('500');
+    await expect(page.locator('#cacheAuto')).toBeChecked();
+    await page.uncheck('#cacheAuto');
+  } finally { release?.(); await device.close(); }
+});
+
+test('C6 • automatic budget rechecks Drive and reports partial failure',async ({browser})=>{
+  const drive = await studioLibrary(browser);
+  const device = await createDevice(browser,drive);
+  const {page} = device;
+  try {
+    await device.connect({auto:false});
+    await waitCloud(page);
+    for (const name of ['Джаз','Зелёный']) {
+      for (const label of ['Сохранить на устройстве','Разрешить автоматическую очистку']) {
+        await card(page,name).locator('.ws-more').click();
+        await action(page,label);
+        await expect(card(page,name)).toHaveAttribute('data-storage',label.startsWith('Сохранить')?'pinned':'both');
+      }
+    }
+    const files = [...drive.files.values()].filter(f=>f.appProperties.kind==='doc-rev');
+    const jazz = files.find(f=>f.appProperties.title.includes('Джаз'));
+    const checksum = jazz.sha256Checksum;
+    jazz.sha256Checksum = '0'.repeat(64);
+    await page.click('.ws-shortcut');
+    await page.selectOption('#cacheLimit','custom');
+    await page.fill('#customLimit input','0.01');
+    await page.locator('#customLimit input').blur();
+    await expect(page.locator('#cacheAuto')).not.toBeChecked();
+    page.once('dialog',d=>d.accept());
+    await page.check('#cacheAuto');
+    await expect(page.locator('#deviceStorage [role=status]')).toContainText('Не удалось проверить · 1',{timeout:15000});
+    await page.click('#workspaceTasks');
+    await expect(page.locator('#workspaceOperations article').first()).toContainText('Готово 1 · Пропущено 0 · Ошибок 1');
+    await page.keyboard.press('Escape');
+    await page.uncheck('#cacheAuto');
+    jazz.sha256Checksum = checksum;
+    await workspace(page);
+    await expect(card(page,'Джаз')).toHaveAttribute('data-storage','both');
+    await expect(card(page,'Зелёный')).toHaveAttribute('data-storage','cloud');
+    await page.click('.ws-shortcut');
+    page.once('dialog',d=>d.accept());
+    await page.check('#cacheAuto');
+    await expect(page.locator('#deviceStorage .storage-controls span')).toHaveText('Можно освободить до 0 Б',{timeout:15000});
+    await workspace(page);
+    await waitCloud(page);
+  } finally { await device.close(); }
+});
+
+test('C6 • recovery after reload with cached documents and unchanged catalog',async ({browser})=>{
+  const drive = await studioLibrary(browser);
+  const dev = await createDevice(browser,drive);
+  const {page} = dev;
+  try {
+    await dev.connect({auto:false});
+    await waitCloud(page);
+    for (const name of ['Джаз','Зелёный']) {
+      await card(page,name).locator('.project-thumb').click();
+      await expect(status(page)).toBeVisible();
+      await home(page);
+    }
+    await page.reload();
+    await expect(page.locator('.ws-notice')).toContainText('Подключи Google Drive');
+    await page.click('.ws-shortcut');
+    await page.click('#workspaceManage');
+    await page.click('#driveAdd');
+    await page.click('#driveConnect');
+    await expect(page.locator('#driveAccounts')).toContainText('Подключён');
+    await page.click('#googleDriveDialog [data-backup-close]');
+    await workspace(page);
+    await expect(page.locator('.home-sidebar-bottom')).toContainText('Drive подключён');
+    await expect(page.locator('.ws-notice')).toBeHidden();
+    await page.click('#workspaceRefresh');
+    await expect(page.locator('#workspaceRefresh')).toBeEnabled();
+    await expect(page.locator('.ws-notice')).toBeHidden();
+    await page.click('.ws-shortcut');
+    await expect(page.locator('#deviceStorage header strong')).toContainText('Б');
+    await expect(page.locator('#deviceStorage [role=status]')).not.toContainText('подключи Google Drive');
+  } finally { await dev.close(); }
+});
+
+test('C6 • mobile reconnect, cancellation, unchanged Changes, cache budget, 401 and permission recovery',async ({browser})=>{
+  const drive = await studioLibrary(browser);
+  const account = {permissionId:'c6',displayName:'Studio',emailAddress:'studio@example.invalid'};
+  const dev = await createDevice(browser,drive,{account,viewport:{width:360,height:800},isMobile:true,hasTouch:true,
+    allowConsole:[/401 \(Unauthorized\)/,/403 \(Forbidden\)/]});
+  const {page} = dev, notice = page.locator('.ws-notice');
+  const reconnect = notice.getByRole('button',{name:'Восстановить подключение'});
+  const requests = () => page.evaluate(()=>window.oauthRequests || []);
+  const connected = async () => {
+    await expect(page.locator('.home-sidebar-bottom')).toContainText('Drive подключён');
+    await expect(notice).toBeHidden();
+  };
+  try {
+    await dev.connect({auto:false});
+    await waitCloud(page);
+    expect(await requests()).toEqual([{prompt:'select_account',active:true}]);
+    for (const label of ['Сохранить на устройстве','Разрешить автоматическую очистку']) {
+      await card(page,'Джаз').locator('.ws-more').click();
+      await action(page,label);
+      await expect(card(page,'Джаз')).toHaveAttribute('data-storage',label.startsWith('Сохранить')?'pinned':'both');
+    }
+    await page.reload();
+    await expect(reconnect).toBeVisible();
+    expect(await requests()).toEqual([]);
+    expect(await notice.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await page.click('.ws-shortcut');
+    await expect(page.locator('#deviceStorage [role=status]')).toContainText('подключи Google Drive');
+    await page.selectOption('#cacheLimit','custom');
+    await page.fill('#customLimit input','0.01');
+    await page.locator('#customLimit input').blur();
+    page.once('dialog',d=>d.accept());
+    await page.check('#cacheAuto');
+    await workspace(page);
+    await page.evaluate(()=>window.cancelLogin=true);
+    await reconnect.tap();
+    await expect(notice).toContainText('закрыто');
+    await expect(card(page,'Джаз')).toHaveAttribute('data-storage','both');
+    await page.evaluate(()=>window.cancelLogin=false);
+    const before = drive.calls.length;
+    await reconnect.tap();
+    await connected();
+    expect(await requests()).toEqual(Array(2).fill({prompt:'',hint:account.emailAddress,active:true}));
+    expect(drive.calls.slice(before).some(c=>c.id==='changes')).toBe(true);
+    await expect(card(page,'Джаз')).toHaveAttribute('data-storage','cloud',{timeout:15000});
+    for (const status of [401,403]) {
+      drive.fault = c=>c.id==='changes'?Response.json({error:{errors:[{reason:'insufficientPermissions'}]}},{status}):null;
+      await page.click('#workspaceRefresh');
+      await expect(notice).toContainText(status===401?'Срок доступа истёк':'Недостаточно разрешений');
+      drive.fault = null;
+      await reconnect.tap();
+      await connected();
+    }
+    await dev.context.setOffline(true);
+    await expect(notice).toContainText('Нет сети');
+    await dev.context.setOffline(false);
+    await connected();
+    await page.evaluate(()=>{
+      window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+      window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await connected();
+    expect(await requests()).toHaveLength(4);
+  } finally { await dev.close(); }
+});
+
+test('C6 • foreground after expiry keeps a queued rename until explicit reconnect',async ({browser})=>{
+  const drive = await studioLibrary(browser);
+  const dev = await createDevice(browser,drive);
+  const {page} = dev;
+  try {
+    await page.clock.install();
+    await dev.connect({auto:false});
+    await waitCloud(page);
+    await dev.context.setOffline(true);
+    await card(page,'Джаз').locator('.project-title').dblclick();
+    await page.fill('.project-title-edit','Концерт квартета');
+    await page.press('.project-title-edit','Enter');
+    await expect(card(page,'Концерт квартета')).toHaveAttribute('data-storage','pending');
+    // Simulate a suspended PWA whose timeout has not fired.
+    await page.clock.setSystemTime(new Date(Date.now()+3700000));
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await dev.context.setOffline(false);
+    await expect(page.locator('.ws-notice')).toContainText('Срок доступа истёк');
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    expect(await page.evaluate(()=>window.oauthRequests.length)).toBe(1);
+    await page.getByRole('button',{name:'Восстановить подключение'}).click();
+    await expect(card(page,'Концерт квартета')).toHaveAttribute('data-storage','cloud',{timeout:15000});
+    expect([...drive.files.values()].filter(f=>f.appProperties.kind==='doc-meta')).toHaveLength(1);
+    expect(await page.evaluate(()=>window.oauthRequests.length)).toBe(2);
+  } finally { await dev.close(); }
 });

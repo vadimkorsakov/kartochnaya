@@ -202,7 +202,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     return {...row,cached:!!key};
   }
 
-  async function source(projectId,docId,revisionId,{ cacheOnly = false, cancel } = {}) {
+  async function source(projectId,docId,revisionId,{ cacheOnly = false, cancel, touchAccess = true } = {}) {
     const entry = await status(projectId,docId,revisionId);
     if (entry.sourceSizeBytes > limits.maxArchiveBytes) throw Error('Исходник превышает лимит устройства.');
     const local = await get(docs,projectId,docId,revisionId);
@@ -225,7 +225,8 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     cancel?.throwIfAborted();
     if (!local) {
       await put(docs,{projectId,docId,revisionId,sha256:result.packageSha256,bytes:result.bytes,...cacheInfo(result.bytes)});
-    } else {
+    }
+    if (touchAccess) {
       // Access statistics must never force a second write of a large package
       // or prevent recovery from a full storage device.
       await touch(catalog,[projectId,docId,revisionId]);
@@ -263,8 +264,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     }
     await verifyImage?.(item.bytes,item.mime);
     cancel?.throwIfAborted();
-    if (cached) await touch(thumbs,[thumbFileId,revisionId]);
-    else await put(thumbs,{...item,...cacheInfo(item.bytes)});
+    if (!cached) await put(thumbs,{...item,...cacheInfo(item.bytes)});
     return new Blob([item.bytes],{type:item.mime});
   }
 
@@ -319,7 +319,12 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   }
 
   // Detached exports never create a cache entry or open an editor session.
-  async function exportSource(entry,cancel) {
+  function exportSource(entry,cancel) {
+    const key = [...prefix,entry.projectId,entry.docId,'source'];
+    const read = () => readExport(entry,cancel);
+    return locks ? locks.request('karto-drive:'+JSON.stringify(key),{mode:'shared',signal:cancel},read) : read();
+  }
+  async function readExport(entry,cancel) {
     check();
     const {projectId,docId,revisionId} = entry;
     if (entry.clientId !== clientId || entry.accountId !== accountId) throw Error('Выбран другой аккаунт.');

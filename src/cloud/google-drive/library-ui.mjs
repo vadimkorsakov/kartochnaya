@@ -124,7 +124,14 @@ export function installLibrary({ manager, host, manage, download }) {
     if (!dialog.open) return;
     if (pickerKey !== key() || (context && manager.get(accountId) !== context.account)) { accounts(); return; }
     if (!context) return;
+    const session = context.library.connected() ? context.account.session : null;
+    const restored = session && session !== context.session;
+    context.session = session;
     controls();
+    if (restored && ['Projects','Current'].includes(screen)) {
+      if (!task) refresh();
+      else if (task.reading) task.rescan = true;
+    }
   }
   function warning() {
     const p = context.project;
@@ -158,8 +165,10 @@ export function installLibrary({ manager, host, manage, download }) {
         status === 'expired' ? 'Срок доступа истёк.' : 'Требуется вход в Google Drive.')+
         ' Доступны только сохранённые данные. ';
       const reconnect = node('button','Подключить Google Drive');
-      reconnect.onclick = ui('Manage').onclick;
-      reconnect.disabled = writing;
+      const {authorization,targetId} = manager.view();
+      if (targetId === accountId && authorization) session.textContent = authorization.message+' ';
+      reconnect.onclick = () => void manager.reconnect(accountId).catch(error => message(error.message,true));
+      reconnect.disabled = writing || !navigator.onLine || !!authorization?.busy || !!context.account.operation;
       session.append(reconnect);
     }
     if (!context.project) return;
@@ -213,7 +222,7 @@ export function installLibrary({ manager, host, manage, download }) {
     try {
       const library = createCloudLibrary({db:host.db(),manager,accountId,signal:controller.signal,
         limits:host.limits(),verifyImage:host.verifyImage});
-      context = {controller,account,library,project,key:JSON.stringify([clientId,id,project?.projectId])};
+      context = {controller,account,library,project,session:library.connected() ? account.session : null,key:JSON.stringify([clientId,id,project?.projectId])};
     } catch { accounts(); message('Хранилище недоступно. Закрой другие вкладки «Карточной» и перезагрузи страницу.',true); return; }
     const name = accountName(account);
     ui('Account').querySelector('span').textContent = name;
@@ -422,13 +431,14 @@ export function installLibrary({ manager, host, manage, download }) {
         } else {
           const pin = !row.work?.pinned;
           row.work = await work.pin(row,pin,signal);
+          sync.scheduleCache();
           if (pin && row.work.base.revisionId === row.revisionId) row.cached = true;
         }
         cached();
         source.querySelector('.cl-cached')?.remove();
         if (state.textContent) source.querySelector('.cl-info').append(node('small',state.textContent,'cl-cached'));
         message(remove ? 'Копия удалена с устройства. Документ остался в Drive.' :
-          row.work.pinned ? 'Файл проверен и закреплён. Доступен без интернета.' : 'Закрепление снято.');
+          row.work.pinned ? 'Файл проверен и сохранён офлайн. Доступен без интернета.' : 'Копия доступна до очистки кэша.');
       });
     }
     offline.onclick = () => cacheAction(false);
@@ -445,9 +455,9 @@ export function installLibrary({ manager, host, manage, download }) {
     const target = node('div');
     actions.append(choices,target);
     function cached() {
-      state.textContent = row.work?.pinned ? 'Закреплён · Доступен без интернета' :
+      state.textContent = row.work?.pinned ? 'Сохранён офлайн · Доступен без интернета' :
         row.cached ? 'Доступен без интернета · временный кэш' : '';
-      offline.textContent = row.work?.pinned ? 'Снять закрепление' : 'Хранить на устройстве';
+      offline.textContent = row.work?.pinned ? 'Разрешить автоматическую очистку' : 'Хранить на устройстве';
       if (!row.work?.pinned && !row.cached) offline.append(node('small','Сохранить для работы без интернета'));
       evict.hidden = !row.cached || !!row.work?.pinned || !!row.work?.dirty || !!row.work?.conflict || !!problem(row);
       offline.hidden = !!problem(row) && !row.work?.pinned;
@@ -472,6 +482,7 @@ export function installLibrary({ manager, host, manage, download }) {
     function use(action,p) {
       run(action === 'copy' ? 'Готовим независимую копию…' : 'Получаем и проверяем файл…',async (ctx,signal) => {
         const decoded = await ctx.library.source(row.projectId,row.docId,row.revisionId,{cancel:signal});
+        sync.scheduleCache();
         signal.throwIfAborted();
         if (!row.cached) {
           row.cached = true;
@@ -546,6 +557,7 @@ export function installLibrary({ manager, host, manage, download }) {
           let committed = false;
           try {
             const decoded = await ctx.library.source(row.projectId,row.docId,row.revisionId,{cancel:signal});
+            sync.scheduleCache();
             signal.throwIfAborted();
             row.cached = true;
             current.textContent = 'Добавляем в проект · '+label(row);

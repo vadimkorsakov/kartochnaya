@@ -151,10 +151,12 @@ export async function listProjectThumbs(op,projectId) {
   return thumbs;
 }
 
-export async function scanCatalog(op, projectId) {
+export async function scanCatalog(op, projectId, onlyDoc) {
   if (!projectKey(projectId)) throw Error('Неверный ID проекта');
   const kinds = ['doc-rev','doc-stop','project-stop'].map(k => prop('kind',k)).join(' or ');
-  const q = [base, '('+kinds+')', prop('projId',projectId)].join(' and ');
+  const target = onlyDoc && validId(onlyDoc)
+    ? " and ("+prop('docId',onlyDoc)+" or "+prop('kind','project-stop')+")" : '';
+  const q = [base, '('+kinds+')', prop('projId',projectId)].join(' and ') + target;
   const stops = new Map();
   const projectStops = new Set();
   const revisions = new Map();

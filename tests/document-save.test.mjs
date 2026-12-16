@@ -282,3 +282,21 @@ test('real save FIFO filters active range previews in root and slide, then publi
  const finish=h.api.flushSave();h.release();assert.equal(await old,true);assert.equal(await finish,true);
  stored=await h.read();assert.deepEqual(stored.elements,h.app.doc.elements);assert.deepEqual(stored.slides,h.app.doc.slides);
 });
+
+test('C6: a quota error leaves the edit live, the prior snapshot committed and a retry possible', async () => {
+  const h = await harness();
+  assert.equal(await h.api.saveDocumentSnapshot(A),true);
+  const write = h.ctx.dbOp;
+  let warning;
+  h.ctx.toast = text=>{ warning = text; };
+  h.ctx.dbOp = async ()=>{ throw new DOMException('Full','QuotaExceededError'); };
+  h.app.doc = structuredClone(B);
+  assert.equal(await h.api.saveDocumentSnapshot(B),false);
+  assert.deepEqual(h.app.doc,B);
+  assert.deepEqual(await h.read(),A);
+  assert.match(h.status.textContent,/Ошибка сохранения/);
+  assert.match(warning,/\.kartodoc.*кэш/);
+  h.ctx.dbOp = write;
+  assert.equal(await h.api.flushSave(),true);
+  assert.deepEqual(await h.read(),B);
+});

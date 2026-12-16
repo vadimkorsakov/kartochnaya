@@ -1058,7 +1058,14 @@ async function saveDocumentSnapshot(rec){
     if(!$('#homeExportPane')?.classList?.contains('hidden'))renderHomeExport();
    }
    return true;
-  }catch(error){if(state.generation===generation)state.error=error;return false}
+  }catch(error){
+   if(state.generation===generation){
+    state.error=error;
+    if(error?.name==='QuotaExceededError'||/storage quota|quota exceeded/i.test(error?.message||''))
+     toast('Недостаточно места. Не закрывай вкладку. Скачай .kartodoc и очисти кэш в настройках.');
+   }
+   return false
+  }
   finally{
    if(state.pending===pending)state.pending=null;
    if(app.doc?.id===rec.id)refreshSaveStatus();

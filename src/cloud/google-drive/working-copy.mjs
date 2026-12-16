@@ -1,7 +1,8 @@
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { signature } from './linked-local.mjs';
 import { metadata } from './transport.mjs';
-import { isRevisionAncestor } from './catalog.mjs';
+import { sha256Hex } from '../../exchange/sha256.mjs';
+import { scanCatalog, resolveHeads, isRevisionAncestor } from './catalog.mjs';
 import { assertRevision, decodeDocRevisionProperties, reserveRevision, saveRevision } from './documents.mjs';
 
 const store = 'cloud_docs';
@@ -186,34 +187,101 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
       return state;
     } finally { await close(); }
   }
-  async function evict(selected,cancel) {
+  async function evict(selected,cancel,allowed = () => true) {
     await lock();
     try {
-      if (state?.dirty || state?.pending || state?.conflict || state?.pinned || state?.error)
-        throw problem('Сначала сними закрепление и дождись подтверждения всех правок.');
-      const {head,history} = await versions(cancel);
-      assertRevision(head,selected);
-      if (selected.clientId !== prefix[0] || selected.accountId !== prefix[1] || !head.cached) throw conflict();
-      // Verify each cached source sequentially. Self-contained packages share
-      // no external blobs. Keep the current head until the last verification.
-      const cached = history.filter(r => r.cached && !r.head).concat(head);
-      let hash;
-      for (const row of cached) {
-        const decoded = await library.source(projectId,docId,row.revisionId,{cacheOnly:true,cancel});
-        hash = decoded.packageSha256;
-        const file = await remote(op => metadata(op,row.sourceFileId),cancel);
-        const actual = decodeDocRevisionProperties(file);
-        if (!actual || file.sha256Checksum !== hash) throw conflict();
-        assertRevision(actual,row);
-      }
-      check();
-      await update((old,table) => {
-        if (!canEvictLocalCopy(old,head,hash)) throw conflict();
-        for (const row of cached) table.delete([...scope,docId,row.revisionId]);
-        return null;
-      },cancel);
+      // Detached exports can run concurrently with an editor. Their short
+      // shared read lease is independent of the editor's lifetime lock.
+      const unlock = await acquire(locks,[...scope,docId,'source']);
+      try {
+        return await verifiedEviction(selected,cancel,allowed);
+      } finally { await unlock(); }
     } finally { await close(); }
   }
+
+  async function verifiedEviction(selected,cancel,allowed) {
+    function guard(current) {
+      check();
+      cancel?.throwIfAborted();
+      if (!library.connected() || globalThis.navigator?.onLine === false || !allowed(current)) throw busy();
+    }
+    guard();
+    if (selected.clientId !== prefix[0] || selected.accountId !== prefix[1] ||
+        selected.projectId !== projectId || selected.docId !== docId) throw conflict();
+    const history = await runStoreRequest(db,'cloud_catalog','readonly',s=>s.getAll(range([...scope,docId])));
+    const head = headOf(history);
+    assertRevision(head,selected);
+    guard(head);
+    if (!canEvictLocalCopy(state,head,head.sourceSha256)) throw conflict();
+    const keys = await runStoreRequest(db,store,'readonly',s=>s.getAllKeys(range([...scope,docId])));
+    const ids = new Set(keys.map(k=>k[4]).filter(Boolean));
+    const cached = history.filter(r=>ids.has(r.revisionId)).sort((a,b)=>Number(a.head)-Number(b.head));
+    if (!ids.has(head.revisionId) || cached.length !== ids.size) throw conflict();
+    let hash;
+    for (const row of cached) {
+      guard();
+      const decoded = await library.source(projectId,docId,row.revisionId,{cacheOnly:true,cancel,touchAccess:false});
+      hash = decoded.packageSha256;
+      const file = await remote(op => metadata(op,row.sourceFileId),cancel);
+      const actual = decodeDocRevisionProperties(file);
+      if (!actual || file.sha256Checksum !== hash) throw conflict();
+      assertRevision(actual,row);
+    }
+    // Re-read ancestry and stop markers after validating the individual files.
+    const scan = await remote(op => scanCatalog(op,projectId,docId),cancel);
+    const live = resolveHeads(scan.rows.filter(r=>r.docId === docId));
+    assertRevision(headOf(live,scan.invalid || scan.retired),head);
+    const revisions = new Map(live.map(r=>[r.revisionId,r]));
+    for (const row of cached) assertRevision(revisions.get(row.revisionId),row);
+    let failure, freed = 0;
+    await runStoreTransaction(db,[store,'cloud_catalog','docs'],'readwrite',access=>{
+      const table = access(store);
+      const verify = fn => () => {
+        try { guard(); fn(); }
+        catch (error) { failure = error; table.transaction.abort(); }
+      };
+      const old = table.get(key('state'));
+      const title = table.get(key('title'));
+      const project = table.get([...scope,['project'],'']);
+      const receipt = table.get([...scope,docId,'']);
+      const blockers = ['draft','outbox','local','removal'].map(tag=>table.getKey(key(tag)));
+      blockers.push(table.getKey([...scope,['removal'],'']),
+        table.getKey(IDBKeyRange.bound([...scope,['resolution',docId]],[...scope,['resolution',docId,[]]])));
+      const original = access('docs').get(docId);
+      const entries = access('cloud_catalog').getAll(range([...scope,docId]));
+      const packages = table.getAllKeys(range([...scope,docId]));
+      packages.onsuccess = verify(()=>{
+        const work = old.result?.value, name = title.result?.value;
+        const latest = headOf(entries.result);
+        assertRevision(latest,head);
+        if (old.result && !work || title.result && !name || !canEvictLocalCopy(work,latest,hash) ||
+            work?.lastAccessedAt !== state?.lastAccessedAt ||
+            latest.lastAccessedAt !== head.lastAccessedAt || original.result?.projectId === projectId ||
+            blockers.some(r=>r.result) || project.result?.pending || name?.pending || name?.flight || name?.conflict ||
+            receipt.result && !receipt.result.confirmed ||
+            packages.result.some(k=>k[4] && !ids.has(k[4]))) throw conflict();
+        // One package at a time, under the write lock. Abort rolls back every
+        // deletion if even the last package changed during the network checks.
+        function remove(index) {
+          if (index === cached.length) { table.delete(key('state')); return; }
+          const row = cached[index], id = [...scope,docId,row.revisionId];
+          const request = table.get(id);
+          request.onsuccess = verify(()=>{
+            const data = request.result;
+            if (!data?.verified || data.bytes?.byteLength !== row.sourceSizeBytes ||
+                sha256Hex(data.bytes) !== row.sourceSha256) throw conflict();
+            freed += data.bytes.byteLength;
+            table.delete(id);
+            remove(index+1);
+          });
+        }
+        remove(0);
+      });
+    }).catch(error=>{throw failure || error;});
+    state = null;
+    return freed;
+  }
+
   async function upload(pack) {
     check();
     if (!state?.dirty) return;

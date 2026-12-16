@@ -68,7 +68,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
     mainDialog.querySelector('#driveAccounts').dataset.mode = value;
   });
   const find = id => document.getElementById(id), selected = new Set(), lists = new Map();
-  let active = null, authTarget = null, notice = '', manager;
+  let active = null, notice = '', manager;
   const size = value => (value / 1024 / 1024).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' МБ';
   for (const button of mainDialog.querySelectorAll('[data-backup-tab]')) button.addEventListener('click', () => render());
   mainDialog.querySelector('.backup-tabs').addEventListener('keydown', () => render());
@@ -78,7 +78,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
     const node = document.createElement('button'); node.type = 'button'; node.className = 'btn btn-outline'; node.textContent = text; node.disabled = disabled; node.onclick = action; return node;
   }
   function authorize(id) {
-    authTarget = id; notice = '';
+    notice = '';
     // Preserve synchronous user activation for GIS requestAccessToken.
     try { const result = manager.authorize(id); result?.catch(error => { notice = error.message; render(); }); }
     catch (error) { notice = error.message; }
@@ -108,7 +108,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
       find('driveStatus').textContent = !view.clientId ? 'Сначала настрой вход в Google.' :
         !accounts.length ? 'Добавь аккаунт, чтобы открыть проекты в Google Drive.' : 'Для возврата нажми «К библиотеке».';
     }
-    card.querySelector('.storage-status').textContent = view.message || (view.batch || auth?.busy || accounts.some(a => a.operation) ? 'Выполняется операция' : !view.clientId ? 'Не настроен' : accounts.some(a => a.session.view().status === 'connected') ? 'Подключён' : 'Требуется подключение');
+    card.querySelector('.storage-status').textContent = view.message || (!online ? 'Нет интернета' : view.batch || auth?.busy || accounts.some(a => a.operation) ? 'Выполняется операция' : !view.clientId ? 'Не настроен' : accounts.some(a => a.session.view().status === 'connected') ? 'Подключён' : 'Требуется подключение');
     find('driveStatus').dataset.state = auth?.status || (accounts.some(a => a.session.view().status === 'connected') ? 'connected' : 'disconnected');
     find('driveAdd').disabled = !view.clientId || !online || !supported || !!auth?.busy;
     const connect = find('driveConnect'); connect.hidden = !auth;
@@ -212,7 +212,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
   });
   try { manager.reload(); } catch { notice = 'Не удалось прочитать настройки Google Drive. Локальные проекты и ZIP доступны.'; render(); }
   find('driveAdd').onclick = () => { manager.cancelAuthorization(); authorize(null); };
-  find('driveConnect').onclick = () => authorize(authTarget);
+  find('driveConnect').onclick = () => authorize(manager.view().targetId);
   find('driveCreateSelected').onclick = () => run(() => create([...selected]));
   find('driveCreate').onclick = () => run(() => create([active]));
   find('driveRefresh').onclick = () => run(() => refresh(active));
@@ -246,11 +246,27 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
   };
   find('driveCancel').onclick = () => { showTab('accounts'); find('driveConfigure').focus(); };
   window.addEventListener('storage', event => { if ([CLIENT_ID_KEY, ACCOUNTS_KEY, null].includes(event.key)) { try { manager.reload(); } catch { notice = 'Не удалось обновить список аккаунтов.'; render(); } } });
-  window.addEventListener('online', () => manager.networkChanged()); window.addEventListener('offline', () => manager.networkChanged());
+  let online = navigator.onLine;
+  function network() {
+    if (online === navigator.onLine) return;
+    online = navigator.onLine;
+    manager.networkChanged();
+  }
+  window.addEventListener('online', network);
+  window.addEventListener('offline', network);
   backupUI?.registerProvider({ recipients: () => manager.list().map(a => ({
     id: 'google:' + a.id, name: 'Google Drive · ' + a.name,
     available: a.session.view().status === 'connected' && !a.operation && !manager.view().batch, maxBytes: MAX_CLOUD_BYTES,
     reserve: signal => manager.reserveUpload(a.id, signal),
   })) });
-  document.addEventListener('visibilitychange', () => manager.checkExpiry()); window.addEventListener('pagehide', () => manager.close());
+  function resume(event) {
+    if (event.type === 'focus' && event.target !== window) return;
+    manager.checkExpiry();
+    if (document.visibilityState !== 'hidden') network();
+  }
+  // Check a suspended timer before the workspace decides whether to poll.
+  document.addEventListener('visibilitychange', resume, true);
+  window.addEventListener('focus', resume, true);
+  window.addEventListener('pageshow', resume, true);
+  window.addEventListener('pagehide', event => { if (!event.persisted) manager.close(); });
 }

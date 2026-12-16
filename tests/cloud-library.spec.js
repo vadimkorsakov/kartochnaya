@@ -846,7 +846,7 @@ test('C4: pinned series, real offline PWA restart, rescue from the draft and sma
   const drive = await editingProject(page);
   await tile(page).click();
   await page.getByText('Хранить на устройстве',{exact:false}).click();
-  await expect(page.locator('#cloudMessage')).toContainText('закреплён');
+  await expect(page.locator('#cloudMessage')).toContainText('сохранён офлайн');
   await page.setViewportSize({width:320,height:680});
   await capture(page,'phone-library');
   await page.getByText('Открыть в редакторе',{exact:true}).click();
@@ -865,7 +865,7 @@ test('C4: pinned series, real offline PWA restart, rescue from the draft and sma
   await page.click('#cloudLibraryOpen');
   await page.click('#cloudProjects .cl-choice');
   await expect(tile(page)).toContainText('Правки на устройстве');
-  await expect(tile(page)).toContainText('Закреплён');
+  await expect(tile(page)).toContainText('Сохранён офлайн');
   await openCloud(page);
   await expect(page.locator('#layers .layer')).toHaveCount(count);
   await page.setViewportSize({width:360,height:740});
@@ -958,7 +958,7 @@ test('C4: real Chromium profile restart with a pinned offline draft',async ({bro
     await editingProject(page);
     await tile(page,'Шаблон карточки').click();
     await page.getByText('Хранить на устройстве').click();
-    await expect(page.locator('#cloudMessage')).toContainText('закреплён');
+    await expect(page.locator('#cloudMessage')).toContainText('сохранён офлайн');
     await page.getByText('Открыть в редакторе',{exact:true}).click();
     await expect(status(page)).toBeVisible();
     await first.setOffline(true);
@@ -1183,7 +1183,7 @@ test('C4.1: local first, automatic root, offline edit, retry and second device i
     await expect(target).toHaveAttribute('data-storage','pinned');
     await target.locator('.ws-more').tap();
     await expect(phone.getByText('Освободить место',{exact:true})).toBeHidden();
-    await action(phone,'Снять закрепление');
+    await action(phone,'Разрешить автоматическую очистку');
     await expect(target).toHaveAttribute('data-storage','both');
     await target.locator('.ws-more').tap();
     phone.once('dialog',d=>d.accept());

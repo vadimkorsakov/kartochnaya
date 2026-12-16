@@ -71,20 +71,24 @@ export function workspaceSync(manager,host,editor,update) {
     for (const id of ids) ctx.metaPending.add(id);
     ctx.metaQueue = ctx.metaQueue.then(async () => {
       if (!connected(ctx) || ctx.removing || !host.canWrite()) return;
+      const epoch = ctx.connectionEpoch;
       let changed = false;
       const linked = new Set();
       for (const [key,state] of ctx.states) if (state.linked) linked.add(JSON.parse(key)[0]);
       const locals = new Map(host.projectList().map(p => [p.id,p]));
       for (const id of [...ctx.metaPending]) {
+        if (epoch !== ctx.connectionEpoch) break;
         ctx.metaPending.delete(id);
         const remote = ctx.projects.get(id), local = locals.get(id);
         if (!local || !remote || ctx.foreign.has(id) || ctx !== current || ctx.removing) continue;
         try {
           const result = await ctx.library.syncMetadata(local,remote,linked.has(id));
+          if (epoch !== ctx.connectionEpoch) { ctx.metaPending.add(id); break; }
           if (result && ctx.projects.get(id) === remote) { ctx.projects.set(id,result); changed = true; }
           ctx.metaErrors.delete(id);
         } catch (error) {
-          ctx.metaErrors.set(id,advice(error));
+          if (epoch !== ctx.connectionEpoch) ctx.metaPending.add(id);
+          else ctx.metaErrors.set(id,advice(error));
         }
       }
       return changed;
@@ -150,7 +154,8 @@ export function workspaceSync(manager,host,editor,update) {
         foreign:new Set(),metaQueue:Promise.resolve(),metaErrors:new Map(),metaPending:new Set(),connectionEpoch:0,
         get warning() {
           const problem = [...this.projects.values()].find(p => p.metaError || p.missingRemote && !p.retired || p.ambiguous);
-          return [this.connectionError,this.integrityError,[...this.foreign].some(id => this.projects.has(id)) && scopeWarning,problem && (problem.metaError || 'Проверь папки проекта в Google Drive.'),
+          const session = this.account.session.view();
+          return [session.status === 'expired' ? session.message : this.connectionError,this.integrityError,[...this.foreign].some(id => this.projects.has(id)) && scopeWarning,problem && (problem.metaError || 'Проверь папки проекта в Google Drive.'),
             this.metaErrors.values().next().value].filter(Boolean).join(' ');
         },
         pollTimer:null,syncInFlight:null,syncQueued:null,queue:Promise.resolve()};
@@ -159,22 +164,28 @@ export function workspaceSync(manager,host,editor,update) {
     const ctx = current;
     ctx.auto = auto === true;
     const online = connected(ctx);
-    if (ctx.online !== online) {
+    // The registry keeps the account object when replacing its OAuth session.
+    const session = account.session;
+    if (ctx.online !== online || ctx.session !== session) {
+      ctx.scanController?.abort();
+      ctx.session = session;
       ctx.connectionEpoch++;
       if (online) {
+        if (ctx.connectionCode === 'auth_expired') {
+          ctx.connectionError = '';
+          ctx.connectionCode = '';
+        }
         ctx.syncPaused = false;
         ctx.syncFailures = 0;
         ctx.uploadFailures.clear();
         for (const [key,error] of ctx.errors)
           if (error === 'Для загрузки нужен интернет.' || error === 'Подключи Google Drive в настройках.') ctx.errors.delete(key);
       } else {
-        if (ctx.account.session.view().status === 'expired') {
-          ctx.connectionError = 'Срок доступа истёк. Подключи Google Drive повторно.';
-          ctx.syncPaused = true;
-        }
+        ctx.syncPaused = true;
         stopPoll(ctx);
       }
       ctx.online = online;
+      if (online) ctx.reloadCache = true;
       void refresh(online,true);
     }
     update();
@@ -295,35 +306,41 @@ export function workspaceSync(manager,host,editor,update) {
           }
           if (showBusy) update();
         }
-        if (remote && connected(ctx)) {
+        if (remote && epoch === ctx.connectionEpoch && connected(ctx)) {
           stopPoll(ctx);
           const first = !ctx.bootstrapped || ctx.reloadCache;
           ctx.reloadCache = true;
-          const syncResult = forceFull || (!quiet && ctx.integrityError) ? await ctx.library.fullSync() : await ctx.library.syncChanges();
+          ctx.scanController = new AbortController();
+          const signal = ctx.scanController.signal;
+          const syncResult = forceFull || (!quiet && ctx.integrityError) ?
+            await ctx.library.fullSync(signal) : await ctx.library.syncChanges(signal);
           if (ctx !== current || scan !== ctx.scan || epoch !== ctx.connectionEpoch) return;
           ctx.bootstrapped = true;
+          ctx.connectionCode = '';
           ctx.connectionError = '';
           ctx.syncFailures = 0;
           ctx.syncPaused = false;
           ctx.lastSyncAt = syncResult.lastSyncAt || Date.now();
           await loadRemovals(ctx);
+          if (signal.aborted || ctx !== current) return;
           if (syncResult.invalidProjects) ctx.integrityError = 'Часть записей Drive повреждена. Проверь проект перед отправкой.';
           else if (syncResult.mode === 'full') ctx.integrityError = '';
 
           if (first || syncResult.hasChanges || !ctx.projects.size) {
             const freshProjects = await ctx.library.cachedProjects();
+            if (signal.aborted || ctx !== current) return;
             const freshMap = new Map(freshProjects.map(p => [p.projectId,p]));
             for (const pid of [...ctx.projects.keys()]) {
               if (!freshMap.has(pid) && !ctx.catalog.get(pid)?.some(r => r.cached || r.work))
                 ctx.projects.delete(pid);
             }
             for (const p of freshProjects) {
-              if (ctx !== current || scan !== ctx.scan) return;
+              if (signal.aborted || ctx !== current || scan !== ctx.scan) return;
               ctx.projects.set(p.projectId,p);
               if (p.retired && !ctx.catalog.get(p.projectId)?.some(r => r.cached || r.work)) ctx.projects.delete(p.projectId);
             }
             for (const pid of syncResult.changedProjects) {
-              if (ctx !== current || scan !== ctx.scan) return;
+              if (signal.aborted || ctx !== current || scan !== ctx.scan) return;
               await readProject(ctx,pid,false);
               const proj = ctx.projects.get(pid);
               if (proj?.retired && !ctx.catalog.get(pid)?.some(r => r.cached || r.work)) ctx.projects.delete(pid);
@@ -335,10 +352,12 @@ export function workspaceSync(manager,host,editor,update) {
           } else if (showBusy) {
             update();
           }
+          if (signal.aborted || ctx !== current) return;
           if (first || syncResult.hasChanges || ctx.metaErrors.size || ctx.metaPending.size) {
             const changed = await syncMetadata(ctx,first ? ctx.projects.keys() : [...syncResult.changedProjects,...ctx.metaErrors.keys()]);
             if (changed && ctx === current) update();
           }
+          if (signal.aborted || ctx !== current) return;
           if (syncResult.removedFiles?.size) for (const [key,item] of ctx.titles)
             if (item.versions?.some(v=>syncResult.removedFiles.has(v.id))) syncResult.changedTitles.add(JSON.parse(key)[0]);
           const titleProjects = first || syncResult.mode === 'full' ? ctx.projects.keys() :
@@ -347,7 +366,10 @@ export function workspaceSync(manager,host,editor,update) {
             await titles.pull(ctx,titleProjects);
             if (ctx === current) update();
           }
+          if (ctx !== current || epoch !== ctx.connectionEpoch) return;
           ctx.reloadCache = false;
+          ctx.syncedEpoch = epoch;
+          if (first || syncResult.hasChanges || showBusy) host.storage?.scheduleCache?.();
         }
       } catch (error) {
         if (ctx === current && scan === ctx.scan && epoch === ctx.connectionEpoch) {
@@ -358,16 +380,18 @@ export function workspaceSync(manager,host,editor,update) {
           if (fatal) ctx.syncPaused = true;
           else ctx.syncFailures = (ctx.syncFailures || 0) + 1;
           if (fatal || !quiet || ctx.syncFailures >= 2) {
+            ctx.connectionCode = expired ? 'auth_expired' : error?.code;
             ctx.connectionError = expired ? 'Срок доступа истёк. Подключи Google Drive повторно.' : advice(error);
           }
         }
       } finally {
         if (ctx === current) {
+          ctx.scanController = null;
           ctx.syncInFlight = null;
           ctx.loading = false;
           if (showBusy || priorWarning !== ctx.warning) update();
           schedulePoll(ctx);
-          if (resume && connected(ctx)) {
+          if (resume && epoch === ctx.connectionEpoch && ctx.syncedEpoch === epoch && connected(ctx) && !ctx.syncPaused) {
             titles.schedule(ctx);
             const now = Date.now();
             for (const row of rows()) {
@@ -454,6 +478,7 @@ export function workspaceSync(manager,host,editor,update) {
       const projectId = doc.projectId, docId = draft ? doc.docId : doc.id;
       if (deleting(ctx,projectId,docId) || draft && editor.owns(ctx,doc)) return;
       const work = ctx.library.workingCopy(projectId,docId);
+      const epoch = ctx.connectionEpoch;
       ctx.busy.set(key,'Отправка в облако…');
       ctx.errors.delete(key);
       update();
@@ -485,7 +510,7 @@ export function workspaceSync(manager,host,editor,update) {
       } catch (error) {
         if (work.state && work.state.generation >= ctx.states.get(key)?.generation) ctx.states.set(key,work.state);
         if (error?.conflict) await readProject(ctx,projectId,false).catch(() => {});
-        if (connected(ctx)) {
+        if (epoch === ctx.connectionEpoch && connected(ctx)) {
           ctx.errors.set(key,advice(error));
           const msg = error?.message || '';
           const retryable = !error?.conflict && !['auth_expired','storage_quota','insufficient_permissions','service_disabled','forbidden','not_found'].includes(error?.code) &&
@@ -503,6 +528,7 @@ export function workspaceSync(manager,host,editor,update) {
         if (ctx === current) {
           update();
           host.refreshStatus();
+          host.storage?.scheduleCache?.();
         }
       }
     });

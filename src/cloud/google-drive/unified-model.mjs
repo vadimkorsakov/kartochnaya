@@ -4,7 +4,7 @@ import { isRevisionAncestor } from './catalog.mjs';
 export const keyFor = (projectId,docId) => JSON.stringify([projectId,docId]);
 export const labels = {
   error:'Требует внимания', busy:'Синхронизация…', pending:'Ожидает синхронизации',
-  pinned:'Закреплён для работы офлайн', both:'На устройстве и в облаке',
+  pinned:'Сохранён для работы офлайн', both:'На устройстве и в облаке',
   outdated:'В облаке новая версия. Обнови перед открытием.',
   cloud:'Только в облаке', local:'Только на устройстве',
 };

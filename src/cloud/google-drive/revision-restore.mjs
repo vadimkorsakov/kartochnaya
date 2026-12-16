@@ -70,14 +70,15 @@ export async function restoreHistoricalVersion({
       runStoreRequest(db, cloudStore, 'readonly', s => s.get(journalKey), signal),
     ]);
 
-    const workState = stateRec?.value || null;
+    let workState = stateRec?.value || null;
     const draft = draftRec?.value || null;
     const isLinked = !!workState?.linked || (!!liveLocal && liveLocal.projectId === projectId);
-    const hasUnsaved = !!(
+    let localDigest = isLinked && liveLocal?.projectId === projectId ? signature(liveLocal) : null;
+    let hasUnsaved = !!(
       workState?.dirty ||
       workState?.pending ||
       draft ||
-      (liveLocal && liveLocal.projectId === projectId && (!workState?.linked || signature(liveLocal) !== workState?.digest))
+      (liveLocal && liveLocal.projectId === projectId && (!workState?.linked || localDigest !== workState?.digest))
     );
 
     const project = (await library.listProjects(signal)).find(p => p.projectId === projectId);
@@ -101,16 +102,192 @@ export async function restoreHistoricalVersion({
       throw userError('Выбранная историческая версия недоступна или повреждена в Google Drive.');
     }
     const docEpoch = scan1.epochs.get(docId) || targetRow.epoch || '';
-    const existingJournal = existingJournalRec?.value;
-    const alreadyLanded = existingJournal &&
-      existingJournal.targetRevisionId === targetRevisionId &&
-      (!expectedHeadId || existingJournal.parentRevisionId === expectedHeadId) &&
-      (existingJournal.epoch || '') === docEpoch &&
-      (parentHead.revisionId === existingJournal.packed?.manifest?.revisionId ||
-        (existingJournal.allocation?.fileId && parentHead.sourceFileId === existingJournal.allocation.fileId))
-      ? parentHead
-      : null;
-    if (expectedHeadId && parentHead.revisionId !== expectedHeadId && !alreadyLanded) {
+    const existingJournal = existingJournalRec?.value || null;
+    const findJournalRow = (revId, fileId) => activeRows1.find(r =>
+      (revId && r.revisionId === revId) || (fileId && r.sourceFileId === fileId)
+    ) || null;
+    const saveJournalRecord = value => runStoreRequest(db, cloudStore, 'readwrite', s => s.put({
+      clientId, accountId, projectId,
+      docId: ['restore', docId], revisionId: '',
+      value,
+    }), signal);
+    const clearJournal = () => runStoreRequest(db, cloudStore, 'readwrite', s => s.delete(journalKey), signal);
+
+    let alreadyLanded = null;
+    let activeJournal = existingJournal;
+    const restoredRevFromJournal = existingJournal?.restoredRevisionId || existingJournal?.packed?.manifest?.revisionId;
+    const restoreFileIdFromJournal = existingJournal?.allocation?.fileId;
+    if (existingJournal &&
+        existingJournal.targetRevisionId === targetRevisionId &&
+        (existingJournal.epoch || '') === docEpoch &&
+        (restoredRevFromJournal || restoreFileIdFromJournal)) {
+      const landedRow = findJournalRow(restoredRevFromJournal, restoreFileIdFromJournal);
+      if (landedRow) {
+        const expectedMatches = !expectedHeadId || [
+          existingJournal.originalHeadId,
+          existingJournal.parentRevisionId,
+          existingJournal.preSave?.parentRevisionId,
+          landedRow.revisionId,
+        ].filter(Boolean).includes(expectedHeadId);
+        if (expectedMatches) {
+          if (parentHead.revisionId !== landedRow.revisionId) {
+            await clearJournal();
+            throw userError('В Google Drive появилась новая версия. Обнови список и подтверди восстановление ещё раз.', { staleHistory: true });
+          }
+          if (isLinked && existingJournal.localDigest && localDigest && localDigest !== existingJournal.localDigest) {
+            await runStoreTransaction(db, [cloudStore], 'readwrite', access => {
+              const table = access(cloudStore);
+              table.delete(journalKey);
+              const req = table.get([...keyPrefix, ['state'], docId]);
+              req.onsuccess = () => {
+                if (req.result?.value) {
+                  table.put({
+                    ...req.result,
+                    value: { ...req.result.value, conflict: true },
+                  });
+                }
+              };
+            });
+            throw userError('Во время восстановления на устройстве появились новые правки. Открой разрешение конфликтов, чтобы сохранить нужные изменения.', { hasConflict: true });
+          }
+          alreadyLanded = landedRow;
+        }
+      }
+    }
+
+    let preSaveMeta = null;
+    if (!alreadyLanded && activeJournal?.preSave &&
+        activeJournal.targetRevisionId === targetRevisionId &&
+        (activeJournal.epoch || '') === docEpoch) {
+      const pre = activeJournal.preSave;
+      const preRow = findJournalRow(pre.revisionId, pre.allocation?.fileId);
+      const expectedMatches = !expectedHeadId || [
+        activeJournal.originalHeadId,
+        pre.parentRevisionId,
+        preRow?.revisionId,
+      ].filter(Boolean).includes(expectedHeadId);
+      if (expectedMatches) {
+        const localUnchanged = !isLinked || !pre.localDigest || (localDigest && localDigest === pre.localDigest);
+        if (preRow) {
+          if (parentHead.revisionId !== preRow.revisionId) {
+            if (!pre.completed && workState) {
+              await runStoreTransaction(db, [cloudStore], 'readwrite', access => {
+                const table = access(cloudStore);
+                table.delete(journalKey);
+                if (localUnchanged) {
+                  table.delete([...keyPrefix, ['draft'], docId]);
+                  table.delete([...keyPrefix, ['outbox'], docId]);
+                }
+                const req = table.get([...keyPrefix, ['state'], docId]);
+                req.onsuccess = () => {
+                  const old = req.result?.value;
+                  if (!old) return;
+                  table.put({
+                    clientId, accountId, projectId,
+                    docId: ['state'], revisionId: docId,
+                    value: {
+                      ...old,
+                      base: cleanBaseRow(preRow),
+                      dirty: !localUnchanged,
+                      pending: null,
+                      conflict: false,
+                      error: false,
+                      ...(isLinked && localDigest && { digest: localDigest }),
+                      lastAccessedAt: Date.now(),
+                    },
+                  });
+                };
+              });
+            } else {
+              await clearJournal();
+            }
+            throw userError('В Google Drive появилась новая версия. Обнови список и подтверди восстановление ещё раз.', { staleHistory: true });
+          }
+          if (!localUnchanged) {
+            if (!pre.completed && workState) {
+              await runStoreTransaction(db, [cloudStore], 'readwrite', access => {
+                const table = access(cloudStore);
+                table.delete(journalKey);
+                const req = table.get([...keyPrefix, ['state'], docId]);
+                req.onsuccess = () => {
+                  const old = req.result?.value;
+                  if (!old) return;
+                  table.put({
+                    clientId, accountId, projectId,
+                    docId: ['state'], revisionId: docId,
+                    value: {
+                      ...old,
+                      base: cleanBaseRow(preRow),
+                      dirty: true,
+                      pending: null,
+                      lastAccessedAt: Date.now(),
+                    },
+                  });
+                };
+              });
+            } else {
+              await clearJournal();
+            }
+            throw userError('После сохранения текущих правок на устройстве появились новые изменения. Подтверди восстановление заново.', { needsUnsavedGuard: true });
+          }
+          if (!pre.completed) {
+            const committedJournal = {
+              ...activeJournal,
+              schema: 2,
+              parentRevisionId: preRow.revisionId,
+              localDigest: pre.localDigest || localDigest,
+              stage: 'pre_save_committed',
+              preSave: { ...pre, completed: true },
+              updatedAt: Date.now(),
+            };
+            await runStoreTransaction(db, [cloudStore], 'readwrite', access => {
+              const table = access(cloudStore);
+              table.put({
+                clientId, accountId, projectId,
+                docId: ['restore', docId], revisionId: '',
+                value: committedJournal,
+              });
+              const req = table.get([...keyPrefix, ['state'], docId]);
+              req.onsuccess = () => {
+                const old = req.result?.value;
+                if (!old) return;
+                table.delete([...keyPrefix, ['draft'], docId]);
+                table.delete([...keyPrefix, ['outbox'], docId]);
+                const nextState = {
+                  ...old,
+                  base: cleanBaseRow(preRow),
+                  dirty: false,
+                  pending: null,
+                  conflict: false,
+                  error: false,
+                  ...(isLinked && (pre.localDigest || localDigest) && { digest: pre.localDigest || localDigest }),
+                  lastAccessedAt: Date.now(),
+                };
+                workState = nextState;
+                table.put({
+                  clientId, accountId, projectId,
+                  docId: ['state'], revisionId: docId,
+                  value: nextState,
+                });
+              };
+            });
+            activeJournal = committedJournal;
+          }
+          parentHead = preRow;
+          preSaveMeta = activeJournal.preSave;
+          hasUnsaved = false;
+        } else if (parentHead.revisionId !== pre.parentRevisionId) {
+          await clearJournal();
+          throw userError('В Google Drive появилась новая версия. Обнови список и подтверди восстановление ещё раз.', { staleHistory: true });
+        }
+      }
+    }
+
+    const expectedMatchesLive = !expectedHeadId ||
+      parentHead.revisionId === expectedHeadId ||
+      !!alreadyLanded ||
+      (preSaveMeta && (activeJournal?.originalHeadId === expectedHeadId || preSaveMeta.parentRevisionId === expectedHeadId));
+    if (!expectedMatchesLive) {
       throw userError('В Google Drive появилась новая версия. Обнови список и подтверди восстановление ещё раз.', { staleHistory: true });
     }
     if (parentHead.revisionId === targetRevisionId && !alreadyLanded) {
@@ -136,12 +313,52 @@ export async function restoreHistoricalVersion({
       if (isLinked && !currentWork?.linked) {
         throw userError('Локальная копия не связана с облаком. Разреши конфликт версий перед восстановлением.', { hasConflict: true });
       }
-      const prePacked = await packCurrentDoc(
+      localDigest = isLinked ? signature(currentDoc) : null;
+      const existingPre = activeJournal?.targetRevisionId === targetRevisionId &&
+        (activeJournal.epoch || '') === docEpoch &&
+        activeJournal.preSave &&
+        !activeJournal.preSave.completed &&
+        activeJournal.preSave.parentRevisionId === parentHead.revisionId &&
+        (!isLinked || activeJournal.preSave.localDigest === localDigest) &&
+        activeJournal.preSave.packed?.bytes &&
+        activeJournal.preSave.allocation?.fileId
+        ? activeJournal.preSave
+        : null;
+      const prePacked = existingPre?.packed || await packCurrentDoc(
         { doc: currentDoc, dependencies: currentDraft?.dependencies || null },
         parentHead.revisionId,
         [],
       );
-      const preAlloc = await remote(op => reserveRevision(op, !!prePacked.manifest.previewPath, prePacked.extraPreviews?.length), signal);
+      const preAlloc = existingPre?.allocation || await remote(
+        op => reserveRevision(op, !!prePacked.manifest.previewPath, prePacked.extraPreviews?.length),
+        signal,
+      );
+      preSaveMeta = {
+        parentRevisionId: parentHead.revisionId,
+        localDigest,
+        packed: prePacked,
+        allocation: preAlloc,
+        revisionId: prePacked.manifest.revisionId,
+        completed: false,
+      };
+      if (!existingPre) {
+        activeJournal = {
+          schema: 2,
+          targetRevisionId,
+          originalHeadId: activeJournal?.originalHeadId || expectedHeadId || parentHead.revisionId,
+          parentRevisionId: parentHead.revisionId,
+          epoch: docEpoch,
+          saveCurrentFirst: true,
+          preserveTitle,
+          preserveHasCustomName,
+          localDigest,
+          stage: 'pre_save_reserved',
+          preSave: preSaveMeta,
+          createdAt: activeJournal?.createdAt || Date.now(),
+          updatedAt: Date.now(),
+        };
+        await saveJournalRecord(activeJournal);
+      }
       const preFolderId = project.dirs[prePacked.manifest.docType === 'template' ? 'templates-dir' : 'cards-dir'];
       const { entry: savedCurrentEntry } = await remote(op => saveRevision(op, prePacked, {
         folderId: preFolderId,
@@ -154,34 +371,65 @@ export async function restoreHistoricalVersion({
       const preLive = preVerify.rows.filter(r => r.docId === docId && !r.deleted && !r.missingRemote);
       resolveHeads(preLive);
       const preHeads = preLive.filter(r => r.head);
+      if (preHeads.length > 1) {
+        await runStoreTransaction(db, [cloudStore], 'readwrite', access => {
+          const table = access(cloudStore);
+          table.delete(journalKey);
+          const req = table.get([...keyPrefix, ['state'], docId]);
+          req.onsuccess = () => {
+            if (req.result?.value) {
+              table.put({ ...req.result, value: { ...req.result.value, conflict: true } });
+            }
+          };
+        });
+        throw userError('Во время сохранения текущих правок появилась конкурирующая версия. Открой разрешение конфликтов.', { hasConflict: true });
+      }
       if (preVerify.invalid || preHeads.length !== 1 || preHeads[0].revisionId !== savedCurrentEntry.revisionId) {
         throw userError('Во время сохранения текущих правок появилась конкурирующая версия. Открой разрешение конфликтов.', { hasConflict: true });
       }
       parentHead = preHeads[0];
+      preSaveMeta = { ...preSaveMeta, completed: true };
+      const committedJournal = {
+        ...activeJournal,
+        schema: 2,
+        parentRevisionId: parentHead.revisionId,
+        localDigest,
+        stage: 'pre_save_committed',
+        preSave: preSaveMeta,
+        updatedAt: Date.now(),
+      };
       await runStoreTransaction(db, [cloudStore], 'readwrite', access => {
         const table = access(cloudStore);
+        table.put({
+          clientId, accountId, projectId,
+          docId: ['restore', docId], revisionId: '',
+          value: committedJournal,
+        });
         const req = table.get([...keyPrefix, ['state'], docId]);
         req.onsuccess = () => {
           const old = req.result?.value;
           if (!old) return;
           table.delete([...keyPrefix, ['draft'], docId]);
           table.delete([...keyPrefix, ['outbox'], docId]);
+          const nextState = {
+            ...old,
+            base: cleanBaseRow(parentHead),
+            dirty: false,
+            pending: null,
+            conflict: false,
+            error: false,
+            ...(isLinked && localDigest && { digest: localDigest }),
+            lastAccessedAt: Date.now(),
+          };
+          workState = nextState;
           table.put({
             clientId, accountId, projectId,
             docId: ['state'], revisionId: docId,
-            value: {
-              ...old,
-              base: cleanBaseRow(parentHead),
-              dirty: false,
-              pending: null,
-              conflict: false,
-              error: false,
-              ...(isLinked && { digest: signature(currentDoc) }),
-              lastAccessedAt: Date.now(),
-            },
+            value: nextState,
           });
         };
       });
+      activeJournal = committedJournal;
     }
 
     return library.withHistoryLease(projectId, docId, targetRevisionId, async () => {
@@ -211,13 +459,13 @@ export async function restoreHistoricalVersion({
         restoredDoc.hasCustomName = !!preserveHasCustomName;
       }
 
-      const landed = alreadyLanded || (existingJournal &&
-          existingJournal.targetRevisionId === targetRevisionId &&
-          existingJournal.parentRevisionId === parentHead.revisionId &&
-          (existingJournal.epoch || '') === docEpoch
+      const landed = alreadyLanded || (activeJournal &&
+          activeJournal.targetRevisionId === targetRevisionId &&
+          activeJournal.parentRevisionId === parentHead.revisionId &&
+          (activeJournal.epoch || '') === docEpoch
         ? activeRows1.find(r =>
-            r.revisionId === existingJournal.packed?.manifest?.revisionId ||
-            (existingJournal.allocation?.fileId && r.sourceFileId === existingJournal.allocation.fileId))
+            r.revisionId === (activeJournal.restoredRevisionId || activeJournal.packed?.manifest?.revisionId) ||
+            (activeJournal.allocation?.fileId && r.sourceFileId === activeJournal.allocation.fileId))
         : null);
       if (landed) {
         onStage('Локальное сохранение');
@@ -225,24 +473,24 @@ export async function restoreHistoricalVersion({
           doc: restoredDoc,
           dependencies: decoded.dependencies,
           warnings: decoded.warnings || [],
-          bytes: existingJournal.packed.bytes,
-          packageSha256: existingJournal.packed.sha256,
-          manifest: existingJournal.packed.manifest,
+          bytes: activeJournal.packed.bytes,
+          packageSha256: activeJournal.packed.sha256,
+          manifest: activeJournal.packed.manifest,
         };
-        await applyRestoredLocally(landed, restoredDecoded, existingJournal.packed);
+        await applyRestoredLocally(landed, restoredDecoded, activeJournal.packed, activeJournal.localDigest ?? localDigest);
         onStage('Завершение');
         return { head: landed, doc: restoredDoc, restoredFromRevisionId: targetRevisionId, reused: true };
       }
 
       let packed, allocation;
-      if (existingJournal &&
-          existingJournal.targetRevisionId === targetRevisionId &&
-          existingJournal.parentRevisionId === parentHead.revisionId &&
-          (existingJournal.epoch || '') === docEpoch &&
-          existingJournal.packed?.bytes &&
-          existingJournal.allocation?.fileId) {
-        packed = existingJournal.packed;
-        allocation = existingJournal.allocation;
+      if (activeJournal &&
+          activeJournal.targetRevisionId === targetRevisionId &&
+          activeJournal.parentRevisionId === parentHead.revisionId &&
+          (activeJournal.epoch || '') === docEpoch &&
+          activeJournal.packed?.bytes &&
+          activeJournal.allocation?.fileId) {
+        packed = activeJournal.packed;
+        allocation = activeJournal.allocation;
       } else {
         packed = await packDoc(
           { doc: restoredDoc, dependencies: decoded.dependencies },
@@ -251,18 +499,25 @@ export async function restoreHistoricalVersion({
           targetRevisionId,
         );
         allocation = await remote(op => reserveRevision(op, !!packed.manifest.previewPath, packed.extraPreviews?.length), signal);
-        await runStoreRequest(db, cloudStore, 'readwrite', s => s.put({
-          clientId, accountId, projectId,
-          docId: ['restore', docId], revisionId: '',
-          value: {
-            targetRevisionId,
-            parentRevisionId: parentHead.revisionId,
-            epoch: docEpoch,
-            packed,
-            allocation,
-            createdAt: Date.now(),
-          },
-        }), signal);
+        activeJournal = {
+          schema: 2,
+          targetRevisionId,
+          originalHeadId: activeJournal?.originalHeadId || expectedHeadId || parentHead.revisionId,
+          parentRevisionId: parentHead.revisionId,
+          epoch: docEpoch,
+          saveCurrentFirst: !!saveCurrentFirst,
+          preserveTitle,
+          preserveHasCustomName,
+          localDigest,
+          stage: 'restore_reserved',
+          preSave: preSaveMeta || activeJournal?.preSave || null,
+          packed,
+          allocation,
+          restoredRevisionId: packed.manifest.revisionId,
+          createdAt: activeJournal?.createdAt || Date.now(),
+          updatedAt: Date.now(),
+        };
+        await saveJournalRecord(activeJournal);
       }
 
       check();
@@ -316,16 +571,40 @@ export async function restoreHistoricalVersion({
       };
 
       onStage('Локальное сохранение');
-      await applyRestoredLocally(newHead, restoredDecoded, packed);
+      await applyRestoredLocally(newHead, restoredDecoded, packed, activeJournal?.localDigest ?? localDigest);
       onStage('Завершение');
       return { head: newHead, doc: restoredDoc, restoredFromRevisionId: targetRevisionId };
     }, signal);
 
-    async function applyRestoredLocally(newHead, restoredDecoded, packed) {
+    async function applyRestoredLocally(newHead, restoredDecoded, packed, expectedLocalDigest = null) {
       const cleanBase = cleanBaseRow(newHead);
       if (isLinked) {
+        try {
+          await applyLocalDoc(restoredDecoded, newHead, {
+            forceReplace: true,
+            guardLocalDigest: expectedLocalDigest ?? undefined,
+            deleteCloudKeys: [journalKey],
+            signal,
+          });
+        } catch (error) {
+          if (error?.localChangedDuringRestore) {
+            await runStoreTransaction(db, [cloudStore], 'readwrite', access => {
+              const table = access(cloudStore);
+              table.delete(journalKey);
+              const req = table.get([...keyPrefix, ['state'], docId]);
+              req.onsuccess = () => {
+                if (req.result?.value) {
+                  table.put({
+                    ...req.result,
+                    value: { ...req.result.value, conflict: true },
+                  });
+                }
+              };
+            }).catch(() => {});
+          }
+          throw error;
+        }
         await runStoreRequest(db, cloudStore, 'readwrite', s => s.delete(journalKey), signal);
-        await applyLocalDoc(restoredDecoded, newHead, { forceReplace: true });
         return;
       }
       await runStoreTransaction(db, [cloudStore], 'readwrite', access => {

@@ -74,6 +74,14 @@ export function workspaceSync(manager,host,editor,update) {
     else activeHistory.set(k,n - 1);
   };
   const isHistoryBusy = (p,d,r) => (activeHistory.get(historyKey(p,d,r)) || 0) > 0;
+  const isProjectHistoryBusy = (p,docIds = null) => {
+    for (const [k,n] of activeHistory) {
+      if (n <= 0) continue;
+      const [pid,did] = JSON.parse(k);
+      if (pid === p && (!docIds || docIds.has(did))) return true;
+    }
+    return false;
+  };
   const pollDelay = ctx => {
     const custom = Number(globalThis.__KARTO_C5_POLL_MS);
     const base = Number.isFinite(custom) && custom > 0 ? custom : (editor.has() ? 30000 : 45000);
@@ -164,9 +172,11 @@ export function workspaceSync(manager,host,editor,update) {
       const library = createCloudLibrary({db:host.db(),manager,accountId,signal:controller.signal,
         limits:host.limits(),verifyImage:host.verifyImage,projectName:name});
       current = {account,clientId,accountId,library,controller,projects:new Map(),views:new Map(),catalog:new Map(),
-        titles:new Map(),titleSending:new Set(),titleErrors:new Map(),titleWrites:0,
+        titles:new Map(),titleSending:new Set(),titleFlight:new Map(),titleErrors:new Map(),titleWrites:0,
+        revMeta:new Map(),revMetaSending:new Set(),revMetaFlight:new Map(),revMetaErrors:new Map(),revMetaWrites:0,
         states:new Map(),conflicts:new Set(),scan:0,errors:new Map(),busy:new Map(),timers:new Map(),
         uploadFailures:new Map(),syncFailures:0,syncPaused:false,bootstrapped:false,lastSyncAt:0,
+        stoppingProjects:new Set(),removalHints:new Map(),
         foreign:new Set(),metaQueue:Promise.resolve(),metaErrors:new Map(),metaPending:new Set(),connectionEpoch:0,
         get warning() {
           const problem = [...this.projects.values()].find(p => p.metaError || p.missingRemote && !p.retired || p.ambiguous);
@@ -187,15 +197,17 @@ export function workspaceSync(manager,host,editor,update) {
       ctx.session = session;
       ctx.connectionEpoch++;
       if (online) {
-        if (ctx.connectionCode === 'auth_expired') {
-          ctx.connectionError = '';
-          ctx.connectionCode = '';
-        }
+        ctx.connectionError = '';
+        ctx.connectionCode = '';
         ctx.syncPaused = false;
         ctx.syncFailures = 0;
         ctx.uploadFailures.clear();
-        for (const [key,error] of ctx.errors)
-          if (error === 'Для загрузки нужен интернет.' || error === 'Подключи Google Drive в настройках.') ctx.errors.delete(key);
+        const isTransientError = error => typeof error === 'string' &&
+          /интернет|подключи Google|срок доступа|нет связи|время ожидания|временно недоступен|лимит|429|5\d\d/i.test(error);
+        for (const [key,error] of ctx.errors) if (isTransientError(error)) ctx.errors.delete(key);
+        for (const [key,error] of ctx.titleErrors) if (isTransientError(error)) ctx.titleErrors.delete(key);
+        for (const [key,error] of ctx.revMetaErrors) if (isTransientError(error)) ctx.revMetaErrors.delete(key);
+        for (const [key,error] of ctx.metaErrors) if (isTransientError(error)) ctx.metaErrors.delete(key);
       } else {
         ctx.syncPaused = true;
         stopPoll(ctx);
@@ -221,17 +233,22 @@ export function workspaceSync(manager,host,editor,update) {
       stopPoll(ctx);
       return;
     }
+    ctx.account.session.checkExpiry?.();
     if (connected(ctx) && !ctx.removing && !ctx.syncPaused) {
       if (ctx.connectionError || Date.now() - (ctx.lastSyncAt || 0) >= 5000) void refresh(true,true,{quiet:true});
       else schedulePoll(ctx);
     }
   });
   window.addEventListener('pageshow',event => {
-    if (event.persisted && connected(current) && !current.syncPaused) void refresh(true,true,{quiet:true});
+    if (!event.persisted || !current) return;
+    current.account.session.checkExpiry?.();
+    if (connected(current) && !current.syncPaused) void refresh(true,true,{quiet:true});
   });
   window.addEventListener('focus',() => {
     const ctx = current;
-    if (ctx && connected(ctx) && !ctx.removing && !ctx.syncPaused &&
+    if (!ctx) return;
+    ctx.account.session.checkExpiry?.();
+    if (connected(ctx) && !ctx.removing && !ctx.syncPaused &&
         document.visibilityState !== 'hidden' && Date.now() - (ctx.lastSyncAt || 0) >= 5000) {
       void refresh(true,true,{quiet:true});
     }
@@ -338,6 +355,7 @@ export function workspaceSync(manager,host,editor,update) {
           ctx.syncFailures = 0;
           ctx.syncPaused = false;
           ctx.lastSyncAt = syncResult.lastSyncAt || Date.now();
+          if (syncResult.stoppingProjects) ctx.stoppingProjects = new Set(syncResult.stoppingProjects);
           await loadRemovals(ctx);
           if (signal.aborted || ctx !== current) return;
           if (syncResult.invalidProjects) ctx.integrityError = 'Часть записей Drive повреждена. Проверь проект перед отправкой.';
@@ -348,19 +366,27 @@ export function workspaceSync(manager,host,editor,update) {
             if (signal.aborted || ctx !== current) return;
             const freshMap = new Map(freshProjects.map(p => [p.projectId,p]));
             for (const pid of [...ctx.projects.keys()]) {
-              if (!freshMap.has(pid) && !ctx.catalog.get(pid)?.some(r => r.cached || r.work))
+              if (!freshMap.has(pid) && !ctx.catalog.get(pid)?.some(r => r.cached || r.work)) {
                 ctx.projects.delete(pid);
+                ctx.stoppingProjects?.delete(pid);
+              }
             }
             for (const p of freshProjects) {
               if (signal.aborted || ctx !== current || scan !== ctx.scan) return;
               ctx.projects.set(p.projectId,p);
-              if (p.retired && !ctx.catalog.get(p.projectId)?.some(r => r.cached || r.work)) ctx.projects.delete(p.projectId);
+              if (p.retired && !ctx.catalog.get(p.projectId)?.some(r => r.cached || r.work)) {
+                ctx.projects.delete(p.projectId);
+                ctx.stoppingProjects?.delete(p.projectId);
+              }
             }
             for (const pid of syncResult.changedProjects) {
               if (signal.aborted || ctx !== current || scan !== ctx.scan) return;
               await readProject(ctx,pid,false);
               const proj = ctx.projects.get(pid);
-              if (proj?.retired && !ctx.catalog.get(pid)?.some(r => r.cached || r.work)) ctx.projects.delete(pid);
+              if (proj?.retired && !ctx.catalog.get(pid)?.some(r => r.cached || r.work)) {
+                ctx.projects.delete(pid);
+                ctx.stoppingProjects?.delete(pid);
+              }
             }
             if (syncResult.changedDocs.size) {
               await editor.onExternalChanges?.(ctx,syncResult.changedDocs);
@@ -402,9 +428,7 @@ export function workspaceSync(manager,host,editor,update) {
       } catch (error) {
         if (ctx === current && scan === ctx.scan && epoch === ctx.connectionEpoch) {
           const expired = ctx.account.session.view().status === 'expired';
-          const msg = error?.message || '';
-          const fatal = expired || ['auth_expired','storage_quota','insufficient_permissions','service_disabled'].includes(error?.code) ||
-            /истёк|подключи Google/i.test(msg);
+          const fatal = expired || ['auth_expired','auth_required','storage_quota','insufficient_permissions','service_disabled'].includes(error?.code);
           if (fatal) ctx.syncPaused = true;
           else ctx.syncFailures = (ctx.syncFailures || 0) + 1;
           if (fatal || !quiet || ctx.syncFailures >= 2) {
@@ -916,33 +940,89 @@ export function workspaceSync(manager,host,editor,update) {
     try {
       return await executeRemoval(options);
     } catch (error) {
+      if (error?.code === 'remote_removal_in_progress' && ctx === current && options.projectId) {
+        ctx.removalHints?.set(options.projectId, {
+          remainingDocIds: error.remainingDocIds || [],
+          remainingDocs: error.remainingDocs || 0,
+        });
+      }
       if (options.resume?.ticket) {
         await releaseTicket(host.db(),options.resume);
-        if (ctx === current) { await loadRemovals(ctx); update(); }
+        if (ctx === current) { await loadRemovals(ctx).catch(() => {}); update(); }
       }
       throw error;
     }
   }
+  function clearProjectContextMaps(ctx,projectId,ids,mode) {
+    if (!ctx) return;
+    if (mode === 'project') {
+      ctx.projects.delete(projectId);
+      ctx.views.delete(projectId);
+      ctx.metaErrors.delete(projectId);
+      ctx.metaPending.delete(projectId);
+      ctx.stoppingProjects?.delete(projectId);
+      ctx.removalHints?.delete(projectId);
+      for (const map of [ctx.titles,ctx.titleErrors,ctx.states,ctx.errors,ctx.busy,ctx.conflicts,ctx.uploadFailures]) {
+        for (const k of [...map.keys()]) {
+          try { if (JSON.parse(k)[0] === projectId) map.delete(k); } catch {}
+        }
+      }
+      for (const [k,timer] of [...ctx.timers]) {
+        try { if (JSON.parse(k)[0] === projectId) { clearTimeout(timer); ctx.timers.delete(k); } } catch {}
+      }
+      if (ctx.revMeta) for (const rk of [...ctx.revMeta.keys()]) {
+        try { if (JSON.parse(rk)[0] === projectId) { ctx.revMeta.delete(rk); ctx.revMetaErrors?.delete(rk); } } catch {}
+      }
+      return;
+    }
+    for (const id of ids) {
+      const key = keyFor(projectId,id);
+      clearTimeout(ctx.timers.get(key));
+      if (mode !== 'device') {
+        ctx.titles.delete(key);
+        if (ctx.revMeta) for (const rk of [...ctx.revMeta.keys()]) {
+          const [pid,did] = JSON.parse(rk);
+          if (pid === projectId && did === id) { ctx.revMeta.delete(rk); ctx.revMetaErrors?.delete(rk); }
+        }
+      }
+      for (const map of [ctx.titleErrors,ctx.states,ctx.errors,ctx.busy,ctx.timers,ctx.conflicts,ctx.uploadFailures]) map.delete(key);
+    }
+  }
   async function executeRemoval(options) {
     const ctx = current;
-    const targets = new Set(options.resume?.ids || options.rows.map(r => r.docId));
-    if (ctx?.loading || ctx?.removing || [...targets].some(id => {
-      const key = keyFor(options.projectId,id);
-      return editor.sessionFor(ctx,options.projectId,id) || ctx?.busy.has(key) || ctx?.titleSending.has(key);
-    }))
-      throw Object.assign(Error('Закрой выбранные документы и дождись завершения синхронизации.'),{userMessage:true});
     const {projectId,mode} = options;
-    if (ctx?.foreign.has(projectId)) throw Object.assign(Error(scopeWarning),{userMessage:true});
+    const targets = new Set(options.resume?.ids || options.rows?.map(r => r.docId) || []);
+    const scopeIds = mode === 'project' ? null : targets;
+    if (ctx?.loading || ctx?.removing ||
+        titles.hasSending(ctx,projectId,scopeIds) ||
+        revMeta.hasSending(ctx,projectId,scopeIds) ||
+        isProjectHistoryBusy(projectId,scopeIds) ||
+        [...targets].some(id => {
+          const key = keyFor(projectId,id);
+          return editor.sessionFor(ctx,projectId,id) || ctx?.busy.has(key) || ctx?.titleSending.has(key);
+        }))
+      throw Object.assign(Error('Закрой выбранные документы и дождись завершения синхронизации.'),{code:'unfinished_operation',userMessage:true});
+    if (ctx?.foreign.has(projectId)) throw Object.assign(Error(scopeWarning),{code:'foreign_account',userMessage:true});
     let project = ctx?.projects.get(projectId);
-    if (ctx) { ctx.removingKeys = new Set([...targets].map(id=>keyFor(projectId,id))); ctx.removing = true; ctx.scan++; stopPoll(ctx); }
+    if (ctx) {
+      if (ctx.titleTimer) { clearTimeout(ctx.titleTimer); ctx.titleTimer = null; }
+      if (ctx.revMetaTimer) { clearTimeout(ctx.revMetaTimer); ctx.revMetaTimer = null; }
+      ctx.scanController?.abort();
+      ctx.removingKeys = new Set([...targets].map(id=>keyFor(projectId,id)));
+      ctx.removing = true;
+      ctx.scan++;
+      stopPoll(ctx);
+    }
     if (ctx && (mode === 'device' || mode === 'detach')) {
       for (const key of ctx.removingKeys) ctx.busy.set(key,'Проверяем копии…');
       update();
     }
     try {
-      await host.exclusive(options,async () => {
+      await host.exclusive({mode,projectId,rows:options.rows || [],resume:options.resume},async () => {
         await ctx?.queue;
         await ctx?.metaQueue;
+        await titles.waitIdle(ctx,projectId,scopeIds);
+        await revMeta.waitIdle(ctx,projectId,scopeIds);
         if (ctx !== current || !host.canWrite()) throw Error('Аккаунт изменился');
         if (ctx && !project) project = (await ctx.library.cachedProjects()).find(p => p.projectId === projectId);
         const args = {...options,folderId:project?.folderId,
@@ -953,30 +1033,81 @@ export function workspaceSync(manager,host,editor,update) {
         host.removed(result);
         if (!ctx) return;
         ctx.catalog.delete(projectId);
-        if (mode === 'project') { ctx.projects.delete(projectId); ctx.views.delete(projectId); ctx.metaErrors.delete(projectId); }
-        for (const id of result.plan.ids) {
-          const key = keyFor(projectId,id);
-          clearTimeout(ctx.timers.get(key));
-          if (mode !== 'device') {
-            ctx.titles.delete(key);
-            if (ctx.revMeta) for (const rk of [...ctx.revMeta.keys()]) {
-              const [pid,did] = JSON.parse(rk);
-              if (pid === projectId && did === id) { ctx.revMeta.delete(rk); ctx.revMetaErrors?.delete(rk); }
-            }
-          }
-          for (const map of [ctx.titleErrors,ctx.states,ctx.errors,ctx.busy,ctx.timers,ctx.conflicts,ctx.uploadFailures]) map.delete(key);
-        }
+        clearProjectContextMaps(ctx,projectId,result.plan.ids,mode);
       });
     } finally {
       if (ctx) {
-        for (const key of ctx.removingKeys) ctx.busy.delete(key);
+        if (ctx.removingKeys) for (const key of ctx.removingKeys) ctx.busy.delete(key);
         ctx.removing = false;
         ctx.removingKeys = null;
       }
-      if (ctx === current) { await refresh(false,true); update(); schedulePoll(ctx); }
+      if (ctx === current) {
+        await loadRemovals(ctx).catch(() => {});
+        await refresh(false,true).catch(() => {});
+        update();
+        schedulePoll(ctx);
+      }
     }
   }
-  return {stageDeletes,remove,rows,lookup,projects,rename:titles.rename,decorate:titles.decorate,titleFor:titles.titleFor,
+  async function discardUnstartedRemoval(plan) {
+    const ctx = current;
+    if (!ctx || ctx.loading || ctx.removing) throw Object.assign(Error('Дождись завершения текущей операции.'),{userMessage:true});
+    ctx.removing = true;
+    stopPoll(ctx);
+    try {
+      await host.exclusive({mode:plan.mode,projectId:plan.projectId,rows:[],resume:plan},async () => {
+        await ctx.queue;
+        await ctx.metaQueue;
+        await titles.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
+        await revMeta.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
+        if (ctx !== current || !host.canWrite()) throw Error('Аккаунт изменился');
+        await ctx.library.discardUnstartedRemoval(plan);
+      });
+    } finally {
+      ctx.removing = false;
+      if (ctx === current) {
+        await loadRemovals(ctx).catch(() => {});
+        await refresh(false,true).catch(() => {});
+        update();
+        schedulePoll(ctx);
+      }
+    }
+  }
+  async function inspectIncompleteRemoval(plan) {
+    const ctx = current;
+    if (!ctx) throw Error('Аккаунт Google Drive не выбран.');
+    return ctx.library.inspectIncompleteRemoval(plan);
+  }
+  async function reconfirmRemoval(plan,expectedExtraIds = []) {
+    const ctx = current;
+    if (!ctx || ctx.loading || ctx.removing) throw Object.assign(Error('Дождись завершения текущей операции.'),{userMessage:true});
+    ctx.removing = true;
+    stopPoll(ctx);
+    try {
+      await host.exclusive({mode:plan.mode,projectId:plan.projectId,rows:[],resume:plan},async () => {
+        await ctx.queue;
+        await ctx.metaQueue;
+        await titles.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
+        await revMeta.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
+        if (ctx !== current || !host.canWrite()) throw Error('Аккаунт изменился');
+        const result = await ctx.library.reconfirmRemoval(plan,expectedExtraIds);
+        host.removed(result);
+        if (ctx === current) {
+          ctx.catalog.delete(plan.projectId);
+          clearProjectContextMaps(ctx,plan.projectId,result.plan.ids,plan.mode);
+        }
+      });
+    } finally {
+      ctx.removing = false;
+      if (ctx === current) {
+        await loadRemovals(ctx).catch(() => {});
+        await refresh(false,true).catch(() => {});
+        update();
+        schedulePoll(ctx);
+      }
+    }
+  }
+  return {stageDeletes,remove,discardUnstartedRemoval,inspectIncompleteRemoval,reconfirmRemoval,rows,lookup,projects,rename:titles.rename,decorate:titles.decorate,titleFor:titles.titleFor,
     async editorTitle(doc,session,previous) {
       const ctx = current;
       if (!ctx || !previous || doc.type === 'card' && !doc.hasCustomName) return;

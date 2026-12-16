@@ -1,5 +1,5 @@
 import { listProjectMetadata, readProjectMetadata, publishProjectMetadata, mergeProjectMetadata } from './project-metadata.mjs';
-import { changeStorage, removals } from './lifecycle.mjs';
+import { changeStorage, discardUnstartedRemoval, inspectIncompleteRemoval, reconfirmRemoval, removals } from './lifecycle.mjs';
 import { bootstrapChanges, readSyncCheckpoint, syncChanges } from './changes-sync.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { DEFAULT_LIMITS, unpackDocumentPackage, validateImage } from '../package.mjs';
@@ -515,7 +515,11 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   }
   const library = { historicalTitle, titleOperation:remote, connected, foreignProjects, exportSource, materializeProject, editMetadata, syncMetadata,
     removals:() => removals(db,clientId,accountId),
-    changeStorage:options => changeStorage({...options,db,scope,remote,check,limits,verifyImage}), ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
+    changeStorage:options => changeStorage({...options,db,scope,remote,check,limits,verifyImage}),
+    discardUnstartedRemoval:plan => discardUnstartedRemoval({db,scope,remote,check,plan}),
+    inspectIncompleteRemoval:plan => inspectIncompleteRemoval({db,scope,remote,check,plan}),
+    reconfirmRemoval:(plan,expectedExtraIds) => reconfirmRemoval({db,scope,remote,check,plan,expectedExtraIds}),
+    ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
     source, historySource, evictHistoryCache, withHistoryLease, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };
   library.syncChanges = cancel => syncChanges({db,prefix,remote,check,signal:combine(cancel),library});
   library.fullSync = cancel => bootstrapChanges({db,prefix,remote,check,signal:combine(cancel),library});

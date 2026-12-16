@@ -84,6 +84,7 @@ async function createDevice(browser, drive, {
   hasTouch = false,
   isMobile = false,
   account = { permissionId: 'c61-user', displayName: 'Студия' },
+  allowConsole = [],
 } = {}) {
   const context = await browser.newContext({
     baseURL: test.info().project.use.baseURL,
@@ -99,7 +100,8 @@ async function createDevice(browser, drive, {
   page.on('console', msg => {
     if (msg.text().includes('test-memory-value')) errors.push('OAuth token logged');
     const optionalFavicon = msg.location().url.endsWith('/favicon.ico') && msg.text().includes('404');
-    if (msg.type() === 'error' && !optionalFavicon) errors.push(`console: ${msg.text()}`);
+    const allowed = allowConsole.some(re => re.test(msg.text()));
+    if (msg.type() === 'error' && !optionalFavicon && !allowed) errors.push(`console: ${msg.text()}`);
   });
   await page.addInitScript(() => {
     localStorage.setItem('kartochnaya-google-drive-client-id', 'c61.apps.googleusercontent.com');
@@ -505,5 +507,154 @@ test('C6.1 • mobile 360 and 390 CSS px responsive layout, zero horizontal over
     } finally {
       await mob.close();
     }
+  }
+});
+
+test('C6.1 stabilization • multi-profile project removal with rev-meta, 401 interruption, reconnect, resume, mobile 360/390 & sync', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  const devA = await createDevice(browser, drive, {
+    allowConsole: [/401 \(Unauthorized\)/, /503 \(Service Unavailable\)/],
+  });
+  const devB = await createDevice(browser, drive, {
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    allowConsole: [/401 \(Unauthorized\)/, /503 \(Service Unavailable\)/],
+  });
+
+  try {
+    await devA.connect({ auto: true });
+    await devB.connect({ auto: false });
+
+    // 1. Create two projects with cards & multiple graphic revisions
+    await importPayload(devA.page, posterPayload({
+      projectId: 'proj-del',
+      projectName: 'Мой проект для удаления',
+      specs: [
+        { docId: 'doc-p1-keep', title: 'Карточка с историей', bg: '#1b1d36', accent: '#ff6b4a', badge: '#ffd166', headline: 'ИСТОРИЯ' },
+        { docId: 'doc-p1-drop', title: 'Удаляемая заранее', bg: '#222831', accent: '#00adb5', badge: '#eeeeee', headline: 'УДАЛИТЬ' },
+      ],
+    }), 'proj-del.json');
+    await importPayload(devA.page, posterPayload({
+      projectId: 'proj-fog',
+      projectName: 'Туман',
+      docId: 'doc-fog-1',
+      title: 'Туманная афиша',
+      bg: '#233142',
+      accent: '#4f9da6',
+      badge: '#ff5959',
+      headline: 'ТУМАН',
+    }), 'proj-fog.json');
+
+    await devA.page.locator('#projectChooser button:has-text("Все проекты")').click();
+    await devA.page.click('.project-tabs [data-filter="all"]');
+
+    for (const title of ['Карточка с историей', 'Удаляемая заранее', 'Туманная афиша']) {
+      await card(devA.page, title).locator('.ws-more').click();
+      devA.page.once('dialog', d => d.accept());
+      await action(devA.page, 'Сохранить в облаке');
+      await expect(card(devA.page, title)).toHaveAttribute('data-storage', 'both', { timeout: 15_000 });
+    }
+
+    // Create second graphic revision on Карточка с историей and name+protect R1 (rev-meta)
+    await card(devA.page, 'Карточка с историей').locator('.project-thumb').click();
+    await expect(status(devA.page)).toHaveText('Сохранено в облаке', { timeout: 15_000 });
+    await addShapeOnDevice(devA.page);
+    await devA.page.keyboard.press('Control+s');
+    await expect(status(devA.page)).toHaveText('Сохранено в облаке', { timeout: 20_000 });
+    await devA.page.click('.document-tab.active .document-tab-close');
+    await expect(devA.page.locator('#libraryDialog')).toBeVisible();
+
+    await card(devA.page, 'Карточка с историей').locator('.ws-more').click();
+    await action(devA.page, 'История версий');
+    await expect(devA.page.locator('.ws-history-item')).toHaveCount(2, { timeout: 15_000 });
+    await devA.page.locator('.ws-history-item').last().click();
+    await devA.page.click('.ws-history-actions button:has-text("Назвать версию")');
+    await devA.page.fill('.ws-history-label-form input', 'Защищённая версия');
+    await devA.page.click('.ws-history-label-form button[type="submit"]');
+    await devA.page.click('.ws-history-actions button:has-text("Защитить версию")');
+    await expect(devA.page.locator('.ws-history-badge.is-protected')).toHaveText('Важная');
+    await devA.page.click('.ws-history-close');
+
+    // 4. Sync second profile (mobile 390px) and verify both projects appear without spurious auth drop
+    await devB.page.click('#workspaceRefresh');
+    await expect(devB.page.locator('#projectChooser')).toContainText('Мой проект для удаления', { timeout: 15_000 });
+    await expect(devB.page.locator('#projectChooser')).toContainText('Туман', { timeout: 15_000 });
+    await expect(card(devB.page, 'Карточка с историей')).toHaveAttribute('data-storage', 'cloud', { timeout: 15_000 });
+
+    // Transient 503 during refresh does NOT drop Google auth on devB
+    let injected503 = false;
+    drive.fault = () => {
+      if (!injected503) {
+        injected503 = true;
+        return Response.json({ error: { message: 'Backend Error' } }, { status: 503 });
+      }
+      return null;
+    };
+    await devB.page.click('#workspaceRefresh');
+    await expect(devB.page.locator('#workspaceRefresh')).toBeVisible({ timeout: 10_000 });
+    drive.fault = null;
+
+    // 5. Delete one document from first project before removing the project
+    await card(devA.page, 'Удаляемая заранее').locator('.ws-more').click();
+    devA.page.once('dialog', d => d.accept());
+    await action(devA.page, 'Удалить везде');
+    await expect(card(devA.page, 'Удаляемая заранее')).toHaveCount(0, { timeout: 15_000 });
+    await expect(devA.page.locator('#workspaceTasks')).toContainText('✓', { timeout: 15_000 });
+    await expect(devA.page.locator('#workspaceRefresh')).toBeEnabled({ timeout: 15_000 });
+
+    // 6. Interrupt project removal mid-way (after project-stop + first PATCH) with HTTP 401
+    await devA.page.locator('#projectChooser button:has-text("Мой проект для удаления")').click();
+    await devA.page.click('#projectDeleteBtn');
+    await expect(devA.page.locator('#workspaceDelete button:has-text("Удалить проект")')).toBeEnabled({ timeout: 15_000 });
+    let patchCount = 0;
+    drive.fault = c => {
+      if (c.method === 'PATCH' && ++patchCount === 2) {
+        return Response.json({ error: { message: 'Invalid Credentials' } }, { status: 401 });
+      }
+      return null;
+    };
+    await devA.page.click('#workspaceDelete button:has-text("Удалить проект")');
+
+    // Unfinished removal banner + Reconnect button shown on devA
+    const noticeA = devA.page.locator('.ws-notice');
+    await expect(noticeA).toContainText('Удаление «Мой проект для удаления', { timeout: 15_000 });
+    await expect(noticeA).toContainText('не завершено');
+    await expect(noticeA.getByRole('button', { name: 'Восстановить подключение' })).toBeVisible();
+    drive.fault = null;
+
+    // Mobile layout check at 390px and 360px: no horizontal overflow on home screen
+    const overflow390 = await devB.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow390).toBeLessThanOrEqual(0);
+    await devB.page.setViewportSize({ width: 360, height: 740 });
+    const overflow360 = await devB.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow360).toBeLessThanOrEqual(0);
+
+    // 7–8. Reconnect auth on devA and click Продолжить удаление
+    await noticeA.getByRole('button', { name: 'Восстановить подключение' }).click();
+    await expect(noticeA.getByRole('button', { name: 'Продолжить удаление' })).toBeVisible({ timeout: 15_000 });
+    await noticeA.getByRole('button', { name: 'Продолжить удаление' }).click();
+    await expect(devA.page.locator('#projectChooser')).not.toContainText('Мой проект для удаления', { timeout: 20_000 });
+    await expect(noticeA).toBeHidden({ timeout: 15_000 });
+
+    // 9–12. Refresh profile B -> deleted project disappears, stays gone after reload, Туман stays intact, auth stays connected
+    await devB.page.click('#workspaceRefresh');
+    await expect(devB.page.locator('#projectChooser')).not.toContainText('Мой проект для удаления', { timeout: 15_000 });
+    await expect(devB.page.locator('#projectChooser')).toContainText('Туман');
+    await expect(card(devB.page, 'Туманная афиша')).toHaveAttribute('data-storage', 'cloud');
+
+    // Reload devB and reconnect -> deleted project does NOT reappear
+    await devB.page.reload();
+    await openHome(devB.page);
+    await devB.connect({ auto: false });
+    await expect(devB.page.locator('#projectChooser')).not.toContainText('Мой проект для удаления', { timeout: 15_000 });
+    await expect(devB.page.locator('#projectChooser')).toContainText('Туман');
+    await expect(card(devB.page, 'Туманная афиша')).toHaveAttribute('data-storage', 'cloud');
+    await expect(devB.page.locator('#workspaceRefresh')).toBeVisible();
+  } finally {
+    await devA.close();
+    await devB.close();
   }
 });

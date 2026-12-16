@@ -73,9 +73,10 @@ export function titleSync({host,editor,connected,rows,lookup,update,current}) {
       if (!row?.titleState || !relevant(ctx,row)) continue;
       started = true;
       ctx.titleSending.add(key);
+      if (!ctx.titleFlight) ctx.titleFlight = new Map();
       const project = ctx.projects.get(row.projectId);
       let prior = row.titleState;
-      void ctx.library.titleOperation(op => sendTitle(op,project,row.remote,prior,async next => {
+      const promise = ctx.library.titleOperation(op => sendTitle(op,project,row.remote,prior,async next => {
         if (ctx.removingKeys?.has(key) || prior.version !== ctx.titles.get(key)?.version)
           throw problem('Название изменилось во время отправки.');
         prior = await commit(ctx,row,prior,next);
@@ -84,10 +85,33 @@ export function titleSync({host,editor,connected,rows,lookup,update,current}) {
         if (epoch === ctx.connectionEpoch && ctx.titles.get(key)?.version === prior.version) ctx.titleErrors.set(key,advice(error));
       }).finally(() => {
         ctx.titleSending.delete(key);
+        ctx.titleFlight?.delete(key);
         if (ctx === current()) { update(); schedule(ctx); }
       });
+      ctx.titleFlight.set(key,promise);
     }
     if (started) update();
+  }
+
+  function hasSending(ctx,projectId,docIds = null) {
+    if (!ctx?.titleSending?.size) return false;
+    for (const key of ctx.titleSending) {
+      const [pid,did] = JSON.parse(key);
+      if (pid === projectId && (!docIds || docIds.has(did))) return true;
+    }
+    return false;
+  }
+
+  async function waitIdle(ctx,projectId,docIds = null) {
+    if (!ctx) return;
+    if (ctx.titleTimer) { clearTimeout(ctx.titleTimer); ctx.titleTimer = null; }
+    if (!ctx.titleFlight?.size) return;
+    const pending = [];
+    for (const [key,promise] of ctx.titleFlight) {
+      const [pid,did] = JSON.parse(key);
+      if (pid === projectId && (!docIds || docIds.has(did))) pending.push(promise);
+    }
+    if (pending.length) await Promise.allSettled(pending);
   }
 
   async function pull(ctx,ids) {
@@ -97,7 +121,16 @@ export function titleSync({host,editor,connected,rows,lookup,update,current}) {
       if (connection !== ctx.connectionEpoch) return;
       const project = ctx.projects.get(id);
       if (!project || project.retired || project.missingRemote || ctx.foreign.has(id)) continue;
-      const groups = await ctx.library.titleOperation(op => listTitles(op,id));
+      let groups;
+      try {
+        groups = await ctx.library.titleOperation(op => listTitles(op,id));
+      } catch (error) {
+        if (connection !== ctx.connectionEpoch || ctx.controller.signal.aborted ||
+            ctx.account?.session?.view?.().status === 'expired' ||
+            ['auth_expired','storage_quota','insufficient_permissions','service_disabled'].includes(error?.code))
+          throw error;
+        continue;
+      }
       for (const [key,value] of ctx.titles) {
         const [pid,docId] = JSON.parse(key);
         if (pid === id && (value.base?.length || value.pending) && !groups.has(docId)) groups.set(docId,new Map());
@@ -129,5 +162,5 @@ export function titleSync({host,editor,connected,rows,lookup,update,current}) {
     const {bytes,...copy} = data;
     return {...copy,doc:applyTitle({...data.doc},title)};
   }
-  return {load,rename,pull,schedule,decorate,titleFor};
+  return {load,rename,pull,schedule,decorate,titleFor,hasSending,waitIdle};
 }

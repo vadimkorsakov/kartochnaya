@@ -78,6 +78,7 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
   const projectStopsMap = new Map();
   const changedProjects = new Set();
   const changedDocs = new Set();
+  const stoppingProjects = new Set();
   let invalidProjects = 0;
 
   for (const project of projectsList) {
@@ -92,7 +93,10 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
     changedProjects.add(project.projectId);
     for (const r of rows) changedDocs.add(keyFor(project.projectId, r.docId));
     if (stops?.size) stopsMap.set(project.projectId, stops);
-    if (projectStops?.size) projectStopsMap.set(project.projectId, projectStops);
+    if (projectStops?.size) {
+      projectStopsMap.set(project.projectId, projectStops);
+      if (!project.retired) stoppingProjects.add(project.projectId);
+    }
   }
 
   check();
@@ -111,6 +115,7 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
     mode: 'full',
     changedProjects,
     changedDocs,
+    stoppingProjects,
     changeCount: changedDocs.size,
     hasChanges: true,
     invalidProjects,
@@ -551,10 +556,20 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
     });
   }
 
+  const stoppingProjects = new Set();
+  for (const [projId, ids] of projectStopsMap) {
+    if (ids.size) stoppingProjects.add(projId);
+  }
+  const latestProjects = await runStoreRequest(db, projectsStore, 'readonly', s => s.getAll(range(prefix)), signal);
+  for (const p of latestProjects) {
+    if (p?.projectId && p.retired) stoppingProjects.delete(p.projectId);
+  }
+
   return {
     mode: 'incremental', changedTitles, changedRevMeta, removedFiles,
     changedProjects,
     changedDocs,
+    stoppingProjects,
     changeCount,
     hasChanges: changedProjects.size > 0 || changedDocs.size > 0 || needFolders || reconcileProjects.size > 0 || changedRevMeta.size > 0,
     invalidProjects,

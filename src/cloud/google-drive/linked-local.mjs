@@ -97,6 +97,8 @@ export async function applyCloudUpdateToLinked(db, scope, docId, {
   expectedBaseRevId = undefined,
   expectedDigest = undefined,
   forceReplace = false,
+  guardLocalDigest = undefined,
+  deleteCloudKeys = [],
   fontRecords = [],
   includeMarkers = false,
   archiveMarkersRecord = null,
@@ -145,6 +147,15 @@ export async function applyCloudUpdateToLinked(db, scope, docId, {
             throw Object.assign(Error('Документ изменился на устройстве во время обновления.'), { conflict: true, userMessage: true });
           }
         }
+        if (guardLocalDigest !== undefined) {
+          if (!existingDoc || signature(existingDoc) !== guardLocalDigest) {
+            throw Object.assign(Error('Во время восстановления на устройстве появились новые правки. Открой разрешение конфликтов, чтобы сохранить нужные изменения.'), {
+              conflict: true,
+              localChangedDuringRestore: true,
+              userMessage: true,
+            });
+          }
+        }
         if (fontRecords.length) {
           const normalized = liveFonts.map(f => normaliseFont({ ...f }));
           const slotOf = f => {
@@ -176,6 +187,7 @@ export async function applyCloudUpdateToLinked(db, scope, docId, {
         cloudTable.delete([clientId, accountId, projectId, ['draft'], docId]);
         cloudTable.delete([clientId, accountId, projectId, ['outbox'], docId]);
         cloudTable.delete([clientId, accountId, projectId, ['local'], docId]);
+        for (const key of deleteCloudKeys) cloudTable.delete(key);
         nextState = {
           ...(old || {}),
           base,

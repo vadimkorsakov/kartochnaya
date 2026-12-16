@@ -22,6 +22,7 @@ export function revisionMetaSync({ host, connected, lookup, update, current }) {
   function ensureMaps(ctx) {
     if (!ctx.revMeta) ctx.revMeta = new Map();
     if (!ctx.revMetaSending) ctx.revMetaSending = new Set();
+    if (!ctx.revMetaFlight) ctx.revMetaFlight = new Map();
     if (!ctx.revMetaErrors) ctx.revMetaErrors = new Map();
     if (ctx.revMetaWrites == null) ctx.revMetaWrites = 0;
   }
@@ -148,7 +149,7 @@ export function revisionMetaSync({ host, connected, lookup, update, current }) {
       started = true;
       ctx.revMetaSending.add(k);
       let prior = intent;
-      void ctx.library.titleOperation(op => sendRevisionMeta(op, project, revRow, prior, async next => {
+      const promise = ctx.library.titleOperation(op => sendRevisionMeta(op, project, revRow, prior, async next => {
         if (ctx.removingKeys?.has(docRow.key) || prior.version !== ctx.revMeta.get(k)?.version) {
           throw problem('Метаданные версии изменились во время отправки.');
         }
@@ -160,10 +161,33 @@ export function revisionMetaSync({ host, connected, lookup, update, current }) {
         }
       }).finally(() => {
         ctx.revMetaSending.delete(k);
+        ctx.revMetaFlight?.delete(k);
         if (ctx === current()) { update(); schedule(ctx); }
       });
+      ctx.revMetaFlight.set(k, promise);
     }
     if (started) update();
+  }
+
+  function hasSending(ctx, projectId, docIds = null) {
+    if (!ctx?.revMetaSending?.size) return false;
+    for (const k of ctx.revMetaSending) {
+      const [pid, did] = JSON.parse(k);
+      if (pid === projectId && (!docIds || docIds.has(did))) return true;
+    }
+    return false;
+  }
+
+  async function waitIdle(ctx, projectId, docIds = null) {
+    if (!ctx) return;
+    if (ctx.revMetaTimer) { clearTimeout(ctx.revMetaTimer); ctx.revMetaTimer = null; }
+    if (!ctx.revMetaFlight?.size) return;
+    const pending = [];
+    for (const [k, promise] of ctx.revMetaFlight) {
+      const [pid, did] = JSON.parse(k);
+      if (pid === projectId && (!docIds || docIds.has(did))) pending.push(promise);
+    }
+    if (pending.length) await Promise.allSettled(pending);
   }
 
   async function pull(ctx, ids, onlyDocId = null) {
@@ -173,7 +197,16 @@ export function revisionMetaSync({ host, connected, lookup, update, current }) {
       if (connection !== ctx.connectionEpoch) return;
       const project = ctx.projects.get(id);
       if (!project || project.retired || project.missingRemote || ctx.foreign.has(id)) continue;
-      const groups = await ctx.library.titleOperation(op => listRevisionMeta(op, id, onlyDocId || undefined));
+      let groups;
+      try {
+        groups = await ctx.library.titleOperation(op => listRevisionMeta(op, id, onlyDocId || undefined));
+      } catch (error) {
+        if (connection !== ctx.connectionEpoch || ctx.controller.signal.aborted ||
+            ctx.account?.session?.view?.().status === 'expired' ||
+            ['auth_expired', 'storage_quota', 'insufficient_permissions', 'service_disabled'].includes(error?.code))
+          throw error;
+        continue;
+      }
       const catalogRows = ctx.catalog.get(id) || [];
       const rowMap = new Map(catalogRows.map(r => [JSON.stringify([r.docId, r.revisionId]), r]));
       for (const [k, value] of ctx.revMeta) {
@@ -219,5 +252,5 @@ export function revisionMetaSync({ host, connected, lookup, update, current }) {
     schedule(ctx);
   }
 
-  return { load, pull, updateMeta, schedule, drain, metaFor, docMetaMap, retry };
+  return { load, pull, updateMeta, schedule, drain, metaFor, docMetaMap, retry, hasSending, waitIdle };
 }

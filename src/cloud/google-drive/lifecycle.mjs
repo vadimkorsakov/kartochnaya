@@ -10,8 +10,8 @@ import { PACKAGE_MIME } from '../package.mjs';
 
 const store = 'cloud_docs';
 const range = prefix => IDBKeyRange.bound(prefix,[...prefix,[]],false,true);
-const stop = (message = 'Состав проекта или версии изменились. Обнови список и проверь документы. Удаление остановлено.') => {
-  throw Object.assign(Error(message),{userMessage:true});
+const stop = (message = 'Состав проекта или версии изменились. Обнови список и проверь документы. Удаление остановлено.', extra = {}) => {
+  throw Object.assign(Error(message),{userMessage:true,code:'cloud_versions_changed',...extra});
 };
 const projectSignature = p => p && signature({...p,resourceFolders:p.resourceFolders || []});
 const unsafe = state => state?.dirty || state?.pending || state?.conflict || state?.error;
@@ -31,7 +31,7 @@ export async function removals(db,clientId,accountId) {
 
 // Check durable originals as well as C4 drafts, pending C3 creates and links
 // outside the selected account. Never assume that the visible filter is complete.
-async function inspectDevice(db,plan,sharedKeys) {
+async function inspectDevice(db,plan,sharedKeys,{resuming = false} = {}) {
   const [client,account,pid] = scoped(plan);
   const local = new Map(plan.locals), linked = new Set();
   const heads = new Map(plan.heads.map(r => [r.docId,r]));
@@ -42,46 +42,91 @@ async function inspectDevice(db,plan,sharedKeys) {
     const type = Array.isArray(tag) && tag[0];
     if (type === 'removal' && (!id || belongs(plan,id)) &&
         (c !== client || a !== account || id !== slot(plan) || !(plan.markerId || plan.ticket)))
-      stop('В этом проекте уже есть незавершённое удаление. Продолжи его в исходном аккаунте.');
+      stop('В этом проекте уже есть незавершённое удаление. Продолжи его в исходном аккаунте.',{code:'unfinished_operation'});
     if (type === 'project' && plan.mode === 'project') {
-      if (c !== client || a !== account) stop('Для удаления проекта выбери исходный аккаунт Drive.');
-      if ((await read(store,s => s.get([c,a,p,tag,id])))?.pending) stop('Сначала сохрани название и обложку в Drive.');
+      if (c !== client || a !== account) stop('Для удаления проекта выбери исходный аккаунт Drive.',{code:'foreign_account'});
+      if ((await read(store,s => s.get([c,a,p,tag,id])))?.pending) stop('Сначала сохрани название и обложку в Drive.',{code:'unsaved_local_changes'});
     }
-    if (type === 'folders' && plan.mode === 'project') stop('Сначала заверши создание папок Drive.');
+    if (type === 'folders' && plan.mode === 'project') stop('Сначала заверши создание папок Drive.',{code:'unfinished_operation'});
     if (!belongs(plan,type ? (tag[1] || id) : tag)) continue;
-    if (type === 'removal' || type === 'local' || type === 'history-cache') continue;
-    if (type === 'restore' || type === 'history-copy') stop('Сначала заверши восстановление или копирование версии.');
+    if (type === 'removal' || type === 'local' || type === 'history-cache' || type === 'resolution') continue;
+    if (type === 'restore') {
+      const rec = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
+      const restoreDocId = tag[1];
+      const restoredRev = rec?.restoredRevisionId || rec?.packed?.manifest?.revisionId;
+      const stateRec = c === client && a === account ? (await read(store,s => s.get([c,a,p,['state'],restoreDocId])))?.value : null;
+      const alreadyDone = c === client && a === account && !!restoredRev &&
+        heads.get(restoreDocId)?.revisionId === restoredRev &&
+        stateRec?.base?.revisionId === restoredRev && !stateRec.dirty && !stateRec.pending &&
+        (!local.has(restoreDocId) || stateRec.digest === local.get(restoreDocId));
+      if (!alreadyDone) stop('Сначала заверши восстановление или копирование версии.',{code:'unfinished_operation'});
+      continue;
+    }
+    if (type === 'history-copy') {
+      const rec = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
+      const copyDocId = rec?.entry?.docId || rec?.created?.doc?.id || tag[1];
+      const catMatches = c === client && a === account && (rec?.entry?.sourceFileId || rec?.allocation?.fileId)
+        ? await read('cloud_catalog',s => s.getAll(range([c,a,p,copyDocId])))
+        : [];
+      const landed = c === client && a === account && (
+        !rec || (!rec.allocation && !rec.entry) ||
+        (rec.entry?.sourceFileId && catMatches.some(r => r.sourceFileId === rec.entry.sourceFileId && !r.deleted && !r.missingRemote)) ||
+        (rec.allocation?.fileId && catMatches.some(r => r.sourceFileId === rec.allocation.fileId && !r.deleted && !r.missingRemote))
+      );
+      if (!landed) stop('Сначала заверши восстановление или копирование версии.',{code:'unfinished_operation'});
+      continue;
+    }
     if (type === 'rev-meta') {
       const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
-      if (info?.pending || info?.flight) stop('Сначала заверши сохранение описания версии.');
+      if (info?.pending || info?.flight) stop('Сначала заверши сохранение описания версии.',{code:'metadata_changed'});
     }
     if (type === 'title') {
       const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
-      if (info?.pending || info?.conflict) stop('Сначала подтверди название документа.');
+      if (info?.pending || info?.conflict) stop('Сначала подтверди название документа.',{code:'metadata_changed'});
     }
-    if (type === 'outbox' || type === 'draft') stop('Сначала отправь незавершённые правки.');
+    if (type === 'outbox' || type === 'draft') stop('Сначала отправь незавершённые правки.',{code:'unsaved_local_changes'});
     if (type === 'state') {
-      if (c !== client || a !== account) stop('Документ связан с другим аккаунтом. Проверь его перед удалением.');
+      if (c !== client || a !== account) stop('Документ связан с другим аккаунтом. Проверь его перед удалением.',{code:'foreign_account'});
       const state = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
       const base = heads.get(id);
       if (state?.linked) linked.add(id);
-      if (!base || !state || unsafe(state) || state.base?.revisionId !== base.revisionId ||
-          state.base.sourceSha256 !== base.sourceSha256 || state.base.sourceFileId !== base.sourceFileId ||
-          state.linked && state.digest !== local.get(id)) stop('Сначала синхронизируй изменения и проверь версии.');
+      if (!base) {
+        if (plan.mode === 'project' && state && !state.linked && !state.dirty && !state.pending && !state.pinned) {
+          const catRows = await read('cloud_catalog',s => s.getAll(range([c,a,p,id])));
+          if (!catRows.length || catRows.every(r => r.deleted)) continue;
+        }
+        stop('Сначала синхронизируй изменения и проверь версии.',{code:'cloud_versions_changed'});
+      }
+      const baseMismatch = !state || state.base?.revisionId !== base.revisionId ||
+        state.base.sourceSha256 !== base.sourceSha256 || state.base.sourceFileId !== base.sourceFileId;
+      const localDirty = !!(state?.dirty || state?.pending || (state?.linked && state.digest !== local.get(id)));
+      if (localDirty) stop('На устройстве есть неотправленные правки. Сначала сохрани или синхронизируй изменения.',{code:'unsaved_local_changes'});
+      if (baseMismatch || (!(resuming && plan.markerId) && (state.conflict || state.error)))
+        stop('Сначала синхронизируй изменения и проверь версии.',{code:'cloud_versions_changed'});
     }
-    if (!type && id && c === client && a === account && !heads.has(tag))
-      stop('Есть локальная копия без подтверждённой облачной версии. Сначала обнови список.');
+    if (!type && id && c === client && a === account && !heads.has(tag)) {
+      if (plan.mode === 'project') {
+        const catRow = await read('cloud_catalog',s => s.get([c,a,p,tag,id]));
+        const stateRec = (await read(store,s => s.get([c,a,p,['state'],tag])))?.value;
+        const localDoc = await read('docs',s => s.get(tag));
+        if (catRow?.deleted && !localDoc && !stateRec?.linked && !stateRec?.dirty && !stateRec?.pending && !stateRec?.pinned)
+          continue;
+      }
+      stop('Есть локальная копия без подтверждённой облачной версии. Сначала обнови список.',{code:'cloud_versions_changed'});
+    }
     if (!type && !id && !(await read(store,s => s.get([c,a,p,tag,id])))?.confirmed)
-      stop('Сначала заверши перенос документа.');
+      stop('Сначала заверши перенос документа.',{code:'unfinished_operation'});
   }
   for (const [id,digest] of local) {
     if (heads.has(id) && !linked.has(id) && !plan.imported) stop();
     const doc = await read('docs',s => s.get(id));
-    if (!doc || doc.projectId !== pid || signature(doc) !== digest) stop();
+    if (!doc || doc.projectId !== pid || signature(doc) !== digest)
+      stop('Документы на устройстве изменились. Обнови список и повтори.',{code:'unsaved_local_changes'});
   }
   if (plan.mode === 'project') {
     const project = await read('projects',s => s.get(pid));
-    if (projectSignature(project) !== plan.projectDigest) stop();
+    if (projectSignature(project) !== plan.projectDigest)
+      stop('Данные проекта на устройстве изменились. Обнови список и повтори.',{code:'metadata_changed'});
     let unexpected = false;
     await runStoreTransaction(db,['docs'],'readonly',access => {
       const cursor = access('docs').openCursor();
@@ -92,8 +137,18 @@ async function inspectDevice(db,plan,sharedKeys) {
         else c.continue();
       };
     });
-    if (unexpected) stop();
+    if (unexpected) stop('В проекте появились новые локальные документы. Обнови список и повтори.',{code:'unsaved_local_changes'});
   }
+}
+
+function checkedThumbFile(project, thumb, projectId, docId, revisionId) {
+  const p = thumb.appProperties;
+  if (thumb.trashed || !thumb.ownedByMe || !project.dirs['thumbs-dir'] || thumb.parents?.[0] !== project.dirs['thumbs-dir'] ||
+      !['image/png','image/jpeg','image/webp'].includes(thumb.mimeType) || p?.app !== CLOUD_APP ||
+      p.kind !== 'doc-thumb' || p.projId !== projectId || (docId && p.docId !== docId) ||
+      (revisionId && p.revId !== revisionId) || !p.thumbSha || p.thumbSha !== thumb.sha256Checksum) stop();
+  return {projectId,docId:p.docId,revisionId:p.revId,id:thumb.id,kind:'doc-thumb',
+    parent:project.dirs['thumbs-dir'],sha:p.thumbSha,mime:thumb.mimeType};
 }
 
 async function inventory(op,plan) {
@@ -101,11 +156,76 @@ async function inventory(op,plan) {
   const folders = await listFolders(op);
   const project = discoverProjects(folders).find(p => p.projectId === projectId);
   if (!project || project.ambiguous || project.folderId !== plan.folderId ||
-      !folders.find(f => f.id === project.folderId)?.ownedByMe) stop('Не удалось подтвердить владельца и папку проекта.');
-  const {rows,invalid,retired,stops} = await scanCatalog(op,projectId);
+      !folders.find(f => f.id === project.folderId)?.ownedByMe)
+    stop('Не удалось подтвердить владельца и папку проекта.',{code:'ownership_mismatch'});
+  const {rows,invalid,retired,stops,projectStops} = await scanCatalog(op,projectId);
+  if (invalid) stop();
+
+  if (retired) {
+    if (plan.mode !== 'project') stop('Проект уже удаляется или удалён в Google Drive.',{code:'cloud_versions_changed'});
+    const stopIds = [...projectStops].sort();
+    for (const sid of stopIds) {
+      const marker = await metadata(op,sid);
+      if (!marker.ownedByMe || marker.trashed || marker.parents?.[0] !== project.folderId ||
+          marker.mimeType !== markerMime || marker.appProperties?.app !== CLOUD_APP ||
+          marker.appProperties?.kind !== 'project-stop' || marker.appProperties?.projId !== projectId)
+        stop('Не удалось подтвердить маркер удаления проекта.',{code:'ownership_mismatch'});
+    }
+    const existingStopId = stopIds[0];
+    const files = [];
+    const infos = (await listProjectMetadata(op,projectId)).get(projectId);
+    if (infos?.size) {
+      if (plan.metaId && (metadataHead(project,infos)?.id || '') !== plan.metaId)
+        stop('Метаданные проекта изменились. Обнови каталог.',{code:'metadata_changed'});
+      for (const file of infos.values()) files.push(checkedMetaFile(project,file));
+    }
+    const names = await listTitles(op,projectId);
+    for (const group of names.values()) for (const file of group.values()) files.push(checkedTitleFile(project,file));
+    const revMetas = await listRevisionMeta(op,projectId);
+    for (const group of revMetas.values()) for (const file of group.values()) files.push(checkedRevisionMetaFile(project,file));
+    const thumbs = await listProjectThumbs(op,projectId);
+
+    if (!rows.length) {
+      if (plan.heads.length) stop();
+      for (const thumb of thumbs.values()) files.push(checkedThumbFile(project,thumb,projectId));
+      return {files,previous:[],existingStopId};
+    }
+
+    const remainingDocIds = [...new Set(rows.map(r => r.docId))].sort();
+    if (!plan.completeRemoteRemoval) {
+      stop(`Удаление этого проекта уже начато на другом устройстве, но не завершено (в Drive осталось документов: ${remainingDocIds.length}). Обнови список и подтверди завершение удаления.`,{
+        code:'remote_removal_in_progress',
+        remainingDocIds,
+        remainingDocs:remainingDocIds.length,
+      });
+    }
+    const expectedIds = [...(plan.expectedRemainingDocIds || [])].sort();
+    if (JSON.stringify(remainingDocIds) !== JSON.stringify(expectedIds))
+      stop('Состав оставшихся документов проекта изменился. Обнови список и подтверди удаление заново.');
+
+    for (const r of rows) {
+      const {docId,revisionId} = r;
+      if (r.duplicate) stop();
+      const source = {projectId,docId,revisionId,kind:'doc-rev',id:r.sourceFileId,sha:r.sourceSha256,
+        parent:project.dirs[r.docType === 'card' ? 'cards-dir' : 'templates-dir'],mime:PACKAGE_MIME};
+      const file = await metadata(op,source.id);
+      if (file.trashed || !file.ownedByMe || !source.parent || file.parents?.[0] !== source.parent ||
+          file.sha256Checksum !== source.sha || file.appProperties?.revId !== revisionId) stop();
+      files.push(source);
+      for (const id of [r.thumbFileId,...r.extraThumbs].filter(Boolean)) {
+        if (!thumbs.has(id)) stop();
+        const thumb = thumbs.get(id);
+        thumbs.delete(id);
+        files.push(checkedThumbFile(project,thumb,projectId,docId,revisionId));
+      }
+    }
+    for (const thumb of thumbs.values()) files.push(checkedThumbFile(project,thumb,projectId));
+    return {files,previous:[],existingStopId};
+  }
+
   const versions = resolveHeads(rows.filter(r => belongs(plan,r.docId)));
   const heads = new Map(versions.filter(r => r.head).map(r => [r.docId,r]));
-  if (invalid || retired || versions.some(r => r.deleted || r.duplicate || r.conflict || r.missingParent || r.cycle) ||
+  if (versions.some(r => r.deleted || r.duplicate || r.conflict || r.missingParent || r.cycle) ||
       heads.size !== plan.heads.length) stop();
   for (const expected of plan.heads) {
     const head = heads.get(expected.docId);
@@ -114,23 +234,40 @@ async function inventory(op,plan) {
   }
   const files = [];
   const names = await listTitles(op,projectId,plan.mode === 'project' ? undefined : plan.ids[0]);
-  if (plan.mode === 'project' && [...names.keys()].some(id=>!heads.has(id)))
-    stop('В Drive обнаружены названия без исходников. Проверь проект перед удалением.');
+  if (plan.mode === 'project' && [...names.keys()].some(id => !heads.has(id) && !stops.has(id)))
+    stop('В Drive обнаружены названия без исходников. Проверь проект перед удалением.',{code:'metadata_changed'});
   for (const head of heads.values()) {
     const group = names.get(head.docId);
     const ids = titleHeads(project,head,group);
     const expected = plan.titles?.find(t => t.docId === head.docId);
     if (ids.length !== (expected ? 1 : 0) || expected && (ids[0] !== expected.id ||
-        group.get(ids[0]).sha256Checksum !== expected.sha)) stop('Название изменилось. Обнови каталог.');
+        group.get(ids[0]).sha256Checksum !== expected.sha))
+      stop('Название изменилось. Обнови каталог.',{code:'metadata_changed'});
     if (plan.mode !== 'device') for (const file of group?.values() || []) files.push(checkedTitleFile(project,file));
   }
+  if (plan.mode === 'project') {
+    for (const [docId,group] of names) if (!heads.has(docId))
+      for (const file of group.values()) files.push(checkedTitleFile(project,file));
+  }
   if (plan.mode !== 'device') {
+    const versionKeys = new Set(versions.map(v => JSON.stringify([v.docId,v.revisionId])));
     const revMetas = await listRevisionMeta(op,projectId,plan.mode === 'project' ? undefined : plan.ids[0]);
-    for (const group of revMetas.values()) for (const file of group.values()) files.push(checkedRevisionMetaFile(project,file));
+    for (const group of revMetas.values()) for (const file of group.values()) {
+      const checked = checkedRevisionMetaFile(project,file);
+      if (!belongs(plan,checked.docId)) stop('Обнаружены метаданные другого документа.',{code:'metadata_changed'});
+      const liveHead = heads.get(checked.docId);
+      if (liveHead && (file.appProperties.epoch || '') === (liveHead.epoch || '') &&
+          !versionKeys.has(JSON.stringify([checked.docId,checked.revisionId])))
+        stop('Метаданные версии не соответствуют каталогу. Обнови список.',{code:'metadata_changed'});
+      if (plan.mode === 'project' && !liveHead && !stops.has(checked.docId))
+        stop('В Drive обнаружены описания версий без исходников. Проверь проект перед удалением.',{code:'metadata_changed'});
+      files.push(checked);
+    }
   }
   if (plan.mode === 'project') {
     const infos = (await listProjectMetadata(op,projectId)).get(projectId);
-    if ((metadataHead(project,infos)?.id || '') !== (plan.metaId || '')) stop('Метаданные проекта изменились. Обнови каталог.');
+    if ((metadataHead(project,infos)?.id || '') !== (plan.metaId || ''))
+      stop('Метаданные проекта изменились. Обнови каталог.',{code:'metadata_changed'});
     for (const file of infos?.values() || []) files.push(checkedMetaFile(project,file));
   }
   const thumbs = plan.mode === 'device' ? new Map() : await listProjectThumbs(op,projectId);
@@ -146,13 +283,9 @@ async function inventory(op,plan) {
     if (plan.mode === 'device') continue;
     for (const id of [r.thumbFileId,...r.extraThumbs].filter(Boolean)) {
       if (external.has(id) || !thumbs.has(id)) stop();
-      const thumb = thumbs.get(id), p = thumb.appProperties;
+      const thumb = thumbs.get(id);
       thumbs.delete(id);
-      if (thumb.trashed || !thumb.ownedByMe || !project.dirs['thumbs-dir'] || thumb.parents?.[0] !== project.dirs['thumbs-dir'] ||
-          !['image/png','image/jpeg','image/webp'].includes(thumb.mimeType) || p?.app !== CLOUD_APP ||
-          p.kind !== 'doc-thumb' || p.projId !== projectId || p.docId !== docId || p.revId !== revisionId ||
-          !p.thumbSha || p.thumbSha !== thumb.sha256Checksum) stop();
-      files.push({projectId,docId,revisionId,id,kind:'doc-thumb',parent:project.dirs['thumbs-dir'],sha:p.thumbSha,mime:thumb.mimeType});
+      files.push(checkedThumbFile(project,thumb,projectId,docId,revisionId));
     }
   }
   for (const file of thumbs.values()) if (belongs(plan,file.appProperties.docId))
@@ -170,24 +303,54 @@ async function executeDrive(op,plan,resuming) {
   if (resuming && !known) {
     // A crash can leave a plan without a marker. Do not retire a newer
     // version that arrived while this device was offline.
-    const latest = await inventory(op,plan);
+    let latest;
+    try {
+      latest = await inventory(op,plan);
+    } catch (error) {
+      const transientOrAuth = ['ownership_mismatch','auth_expired','auth_required','offline','network_error',
+        'rate_limit','server_error','insufficient_permissions','service_disabled','forbidden','aborted'].includes(error?.code);
+      if (!transientOrAuth && (error?.userMessage || /каталог|ревизи|верси|метаданн/i.test(error?.message || ''))) {
+        stop('Удаление не началось в Google Drive, но состав проекта изменился. Можно безопасно отменить незавершённое удаление и проверить проект заново.',{
+          code:'plan_stale_unstarted',
+          canDiscard:true,
+        });
+      }
+      throw error;
+    }
     const before = new Map(files.map(f => [f.id,f]));
     if (files.length !== latest.files.length || latest.files.some(f => {
       const expected = before.get(f.id);
       return !expected || signature(expected) !== signature(f);
-    }) || !whole && epochFor([...latest.previous,markerId]) !== plan.epoch) stop();
+    }) || !whole && epochFor([...latest.previous,markerId]) !== plan.epoch) {
+      stop('Удаление не началось в Google Drive, но состав проекта изменился. Можно безопасно отменить незавершённое удаление и проверить проект заново.',{
+        code:'plan_stale_unstarted',
+        canDiscard:true,
+      });
+    }
   }
   const marker = known ? await metadata(op,markerId) :
     await createFile(op,{id:markerId,name:'Удалено · '+markerId,mimeType:markerMime,
       parents:[folderId],appProperties:props});
   if (!marker.ownedByMe || marker.trashed || marker.parents?.[0] !== folderId || marker.mimeType !== markerMime ||
-      Object.keys(props).some(k => marker.appProperties?.[k] !== props[k])) stop();
+      Object.keys(props).some(k => marker.appProperties?.[k] !== props[k]))
+    stop('Не удалось подтвердить маркер удаления в Google Drive.',{code:'ownership_mismatch'});
   // Never extend a confirmed plan to include a concurrent writer's new file.
   const planned = new Map(files.map(f => [f.id,f]));
+  const unexpectedStop = () => stop(
+    'После начала удаления в Google Drive появились новые файлы. Автоматическое удаление остановлено, чтобы не потерять новые данные. Проверь проект и подтверди удаление заново.',
+    {code:'unexpected_remote_files',partiallyDeleted:true,canReconfirm:true},
+  );
   async function checkGraph(final = false) {
     const {rows,invalid,retired,stops,projectStops} = await scanCatalog(op,projectId);
-    if (invalid || (whole ? projectStops.size !== 1 || !projectStops.has(markerId) :
+    if (invalid || (whole ? !projectStops.has(markerId) || (!plan.reusedMarker && projectStops.size !== 1) :
         retired || epochFor(stops.get(plan.ids[0]) || []) !== plan.epoch)) stop();
+    if (whole && projectStops.size > 1) {
+      for (const sid of projectStops) {
+        if (sid === markerId) continue;
+        const m = await metadata(op,sid);
+        if (!m.ownedByMe || m.appProperties?.projId !== projectId || m.appProperties?.kind !== 'project-stop') stop();
+      }
+    }
     for (const r of rows) {
       const refs = [r.thumbFileId,...r.extraThumbs].filter(Boolean);
       if (!belongs(plan,r.docId)) {
@@ -195,34 +358,69 @@ async function executeDrive(op,plan,resuming) {
         continue;
       }
       const file = planned.get(r.sourceFileId);
-      if (final || r.duplicate || file?.sha !== r.sourceSha256 || file.revisionId !== r.revisionId ||
+      if (final || r.duplicate) stop();
+      if (!file) {
+        if (resuming && known) unexpectedStop();
+        stop();
+      }
+      if (file.sha !== r.sourceSha256 || file.revisionId !== r.revisionId ||
           file.docId !== r.docId || refs.some(id => planned.get(id)?.revisionId !== r.revisionId)) stop();
     }
     if (whole) {
       const infos = (await listProjectMetadata(op,projectId)).get(projectId);
-      for (const file of infos?.values() || [])
-        if (final || planned.get(file.id)?.sha !== file.appProperties.metaSha) stop();
+      for (const file of infos?.values() || []) {
+        if (final) stop();
+        const expected = planned.get(file.id);
+        if (!expected) {
+          if (resuming && known) unexpectedStop();
+          stop();
+        }
+        if (expected.sha !== file.appProperties.metaSha) stop();
+      }
     }
     const names = await listTitles(op,projectId,whole ? undefined : plan.ids[0]);
-    for (const group of names.values()) for (const file of group.values())
-      if (final || planned.get(file.id)?.sha !== file.appProperties.metaSha) stop();
+    for (const group of names.values()) for (const file of group.values()) {
+      if (final) stop();
+      const expected = planned.get(file.id);
+      if (!expected) {
+        if (resuming && known) unexpectedStop();
+        stop();
+      }
+      if (expected.sha !== file.appProperties.metaSha) stop();
+    }
     if (plan.mode !== 'device') {
       const revMetas = await listRevisionMeta(op,projectId,whole ? undefined : plan.ids[0]);
-      for (const group of revMetas.values()) for (const file of group.values())
-        if (final || planned.get(file.id)?.sha !== file.appProperties.metaSha) stop();
+      for (const group of revMetas.values()) for (const file of group.values()) {
+        if (final) stop();
+        const expected = planned.get(file.id);
+        if (!expected) {
+          if (resuming && known) unexpectedStop();
+          stop();
+        }
+        if (expected.kind !== 'rev-meta' || expected.docId !== file.appProperties.docId ||
+            expected.revisionId !== file.appProperties.revId || expected.sha !== file.appProperties.metaSha ||
+            file.sha256Checksum !== expected.sha) stop();
+      }
     }
     const thumbs = await listProjectThumbs(op,projectId);
-    for (const [id,file] of thumbs) if (belongs(plan,file.appProperties.docId) && (final || !planned.has(id))) stop();
+    for (const [id,file] of thumbs) if (belongs(plan,file.appProperties.docId)) {
+      if (final) stop();
+      if (!planned.has(id)) {
+        if (resuming && known) unexpectedStop();
+        stop();
+      }
+    }
   }
   await checkGraph();
-  for (const file of files) await trashBinary(op,file);
+  for (const file of files) await trashBinary(op,file,{allowMissing:!!(resuming && known)});
   await checkGraph(true);
   if (whole) {
     // drive.file cannot enumerate unrelated children. Never recursively trash
     // folders. Retire only the app identity and clear its former project name.
     const folder = await metadata(op,folderId), p = folder.appProperties;
     if (!folder.ownedByMe || folder.trashed || folder.mimeType !== FOLDER_MIME || p?.app !== CLOUD_APP ||
-        p.projId !== projectId || !['project-root','retired-project'].includes(p.kind)) stop();
+        p.projId !== projectId || !['project-root','retired-project'].includes(p.kind))
+      stop('Не удалось подтвердить папку проекта в Google Drive.',{code:'ownership_mismatch'});
     if (p.kind !== 'retired-project') {
       const result = await patchMetadata(op,folderId,{name:'Удалённый проект',appProperties:{...p,kind:'retired-project'}});
       if (result.appProperties?.kind !== 'retired-project') stop();
@@ -259,8 +457,9 @@ async function commitDevice(db,plan,check) {
       if (mode !== 'device') {
         for (const tag of ['title','historic-title']) cloud.delete([...prefix,[tag],id]);
         cloud.delete([...prefix,['restore',id],'']);
-        for (const tag of ['rev-meta','history-copy'])
-          cloud.delete(IDBKeyRange.bound([...prefix,[tag,id]],[...prefix,[tag,id],[]],false,true));
+        cloud.delete(IDBKeyRange.bound([...prefix,['rev-meta',id]],[...prefix,['rev-meta',id],[]],false,true));
+        cloud.delete(IDBKeyRange.bound([...prefix,['history-copy',id]],[...prefix,['history-copy',id,[]]],false,true));
+        cloud.delete(IDBKeyRange.bound([...prefix,['resolution',id]],[...prefix,['resolution',id,[]]],false,true));
       }
       if (mode !== 'device') access('cloud_catalog').delete(range([...prefix,id]));
       if (mode === 'detach') cloud.put({clientId,accountId,projectId,docId:['local'],revisionId:id,epoch:plan.epoch});
@@ -279,8 +478,9 @@ async function commitDevice(db,plan,check) {
   return {plan};
 }
 
-function makePlan({mode,projectId,folderId,metaId,title,rows,localProject}, {clientId,accountId}) {
+function makePlan({mode,projectId,folderId,metaId,title,rows,localProject,completeRemoteRemoval,expectedRemainingDocIds}, {clientId,accountId}) {
   return {mode,projectId,folderId,metaId,title,clientId,accountId,
+    ...(completeRemoteRemoval ? {completeRemoteRemoval:true,expectedRemainingDocIds:[...(expectedRemainingDocIds || [])]} : {}),
     titles:rows.filter(r => r.titleState?.versions?.length === 1).map(r => ({docId:r.docId,...r.titleState.versions[0]})),
     ids:rows.map(r => r.docId),locals:rows.filter(r => r.local).map(r => [r.docId,signature(r.local)]),
     projectDigest:projectSignature(localProject),
@@ -322,28 +522,29 @@ export async function releaseTicket(db,plan) {
 // Called under the editor's exclusive workspace lock, after its save FIFO and
 // the account upload queue drain. No Drive mutation before the durable plan.
 export async function changeStorage({db,scope,remote,check,limits,verifyImage,mode,projectId,folderId,metaId,
-  rows,localProject,title,resume,materialize}) {
+  rows,localProject,title,resume,materialize,completeRemoteRemoval,expectedRemainingDocIds}) {
   check();
-  const plan = resume ? structuredClone(resume) : makePlan({mode,projectId,folderId,metaId,title,rows,localProject},scope);
+  const plan = resume ? structuredClone(resume) :
+    makePlan({mode,projectId,folderId,metaId,title,rows,localProject,completeRemoteRemoval,expectedRemainingDocIds},scope);
   if (plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   if (resume) {
     const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
     if (!record || signature(record.value) !== signature(plan)) stop();
   } else if (mode !== 'project' && rows.length !== 1 || !['detach','delete','device','project'].includes(mode)) stop();
-  await inspectDevice(db,plan);
+  await inspectDevice(db,plan,undefined,{resuming:!!resume});
   if (!resume && mode === 'device' && !plan.heads.length) stop();
   if (!resume && mode === 'detach' && !plan.heads.length) stop();
   if (!resume && rows.some(r => r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud))
-    stop('Сначала заверши синхронизацию и проверь версии документов.');
+    stop('Сначала заверши синхронизацию и проверь версии документов.',{code:'unsaved_local_changes'});
   if (!plan.markerId && (plan.heads.length || mode === 'project' && folderId)) {
-    const {files,previous} = await remote(op => inventory(op,plan));
+    const {files,previous,existingStopId} = await remote(op => inventory(op,plan));
     if (mode === 'device' || mode === 'detach') {
       const head = plan.heads[0];
       const data = await remote(op => loadRevision(op,head.sourceFileId,{expectedEntry:head,limits,verifyImage}));
       applyTitle(data.doc,plan.titles?.find(t => t.docId === head.docId)?.title);
       // Do not discard the only copy of a dependency lost in a ZIP restore.
       if (plan.locals.length) {
-        if (signature(data.doc) !== plan.locals[0][1]) stop('Содержимое на устройстве отличается от Google Drive.');
+        if (signature(data.doc) !== plan.locals[0][1]) stop('Содержимое на устройстве отличается от Google Drive.',{code:'unsaved_local_changes'});
         if (mode === 'detach' && data.dependencies.fonts.length) {
           const fonts = await runStoreRequest(db,'fonts','readonly',s => s.getAll());
           for (const font of data.dependencies.fonts)
@@ -361,7 +562,12 @@ export async function changeStorage({db,scope,remote,check,limits,verifyImage,mo
       }
     }
     plan.files = files;
-    [plan.markerId] = await remote(op => generateIds(op,1));
+    if (existingStopId) {
+      plan.markerId = existingStopId;
+      plan.reusedMarker = true;
+    } else {
+      [plan.markerId] = await remote(op => generateIds(op,1));
+    }
     plan.epoch = epochFor([...previous,plan.markerId]);
     check();
     if (plan.data) {
@@ -378,9 +584,118 @@ export async function changeStorage({db,scope,remote,check,limits,verifyImage,mo
   }
   if (plan.markerId) {
     check();
-    await inspectDevice(db,plan);
-    await remote(op => executeDrive(op,plan,!!resume?.markerId));
+    await inspectDevice(db,plan,undefined,{resuming:!!(resume || plan.reusedMarker)});
+    await remote(op => executeDrive(op,plan,!!(resume?.markerId || plan.reusedMarker)));
   }
   check();
   return commitDevice(db,plan,check);
+}
+
+export async function discardUnstartedRemoval({db,scope,remote,check,plan}) {
+  check();
+  if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
+  const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
+  if (!record || signature(record.value) !== signature(plan))
+    stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
+  if (plan.markerId) {
+    await remote(async op => {
+      const {projectStops,stops} = await scanCatalog(op,plan.projectId);
+      const whole = plan.mode === 'project';
+      const known = (whole ? projectStops : stops.get(plan.ids[0]))?.has(plan.markerId);
+      if (known)
+        stop('Удаление уже начато в Google Drive — отменить его нельзя. Нажми «Продолжить удаление».',{
+          code:'already_started',partiallyDeleted:true,
+        });
+      if (whole && plan.folderId) {
+        const folder = await metadata(op,plan.folderId);
+        if (folder.trashed || folder.appProperties?.kind === 'retired-project')
+          stop('Проект уже удалён в Google Drive. Нажми «Продолжить удаление» для очистки локальных записей.',{
+            code:'already_started',partiallyDeleted:true,
+          });
+      }
+    });
+  }
+  check();
+  await runStoreRequest(db,store,'readwrite',s => s.delete(journalKey(plan)));
+  return {discarded:true,plan};
+}
+
+async function collectIncompleteFiles(op,plan) {
+  const {projectId} = plan;
+  const whole = plan.mode === 'project';
+  const folders = await listFolders(op);
+  const project = discoverProjects(folders).find(p => p.projectId === projectId);
+  if (!project || project.ambiguous || project.folderId !== plan.folderId ||
+      !folders.find(f => f.id === project.folderId)?.ownedByMe)
+    stop('Не удалось подтвердить владельца и папку проекта.',{code:'ownership_mismatch'});
+  const {rows,invalid} = await scanCatalog(op,projectId);
+  if (invalid) stop();
+  const files = [];
+  if (whole) {
+    const infos = (await listProjectMetadata(op,projectId)).get(projectId);
+    for (const file of infos?.values() || []) files.push(checkedMetaFile(project,file));
+  }
+  const names = await listTitles(op,projectId,whole ? undefined : plan.ids[0]);
+  for (const group of names.values()) for (const file of group.values()) files.push(checkedTitleFile(project,file));
+  if (plan.mode !== 'device') {
+    const revMetas = await listRevisionMeta(op,projectId,whole ? undefined : plan.ids[0]);
+    for (const group of revMetas.values()) for (const file of group.values()) files.push(checkedRevisionMetaFile(project,file));
+  }
+  const thumbs = plan.mode === 'device' ? new Map() : await listProjectThumbs(op,projectId);
+  for (const r of rows) {
+    if (!belongs(plan,r.docId) || r.duplicate) continue;
+    const source = {projectId,docId:r.docId,revisionId:r.revisionId,kind:'doc-rev',id:r.sourceFileId,sha:r.sourceSha256,
+      parent:project.dirs[r.docType === 'card' ? 'cards-dir' : 'templates-dir'],mime:PACKAGE_MIME};
+    const file = await metadata(op,source.id);
+    if (file.trashed || !file.ownedByMe || !source.parent || file.parents?.[0] !== source.parent ||
+        file.sha256Checksum !== source.sha || file.appProperties?.revId !== r.revisionId) stop();
+    files.push(source);
+    if (plan.mode !== 'device') {
+      for (const id of [r.thumbFileId,...r.extraThumbs].filter(Boolean)) {
+        if (!thumbs.has(id)) stop();
+        const thumb = thumbs.get(id);
+        thumbs.delete(id);
+        files.push(checkedThumbFile(project,thumb,projectId,r.docId,r.revisionId));
+      }
+    }
+  }
+  for (const thumb of thumbs.values()) {
+    if (belongs(plan,thumb.appProperties?.docId)) files.push(checkedThumbFile(project,thumb,projectId));
+  }
+  const plannedIds = new Set((plan.files || []).map(f => f.id));
+  const extraFiles = files.filter(f => !plannedIds.has(f.id));
+  const extraDocIds = [...new Set(extraFiles.map(f => f.docId).filter(Boolean))].sort();
+  return {files,extraFiles,extraDocIds};
+}
+
+export async function inspectIncompleteRemoval({db,scope,remote,check,plan}) {
+  check();
+  if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
+  const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
+  if (!record || signature(record.value) !== signature(plan))
+    stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
+  return remote(op => collectIncompleteFiles(op,plan));
+}
+
+export async function reconfirmRemoval({db,scope,remote,check,plan,expectedExtraIds = []}) {
+  check();
+  if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
+  const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
+  if (!record || signature(record.value) !== signature(plan))
+    stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
+  const next = structuredClone(plan);
+  const {files,extraFiles} = await remote(op => collectIncompleteFiles(op,next));
+  const actualExtra = extraFiles.map(f => f.id).sort();
+  const expectedExtra = [...expectedExtraIds].sort();
+  if (JSON.stringify(actualExtra) !== JSON.stringify(expectedExtra))
+    stop('В Google Drive снова появились новые файлы. Обнови список и подтверди удаление повторно.',{
+      code:'unexpected_remote_files',partiallyDeleted:true,canReconfirm:true,
+    });
+  next.files = files;
+  check();
+  await inspectDevice(db,next,undefined,{resuming:true});
+  await runStoreRequest(db,store,'readwrite',s => s.put(journal(next)));
+  await remote(op => executeDrive(op,next,true));
+  check();
+  return commitDevice(db,next,check);
 }

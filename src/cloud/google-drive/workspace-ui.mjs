@@ -167,6 +167,8 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   function reconnect(ctx) {
     if (ctx === sync.context) void manager.reconnect(ctx.accountId).catch(error => host.notify(error.message));
   }
+  const removalFeedback = new Map();
+  const feedbackKey = p => (p?.projectId || '')+':'+(p?.ticket || '');
   function status(rows) {
     const ctx = sync.context;
     const {authorization,targetId} = manager.view();
@@ -200,16 +202,27 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     filter.hidden = !ctx;
     notice.replaceChildren();
     const unfinished = ctx?.removals?.find(p=>p.mode !== 'delete');
+    const rawErr = unfinished ? removalFeedback.get(feedbackKey(unfinished)) : null;
+    const lastErr = rawErr && !(sync.online && ['auth_expired','auth_required','offline','network_error'].includes(rawErr.code))
+      ? rawErr : null;
+    if (unfinished && rawErr && !lastErr) removalFeedback.delete(feedbackKey(unfinished));
     const authMessage = navigator.onLine && auth && (auth.busy || auth.status === 'error') && auth.message;
     const message = removing ? 'Проверяем данные и выполняем удаление…' :
-      unfinished ? 'Удаление «'+unfinished.title+'» не завершено. Локальные данные сохранены.' :
+      unfinished ? ('Удаление «'+unfinished.title+'» не завершено. '+(lastErr?.detail || 'Локальные данные сохранены.')) :
       [authMessage,ctx?.warning].filter(Boolean).join(' ') || (!navigator.onLine ? 'Нет сети. Можно работать с документами на устройстве.' :
       ctx && !sync.online ? 'Подключи Google Drive для синхронизации.' : ctx?.loading ? 'Обновляем список…' : '');
     notice.hidden = !message;
     if (message) {
       notice.append(node('span',message));
-      if (unfinished && sync.online && !removing)
-        notice.append(button('refresh','Продолжить удаление',() => remove({...unfinished,resume:unfinished})));
+      if (unfinished && sync.online && !removing) {
+        if (lastErr?.canDiscard) {
+          notice.append(button('close','Отменить незавершённое удаление',() => void discardUnfinished(unfinished)));
+        } else if (lastErr?.canReconfirm) {
+          notice.append(button('refresh','Проверить и подтвердить заново',() => void reconfirmUnfinished(unfinished)));
+        } else {
+          notice.append(button('refresh','Продолжить удаление',() => remove({...unfinished,resume:unfinished})));
+        }
+      }
       if (ctx && navigator.onLine && (!sync.online || permission)) {
         const retry = button('user','Восстановить подключение',() => reconnect(ctx));
         retry.disabled = !!authorization?.busy || !!ctx.account.operation;
@@ -334,17 +347,97 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       editor.open(row.remote,ctx.projects.get(row.projectId),signal,true));
   }
   let removing = false;
-  async function remove(options) {
+  async function discardUnfinished(plan) {
     if (removing) return;
     removing = true;
     update();
     try {
+      await sync.discardUnstartedRemoval(plan);
+      removalFeedback.delete(feedbackKey(plan));
+      host.notify('Незавершённое удаление отменено.');
+    } catch (error) {
+      host.notify(advice(error));
+    } finally { removing = false; update(); }
+  }
+  async function reconfirmUnfinished(plan) {
+    if (removing) return;
+    let info;
+    try {
+      info = await sync.inspectIncompleteRemoval(plan);
+    } catch (error) {
+      host.notify(advice(error));
+      return;
+    }
+    const title = node('h2','Подтвердить удаление новых файлов?');
+    title.id = 'ws-question';
+    const cancel = button('close','Отмена',() => deletion.close());
+    const accept = button('trash','Удалить подтверждённый список',async () => {
+      deletion.close();
+      if (removing) return;
+      removing = true;
+      update();
+      try {
+        await sync.reconfirmRemoval(plan,info.extraFiles.map(f => f.id));
+        removalFeedback.delete(feedbackKey(plan));
+        if (plan.mode === 'project') { project = null; host.filter('all'); }
+        host.notify(plan.mode === 'project' ? 'Проект удалён.' : 'Удаление завершено.');
+      } catch (error) {
+        const text = advice(error);
+        const msg = 'Удаление не завершено. '+text;
+        removalFeedback.set(feedbackKey(plan),{
+          detail:text,code:error?.code,canDiscard:!!error?.canDiscard,canReconfirm:!!error?.canReconfirm,
+        });
+        host.notify(msg);
+      } finally { removing = false; update(); }
+    },'ws-danger');
+    const actions = node('footer');
+    actions.append(cancel,accept);
+    deletion.replaceChildren(
+      title,
+      node('strong','«'+(plan.title || 'Проект')+'»'),
+      node('p','После начала удаления в Google Drive появились новые файлы ('+info.extraFiles.length+'). Всего осталось файлов: '+info.files.length+'.'),
+      node('p','Новые файлы не удаляются автоматически. Подтверди удаление всего оставшегося списка или нажми «Отмена».'),
+      actions,
+    );
+    deletion.showModal();
+    cancel.focus();
+  }
+  async function remove(options) {
+    if (removing) return;
+    removing = true;
+    const job = options.mode === 'project' || options.resume ? {
+      mode:options.mode === 'project' ? 'project-delete' : 'resume-delete',
+      label:(options.mode === 'project' ? 'Удаление проекта' : 'Удаление')+' · '+(options.title || 'Проект'),
+      total:1,success:0,skips:[],failed:[],finished:false,stage:'Проверяем данные…',
+    } : null;
+    const repaintJob = job && multi.trackJob ? multi.trackJob(job) : () => {};
+    update();
+    try {
       await sync.remove(options);
+      removalFeedback.delete(feedbackKey(options));
+      if (job) { job.success = 1; job.stage = ''; job.result = 'Готово'; job.finished = true; repaintJob(); }
       if (options.mode === 'project') { project = null; host.filter('all'); }
       host.notify(options.mode === 'detach' ? 'Документ сохранён только на устройстве.' :
         options.mode === 'device' ? 'Документ остался в Google Drive.' : options.mode === 'project' ? 'Проект удалён.' : 'Документ удалён.');
     } catch (error) {
-      host.notify('Удаление не завершено. '+advice(error));
+      const text = advice(error);
+      const msg = 'Удаление не завершено. '+text;
+      if (options.resume || options.mode === 'project') {
+        removalFeedback.set(feedbackKey(options),{
+          detail:text,code:error?.code,canDiscard:!!error?.canDiscard,canReconfirm:!!error?.canReconfirm,
+        });
+      }
+      if (job) {
+        job.failed.push({title:options.title || 'Проект',message:text});
+        job.stage = '';
+        job.finished = true;
+        repaintJob();
+      }
+      host.notify(msg);
+      if (error?.code === 'remote_removal_in_progress' && options.mode === 'project') {
+        const latest = sync.projects().find(p => p.id === options.projectId);
+        if (latest) confirmProject(latest);
+      }
     } finally { removing = false; update(); }
   }
   async function removeDocument(row,mode) {
@@ -375,32 +468,46 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     const rows = sync.rows().filter(r => r.projectId === selected.id);
     const local = rows.filter(r => r.device).length, cloud = rows.filter(r => r.cloud).length;
     const metaId = ctx?.projects.get(selected.id)?.metaId;
+    const remoteHint = ctx?.removalHints?.get(selected.id);
     const blocked = ctx?.metaErrors.has(selected.id) || ctx?.projects.get(selected.id)?.metaError || host.unsettled(selected.id) || rows.some(r => multi.active(r.key) || r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud);
     const online = ctx?.projects.has(selected.id) || cloud;
     const title = node('h2','Удалить проект?');
     title.id = 'ws-question';
     const cancel = button('close','Отмена',() => deletion.close());
-    const accept = button('trash','Удалить проект',() => {
+    const accept = button('trash',remoteHint ? 'Завершить удаление' : 'Удалить проект',() => {
       deletion.close();
-      if (ctx === sync.context) void remove({mode:'project',projectId:selected.id,metaId,rows,title:selected.name});
+      if (ctx === sync.context) void remove({
+        mode:'project',
+        projectId:selected.id,
+        metaId,
+        rows,
+        title:selected.name,
+        ...(remoteHint ? {
+          completeRemoteRemoval:true,
+          expectedRemainingDocIds:remoteHint.remainingDocIds,
+        } : {}),
+      });
     },'ws-danger');
     accept.disabled = true;
     const warning = node('p',blocked ? 'Есть неотправленные правки или неподтверждённые версии. Сначала заверши синхронизацию.' :
       ctx?.loading ? 'Дождись обновления каталога.' : online && !sync.online ? 'Подключи Google Drive для проверки версий.' :
+      remoteHint ? 'Удаление этого проекта начато на другом устройстве. В Drive осталось документов: '+remoteHint.remainingDocs+'. Проверь устройство…' :
       'Проверяем сохранённые версии и очередь отправки…',blocked ? 'ws-error' : '');
     const actions = node('footer');
     actions.append(cancel,accept);
-    deletion.replaceChildren(title,node('strong','«'+selected.name+'» · '+number(rows.length)),
+    deletion.replaceChildren(title,node('strong','«'+selected.name+'» · '+number(remoteHint ? remoteHint.remainingDocs : rows.length)),
       node('p',host.projectList().includes(selected) ? 'На устройстве будут удалены проект, его ресурсы и документы ('+local+').' :
         local ? 'На устройстве будут удалены загруженные копии ('+local+').' : 'На устройстве копий нет.'),
-      node('p',online ? 'В Google Drive ('+ctx.account.name+') проект исчезнет из библиотеки. Все версии и миниатюры ('+number(cloud)+'), название и обложка попадут в корзину. Служебные папки останутся.' : 'Облачные копии не затрагиваются.'),
+      node('p',online ? 'В Google Drive ('+ctx.account.name+') проект исчезнет из библиотеки. Все версии и миниатюры ('+number(remoteHint ? remoteHint.remainingDocs : cloud)+'), название и обложка попадут в корзину. Служебные папки останутся.' : 'Облачные копии не затрагиваются.'),
       warning,actions);
     deletion.showModal();
     cancel.focus();
     if (blocked || ctx?.loading || online && !sync.online) return;
     sync.checkDeletion(selected.id,rows).then(() => {
       if (ctx !== sync.context) { deletion.close(); return; }
-      warning.textContent = 'Неотправленных изменений на этом устройстве нет. ZIP-копии сохранятся.';
+      warning.textContent = remoteHint
+        ? 'На другом устройстве остались незавершённые данные проекта ('+remoteHint.remainingDocs+'). Нажми «Завершить удаление».'
+        : 'Неотправленных изменений на этом устройстве нет. ZIP-копии сохранятся.';
       accept.disabled = false;
     },error => { warning.textContent = advice(error); warning.className = 'ws-error'; });
   }

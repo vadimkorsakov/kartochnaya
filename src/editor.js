@@ -6303,7 +6303,7 @@ const cloudLibraryHost={
   }
   return true;
  },
- async applyLinkedCloudUpdate(docId,decoded,headRow,scope,expectedBaseRevId,expectedDigest,{forceReplace=false,detachOnly=false,signal}={}){
+ async applyLinkedCloudUpdate(docId,decoded,headRow,scope,expectedBaseRevId,expectedDigest,{forceReplace=false,detachOnly=false,guardLocalDigest=undefined,deleteCloudKeys=[],signal}={}){
   await fontImports;
   const existingFonts=await runStoreRequest(app.db,'fonts','readonly',s=>s.getAll());
   existingFonts.forEach(normaliseFont);
@@ -6346,7 +6346,7 @@ const cloudLibraryHost={
    return res;
   }
   const result=await applyCloudUpdateToLinked(app.db,scope,docId,{
-   doc:docCopy,headRow,expectedBaseRevId,expectedDigest,forceReplace,
+   doc:docCopy,headRow,expectedBaseRevId,expectedDigest,forceReplace,guardLocalDigest,deleteCloudKeys,
    fontRecords:records,includeMarkers:!!deps.listMarkers?.length,
    archiveMarkersRecord:{markers:deps.listMarkers||[]},
    includeShapeCatalog:!!deps.shapeCatalogEntries?.length,

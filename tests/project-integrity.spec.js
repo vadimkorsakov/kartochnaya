@@ -126,13 +126,13 @@ for (const abortAt of [null, 3]) test(`D/E: deletion includes a stored document 
     expect(after.docs.some(d => d.projectId === p.id)).toBe(false); expect(after.projects).toEqual(before.projects.filter(x => x.id !== p.id));
   }
 });
-for (const abortAt of [null, 2]) test(`F: last-project replacement commits or rolls back with deletion, abortAt=${abortAt}`, async ({ page }) => {
+for (const abortAt of [null, 2]) test(`F: last-project deletion commits or rolls back with deletion, abortAt=${abortAt}`, async ({ page }) => {
   await instrument(page); await openHome(page); await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве'); const before = await all(page); expect(before.projects).toHaveLength(1);
   await enable(page, { abortAt }); await removeProject(page, before.projects[0].id);
   if (abortAt) { await aborted(page); expect(await all(page)).toEqual(before); }
   else {
     await expect.poll(async () => (await records(page, 'projects'))[0]?.id).not.toBe(before.projects[0].id);
-    await page.reload(); await expect(page.locator('#homeScreen')).toBeVisible(); const projects = await records(page, 'projects'); expect(projects).toHaveLength(1); expect(projects[0].name).toBe('Мой проект');
+    await page.reload(); await expect(page.locator('#homeScreen')).toBeVisible(); const projects = await records(page, 'projects'); expect(projects).toEqual([]); await expect(page.locator('#createProjectBtn')).toBeVisible();
     expect((await records(page, 'docs')).some(d => d.projectId === before.projects[0].id)).toBe(false);
   }
 });
@@ -333,4 +333,27 @@ for (const readFailure of [false, true]) test(`JSON ${readFailure ? 'reading' : 
   await page.locator('#jsonInput').setInputFiles({ name: readFailure ? 'denied.json' : 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{invalid JSON') });
   await expect(page.locator('#toast')).toContainText('Ошибка'); if (readFailure) await expect(page.locator('#toast')).toContainText('Synthetic read failure');
   expect(await all(page)).toEqual(before);
+});
+
+test('C5.1: startup recovers a missing project without moving documents into an unrelated project',async ({page})=>{
+  await openHome(page);
+  await createDocument(page,'Recovered card');
+  await page.locator('#documentTabsHome').click();
+  const original = (await records(page,'docs')).find(d=>d.title==='Recovered card');
+  await page.evaluate(async doc=>{
+    const db = await new Promise(resolve=>{
+      const req=indexedDB.open('kartochnaya_local_v1');
+      req.onsuccess=()=>resolve(req.result);
+    });
+    const tx=db.transaction('docs','readwrite');
+    tx.objectStore('docs').put({...doc,projectId:'missing-parent'});
+    await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=reject;});
+    db.close();
+  },original);
+  for (let i=0;i<2;i++) {
+    await page.reload();
+    await expect.poll(async ()=>(await records(page,'projects')).map(p=>p.id).sort())
+      .toEqual([original.projectId,'missing-parent'].sort());
+    expect((await records(page,'docs')).find(d=>d.id===original.id)).toEqual({...original,projectId:'missing-parent'});
+  }
 });

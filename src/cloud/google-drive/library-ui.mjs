@@ -482,7 +482,7 @@ export function installLibrary({ manager, host, manage, download }) {
           download(new Blob([decoded.bytes],{type:PACKAGE_MIME}),nativeFilename(decoded.manifest.title));
           message('Файл проверен и передан браузеру. Проверь загрузки.');
         } else if (action === 'copy') {
-          const success = await host.copy(decoded,p.id,signal);
+          const success = await host.copy(host.storage.decorate(decoded,row),p.id,signal);
           signal.throwIfAborted();
           if (success) dialog.close();
           else message('Заверши текущую операцию в редакторе и повтори.',true);
@@ -549,7 +549,7 @@ export function installLibrary({ manager, host, manage, download }) {
             signal.throwIfAborted();
             row.cached = true;
             current.textContent = 'Добавляем в проект · '+label(row);
-            const ok = await host.copy(decoded,project.id,signal,notes => {
+            const ok = await host.copy(host.storage.decorate(decoded,row),project.id,signal,notes => {
               // The transaction has committed. Even a later UI error must never retry this row.
               committed = true;
               docs.cloud.delete(row);

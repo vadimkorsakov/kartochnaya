@@ -921,7 +921,7 @@ export async function executeSelectiveRestoreTransaction(
     expectedFonts = null,
     targetProjectId = null,
     fallbackShapes = null,
-    checkActive = () => {}, detach,
+    checkActive = () => {}, detach, journal,
   } = {},
 ) {
   let markersResult = null;
@@ -931,7 +931,7 @@ export async function executeSelectiveRestoreTransaction(
   let failure;
 
   try {
-    await runStoreTransaction(db, detach ? [...STORES,'cloud_docs'] : STORES, 'readwrite', store => {
+    await runStoreTransaction(db, detach || journal ? [...STORES,'cloud_docs'] : STORES, 'readwrite', store => {
       const tx = store('projects').transaction;
       const failTx = err => {
         failure ||= err;
@@ -1006,6 +1006,7 @@ export async function executeSelectiveRestoreTransaction(
           for (const project of projects) store('projects').add(project);
           for (const doc of documents) store('docs').add(doc);
           for (const font of addedFonts) store('fonts').add(font);
+          if (journal) store('cloud_docs').add(journal(documents[0]));
           if (detach) store('cloud_docs').add(detach(documents[0]));
           writtenFonts = addedFonts;
         } catch (err) {

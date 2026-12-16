@@ -29,12 +29,13 @@ export async function writeLinked(db,scope,doc,{attach = false, explicit = false
     local.transaction.addEventListener('complete',cleanup);
     const preference = [clientId,accountId,projectId,['local'],doc.id];
     const localOnly = cloud.get(preference);
+    const ticket = cloud.get([clientId,accountId,projectId,['removal'],doc.id]);
     const removal = cloud.get([clientId,accountId,projectId,['removal'],'']);
     const previous = local.get(doc.id), request = cloud.get(key);
     request.onsuccess = () => {
       const old = request.result?.value;
       const plan = removal.result?.value;
-      if (plan && (plan.mode === 'project' || plan.ids.includes(doc.id)) || localOnly.result && !explicit) {
+      if (ticket.result || plan && (plan.mode === 'project' || plan.ids.includes(doc.id)) || localOnly.result && !explicit) {
         failure = Object.assign(Error('Документ защищён от автоматической отправки.'),{userMessage:true,stale:true});
         cancel();
         return;
@@ -62,10 +63,18 @@ export async function writeLinked(db,scope,doc,{attach = false, explicit = false
 
 // A bulk action must respect a deliberate choice of device-only storage,
 // even if the user has since changed the default Drive account.
-export async function deviceOnlyIds(db,projectId) {
+export async function devicePreferences(db) {
   const keys = await runStoreRequest(db,'cloud_docs','readonly',s => s.getAllKeys());
-  return new Set(keys.filter(([, ,p,tag]) => p === projectId && Array.isArray(tag) && tag[0] === 'local')
-    .map(key => key[4]));
+  const projects = new Map();
+  for (const [,,id,tag,docId] of keys) {
+    if (!Array.isArray(tag) || tag[0] !== 'local') continue;
+    if (!projects.has(id)) projects.set(id,new Set());
+    projects.get(id).add(docId);
+  }
+  return projects;
+}
+export async function deviceOnlyIds(db,projectId) {
+  return (await devicePreferences(db)).get(projectId) || new Set();
 }
 
 // A disconnected account can still have an unsent local original. Inspect

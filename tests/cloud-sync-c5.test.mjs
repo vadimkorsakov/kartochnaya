@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { unzipSync } from 'fflate';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { openDatabase, runStoreRequest } from '../src/storage/indexeddb.mjs';
 import { packDocumentPackage, unpackDocumentPackage } from '../src/cloud/package.mjs';
@@ -13,6 +14,10 @@ import { remapDocumentGraph } from '../src/model/canvas-graph.mjs';
 import { createSyntheticPng } from '../research/drive-cloud-c0/thumbnail.mjs';
 import { examples } from '../scripts/c2/fixtures.mjs';
 import { mockDrive } from './cloud-drive-mock.mjs';
+
+import { applyTitle, cachedTitles, checkedTitleFile, listTitles, readTitles, reconcileTitles, sendTitle, storeTitle, titleHeads } from '../src/cloud/google-drive/document-titles.mjs';
+import { previewTitle, skipReason } from '../src/cloud/google-drive/batch-actions.mjs';
+import { safeStem, batchArchive, archiveLimit } from '../src/cloud/google-drive/batch-export.mjs';
 
 globalThis.IDBKeyRange = IDBKeyRange;
 const fixtures = await examples();
@@ -416,30 +421,41 @@ test('C5: conflict resolution keep-local, keep-cloud (preserves unsent local edi
   assert.equal(info3.versions.length, 3);
 
   const createdCopies = [];
-  const keepBothRes = await resolveConflict({
-    db: devB.db, scope: devB.scope(), library: libB,
+  let interrupt = true;
+  const resolveBoth = (expectedHeadIds = info3.expectedHeadIds) => resolveConflict({
+    db: devB.db, scope: devB.scope(), library: devB.bind(),
     remote: (fn, sig) => fn({ request: drive.request, signal: sig || new AbortController().signal, check() {} }),
     check() {}, limits: undefined, locks: lockManager(),
     projectId: proj.projectId, docId: 'shared-doc',
     strategy: 'keep-both', primaryVersionId: 'local',
-    expectedHeadIds: info3.expectedHeadIds,
+    expectedHeadIds,
     packDoc,
     createIndependentCopy: async (sec, title) => {
+      if (createdCopies.length && interrupt) throw Error('offline between copies');
       const remapped = remapDocumentGraph(structuredClone(sec.decoded.doc), () => crypto.randomUUID(), {});
       remapped.title = title;
       remapped.projectId = proj.projectId;
       const uploaded = await uploadDoc(libB, drive, proj, remapped, { revisionId: crypto.randomUUID() });
       createdCopies.push(uploaded);
+      if (createdCopies.length === 2)
+        await uploadDoc(libA,drive,proj,{...appliedDoc,title:'Ветка D'},{revisionId:'r4d',parentRevisionId:headNow.revisionId});
       return { doc: remapped, entry: uploaded.entry };
     },
   });
+  await assert.rejects(resolveBoth(), /offline between copies/);
+  assert.equal(createdCopies.length, 1);
+  interrupt = false;
+  await assert.rejects(resolveBoth(),error=>error.staleConflict);
   assert.equal(createdCopies.length, 2);
+  const updatedHeads = [...info3.expectedHeadIds,'r4d'];
+  const keepBothRes = await resolveBoth(updatedHeads);
+  assert.equal(createdCopies.length, 3);
   assert.equal(keepBothRes.head.head, true);
-  const finalCatalog = await libB.listDocuments(proj.projectId);
+  const finalCatalog = await devB.bind().listDocuments(proj.projectId);
   const sharedRows = finalCatalog.rows.filter(r => r.docId === 'shared-doc' && !r.deleted && !r.missingRemote);
   assert.equal(sharedRows.filter(r => r.head).length, 1);
   assert.equal(sharedRows.every(r => !r.conflict), true);
-  assert.deepEqual(sharedRows.find(r => r.head).mergedRevisionIds.sort(), ['r4a', 'r4c']);
+  assert.deepEqual(sharedRows.find(r => r.head).mergedRevisionIds.sort(), ['r4a', 'r4c', 'r4d']);
 });
 
 test('C5: C4.1 deletion protection blocks stale offline queue from resurrecting deleted doc on another device', async t => {
@@ -502,4 +518,240 @@ test('C5: C4.1 deletion protection blocks stale offline queue from resurrecting 
   const localB = (await readAll(devB.db, 'docs')).find(d => d.id === 'del-doc');
   assert.equal(localB.title, 'Офлайн правка B');
   assert.equal((await readAll(devB.db, 'cloud_docs')).some(r => Array.isArray(r.docId) && r.docId[0] === 'local' && r.revisionId === 'del-doc'), true);
+});
+
+test('C5.1: resume reconciliation after committing Changes and losing the connection', async t => {
+  const drive = mockDrive(), dev = await createDevice(t, drive);
+  const lib = dev.bind(), project = await lib.createProject('Interrupted');
+  drive.files.set('stop', {id:'stop',appProperties:{app:'karto-cloud-v1',kind:'doc-stop',projId:project.projectId,docId:'x'}});
+  await lib.fullSync();
+  drive.removeFile('stop');
+  lib.listDocuments = async () => { throw Error('interrupted'); };
+  await assert.rejects(lib.syncChanges(), /interrupted/);
+  const reopened = dev.bind();
+  const result = await reopened.syncChanges();
+  assert.ok(result.changedProjects.has(project.projectId));
+  assert.equal((await reopened.syncChanges()).hasChanges,false);
+  const other = await (await createDevice(t,drive)).bind().createProject('New folder');
+  reopened.listProjects = async () => { throw Error('interrupted folder scan'); };
+  await assert.rejects(reopened.syncChanges(), /interrupted folder scan/);
+  const next = dev.bind();
+  assert.ok((await next.syncChanges()).changedProjects.has(other.projectId));
+  assert.equal((await next.syncChanges()).hasChanges,false);
+});
+
+test('C5.1: folder-only projects, verified covers, offline edits, conflict and account scoping',async t=>{
+  const drive=mockDrive(), a=await createDevice(t,drive), b=await createDevice(t,drive);
+  const A=a.bind(), B=b.bind(), project=await A.createProject('Премьера');
+  const id=project.projectId;
+  await B.fullSync();
+  assert.equal((await B.cachedProjects())[0].name,project.name);
+  assert.deepEqual(await readAll(b.db,'projects'),[]);
+  const cover='data:image/png;base64,'+Buffer.from(preview.bytes).toString('base64');
+  const original={id,name:project.name,cover,resources:[{id:'local'}],exportCounters:{png:1}};
+  await putOne(a.db,'projects',original);
+  const remote=await A.syncMetadata(original,(await A.cachedProjects())[0],true);
+  assert.ok(remote.metaId);
+  await B.syncChanges();
+  const [discovered]=await B.cachedProjects();
+  assert.equal(discovered.cover,cover);
+  assert.equal(discovered.resources,undefined);
+  assert.deepEqual(await b.bind('another').cachedProjects(),[]);
+  const local={id,name:project.name,cover,resources:[]};
+  await B.materializeProject(local);
+  assert.ok((await b.bind('another').foreignProjects()).has(id));
+  assert.equal((await B.foreignProjects()).size,0);
+  await assert.rejects(B.materializeProject({...local,cover:''}));
+  const renamed={...local,name:'Новая премьера'};
+  await B.editMetadata(renamed,local);
+  const reopened=b.bind();
+  const updated=await reopened.syncMetadata(renamed,discovered,false);
+  assert.equal(updated.cover,cover);
+  await A.syncChanges();
+  await A.syncMetadata(original,(await A.cachedProjects())[0],true);
+  assert.equal(original.name,renamed.name);
+  assert.deepEqual((await readAll(a.db,'projects'))[0].resources,[{id:'local'}]);
+  const aEdit={...original,name:'Правка A'}, bEdit={...renamed,name:'Правка Б'};
+  await A.editMetadata(aEdit,original);
+  await reopened.editMetadata(bEdit,renamed);
+  const last=await A.syncMetadata(aEdit,updated,true);
+  await assert.rejects(reopened.syncMetadata(bEdit,updated,false),/одновременно/);
+  assert.equal((await readAll(b.db,'projects'))[0].name,bEdit.name);
+  assert.equal((await reopened.listProjects())[0].name,aEdit.name);
+  drive.media.get(last.metaId)[0]^=1;
+  const third=(await createDevice(t,drive)).bind();
+  const [damaged]=await third.listProjects();
+  assert.match(damaged.metaError,/обложку/);
+  assert.equal(damaged.cover,undefined);
+});
+
+test('C5.1: concurrent metadata branches never elect a winner by timestamp',async()=>{
+  const {mergeProjectMetadata,publishProjectMetadata,listProjectMetadata,readProjectMetadata}=await import('../src/cloud/google-drive/project-metadata.mjs');
+  const {ensureProject}=await import('../src/cloud/google-drive/catalog.mjs');
+  const drive=mockDrive(), op={request:drive.request,check(){}};
+  const p=await ensureProject(op,[],{projectId:'test',name:'Test',ids:['root','projects','main','cards','templates','thumbs']});
+  assert.deepEqual(mergeProjectMetadata({name:'New',cover:''},{name:'Old',cover:'image'},{name:'Old',cover:''}),{name:'New',cover:'image'});
+  const results=await Promise.allSettled(['One','Two'].map(name=>publishProjectMetadata(op,p,{name})));
+  assert.ok(results.some(r=>r.status==='rejected'));
+  const versions=(await listProjectMetadata(op)).get('test');
+  assert.equal(versions.size,2);
+  assert.match((await readProjectMetadata(op,p,versions)).metaError,/одновременно/);
+});
+
+test('C5.1: replay a saved copy allocation after uncertain upload, including thumbnail',async t=>{
+  const drive=mockDrive(),dev=await createDevice(t,drive),lib=dev.bind(),op={request:drive.request,check(){}};
+  const p=await lib.createProject('Copies'),doc={...singleFixture.doc,projectId:p.projectId};
+  const packed=await packDocumentPackage({doc,preview});
+  const allocation=await reserveRevision(op,true);
+  const opts={folderId:p.dirs['cards-dir'],thumbnailFolderId:p.dirs['thumbs-dir'],allocation};
+  await putOne(dev.db,'cloud_docs',{...dev.scope(),projectId:p.projectId,docId:['resolution','original','source'],revisionId:'',value:{packed,allocation}});
+  const real=drive.request;
+  op.request=async(url,args)=>{
+    const res=await real(url,args);
+    if (drive.files.has(allocation.fileId)) throw Error('lost acknowledgement');
+    return res;
+  };
+  await assert.rejects(saveRevision(op,packed,opts));
+  const {value}= (await readAll(dev.db,'cloud_docs')).find(r=>r.docId[0]==='resolution');
+  const replay=await saveRevision({request:real,check(){}},value.packed,{...opts,allocation:value.allocation});
+  assert.equal(replay.entry.sourceFileId,allocation.fileId);
+  assert.equal([...drive.files.values()].filter(f=>f.appProperties.docId===doc.id).length,2);
+});
+
+test('C51 titles: same immutable source, UTF-8, concurrent graphics, lost confirmation, newer local intent, delete barrier',async t=>{
+  const drive = mockDrive(), dev = await createDevice(t,drive), lib = dev.bind();
+  const project = await lib.createProject('Премьера');
+  const doc = {...singleFixture.doc,projectId:project.projectId};
+  const {entry,packed} = await uploadDoc(lib,drive,project,doc,{revisionId:'r1'});
+  const op = {request:drive.request,check(){}};
+  const long = 'Ю'.repeat(178)+'🎬';
+  const save = async next=>next;
+  const initial = {title:long,base:[],pending:'B',epoch:''};
+  let reserved;
+  drive.calls.length = 0;
+  await assert.rejects(sendTitle(op,project,entry,initial,async next=>{
+    if (reserved) throw Error('crash before IDB acknowledgement');
+    return reserved = next;
+  }),/crash/);
+  const titleFiles = ()=>[...drive.files.values()].filter(f=>f.appProperties.kind==='doc-meta');
+  assert.equal(titleFiles().length,1);
+  assert.equal(checkedTitleFile(project,titleFiles()[0]).docId,doc.id);
+  assert.equal(drive.calls.filter(c=>c.media && c.kind==='doc-rev').length,0);
+  assert.deepEqual(drive.media.get(entry.sourceFileId),packed.bytes);
+  const next = await sendTitle(op,project,entry,{...reserved,pending:'C',title:'Июнь'},save);
+  assert.equal(next.pending,'C');
+  assert.equal(next.title,'Июнь');
+  assert.equal(next.versions[0].title,long);
+  assert.equal(titleFiles().length,1);
+  const edited = {...doc,background:'#123456'};
+  await uploadDoc(lib,drive,project,edited,{revisionId:'r2',parentRevisionId:'r1'});
+  const final = await sendTitle(op,project,entry,next,save);
+  assert.equal(final.pending,undefined);
+  assert.equal(final.title,'Июнь');
+  assert.equal(titleFiles().length,2);
+  const files = (await listTitles(op,project.projectId)).get(doc.id);
+  const fresh = await readTitles(op,project,entry,files);
+  assert.equal(fresh[0].title,'Июнь');
+  const conflict = await sendTitle(op,project,entry,{...initial,title:'С другого телефона'},save);
+  assert.equal(conflict.conflict,true);
+  assert.equal(conflict.title,'С другого телефона');
+  assert.equal(conflict.versions[0].title,'Июнь');
+  const resolved = await sendTitle(op,project,entry,{...conflict,base:final.base,conflict:false},save);
+  assert.equal(resolved.title,'С другого телефона');
+  assert.equal(resolved.conflict,false);
+  drive.files.set('stop',{id:'stop',appProperties:{app:'karto-cloud-v1',kind:'doc-stop',projId:project.projectId,docId:doc.id}});
+  await assert.rejects(sendTitle(op,project,entry,{...resolved,pending:'D',title:'Не вернуть'},save),/удалён/);
+  assert.equal(titleFiles().length,3);
+  assert.equal([...drive.files.values()].filter(f=>f.appProperties.kind==='doc-rev').length,2);
+});
+
+test('C51 titles: IDB v4 scoped intent survives reload, stale responses cannot win, detach preserves name and trashes checked metadata',async t=>{
+  const drive = mockDrive(), dev = await createDevice(t,drive), lib = dev.bind();
+  const project = await lib.createProject('Сезон');
+  const {projectId} = project;
+  const doc = {...singleFixture.doc,projectId,hasCustomName:false};
+  await uploadDoc(lib,drive,project,doc,{revisionId:'r1'});
+  const {rows:[remote]} = await lib.listDocuments(projectId);
+  const ctx = {...dev.scope(),controller:new AbortController()};
+  const row = {projectId,docId:doc.id,remote};
+  const {value:a} = await storeTitle(dev.db,ctx,row,null,{title:'А',pending:'a',epoch:'',base:[]});
+  const {value:b} = await storeTitle(dev.db,ctx,row,a,{title:'Б',pending:'b',epoch:'',base:[]});
+  await assert.rejects(storeTitle(dev.db,ctx,row,a,{...a,pending:null}));
+  assert.deepEqual((await cachedTitles(dev.db,ctx,projectId))[0].value,b);
+  for (const field of ['clientId','accountId']) assert.deepEqual(await cachedTitles(dev.db,{...ctx,[field]:'other'},projectId),[]);
+  await assert.rejects(lib.changeStorage({mode:'delete',projectId,folderId:project.folderId,rows:[row]}),/подтверди название/);
+  let titleState = b;
+  await lib.titleOperation(op=>sendTitle(op,project,remote,b,async next=>{
+    const result = await storeTitle(dev.db,ctx,row,titleState,next);
+    return titleState = result.value;
+  }));
+  assert.equal(titleState.pending,undefined);
+  const local = applyTitle({...doc},titleState.title);
+  assert.equal(local.hasCustomName,true);
+  await putOne(dev.db,'docs',local);
+  await putOne(dev.db,'cloud_docs',{...dev.scope(),projectId,docId:['state'],revisionId:doc.id,value:{linked:true,base:remote,digest:signature(local)}});
+  await lib.changeStorage({mode:'detach',projectId,folderId:project.folderId,rows:[{...row,local,titleState}]});
+  assert.equal((await readAll(dev.db,'docs'))[0].title,'Б');
+  assert.equal(drive.files.get(titleState.base[0]).trashed,true);
+  assert.deepEqual(await cachedTitles(dev.db,ctx,projectId),[]);
+});
+
+test('C51 titles: divergent metadata heads require explicit resolution, reject missing parent and foreign folder',()=>{
+  const project = {projectId:'p',folderId:'f'}, row = {docId:'d',epoch:''};
+  const file = (id,props={}) => ({id,parents:['f'],mimeType:'application/json',ownedByMe:true,size:'42',sha256Checksum:'a'.repeat(64),
+    appProperties:{schema:'1',kind:'doc-meta',app:'karto-cloud-v1',projId:'p',docId:'d',metaSha:'a'.repeat(64),...props}});
+  const graph = new Map([['a',file('a')],['b',file('b')]]);
+  const ids = titleHeads(project,row,graph);
+  const versions = ids.map(id=>({id,title:id}));
+  assert.equal(reconcileTitles(null,versions,'').conflict,true);
+  assert.equal(reconcileTitles({pending:'c',base:ids,title:'Выбрано'},versions,'').conflict,false);
+  graph.set('c',file('c',{parent0:'a',parent1:'b'}));
+  assert.deepEqual(titleHeads(project,row,graph),['c']);
+  graph.delete('a');
+  assert.throws(()=>titleHeads(project,row,graph));
+  assert.throws(()=>checkedTitleFile(project,{...file('a'),parents:['another']}));
+});
+
+test('C51 batch: Unicode, stable numbering and literal replacement, portable paths and copy safety',()=>{
+  const title='Май';
+  for (const [mode,expected] of [['prefix','ЯМай'],['suffix','МайЯ'],['number','Я03 · Май']])
+    assert.equal(previewTitle(title,2,{mode,text:'Я'}),expected);
+  assert.equal(previewTitle('а.а',1,{mode:'replace',text:'.',replace:'$&'}),'а$&а');
+  assert.equal(safeStem('../Май/../день.'),'_Май_.._день');
+  assert.equal(safeStem('CON'),'_CON');
+  assert.ok(Buffer.byteLength(safeStem('🎬'.repeat(180)))<=120);
+  for(const copy of [{device:true},{cloud:true}]) for(const mode of ['detach','device'])
+    assert.match(skipReason(mode,copy,{online:true}),/Единственная/);
+  for(const mode of ['delete','device','detach']){
+    const row={device:true,cloud:true};
+    assert.ok(skipReason(mode,{...row,pending:true},{online:true}));
+    assert.ok(skipReason(mode,row,{online:false}));
+    assert.ok(skipReason(mode,row,{online:true,open:true}));
+    assert.equal(skipReason(mode,row,{online:true}),'');
+  }
+});
+
+test('C51 archive: repeated names, folder collisions, atomic series and conservative size limit',async ()=>{
+  let zip;
+  const host={
+    batchPNG(doc,index) {
+      if (doc.id==='bad' && index===1) throw Error('failed image');
+      if (doc.id==='large') return {size:archiveLimit};
+      doc.touched=true;
+      return new Blob([doc.id+index]);
+    },
+    download(blob) {zip=blob;}
+  };
+  const doc=(id,title,series=false)=>({projectId:'p',local:{id,title,slides:series?[{},{}]:undefined}});
+  const rows=[doc('a','Май'),doc('b','май'),doc('c','Май.png',true),doc('bad','Тест',true),doc('large','Лимит')];
+  const archive=batchArchive(host,'png',rows,[{id:'p',name:'Проект'}]);
+  const {signal}=new AbortController();
+  for(const row of rows.slice(0,3)) await archive.add(row,null,signal);
+  await assert.rejects(archive.add(rows[3],null,signal),/failed image/);
+  await assert.rejects(archive.add(rows[4],null,signal),/96 МБ/);
+  archive.finish();
+  const files=unzipSync(new Uint8Array(await zip.arrayBuffer()));
+  assert.deepEqual(Object.keys(files),['Май.png','май (2).png','Май.png (2)/001.png','Май.png (2)/002.png']);
+  assert.deepEqual(Object.values(files).map(b=>new TextDecoder().decode(b)),['a0','b0','c0','c1']);
+  assert.equal(rows.some(r=>r.local.touched),false);
 });

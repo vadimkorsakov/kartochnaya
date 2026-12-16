@@ -59,7 +59,7 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     try {
       check();
       const plan = (await runStoreRequest(db,store,'readonly',s => s.get([...scope,['removal'],''])))?.value;
-      if (plan && (plan.mode === 'project' || plan.ids.includes(docId)))
+      if (await read('removal') || plan && (plan.mode === 'project' || plan.ids.includes(docId)))
         throw problem('Сначала заверши удаление в этом проекте.');
       state = await read('state');
       release = unlock;
@@ -156,10 +156,13 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
       return data;
     } catch (error) { close(); throw error; }
   }
-  async function save(data,signal) {
+  async function save(data,signal,updatingFrom) {
     if (data.doc.id !== docId || data.doc.projectId !== projectId) throw Error('Неверный документ');
     // Keep the original account key even if OAuth expires during a local write.
     await update((old,table) => {
+      // An incoming head can commit between the last tab check and a
+      // user's autosave. The edit still descends from the displayed base.
+      if (updatingFrom && !same(old.base,updatingFrom)) old = {...old,base:updatingFrom,conflict:true};
       const generation = old.generation+1;
       table.put(record('draft',{...data,generation}));
       const {title,updatedAt,width,height,slides} = data.doc;
@@ -168,6 +171,11 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     },signal);
   }
   async function pin(selected,pinned,cancel) {
+    if (release) {
+      if (!same(state?.base,selected) || state.conflict) throw conflict();
+      await update(old => ({...old,pinned}),cancel);
+      return state;
+    }
     try {
       if (pinned) {
         await open(selected,cancel);
@@ -288,7 +296,7 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
       return state;
     } finally { await close(); }
   }
-  async function fastForward(headRow, cancel) {
+  async function fastForward(headRow, cancel, prepare) {
     const owned = !!release;
     if (!owned) await lock();
     try {
@@ -299,8 +307,10 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
       if (prevBase?.revisionId && prevBase.revisionId !== head.revisionId &&
           !isRevisionAncestor(history, prevBase.revisionId, head.revisionId)) throw conflict();
       const decoded = await library.source(projectId, docId, head.revisionId, { cancel });
+      const checkTab = await prepare?.(decoded);
       const { work, ...cleanBase } = head;
       await update(old => {
+        checkTab?.();
         if (old?.linked || old?.dirty || old?.pending || old?.conflict ||
             (prevBase && !same(old?.base, prevBase))) throw conflict();
         return {

@@ -702,7 +702,7 @@ test('C4.1 lifecycle: mixed project, partial trash, lost acknowledgement, restar
   assert.equal((await fresh.removals()).length,0);
   assert.equal((await fresh.states(projectId)).size,0);
   assert.equal((await read(db,'docs')).length,0);
-  assert.equal((await read(db,'projects'))[0].name,'Мой проект');
+  assert.deepEqual(await read(db,'projects'),[]);
   assert.equal((await fresh.listProjects()).length,0);
   assert.equal([...drive.files.values()].filter(f=>f.trashed).length,6);
   assert.equal(drive.files.get('zip').trashed,undefined);

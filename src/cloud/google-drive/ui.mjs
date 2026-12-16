@@ -1,3 +1,4 @@
+import { icon } from './library-view.mjs';
 import { installLibrary } from './library-ui.mjs';
 import { storageRow, modal, tabs, pager } from '../../backup/dialog.mjs';
 import { CLIENT_ID_KEY, validClientId } from './session.mjs';
@@ -19,8 +20,17 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
     </div>
     <div class="backup-content">
       <section id="driveAccountsPanel" data-backup-panel="accounts">
-        <div class="backup-toolbar"><button type="button" class="btn btn-primary" id="driveAdd">Добавить Google-аккаунт</button><button type="button" class="btn btn-outline" id="driveConfigure">Настроить Client ID</button></div>
-        <button type="button" class="btn btn-outline" id="driveConnect" hidden></button>
+        <div class="backup-toolbar"><button type="button" class="btn btn-primary" id="driveAdd"><svg aria-hidden="true" viewBox="0 0 24 24">
+          <path fill="#4285f4" d="M22.56 12.25q0-1.17-.2-2.25H12v4.26h5.92a5 5 0 0 1-2.2 3.32v2.76h3.56q3.28-3.02 3.28-8.09"/>
+          <path fill="#34a853" d="M12 23q4.42 0 7.28-2.66l-3.56-2.76Q14.24 18.6 12 18.6a6.6 6.6 0 0 1-6.16-4.55H2.16v2.84A11 11 0 0 0 12 23"/>
+          <path fill="#fbbc04" d="M5.84 14.05a6.6 6.6 0 0 1 0-4.1V7.11H2.16a11 11 0 0 0 0 9.78Z"/>
+          <path fill="#ea4335" d="M12 5.4q2.52 0 4.21 1.65l3.15-3.15A10.6 10.6 0 0 0 12 1a11 11 0 0 0-9.84 6.11l3.68 2.84A6.6 6.6 0 0 1 12 5.4"/>
+        </svg>Добавить Google-аккаунт</button><button type="button" class="btn btn-outline" id="driveConfigure">${icon('user')}<span>Настроить Client ID</span></button></div>
+        <button type="button" class="btn btn-outline" id="driveConnect" hidden><svg aria-hidden="true" viewBox="0 0 24 22">
+          <path fill="#00ac47" d="M0 15 8.5.5 12 6.5 7 15Z"/><path fill="#ffba00" d="M15.5.5 24 15H17L12 6.5Z"/>
+          <path fill="#2684fc" d="M7 15H17L20.5 21H3.5Z"/><path fill="#00832d" d="M8.5.5H15.5L12 6.5Z"/>
+          <path fill="#0066da" d="M0 15H7L3.5 21Z"/><path fill="#ea4335" d="M17 15H24L20.5 21Z"/>
+        </svg><span></span></button>
         <div id="driveAccountHost"><div id="driveAccounts"></div></div>
         <p class="home-data-footnote">После перезагрузки подключи аккаунты повторно. Удаление из списка не удаляет файлы на Drive. Автоматической синхронизации нет.</p>
       </section>
@@ -103,7 +113,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
     find('driveAdd').disabled = !view.clientId || !online || !supported || !!auth?.busy;
     const connect = find('driveConnect'); connect.hidden = !auth;
     connect.disabled = !online || !supported || !!auth?.busy;
-    connect.textContent = auth?.busy ? 'Подключение…' : auth?.ready ? 'Подключить Google Drive' : 'Подготовить авторизацию';
+    connect.querySelector('span').textContent = auth?.busy ? 'Подключение…' : auth?.ready ? 'Подключить Google Drive' : 'Подготовить авторизацию';
     // Reuse row nodes while progress changes, preserving focus and Android selection.
     const rows = find('driveAccounts');
     for (const row of [...rows.children]) if (!manager.get(row.dataset.accountId)) row.remove();
@@ -180,7 +190,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
     manage(opener, closed) {
       // A library sign-in should not expose the separate ZIP backup workflow.
       const close = mainDialog.querySelector('[data-backup-close]');
-      const configure = find('driveConfigure'), title = find('driveSettingsTitle'), hint = dialog.querySelector('p');
+      const configure = find('driveConfigure').querySelector('span'), title = find('driveSettingsTitle'), hint = dialog.querySelector('p');
       const original = [configure.textContent,title.textContent,hint.textContent];
       configure.textContent = 'Настройки входа';
       title.textContent = 'Настройка входа в Google';

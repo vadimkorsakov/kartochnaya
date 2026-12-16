@@ -178,8 +178,9 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
   save.onclick = () => {
     if (local) { void saveLocal(true); return; }
     if (active && !active.connected() && navigator.onLine && !active.localError) {
+      const target = active;
       show(false);
-      manage(button,() => active?.saveNow());
+      manage(button,() => { if (active === target) void target.saveNow(); });
     } else void active?.saveNow();
   };
   rescue.onclick = () => { show(false); host.export(); };
@@ -200,13 +201,13 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       if (pendingUpdates.has(key) && row && !row.outdated) pendingUpdates.delete(key);
       const conflict = !!(state?.conflict || ctx?.conflicts.has(key) || row?.conflict);
       const hasUpdate = !!pendingUpdates.get(key) && !conflict;
-      const issue = ctx?.errors.get(key) || state?.error || changed;
+      const issue = row?.titleError || ctx?.errors.get(key) || state?.error || changed;
       const label = history ? 'Предпросмотр' : localError ? 'Ошибка записи на устройстве' :
         writing ? 'Сохранение…' : !navigator.onLine ? 'Нет интернета' :
         conflict ? 'Есть другая версия' : sending ? 'Отправка в облако…' :
-        issue ? 'Не удалось отправить' : linked && !sync.online ? 'Войдите в Google' :
+        issue ? 'Не удалось отправить' : linked && !sync.online ? 'Войдите в Google' : linked && ctx.connectionError ? 'Drive недоступен' :
         hasUpdate ? 'Доступна новая версия' :
-        state?.dirty ? 'Ожидает синхронизации' : linked ? 'Сохранено в облаке' : 'На устройстве';
+        row?.pending ? 'Ожидает синхронизации' : linked ? 'Сохранено в облаке' : 'На устройстве';
       badge.textContent = title.textContent = label;
       detail.textContent = history ? 'Выйди из предпросмотра, чтобы сохранить правки.' :
         localError ? 'Не закрывай вкладку. Повтори запись или скачай документ.' :
@@ -214,14 +215,15 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         conflict ? 'Изменения на устройстве защищены. Сравни и выбери нужную версию.' :
         changed ? 'Локальная версия изменилась вне синхронизации. Проверь документ перед отправкой.' :
         hasUpdate ? 'В Google Drive появилась более новая версия этого документа.' :
-        issue ? 'Правки на устройстве. '+(ctx.errors.get(key) || 'Проверь подключение к Drive.') :
-        linked && !state.dirty ? 'Сохранено на устройстве и в облаке.' :
+        issue ? 'Правки на устройстве. '+(row?.titleError || ctx.errors.get(key) || 'Проверь подключение к Drive.') :
+        linked && !row?.pending ? 'Сохранено на устройстве и в облаке.' :
         linked ? 'На устройстве сохранено. Ждём подтверждения Google Drive.' : 'Сохранено только на этом устройстве.';
       button.title = label+' · '+detail.textContent;
       button.dataset.tone = localError ? 'danger' : issue || conflict || hasUpdate || !navigator.onLine || linked && !sync.online ? 'warn' : '';
       button.querySelector('svg').outerHTML = icon(linked ? 'cloud' : 'device');
       explanation.textContent = ctx ? 'Google Drive · '+ctx.account.name : 'Локальный режим';
-      warning.hidden = true;
+      warning.textContent = linked && ctx.warning || '';
+      warning.hidden = !warning.textContent;
       resolveBtn.hidden = history || !conflict || !conflictOpener || !ctx;
       resolveBtn.classList.toggle('primary',!resolveBtn.hidden);
       updateBtn.hidden = history || !hasUpdate;
@@ -260,11 +262,12 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
     // editor owns its own account-bound library for the lifetime of the tab.
     const library = createCloudLibrary({db:host.db(),manager,accountId,limits:host.limits(),verifyImage:host.verifyImage});
     const work = library.workingCopy(projectId,docId);
-    const data = await work.open(row,signal);
+    const opened = await work.open(row,signal);
+    const data = host.storage.decorate(opened,row);
     const id = 'drive-'+crypto.randomUUID();
     let resources, timer, transfer, error, closed = false, retry = false;
     const warnings = new Set(data.warnings);
-    let embedded = data.dependencies;
+    let embedded = data.dependencies, updatingFrom;
     const docKey = keyFor(projectId,docId);
     try {
       resources = await prepare(data,warnings);
@@ -273,9 +276,14 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       const session = {
         id,key:JSON.stringify([clientId,accountId,projectId,docId]),docKey,projectId,docId,clientId,accountId,
         valid,connected,render,saveNow,close,
+        async pin(row,pinned,signal) {
+          const state = await work.pin(row,pinned,signal);
+          host.storage.publish(row,state,transfer);
+        },
         project,fonts:embedded.fonts.map(f => ({...f,family:resources.aliases.get(f.family.toLowerCase())})),
         async write(rec,signal) {
-          await work.save(snapshot(rec),signal);
+          await work.save(snapshot(rec),signal,updatingFrom);
+          updatingFrom = undefined;
           host.storage.publish(row,work.state,transfer);
           schedule();
         },
@@ -291,9 +299,12 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
           render();
         },
         returnToProject() { if (!fromWorkspace && valid()) back(accountId,project); },
-        async applyDecodedUpdate(decoded,nextHead) {
-          const nextData = {doc:structuredClone(decoded.doc),dependencies:decoded.dependencies,warnings:decoded.warnings};
-          const nextResources = await prepare(nextData,warnings);
+        async applyDecodedUpdate(decoded,nextHead,prepared) {
+          const nextData = prepared?.data || {doc:structuredClone(decoded.doc),dependencies:decoded.dependencies,warnings:decoded.warnings};
+          const nextResources = prepared?.resources || await prepare(nextData,warnings);
+          try { checkTab(); }
+          catch (error) { nextResources.dispose(); throw error; }
+          nextData.doc = host.storage.decorate(nextData,row).doc;
           resources?.dispose();
           resources = nextResources;
           embedded = nextData.dependencies;
@@ -305,11 +316,22 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         },
         async fastForwardHead(headRow) {
           if (transfer || work.state.dirty || work.state.pending || work.state.conflict) return false;
-          const decoded = await work.fastForward(headRow);
-          const checkTab = host.tabSyncState(id);
-          if (!checkTab.open || !checkTab.clean) return false;
-          await session.applyDecodedUpdate(decoded,headRow);
-          return true;
+          let prepared;
+          updatingFrom = work.state.base;
+          try {
+            const decoded = await work.fastForward(headRow,undefined,async data => {
+              prepared = {data,resources:await prepare(data,warnings)};
+              return checkTab;
+            });
+            await session.applyDecodedUpdate(decoded,headRow,prepared);
+            updatingFrom = undefined;
+            return true;
+          } catch (error) {
+            if (prepared && prepared.resources !== resources) prepared.resources.dispose();
+            if (work.state.base === updatingFrom) updatingFrom = undefined;
+            else if (!closed) session.markExternalConflict();
+            throw error;
+          }
         },
         markExternalConflict() {
           clearTimeout(timer);
@@ -344,7 +366,16 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
           });
         },
       };
-      function connected() { return valid() && navigator.onLine && library.connected(); }
+      function checkTab() {
+        const tab = host.tabSyncState(id);
+        if (closed || !valid() || fromWorkspace && !sameWorkspace() || !tab.open || !tab.clean)
+          throw Error('Документ изменился во время обновления.');
+      }
+      function sameWorkspace() {
+        const ctx = host.storage?.context;
+        return ctx?.clientId === clientId && ctx.accountId === accountId;
+      }
+      function connected() { return valid() && (!fromWorkspace || sameWorkspace()) && navigator.onLine && library.connected(); }
       function snapshot(rec) {
         const doc = {...rec,id:docId,projectId};
         if (resources.originals.size) {
@@ -372,19 +403,21 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       function render() {
         if (active !== session) return;
         const {dirty,conflict} = work.state;
-        const syncRow = host.storage?.rows().find(r => r.key === docKey);
+        const syncRow = sameWorkspace() && host.storage.rows().find(r => r.key === docKey);
         if (pendingUpdates.has(docKey) && syncRow && !syncRow.outdated) pendingUpdates.delete(docKey);
         const effectiveConflict = !!(conflict || syncRow?.conflict);
         const hasUpdate = !!pendingUpdates.get(docKey) && !effectiveConflict;
         const label = session.localError ? 'Ошибка записи на устройстве' : session.writing ? 'Сохранение…' :
           effectiveConflict ? 'Есть другая версия' : !navigator.onLine ? 'Нет интернета' :
           !connected() ? 'Войдите в Google' : transfer ? 'Отправка в облако…' :
-          error ? 'Не удалось отправить' : hasUpdate ? 'Доступна новая версия' :
+          syncRow?.titleError ? 'Проверь название' : syncRow?.titleState?.pending ? 'Ожидает синхронизации' :
+          error ? 'Не удалось отправить' : host.storage?.context?.connectionError ? 'Drive недоступен' : hasUpdate ? 'Доступна новая версия' :
           dirty || !work.fresh ? 'Сохранено на устройстве' : 'Сохранено в облаке';
         const hint = session.localError ? 'Не закрывай вкладку. Повтори запись или скачай правки.' :
           session.writing ? 'Запись на устройство ещё не завершена.' :
           effectiveConflict ? 'Версия в Drive изменилась или недоступна. Правки на устройстве защищены. Сравни версии перед выбором.' :
           hasUpdate ? 'В Google Drive появилась новая версия. Нажми «Обновить до новой версии».' :
+          syncRow?.titleError ? syncRow.titleError : syncRow?.titleState?.pending ? 'Название сохранено на устройстве. Ждём Drive.' :
           error && connected() ? 'Правки сохранены на устройстве. '+advice(error) :
           dirty ? 'Правки сохранены на устройстве. '+(!navigator.onLine ? 'Отправим их после подключения.' : 'Ждём подтверждения Google Drive.') :
           connected() && work.fresh ? 'Google Drive подтвердил эту версию.' : 'Открыта копия с устройства. Актуальность в Drive не проверена.';
@@ -393,8 +426,8 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         button.dataset.tone = session.localError ? 'danger' : effectiveConflict || hasUpdate || error || !connected() ? 'warn' : '';
         title.textContent = label;
         detail.textContent = hint;
-        warning.hidden = !warnings.size;
-        warning.textContent = [...warnings].join(' ');
+        warning.textContent = [...warnings,host.storage?.context?.warning].filter(Boolean).join(' ');
+        warning.hidden = !warning.textContent;
         explanation.textContent = 'Автоотправка '+(connected() && !effectiveConflict && !error ? 'включена, пока приложение открыто.' : 'приостановлена.')+
           ' '+project.name+' · '+account.name;
         resolveBtn.hidden = !effectiveConflict || !conflictOpener;
@@ -439,7 +472,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         if (transfer) retry = true;
         else send();
         render();
-        if (!work.state.conflict && !error) show(false);
+        if (session === active && !work.state.conflict && !error) show(false);
       }
       async function dispose() {
         await work.close();
@@ -456,7 +489,8 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       }
       sessions.set(id,session);
       session.online = connected();
-      host.open({...data.doc,id,projectId:id},session);
+      host.open({...data.doc,id,projectId},session);
+      host.storage.publish(row,work.state,false);
       data.doc = null;
       if (warnings.size || work.state.conflict) show(true);
       schedule();
@@ -513,8 +547,8 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         }
       } else {
         const decoded = await ctx.library.source(row.projectId,row.docId,row.remote.revisionId);
-        const recheck = host.tabSyncState(local.id);
-        if (!recheck.open || !recheck.clean) {
+        const recheck = host.tabSyncState(tabId);
+        if (ctx !== sync.context || !recheck.open || !recheck.clean) {
           ctx.conflicts.add(key);
           host.refreshStatus();
           host.notify('Документ изменился во время загрузки. Проверь версии.');

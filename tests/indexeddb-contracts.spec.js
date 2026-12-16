@@ -282,6 +282,7 @@ test('failed project writes preserve resource folders, assets and the old projec
   page.once('dialog', dialog => dialog.accept());
   await page.locator(`[data-folder-delete="${project.resourceFolders[0].id}"]`).click();
   await expect(page.locator('#toast')).toContainText('Сохранение не подтверждено');
+  await expect(page.locator('#toast')).not.toContainText('аккаунт');
   await expect(page.locator(`[data-folder-card="${project.resourceFolders[0].id}"]`)).toBeVisible();
   await page.locator(`[data-folder-open="${project.resourceFolders[0].id}"]`).first().click();
   const assetId = project.resources[0].id;

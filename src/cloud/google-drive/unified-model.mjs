@@ -11,13 +11,13 @@ export const labels = {
 
 // Scope the join before grouping. A C3 independent copy can share its original's
 // docId but lives under a different project. Never pick a winner by timestamp.
-export function unifiedRows(locals, context) {
+export function unifiedRows(locals, context, catalog = context?.catalog) {
   const groups = new Map();
   for (const local of locals) {
     const key = keyFor(local.projectId,local.id);
     groups.set(key,{key,local,versions:[]});
   }
-  if (context) for (const versions of context.catalog.values()) for (const r of versions) {
+  if (context) for (const versions of catalog.values()) for (const r of versions) {
     if (r.clientId !== context.clientId || r.accountId !== context.accountId) continue;
     const key = keyFor(r.projectId,r.docId);
     const hasLocal = groups.has(key);
@@ -37,7 +37,7 @@ export function unifiedRows(locals, context) {
     const graphProblem = heads.length > 1 || activeVersions.some(r => r.conflict || r.duplicate || r.cycle || r.missingParent);
     const linked = !!work?.linked;
     const changed = linked && (!local || signature(local) !== work.digest);
-    const pending = !!(work?.dirty || work?.pending);
+    const contentPending = !!(work?.dirty || work?.pending);
     const differentHead = !!(work?.base?.revisionId && remote?.head && !remoteDeleted &&
       work.base.revisionId !== remote.revisionId && work.pending?.revisionId !== remote.revisionId);
     const hasParentLinks = activeVersions.some(r => r.parentRevisionId || r.mergedRev || r.mergedRevisionIds?.length);
@@ -45,13 +45,13 @@ export function unifiedRows(locals, context) {
       ? isRevisionAncestor(activeVersions,work?.base?.revisionId,remote?.revisionId)
       : activeVersions.some(r => r.revisionId === work?.base?.revisionId);
     const canFastForward = !graphProblem && !remoteDeleted && heads.length === 1 && differentHead &&
-      !pending && !changed && !work?.conflict && baseIsAncestor;
+      !contentPending && !changed && !work?.conflict && baseIsAncestor;
     const outdated = canFastForward;
     const mismatch = (local && remote && !remoteDeleted && !linked) || (differentHead && !canFastForward);
     const remoteDeletedConflict = remoteDeleted && !!(local || work?.dirty || work?.pending ||
       work?.pinned || work?.linked || versions.some(r => r.cached));
     if (remoteDeleted && !remoteDeletedConflict) return null;
-    const device = !!(local || versions.some(r => r.cached) || (!linked && (pending || work?.base)));
+    const device = !!(local || versions.some(r => r.cached) || (!linked && (contentPending || work?.base)));
     const cloud = !!remote && !remoteDeleted;
     const pinned = !!work?.pinned;
     const busy = context?.busy.get(key);
@@ -59,18 +59,44 @@ export function unifiedRows(locals, context) {
     const conflictKind = !conflict ? null : remoteDeletedConflict ? 'deleted' :
       activeVersions.some(r => r.duplicate || r.cycle || r.missingParent) ? 'integrity' :
       (local && remote && !remoteDeleted && !linked) ? 'unlinked' : 'branches';
-    const failure = context?.errors.get(key);
+    const meta = context?.titles?.get(key);
+    const titleState = cloud && meta?.epoch === (remote.epoch || '') ? meta : undefined;
+    const pending = contentPending || !!titleState?.pending;
+    const titleError = titleState?.conflict ? 'Названия изменены одновременно. Выбери общее название.' : context?.titleErrors?.get(key);
+    const failure = titleError || context?.errors.get(key);
     const attention = !!(failure || conflict || changed || work?.error);
     const status = busy ? 'busy' : attention ? 'error' : pending ? 'pending' : outdated ? 'outdated' : pinned ? 'pinned' :
       cloud ? device ? 'both' : 'cloud' : 'local';
     const item = local || {...remote,...work?.summary};
     return {key,local,remote,heads,versions,remoteDeleted,conflictKind,work,linked,changed,conflict,outdated,failure,
-      device,cloud,pinned,busy,pending,attention,status,
+      device,cloud,pinned,busy,pending,contentPending,attention,status,titleState,titleError,
       projectId:item.projectId,docId:local?.id ?? remote.docId,docType:local?.type ?? remote.docType,
-      title:(item.title || 'Без названия')+(!local && !work?.summary && remote.titleTruncated ? '…' : ''),
+      title:titleState?.title || (!local && !work?.summary && remote?.fullTitle) || (item.title || 'Без названия')+(!local && !work?.summary && remote.titleTruncated ? '…' : ''),
       slideCount:local ? local.slides?.length || 1 : item.slideCount,
       width:item.width,height:item.height,createdAt:item.createdAt,updatedAt:item.updatedAt};
   }).filter(Boolean);
+}
+
+// Views are transient and belong to this account context. Only an actual
+// local write creates a projects record. Device badges come from rows alone.
+export function unifiedProjects(locals,ctx) {
+  if (!ctx) return locals;
+  const byId = new Map(locals.map(p => [p.id,p]));
+  for (const p of ctx.projects.values()) {
+    if (p.clientId !== ctx.clientId || p.accountId !== ctx.accountId ||
+        p.ambiguous || p.missingRemote || p.retired || byId.has(p.projectId)) continue;
+    const id = p.projectId;
+    let view = ctx.views.get(id);
+    if (!view) {
+      const now = Date.now();
+      view = {id,createdAt:now,updatedAt:now,resources:[],resourceFolders:[],exportCounters:{}};
+      ctx.views.set(id,view);
+    }
+    view.name = p.name;
+    view.cover = p.cover || '';
+    byId.set(id,view);
+  }
+  return [...byId.values()];
 }
 
 const collate = new Intl.Collator('ru',{numeric:true});

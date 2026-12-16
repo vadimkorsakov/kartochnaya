@@ -1,3 +1,4 @@
+import { listProjectMetadata, readProjectMetadata, publishProjectMetadata, mergeProjectMetadata } from './project-metadata.mjs';
 import { changeStorage, removals } from './lifecycle.mjs';
 import { bootstrapChanges, readSyncCheckpoint, syncChanges } from './changes-sync.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
@@ -22,7 +23,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   const check = () => {
     signal?.throwIfAborted();
     if (manager.get(accountId) !== account || manager.view().clientId !== clientId)
-      throw Error('Выбран другой аккаунт.');
+      throw Object.assign(Error('Выбран другой аккаунт.'),{userMessage:true});
   };
   function connected() {
     check();
@@ -42,12 +43,34 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   const get = (store,...keys) => request(store,'readonly',s => s.get([...prefix,...keys]));
   const list = (store,...keys) => request(store,'readonly',s => s.getAll(range([...prefix,...keys])));
   const put = (store,row,method = 'put') => request(store,'readwrite',s => s[method]({ ...row, ...scope }));
+  // Only inspect keys. Account-specific fields, including baselines and
+  // outboxes, must never be merged into another account's project.
+  async function foreignProjects() {
+    const keys = await request(docs,'readonly',s => s.getAllKeys());
+    const own = new Set(), foreign = new Set();
+    for (const [client,account,id,tag] of keys) {
+      if (!Array.isArray(tag) || tag[0] !== 'project') continue;
+      (client === clientId && account === accountId ? own : foreign).add(id);
+    }
+    for (const id of own) foreign.delete(id);
+    return foreign;
+  }
   const cachedProjects = async () => (await list(projects)).filter(p => p.projectId);
   async function listProjects(cancel) {
     const folders = await remote(listFolders,cancel);
     const found = discoverProjects(folders);
     const retired = new Set(folders.filter(f => f.appProperties.kind === 'retired-project').map(f => f.appProperties.projId));
     const previous = await cachedProjects(), current = new Map(found.map(p => [p.projectId,p]));
+    if (found.length) await remote(async op => {
+      const byId = await listProjectMetadata(op);
+      const old = new Map(previous.map(p => [p.projectId,p]));
+      for (const p of found) if (!p.ambiguous) {
+        const prior = old.get(p.projectId);
+        const info = await readProjectMetadata(op,p,byId.get(p.projectId),prior);
+        if (info.metaError && prior?.metaId) Object.assign(p,{name:prior.name,cover:prior.cover,metaId:prior.metaId,metaSha:prior.metaSha});
+        Object.assign(p,info);
+      }
+    },cancel);
     check();
     await runStoreTransaction(db,[projects],'readwrite', store => {
       for (const p of previous) if (!current.has(p.projectId)) store(projects).put({...p, missingRemote:true,retired:retired.has(p.projectId)});
@@ -108,13 +131,17 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   }
 
   async function withCacheState(projectId, snapshot) {
-    const [rows,keys,states] = await Promise.all([
+    const [rows,keys,states,names] = await Promise.all([
       snapshot || list(catalog,projectId),
       request(docs,'readonly',s => s.getAllKeys(range([...prefix,projectId]))),
       workingStates(db,[...prefix,projectId],signal),
+      list(docs,projectId,['historic-title']),
     ]);
+    const historic = new Map(names.map(n=>[n.revisionId,n]));
     const cached = new Set(keys.filter(k => typeof k[3] === 'string' && k[4]).map(k => JSON.stringify(k.slice(3))));
     for (const row of rows) {
+      const name = historic.get(row.docId);
+      if (row.titleTruncated && name && name.sha === row.sourceSha256) row.fullTitle = name.title;
       row.cached = cached.has(revisionKey(row));
       const state = states.get(row.docId);
       if (state) row.work = state;
@@ -309,15 +336,96 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
       const history = resolveHeads(current.rows.filter(r => r.docId === docId));
       const head = history.find(r => r.head);
       if (current.invalid || current.retired || !head || history.some(r => r.deleted || r.conflict || r.missingParent || r.cycle || r.duplicate))
-        throw Object.assign(Error('Проверь версии в Google Drive перед экспортом.'),{userMessage:true});
+        throw Object.assign(Error('Сначала проверь версии документа в Google Drive.'),{userMessage:true});
       assertRevision(head,entry);
     }
     assertRevision(row,entry);
     if (row.cached) return source(projectId,docId,revisionId,{cacheOnly:true,cancel});
     return remote(op => loadRevision(op,row.sourceFileId,{limits,verifyImage,expectedEntry:row}),cancel);
   }
+  // Drive filenames and appProperties can both be lossy. Only trust the
+  // verified revision. Keep its title even after the package cache is evicted.
+  const reading = new Map();
+  function historicalTitle(entry,cancel) {
+    const {projectId,docId,sourceSha256:sha} = entry;
+    if (!reading.has(sha)) reading.set(sha,(async () => {
+      const cached = await get(docs,projectId,['historic-title'],docId);
+      if (cached?.sha === sha) return cached.title;
+      const data = entry.cached
+        ? await source(projectId,docId,entry.revisionId,{cacheOnly:true,cancel})
+        : await exportSource(entry,cancel);
+      if (data.packageSha256 !== sha || !data.manifest.title) throw Error('Нет полного названия');
+      const title = data.manifest.title;
+      await put(docs,{projectId,docId:['historic-title'],revisionId:docId,sha,title});
+      return title;
+    })().finally(()=>reading.delete(sha)));
+    return reading.get(sha);
+  }
   const combine = cancel => cancel && signal ? AbortSignal.any([signal,cancel]) : cancel || signal;
-  const library = { connected, exportSource,
+  // The baseline and pending edit stay outside the portable project/ZIP.
+  const baseline = id => get(docs,id,['project'],'');
+  const projectRecord = (id,values) => ({...scope,projectId:id,docId:['project'],revisionId:'',...values});
+  async function editMetadata(local,prior) {
+    const id = local.id;
+    check();
+    await runStoreTransaction(db,['projects',docs],'readwrite',access => {
+      const table = access(docs), request = table.get([...prefix,id,['project'],'']);
+      const saved = access('projects').get(id);
+      saved.onsuccess = () => {
+        if (signal?.aborted || saved.result?.name !== prior.name || saved.result?.cover !== prior.cover) {
+          table.transaction.abort(); return;
+        }
+        const base = request.result || projectRecord(id,{name:prior.name,cover:prior.cover || ''});
+        table.put({...base,pending:{name:local.name,cover:local.cover || ''}});
+        access('projects').put({...saved.result,name:local.name,cover:local.cover,updatedAt:local.updatedAt});
+      };
+    });
+  }
+  async function syncMetadata(local,project,linked) {
+    const id = local.id, base = await baseline(id);
+    if ((!base && !linked) || project.retired || project.missingRemote || project.ambiguous) return;
+    const before = {name:local.name,cover:local.cover || ''};
+    if (!base?.pending && base?.name === before.name && base.cover === before.cover &&
+        before.name === project.name && before.cover === (project.cover || '') &&
+        base.base === (project.metaId || '')) return;
+    const merged = mergeProjectMetadata(before,project,base);
+    const changed = merged.name !== project.name || merged.cover !== (project.cover || '');
+    if (changed && base && (base.pending?.name !== before.name || base.pending?.cover !== before.cover))
+      throw Object.assign(Error('Локальные данные проекта отличаются от Drive. Проверь название и обложку.'),{userMessage:true});
+    const info = changed ? await remote(op => publishProjectMetadata(op,project,merged)) : {};
+    const next = {...project,...info};
+    check();
+    await runStoreTransaction(db,['projects',projects,docs],'readwrite',access => {
+      const table = access('projects'), saved = table.get(id);
+      const cached = access(projects).get([...prefix,id]);
+      cached.onsuccess = () => {
+        if (signal?.aborted || !saved.result || saved.result.name !== before.name || (saved.result.cover || '') !== before.cover ||
+            !cached.result || cached.result.metaId !== project.metaId || cached.result.retired) {
+          table.transaction.abort(); return;
+        }
+        if (changed) access(projects).put({...cached.result,...info});
+        if (merged.name !== before.name || merged.cover !== before.cover) table.put({...saved.result,...merged});
+        access(docs).put(projectRecord(id,{...merged,base:next.metaId || ''}));
+      };
+    });
+    check();
+    if (local.name === before.name && (local.cover || '') === before.cover) Object.assign(local,merged);
+    return next;
+  }
+  async function materializeProject(project) {
+    check();
+    const remoteProject = await get(projects,project.id);
+    if (!remoteProject || remoteProject.missingRemote || remoteProject.ambiguous || remoteProject.retired)
+      throw Error('Не удалось подтвердить проект. Обнови каталог.');
+    await runStoreTransaction(db,['projects',docs],'readwrite',access => {
+      check();
+      access('projects').add(project);
+      access(docs).put({...scope,projectId:project.id,docId:['project'],revisionId:'',
+        name:project.name,cover:project.cover,base:remoteProject.metaId || ''});
+    });
+    check();
+  }
+  const library = { historicalTitle, titleOperation:remote, connected, foreignProjects, exportSource, materializeProject, editMetadata, syncMetadata,
     removals:() => removals(db,clientId,accountId),
     changeStorage:options => changeStorage({...options,db,scope,remote,check,limits,verifyImage}), ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
     source, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };

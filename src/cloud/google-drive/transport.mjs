@@ -190,9 +190,9 @@ export async function trashBinary(op, expected) {
   if (!file.ownedByMe || !expected.sha || file.sha256Checksum !== expected.sha ||
       file.mimeType === FOLDER_MIME || file.mimeType !== expected.mime ||
       file.parents?.length !== 1 || file.parents[0] !== expected.parent ||
-      p?.app !== 'karto-cloud-v1' || p.kind !== expected.kind || !['doc-rev','doc-thumb','project-meta'].includes(p.kind) ||
+      p?.app !== 'karto-cloud-v1' || p.kind !== expected.kind || !['doc-rev','doc-thumb','project-meta','doc-meta'].includes(p.kind) ||
       p.projId !== expected.projectId || p.docId !== expected.docId || p.revId !== expected.revisionId ||
-      (p.kind === 'doc-thumb' ? p.thumbSha : p.kind === 'project-meta' ? p.metaSha : p.docSha) !== expected.sha)
+      (p.kind === 'doc-thumb' ? p.thumbSha : ['project-meta','doc-meta'].includes(p.kind) ? p.metaSha : p.docSha) !== expected.sha)
     throw Error('Принадлежность файла Drive не подтверждена.');
   if (file.trashed) return;
   const result = await writeMetadata(op,fileUrl(file.id),'PATCH',{trashed:true});

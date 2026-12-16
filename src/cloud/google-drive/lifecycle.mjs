@@ -1,3 +1,4 @@
+import { listTitles, checkedTitleFile, titleHeads, applyTitle } from './document-titles.mjs';
 import { listProjectMetadata, checkedMetaFile, metadataHead } from './project-metadata.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { signature } from './linked-local.mjs';
@@ -45,6 +46,10 @@ async function inspectDevice(db,plan) {
     if (type === 'folders' && plan.mode === 'project') stop('Сначала заверши создание папок Drive.');
     if (!belongs(plan,type ? id : tag)) continue;
     if (type === 'removal' || type === 'local') continue;
+    if (type === 'title') {
+      const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
+      if (info?.pending || info?.conflict) stop('Сначала подтверди название документа.');
+    }
     if (type === 'outbox' || type === 'draft') stop('Сначала отправь незавершённые правки.');
     if (type === 'state') {
       if (c !== client || a !== account) stop('Документ связан с другим аккаунтом. Проверь его перед удалением.');
@@ -99,6 +104,17 @@ async function inventory(op,plan) {
     assertRevision(head,expected);
   }
   const files = [];
+  const names = await listTitles(op,projectId,plan.mode === 'project' ? undefined : plan.ids[0]);
+  if (plan.mode === 'project' && [...names.keys()].some(id=>!heads.has(id)))
+    stop('В Drive обнаружены названия без исходников. Проверь проект перед удалением.');
+  for (const head of heads.values()) {
+    const group = names.get(head.docId);
+    const ids = titleHeads(project,head,group);
+    const expected = plan.titles?.find(t => t.docId === head.docId);
+    if (ids.length !== (expected ? 1 : 0) || expected && (ids[0] !== expected.id ||
+        group.get(ids[0]).sha256Checksum !== expected.sha)) stop('Название изменилось. Обнови каталог.');
+    if (plan.mode !== 'device') for (const file of group?.values() || []) files.push(checkedTitleFile(project,file));
+  }
   if (plan.mode === 'project') {
     const infos = (await listProjectMetadata(op,projectId)).get(projectId);
     if ((metadataHead(project,infos)?.id || '') !== (plan.metaId || '')) stop('Метаданные проекта изменились. Обнови каталог.');
@@ -174,6 +190,9 @@ async function executeDrive(op,plan,resuming) {
       for (const file of infos?.values() || [])
         if (final || planned.get(file.id)?.sha !== file.appProperties.metaSha) stop();
     }
+    const names = await listTitles(op,projectId,whole ? undefined : plan.ids[0]);
+    for (const group of names.values()) for (const file of group.values())
+      if (final || planned.get(file.id)?.sha !== file.appProperties.metaSha) stop();
     const thumbs = await listProjectThumbs(op,projectId);
     for (const [id,file] of thumbs) if (belongs(plan,file.appProperties.docId) && (final || !planned.has(id))) stop();
   }
@@ -210,12 +229,13 @@ async function commitDevice(db,plan,check) {
       cloud.delete(range(prefix));
       // Array keys sort after every string ID. Delete each service namespace
       // explicitly rather than treating [] as an inclusive high sentinel.
-      for (const tag of ['state','draft','outbox','local','folders','project']) cloud.delete(range([...prefix,[tag]]));
+      for (const tag of ['state','draft','outbox','local','folders','project','title']) cloud.delete(range([...prefix,[tag]]));
       cloud.delete(IDBKeyRange.bound([...prefix,['resolution']],[...prefix,['resolution',[]]]));
       access('cloud_catalog').delete(range(prefix));
     } else for (const id of plan.ids) {
       cloud.delete(range([...prefix,id]));
       for (const tag of ['state','draft','outbox','local']) cloud.delete([...prefix,[tag],id]);
+      if (mode !== 'device') cloud.delete([...prefix,['title'],id]);
       if (mode !== 'device') access('cloud_catalog').delete(range([...prefix,id]));
       if (mode === 'detach') cloud.put({clientId,accountId,projectId,docId:['local'],revisionId:id,epoch:plan.epoch});
     }
@@ -235,6 +255,7 @@ async function commitDevice(db,plan,check) {
 
 function makePlan({mode,projectId,folderId,metaId,title,rows,localProject}, {clientId,accountId}) {
   return {mode,projectId,folderId,metaId,title,clientId,accountId,
+    titles:rows.filter(r => r.titleState?.versions?.length === 1).map(r => ({docId:r.docId,...r.titleState.versions[0]})),
     ids:rows.map(r => r.docId),locals:rows.filter(r => r.local).map(r => [r.docId,signature(r.local)]),
     projectDigest:projectSignature(localProject),
     heads:rows.filter(r => r.remote).map(({remote:{work,...r}}) => r)};
@@ -267,6 +288,7 @@ export async function changeStorage({db,scope,remote,check,limits,verifyImage,mo
     if (mode === 'device' || mode === 'detach') {
       const head = plan.heads[0];
       const data = await remote(op => loadRevision(op,head.sourceFileId,{expectedEntry:head,limits,verifyImage}));
+      applyTitle(data.doc,plan.titles?.find(t => t.docId === head.docId)?.title);
       // Do not discard the only copy of a dependency lost in a ZIP restore.
       if (plan.locals.length) {
         if (signature(data.doc) !== plan.locals[0][1]) stop('Содержимое на устройстве отличается от Google Drive.');

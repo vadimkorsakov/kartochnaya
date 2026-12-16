@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { unzipSync } from 'fflate';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { openDatabase, runStoreRequest } from '../src/storage/indexeddb.mjs';
 import { packDocumentPackage, unpackDocumentPackage } from '../src/cloud/package.mjs';
@@ -13,6 +14,10 @@ import { remapDocumentGraph } from '../src/model/canvas-graph.mjs';
 import { createSyntheticPng } from '../research/drive-cloud-c0/thumbnail.mjs';
 import { examples } from '../scripts/c2/fixtures.mjs';
 import { mockDrive } from './cloud-drive-mock.mjs';
+
+import { applyTitle, cachedTitles, checkedTitleFile, listTitles, readTitles, reconcileTitles, sendTitle, storeTitle, titleHeads } from '../src/cloud/google-drive/document-titles.mjs';
+import { previewTitle, skipReason } from '../src/cloud/google-drive/batch-actions.mjs';
+import { safeStem, batchArchive, archiveLimit } from '../src/cloud/google-drive/batch-export.mjs';
 
 globalThis.IDBKeyRange = IDBKeyRange;
 const fixtures = await examples();
@@ -611,4 +616,142 @@ test('C5.1: replay a saved copy allocation after uncertain upload, including thu
   const replay=await saveRevision({request:real,check(){}},value.packed,{...opts,allocation:value.allocation});
   assert.equal(replay.entry.sourceFileId,allocation.fileId);
   assert.equal([...drive.files.values()].filter(f=>f.appProperties.docId===doc.id).length,2);
+});
+
+test('C51 titles: same immutable source, UTF-8, concurrent graphics, lost confirmation, newer local intent, delete barrier',async t=>{
+  const drive = mockDrive(), dev = await createDevice(t,drive), lib = dev.bind();
+  const project = await lib.createProject('Премьера');
+  const doc = {...singleFixture.doc,projectId:project.projectId};
+  const {entry,packed} = await uploadDoc(lib,drive,project,doc,{revisionId:'r1'});
+  const op = {request:drive.request,check(){}};
+  const long = 'Ю'.repeat(178)+'🎬';
+  const save = async next=>next;
+  const initial = {title:long,base:[],pending:'B',epoch:''};
+  let reserved;
+  drive.calls.length = 0;
+  await assert.rejects(sendTitle(op,project,entry,initial,async next=>{
+    if (reserved) throw Error('crash before IDB acknowledgement');
+    return reserved = next;
+  }),/crash/);
+  const titleFiles = ()=>[...drive.files.values()].filter(f=>f.appProperties.kind==='doc-meta');
+  assert.equal(titleFiles().length,1);
+  assert.equal(checkedTitleFile(project,titleFiles()[0]).docId,doc.id);
+  assert.equal(drive.calls.filter(c=>c.media && c.kind==='doc-rev').length,0);
+  assert.deepEqual(drive.media.get(entry.sourceFileId),packed.bytes);
+  const next = await sendTitle(op,project,entry,{...reserved,pending:'C',title:'Июнь'},save);
+  assert.equal(next.pending,'C');
+  assert.equal(next.title,'Июнь');
+  assert.equal(next.versions[0].title,long);
+  assert.equal(titleFiles().length,1);
+  const edited = {...doc,background:'#123456'};
+  await uploadDoc(lib,drive,project,edited,{revisionId:'r2',parentRevisionId:'r1'});
+  const final = await sendTitle(op,project,entry,next,save);
+  assert.equal(final.pending,undefined);
+  assert.equal(final.title,'Июнь');
+  assert.equal(titleFiles().length,2);
+  const files = (await listTitles(op,project.projectId)).get(doc.id);
+  const fresh = await readTitles(op,project,entry,files);
+  assert.equal(fresh[0].title,'Июнь');
+  const conflict = await sendTitle(op,project,entry,{...initial,title:'С другого телефона'},save);
+  assert.equal(conflict.conflict,true);
+  assert.equal(conflict.title,'С другого телефона');
+  assert.equal(conflict.versions[0].title,'Июнь');
+  const resolved = await sendTitle(op,project,entry,{...conflict,base:final.base,conflict:false},save);
+  assert.equal(resolved.title,'С другого телефона');
+  assert.equal(resolved.conflict,false);
+  drive.files.set('stop',{id:'stop',appProperties:{app:'karto-cloud-v1',kind:'doc-stop',projId:project.projectId,docId:doc.id}});
+  await assert.rejects(sendTitle(op,project,entry,{...resolved,pending:'D',title:'Не вернуть'},save),/удалён/);
+  assert.equal(titleFiles().length,3);
+  assert.equal([...drive.files.values()].filter(f=>f.appProperties.kind==='doc-rev').length,2);
+});
+
+test('C51 titles: IDB v4 scoped intent survives reload, stale responses cannot win, detach preserves name and trashes checked metadata',async t=>{
+  const drive = mockDrive(), dev = await createDevice(t,drive), lib = dev.bind();
+  const project = await lib.createProject('Сезон');
+  const {projectId} = project;
+  const doc = {...singleFixture.doc,projectId,hasCustomName:false};
+  await uploadDoc(lib,drive,project,doc,{revisionId:'r1'});
+  const {rows:[remote]} = await lib.listDocuments(projectId);
+  const ctx = {...dev.scope(),controller:new AbortController()};
+  const row = {projectId,docId:doc.id,remote};
+  const {value:a} = await storeTitle(dev.db,ctx,row,null,{title:'А',pending:'a',epoch:'',base:[]});
+  const {value:b} = await storeTitle(dev.db,ctx,row,a,{title:'Б',pending:'b',epoch:'',base:[]});
+  await assert.rejects(storeTitle(dev.db,ctx,row,a,{...a,pending:null}));
+  assert.deepEqual((await cachedTitles(dev.db,ctx,projectId))[0].value,b);
+  for (const field of ['clientId','accountId']) assert.deepEqual(await cachedTitles(dev.db,{...ctx,[field]:'other'},projectId),[]);
+  await assert.rejects(lib.changeStorage({mode:'delete',projectId,folderId:project.folderId,rows:[row]}),/подтверди название/);
+  let titleState = b;
+  await lib.titleOperation(op=>sendTitle(op,project,remote,b,async next=>{
+    const result = await storeTitle(dev.db,ctx,row,titleState,next);
+    return titleState = result.value;
+  }));
+  assert.equal(titleState.pending,undefined);
+  const local = applyTitle({...doc},titleState.title);
+  assert.equal(local.hasCustomName,true);
+  await putOne(dev.db,'docs',local);
+  await putOne(dev.db,'cloud_docs',{...dev.scope(),projectId,docId:['state'],revisionId:doc.id,value:{linked:true,base:remote,digest:signature(local)}});
+  await lib.changeStorage({mode:'detach',projectId,folderId:project.folderId,rows:[{...row,local,titleState}]});
+  assert.equal((await readAll(dev.db,'docs'))[0].title,'Б');
+  assert.equal(drive.files.get(titleState.base[0]).trashed,true);
+  assert.deepEqual(await cachedTitles(dev.db,ctx,projectId),[]);
+});
+
+test('C51 titles: divergent metadata heads require explicit resolution, reject missing parent and foreign folder',()=>{
+  const project = {projectId:'p',folderId:'f'}, row = {docId:'d',epoch:''};
+  const file = (id,props={}) => ({id,parents:['f'],mimeType:'application/json',ownedByMe:true,size:'42',sha256Checksum:'a'.repeat(64),
+    appProperties:{schema:'1',kind:'doc-meta',app:'karto-cloud-v1',projId:'p',docId:'d',metaSha:'a'.repeat(64),...props}});
+  const graph = new Map([['a',file('a')],['b',file('b')]]);
+  const ids = titleHeads(project,row,graph);
+  const versions = ids.map(id=>({id,title:id}));
+  assert.equal(reconcileTitles(null,versions,'').conflict,true);
+  assert.equal(reconcileTitles({pending:'c',base:ids,title:'Выбрано'},versions,'').conflict,false);
+  graph.set('c',file('c',{parent0:'a',parent1:'b'}));
+  assert.deepEqual(titleHeads(project,row,graph),['c']);
+  graph.delete('a');
+  assert.throws(()=>titleHeads(project,row,graph));
+  assert.throws(()=>checkedTitleFile(project,{...file('a'),parents:['another']}));
+});
+
+test('C51 batch: Unicode, stable numbering and literal replacement, portable paths and copy safety',()=>{
+  const title='Май';
+  for (const [mode,expected] of [['prefix','ЯМай'],['suffix','МайЯ'],['number','Я03 · Май']])
+    assert.equal(previewTitle(title,2,{mode,text:'Я'}),expected);
+  assert.equal(previewTitle('а.а',1,{mode:'replace',text:'.',replace:'$&'}),'а$&а');
+  assert.equal(safeStem('../Май/../день.'),'_Май_.._день');
+  assert.equal(safeStem('CON'),'_CON');
+  assert.ok(Buffer.byteLength(safeStem('🎬'.repeat(180)))<=120);
+  for(const copy of [{device:true},{cloud:true}]) for(const mode of ['detach','device'])
+    assert.match(skipReason(mode,copy,{online:true}),/Единственная/);
+  for(const mode of ['delete','device','detach']){
+    const row={device:true,cloud:true};
+    assert.ok(skipReason(mode,{...row,pending:true},{online:true}));
+    assert.ok(skipReason(mode,row,{online:false}));
+    assert.ok(skipReason(mode,row,{online:true,open:true}));
+    assert.equal(skipReason(mode,row,{online:true}),'');
+  }
+});
+
+test('C51 archive: repeated names, folder collisions, atomic series and conservative size limit',async ()=>{
+  let zip;
+  const host={
+    batchPNG(doc,index) {
+      if (doc.id==='bad' && index===1) throw Error('failed image');
+      if (doc.id==='large') return {size:archiveLimit};
+      doc.touched=true;
+      return new Blob([doc.id+index]);
+    },
+    download(blob) {zip=blob;}
+  };
+  const doc=(id,title,series=false)=>({projectId:'p',local:{id,title,slides:series?[{},{}]:undefined}});
+  const rows=[doc('a','Май'),doc('b','май'),doc('c','Май.png',true),doc('bad','Тест',true),doc('large','Лимит')];
+  const archive=batchArchive(host,'png',rows,[{id:'p',name:'Проект'}]);
+  const {signal}=new AbortController();
+  for(const row of rows.slice(0,3)) await archive.add(row,null,signal);
+  await assert.rejects(archive.add(rows[3],null,signal),/failed image/);
+  await assert.rejects(archive.add(rows[4],null,signal),/96 МБ/);
+  archive.finish();
+  const files=unzipSync(new Uint8Array(await zip.arrayBuffer()));
+  assert.deepEqual(Object.keys(files),['Май.png','май (2).png','Май.png (2)/001.png','Май.png (2)/002.png']);
+  assert.deepEqual(Object.values(files).map(b=>new TextDecoder().decode(b)),['a0','b0','c0','c1']);
+  assert.equal(rows.some(r=>r.local.touched),false);
 });

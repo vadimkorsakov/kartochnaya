@@ -1084,7 +1084,8 @@ test('C4: embedded faces stay in the document and verified manual eviction redow
   const restored = await unpackDocumentPackage(new Uint8Array(drive.media.get(child.id)));
   expect(restored.dependencies.fonts).toEqual((await unpackDocumentPackage(packed.bytes)).dependencies.fonts);
   expect(restored.doc.elements[0].fontFamily).toBe('C2 Demo');
-  await page.click('#documentTabsHome');
+  // A trip home now keeps the session and its font faces. Explicit close releases them.
+  await page.click('.document-tab.active .document-tab-close');
   await tile(page,'Шрифт C4').click();
   expect(await faces()).toBe(0);
   expect(await records(page,'fonts')).toEqual(local);
@@ -1190,9 +1191,14 @@ test('C4.1: local first, automatic root, offline edit, retry and second device i
     await expect(target).toHaveAttribute('data-storage','cloud');
     expect(revisions(drive)).toHaveLength(4);
     await target.locator('.ws-more').tap();
-    phone.once('dialog',d=>d.accept('Мастерская · май'));
+    const reads = sources(drive).length;
     await action(phone,'Переименовать');
-    await expect(card(phone,'Мастерская · май')).toHaveAttribute('data-storage','both',{timeout:15000});
+    await phone.fill('.project-title-edit','Мастерская · май');
+    await phone.locator('.ws-name-actions .primary').tap();
+    await expect(card(phone,'Мастерская · май')).toHaveAttribute('data-storage','cloud',{timeout:15000});
+    expect(sources(drive)).toHaveLength(reads);
+    expect(revisions(drive)).toHaveLength(4);
+    expect([...drive.files.values()].filter(f=>f.appProperties.kind==='doc-meta')).toHaveLength(1);
     await target.locator('.project-thumb').tap();
     await expect(status(phone)).toBeVisible();
     await phone.setViewportSize({width:1280,height:900});
@@ -1203,7 +1209,9 @@ test('C4.1: local first, automatic root, offline edit, retry and second device i
     await expect(target).toHaveAttribute('data-storage','pending');
     await phone.context().setOffline(false);
     await expect(target).toHaveAttribute('data-storage','both',{timeout:15000});
-    expect(revisions(drive)).toHaveLength(6);
+    expect(revisions(drive)).toHaveLength(5);
+    await expect(phone.locator('.document-tab-label')).toContainText('Мастерская · май');
+    await phone.locator('.document-tab-close').click();
     await phone.click('.ws-shortcut');
     await phone.selectOption('#workspaceAccount','');
     await workspace(phone);

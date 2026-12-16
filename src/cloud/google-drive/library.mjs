@@ -403,7 +403,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     });
     check();
   }
-  const library = { connected, foreignProjects, exportSource, materializeProject, editMetadata, syncMetadata,
+  const library = { titleOperation:remote, connected, foreignProjects, exportSource, materializeProject, editMetadata, syncMetadata,
     removals:() => removals(db,clientId,accountId),
     changeStorage:options => changeStorage({...options,db,scope,remote,check,limits,verifyImage}), ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
     source, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };

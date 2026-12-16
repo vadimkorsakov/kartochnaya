@@ -208,14 +208,14 @@ test('C5: two independent browser profiles sync incrementally without scanning f
     await devA.page.press('.project-title-edit', 'Enter');
     await expect(card(devA.page, 'Афиша · Финал')).toHaveAttribute('data-storage', 'both', { timeout: 15_000 });
 
-    // Device B picks up the rename + rev3 incrementally without full scan
+    // Device B picks up the rename + rev2 incrementally without full scan
     drive.calls.length = 0;
     await devB.page.click('#workspaceRefresh');
     await expect(card(devB.page, 'Афиша · Финал')).toHaveAttribute('data-storage', 'cloud', { timeout: 15_000 });
     expect(drive.calls.filter(c => c.catalog)).toHaveLength(0);
     expect(drive.calls.filter(c => c.media && c.kind === 'doc-rev')).toHaveLength(0);
 
-    // Device B opens, adds another shape, publishes rev4
+    // Device B opens, adds another shape, publishes rev3
     await card(devB.page, 'Афиша · Финал').locator('.project-thumb').click();
     await expect(status(devB.page)).toHaveText('Сохранено в облаке');
     const layersOnB = await devB.page.locator('#layers .layer').count();
@@ -223,7 +223,7 @@ test('C5: two independent browser profiles sync incrementally without scanning f
     await devB.page.keyboard.press('Control+s');
     await expect(status(devB.page)).toHaveText('Сохранено в облаке', { timeout: 15_000 });
 
-    // Device A (which has clean local original at rev3) syncs -> shows outdated -> fast-forwards on open!
+    // Device A (which has clean local original at rev2) syncs -> shows outdated -> fast-forwards on open!
     await devA.page.click('#workspaceRefresh');
     await expect(card(devA.page, 'Афиша · Финал')).toHaveAttribute('data-storage', 'outdated', { timeout: 15_000 });
     await card(devA.page, 'Афиша · Финал').locator('.project-thumb').click();
@@ -801,6 +801,13 @@ if (process.env.C5_MEASURE) {
         await expect(dev.page.locator('.ws-pages')).toContainText(`${size + 1} документ`, { timeout: 60_000 });
         const bootstrapMs = Date.now() - bootStart;
         const bootstrapCalls = drive.calls.length;
+        const selectMs = await dev.page.evaluate(() => {
+          const start = performance.now();
+          document.body.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyA',ctrlKey:true,bubbles:true}));
+          return performance.now()-start;
+        });
+        await expect(dev.page.locator('#workspaceSelection strong')).toHaveText('Выбрано · '+(size+1));
+        await dev.page.keyboard.press('Escape');
 
         // 1 external change
         const f1 = drive.files.get('bench-1');
@@ -850,7 +857,7 @@ if (process.env.C5_MEASURE) {
           expect(drive.calls.filter(c => c.media && c.kind === 'doc-rev')).toHaveLength(0);
         }
 
-        console.log({ size, bootstrapMs, bootstrapCalls, inc1Ms, inc1Calls, inc10Ms, inc10Calls, inc500Ms, inc500Calls, sourcesDownloaded: 0 });
+        console.log({ size, selectMs, bootstrapMs, bootstrapCalls, inc1Ms, inc1Calls, inc10Ms, inc10Calls, inc500Ms, inc500Calls, sourcesDownloaded: 0 });
       } finally {
         await dev.close();
       }
@@ -1077,4 +1084,544 @@ test('C5.1: lazy complex template via editor picker, assets and local-only dupli
     expect((await records(page,'docs')).filter(d=>d.projectId===projectId)).toHaveLength(2);
     expect(revisions(drive)).toHaveLength(1);
   } finally {await dev.close();}
+});
+
+async function studioLibrary(browser,{blankTemplate=false}={}) {
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const { ensureProject } = await import('../src/cloud/google-drive/catalog.mjs');
+  const { saveRevision, reserveRevision } = await import('../src/cloud/google-drive/documents.mjs');
+  const { packDocumentPackage } = await import('../src/cloud/package.mjs');
+  const { PNG } = require('pngjs');
+  const drive = mockDrive();
+  const op = {request:drive.request,check(){}};
+  const project = await ensureProject(op,[],{projectId:'studio',name:'Афиши студии',ids:['r','p','s','cards','templates','th']});
+  const payload = posterPayload({projectId:'studio',specs:[
+    {title:'Летняя школа дизайна',headline:'ШКОЛА\nДИЗАЙНА',accent:'#864bb9',badge:'#71e3d8',type:'template'},
+    {title:'Зелёный маркет',headline:'ЗЕЛЁНЫЙ\nМАРКЕТ',accent:'#147b61',bg:'#152e27',badge:'#ceef61'},
+    {title:'Киновечера в саду · июльская программа под открытым небом',headline:'КИНО\nВ САДУ',accent:'#a24130',bg:'#38232b',extraSlides:[{headline:'ВТОРОЙ ДЕНЬ'}]},
+    {title:'Джаз на набережной',headline:'ДЖАЗ\nУ РЕКИ',accent:'#344fbc',bg:'#141c48',badge:'#e872ce'},
+  ]});
+  const surface = await browser.newPage();
+  const posterPreview = async doc => Buffer.from(await surface.evaluate(doc => {
+    const canvas = document.createElement('canvas');
+    canvas.width=240; canvas.height=300;
+    const c=canvas.getContext('2d');
+    c.scale(.5,.5);
+    for(const layer of doc.elements) {
+      if(layer.type==='text'){
+        c.font=layer.fontWeight+' '+layer.fontSize+'px sans-serif';
+        c.fillStyle=layer.textColor;
+        layer.text.split('\n').forEach((line,i)=>c.fillText(line,layer.x,layer.y+layer.fontSize+i*50,layer.w));
+      }else{
+        const fill = c.createLinearGradient(36,40,444,290);
+        for (const stop of layer.gradientStops || []) fill.addColorStop(stop.pos,stop.color);
+        c.fillStyle=layer.gradientStops ? fill : layer.fill;
+        c.beginPath();c.roundRect(layer.x,layer.y,layer.w,layer.h,layer.corner);c.fill();
+      }
+    }
+    return canvas.toDataURL().split(',')[1];
+  },doc),'base64');
+  for (const doc of payload.documents) {
+    if (blankTemplate && doc.type==='template') doc.elements=doc.elements.filter(e=>e.type!=='text');
+    // Draw the same poster copy and colours into a real thumbnail using Chromium in the calling fixture.
+    const bytes = await posterPreview(doc);
+    expect(PNG.sync.read(bytes).width).toBe(240);
+    const packed = await packDocumentPackage({doc,preview:{bytes,ext:'png'}});
+    await saveRevision(op,packed,{folderId:project.dirs[doc.type === 'card'?'cards-dir':'templates-dir'],
+      thumbnailFolderId:'th',allocation:await reserveRevision(op,true)});
+  }
+  await surface.close();
+  return drive;
+}
+
+const shoot = (page,name) => captureC5(page,process.env.C51_LIBRARY_CAPTURE,name);
+const selectBar = page => page.locator('#workspaceSelection');
+const batchDialog = page => page.locator('#workspaceBatchDialog');
+const chooseAction = (page,text) => selectBar(page).getByRole('button',{name:text,exact:true}).click();
+const approveBatch = page => batchDialog(page).locator('footer button').last().click();
+const tiles = page => page.locator('.ws-card');
+const waitCloud = page => expect(page.locator('.ws-card[data-storage=cloud]')).toHaveCount(4,{timeout:15000});
+
+test('C51 UX • slow cloud rename, concurrent input, cross-device title, selection and ZIP',async ({browser})=>{
+  test.setTimeout(150000);
+  const drive = await studioLibrary(browser);
+  const device = await createDevice(browser,drive);
+  const page = device.page;
+  page.setDefaultTimeout(9000);
+  const { unzipSync } = require('fflate');
+  const { readFile } = require('node:fs/promises');
+  const { unpackDocumentPackage } = await import('../src/cloud/package.mjs');
+  try {
+    await device.connect({auto:false});
+    await waitCloud(page);
+    await page.click('.ws-shortcut');
+    await page.click('#workspaceManage');
+    await shoot(page,'14-drive');
+    await page.click('#googleDriveDialog [data-backup-close]');
+    await workspace(page);
+    const calls = drive.calls;
+    const raw = drive.request;
+    let sent = 0, received = 0, delayed = false;
+    drive.request = async (url,options)=>{
+      if (url.includes('generateIds')) {
+        delayed = true;
+        await new Promise(resolve=>setTimeout(resolve,1500));
+      }
+      const result = await raw(url,options);
+      sent += options.body?.length || 0;
+      received += (await result.clone().arrayBuffer()).byteLength;
+      return result;
+    };
+    await expect(page.locator('.ws-card img.ready')).toHaveCount(4);
+    calls.length = 0;
+    const target = card(page,'Зелёный маркет');
+    const edit = page.locator('.project-title-edit');
+    await page.evaluate(()=>{
+      document.addEventListener('dblclick',()=>window.renameStart=performance.now(),{capture:true,once:true});
+      document.addEventListener('focusin',e=>{if(e.target.matches('.project-title-edit'))window.fieldMs??=performance.now()-window.renameStart;},true);
+    });
+    await target.locator('.project-title').dblclick();
+    await expect(edit).toHaveValue('Зелёный маркет');
+    await shoot(page,'01-rename');
+    await edit.press('Escape');
+    await target.locator('.project-title').dblclick();
+    await edit.fill('Майский маркет');
+    await page.evaluate(()=>{
+      document.addEventListener('keydown',()=>window.enterStart=performance.now(),{once:true,capture:true});
+      const observer=new MutationObserver(()=>{
+        if(document.querySelector('#projectGrid').textContent.includes('Майский маркет')){
+          window.renameMs=performance.now()-window.enterStart;
+          observer.disconnect();
+        }
+      });
+      observer.observe(document.querySelector('#projectGrid'),{childList:true,subtree:true});
+    });
+    await edit.press('Enter');
+    await expect(card(page,'Майский маркет')).toHaveAttribute('data-storage','pending');
+    expect(calls.filter(c=>c.media && c.kind==='doc-rev')).toHaveLength(0);
+    await expect.poll(()=>delayed).toBeTruthy();
+    await page.fill('#cardSearch','Джаз');
+    await expect(tiles(page)).toHaveCount(1);
+    await page.fill('#cardSearch','');
+    await expect(card(page,'Майский маркет')).toHaveAttribute('data-storage','pending');
+    await waitCloud(page);
+    expect(calls.filter(c=>c.media && c.kind==='doc-rev')).toHaveLength(0);
+    const meta = [...drive.files.values()].find(f=>f.appProperties.kind==='doc-meta');
+    console.log('C51 mock rename',await page.evaluate(()=>[window.fieldMs,window.renameMs]),{sent,received,body:meta.size});
+    drive.request = raw;
+    const second = await createDevice(browser,drive);
+    try {
+      await second.connect({auto:false});
+      await expect(card(second.page,'Майский маркет')).toBeVisible();
+    } finally { await second.close(); }
+    const before = await records(page,'docs');
+    await tiles(page).first().click({modifiers:['Control']});
+    await tiles(page).nth(2).click({modifiers:['Shift']});
+    await expect(page.locator('.ws-chosen')).toHaveCount(3);
+    await page.selectOption('#cardSort','title-asc');
+    await expect(page.locator('.ws-chosen')).toHaveCount(3);
+    await shoot(page,'05-grid');
+    await page.click('[data-library-view=list]');
+    await shoot(page,'06-list');
+    await page.click('[data-library-view=grid]');
+    await page.keyboard.press('Escape');
+    await expect(selectBar(page)).toBeHidden();
+    await page.keyboard.press('Control+a');
+    await shoot(page,'08-toolbar');
+    await chooseAction(page,'Хранение');
+    await batchDialog(page).locator('select').selectOption('delete');
+    await expect(batchDialog(page)).toContainText('Единственная копия');
+    await shoot(page,'09-delete');
+    await page.keyboard.press('Escape');
+    await chooseAction(page,'Ещё');
+    await batchDialog(page).locator('select').last().selectOption('number');
+    await batchDialog(page).locator('input').first().fill('Афиша ');
+    await shoot(page,'11-preview');
+    await page.keyboard.press('Escape');
+    for (const format of ['png','json','kartodoc']) {
+      if (!await selectBar(page).isVisible()) await page.keyboard.press('Control+a');
+      await chooseAction(page,'Экспорт');
+      await batchDialog(page).locator('select').selectOption(format);
+      if (format==='png') await shoot(page,'10-export');
+      const download = page.waitForEvent('download',{timeout:25000});
+      const start = Date.now(), heap = await page.evaluate(()=>{
+        window.samplePeak=performance.memory.usedJSHeapSize;
+        window.sampler=setInterval(()=>window.samplePeak=Math.max(window.samplePeak,performance.memory.usedJSHeapSize),40);
+        return window.samplePeak;
+      });
+      await approveBatch(page);
+      const file = await download;
+      const bytes = await readFile(await file.path());
+      const entries = unzipSync(bytes);
+      const list = Object.keys(entries);
+      console.log('C51 mock export',format,Date.now()-start,bytes.length,heap,await page.evaluate(()=>{clearInterval(window.sampler);return Math.max(window.samplePeak,performance.memory.usedJSHeapSize);}));
+      expect(list).toHaveLength(format==='png'?6:5);
+      const named = list.find(path=>path.includes('Майский маркет'));
+      expect(named).toBeTruthy();
+      if (format==='png') expect(list.some(name=>name.endsWith('/002.png'))).toBeTruthy();
+      if (format==='kartodoc') expect((await unpackDocumentPackage(entries[named])).doc.title).toBe('Майский маркет');
+      if (format==='json') expect(JSON.parse(new TextDecoder().decode(entries[named])).document.title).toBe('Майский маркет');
+    }
+    expect(await records(page,'docs')).toEqual(before);
+    await waitCloud(page);
+    const corrupt = revisions(drive)[0];
+    const good = drive.media.get(corrupt.id);
+    drive.media.set(corrupt.id,Buffer.alloc(good.length));
+    await page.keyboard.press('Control+a');
+    await chooseAction(page,'Хранение');
+    await batchDialog(page).locator('select').selectOption('pin');
+    await approveBatch(page);
+    await page.click('#workspaceTasks');
+    const first = page.locator('#workspaceOperations article').first();
+    await expect(first).toContainText('Готово 3 · Пропущено 1 · Ошибок 1',{timeout:20000});
+    await shoot(page,'13-partial');
+    drive.media.set(corrupt.id,good);
+    calls.length = 0;
+    await first.getByText('Повторить ошибки').click();
+    await expect(page.locator('[data-storage=pinned]')).toHaveCount(4);
+    expect(calls.filter(c=>c.media && c.kind==='doc-rev')).toHaveLength(1);
+  } finally {await device.close();}
+});
+
+for (const width of [1280,360,390]) test('C51 tabs • mixed resident sessions and offline titles '+width,async ({browser})=>{
+  test.setTimeout(120000);
+  const mobile = width<600;
+  const drive = await studioLibrary(browser);
+  const device = await createDevice(browser,drive,{hasTouch:mobile,isMobile:mobile,viewport:{width,height:mobile?844:900}});
+  const page = device.page;
+  page.setDefaultTimeout(9000);
+  const tap = locator => mobile ? locator.tap() : locator.click();
+  const open = async name => {
+    await tap(card(page,name).locator('.project-thumb'));
+    await expect(page.locator('#app')).toBeVisible();
+  };
+  const labels = page.locator('#documentTabsScroll .document-tab-label');
+  const menu = page.locator('#documentTabsMenuToggle');
+  const tab = name => page.locator(mobile?'[data-mobile-tab-id]':'#documentTabsScroll .document-tab').filter({hasText:name});
+  const go = async name => {
+    if(mobile) await menu.tap();
+    await tap(mobile ? tab(name).locator('[data-mobile-tab-activate]') : tab(name));
+  };
+  try {
+    await device.connect({auto:false});
+    await waitCloud(page);
+    if (mobile) {
+      await page.locator('.ws-select').tap();
+      await tap(card(page,'Джаз').locator('.project-thumb'));
+      await tap(card(page,'Киновечера').locator('.project-thumb'));
+      await expect(page.locator('.ws-chosen')).toHaveCount(2);
+      if (width===390) { await selectBar(page).evaluate(el=>el.scrollIntoView({block:"center"})); await shoot(page,"07-touch"); }
+      await tap(selectBar(page).locator('button').last());
+    }
+    await open('Джаз');
+    await addShapeOnDevice(page);
+    await page.keyboard.press('Control+s');
+    await expect(status(page)).toHaveText('Сохранено в облаке',{timeout:15000});
+    const layers = await page.locator('#layers .layer').count();
+    if (!mobile) await page.click('#zoomOutBtn');
+    const zoom = await page.locator('#zoomLabel').textContent();
+    await home(page);
+    await expect(labels).toHaveCount(1);
+    await open('Киновечера');
+    await home(page);
+    await expect(labels).toHaveCount(2);
+    await open('Афиша · пример');
+    await home(page);
+    await expect(labels).toHaveCount(3);
+    await device.context.setOffline(true);
+    await tap(card(page,'Джаз').locator('.ws-more'));
+    await action(page,'Переименовать');
+    await page.fill('.project-title-edit','Вечерний джаз');
+    if (width===390) { await page.locator(".ws-name-actions").scrollIntoViewIfNeeded(); await shoot(page,"02-mobile-rename"); }
+    await page.locator('.project-title-edit').blur();
+    await expect(card(page,'Вечерний джаз')).toHaveAttribute('data-storage','pending');
+    await expect(labels.first()).toHaveText('Вечерний джаз');
+    if (width===390) {
+      await menu.tap();
+      await shoot(page,'04-mobile-tabs');
+      await page.click('#documentTabsMenuClose');
+    }
+    if (!mobile) await shoot(page,'03-tabs');
+    await open('Вечерний джаз');
+    await expect(labels).toHaveCount(3);
+    await expect(page.locator('#layers .layer')).toHaveCount(layers);
+    await expect(page.locator('#zoomLabel')).toHaveText(zoom);
+    await expect(page.locator('#undoBtn')).toBeEnabled();
+    await go('Афиша · пример');
+    const start = Date.now();
+    await go('Вечерний джаз');
+    await expect(page.locator('#layers .layer')).toHaveCount(layers);
+    console.log('C51 resident tab',width,Date.now()-start);
+    if (mobile) await menu.tap();
+    await tap(tab('Киновечера').locator(mobile?'[data-mobile-tab-close]':'.document-tab-close'));
+    await expect(labels).toHaveCount(2);
+    if(mobile && await page.locator('#documentTabsMenuClose').isVisible()) await page.click('#documentTabsMenuClose');
+    await home(page);
+    await page.reload();
+    await expect(card(page,'Вечерний джаз')).toHaveAttribute('data-storage','pending');
+    await device.context.setOffline(false);
+    await device.connect({auto:false});
+    await expect(card(page,'Вечерний джаз')).toHaveAttribute('data-storage','both',{timeout:18000});
+    expect([...drive.files.values()].filter(f=>f.appProperties.kind==='doc-meta')).toHaveLength(1);
+  } finally {await device.close();}
+});
+
+test('C51 batch • freeze selection, cancel export, offline rename, duplicate and manage each copy',async ({browser})=>{
+  test.setTimeout(150000);
+  const drive = await studioLibrary(browser);
+  const device = await createDevice(browser,drive);
+  const page = device.page;
+  page.setDefaultTimeout(11000);
+  const dialog = batchDialog(page);
+  const current = page.locator('#workspaceOperations article').first();
+  const select = async () => {await page.click('.ws-select'); await chooseAction(page,'Все');};
+  const storage = async (mode,n) => {
+    await select();
+    await chooseAction(page,'Хранение');
+    await dialog.locator('select').selectOption(mode);
+    await expect(dialog).toContainText('Доступно '+n);
+    await approveBatch(page);
+    await page.click('#workspaceTasks');
+    await expect(current).toContainText('Готово '+n+' · Пропущено 0 · Ошибок 0',{timeout:24000});
+    await page.keyboard.press('Escape');
+  };
+  let release;
+  const gate = new Promise(resolve=>release=resolve);
+  try {
+    await device.connect({auto:false});
+    await waitCloud(page);
+    await select();
+    await page.fill('#cardSearch','Джаз');
+    await expect(selectBar(page)).toBeHidden();
+    await page.fill('#cardSearch','');
+    await page.locator('#projectChooser').getByText('Афиши студии',{exact:true}).first().click();
+    await expect(tiles(page)).toHaveCount(4);
+    const raw = drive.request;
+    let blocked = false;
+    drive.request = async(url,options)=>{
+      if(url.includes('alt=media') && revisions(drive).some(f=>url.includes('/'+f.id+'?'))) {
+        blocked=true;
+        await gate;
+      }
+      return raw(url,options);
+    };
+    await select();
+    await chooseAction(page,'Экспорт');
+    const download = page.waitForEvent('download',{timeout:30000});
+    await approveBatch(page);
+    await expect.poll(()=>blocked).toBeTruthy();
+    const search = Date.now();
+    await page.fill('#cardSearch','МАРКЕТ');
+    await expect(tiles(page)).toHaveCount(1);
+    console.log('C51 search during export',Date.now()-search);
+    await page.selectOption('#cardSort','title-asc');
+    await page.locator('#projectChooser').getByText('Все проекты',{exact:true}).click();
+    await card(page,'Афиша · пример').locator('.project-thumb').click();
+    await expect(page.locator('#app')).toBeVisible();
+    await addShape(page);
+    const edited=await page.locator('#layers .layer').count();
+    await home(page);
+    await page.click('#workspaceTasks');
+    await shoot(page,'12-operations');
+    await current.getByText('Остановить после текущего').click();
+    release();
+    await download;
+    await expect(current).toContainText('Остановлено. Готово 1');
+    await page.keyboard.press('Escape');
+    await page.click('#homeEditorBtn');
+    await expect(page.locator('#layers .layer')).toHaveCount(edited);
+    await home(page);
+    await page.locator('#projectChooser').getByText('Афиши студии',{exact:true}).click();
+    await page.fill('#cardSearch','');
+    await device.context.setOffline(true);
+    drive.calls.length=0;
+    await select();
+    await chooseAction(page,'Ещё');
+    await dialog.locator('input').first().fill('Май · ');
+    await expect(dialog).toContainText('Доступно 4');
+    const start=Date.now();
+    await approveBatch(page);
+    await expect(page.locator('.ws-card[data-storage=pending]')).toHaveCount(4);
+    console.log('C51 batch local rename',Date.now()-start);
+    await device.context.setOffline(false);
+    await waitCloud(page);
+    expect(drive.calls.filter(c=>c.kind==='doc-rev'&&c.media)).toHaveLength(0);
+    expect([...drive.files.values()].filter(f=>f.appProperties.kind==='doc-meta')).toHaveLength(4);
+    await page.fill('#cardSearch','киновечера');
+    await select();
+    await chooseAction(page,'Ещё');
+    await dialog.locator('select').first().selectOption('duplicate');
+    await approveBatch(page);
+    await expect(tiles(page)).toHaveCount(2);
+    await page.fill('#cardSearch','копия');
+    await expect(tiles(page)).toHaveCount(1);
+    await expect(tiles(page)).toHaveAttribute('data-storage','local');
+    const copy=(await records(page,'docs')).find(d=>d.title.includes('копия'));
+    expect(copy.projectId).toBe('studio');
+    expect(copy.slides).toHaveLength(2);
+    expect(revisions(drive).some(f=>f.appProperties.docId===copy.id)).toBe(false);
+    await storage('upload',1);
+    await expect(tiles(page)).toHaveAttribute('data-storage','both');
+    await storage('device',1);
+    await expect(tiles(page)).toHaveAttribute('data-storage','cloud');
+    await storage('pin',1);
+    await storage('detach',1);
+    await expect(tiles(page)).toHaveAttribute('data-storage','local');
+    await select();
+    await chooseAction(page,'Хранение');
+    await expect(dialog).toContainText('Доступно 0');
+    await expect(dialog.locator('details')).toContainText('Выбрано хранение только на устройстве');
+    await expect(dialog.locator('footer button').last()).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await storage('delete',1);
+    await expect(tiles(page)).toHaveCount(0);
+    await page.fill('#cardSearch','');
+    await waitCloud(page);
+    await expect(tiles(page).filter({hasText:'Май ·'})).toHaveCount(4);
+  } finally {release();await device.close();}
+});
+
+test('C51 titles • two devices reconcile artwork, queued name changes and competing names',async ({browser})=>{
+  test.setTimeout(110000);
+  const drive = await studioLibrary(browser);
+  const a = await createDevice(browser,drive);
+  const b = await createDevice(browser,drive);
+  const rename = async (page,old,title)=>{
+    await card(page,old).locator('.project-title').dblclick();
+    await page.fill('.project-title-edit',title);
+    await page.press('.project-title-edit','Enter');
+    await expect(card(page,title)).toHaveCount(1);
+  };
+  const names = () => [...drive.files.values()].filter(f=>f.appProperties.kind==='doc-meta');
+  try {
+    await a.connect({auto:false});
+    await b.connect({auto:false});
+    await waitCloud(a.page);
+    await waitCloud(b.page);
+    await a.context.setOffline(true);
+    await rename(a.page,'Зелёный маркет','Пробное имя');
+    await rename(a.page,'Пробное имя','Маркет выходного дня');
+    await card(b.page,'Зелёный маркет').locator('.project-thumb').click();
+    await expect(b.page.locator('#app')).toBeVisible();
+    await addShapeOnDevice(b.page);
+    const count=await b.page.locator('#layers .layer').count();
+    await b.page.keyboard.press('Control+s');
+    await expect(status(b.page)).toHaveText('Сохранено в облаке',{timeout:16000});
+    await home(b.page);
+    await a.context.setOffline(false);
+    await expect(card(a.page,'Маркет выходного дня')).toHaveAttribute('data-storage','cloud',{timeout:16000});
+    expect(names()).toHaveLength(1);
+    await b.page.click('#workspaceRefresh');
+    await expect(b.page.locator('.document-tab-label').filter({hasText:'Маркет выходного дня'})).toHaveCount(1);
+    await card(b.page,'Маркет выходного дня').locator('.project-thumb').click();
+    await expect(b.page.locator('#layers .layer')).toHaveCount(count);
+    await b.context.setOffline(true);
+    await home(b.page);
+    await rename(b.page,'Маркет выходного дня','Рынок в парке');
+    await rename(a.page,'Маркет выходного дня','Воскресная ярмарка');
+    await waitCloud(a.page);
+    await b.context.setOffline(false);
+    await expect(card(b.page,'Рынок в парке')).toHaveAttribute('data-storage','error',{timeout:16000});
+    let warning;
+    b.page.once('dialog',async d=>{warning=d.message();await d.accept();});
+    await rename(b.page,'Рынок в парке','Воскресная ярмарка в парке');
+    expect(warning).toContain('Воскресная ярмарка');
+    await expect(card(b.page,'Воскресная ярмарка в парке')).toHaveAttribute('data-storage','both',{timeout:16000});
+    await a.page.click('#workspaceRefresh');
+    await expect(card(a.page,'Воскресная ярмарка в парке')).toHaveAttribute('data-storage','cloud');
+    expect(names()).toHaveLength(3);
+    expect(revisions(drive)).toHaveLength(5);
+  } finally {await a.close();await b.close();}
+});
+
+test('C51 retry • Drive denial leaves the full custom name editable, then a late confirmation cannot win',async ({browser})=>{
+  test.setTimeout(95000);
+  const drive = await studioLibrary(browser);
+  const dev = await createDevice(browser,drive,{allowConsole:[/403 \(Forbidden\)/]});
+  const page = dev.page;
+  page.setDefaultTimeout(13000);
+  let release;
+  const gate = new Promise(resolve=>release=resolve);
+  const rename = async (before,after)=>{
+    await card(page,before).locator('.project-title').dblclick();
+    await page.fill('.project-title-edit',after);
+    await page.press('.project-title-edit','Enter');
+    await expect(card(page,after)).toHaveCount(1);
+  };
+  try {
+    await dev.connect({auto:false});
+    await waitCloud(page);
+    drive.calls.length=0;
+    drive.fault=c=>c.id==='generateIds'?Response.json({error:{errors:[{reason:'insufficientPermissions'}]}},{status:403}):null;
+    const long='Фестиваль · '+ 'Я'.repeat(160);
+    await rename('Зелёный маркет',long);
+    await expect(card(page,long)).toHaveAttribute('data-storage','error');
+    expect((await records(page,'cloud_docs')).some(r=>r.value?.title===long && r.value.pending)).toBe(true);
+    drive.fault=null;
+    const raw=drive.request;
+    let waiting=false;
+    drive.request=async(url,args)=>{
+      const result=await raw(url,args);
+      if (args.method==='PUT' && !waiting) {waiting=true;await gate;}
+      return result;
+    };
+    await page.click('#workspaceTasks');
+    await page.locator('#workspaceOperations').getByRole('button',{name:'Повторить',exact:true}).click();
+    await page.keyboard.press('Escape');
+    await expect.poll(()=>waiting,{timeout:16000}).toBeTruthy();
+    await rename(long,'Летний маркет');
+    release();
+    await expect(card(page,'Летний маркет')).toHaveAttribute('data-storage','cloud',{timeout:20000});
+    expect([...drive.files.values()].filter(f=>f.appProperties.kind==='doc-meta')).toHaveLength(2);
+    expect(drive.calls.filter(c=>c.media && c.kind==='doc-rev')).toHaveLength(0);
+    await page.reload();
+    await expect(card(page,'Летний маркет')).toHaveCount(1);
+  } finally {release();await dev.close();}
+});
+
+test('C51 template • use the new name and edit another document before Drive confirms it',async ({browser})=>{
+  test.setTimeout(80000);
+  const drive = await studioLibrary(browser,{blankTemplate:true});
+  const dev = await createDevice(browser,drive);
+  const page = dev.page;
+  page.setDefaultTimeout(13000);
+  let release,waiting=false;
+  const gate = new Promise(resolve=>release=resolve);
+  try {
+    await dev.connect({auto:false});
+    await waitCloud(page);
+    const raw=drive.request;
+    drive.request=async(url,args)=>{
+      if (url.includes('generateIds')) {waiting=true;await gate;}
+      return raw(url,args);
+    };
+    drive.calls.length=0;
+    await page.click('[data-library-view=list]');
+    await card(page,'Летняя школа').locator('.project-title').dblclick();
+    await page.fill('.project-title-edit','Курс коллажа');
+    await page.press('.project-title-edit','Enter');
+    await expect.poll(()=>waiting).toBeTruthy();
+    await expect(card(page,'Курс коллажа')).toContainText('Отправляем');
+    expect(drive.calls.filter(c=>c.media && c.kind==='doc-rev')).toHaveLength(0);
+    await card(page,'Курс коллажа').locator('.ws-more').click();
+    await action(page,'Создать карточку');
+    const copy=card(page,'Курс коллажа · карточка');
+    await expect(copy).toHaveAttribute('data-storage','local');
+    await copy.locator('.project-thumb').click();
+    await addShape(page);
+    const layers=await page.locator('#layers .layer').count();
+    release();
+    await expect.poll(()=>[...drive.files.values()].filter(f=>f.appProperties.kind==='doc-meta').length).toBe(1);
+    await expect(page.locator('.document-tab.active .document-tab-label')).toHaveText('Курс коллажа · карточка');
+    await expect(page.locator('#layers .layer')).toHaveCount(layers);
+    await home(page);
+    await page.click('.project-tabs [data-filter=all]');
+    await page.keyboard.press('Control+a');
+    await chooseAction(page,'Хранение');
+    await expect(batchDialog(page)).toContainText('Доступно 1 · Пропущено 4');
+    await approveBatch(page);
+    await expect(copy).toHaveAttribute('data-storage','both',{timeout:17000});
+    expect(revisions(drive)).toHaveLength(5);
+  } finally {release();await dev.close();}
 });

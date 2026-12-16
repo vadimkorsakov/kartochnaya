@@ -62,10 +62,18 @@ export async function writeLinked(db,scope,doc,{attach = false, explicit = false
 
 // A bulk action must respect a deliberate choice of device-only storage,
 // even if the user has since changed the default Drive account.
-export async function deviceOnlyIds(db,projectId) {
+export async function devicePreferences(db) {
   const keys = await runStoreRequest(db,'cloud_docs','readonly',s => s.getAllKeys());
-  return new Set(keys.filter(([, ,p,tag]) => p === projectId && Array.isArray(tag) && tag[0] === 'local')
-    .map(key => key[4]));
+  const projects = new Map();
+  for (const [,,id,tag,docId] of keys) {
+    if (!Array.isArray(tag) || tag[0] !== 'local') continue;
+    if (!projects.has(id)) projects.set(id,new Set());
+    projects.get(id).add(docId);
+  }
+  return projects;
+}
+export async function deviceOnlyIds(db,projectId) {
+  return (await devicePreferences(db)).get(projectId) || new Set();
 }
 
 // A disconnected account can still have an unsent local original. Inspect

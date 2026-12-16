@@ -3010,3 +3010,68 @@ html,body{background:#1e1f27!important;}
  .ws-conflict-footer .btn{width:100%;min-height:44px}
  .ws-conflict-footer .ws-conflict-defer{margin-right:0}
 }
+
+/* Contextual controls share the library palette and leave covers full size. */
+.unified #homeProjectBadge{display:none}
+.unified #homeBrandBtn{margin-right:auto}
+.unified .ws-name-actions{display:none}
+.unified #libraryDialog .ws-card:has(.project-title-edit) .ws-more{visibility:hidden}
+.unified #libraryDialog .ws-card .project-title:has(textarea){margin-right:0;max-height:none;overflow:visible}
+.unified #libraryDialog .project-title-edit{width:100%;margin:0;box-sizing:border-box;resize:vertical;min-height:60px;background:#23232e;color:white;border:2px solid #b69aff;border-radius:8px;padding:7px;line-height:1.35;font:inherit}
+.unified #libraryDialog .ws-select,.ws-batch button,.ws-name-actions button,.ws-indicator{
+ color:#eeeaff;font:600 13px system-ui;background:#383645;border:1px solid #595468;min-height:36px;border-radius:9px;padding:0 12px;cursor:pointer
+}
+.unified #libraryDialog .ws-select{margin-left:auto;align-self:center;background:none;color:#ddcfff}
+.unified #libraryDialog .ws-select:hover,.ws-batch button:hover,.ws-confirm button:hover,.ws-indicator:hover{background:#52456e}
+.unified #libraryDialog .ws-batch{
+ position:sticky;top:6px;z-index:8;display:flex;align-items:center;gap:7px;flex-wrap:wrap;
+ margin:0 0 12px;background:#302a42;border:1px solid #746297;border-radius:13px;
+ padding:8px;box-shadow:0 5px 16px #0f0c1a55;color:#faf8ff
+}
+.ws-batch strong{margin:0 auto 0 6px;font-size:14px}
+.ws-batch button:last-child{font-size:21px;padding:0 10px}
+.ws-batch button.primary,.ws-batch-dialog button.primary,.ws-name-actions button.primary{background:#7151ca;border-color:#967de0;color:white}
+.ws-batch button:disabled{opacity:.5}
+.unified #libraryDialog .ws-selecting .ws-card{cursor:pointer;user-select:none}
+.unified #libraryDialog .ws-selecting .ws-card.ws-chosen{box-shadow:inset 0 0 0 2px #ad90ff;background:#39324e;border-color:#ad90ff}
+.ws-selecting .ws-more{visibility:hidden}
+.ws-selecting .ws-card:after{
+ content:'';position:absolute;right:11px;top:10px;width:23px;height:23px;display:grid;place-items:center;
+ background:#282535ef;border:2px solid #d2c8e9;box-shadow:0 1px 5px #0005;border-radius:8px;color:white;font:700 16px system-ui;pointer-events:none
+}
+.ws-selecting .ws-card.ws-chosen:after{content:'✓';background:#8359e6;border-color:white}
+.ws-indicator:not([hidden]){display:inline-flex;gap:6px;align-items:center;justify-content:center;min-width:44px;background:#413655;color:#e2d2ff}
+.ws-indicator svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8}
+.ws-indicator.has-errors{color:#ffd39e}
+.ws-confirm:is(.ws-batch-dialog,.ws-tasks){width:min(510px,calc(100vw - 24px));max-height:88dvh;overflow:auto;overscroll-behavior:contain}
+.ws-batch-dialog :is(select,input){display:block;font:inherit;background:#211f2b;color:#faf8ff;width:100%;min-height:44px;margin:9px 0;padding:9px 12px;border:1px solid #635b77;border-radius:9px}
+.ws-batch-dialog input[hidden]{display:none}
+.ws-name-preview,.ws-confirm details p{max-height:32dvh;overflow:auto;white-space:pre-line}
+.ws-name-preview>div{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:10px 0;font-size:13px;border-top:1px solid #484357;color:#cec7de}
+.ws-name-preview strong{color:#fcfaff}
+.ws-confirm summary{font-size:13px;cursor:pointer;color:#dfcfff;padding:6px 0}
+.ws-confirm p.ws-error{color:#ffb6b9}
+.ws-tasks article{border-top:1px solid #524d64;padding:16px 0}
+.ws-tasks article>span{float:right;color:#c2b9d8;font-size:13px}
+.ws-tasks article button{min-height:36px;margin:5px 6px 0 0;font-size:13px}
+.ws-tasks progress{width:100%;height:8px;accent-color:#b099ff;display:block;margin:10px 0}
+.ws-tasks>button{display:block;margin-left:auto}
+#googleDriveDialog.drive-library-access{height:fit-content;max-height:90dvh;width:min(560px,calc(100% - 24px));border-radius:18px}
+#googleDriveDialog.drive-library-access .backup-content{flex:0 1 auto;padding-bottom:22px}
+#googleDriveDialog.drive-library-access #driveAccounts article{background:#33313f;border:1px solid #50495f;padding:14px;border-radius:12px;margin-top:12px}
+#googleDriveDialog.drive-library-access .backup-actions:has(>button[hidden]:first-child+button[hidden]){display:none}
+@media(max-width:760px){
+ .unified .ws-name-actions{display:flex;gap:5px;margin:4px 0}
+ .unified .ws-name-actions button{flex:1;padding:0 3px;font-size:11px;min-height:38px}
+ .unified .ws-name-actions svg{display:none}
+ .unified #libraryDialog .ws-card .project-title-edit{font-size:16px}
+ .unified #libraryDialog .project-tabs{flex-wrap:wrap;gap:0 6px}
+ .unified #libraryDialog .ws-select{min-height:34px;font-size:11px;padding:0 6px;margin-left:0}
+ .unified #libraryDialog .ws-batch{gap:4px;padding:6px}
+ .ws-batch strong{margin:0 auto 0 1px;font-size:12px}
+ .ws-batch button,.ws-batch button:last-child{font-size:11px;padding:0 6px}
+ .ws-batch button:last-child{font-size:18px}
+ .ws-indicator{padding:0 6px;min-width:36px}
+ .unified .home-topbar:has(.ws-indicator:not([hidden])){gap:5px}
+ .ws-confirm:is(.ws-batch-dialog,.ws-tasks){padding:17px}
+}

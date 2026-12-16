@@ -118,7 +118,7 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
   };
 }
 
-function classifyPage(pageChanges, stopsMap, projectStopsMap) {
+function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles) {
   const folderEvents = [];
   const docGroups = new Map();
   const stopEvents = [];
@@ -140,6 +140,10 @@ function classifyPage(pageChanges, stopsMap, projectStopsMap) {
     if (p?.app === CLOUD_APP) {
       const kind = p.kind;
       const projId = p.projId;
+      if (kind === 'doc-meta' && validId(projId)) {
+        changedTitles.add(projId);
+        continue;
+      }
       if (kind === 'project-meta' && validId(projId)) {
         folderEvents.push({fileId,removed,kind,projId});
         continue;
@@ -205,6 +209,7 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
   // Persist follow-up work with each page. A failed list or a reload must
   // not turn a committed cursor into an acknowledgement of that work.
   const reconcileProjects = new Set(initial.reconcileProjects || []);
+  const changedTitles = new Set(), removedFiles = new Set();
   let needFolders = !!initial.needFolders;
   let pageId;
   let changeCount = 0;
@@ -218,7 +223,8 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
       const nextToken = meta?.nextPageToken || meta?.newStartPageToken;
       if (!nextToken) throw Error('Нет следующего токена Drive');
 
-      const { folderEvents, docGroups, stopEvents, unknownRemovedIds } = classifyPage(pageChanges, stopsMap, projectStopsMap);
+      const { folderEvents, docGroups, stopEvents, unknownRemovedIds } = classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles);
+      for (const id of unknownRemovedIds) removedFiles.add(id);
       const now = Date.now();
       lastSyncAt = now;
 
@@ -542,7 +548,7 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
   }
 
   return {
-    mode: 'incremental',
+    mode: 'incremental', changedTitles, removedFiles,
     changedProjects,
     changedDocs,
     changeCount,

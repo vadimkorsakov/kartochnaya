@@ -184,6 +184,7 @@ export async function storeTitle(db,ctx,row,prior,next) {
   let local,state,failure;
   await runStoreTransaction(db,[store,'docs','cloud_catalog'],'readwrite',access => {
     const cloud = access(store), docs = access('docs');
+    const ticket = cloud.get([...prefix,['removal'],docId]);
     const removal = cloud.get([...prefix,['removal'],'']);
     const previous = cloud.get([...prefix,['title'],docId]);
     const reviseLocal = row.local && value.title && (row.local.title !== value.title ||
@@ -195,7 +196,7 @@ export async function storeTitle(db,ctx,row,prior,next) {
       try {
         ctx.controller.signal.throwIfAborted();
         const plan = removal.result?.value, r = revision.result;
-        if (!r || r.deleted || r.missingRemote || r.epoch !== value.epoch ||
+        if (ticket.result || !r || r.deleted || r.missingRemote || r.epoch !== value.epoch ||
             previous.result?.value.version !== prior?.version ||
             plan && (plan.mode === 'project' || plan.ids.includes(docId))) throw stale();
         if (reviseLocal) {

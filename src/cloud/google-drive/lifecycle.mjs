@@ -17,8 +17,10 @@ const unsafe = state => state?.dirty || state?.pending || state?.conflict || sta
 const belongs = (plan,id) => plan.mode === 'project' || plan.ids.includes(id);
 const markerMime = 'application/octet-stream';
 const scoped = plan => [plan.clientId,plan.accountId,plan.projectId];
+const slot = plan => plan.ticket ? plan.ids[0] : '';
+const journalKey = plan => [...scoped(plan),['removal'],slot(plan)];
 const journal = plan => ({clientId:plan.clientId,accountId:plan.accountId,projectId:plan.projectId,
-  docId:['removal'],revisionId:'',value:plan});
+  docId:['removal'],revisionId:slot(plan),value:plan});
 
 export async function removals(db,clientId,accountId) {
   const keys = await runStoreRequest(db,store,'readonly',s => s.getAllKeys(range([clientId,accountId])));
@@ -28,16 +30,17 @@ export async function removals(db,clientId,accountId) {
 
 // Check durable originals as well as C4 drafts, pending C3 creates and links
 // outside the selected account. Never assume that the visible filter is complete.
-async function inspectDevice(db,plan) {
+async function inspectDevice(db,plan,sharedKeys) {
   const [client,account,pid] = scoped(plan);
   const local = new Map(plan.locals), linked = new Set();
   const heads = new Map(plan.heads.map(r => [r.docId,r]));
   const read = (name,fn) => runStoreRequest(db,name,'readonly',fn);
-  const keys = await read(store,s => s.getAllKeys());
+  const keys = sharedKeys || await read(store,s => s.getAllKeys());
   for (const [c,a,p,tag,id] of keys) {
     if (p !== pid) continue;
     const type = Array.isArray(tag) && tag[0];
-    if (type === 'removal' && (c !== client || a !== account || !plan.markerId))
+    if (type === 'removal' && (!id || belongs(plan,id)) &&
+        (c !== client || a !== account || id !== slot(plan) || !(plan.markerId || plan.ticket)))
       stop('В этом проекте уже есть незавершённое удаление. Продолжи его в исходном аккаунте.');
     if (type === 'project' && plan.mode === 'project') {
       if (c !== client || a !== account) stop('Для удаления проекта выбери исходный аккаунт Drive.');
@@ -229,13 +232,13 @@ async function commitDevice(db,plan,check) {
       cloud.delete(range(prefix));
       // Array keys sort after every string ID. Delete each service namespace
       // explicitly rather than treating [] as an inclusive high sentinel.
-      for (const tag of ['state','draft','outbox','local','folders','project','title']) cloud.delete(range([...prefix,[tag]]));
+      for (const tag of ['state','draft','outbox','local','folders','project','title','historic-title']) cloud.delete(range([...prefix,[tag]]));
       cloud.delete(IDBKeyRange.bound([...prefix,['resolution']],[...prefix,['resolution',[]]]));
       access('cloud_catalog').delete(range(prefix));
     } else for (const id of plan.ids) {
       cloud.delete(range([...prefix,id]));
       for (const tag of ['state','draft','outbox','local']) cloud.delete([...prefix,[tag],id]);
-      if (mode !== 'device') cloud.delete([...prefix,['title'],id]);
+      if (mode !== 'device') for (const tag of ['title','historic-title']) cloud.delete([...prefix,[tag],id]);
       if (mode !== 'device') access('cloud_catalog').delete(range([...prefix,id]));
       if (mode === 'detach') cloud.put({clientId,accountId,projectId,docId:['local'],revisionId:id,epoch:plan.epoch});
     }
@@ -248,7 +251,7 @@ async function commitDevice(db,plan,check) {
         c.continue();
       };
     }
-    cloud.delete([...prefix,['removal'],'']);
+    cloud.delete(journalKey(plan));
   });
   return {plan};
 }
@@ -267,15 +270,41 @@ export function checkProjectRemoval(db,scope,projectId,localProject,rows) {
   return inspectDevice(db,makePlan({mode:'project',projectId,localProject,rows},scope));
 }
 
+// Register a whole selection in one transaction per project. There is no
+// Drive mutation until this ticket is promoted to a complete C4.1 plan.
+export async function registerDeletes(db,scope,rows,folderId) {
+  const plans = rows.map(row => ({...makePlan({mode:'delete',projectId:row.projectId,
+    rows:[row],title:row.title,folderId},scope),ticket:crypto.randomUUID()}));
+  const keys = await runStoreRequest(db,store,'readonly',s=>s.getAllKeys());
+  await Promise.all(plans.map(plan=>inspectDevice(db,plan,keys)));
+  await runStoreTransaction(db,[store],'readwrite',access => {
+    scope.controller.signal.throwIfAborted();
+    for (const plan of plans) access(store).add(journal(plan));
+  });
+  return plans;
+}
+
+// Never discard a promoted journal, even if the request timed out before
+// the client saw the response. A marker or some files may already be gone.
+export async function releaseTicket(db,plan) {
+  await runStoreTransaction(db,[store],'readwrite',access => {
+    const table = access(store), key = journalKey(plan), req = table.get(key);
+    req.onsuccess = () => {
+      const current = req.result?.value;
+      if (current?.ticket === plan.ticket && !current.markerId) table.delete(key);
+    };
+  });
+}
+
 // Called under the editor's exclusive workspace lock, after its save FIFO and
 // the account upload queue drain. No Drive mutation before the durable plan.
 export async function changeStorage({db,scope,remote,check,limits,verifyImage,mode,projectId,folderId,metaId,
   rows,localProject,title,resume,materialize}) {
   check();
-  const plan = resume || makePlan({mode,projectId,folderId,metaId,title,rows,localProject},scope);
+  const plan = resume ? structuredClone(resume) : makePlan({mode,projectId,folderId,metaId,title,rows,localProject},scope);
   if (plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   if (resume) {
-    const record = await runStoreRequest(db,store,'readonly',s => s.get([...scoped(plan),['removal'],'']));
+    const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
     if (!record || signature(record.value) !== signature(plan)) stop();
   } else if (mode !== 'project' && rows.length !== 1 || !['detach','delete','device','project'].includes(mode)) stop();
   await inspectDevice(db,plan);
@@ -283,7 +312,7 @@ export async function changeStorage({db,scope,remote,check,limits,verifyImage,mo
   if (!resume && mode === 'detach' && !plan.heads.length) stop();
   if (!resume && rows.some(r => r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud))
     stop('Сначала заверши синхронизацию и проверь версии документов.');
-  if (!resume && (plan.heads.length || mode === 'project' && folderId)) {
+  if (!plan.markerId && (plan.heads.length || mode === 'project' && folderId)) {
     const {files,previous} = await remote(op => inventory(op,plan));
     if (mode === 'device' || mode === 'detach') {
       const head = plan.heads[0];
@@ -322,12 +351,12 @@ export async function changeStorage({db,scope,remote,check,limits,verifyImage,mo
         plan.locals = [[doc.id,signature(doc)]];
         return journal(plan);
       },check);
-    } else await runStoreRequest(db,store,'readwrite',s => s.add(journal(plan)));
+    } else await runStoreRequest(db,store,'readwrite',s => plan.ticket ? s.put(journal(plan)) : s.add(journal(plan)));
   }
   if (plan.markerId) {
     check();
     await inspectDevice(db,plan);
-    await remote(op => executeDrive(op,plan,!!resume));
+    await remote(op => executeDrive(op,plan,!!resume?.markerId));
   }
   check();
   return commitDevice(db,plan,check);

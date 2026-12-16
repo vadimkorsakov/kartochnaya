@@ -59,7 +59,7 @@ export function workingCopy({ db, prefix, projectId, docId, library, remote, che
     try {
       check();
       const plan = (await runStoreRequest(db,store,'readonly',s => s.get([...scope,['removal'],''])))?.value;
-      if (plan && (plan.mode === 'project' || plan.ids.includes(docId)))
+      if (await read('removal') || plan && (plan.mode === 'project' || plan.ids.includes(docId)))
         throw problem('Сначала заверши удаление в этом проекте.');
       state = await read('state');
       release = unlock;

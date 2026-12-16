@@ -17,7 +17,7 @@ export function skipReason(mode,row,{online,ctx,open,blocked,format}) {
   if (row.conflict || row.changed || row.titleState?.conflict) return 'Проверь версии';
   if (blocked || row.busy && mode !== 'rename') return 'Выполняется другая операция';
   if (ctx?.foreign.has(row.projectId)) return 'Другой аккаунт';
-  if (mode === 'rename') return !row.local && row.remote?.titleTruncated && !row.titleState?.title ? 'В каталоге неполное название' : '';
+  if (mode === 'rename') return !row.local && row.remote?.titleTruncated && !row.titleState?.title && !row.work?.summary && !row.remote.fullTitle ? 'В каталоге неполное название' : '';
   if (mode === 'upload') {
     if (!ctx) return 'Выбери аккаунт';
     if (row.linked && row.local && row.work?.dirty && row.failure) return '';
@@ -70,7 +70,7 @@ function disclosure(label,entries) {
   return details;
 }
 
-export function installBatchActions({grid,host,sync,editor,operations}) {
+export function installBatchActions({grid,host,sync,editor,operations,details}) {
   const hub = document.querySelector('#libraryDialog');
   const start = button('Выбрать',() => { selecting = true; paint(); },'ws-select');
   hub.querySelector('.project-tabs').append(start);
@@ -82,8 +82,14 @@ export function installBatchActions({grid,host,sync,editor,operations}) {
   count.setAttribute('aria-live','polite');
   const clear = button('×',reset);
   clear.setAttribute('aria-label','Снять выделение');
-  bar.append(count,button('Все',all),button('Экспорт',() => ask('export'),'primary'),
-    button('Хранение',() => ask('upload')),button('Ещё',() => ask('rename')),clear);
+  const more = button('',() => {
+    const row = visible.find(r=>selection.has(r.key));
+    const card = [...grid.querySelectorAll('.ws-card')].find(el=>selection.has(el.dataset.key));
+    if (row) details(visible.find(r=>r.key === card?.dataset.key) || row,more,card);
+  });
+  more.innerHTML = icon('more');
+  more.setAttribute('aria-label','Действия с выбранными');
+  bar.append(count,button('Выбрать все',all),more,clear);
   grid.before(bar);
   const dialog = node('dialog',null,'ws-confirm ws-batch-dialog');
   dialog.id = 'workspaceBatchDialog';
@@ -107,7 +113,7 @@ export function installBatchActions({grid,host,sync,editor,operations}) {
     start.hidden = selecting || !visible.length;
     bar.hidden = !selecting;
     count.textContent = 'Выбрано · '+selection.size;
-    for (const b of [...bar.children].slice(2,5)) b.disabled = !selection.size;
+    more.disabled = !selection.size;
     grid.classList.toggle('ws-selecting',selecting);
     for (const item of grid.querySelectorAll('.ws-card')) {
       const chosen = selection.has(item.dataset.key);
@@ -137,12 +143,12 @@ export function installBatchActions({grid,host,sync,editor,operations}) {
   }
   grid.addEventListener('click',e => {
     const item = e.target.closest('.ws-card');
-    if (!item || e.target.closest('textarea,.ws-name-actions') || !selecting && !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
+    if (!item || e.target.closest('textarea,.ws-name-actions,.ws-more') || !selecting && !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     toggle(item.dataset.key,e.shiftKey);
   },true);
-  for (const name of ['dblclick','contextmenu']) grid.addEventListener(name,e => {
+  grid.addEventListener('dblclick',e => {
     if (selecting) { e.preventDefault(); e.stopImmediatePropagation(); }
   },true);
   document.addEventListener('keydown',e => {
@@ -159,14 +165,31 @@ export function installBatchActions({grid,host,sync,editor,operations}) {
     const ctx = sync.context;
     const named = liveRows.filter(r => r.titleState?.pending || r.titleError).concat(missing);
     const transfers = liveRows.filter(r => r.busy || r.work?.dirty);
-    const running = jobs.filter(j => !j.finished).length + named.length + transfers.length;
-    const errors = named.some(r => r.titleError) || transfers.some(r=>r.failure) || jobs.some(j=>j.failed.length && !j.retried);
+    const pending = ctx?.removals?.filter(p=>p.mode === 'delete' && !deleting.has(p.ticket)) || [];
+    const running = pending.length + jobs.filter(j => !j.finished).length + named.length + transfers.length;
+    const errors = pending.length || named.some(r => r.titleError) || transfers.some(r=>r.failure) || jobs.some(j=>j.failed.length && !j.retried);
     indicator.hidden = !running && !jobs.length;
     indicator.querySelector('span').textContent = running || (errors ? '!' : '✓');
     indicator.classList.toggle('has-errors',errors);
     indicator.setAttribute('aria-label','Фоновые операции · '+running);
     if (!center.open) return;
     const items = [];
+    for (const plan of pending) {
+      const item = node('article');
+      item.append(node('strong',plan.title));
+      if (ctx.removing) item.append(node('p','Проверяем удаление…'));
+      else item.append(node('p','Удаление не завершено'),button('Продолжить удаление',async () => {
+        if (ctx !== sync.context || ctx.removing) return;
+        try {
+          const task = sync.remove({...plan,resume:plan});
+          renderTasks();
+          await task;
+          host.notify('Документ удалён.');
+        } catch (error) { host.notify(advice(error)); }
+        renderTasks();
+      }));
+      items.push(item);
+    }
     for (const job of jobs) {
       const item = node('article');
       const done = job.success + job.failed.length + job.skips.length;
@@ -188,11 +211,11 @@ export function installBatchActions({grid,host,sync,editor,operations}) {
         list.ontoggle = () => { if (list.isConnected) job.collapsed = !list.open; };
         item.append(list);
       }
-      if (!job.finished) item.append(button('Остановить после текущего',() => { job.cancelled = true; renderTasks(); }));
-      else {
-        if (!job.retried && job.failed.length && job.context === sync.context) item.append(button('Повторить ошибки',() => {
+      if (!job.finished && job.mode !== 'delete') item.append(button('Остановить после текущего',() => { job.cancelled = true; renderTasks(); }));
+      else if (job.finished) {
+        if (!job.retried && job.failed.some(f=>!f.partial) && job.context === sync.context) item.append(button('Повторить ошибки',() => {
           center.close();
-          const keys = new Set(job.failed.map(f => f.key));
+          const keys = new Set(job.failed.filter(f=>!f.partial).map(f => f.key));
           const retry = sync.rows().filter(r=>keys.has(r.key));
           if (!retry.length) return host.notify('Документы недоступны. Проверь незавершённое удаление.');
           if (destructive(job.mode) || job.mode === 'rename') {
@@ -241,25 +264,14 @@ export function installBatchActions({grid,host,sync,editor,operations}) {
     dialog.replaceChildren(heading,panel,summary,footer);
     const options = {};
     let excluded, preferences;
-    let choice, input, find, replace;
-    if (mode === 'export') {
-      choice = picker({png:'PNG · все холсты',kartodoc:'Документы .kartodoc',json:'Документы JSON',kartofx:'Figma · локальные .kartofx'},'Формат');
-      panel.append(choice,node('p','Один ZIP. Для каждой серии PNG создадим папку со всеми холстами в исходном размере. До 96 МБ и 2 000 файлов. Оставь приложение открытым.'));
-    } else {
-      const storage = !['duplicate','rename'].includes(mode);
-      choice = picker(Object.fromEntries(Object.entries(actions).filter(([id]) => storage ?
-        !['export','duplicate','rename'].includes(id) : ['duplicate','rename'].includes(id))),'Действие');
-      choice.value = mode;
-      panel.append(choice);
-      choice.onchange = () => ask(choice.value,selected);
-      if (mode === 'rename') {
-        input = picker({prefix:'Добавить префикс',suffix:'Добавить суффикс',replace:'Найти и заменить',number:'Нумерация по порядку'},'Способ');
-        find = node('input');
-        replace = node('input');
-        replace.placeholder = 'Заменить на';
-        for (const field of [find,replace]) field.maxLength = 180;
-        panel.append(input,find,replace);
-      }
+    let input, find, replace;
+    if (mode === 'rename') {
+      input = picker({prefix:'Добавить префикс',suffix:'Добавить суффикс',replace:'Найти и заменить',number:'Нумерация по порядку'},'Способ');
+      find = node('input');
+      replace = node('input');
+      replace.placeholder = 'Заменить на';
+      for (const field of [find,replace]) field.maxLength = 180;
+      panel.append(input,find,replace);
     }
     function preview() {
       summary.replaceChildren();
@@ -271,7 +283,6 @@ export function installBatchActions({grid,host,sync,editor,operations}) {
         replace.hidden = input.value !== 'replace';
         options.names = new Map();
       }
-      if (mode === 'export') options.format = choice.value;
       const examples = node('div',null,'ws-name-preview');
       selected.forEach((row,i) => {
         let why = reason(mode,row,options.format);
@@ -306,10 +317,8 @@ export function installBatchActions({grid,host,sync,editor,operations}) {
         accept.className = 'ws-danger';
       }
       if (skips.length) summary.append(disclosure('Почему пропущены',skips));
-      const overflow = mode === 'export' && valid.reduce((n,r)=>n+(options.format === 'png' ? r.slideCount || 1 : 1),0)>2000;
-      if (overflow) summary.append(node('p',tooLarge,'ws-error'));
-      accept.textContent = (mode === 'export' ? 'Скачать ZIP' : actions[mode])+' · '+valid.length;
-      accept.disabled = bad || !valid.length || overflow || mode === 'upload' && !preferences;
+      accept.textContent = actions[mode]+' · '+valid.length;
+      accept.disabled = bad || !valid.length || mode === 'upload' && !preferences;
     }
     function submit() {
       if (ctx !== sync.context) { dialog.close(); return; }
@@ -327,6 +336,7 @@ export function installBatchActions({grid,host,sync,editor,operations}) {
     },()=>summary.append(node('p','Не удалось проверить настройки хранения.','ws-error')));
   }
 
+  const deleting = new Set();
   let queue = Promise.resolve();
   function run(mode,selected,options,excluded = new Map()) {
     const ctx = sync.context;
@@ -336,13 +346,30 @@ export function installBatchActions({grid,host,sync,editor,operations}) {
     const oldest = jobs.findLastIndex(j=>j.finished && !j.failed.length);
     if (oldest >= 12) jobs.splice(oldest,1);
     renderTasks();
+    const registration = mode === 'delete' && ctx && sync.stageDeletes(selected.filter(r=>!excluded.has(r.key)),deleting);
     queue = queue.then(async () => {
+      const tickets = await registration;
       const archive = mode === 'export' && batchArchive(host,options.format,selected,sync.projects());
       const signal = ctx?.controller.signal || new AbortController().signal;
       for (const original of selected) {
         if (job.cancelled || ctx !== sync.context || signal.aborted) { job.cancelled = true; break; }
         const {key,title} = original;
         if (excluded.has(key)) { job.skips.push([title,excluded.get(key)]); continue; }
+        if (tickets) {
+          const plan = tickets.get(key);
+          try {
+            if (plan.error) throw plan.error;
+            await sync.remove({...plan,resume:plan});
+            job.success++;
+          } catch (error) {
+            const partial = plan.ticket && ctx.removals?.some(p=>p.ticket === plan.ticket);
+            job.failed.push({key,title,partial,message:advice(error)});
+          } finally {
+            deleting.delete(plan.ticket);
+            renderTasks();
+          }
+          continue;
+        }
         const row = sync.lookup(original.projectId,original.docId);
         const why = reason(mode,original,options.format) || reason(mode,row,options.format);
         if (why || mode === 'rename' && !options.names.has(key)) {
@@ -406,8 +433,22 @@ export function installBatchActions({grid,host,sync,editor,operations}) {
   }
 
   return {
+    reason, ask, actions, clear:reset,
+    index:row=>visible.findIndex(r=>r.key === row.key),
+    deleteOne:row=>run('delete',[row],{}),
+    targets(row) {
+      if (selection.has(row.key)) return visible.filter(r=>selection.has(r.key));
+      if (selecting) reset();
+      return [row];
+    },
+    exportGroup(selected,format) {
+      const valid = selected.filter(r=>!reason('export',r,format));
+      if (valid.reduce((n,r)=>n+(format === 'png' ? r.slideCount || 1 : 1),0)>2000) return host.notify(tooLarge);
+      reset();
+      run('export',selected,{format});
+    },
     active:key => acting.has(key),
-    reset() { reset(); jobs.length = 0; dialog.close(); center.close(); liveRows = []; missing = []; renderTasks(); },
+    reset() { reset(); deleting.clear(); jobs.length = 0; dialog.close(); center.close(); liveRows = []; missing = []; renderTasks(); },
     view(filtered,options,rows) {
       visible = filtered;
       liveRows = rows;

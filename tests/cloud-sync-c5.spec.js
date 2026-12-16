@@ -1086,7 +1086,7 @@ test('C5.1: lazy complex template via editor picker, assets and local-only dupli
   } finally {await dev.close();}
 });
 
-async function studioLibrary(browser,{blankTemplate=false}={}) {
+async function studioLibrary(browser,{blankTemplate=false,marketTitle='Зелёный маркет'}={}) {
   const { mockDrive } = await import('./cloud-drive-mock.mjs');
   const { ensureProject } = await import('../src/cloud/google-drive/catalog.mjs');
   const { saveRevision, reserveRevision } = await import('../src/cloud/google-drive/documents.mjs');
@@ -1097,7 +1097,7 @@ async function studioLibrary(browser,{blankTemplate=false}={}) {
   const project = await ensureProject(op,[],{projectId:'studio',name:'Афиши студии',ids:['r','p','s','cards','templates','th']});
   const payload = posterPayload({projectId:'studio',specs:[
     {title:'Летняя школа дизайна',headline:'ШКОЛА\nДИЗАЙНА',accent:'#864bb9',badge:'#71e3d8',type:'template'},
-    {title:'Зелёный маркет',headline:'ЗЕЛЁНЫЙ\nМАРКЕТ',accent:'#147b61',bg:'#152e27',badge:'#ceef61'},
+    {title:marketTitle,headline:'ЗЕЛЁНЫЙ\nМАРКЕТ',accent:'#147b61',bg:'#152e27',badge:'#ceef61'},
     {title:'Киновечера в саду · июльская программа под открытым небом',headline:'КИНО\nВ САДУ',accent:'#a24130',bg:'#38232b',extraSlides:[{headline:'ВТОРОЙ ДЕНЬ'}]},
     {title:'Джаз на набережной',headline:'ДЖАЗ\nУ РЕКИ',accent:'#344fbc',bg:'#141c48',badge:'#e872ce'},
   ]});
@@ -1137,7 +1137,12 @@ async function studioLibrary(browser,{blankTemplate=false}={}) {
 const shoot = (page,name) => captureC5(page,process.env.C51_LIBRARY_CAPTURE,name);
 const selectBar = page => page.locator('#workspaceSelection');
 const batchDialog = page => page.locator('#workspaceBatchDialog');
-const chooseAction = (page,text) => selectBar(page).getByRole('button',{name:text,exact:true}).click();
+const menuAction = (page,text) => page.locator('#workspaceMenu button').filter({hasText:text}).first().click();
+const chooseAction = async (page,text)=>{
+  await selectBar(page).getByLabel('Действия с выбранными').click();
+  await menuAction(page,text);
+};
+const finalShot = (page,name) => captureC5(page,process.env.C51_FINAL_CAPTURE,name);
 const approveBatch = page => batchDialog(page).locator('footer button').last().click();
 const tiles = page => page.locator('.ws-card');
 const waitCloud = page => expect(page.locator('.ws-card[data-storage=cloud]')).toHaveCount(4,{timeout:15000});
@@ -1183,6 +1188,7 @@ test('C51 UX • slow cloud rename, concurrent input, cross-device title, select
     await target.locator('.project-title').dblclick();
     await expect(edit).toHaveValue('Зелёный маркет');
     await shoot(page,'01-rename');
+    await finalShot(page,'01-rename');
     await edit.press('Escape');
     await target.locator('.project-title').dblclick();
     await edit.fill('Майский маркет');
@@ -1228,12 +1234,11 @@ test('C51 UX • slow cloud rename, concurrent input, cross-device title, select
     await expect(selectBar(page)).toBeHidden();
     await page.keyboard.press('Control+a');
     await shoot(page,'08-toolbar');
-    await chooseAction(page,'Хранение');
-    await batchDialog(page).locator('select').selectOption('delete');
+    await chooseAction(page,'Удалить полностью');
     await expect(batchDialog(page)).toContainText('Единственная копия');
     await shoot(page,'09-delete');
     await page.keyboard.press('Escape');
-    await chooseAction(page,'Ещё');
+    await chooseAction(page,'Переименовать');
     await batchDialog(page).locator('select').last().selectOption('number');
     await batchDialog(page).locator('input').first().fill('Афиша ');
     await shoot(page,'11-preview');
@@ -1241,7 +1246,7 @@ test('C51 UX • slow cloud rename, concurrent input, cross-device title, select
     for (const format of ['png','json','kartodoc']) {
       if (!await selectBar(page).isVisible()) await page.keyboard.press('Control+a');
       await chooseAction(page,'Экспорт');
-      await batchDialog(page).locator('select').selectOption(format);
+      await expect(batchDialog(page)).toBeHidden();
       if (format==='png') await shoot(page,'10-export');
       const download = page.waitForEvent('download',{timeout:25000});
       const start = Date.now(), heap = await page.evaluate(()=>{
@@ -1249,7 +1254,7 @@ test('C51 UX • slow cloud rename, concurrent input, cross-device title, select
         window.sampler=setInterval(()=>window.samplePeak=Math.max(window.samplePeak,performance.memory.usedJSHeapSize),40);
         return window.samplePeak;
       });
-      await approveBatch(page);
+      await menuAction(page,{png:'PNG',json:'JSON',kartodoc:'.kartodoc'}[format]);
       const file = await download;
       const bytes = await readFile(await file.path());
       const entries = unzipSync(bytes);
@@ -1268,8 +1273,7 @@ test('C51 UX • slow cloud rename, concurrent input, cross-device title, select
     const good = drive.media.get(corrupt.id);
     drive.media.set(corrupt.id,Buffer.alloc(good.length));
     await page.keyboard.press('Control+a');
-    await chooseAction(page,'Хранение');
-    await batchDialog(page).locator('select').selectOption('pin');
+    await chooseAction(page,'Сохранить на устройстве');
     await approveBatch(page);
     await page.click('#workspaceTasks');
     const first = page.locator('#workspaceOperations article').first();
@@ -1311,6 +1315,10 @@ for (const width of [1280,360,390]) test('C51 tabs • mixed resident sessions a
       await tap(card(page,'Киновечера').locator('.project-thumb'));
       await expect(page.locator('.ws-chosen')).toHaveCount(2);
       if (width===390) { await selectBar(page).evaluate(el=>el.scrollIntoView({block:"center"})); await shoot(page,"07-touch"); }
+      await tap(selectBar(page).getByLabel('Действия с выбранными'));
+      await expect(page.locator('#workspaceMenu')).toContainText('Выбрано 2 документа');
+      await finalShot(page,'07-group-'+width);
+      await menuAction(page,'Закрыть');
       await tap(selectBar(page).locator('button').last());
     }
     await open('Джаз');
@@ -1374,11 +1382,11 @@ test('C51 batch • freeze selection, cancel export, offline rename, duplicate a
   page.setDefaultTimeout(11000);
   const dialog = batchDialog(page);
   const current = page.locator('#workspaceOperations article').first();
-  const select = async () => {await page.click('.ws-select'); await chooseAction(page,'Все');};
+  const select = async () => {await page.click('.ws-select'); await selectBar(page).getByText('Выбрать все').click();};
   const storage = async (mode,n) => {
     await select();
-    await chooseAction(page,'Хранение');
-    await dialog.locator('select').selectOption(mode);
+    await chooseAction(page,{upload:'Сохранить в облаке',device:'Удалить с устройства',pin:'Сохранить на устройстве',
+      detach:'Удалить из облака',delete:'Удалить полностью'}[mode]);
     await expect(dialog).toContainText('Доступно '+n);
     await approveBatch(page);
     await page.click('#workspaceTasks');
@@ -1408,7 +1416,7 @@ test('C51 batch • freeze selection, cancel export, offline rename, duplicate a
     await select();
     await chooseAction(page,'Экспорт');
     const download = page.waitForEvent('download',{timeout:30000});
-    await approveBatch(page);
+    await menuAction(page,'PNG');
     await expect.poll(()=>blocked).toBeTruthy();
     const search = Date.now();
     await page.fill('#cardSearch','МАРКЕТ');
@@ -1436,7 +1444,7 @@ test('C51 batch • freeze selection, cancel export, offline rename, duplicate a
     await device.context.setOffline(true);
     drive.calls.length=0;
     await select();
-    await chooseAction(page,'Ещё');
+    await chooseAction(page,'Переименовать');
     await dialog.locator('input').first().fill('Май · ');
     await expect(dialog).toContainText('Доступно 4');
     const start=Date.now();
@@ -1447,34 +1455,34 @@ test('C51 batch • freeze selection, cancel export, offline rename, duplicate a
     await waitCloud(page);
     expect(drive.calls.filter(c=>c.kind==='doc-rev'&&c.media)).toHaveLength(0);
     expect([...drive.files.values()].filter(f=>f.appProperties.kind==='doc-meta')).toHaveLength(4);
-    await page.fill('#cardSearch','киновечера');
-    await select();
-    await chooseAction(page,'Ещё');
-    await dialog.locator('select').first().selectOption('duplicate');
+    await card(page,'Киновечера').click({modifiers:['Control']});
+    await card(page,'Джаз').click();
+    await chooseAction(page,'Дублировать');
     await approveBatch(page);
-    await expect(tiles(page)).toHaveCount(2);
+    await expect(tiles(page)).toHaveCount(6);
     await page.fill('#cardSearch','копия');
-    await expect(tiles(page)).toHaveCount(1);
-    await expect(tiles(page)).toHaveAttribute('data-storage','local');
-    const copy=(await records(page,'docs')).find(d=>d.title.includes('копия'));
+    const checkCopies = async state=>expect(page.locator('.ws-card[data-storage='+state+']')).toHaveCount(2);
+    await expect(tiles(page)).toHaveCount(2);
+    await checkCopies('local');
+    const copy=(await records(page,'docs')).find(d=>d.title.includes('копия') && d.title.includes('Киновечера'));
     expect(copy.projectId).toBe('studio');
     expect(copy.slides).toHaveLength(2);
     expect(revisions(drive).some(f=>f.appProperties.docId===copy.id)).toBe(false);
-    await storage('upload',1);
-    await expect(tiles(page)).toHaveAttribute('data-storage','both');
-    await storage('device',1);
-    await expect(tiles(page)).toHaveAttribute('data-storage','cloud');
-    await storage('pin',1);
-    await storage('detach',1);
-    await expect(tiles(page)).toHaveAttribute('data-storage','local');
+    await storage('upload',2);
+    await checkCopies('both');
+    await storage('device',2);
+    await checkCopies('cloud');
+    await storage('pin',2);
+    await storage('detach',2);
+    await checkCopies('local');
     await select();
-    await chooseAction(page,'Хранение');
-    await expect(dialog).toContainText('Доступно 0');
-    await expect(dialog.locator('details')).toContainText('Выбрано хранение только на устройстве');
-    await expect(dialog.locator('footer button').last()).toBeDisabled();
+    await selectBar(page).getByLabel('Действия с выбранными').click();
+    await expect(page.locator('#workspaceMenu')).toBeVisible();
+    await expect(page.locator('#workspaceMenu')).not.toContainText('Сохранить в облаке');
+    expect((await records(page,'cloud_docs')).filter(r=>r.docId[0]==='local')).toHaveLength(2);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
-    await storage('delete',1);
+    await storage('delete',2);
     await expect(tiles(page)).toHaveCount(0);
     await page.fill('#cardSearch','');
     await waitCloud(page);
@@ -1618,10 +1626,232 @@ test('C51 template • use the new name and edit another document before Drive c
     await home(page);
     await page.click('.project-tabs [data-filter=all]');
     await page.keyboard.press('Control+a');
-    await chooseAction(page,'Хранение');
+    await chooseAction(page,'Сохранить в облаке');
     await expect(batchDialog(page)).toContainText('Доступно 1 · Пропущено 4');
     await approveBatch(page);
     await expect(copy).toHaveAttribute('data-storage','both',{timeout:17000});
     expect(revisions(drive)).toHaveLength(5);
   } finally {release();await dev.close();}
+});
+
+test('C51 final • selected and single menus, durable deletion before slow Drive',async ({browser})=>{
+  test.setTimeout(90000);
+  const drive = await studioLibrary(browser);
+  const device = await createDevice(browser,drive);
+  const page = device.page;
+  page.setDefaultTimeout(9000);
+  try {
+    await device.connect({auto:false});
+    await waitCloud(page);
+    const jazz = card(page,'Джаз'), market = card(page,'Зелёный'), movie = card(page,'Киновечера');
+    const chosen = page.locator('.ws-chosen');
+    const menu = page.locator('#workspaceMenu');
+    await jazz.click({modifiers:['Control']});
+    await market.click();
+    await jazz.click({button:'right'});
+    await expect(menu).toContainText('Выбрано 2 документа');
+    await expect(menu).not.toContainText('Удалить с устройства');
+    await finalShot(page,'05-multiple');
+    await action(page,'Закрыть');
+    await market.locator('.ws-more').click();
+    await expect(chosen).toHaveCount(2);
+    await action(page,'Экспорт');
+    await expect(menu).toContainText('ZIP');
+    await finalShot(page,'06-export');
+    await action(page,'Назад');
+    await action(page,'Закрыть');
+    await movie.click({button:'right'});
+    await expect(chosen).toHaveCount(0);
+    await expect(menu).toContainText('Киновечера');
+    await finalShot(page,'04-single');
+    const raw = drive.request;
+    let delayed = false;
+    drive.request = async(url,args)=>{
+      if (url.includes('generateIds')) {
+        delayed = true;
+        await new Promise(resolve=>setTimeout(resolve,2000));
+      }
+      return raw(url,args);
+    };
+    for (const n of [1,2]) {
+      if (n===2) {
+        await jazz.click({modifiers:['Control']});
+        await market.click();
+        await chooseAction(page,'Удалить полностью');
+      }
+      await page.evaluate(n=>{
+        const grid=document.querySelector('#projectGrid'), size=grid.childElementCount;
+        const start=()=>{
+          const t=performance.now();
+          window.hideTime=null;
+          const observer=new MutationObserver(()=>{
+            if(grid.childElementCount===size-n){
+              window.hideTime=performance.now()-t;
+              observer.disconnect();
+            }
+          });
+          observer.observe(grid,{childList:true});
+          return true;
+        };
+        if (n===1) window.confirm=start;
+        else document.querySelector('#workspaceBatchDialog footer button:last-child').addEventListener('click',start,{capture:true,once:true});
+      },n);
+      delayed=false;
+      if (n===1) await action(page,'Удалить из облака');
+      else await approveBatch(page);
+      await page.waitForFunction(()=>window.hideTime!=null);
+      const ms=await page.evaluate(()=>window.hideTime);
+      console.log('C51 hide ms',n,ms);
+      expect(ms).toBeLessThan(150);
+      expect((await records(page,'cloud_docs')).filter(r=>r.value?.ticket)).toHaveLength(n);
+      await expect.poll(()=>delayed).toBeTruthy();
+      await page.click('#workspaceRefresh');
+      await expect(movie).toHaveCount(0);
+      if (n===1) {
+        await page.fill('#cardSearch','Джаз');
+        await expect(tiles(page)).toHaveCount(1);
+        await page.fill('#cardSearch','');
+        await finalShot(page,'02-deleting');
+        expect(revisions(drive)).toHaveLength(4);
+      }
+      await page.click('#workspaceTasks');
+      await expect(page.locator('#workspaceOperations article').first()).toContainText('Готово '+n+' · Пропущено 0 · Ошибок 0',{timeout:24000});
+      await page.keyboard.press('Escape');
+      expect(revisions(drive)).toHaveLength(n===1?3:1);
+    }
+  } finally {await device.close();}
+});
+
+test('C51 final • old Cyrillic title is verified once, late reads preserve input',async ({browser})=>{
+  const marketTitle='Зелёный маркет · '+ 'Большая ярмарка в парке '.repeat(5).trim();
+  const drive=await studioLibrary(browser,{marketTitle});
+  const dev=await createDevice(browser,drive);
+  const page=dev.page;
+  page.setDefaultTimeout(10000);
+  const edit=page.locator('.project-title-edit');
+  const start=()=>card(page,'Зелёный').locator('.project-title').dblclick();
+  let release;
+  const gate=new Promise(resolve=>release=resolve);
+  try {
+    await dev.connect({auto:false});
+    await waitCloud(page);
+    const raw=drive.request;
+    let reads=0;
+    drive.request=async(url,args)=>{
+      if(url.includes('alt=media') && revisions(drive).some(f=>url.includes('/'+f.id+'?'))) { reads++; await gate; }
+      return raw(url,args);
+    };
+    await dev.context.setOffline(true);
+    await start();
+    await expect(page.locator('.project-title small')).toContainText('без сети');
+    await edit.blur();
+    await dev.context.setOffline(false);
+    await start();
+    await expect.poll(()=>reads).toBe(1);
+    await edit.fill('Моя правка');
+    release();
+    await expect(page.locator('.project-title small')).toContainText(marketTitle);
+    await expect(edit).toHaveValue('Моя правка');
+    await edit.press('Escape');
+    await page.reload();
+    await expect(card(page,marketTitle)).toHaveCount(1);
+    await start();
+    await expect(edit).toHaveValue(marketTitle);
+    await edit.press('Control+End');
+    await edit.press('Backspace');
+    await edit.pressSequentially('!');
+    await edit.blur();
+    await expect(card(page,marketTitle.slice(0,-1)+'!')).toHaveCount(1);
+    expect(reads).toBe(1);
+    expect(revisions(drive)).toHaveLength(4);
+  } finally {release();await dev.close();}
+});
+
+test('C51 final • compact Drive layout through authorization, multiple accounts and offline',async ({browser})=>{
+  const drive=await studioLibrary(browser);
+  const dev=await createDevice(browser,drive);
+  const page=dev.page;
+  page.setDefaultTimeout(8000);
+  await page.clock.install();
+  const layout=async()=>{
+    const [a,b]=await Promise.all(['#driveAdd','#driveConfigure'].map(id=>page.locator(id).boundingBox()));
+    expect(a.height).toBe(b.height);
+    expect(a.y).toBe(b.y);
+    expect(b.x-a.x-a.width).toBeGreaterThanOrEqual(8);
+    await expect(page.locator('#driveAccountsPanel svg')).toHaveCount(3);
+  };
+  try {
+    await page.click('.ws-shortcut');
+    await page.click('#workspaceManage');
+    await layout();
+    for(const n of [1,2]) {
+      drive.identity={displayName:'Студия '+n,permissionId:'studio-'+n};
+      await page.click('#driveAdd');
+      await expect(page.locator('#driveConnect')).toHaveText('Подключить Google Drive');
+      await layout();
+      const bounds=await page.locator('#driveConnect').boundingBox();
+      expect(bounds.width).toBe((await page.locator('#driveAccountsPanel .backup-toolbar').boundingBox()).width);
+      if(n===1) await finalShot(page,'03-drive');
+      await page.click('#driveConnect');
+      await expect(page.locator('#driveAccounts article')).toHaveCount(n);
+      await layout();
+    }
+    await dev.context.setOffline(true);
+    await expect(page.locator('#driveAdd')).toBeDisabled();
+    await layout();
+    await dev.context.setOffline(false);
+    await page.clock.fastForward(3601000);
+    await expect(page.locator('#driveAccounts')).toContainText('Срок доступа истёк');
+    await layout();
+    await page.reload();
+    await page.click('.ws-shortcut');
+    await page.click('#workspaceManage');
+    await expect(page.locator('#driveAccounts')).toContainText('Подключить');
+    await layout();
+    await page.setViewportSize({width:360,height:800});
+    expect(await page.locator('#googleDriveDialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  } finally {await dev.close();}
+});
+
+test('C51 final • failure before marker restores card, interrupted trash resumes after reload',async ({browser})=>{
+  test.setTimeout(80000);
+  const drive=await studioLibrary(browser);
+  const dev=await createDevice(browser,drive,{allowConsole:[/403 \(Forbidden\)/]});
+  const page=dev.page;
+  page.setDefaultTimeout(11000);
+  const target=card(page,'Джаз');
+  const plans=async()=> (await records(page,'cloud_docs')).filter(r=>r.value?.ticket);
+  const center=page.locator('#workspaceOperations');
+  const fail=async fault=>{
+    drive.fault=c=>fault(c)?Response.json({error:{errors:[{reason:'insufficientPermissions'}]}},{status:403}):null;
+    await target.locator('.ws-more').click();
+    page.once('dialog',d=>d.accept());
+    await action(page,'Удалить из облака');
+    await page.click('#workspaceTasks');
+    await expect(center.locator('article').filter({hasText:'Готово'}).first()).toContainText('Ошибок 1');
+    await page.keyboard.press('Escape');
+    drive.fault=null;
+  };
+  try {
+    await dev.connect({auto:false});
+    await waitCloud(page);
+    await fail(c=>c.id==='generateIds');
+    await expect(target).toBeVisible();
+    expect(await plans()).toHaveLength(0);
+    expect(revisions(drive)).toHaveLength(4);
+    await fail(c=>c.method==='PATCH' && c.kind==='doc-thumb');
+    await expect(target).toHaveCount(0);
+    expect(revisions(drive)).toHaveLength(3);
+    expect((await plans())[0].value.markerId).toBeTruthy();
+    await page.reload();
+    await dev.connect({auto:false});
+    await page.click('#workspaceRefresh');
+    await expect(page.locator('#workspaceRefresh')).toBeEnabled();
+    await expect(target).toHaveCount(0);
+    await page.click('#workspaceTasks');
+    await center.getByText('Продолжить удаление').click();
+    await expect.poll(plans,{timeout:16000}).toHaveLength(0);
+    await expect(center).not.toContainText('Продолжить удаление');
+    expect([...drive.files.values()].filter(f=>!f.trashed && f.appProperties?.kind==='doc-thumb')).toHaveLength(3);
+  } finally {await dev.close();}
 });

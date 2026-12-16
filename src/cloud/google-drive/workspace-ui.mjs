@@ -28,7 +28,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   editor.setConflictOpener?.(row => conflictDialog.open(row));
   let project, lastLocal, images, opening, page = 0, lastQuery, lastGridKey = '', initialized = false;
   const operations = new Map();
-  const multi = installBatchActions({grid,host,sync,editor,operations});
+  const multi = installBatchActions({grid,host,sync,editor,operations,details});
   document.body.classList.add('unified');
   hub.querySelector('.home-pane-heading p').remove();
   hub.querySelector('.home-pane-heading .eyebrow').remove();
@@ -181,7 +181,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     reload.disabled = !!ctx?.loading;
     filter.hidden = !ctx;
     notice.replaceChildren();
-    const unfinished = ctx?.removals?.[0];
+    const unfinished = ctx?.removals?.find(p=>p.mode !== 'delete');
     const message = removing ? 'Проверяем данные и выполняем удаление…' :
       unfinished ? 'Удаление «'+unfinished.title+'» не завершено. Локальные данные сохранены.' : ctx?.warning || (!navigator.onLine ? 'Нет сети. Можно работать с документами на устройстве.' :
       ctx && !sync.online ? 'Подключи Google Drive для синхронизации.' : ctx?.loading ? 'Обновляем список…' : '');
@@ -336,6 +336,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     if (row.cloud && !sync.online) { host.notify('Для проверки копий подключи Google Drive.'); return; }
     if (!confirm('«'+row.title+'»\n\n'+what+(session ? ' Открытая вкладка документа закроется.' : ''))) return;
     if (session && !await host.close(session.id)) return;
+    if (ctx === sync.context && mode === 'delete') return multi.deleteOne(row);
     if (ctx === sync.context) void remove({mode,projectId:row.projectId,rows:[row],title:row.title});
   }
   const deletion = node('dialog',null,'ws-confirm');
@@ -389,20 +390,45 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     input.rows = 2;
     input.maxLength = 180;
     input.enterKeyHint = 'done';
-    if (!row.local && row.remote?.titleTruncated && !row.titleState?.title && !row.work?.summary) {
-      input.placeholder = 'Введи полное название';
-      host.notify('В каталоге видно только начало названия. Введи новое целиком.');
-    } else input.value = row.title;
+    let original = row.title;
+    let loading = !row.local && row.remote?.titleTruncated && !row.remote.fullTitle && !row.titleState?.title && !row.work?.summary;
+    input.value = original;
+    const hint = node('small','Получаем полное название…');
+    hint.setAttribute('role','status');
+    let typedEarly = false;
+    input.oninput = () => { if (loading) typedEarly = true; };
     const buttons = node('div',null,'ws-name-actions');
     const cancel = button('close','Отмена',() => finish(false));
     const accept = button('check','Готово',() => finish(true),'primary');
     buttons.append(cancel,accept);
     buttons.onpointerdown = e => e.preventDefault();
     let done = false;
-    async function finish(commit) {
+    if (loading) {
+      accept.disabled = true;
+      ctx.library.historicalTitle(row.remote,ctx.controller.signal).then(title => {
+        if (ctx !== sync.context) return;
+        const latest = sync.lookup(row.projectId,row.docId);
+        if (latest?.remote?.sourceSha256 !== row.remote.sourceSha256 || latest.titleState?.version !== row.titleState?.version)
+          throw Error();
+        latest.remote.fullTitle = title;
+        row.title = original = title;
+        if (done || !input.isConnected) return;
+        if (!typedEarly) {
+          input.value = title;
+          if (document.activeElement === input) input.select();
+          hint.remove();
+        } else hint.textContent = 'Исходное имя «'+title+'». Подтверди новое имя явно.';
+        loading = false;
+        accept.disabled = false;
+      }).catch(() => {
+        hint.textContent = sync.online ? 'Не удалось проверить полное название. Обнови каталог.' : 'Полное название недоступно без сети.';
+      });
+    }
+    async function finish(commit,blur = false) {
       if (done || input.disabled) return;
       const title = input.value.trim();
-      if (!title && input.placeholder) commit = false;
+      if (commit && loading && !blur) return;
+      if (loading || typedEarly && (blur || title === row.remote.title+'…')) commit = false;
       if (commit && (!title || title.length > 180)) {
         host.notify('Введи название от 1 до 180 символов.');
         input.focus();
@@ -411,7 +437,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       done = true;
       input.disabled = true;
       try {
-        if (ctx === sync.context && commit && (title !== row.title || resolve)) await sync.rename(row,title,{resolve});
+        if (ctx === sync.context && commit && (title !== original || resolve)) await sync.rename(row,title,{resolve});
       } catch (error) { host.notify(advice(error)); }
       if (!label.isConnected) return;
       label.replaceChildren(document.createTextNode(row.title));
@@ -426,26 +452,30 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
         void finish(e.key === 'Enter');
       }
     };
-    input.onblur = e => { if (!buttons.contains(e.relatedTarget)) void finish(true); };
+    input.onblur = e => { if (!buttons.contains(e.relatedTarget)) void finish(true,true); };
     label.replaceChildren(input,buttons);
+    if (loading) label.append(hint);
     input.focus();
     input.select();
     buttons.scrollIntoView({block:'nearest'});
   }
-  function details(row,anchor,card,exporting = false) {
+  function details(row,anchor,card,exporting = false,targets = multi.targets(row)) {
+    const group = targets.length > 1;
     const ctx = sync.context, r = row.remote;
     const info = node('section');
     menu.replaceChildren(info);
     const heading = node('strong',row.title);
-    heading.title = row.title;
+    if (group) heading.textContent = 'Выбрано '+number(targets.length);
+    heading.title = heading.textContent;
     heading.tabIndex = 0;
     heading.onclick = () => heading.classList.toggle('expanded');
     heading.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); heading.click(); } };
-    info.append(heading,node('p',kind(row)+' · '+row.width+' × '+row.height),
+    info.append(heading);
+    if (!group) info.append(node('p',kind(row)+' · '+row.width+' × '+row.height),
       node('p',row.failure || (row.conflict ? (row.conflictKind === 'deleted' ? 'Документ удалён в Google Drive. Сохрани копию или проверь статус.' : 'Есть конфликт версий. Сравни варианты перед выбором.') :
         row.changed ? 'Локальный документ изменён вне синхронизации.' : row.busy || labels[row.status]),'ws-'+row.status));
-    if (row.pending && row.attention) info.append(node('p','Есть неотправленные правки на устройстве.'));
-    info.append(node('p','Изменён '+when(row.updatedAt)));
+    if (!group && row.pending && row.attention) info.append(node('p','Есть неотправленные правки на устройстве.'));
+    if (!group) info.append(node('p','Изменён '+when(row.updatedAt)));
     const item = (symbol,text,fn,style) => {
       const b = button(symbol,text,() => { menu.close(); if (ctx === sync.context) fn(); },style);
       info.append(b);
@@ -454,16 +484,51 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     const divider = () => info.append(node('hr'));
     const storage = [];
     const store = (...args) => storage.push(() => item(...args));
+    const eligible = (mode,format) => targets.filter(r=>!multi.reason(mode,r,format)).length;
+    const label = (name,n) => n === targets.length ? name : name+' · '+n+' из '+targets.length;
+    const exportMenu = () => item('save','Экспорт',() => details(row,anchor,card,true,targets),'ws-export').setAttribute('aria-label','Экспорт');
     if (exporting) {
-      item('back','Назад',() => details(row,anchor,card));
+      item('back','Назад',() => details(row,anchor,card,false,targets));
       divider();
-      const save = (label,format) => item('save',label,() => exportRow(row,format));
-      save(row.slideCount > 1 ? 'PNG · выбрать холсты серии' : 'PNG','png');
-      save('Документ .kartodoc','native');
+      const save = (name,format,batchFormat = format) => {
+        if (!group) return item('save',name,() => exportRow(row,format));
+        const n = eligible('export',batchFormat);
+        if (n) item('save',label(name,n),() => multi.exportGroup(targets,batchFormat));
+      };
+      if (group) info.append(node('p','ZIP · PNG включает все холсты. До 96 МБ и 2 000 файлов.'));
+      save(!group && row.slideCount > 1 ? 'PNG · выбрать холсты серии' : 'PNG','png');
+      save('Документ .kartodoc','native','kartodoc');
       save('Документ JSON','json');
-      if (row.local) save('Для Figma','figma');
+      if (group || row.local) save(group ? 'Для Figma .kartofx' : 'Для Figma','figma','kartofx');
+    } else if (group) {
+      const action = (symbol,mode,style) => {
+        const n = eligible(mode);
+        if (n) return item(symbol,label(multi.actions[mode],n),()=>multi.ask(mode,targets),style);
+      };
+      action('edit','rename');
+      action('copy','duplicate');
+      if (eligible('export')) exportMenu();
+      if (['upload','pin','detach','device'].some(mode=>eligible(mode))) divider();
+      const upload = action('cloud','upload');
+      if (upload) sync.preferences().then(prefs=>{
+        const n = targets.filter(r=>!multi.reason('upload',r) && !prefs.get(r.projectId)?.has(r.docId)).length;
+        if (!n) upload.remove();
+        else upload.querySelector('span').textContent = label(multi.actions.upload,n);
+      }).catch(()=>{ upload.disabled = true; });
+      action('pin','pin');
+      action('cloud','detach');
+      action('device','device');
+      if (eligible('delete')) { divider(); action('trash','delete','ws-danger'); }
     } else {
-      item('edit','Переименовать',() => editTitle(row,card.querySelector('.project-title')));
+      item('edit','Переименовать',() => {
+        multi.clear();
+        if (!card?.isConnected) {
+          page = Math.floor(multi.index(row)/pageSize);
+          host.render();
+          card = [...grid.querySelectorAll('.ws-card')].find(el=>el.dataset.key === row.key);
+        }
+        if (card) editTitle(row,card.querySelector('.project-title'));
+      });
       if (row.titleError && row.titleState?.pending && !row.titleState.conflict)
         item('refresh','Повторить отправку названия',() => sync.retryTitle(row));
       if (row.conflict && !row.busy) item('alert','Разрешить конфликт',() => void conflictDialog.open(row));
@@ -508,7 +573,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       }
       if (!row.busy) {
         divider();
-        item('save','Экспорт',() => details(row,anchor,card,true),'ws-export').setAttribute('aria-label','Экспорт');
+        exportMenu();
         if (row.cloud && row.device) store('device','Удалить с устройства',() => removeDocument(row,'device'));
         if (row.cloud && row.device) store('cloud','Удалить из облака',() => removeDocument(row,'detach'));
         if (storage.length) { divider(); storage.forEach(add => add()); }

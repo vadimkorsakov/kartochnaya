@@ -71,7 +71,7 @@ export function unifiedRows(locals, context, catalog = context?.catalog) {
     return {key,local,remote,heads,versions,remoteDeleted,conflictKind,work,linked,changed,conflict,outdated,failure,
       device,cloud,pinned,busy,pending,contentPending,attention,status,titleState,titleError,
       projectId:item.projectId,docId:local?.id ?? remote.docId,docType:local?.type ?? remote.docType,
-      title:titleState?.title || (item.title || 'Без названия')+(!local && !work?.summary && remote.titleTruncated ? '…' : ''),
+      title:titleState?.title || (!local && !work?.summary && remote?.fullTitle) || (item.title || 'Без названия')+(!local && !work?.summary && remote.titleTruncated ? '…' : ''),
       slideCount:local ? local.slides?.length || 1 : item.slideCount,
       width:item.width,height:item.height,createdAt:item.createdAt,updatedAt:item.updatedAt};
   }).filter(Boolean);

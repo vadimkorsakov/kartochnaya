@@ -1727,7 +1727,7 @@ test('Acceptance: removal of original, lazy cloud series export, detach C4 with 
   await expect(target).toHaveAttribute('data-storage','both');
   await menuAction(page,target,'Удалить везде',true);
   await expect(target).toHaveCount(0);
-  expect(revisions(drive).every(f=>f.trashed)).toBe(true);
+  await expect.poll(()=>revisions(drive).every(f=>f.trashed)).toBe(true);
 });
 
 test('Acceptance: mixed project controls, menus, mobile and project deletion',async ({page})=>{

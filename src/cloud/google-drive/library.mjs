@@ -131,13 +131,17 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   }
 
   async function withCacheState(projectId, snapshot) {
-    const [rows,keys,states] = await Promise.all([
+    const [rows,keys,states,names] = await Promise.all([
       snapshot || list(catalog,projectId),
       request(docs,'readonly',s => s.getAllKeys(range([...prefix,projectId]))),
       workingStates(db,[...prefix,projectId],signal),
+      list(docs,projectId,['historic-title']),
     ]);
+    const historic = new Map(names.map(n=>[n.revisionId,n]));
     const cached = new Set(keys.filter(k => typeof k[3] === 'string' && k[4]).map(k => JSON.stringify(k.slice(3))));
     for (const row of rows) {
+      const name = historic.get(row.docId);
+      if (row.titleTruncated && name && name.sha === row.sourceSha256) row.fullTitle = name.title;
       row.cached = cached.has(revisionKey(row));
       const state = states.get(row.docId);
       if (state) row.work = state;
@@ -339,6 +343,24 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     if (row.cached) return source(projectId,docId,revisionId,{cacheOnly:true,cancel});
     return remote(op => loadRevision(op,row.sourceFileId,{limits,verifyImage,expectedEntry:row}),cancel);
   }
+  // Drive filenames and appProperties can both be lossy. Only trust the
+  // verified revision. Keep its title even after the package cache is evicted.
+  const reading = new Map();
+  function historicalTitle(entry,cancel) {
+    const {projectId,docId,sourceSha256:sha} = entry;
+    if (!reading.has(sha)) reading.set(sha,(async () => {
+      const cached = await get(docs,projectId,['historic-title'],docId);
+      if (cached?.sha === sha) return cached.title;
+      const data = entry.cached
+        ? await source(projectId,docId,entry.revisionId,{cacheOnly:true,cancel})
+        : await exportSource(entry,cancel);
+      if (data.packageSha256 !== sha || !data.manifest.title) throw Error('Нет полного названия');
+      const title = data.manifest.title;
+      await put(docs,{projectId,docId:['historic-title'],revisionId:docId,sha,title});
+      return title;
+    })().finally(()=>reading.delete(sha)));
+    return reading.get(sha);
+  }
   const combine = cancel => cancel && signal ? AbortSignal.any([signal,cancel]) : cancel || signal;
   // The baseline and pending edit stay outside the portable project/ZIP.
   const baseline = id => get(docs,id,['project'],'');
@@ -403,7 +425,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     });
     check();
   }
-  const library = { titleOperation:remote, connected, foreignProjects, exportSource, materializeProject, editMetadata, syncMetadata,
+  const library = { historicalTitle, titleOperation:remote, connected, foreignProjects, exportSource, materializeProject, editMetadata, syncMetadata,
     removals:() => removals(db,clientId,accountId),
     changeStorage:options => changeStorage({...options,db,scope,remote,check,limits,verifyImage}), ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
     source, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };

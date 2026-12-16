@@ -29,12 +29,13 @@ export async function writeLinked(db,scope,doc,{attach = false, explicit = false
     local.transaction.addEventListener('complete',cleanup);
     const preference = [clientId,accountId,projectId,['local'],doc.id];
     const localOnly = cloud.get(preference);
+    const ticket = cloud.get([clientId,accountId,projectId,['removal'],doc.id]);
     const removal = cloud.get([clientId,accountId,projectId,['removal'],'']);
     const previous = local.get(doc.id), request = cloud.get(key);
     request.onsuccess = () => {
       const old = request.result?.value;
       const plan = removal.result?.value;
-      if (plan && (plan.mode === 'project' || plan.ids.includes(doc.id)) || localOnly.result && !explicit) {
+      if (ticket.result || plan && (plan.mode === 'project' || plan.ids.includes(doc.id)) || localOnly.result && !explicit) {
         failure = Object.assign(Error('Документ защищён от автоматической отправки.'),{userMessage:true,stale:true});
         cancel();
         return;

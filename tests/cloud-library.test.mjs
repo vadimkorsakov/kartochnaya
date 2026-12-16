@@ -13,6 +13,7 @@ import { createSyntheticPng } from '../research/drive-cloud-c0/thumbnail.mjs';
 import { examples } from '../scripts/c2/fixtures.mjs';
 import { mockDrive } from './cloud-drive-mock.mjs';
 
+import { inventory, recordBytes, trimCache } from '../src/cloud/google-drive/storage-budget.mjs';
 globalThis.IDBKeyRange = IDBKeyRange;
 const fixtures = await examples();
 const preview = {bytes:createSyntheticPng({width:24,height:30}),ext:'png'};
@@ -270,7 +271,8 @@ test('C3: account change cancels pending requests and IndexedDB quota never clea
 function lockManager() {
   const keys = new Set();
   return {async request(key, options, run) {
-    assert.equal(options.ifAvailable,true);
+    if (options.mode==='shared') assert.ok(key.endsWith('"source"]'));
+    else assert.equal(options.ifAvailable,true);
     if (keys.has(key)) return run(null);
     keys.add(key);
     try { return await run({name:key}); } finally { keys.delete(key); }
@@ -767,4 +769,161 @@ test('C4.1 lifecycle: after interruption before marker, recheck the full plan be
   await lib.changeStorage({resume});
   assert.equal(drive.files.get(resume.markerId).appProperties.kind,'doc-stop');
   assert.deepEqual(await lib.removals(),[]);
+});
+
+
+test('C6: binary payloads, local resources, linked originals and isolated managed cache',async t=>{
+  const {db,drive,base,work,copy} = await editing(t);
+  await work.close();
+  const bytes = new Uint8Array(23);
+  assert.equal(recordBytes(bytes),23);
+  assert.equal(recordBytes(bytes.buffer),23);
+  assert.equal(recordBytes(new Blob([bytes])),23);
+  assert.equal(recordBytes({bytes,alias:bytes}),25);
+  const local = {id:'local',projectId:'paper',title:'Рукопись'};
+  await put(db,'docs',local);
+  await put(db,'projects',{id:'paper',resources:[bytes]});
+  await put(db,'fonts',{id:'font',bytes:bytes.buffer});
+  await put(db,'cloud_docs',{clientId:'other',accountId:'other',projectId:'paper',docId:['state'],revisionId:'local',value:{linked:true}});
+  const calls = drive.calls.length;
+  const snapshot = await inventory(db,base);
+  assert.equal(snapshot.sizes.linked,recordBytes(local));
+  assert.equal(snapshot.sizes.resources,recordBytes([bytes]));
+  assert.equal(snapshot.sizes.fonts,recordBytes({id:'font',bytes:bytes.buffer}));
+  assert.equal(snapshot.sizes.cache,base.sourceSizeBytes);
+  assert.equal(snapshot.available,base.sourceSizeBytes);
+  assert.equal(snapshot.history.bytes,base.sourceSizeBytes);
+  assert.equal((await inventory(db,null)).available,0);
+  assert.equal((await inventory(db,{...base,accountId:'other'})).available,0);
+  assert.equal((await inventory(db,base,()=>true)).available,0);
+  assert.equal(drive.calls.length,calls);
+  await copy().pin(base,true);
+  assert.equal((await inventory(db,base)).sizes.offline,base.sourceSizeBytes);
+  await copy().pin(base,false);
+  const requests = drive.calls.length;
+  assert.equal(await copy().evict(base),base.sourceSizeBytes);
+  assert.equal(drive.calls.length-requests,2);
+  assert.ok(drive.calls.slice(requests).every(c=>c.method==='GET' && !c.media));
+  const after = await inventory(db,base);
+  assert.equal(after.sizes.cache,0);
+  assert.equal(after.history.count,1);
+  assert.deepEqual(await read(db,'docs'),[local]);
+  await assert.rejects(copy().evict(base));
+});
+
+test('C6: LRU stops at the limit, skips failures, supports unlimited and cancellation',async ()=>{
+  const snapshot = {sizes:{cache:100},candidates:[3,1,2].map(time=>({time,bytes:25}))};
+  const calls = [], job = {success:0,failed:[]};
+  const run = limit=>trimCache(snapshot,limit,async item=>{
+    calls.push(item.time);
+    if (item.time===1) throw Error();
+    return item.bytes;
+  },job,()=>{});
+  assert.equal(await run(Infinity),0);
+  assert.equal(await run(75),25);
+  assert.deepEqual(calls,[1,2]);
+  assert.equal(job.failed.length,1);
+  assert.equal(await run(0),50);
+  job.cancelled = true;
+  assert.equal(await run(0),0);
+});
+
+for (const tag of ['title','draft','outbox','removal','local','state','resolution']) {
+  test('C6: final transaction rejects a concurrent '+tag+' write',async t=>{
+    const {work,copy,drive,base,lib,db,id,pid} = await editing(t);
+    await work.close();
+    const raw = drive.request;
+    let injected = false;
+    drive.request = async(url,options)=>{
+      const response = await raw(url,options);
+      if (!injected) {
+        injected = true;
+        await put(db,'cloud_docs',{clientId:base.clientId,accountId:base.accountId,projectId:pid,
+          docId:tag==='resolution'?[tag,id,'step']:[tag],revisionId:id,
+          value:tag==='state'?{...work.state,pinned:true}:{pending:'rename'}});
+      }
+      return response;
+    };
+    await assert.rejects(copy().evict(base));
+    assert.ok(injected);
+    assert.ok((await lib.status(pid,id,base.revisionId)).cached);
+    assert.equal((await inventory(db,base)).available,0);
+  });
+}
+
+test('C6: quota abort during eviction preserves the source and does not change access time',async t=>{
+  const {work,copy,lib,db,pid,id,base} = await editing(t);
+  await work.close();
+  const before = await lib.status(pid,id,base.revisionId);
+  assert.ok(before.lastAccessedAt);
+  const transact = db.transaction.bind(db);
+  db.transaction = (names,mode,...args)=>{
+    if (mode==='readwrite' && names.includes('docs')) throw new DOMException('Full','QuotaExceededError');
+    return transact(names,mode,...args);
+  };
+  await assert.rejects(copy().evict(base),{name:'QuotaExceededError'});
+  const row = await lib.status(pid,id,base.revisionId);
+  assert.ok(row.cached);
+  assert.equal(row.lastAccessedAt,before.lastAccessedAt);
+});
+
+test('C6: unindexed packages, thumbnails, receipts and pending project metadata remain protected',async t=>{
+  const {db,base,work,copy,id,pid} = await editing(t);
+  await work.close();
+  const scope = {clientId:base.clientId,accountId:base.accountId,projectId:pid};
+  const bytes = new Uint8Array(41);
+  await put(db,'cloud_docs',{...scope,docId:'unknown',revisionId:'unknown',bytes});
+  await put(db,'cloud_thumbs',{...scope,thumbFileId:'unknown',revisionId:'unknown',bytes});
+  await put(db,'cloud_docs',{...scope,docId:id,revisionId:'',packed:{bytes}});
+  await put(db,'cloud_docs',{...scope,docId:['project'],revisionId:'',pending:{name:'Новое'}});
+  for (const metadataOnly of [true,false]) {
+    const snapshot = await inventory(db,scope,()=>false,metadataOnly);
+    assert.equal(snapshot.available,0);
+    assert.equal(snapshot.diagnostics.operations,1);
+    assert.equal(snapshot.diagnostics.uploads,1);
+    if (!metadataOnly) {
+      assert.equal(snapshot.diagnostics.orphans,1);
+      assert.equal(snapshot.diagnostics.unmatchedThumbs,1);
+      assert.ok(snapshot.sizes.queue>=bytes.length);
+    }
+  }
+  const before = await read(db,'cloud_docs');
+  await assert.rejects(copy().evict(base));
+  assert.deepEqual(await read(db,'cloud_docs'),before);
+});
+
+test('C6: disconnect, export lease, changed package and late account switch never commit eviction',async t=>{
+  const {db,base,work,copy,drive,sessions,switchClient,lib,pid,id} = await editing(t);
+  await work.close();
+  const session = sessions.get('editor').session;
+  session.online = false;
+  await assert.rejects(copy().evict(base));
+  session.online = true;
+  const raw = drive.request;
+  let release, started;
+  const gate = new Promise(resolve=>release=resolve);
+  const reading = new Promise(resolve=>started=resolve);
+  drive.request = async(...args)=>{ started(); await gate; return raw(...args); };
+  const detached = lib.exportSource(base);
+  await reading;
+  await assert.rejects(copy().evict(base),/вкладке/);
+  release();
+  await detached;
+  const source = (await read(db,'cloud_docs')).find(r=>r.docId===id && r.revisionId===base.revisionId);
+  let mutated = false;
+  drive.request = async(...args)=>{
+    if (!mutated) {
+      mutated = true;
+      const bytes = source.bytes.slice();
+      bytes[0] ^= 1;
+      await put(db,'cloud_docs',{...source,bytes});
+    }
+    return raw(...args);
+  };
+  await assert.rejects(copy().evict(base));
+  assert.ok(mutated && (await lib.status(pid,id,base.revisionId)).cached);
+  await put(db,'cloud_docs',source);
+  drive.request = async(...args)=>{ switchClient(); return raw(...args); };
+  await assert.rejects(copy().evict(base));
+  assert.ok((await read(db,'cloud_docs')).some(r=>r.docId===id && r.revisionId===base.revisionId));
 });

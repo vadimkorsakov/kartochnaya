@@ -5,7 +5,7 @@ export function advice(error) {
   if (['insufficient_permissions','service_disabled','forbidden','server_error'].includes(error.code)) return error.message;
   const text = error.message || String(error);
   if (error.name === 'QuotaExceededError' || /quota exceeded|exceeded the quota|storage quota/i.test(text))
-    return 'Недостаточно места на устройстве. Освободи место и повтори.';
+    return 'Недостаточно места на устройстве. Освободи место через «Очистить кэш» в настройках и повтори.';
   if (/места в Google Drive/.test(text)) return 'Освободи место в Google Drive и повтори.';
   if (/истёк|подключи Google/i.test(text)) return 'Срок доступа истёк. Подключи Google Drive повторно.';
   if (/сети|интернет|время ожидания/i.test(text)) return 'Нет связи с Google Drive. Проверь интернет и повтори.';

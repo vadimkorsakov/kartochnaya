@@ -476,6 +476,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       }
       async function dispose() {
         await work.close();
+        host.storage.scheduleCache?.();
         resources.dispose();
         refresh(accountId,projectId);
       }

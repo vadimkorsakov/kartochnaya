@@ -1855,3 +1855,150 @@ test('C51 final • failure before marker restores card, interrupted trash resum
     expect([...drive.files.values()].filter(f=>!f.trashed && f.appProperties?.kind==='doc-thumb')).toHaveLength(3);
   } finally {await dev.close();}
 });
+
+test('C6 • offline intent, temporary packages, busy tabs, device settings and verified cleanup',async ({browser})=>{
+  test.setTimeout(90000);
+  const drive = await studioLibrary(browser);
+  const device = await createDevice(browser,drive);
+  const {page} = device;
+  page.setDefaultTimeout(11000);
+  const shot = name=>captureC5(page,process.env.C6_CAPTURE,name);
+  const panel = page.locator('#deviceStorage');
+  const media = ()=>drive.calls.filter(c=>c.media && c.kind==='doc-rev').length;
+  async function batch(label) {
+    await page.click('.ws-select');
+    await selectBar(page).getByText('Выбрать все').click();
+    await chooseAction(page,label);
+    await approveBatch(page);
+    await page.click('#workspaceTasks');
+    await expect(page.locator('#workspaceOperations article').first()).toContainText('Готово 4 · Пропущено 1 · Ошибок 0');
+    await page.keyboard.press('Escape');
+  }
+  let release;
+  try {
+    await device.connect({auto:false});
+    await waitCloud(page);
+    await batch('Сохранить на устройстве');
+    await batch('Разрешить автоматическую очистку');
+    await expect(page.locator('[data-storage=both]')).toHaveCount(4);
+    await card(page,'Джаз').locator('.ws-more').click();
+    await shot('07-menu');
+    await action(page,'Сохранить на устройстве');
+    await expect(card(page,'Джаз')).toHaveAttribute('data-storage','pinned');
+    for (const title of ['Киновечера','Летняя школа']) {
+      await card(page,title).locator('.project-thumb').click();
+      await expect(page.locator('#app')).toBeVisible();
+      await home(page);
+    }
+    const before = media();
+    await page.click('.ws-shortcut');
+    await expect(panel.locator('header strong')).toContainText('≈');
+    await page.selectOption('#cacheLimit','500');
+    await expect(page.locator('#cacheAuto')).not.toBeChecked();
+    page.once('dialog',d=>d.accept());
+    await page.check('#cacheAuto');
+    await panel.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await shot('01-desktop');
+    for (const width of [360,390]) {
+      await page.setViewportSize({width,height:844});
+      await panel.evaluate(el=>el.scrollIntoView({block:'center'}));
+      expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+      await shot('02-mobile-'+width);
+    }
+    await page.setViewportSize({width:1280,height:900});
+    await panel.locator('summary').click();
+    await panel.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await expect(panel).toContainText('Документ открыт или занят');
+    await shot('03-details');
+    await panel.locator('summary').click();
+    await page.click('#clearCache');
+    const dialog = page.locator('#cacheConfirm');
+    await expect(dialog).toContainText('документов 1');
+    await shot('04-confirm');
+    expect(media()).toBe(before);
+    const raw = drive.request;
+    const gate = new Promise(resolve=>release=resolve);
+    drive.request = async(url,opts)=>{
+      if (opts.method==='GET' && /\/files\/[^/?]+\?/.test(url)) await gate;
+      return raw(url,opts);
+    };
+    await dialog.locator('.primary').click();
+    await page.click('#workspaceTasks');
+    await expect(page.locator('#workspaceOperations')).toContainText('Очистка кэша');
+    await shot('05-progress');
+    await page.keyboard.press('Escape');
+    await workspace(page);
+    await page.fill('#cardSearch','Джаз');
+    await expect(tiles(page)).toHaveCount(1);
+    await page.fill('#cardSearch','');
+    release();
+    await expect(card(page,'Зелёный')).toHaveAttribute('data-storage','cloud');
+    expect(media()).toBe(before);
+    await page.click('.ws-shortcut');
+    await expect(panel.locator('[role=status]')).toContainText('документов 1');
+    await panel.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await shot('06-after');
+    await page.click('#clearCache');
+    await expect(dialog.locator('.primary')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.selectOption('#cacheLimit','custom');
+    await page.fill('#customLimit input','0.05');
+    await page.locator('#customLimit input').blur();
+    await expect(panel).toContainText('Лимит пока недостижим');
+    await panel.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await shot('08-protected');
+    await page.selectOption('#cacheLimit','500');
+    await workspace(page);
+    await card(page,'Зелёный').locator('.project-thumb').click();
+    await expect(page.locator('#app')).toBeVisible();
+    expect(media()).toBe(before+1);
+    await page.reload();
+    await page.click('.ws-shortcut');
+    await expect(page.locator('#cacheLimit')).toHaveValue('500');
+    await expect(page.locator('#cacheAuto')).toBeChecked();
+    await page.uncheck('#cacheAuto');
+  } finally { release?.(); await device.close(); }
+});
+
+test('C6 • automatic budget rechecks Drive and reports partial failure',async ({browser})=>{
+  const drive = await studioLibrary(browser);
+  const device = await createDevice(browser,drive);
+  const {page} = device;
+  try {
+    await device.connect({auto:false});
+    await waitCloud(page);
+    for (const name of ['Джаз','Зелёный']) {
+      for (const label of ['Сохранить на устройстве','Разрешить автоматическую очистку']) {
+        await card(page,name).locator('.ws-more').click();
+        await action(page,label);
+        await expect(card(page,name)).toHaveAttribute('data-storage',label.startsWith('Сохранить')?'pinned':'both');
+      }
+    }
+    const files = [...drive.files.values()].filter(f=>f.appProperties.kind==='doc-rev');
+    const jazz = files.find(f=>f.appProperties.title.includes('Джаз'));
+    const checksum = jazz.sha256Checksum;
+    jazz.sha256Checksum = '0'.repeat(64);
+    await page.click('.ws-shortcut');
+    await page.selectOption('#cacheLimit','custom');
+    await page.fill('#customLimit input','0.01');
+    await page.locator('#customLimit input').blur();
+    await expect(page.locator('#cacheAuto')).not.toBeChecked();
+    page.once('dialog',d=>d.accept());
+    await page.check('#cacheAuto');
+    await expect(page.locator('#deviceStorage [role=status]')).toContainText('Не удалось проверить · 1',{timeout:15000});
+    await page.click('#workspaceTasks');
+    await expect(page.locator('#workspaceOperations article').first()).toContainText('Готово 1 · Пропущено 0 · Ошибок 1');
+    await page.keyboard.press('Escape');
+    await page.uncheck('#cacheAuto');
+    jazz.sha256Checksum = checksum;
+    await workspace(page);
+    await expect(card(page,'Джаз')).toHaveAttribute('data-storage','both');
+    await expect(card(page,'Зелёный')).toHaveAttribute('data-storage','cloud');
+    await page.click('.ws-shortcut');
+    page.once('dialog',d=>d.accept());
+    await page.check('#cacheAuto');
+    await expect(page.locator('#deviceStorage .storage-controls span')).toHaveText('Можно освободить до 0 Б',{timeout:15000});
+    await workspace(page);
+    await waitCloud(page);
+  } finally { await device.close(); }
+});

@@ -4,7 +4,7 @@ import { advice } from './library-feedback.mjs';
 import { node, icon } from './library-view.mjs';
 
 const actions = {
-  upload:'Сохранить в облаке', pin:'Сохранить на устройстве',
+  upload:'Сохранить в облаке', pin:'Сохранить на устройстве', unpin:'Разрешить автоматическую очистку',
   detach:'Удалить из облака', device:'Удалить с устройства', delete:'Удалить полностью',
   duplicate:'Дублировать', rename:'Переименовать', export:'Экспорт',
 };
@@ -24,6 +24,7 @@ export function skipReason(mode,row,{online,ctx,open,blocked,format}) {
     if (row.linked || row.cloud) return row.pending ? 'Уже в очереди' : 'Уже в облаке';
     if (!row.local) return 'Нет исходника';
   }
+  if (mode === 'unpin' && (!row.pinned || row.local || !row.cloud)) return 'Нет офлайн-копии';
   if (mode === 'pin') {
     if (row.local || row.pinned) return 'Уже на устройстве';
     if (!row.cloud || row.outdated) return 'Обнови версию';
@@ -198,6 +199,7 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
       progress.max = job.total;
       progress.value = done;
       item.append(progress,node('p',(job.cancelled?'Остановлено. ':'')+'Готово '+job.success+' · Пропущено '+job.skips.length+' · Ошибок '+job.failed.length));
+      if (job.result) item.append(node('p',job.result));
       if (job.queued) item.append(node('p','Из них поставлено в очередь на устройстве · '+job.queued));
       if (job.skips.length) {
         const list = disclosure('Пропущенные документы',job.skips);
@@ -342,6 +344,7 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
     const ctx = sync.context;
     const job = {mode,label:actions[mode]+(options.format ? ' · '+options.format.toUpperCase() : ''),
       context:ctx,total:selected.length,queued:0,success:0,skips:[],failed:[],options};
+    if (mode==='export' || mode==='duplicate') job.readers = new Set(selected.map(r=>r.key));
     jobs.unshift(job);
     const oldest = jobs.findLastIndex(j=>j.finished && !j.failed.length);
     if (oldest >= 12) jobs.splice(oldest,1);
@@ -390,9 +393,9 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
               if (ctx.errors.has(key)) throw problem(ctx.errors.get(key));
             }
             if (ctx.states.get(key)?.dirty) job.queued++;
-          } else if (mode === 'pin') {
+          } else if (mode === 'pin' || mode === 'unpin') {
             const work = editor.sessionFor(ctx,row.projectId,row.docId) || ctx.library.workingCopy(row.projectId,row.docId);
-            await work.pin(row.remote,true,signal);
+            await work.pin(row.remote,mode === 'pin',signal);
             await sync.readProject(ctx,row.projectId,false);
           } else if (destructive(mode)) {
             if (!!row.device !== !!original.device || !!row.cloud !== !!original.cloud ||
@@ -413,7 +416,8 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
         } finally {
           acting.delete(key);
           renderTasks();
-          if (mode === 'pin' && host.home()) host.render();
+          if (mode === 'unpin') sync.scheduleCache();
+          if ((mode === 'pin' || mode === 'unpin') && host.home()) host.render();
           await pause();
         }
       }
@@ -422,6 +426,7 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
       job.failed.push({title:job.label,message:advice(error)});
     }).finally(() => {
       job.finished = true;
+      delete job.readers;
       if (!job.failed.length || mode === 'rename') delete job.options;
       if (!job.failed.length) delete job.context;
       if (ctx === sync.context) {
@@ -434,6 +439,13 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
 
   return {
     reason, ask, actions, clear:reset,
+    cacheJob(job) {
+      const prior = jobs.findIndex(j=>j.mode==='cache' && j.finished);
+      if (prior>=0) jobs.splice(prior,1);
+      jobs.unshift(job);
+      renderTasks();
+      return renderTasks;
+    },
     index:row=>visible.findIndex(r=>r.key === row.key),
     deleteOne:row=>run('delete',[row],{}),
     targets(row) {
@@ -448,6 +460,7 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
       run('export',selected,{format});
     },
     active:key => acting.has(key),
+    reserved:key => acting.has(key) || jobs.some(job=>job.readers?.has(key)),
     reset() { reset(); deleting.clear(); jobs.length = 0; dialog.close(); center.close(); liveRows = []; missing = []; renderTasks(); },
     view(filtered,options,rows) {
       visible = filtered;

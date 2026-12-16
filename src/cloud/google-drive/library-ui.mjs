@@ -422,13 +422,14 @@ export function installLibrary({ manager, host, manage, download }) {
         } else {
           const pin = !row.work?.pinned;
           row.work = await work.pin(row,pin,signal);
+          sync.scheduleCache();
           if (pin && row.work.base.revisionId === row.revisionId) row.cached = true;
         }
         cached();
         source.querySelector('.cl-cached')?.remove();
         if (state.textContent) source.querySelector('.cl-info').append(node('small',state.textContent,'cl-cached'));
         message(remove ? 'Копия удалена с устройства. Документ остался в Drive.' :
-          row.work.pinned ? 'Файл проверен и закреплён. Доступен без интернета.' : 'Закрепление снято.');
+          row.work.pinned ? 'Файл проверен и сохранён офлайн. Доступен без интернета.' : 'Копия доступна до очистки кэша.');
       });
     }
     offline.onclick = () => cacheAction(false);
@@ -445,9 +446,9 @@ export function installLibrary({ manager, host, manage, download }) {
     const target = node('div');
     actions.append(choices,target);
     function cached() {
-      state.textContent = row.work?.pinned ? 'Закреплён · Доступен без интернета' :
+      state.textContent = row.work?.pinned ? 'Сохранён офлайн · Доступен без интернета' :
         row.cached ? 'Доступен без интернета · временный кэш' : '';
-      offline.textContent = row.work?.pinned ? 'Снять закрепление' : 'Хранить на устройстве';
+      offline.textContent = row.work?.pinned ? 'Разрешить автоматическую очистку' : 'Хранить на устройстве';
       if (!row.work?.pinned && !row.cached) offline.append(node('small','Сохранить для работы без интернета'));
       evict.hidden = !row.cached || !!row.work?.pinned || !!row.work?.dirty || !!row.work?.conflict || !!problem(row);
       offline.hidden = !!problem(row) && !row.work?.pinned;
@@ -472,6 +473,7 @@ export function installLibrary({ manager, host, manage, download }) {
     function use(action,p) {
       run(action === 'copy' ? 'Готовим независимую копию…' : 'Получаем и проверяем файл…',async (ctx,signal) => {
         const decoded = await ctx.library.source(row.projectId,row.docId,row.revisionId,{cancel:signal});
+        sync.scheduleCache();
         signal.throwIfAborted();
         if (!row.cached) {
           row.cached = true;
@@ -546,6 +548,7 @@ export function installLibrary({ manager, host, manage, download }) {
           let committed = false;
           try {
             const decoded = await ctx.library.source(row.projectId,row.docId,row.revisionId,{cancel:signal});
+            sync.scheduleCache();
             signal.throwIfAborted();
             row.cached = true;
             current.textContent = 'Добавляем в проект · '+label(row);

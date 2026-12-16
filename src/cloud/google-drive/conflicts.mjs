@@ -133,7 +133,7 @@ export async function collectConflictVersions({
           id: 'local',
           source: 'device',
           originLabel: 'На этом устройстве',
-          subtitle: workState.pinned ? 'Закреплённая офлайн-копия' : 'Сохранённая копия на устройстве',
+          subtitle: workState.pinned ? 'Защищённая офлайн-копия' : 'Сохранённая копия на устройстве',
           title: cached.doc.title || 'Без названия',
           updatedAt: cached.doc.updatedAt,
           createdAt: cached.doc.createdAt,

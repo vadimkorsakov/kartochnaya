@@ -348,6 +348,7 @@ export function workspaceSync(manager,host,editor,update) {
             if (ctx === current) update();
           }
           ctx.reloadCache = false;
+          if (first || syncResult.hasChanges || showBusy) host.storage?.scheduleCache?.();
         }
       } catch (error) {
         if (ctx === current && scan === ctx.scan && epoch === ctx.connectionEpoch) {
@@ -503,6 +504,7 @@ export function workspaceSync(manager,host,editor,update) {
         if (ctx === current) {
           update();
           host.refreshStatus();
+          host.storage?.scheduleCache?.();
         }
       }
     });

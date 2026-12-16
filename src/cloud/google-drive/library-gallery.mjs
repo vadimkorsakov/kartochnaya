@@ -164,7 +164,7 @@ export function gallery({ui,root,host,inspect,upload,clearNotice}) {
         if (r.work?.dirty) info.append(node('small',r.work.conflict ? 'Есть другая версия · правки на устройстве' :
           r.work.error ? 'Не удалось отправить · правки на устройстве' : 'Правки на устройстве','cl-note'));
         if (r.work?.pinned || r.cached) info.append(node('small',r.work?.pinned ?
-          'Закреплён · Доступен без интернета' : 'Доступен без интернета · временный кэш','cl-cached'));
+          'Сохранён офлайн · Доступен без интернета' : 'Доступен без интернета · временный кэш','cl-cached'));
         b.onclick = () => inspect(r,b);
       }
       b.append(frame,info);

@@ -1,4 +1,5 @@
 import { listTitles, checkedTitleFile, titleHeads, applyTitle } from './document-titles.mjs';
+import { listRevisionMeta, checkedRevisionMetaFile } from './revision-metadata.mjs';
 import { listProjectMetadata, checkedMetaFile, metadataHead } from './project-metadata.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { signature } from './linked-local.mjs';
@@ -47,8 +48,13 @@ async function inspectDevice(db,plan,sharedKeys) {
       if ((await read(store,s => s.get([c,a,p,tag,id])))?.pending) stop('Сначала сохрани название и обложку в Drive.');
     }
     if (type === 'folders' && plan.mode === 'project') stop('Сначала заверши создание папок Drive.');
-    if (!belongs(plan,type ? id : tag)) continue;
-    if (type === 'removal' || type === 'local') continue;
+    if (!belongs(plan,type ? (tag[1] || id) : tag)) continue;
+    if (type === 'removal' || type === 'local' || type === 'history-cache') continue;
+    if (type === 'restore' || type === 'history-copy') stop('Сначала заверши восстановление или копирование версии.');
+    if (type === 'rev-meta') {
+      const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
+      if (info?.pending || info?.flight) stop('Сначала заверши сохранение описания версии.');
+    }
     if (type === 'title') {
       const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
       if (info?.pending || info?.conflict) stop('Сначала подтверди название документа.');
@@ -117,6 +123,10 @@ async function inventory(op,plan) {
     if (ids.length !== (expected ? 1 : 0) || expected && (ids[0] !== expected.id ||
         group.get(ids[0]).sha256Checksum !== expected.sha)) stop('Название изменилось. Обнови каталог.');
     if (plan.mode !== 'device') for (const file of group?.values() || []) files.push(checkedTitleFile(project,file));
+  }
+  if (plan.mode !== 'device') {
+    const revMetas = await listRevisionMeta(op,projectId,plan.mode === 'project' ? undefined : plan.ids[0]);
+    for (const group of revMetas.values()) for (const file of group.values()) files.push(checkedRevisionMetaFile(project,file));
   }
   if (plan.mode === 'project') {
     const infos = (await listProjectMetadata(op,projectId)).get(projectId);
@@ -196,6 +206,11 @@ async function executeDrive(op,plan,resuming) {
     const names = await listTitles(op,projectId,whole ? undefined : plan.ids[0]);
     for (const group of names.values()) for (const file of group.values())
       if (final || planned.get(file.id)?.sha !== file.appProperties.metaSha) stop();
+    if (plan.mode !== 'device') {
+      const revMetas = await listRevisionMeta(op,projectId,whole ? undefined : plan.ids[0]);
+      for (const group of revMetas.values()) for (const file of group.values())
+        if (final || planned.get(file.id)?.sha !== file.appProperties.metaSha) stop();
+    }
     const thumbs = await listProjectThumbs(op,projectId);
     for (const [id,file] of thumbs) if (belongs(plan,file.appProperties.docId) && (final || !planned.has(id))) stop();
   }
@@ -233,12 +248,20 @@ async function commitDevice(db,plan,check) {
       // Array keys sort after every string ID. Delete each service namespace
       // explicitly rather than treating [] as an inclusive high sentinel.
       for (const tag of ['state','draft','outbox','local','folders','project','title','historic-title']) cloud.delete(range([...prefix,[tag]]));
+      for (const tag of ['rev-meta','history-cache','restore','history-copy'])
+        cloud.delete(IDBKeyRange.bound([...prefix,[tag]],[...prefix,[tag,[]]],false,true));
       cloud.delete(IDBKeyRange.bound([...prefix,['resolution']],[...prefix,['resolution',[]]]));
       access('cloud_catalog').delete(range(prefix));
     } else for (const id of plan.ids) {
       cloud.delete(range([...prefix,id]));
       for (const tag of ['state','draft','outbox','local']) cloud.delete([...prefix,[tag],id]);
-      if (mode !== 'device') for (const tag of ['title','historic-title']) cloud.delete([...prefix,[tag],id]);
+      cloud.delete(IDBKeyRange.bound([...prefix,['history-cache',id]],[...prefix,['history-cache',id],[]],false,true));
+      if (mode !== 'device') {
+        for (const tag of ['title','historic-title']) cloud.delete([...prefix,[tag],id]);
+        cloud.delete([...prefix,['restore',id],'']);
+        for (const tag of ['rev-meta','history-copy'])
+          cloud.delete(IDBKeyRange.bound([...prefix,[tag,id]],[...prefix,[tag,id],[]],false,true));
+      }
       if (mode !== 'device') access('cloud_catalog').delete(range([...prefix,id]));
       if (mode === 'detach') cloud.put({clientId,accountId,projectId,docId:['local'],revisionId:id,epoch:plan.epoch});
     }

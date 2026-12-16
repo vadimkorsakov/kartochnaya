@@ -6,6 +6,7 @@ import { icon, node, number, preview, kind, when, distinguish } from './library-
 import { visibleThumbnails } from './visible-thumbnails.mjs';
 import { advice } from './library-feedback.mjs';
 import { createConflictDialog } from './conflict-ui.mjs';
+import { createHistoryDialog } from './history-ui.mjs';
 import { signature } from './linked-local.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -31,6 +32,11 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   let project, lastLocal, images, opening, page = 0, lastQuery, lastGridKey = '', initialized = false;
   const operations = new Map();
   const multi = installBatchActions({grid,host,sync,editor,operations,details});
+  const historyDialog = createHistoryDialog({
+    sync, host, editor, multi, operations,
+    openConflict: row => conflictDialog.open(row),
+  });
+  editor.setHistoryOpener?.(row => historyDialog.open(row));
   document.body.classList.add('unified');
   hub.querySelector('.home-pane-heading p').remove();
   hub.querySelector('.home-pane-heading .eyebrow').remove();
@@ -557,6 +563,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       if (row.outdated && sync.online && !row.busy) item('refresh','Обновить с облака',() => void perform(row,'Обновляем…',async (ctx,signal) => { await sync.updateOutdated(row,signal); }));
       if (row.busy && operations.has(row.key) && !row.local) item('close','Отменить',() => operations.get(row.key)?.abort());
       else if (row.device || sync.online) item('right','Открыть',() => open(row));
+      if (ctx && (row.cloud || row.remote)) item('clock','История версий',() => void historyDialog.open(row));
       if (ctx && !sync.online && navigator.onLine) store('user','Подключить Drive',() => reconnect(ctx));
       if (row.local) {
         const act = value => host[value](row.local);

@@ -1,4 +1,8 @@
 import { titleSync } from './title-sync.mjs';
+import { revisionMetaSync } from './revision-meta-sync.mjs';
+import { buildRevisionTimeline } from './revision-history.mjs';
+import { restoreHistoricalVersion, copyHistoricalVersion } from './revision-restore.mjs';
+import { prepareCloudPreviewResources, substituteCloudFonts } from './editor-session.mjs';
 import { changeStorage, checkProjectRemoval, registerDeletes, releaseTicket } from './lifecycle.mjs';
 import { createCloudLibrary } from './library.mjs';
 import { signature, writeLinked, protectsOriginal, deviceOnlyIds, devicePreferences } from './linked-local.mjs';
@@ -59,6 +63,17 @@ export function workspaceSync(manager,host,editor,update) {
   }
   const connected = ctx => !!ctx && ctx === current && navigator.onLine && ctx.library.connected();
   const titles = titleSync({host,editor,connected,rows,lookup,update,current:() => current});
+  const revMeta = revisionMetaSync({host,connected,lookup,update,current:() => current});
+  const activeHistory = new Map();
+  const historyKey = (p,d,r) => JSON.stringify([p,d,r]);
+  const setHistoryBusy = (p,d,r,on) => {
+    const k = historyKey(p,d,r);
+    const n = activeHistory.get(k) || 0;
+    if (on) activeHistory.set(k,n + 1);
+    else if (n <= 1) activeHistory.delete(k);
+    else activeHistory.set(k,n - 1);
+  };
+  const isHistoryBusy = (p,d,r) => (activeHistory.get(historyKey(p,d,r)) || 0) > 0;
   const pollDelay = ctx => {
     const custom = Number(globalThis.__KARTO_C5_POLL_MS);
     const base = Number.isFinite(custom) && custom > 0 ? custom : (editor.has() ? 30000 : 45000);
@@ -137,6 +152,7 @@ export function workspaceSync(manager,host,editor,update) {
     if (current && (account !== current.account || clientId !== current.clientId)) {
       current.controller.abort();
       clearTimeout(current.titleTimer);
+      clearTimeout(current.revMetaTimer);
       stopPoll(current);
       for (const timer of current.timers.values()) clearTimeout(timer);
       current = null;
@@ -265,6 +281,7 @@ export function workspaceSync(manager,host,editor,update) {
     for (const id of new Set([...localIds,...ctx.projects.keys(),...cached.map(p => p.projectId)])) {
       if (ctx !== current || scan !== ctx.scan) return false;
       await titles.load(ctx,id);
+      await revMeta.load(ctx,id);
       await readProject(ctx,id,false);
       if (!ctx.projects.has(id) && ctx.catalog.get(id)?.some(r => r.cached || r.work)) {
         const prior = cached.find(p => p.projectId === id);
@@ -366,6 +383,17 @@ export function workspaceSync(manager,host,editor,update) {
             await titles.pull(ctx,titleProjects);
             if (ctx === current) update();
           }
+          if (signal.aborted || ctx !== current) return;
+          if (syncResult.removedFiles?.size && ctx.revMeta) {
+            for (const [k,item] of ctx.revMeta)
+              if (item.versions?.some(v => syncResult.removedFiles.has(v.id))) syncResult.changedRevMeta?.add(JSON.parse(k)[0]);
+          }
+          const revMetaProjects = first || syncResult.mode === 'full' ? ctx.projects.keys() :
+            new Set([...(syncResult.changedRevMeta || []),...[...(ctx.revMetaErrors?.keys() || [])].map(k => JSON.parse(k)[0])]);
+          if (first || syncResult.mode === 'full' || revMetaProjects.size) {
+            await revMeta.pull(ctx,revMetaProjects);
+            if (ctx === current) update();
+          }
           if (ctx !== current || epoch !== ctx.connectionEpoch) return;
           ctx.reloadCache = false;
           ctx.syncedEpoch = epoch;
@@ -393,6 +421,7 @@ export function workspaceSync(manager,host,editor,update) {
           schedulePoll(ctx);
           if (resume && epoch === ctx.connectionEpoch && ctx.syncedEpoch === epoch && connected(ctx) && !ctx.syncPaused) {
             titles.schedule(ctx);
+            revMeta.schedule(ctx);
             const now = Date.now();
             for (const row of rows()) {
               const failInfo = ctx.uploadFailures.get(row.key);
@@ -571,6 +600,175 @@ export function workspaceSync(manager,host,editor,update) {
     await readProject(ctx,row.projectId,false);
     update();
   }
+  async function inspectHistory(row,{refreshRemote = false} = {}) {
+    const ctx = current;
+    if (!ctx) throw Error('Аккаунт Google Drive не выбран.');
+    const {projectId,docId} = row;
+    if (refreshRemote && connected(ctx)) {
+      await readProject(ctx,projectId,true);
+      await revMeta.pull(ctx,[projectId],docId).catch(() => {});
+    }
+    const catalogRows = (ctx.catalog.get(projectId) || await ctx.library.readCatalog(projectId))
+      .filter(r => r.docId === docId);
+    const docEpoch = catalogRows.find(r => !r.deleted && r.epoch)?.epoch || row.remote?.epoch || '';
+    const revMetaMap = revMeta.docMetaMap(ctx,projectId,docId,docEpoch);
+    const timeline = buildRevisionTimeline(catalogRows,{revMetaMap});
+    const liveRow = lookup(projectId,docId) || row;
+    const openSession = editor.sessionFor?.(ctx,projectId,docId);
+    const tabState = host.tabSyncState(openSession ? openSession.id : docId);
+    const hasUnsavedEdits = !!(
+      (tabState.open && !tabState.clean) ||
+      liveRow.work?.dirty ||
+      liveRow.work?.pending ||
+      (liveRow.local && (!liveRow.work?.linked || signature(liveRow.local) !== liveRow.work?.digest))
+    );
+    const currentHead = timeline.find(t => t.isCurrent) || null;
+    return {
+      projectId,
+      docId,
+      projectName:name(projectId) || ctx.projects.get(projectId)?.name || 'Проект',
+      docTitle:liveRow.title || currentHead?.title || row.title || 'Без названия',
+      hasCustomName:liveRow.local ? liveRow.local.hasCustomName : !!liveRow.titleState?.title,
+      timeline,
+      currentHead,
+      hasConflict:!!(liveRow.conflict || timeline.some(t => t.isConflictHead || t.conflict)),
+      hasUnsavedEdits,
+      isLinked:!!(liveRow.local || liveRow.work?.linked),
+      online:connected(ctx),
+      openTab:tabState.open,
+    };
+  }
+
+  async function packSnapshotWithDeps({doc,dependencies},project,parentRevisionId = null,mergedRevisionIds = [],restoredFromRevisionId = null) {
+    const deps = dependencies || {fonts:[],shapeCatalogEntries:[],listMarkers:[]};
+    const cover = host.cover(doc);
+    const resources = await prepareCloudPreviewResources({doc:cover,dependencies:deps},new Set());
+    try {
+      return await host.derivatives(await packDocumentPackage({
+        doc,
+        project:{id:project.projectId,name:project.name},
+        fonts:deps.fonts || [],
+        shapeCatalog:shapeSections(deps.shapeCatalogEntries || []),
+        limits:host.limits(),
+        preview:await host.preview(cover),
+        parentRevisionId,
+        mergedRevisionIds,
+        restoredFromRevisionId,
+      }),doc,c => substituteCloudFonts(c,resources.aliases));
+    } finally {
+      resources.dispose();
+    }
+  }
+
+  async function restoreRevision(row,options = {}) {
+    const ctx = current;
+    if (!ctx) throw Error('Аккаунт Google Drive не выбран.');
+    const openSession = editor.sessionFor?.(ctx,row.projectId,row.docId);
+    const tabId = openSession ? openSession.id : row.docId;
+    const project = ctx.projects.get(row.projectId);
+    const remote = (action,sig) => ctx.account.session.withDriveOperation(action,{
+      signal:sig ? AbortSignal.any([ctx.controller.signal,sig]) : ctx.controller.signal,
+    });
+    const packCurrentLocal = async ({doc},parentRevisionId,mergedRevisionIds = []) => {
+      const preview = await host.preview(host.cover(doc));
+      const projName = name(row.projectId) || project?.name || '';
+      return host.derivatives(await packDocumentPackage({
+        doc,project:{id:row.projectId,name:projName},
+        fonts:host.fonts().filter(f => !isSystemFont(f.family)),
+        shapeCatalog:host.shapes(),limits:host.limits(),
+        preview,parentRevisionId,mergedRevisionIds,
+      }),doc);
+    };
+    const exec = async (sessionCtx) => {
+      clearTimeout(ctx.timers.get(row.key));
+      ctx.timers.delete(row.key);
+      const targetProj = ctx.projects.get(row.projectId) || {projectId:row.projectId,name:name(row.projectId) || 'Проект'};
+      const packRestored = (snapshot,parentRev,mergedIds = [],restoredFrom = null) =>
+        packSnapshotWithDeps(snapshot,targetProj,parentRev,mergedIds,restoredFrom);
+      const packCurrent = sessionCtx
+        ? sessionCtx.packDoc
+        : row.local
+          ? packCurrentLocal
+          : (draft,parentRev,mergedIds) => editor.packDraft(draft,parentRev,targetProj,mergedIds);
+      const result = await restoreHistoricalVersion({
+        db:host.db(),
+        scope:ctx,
+        library:ctx.library,
+        remote,
+        check:() => { if (ctx !== current) throw Error('Аккаунт изменился.'); },
+        limits:host.limits(),
+        verifyImage:host.verifyImage,
+        projectId:row.projectId,
+        docId:row.docId,
+        targetRevisionId:options.targetRevisionId,
+        expectedHeadId:options.expectedHeadId,
+        preserveTitle:options.preserveTitle,
+        preserveHasCustomName:options.preserveHasCustomName,
+        saveCurrentFirst:!!options.saveCurrentFirst,
+        packDoc:packRestored,
+        packCurrentDoc:packCurrent,
+        flushCurrent:() => host.tabSyncState(tabId).open ? host.flush(tabId) : Promise.resolve(),
+        applyLocalDoc:async (decoded,headRow,opts) => {
+          const res = await host.applyLinkedCloudUpdate(row.docId,decoded,headRow,ctx,undefined,undefined,opts);
+          if (res?.state) ctx.states.set(row.key,res.state);
+          return res;
+        },
+        applyOpenSession:sessionCtx ? res => sessionCtx.applyResolution(res) : null,
+        onStage:options.onStage,
+        withOpenLock:sessionCtx ? fn => fn() : null,
+        signal:options.signal,
+      });
+      clearTimeout(ctx.timers.get(row.key));
+      ctx.timers.delete(row.key);
+      await readProject(ctx,row.projectId,false);
+      if (connected(ctx)) {
+        await titles.pull(ctx,[row.projectId]).catch(() => {});
+        await revMeta.pull(ctx,[row.projectId],row.docId).catch(() => {});
+      }
+      ctx.conflicts.delete(row.key);
+      ctx.errors.delete(row.key);
+      ctx.uploadFailures.delete(row.key);
+      update();
+      host.refreshStatus();
+      host.storage?.scheduleCache?.();
+      return result;
+    };
+    return openSession ? openSession.withLock(exec) : exec(null);
+  }
+
+  async function copyRevision(row,options = {}) {
+    const ctx = current;
+    if (!ctx) throw Error('Аккаунт Google Drive не выбран.');
+    const project = ctx.projects.get(row.projectId) || {projectId:row.projectId,name:name(row.projectId) || 'Проект'};
+    const remote = (action,sig) => ctx.account.session.withDriveOperation(action,{
+      signal:sig ? AbortSignal.any([ctx.controller.signal,sig]) : ctx.controller.signal,
+    });
+    const result = await copyHistoricalVersion({
+      db:host.db(),
+      scope:ctx,
+      library:ctx.library,
+      remote,
+      check:() => { if (ctx !== current) throw Error('Аккаунт изменился.'); },
+      limits:host.limits(),
+      projectId:row.projectId,
+      docId:row.docId,
+      targetRevisionId:options.targetRevisionId,
+      copyTitle:options.copyTitle,
+      autoUpload:options.autoUpload ?? ctx.auto,
+      project,
+      packDoc:(snapshot,parentRev,mergedIds = []) => packSnapshotWithDeps(snapshot,project,parentRev,mergedIds),
+      createIndependentCopy:(sec,copyTitle,proj,sig,journal) => host.createIndependentCopy(sec,copyTitle,proj,sig,journal),
+      onStage:options.onStage,
+      signal:options.signal,
+    });
+    await readProject(ctx,row.projectId,false);
+    host.finishCopies?.();
+    update();
+    host.refreshStatus();
+    host.storage?.scheduleCache?.();
+    return result;
+  }
+
   async function inspectConflict(row,{refreshRemote = false} = {}) {
     const ctx = current;
     if (!ctx) throw Error('Аккаунт Google Drive не выбран.');
@@ -759,7 +957,13 @@ export function workspaceSync(manager,host,editor,update) {
         for (const id of result.plan.ids) {
           const key = keyFor(projectId,id);
           clearTimeout(ctx.timers.get(key));
-          if (mode !== 'device') ctx.titles.delete(key);
+          if (mode !== 'device') {
+            ctx.titles.delete(key);
+            if (ctx.revMeta) for (const rk of [...ctx.revMeta.keys()]) {
+              const [pid,did] = JSON.parse(rk);
+              if (pid === projectId && did === id) { ctx.revMeta.delete(rk); ctx.revMetaErrors?.delete(rk); }
+            }
+          }
           for (const map of [ctx.titleErrors,ctx.states,ctx.errors,ctx.busy,ctx.timers,ctx.conflicts,ctx.uploadFailures]) map.delete(key);
         }
       });
@@ -791,6 +995,11 @@ export function workspaceSync(manager,host,editor,update) {
     },
     newCardLink,editMetadata,materializeProject,select,changed,refresh,created,write,attach,retry,readProject,
     updateOutdated,inspectConflict,resolveConflict:runResolveConflict,
+    inspectHistory,restoreRevision,copyRevision,
+    updateRevisionMeta:revMeta.updateMeta,
+    retryRevisionMeta:revMeta.retry,
+    refreshRevisionMeta:(projectId,docId) => current ? revMeta.pull(current,[projectId],docId) : Promise.resolve(),
+    setHistoryBusy,isHistoryBusy,
     preferences:() => devicePreferences(host.db()),
     deviceOnlyIds:id => deviceOnlyIds(host.db(),id),
     checkDeletion:(id,docs) => checkProjectRemoval(host.db(),current || {},id,host.projectList().find(p => p.id === id),docs),

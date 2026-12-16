@@ -118,7 +118,7 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
   };
 }
 
-function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles) {
+function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles, changedRevMeta) {
   const folderEvents = [];
   const docGroups = new Map();
   const stopEvents = [];
@@ -142,6 +142,10 @@ function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles) {
       const projId = p.projId;
       if (kind === 'doc-meta' && validId(projId)) {
         changedTitles.add(projId);
+        continue;
+      }
+      if (kind === 'rev-meta' && validId(projId)) {
+        changedRevMeta.add(projId);
         continue;
       }
       if (kind === 'project-meta' && validId(projId)) {
@@ -209,7 +213,7 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
   // Persist follow-up work with each page. A failed list or a reload must
   // not turn a committed cursor into an acknowledgement of that work.
   const reconcileProjects = new Set(initial.reconcileProjects || []);
-  const changedTitles = new Set(), removedFiles = new Set();
+  const changedTitles = new Set(), changedRevMeta = new Set(), removedFiles = new Set();
   let needFolders = !!initial.needFolders;
   let pageId;
   let changeCount = 0;
@@ -223,7 +227,7 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
       const nextToken = meta?.nextPageToken || meta?.newStartPageToken;
       if (!nextToken) throw Error('Нет следующего токена Drive');
 
-      const { folderEvents, docGroups, stopEvents, unknownRemovedIds } = classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles);
+      const { folderEvents, docGroups, stopEvents, unknownRemovedIds } = classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles, changedRevMeta);
       for (const id of unknownRemovedIds) removedFiles.add(id);
       const now = Date.now();
       lastSyncAt = now;
@@ -548,11 +552,11 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
   }
 
   return {
-    mode: 'incremental', changedTitles, removedFiles,
+    mode: 'incremental', changedTitles, changedRevMeta, removedFiles,
     changedProjects,
     changedDocs,
     changeCount,
-    hasChanges: changedProjects.size > 0 || changedDocs.size > 0 || needFolders || reconcileProjects.size > 0,
+    hasChanges: changedProjects.size > 0 || changedDocs.size > 0 || needFolders || reconcileProjects.size > 0 || changedRevMeta.size > 0,
     invalidProjects,
     lastSyncAt,
   };

@@ -23,6 +23,8 @@ const paths = {
   list:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
   grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   sort:'M8 5h13M8 10h10M8 15h7M3 4v16l3-3',
+  shield:'M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z',
+  compare:'M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M14 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5M12 2v20',
 };
 export const icon = key => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
 export function node(tag,text,style) {

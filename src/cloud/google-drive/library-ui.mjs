@@ -124,7 +124,14 @@ export function installLibrary({ manager, host, manage, download }) {
     if (!dialog.open) return;
     if (pickerKey !== key() || (context && manager.get(accountId) !== context.account)) { accounts(); return; }
     if (!context) return;
+    const session = context.library.connected() ? context.account.session : null;
+    const restored = session && session !== context.session;
+    context.session = session;
     controls();
+    if (restored && ['Projects','Current'].includes(screen)) {
+      if (!task) refresh();
+      else if (task.reading) task.rescan = true;
+    }
   }
   function warning() {
     const p = context.project;
@@ -158,8 +165,10 @@ export function installLibrary({ manager, host, manage, download }) {
         status === 'expired' ? 'Срок доступа истёк.' : 'Требуется вход в Google Drive.')+
         ' Доступны только сохранённые данные. ';
       const reconnect = node('button','Подключить Google Drive');
-      reconnect.onclick = ui('Manage').onclick;
-      reconnect.disabled = writing;
+      const {authorization,targetId} = manager.view();
+      if (targetId === accountId && authorization) session.textContent = authorization.message+' ';
+      reconnect.onclick = () => void manager.reconnect(accountId).catch(error => message(error.message,true));
+      reconnect.disabled = writing || !navigator.onLine || !!authorization?.busy || !!context.account.operation;
       session.append(reconnect);
     }
     if (!context.project) return;
@@ -213,7 +222,7 @@ export function installLibrary({ manager, host, manage, download }) {
     try {
       const library = createCloudLibrary({db:host.db(),manager,accountId,signal:controller.signal,
         limits:host.limits(),verifyImage:host.verifyImage});
-      context = {controller,account,library,project,key:JSON.stringify([clientId,id,project?.projectId])};
+      context = {controller,account,library,project,session:library.connected() ? account.session : null,key:JSON.stringify([clientId,id,project?.projectId])};
     } catch { accounts(); message('Хранилище недоступно. Закрой другие вкладки «Карточной» и перезагрузи страницу.',true); return; }
     const name = accountName(account);
     ui('Account').querySelector('span').textContent = name;

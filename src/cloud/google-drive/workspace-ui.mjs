@@ -158,10 +158,18 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   reload.id = 'workspaceRefresh';
   $('#createProjectBtn').before(shortcut,reload);
   const side = $('.home-sidebar-bottom');
+  function reconnect(ctx) {
+    if (ctx === sync.context) void manager.reconnect(ctx.accountId).catch(error => host.notify(error.message));
+  }
   function status(rows) {
     const ctx = sync.context;
+    const {authorization,targetId} = manager.view();
+    const auth = ctx && targetId === ctx.accountId && authorization;
+    const permission = ctx?.connectionCode === 'insufficient_permissions';
+    const expired = ctx?.account.session.view().status === 'expired';
     const text = !ctx ? 'Локальный режим' : !navigator.onLine ? 'Нет интернета' :
-      !sync.online ? 'Нужен вход в Google' : ctx.loading ? 'Синхронизация…' : ctx.connectionError ? 'Drive недоступен' : 'Drive подключён';
+      auth?.busy ? 'Восстанавливаем подключение…' : expired ? 'Срок доступа истёк' :
+      !sync.online ? 'Нужен вход в Google' : permission ? 'Недостаточно разрешений' : ctx.loading ? 'Синхронизация…' : ctx.connectionError ? 'Drive недоступен' : 'Drive подключён';
     const pending = rows.filter(r => r.pending).length, issues = rows.filter(r => r.attention).length;
     const summary = text+(ctx ? ' · '+ctx.account.name : '')+(pending ? ' · Ждут отправки — '+pending : '')+
       (issues ? ' · Требуют внимания — '+issues : '');
@@ -186,15 +194,21 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     filter.hidden = !ctx;
     notice.replaceChildren();
     const unfinished = ctx?.removals?.find(p=>p.mode !== 'delete');
+    const authMessage = navigator.onLine && auth && (auth.busy || auth.status === 'error') && auth.message;
     const message = removing ? 'Проверяем данные и выполняем удаление…' :
-      unfinished ? 'Удаление «'+unfinished.title+'» не завершено. Локальные данные сохранены.' : ctx?.warning || (!navigator.onLine ? 'Нет сети. Можно работать с документами на устройстве.' :
+      unfinished ? 'Удаление «'+unfinished.title+'» не завершено. Локальные данные сохранены.' :
+      [authMessage,ctx?.warning].filter(Boolean).join(' ') || (!navigator.onLine ? 'Нет сети. Можно работать с документами на устройстве.' :
       ctx && !sync.online ? 'Подключи Google Drive для синхронизации.' : ctx?.loading ? 'Обновляем список…' : '');
     notice.hidden = !message;
     if (message) {
       notice.append(node('span',message));
       if (unfinished && sync.online && !removing)
         notice.append(button('refresh','Продолжить удаление',() => remove({...unfinished,resume:unfinished})));
-      if (navigator.onLine && !sync.online) notice.append(button('user','Войти',() => host.show('settings')));
+      if (ctx && navigator.onLine && (!sync.online || permission)) {
+        const retry = button('user','Восстановить подключение',() => reconnect(ctx));
+        retry.disabled = !!authorization?.busy || !!ctx.account.operation;
+        notice.append(retry);
+      }
     }
   }
 
@@ -246,6 +260,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       opening?.abort();
       opening = controller;
     }
+    const epoch = ctx.connectionEpoch;
     const signal = AbortSignal.any([ctx.controller.signal,controller.signal]);
     host.dismissNotice();
     ctx.busy.set(row.key,task);
@@ -256,7 +271,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       if (!signal.aborted) await sync.readProject(ctx,row.projectId,false);
       storage.schedule();
     } catch (error) {
-      if (!signal.aborted) {
+      if (!signal.aborted && epoch === ctx.connectionEpoch) {
         ctx.errors.set(row.key,advice(error));
         host.notify(advice(error));
       }
@@ -542,7 +557,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       if (row.outdated && sync.online && !row.busy) item('refresh','Обновить с облака',() => void perform(row,'Обновляем…',async (ctx,signal) => { await sync.updateOutdated(row,signal); }));
       if (row.busy && operations.has(row.key) && !row.local) item('close','Отменить',() => operations.get(row.key)?.abort());
       else if (row.device || sync.online) item('right','Открыть',() => open(row));
-      if (ctx && !sync.online && navigator.onLine) store('user','Подключить Drive',() => host.show('settings'));
+      if (ctx && !sync.online && navigator.onLine) store('user','Подключить Drive',() => reconnect(ctx));
       if (row.local) {
         const act = value => host[value](row.local);
         if (row.docType === 'template') item('plus','Создать карточку',() => act('card'));

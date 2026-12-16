@@ -294,7 +294,8 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         },
         changed() {
           if (!valid()) { void host.close(id); return; }
-          if (connected() && !session.online) { error = null; schedule(); }
+          if (connected() && (!session.online || session.grant !== account.session)) schedule();
+          session.grant = account.session;
           session.online = connected();
           render();
         },
@@ -451,7 +452,10 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         clearTimeout(timer);
         if (transfer || !connected() || !work.state.dirty || work.state.conflict) return transfer;
         error = null;
-        transfer = work.send(pack).catch(reason => { error = reason; }).finally(() => {
+        const grant = account.session, generation = grant.view().generation;
+        transfer = work.send(pack).catch(reason => {
+          if (grant === account.session && generation === grant.view().generation) error = reason;
+        }).finally(() => {
           transfer = null;
           if (!connected()) error = null;
           host.storage.publish(row,work.state,false);

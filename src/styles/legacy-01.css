@@ -2792,7 +2792,7 @@ html,body{background:#1e1f27!important;}
 .ws-settings h3{border-top:1px solid #474554;margin:16px 0 6px;padding-top:16px;font-size:14px}
 .ws-settings .btn{min-height:44px;white-space:normal}
 .ws-settings select{max-width:100%}
-.ws-notice{margin:0 0 14px;min-height:36px;font-size:13px;justify-content:space-between}
+.ws-notice{flex-wrap:wrap;margin:0 0 14px;min-height:36px;font-size:13px;justify-content:space-between}
 .ws-pages{justify-content:center;margin:18px auto 44px}
 .ws-pages button,.ws-notice button,.unified .empty-state button{
  background:#343141;color:white;border:1px solid #514865;padding:9px;border-radius:9px;min-height:42px

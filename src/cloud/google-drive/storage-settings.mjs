@@ -46,7 +46,7 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
   limit.add(new Option('Другой…','custom'));
   const custom = el('#customLimit input');
   const chosen = ()=>limit.value==='custom' ? custom.valueAsNumber : +limit.value;
-  let timer, running = false, last = '', context, online;
+  let timer, running = false, last = '', context, epoch, synced;
   const visible = ()=>!!panel.getClientRects().length;
   function restore() {
     const prefs = read();
@@ -189,7 +189,8 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
   async function cleanup(manual) {
     if (running) return;
     const ctx = sync.context, prefs = read(), budget = manual ? 0 : prefs.mb*1e6;
-    if (!manual && (!ctx || !prefs.auto || !budget || !sync.online)) return;
+    const connection = ctx?.connectionEpoch;
+    if (!manual && (!ctx || !prefs.auto || !budget || !sync.online || ctx.syncedEpoch !== connection || ctx.syncPaused)) return;
     running = true;
     clear.disabled = true;
     try {
@@ -204,7 +205,7 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
       if (ctx!==sync.context || !ctx) return;
       const allowed = ()=>{
         const current = read();
-        return ctx===sync.context && sync.online && (manual || current.auto && current.mb===prefs.mb);
+        return ctx===sync.context && ctx.connectionEpoch===connection && sync.online && (manual || !ctx.syncPaused && current.auto && current.mb===prefs.mb);
       };
       const job = {mode:'cache',label:'Очистка кэша',total:s.candidates.length,success:0,skips:[],failed:[]};
       const changed = new Set();
@@ -253,8 +254,9 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
   document.addEventListener('karto-workspace-ready',schedule,{once:true});
   window.addEventListener('online',schedule);
   return {schedule,changed(){
-    if (context!==sync.context || online!==sync.online) {
-      online = sync.online;
+    if (context!==sync.context || epoch!==sync.context?.connectionEpoch || synced!==sync.context?.syncedEpoch) {
+      epoch = sync.context?.connectionEpoch;
+      synced = sync.context?.syncedEpoch;
       context = sync.context;
       last = '';
       dialog.close('no');

@@ -64,6 +64,7 @@ export function titleSync({host,editor,connected,rows,lookup,update,current}) {
   function drain(ctx) {
     ctx.titleTimer = null;
     if (!connected(ctx) || ctx.removing || !host.canWrite()) return;
+    const epoch = ctx.connectionEpoch;
     let started = false;
     for (const [key,intent] of ctx.titles) {
       if (ctx.titleSending.size >= 2) break;
@@ -80,7 +81,7 @@ export function titleSync({host,editor,connected,rows,lookup,update,current}) {
         prior = await commit(ctx,row,prior,next);
         return prior;
       })).catch(error => {
-        if (ctx.titles.get(key)?.version === prior.version) ctx.titleErrors.set(key,advice(error));
+        if (epoch === ctx.connectionEpoch && ctx.titles.get(key)?.version === prior.version) ctx.titleErrors.set(key,advice(error));
       }).finally(() => {
         ctx.titleSending.delete(key);
         if (ctx === current()) { update(); schedule(ctx); }
@@ -90,8 +91,10 @@ export function titleSync({host,editor,connected,rows,lookup,update,current}) {
   }
 
   async function pull(ctx,ids) {
+    const connection = ctx.connectionEpoch;
     const docs = new Map(rows().filter(r => relevant(ctx,r)).map(r => [r.key,r]));
     for (const id of ids) {
+      if (connection !== ctx.connectionEpoch) return;
       const project = ctx.projects.get(id);
       if (!project || project.retired || project.missingRemote || ctx.foreign.has(id)) continue;
       const groups = await ctx.library.titleOperation(op => listTitles(op,id));
@@ -100,18 +103,20 @@ export function titleSync({host,editor,connected,rows,lookup,update,current}) {
         if (pid === id && (value.base?.length || value.pending) && !groups.has(docId)) groups.set(docId,new Map());
       }
       for (const [docId,files] of groups) {
+        if (connection !== ctx.connectionEpoch) return;
         const key = keyFor(id,docId), row = docs.get(key), old = ctx.titles.get(key);
         if (!row || ctx.titleSending.has(key) || ctx.removing) continue;
         const epoch = row.remote.epoch || '', prior = old?.epoch === epoch ? old : undefined;
         try {
           const versions = await ctx.library.titleOperation(op => readTitles(op,project,row.remote,files,prior));
+          if (connection !== ctx.connectionEpoch) return;
           const next = reconcileTitles(prior,versions,epoch);
           if (!versions.length && !prior) continue;
           if (JSON.stringify(next) !== JSON.stringify(old) || row.local && next.title && row.local.title !== next.title)
             await commit(ctx,row,old,next);
           ctx.titleErrors.delete(key);
         } catch (error) {
-          if (ctx.titles.get(key)?.version === old?.version) ctx.titleErrors.set(key,advice(error));
+          if (connection === ctx.connectionEpoch && ctx.titles.get(key)?.version === old?.version) ctx.titleErrors.set(key,advice(error));
         }
       }
     }

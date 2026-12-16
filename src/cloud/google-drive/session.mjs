@@ -19,14 +19,14 @@ export function driveEndpoint(value, method = 'GET') {
   return url.href;
 }
 
-// Tokens and account data live only in this closure. No background OAuth/refresh.
-export function createDriveSession({ load = loadGoogleIdentity, request = globalThis.fetch.bind(globalThis), online = () => navigator.onLine, supported = () => location.protocol === 'https:' || (location.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)), changed = () => {}, expectedId = null, validateEndpoint = driveEndpoint } = {}) {
+// Access tokens live only in this closure. No background OAuth/refresh.
+export function createDriveSession({ load = loadGoogleIdentity, request = globalThis.fetch.bind(globalThis), online = () => navigator.onLine, supported = () => location.protocol === 'https:' || (location.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)), changed = () => {}, expectedId = null, loginHint, validateEndpoint = driveEndpoint } = {}) {
   let clientId = '', oauth = null, token = null, expiresAt = 0;
   let state = { status: 'unconfigured', message: 'Не настроен Client ID.', account: '' };
   let generation = 0, deadline, expiry, abort;
   const operations = new Set();
   const busy = () => ['preparing', 'authorizing', 'checking'].includes(state.status);
-  const emit = (status, message, account = '', accountId = '') => { state = { status, message, account, accountId }; changed(view()); };
+  const emit = (status, message, account = '', accountId = '', email) => { state = { status, message, account, accountId, email }; changed(view()); };
   function clear() {
     generation++; clearTimeout(deadline); clearTimeout(expiry); abort?.abort(); abort = null;
     for (const controller of operations) controller.abort();
@@ -57,15 +57,16 @@ export function createDriveSession({ load = loadGoogleIdentity, request = global
     clear(); const run = generation;
     emit('authorizing', 'Ожидаем разрешение в окне Google…');
     deadline = setTimeout(() => { if (run === generation) fail('Время ожидания Google истекло. Подключи повторно.'); }, 120000);
-    const onError = error => { if (run === generation) fail(messages[error?.type || error?.error] || 'Ошибка подключения к Google. Проверь Client ID, интернет и настройки OAuth.'); };
+    const onError = error => { if (run === generation && state.status === 'authorizing') fail(messages[error?.type || error?.error] || 'Ошибка подключения к Google. Проверь Client ID, интернет и настройки OAuth.'); };
     try {
       const client = oauth.initTokenClient({
         client_id: clientId, scope: DRIVE_SCOPE, include_granted_scopes: false,
+        ...(expectedId && loginHint ? { login_hint: loginHint } : {}),
         error_callback: onError,
         callback: response => { void verify(response, run); },
       });
-      // Synchronous call from the click handler; no await or promise before popup.
-      client.requestAccessToken({ prompt: 'select_account' });
+      // Called only from an explicit action with user activation.
+      client.requestAccessToken({ prompt: expectedId ? '' : 'select_account' });
     } catch (error) { onError(error); }
   }
   async function verify(response, run) {
@@ -103,12 +104,13 @@ export function createDriveSession({ load = loadGoogleIdentity, request = global
       if (typeof user.permissionId !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(user.permissionId)) { fail('Google не подтвердил устойчивый ID аккаунта. Подключи повторно.'); return; }
       if (expectedId && user.permissionId !== expectedId) { fail('Выбран другой Google-аккаунт. Исходная запись сохранена. Выбери нужный аккаунт или добавь другой отдельно.'); return; }
       const account = typeof user.displayName === 'string' && user.displayName || typeof user.emailAddress === 'string' && user.emailAddress || '';
-      emit('connected', 'Google Drive подключён' + (account ? ' — ' + account : '') + '.', account, user.permissionId);
+      emit('connected', 'Google Drive подключён' + (account ? ' — ' + account : '') + '.', account, user.permissionId, user.emailAddress);
     } catch { if (run === generation) fail(online() ? 'Ошибка сети при проверке Google Drive. Подключи повторно.' : 'Отсутствует интернет. Локальные проекты и ZIP доступны.', online() ? 'error' : 'offline'); }
   }
   function expire() { if (token) fail('Срок доступа истёк. Подключи Google Drive повторно.', 'expired'); }
   function networkChanged() {
-    if (!online() && token && state.accountId && ['connected','offline'].includes(state.status)) {
+    if (!online() && ['offline','expired'].includes(state.status)) return;
+    if (!online() && token && state.accountId && state.status === 'connected') {
       // Preserve only an already verified, still expiring in-memory grant.
       // Abort the current generation. Never revive a login in progress.
       generation++;

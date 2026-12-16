@@ -156,3 +156,25 @@ test('batch reservation never invalidates a transferred restore lease; explicit 
   lease.release(); assert.equal(lease.signal.aborted, true); assert.equal(h.manager.view().message, '');
   const reservation = h.manager.reserveUpload('B', signal); reservation.check(); reservation.release(); assert.equal(h.manager.get('B').operation, null);
 });
+
+test('C6: only a matching Client ID can reuse an email hint, never a display name or Drive ID',async t=>{
+  const h = harness(t);
+  await h.connect('A');
+  const [record] = JSON.parse(h.values.get(ACCOUNTS_KEY));
+  const attempts = [];
+  const manager = createDriveAccounts({storage:h.storage, sessionFactory:opts=>createDriveSession({
+    ...opts,online:()=>true,supported:()=>true,
+    load:async()=>({initTokenClient(config){return {requestAccessToken(options){
+      attempts.push([config.client_id,config.login_hint,options.prompt]);
+    }};}}),
+  })});
+  t.after(()=>manager.close());
+  for (const [clientId,hint] of [[ID,undefined],[ID,'person@example.invalid'],['other.apps.googleusercontent.com','person@example.invalid']]) {
+    h.values.set(ACCOUNTS_KEY,JSON.stringify([{...record,clientId,loginHint:hint}]));
+    manager.reload();
+    await manager.authorize('A');
+    manager.authorize('A');
+    await manager.reconnect('A');
+  }
+  assert.deepEqual(attempts,[[ID,undefined,''],[ID,'person@example.invalid',''],[ID,undefined,'']]);
+});

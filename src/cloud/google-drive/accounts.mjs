@@ -4,6 +4,10 @@ import { createDriveClient, prepareDriveBackup } from './client.mjs';
 export const ACCOUNTS_KEY = 'kartochnaya-cloud-accounts-v1';
 const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id);
 
+// Drive permissionId is not an OpenID subject. Only use the email from a
+// verified about.user response as a hint, never as proof of the identity.
+const emailHint = value => typeof value === 'string' && value.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(value) ? value : undefined;
+
 // Durable metadata only. Each runtime record owns its client, session and operation.
 export function createDriveAccounts({ storage, sessionFactory = createDriveSession, clientFactory = createDriveClient, prepareBackup = prepareDriveBackup, changed = () => {} } = {}) {
   const accounts = new Map();
@@ -52,9 +56,9 @@ export function createDriveAccounts({ storage, sessionFactory = createDriveSessi
     return { bytes, signal: lease.controller.signal, check: () => checkArchive(lease), release: () => { if (archive === lease) { lease.transferred = false; clearArchive(); } } };
   }
   function persist() {
-    storage.setItem(ACCOUNTS_KEY, JSON.stringify([...accounts.values()].map(a => ({ provider: 'google-drive', id: a.id, name: a.name, clientId }))));
+    storage.setItem(ACCOUNTS_KEY, JSON.stringify([...accounts.values()].map(a => ({ provider: 'google-drive', id: a.id, name: a.name, clientId, loginHint: a.loginHint }))));
   }
-  function makeSession(id = null, callback = notify) { const session = sessionFactory({ validateEndpoint: documentDriveEndpoint, expectedId: id, changed: callback }); session.configure(clientId); return session; }
+  function makeSession(id = null, callback = notify) { const session = sessionFactory({ validateEndpoint: documentDriveEndpoint, expectedId: id, loginHint: accounts.get(id)?.loginHint, changed: callback }); session.configure(clientId); return session; }
   function record(id, name) {
     const a = { provider: 'google-drive', id, name, session: null, client: clientFactory(), operation: null, result: '', verified: null };
     a.session = makeSession(id, () => {
@@ -75,6 +79,7 @@ export function createDriveAccounts({ storage, sessionFactory = createDriveSessi
       if (row?.provider !== 'google-drive' || !validId(row.id) || typeof row.name !== 'string') continue;
       ids.add(row.id);
       if (!accounts.has(row.id)) accounts.set(row.id, record(row.id, row.name.slice(0, 512)));
+      accounts.get(row.id).loginHint = row.clientId === clientId ? emailHint(row.loginHint) : undefined;
     }
     for (const id of accounts.keys()) if (!ids.has(id)) { disconnect(id); accounts.delete(id); }
     notify();
@@ -85,11 +90,23 @@ export function createDriveAccounts({ storage, sessionFactory = createDriveSessi
     cancelAuthorization();
     for (const a of accounts.values()) disconnect(a.id);
     clientId = value;
-    for (const a of accounts.values()) a.session.configure(clientId);
+    for (const a of accounts.values()) { a.loginHint = undefined; a.session.configure(clientId); }
     persist(); notify();
   }
   function cancelAuthorization() { const old = candidate; candidate = null; targetId = null; old?.disconnect(); }
+  // A slow GIS script may outlive the click. Leave the same button ready
+  // for another gesture instead of trying to open a background popup.
+  async function reconnect(id) {
+    if (!id || candidate?.view().busy || accounts.get(id)?.operation) return;
+    const preparing = authorize(id);
+    const pending = candidate;
+    if (!preparing) return;
+    await preparing;
+    if (pending && pending === candidate && pending.view().status === 'disconnected' &&
+        pending.view().ready && globalThis.navigator?.userActivation?.isActive) pending.connect();
+  }
   function authorize(id = null) {
+    if (candidate?.view().busy) return;
     message = '';
     if (id && accounts.get(id)?.operation) throw Error('Дождись завершения операции аккаунта.');
     if (id && !accounts.has(id)) throw Error('Аккаунт удалён из списка.');
@@ -102,12 +119,19 @@ export function createDriveAccounts({ storage, sessionFactory = createDriveSessi
         if (candidate === pending && pending?.view().status === 'connected') {
           const session = candidate, view = session.view(), existing = accounts.get(view.accountId);
           // Duplicate additions leave the existing live session and operations intact.
-          if (existing && !id) { if (archive?.account === existing) clearArchive(); cancelAuthorization(); existing.result = 'Этот аккаунт уже добавлен. Используй его строку для подключения.'; notify(); return; }
+          if (existing && (existing.operation || !id && existing.session.view().status === 'connected')) {
+            if (archive?.account === existing) clearArchive();
+            cancelAuthorization();
+            if (!existing.operation) existing.result = 'Этот аккаунт уже подключён.';
+            notify();
+            return;
+          }
           const a = existing || record(view.accountId, view.account);
-          const previous = a.session, previousName = a.name;
+          const previous = a.session, previousName = a.name, previousHint = a.loginHint;
+          a.loginHint = emailHint(view.email);
           a.name = view.account; a.session = session; accounts.set(a.id, a);
           try { persist(); }
-          catch { a.session = previous; a.name = previousName; if (!existing) accounts.delete(a.id); message = 'Не удалось сохранить список аккаунтов. Разреши локальное хранилище и подключи повторно.'; cancelAuthorization(); notify(); return; }
+          catch { a.session = previous; a.name = previousName; a.loginHint = previousHint; if (!existing) accounts.delete(a.id); message = 'Не удалось сохранить список аккаунтов. Разреши локальное хранилище и подключи повторно.'; cancelAuthorization(); notify(); return; }
           owner = a; candidate = null; targetId = null; previous.disconnect(); a.client.reset(); a.verified = null; a.result = '';
         }
         notify();
@@ -185,7 +209,7 @@ export function createDriveAccounts({ storage, sessionFactory = createDriveSessi
     } catch (error) { for (const { a } of reservations) a.result = 'Общий ZIP не создан: ' + error.message; throw error; }
     finally { backup = null; for (const { a } of reservations) a.operation = null; batch = false; notify(); }
   }
-  return { reserveUpload, clearArchive, checkArchive, downloadArchive, takeArchive, reload, configure, authorize, cancelAuthorization, disconnect, remove, task, createCopies,
+  return { reserveUpload, clearArchive, checkArchive, downloadArchive, takeArchive, reload, configure, authorize, reconnect, cancelAuthorization, disconnect, remove, task, createCopies,
     list: () => [...accounts.values()], get: id => accounts.get(id),
     view: () => ({ clientId, batch, message: message || invalidationMessage, authorization: candidate?.view() || null, targetId }),
     networkChanged() { candidate?.networkChanged(); for (const a of accounts.values()) a.session.networkChanged(); notify(); },

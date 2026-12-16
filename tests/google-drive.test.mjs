@@ -120,3 +120,36 @@ test('C4: an offline interval suspends verified grants, disconnect prevents revi
   session.networkChanged();
   assert.equal(session.view().status,'disconnected');
 });
+
+test('C6: suspended timers, offline expiry and late 401 cannot revive or invalidate a newer grant',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:10000});
+  let online = true, client, release, calls = 0;
+  const session = createDriveSession({supported:()=>true,online:()=>online,
+    load:async()=>({initTokenClient(config){client=config;return {requestAccessToken(){calls++;}};}}),
+    request:async url=>url.includes('/about?') ? Response.json({user:{permissionId:'original'}}) :
+      new Promise(resolve=>{release=resolve;})});
+  t.after(()=>session.disconnect());
+  session.configure('test.apps.googleusercontent.com');
+  await session.prepare();
+  session.connect();
+  client.callback(response({expires_in:30}));
+  await tick();
+  const old = session.withDriveOperation(op=>op.request('https://www.googleapis.com/drive/v3/files'));
+  const stopped = assert.rejects(old,/прервана/);
+  online=false;
+  session.networkChanged();
+  await stopped;
+  t.mock.timers.tick(31000);
+  session.checkExpiry();
+  online=true;
+  session.networkChanged();
+  assert.equal(session.view().status,'expired');
+  assert.equal(calls,1);
+  session.connect();
+  client.callback(response());
+  await tick();
+  release(new Response(null,{status:401}));
+  await tick();
+  assert.equal(session.view().status,'connected');
+  assert.equal(calls,2);
+});

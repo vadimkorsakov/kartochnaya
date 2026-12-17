@@ -216,7 +216,12 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
       }
       if (!job.finished && job.mode !== 'delete') item.append(button('Остановить после текущего',() => { job.cancelled = true; renderTasks(); }));
       else if (job.finished) {
-        if (!job.retried && job.failed.some(f=>!f.partial) && job.context === sync.context) item.append(button('Повторить ошибки',() => {
+        if (!job.retried && job.onRetry && job.failed.length && job.context === sync.context) item.append(button('Повторить ошибки', () => {
+          center.close();
+          job.retried = true;
+          void job.onRetry();
+        }));
+        else if (!job.retried && job.failed.some(f=>!f.partial) && job.context === sync.context) item.append(button('Повторить ошибки',() => {
           center.close();
           const keys = new Set(job.failed.filter(f=>!f.partial).map(f => f.key));
           const retry = sync.rows().filter(r=>keys.has(r.key));

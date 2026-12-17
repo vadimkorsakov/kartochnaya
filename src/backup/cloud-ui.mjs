@@ -2,7 +2,7 @@ import { modal, pager } from './dialog.mjs';
 import { createCloudCoordinator, STATES } from './cloud-coordinator.mjs';
 import { readPreferences } from './archive.mjs';
 
-export function installCloudBackupUI({ snapshot, download, assertAvailable }) {
+export function installCloudBackupUI({ snapshot, download, assertAvailable, preflightBackup }) {
   const providers = [];
   const button = document.createElement('button'); button.type = 'button'; button.id = 'createBackups'; button.className = 'btn btn-primary'; button.textContent = 'Создать резервные копии';
   document.querySelector('#homeDataPane .home-pane-heading').append(button);
@@ -54,7 +54,18 @@ export function installCloudBackupUI({ snapshot, download, assertAvailable }) {
   };
   find('cloudStart').onclick = async () => {
     saveNotice = '';
-    try { await coordinator.run([...find('cloudRecipients').querySelectorAll('input:checked')].map(c => c.value)); }
+    try {
+      const pre = preflightBackup ? await preflightBackup({ selectedIds: null }) : { ok: true };
+      if (pre && pre.ok === false) {
+        find('cloudStatus').textContent = pre.reason || 'Создание резервной копии отменено.';
+        return;
+      }
+      await coordinator.run([...find('cloudRecipients').querySelectorAll('input:checked')].map(c => c.value));
+      if (pre?.partial) {
+        saveNotice = `Неполная локальная копия (без нескачанных облачных ресурсов: ${pre.missingResources || 0}, шрифтов: ${pre.missingFonts || 0}).`;
+        render();
+      }
+    }
     catch (error) { find('cloudStatus').textContent = error.message; }
   };
   find('cloudSave').onclick = () => {

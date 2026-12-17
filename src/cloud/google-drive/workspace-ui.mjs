@@ -7,6 +7,7 @@ import { visibleThumbnails } from './visible-thumbnails.mjs';
 import { advice } from './library-feedback.mjs';
 import { createConflictDialog } from './conflict-ui.mjs';
 import { createHistoryDialog } from './history-ui.mjs';
+import { createResourcesUI } from './resources-ui.mjs';
 import { signature } from './linked-local.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -119,9 +120,10 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   const settings = node('section',null,'home-tool-card ws-settings');
   settings.innerHTML = '<h2>Хранение документов</h2><p role="status"></p><div class="ws-account"><select id="workspaceAccount" aria-label="Аккаунт для документов"></select></div>'+
     '<label><input id="workspaceAuto" type="checkbox"> Сохранять новые документы в Google Drive</label>'+
-    '<p>Сначала сохраняем на устройстве. Уже созданные документы можно подключить из меню каждой карточки. Изменения синхронизируются между устройствами; при расхождении версий можно сравнить макеты и выбрать нужный.</p>';
+    '<label><input id="workspaceAutoResources" type="checkbox"> Сохранять новые ресурсы проектов в Google Drive</label>'+
+    '<p>Сначала сохраняем на устройстве. Уже созданные документы и ресурсы можно подключить в библиотеке. Изменения синхронизируются между устройствами; при расхождении версий можно сравнить варианты.</p>';
   $('#homeSettingsContent').before(settings);
-  const account = $('#workspaceAccount'), auto = $('#workspaceAuto');
+  const account = $('#workspaceAccount'), auto = $('#workspaceAuto'), autoResources = $('#workspaceAutoResources');
   const access = button('user','Подключить Google Drive',() => {
     const before = new Set(manager.list().filter(a => a.session.view().status === 'connected'));
     manage(access,() => {
@@ -146,7 +148,12 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       await sync.attach(docs,false);
   },'btn btn-outline');
   batch.id = 'workspaceBatch';
-  settings.append(batch,node('h3','Независимые копии'),node('p','Переноси документы между проектами без синхронизации с оригиналами.'),opener);
+  const batchResources = button('cloud','Сохранить ресурсы проекта',() => {
+    const id = host.current();
+    if (id) void host.resourcesUI?.uploadProjectResourcesWithConfirm(id);
+  },'btn btn-outline');
+  batchResources.id = 'workspaceBatchResources';
+  settings.append(batch,batchResources,node('h3','Независимые копии'),node('p','Переноси документы между проектами без синхронизации с оригиналами.'),opener);
   const storage = storageSettings({settings,host,sync,multi,editor,operations,update});
   sync.scheduleCache = storage.schedule;
   const localName = () => sync.projects().find(p => p.id === host.current())?.name;
@@ -159,6 +166,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     sync.select(account.value);
   };
   auto.onchange = () => sync.select(account.value,auto.checked);
+  autoResources.onchange = () => sync.setAutoResources(autoResources.checked);
   const shortcut = button('cloud','Хранение',() => host.show('settings'),'btn btn-outline ws-shortcut');
   const reload = button('refresh','Обновить',() => sync.refresh(true,true),'btn btn-outline ws-refresh');
   reload.id = 'workspaceRefresh';
@@ -192,8 +200,13 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     access.querySelector('span').textContent = manager.list().length ? 'Управление аккаунтами' : 'Подключить Google Drive';
     auto.checked = !!ctx?.auto;
     auto.disabled = !ctx || !sync.online && !auto.checked;
+    autoResources.checked = !!ctx?.autoResources;
+    autoResources.disabled = !ctx || !sync.online && !autoResources.checked;
     batch.hidden = !ctx || !rows.some(r => r.local && r.projectId === host.current() && !r.linked && !r.remote);
     batch.querySelector('span').textContent = 'Сохранить в Drive · '+localName();
+    const curLocal = host.projectList().find(p => p.id === host.current());
+    batchResources.hidden = !ctx || !curLocal?.resources?.length;
+    batchResources.querySelector('span').textContent = 'Сохранить ресурсы · '+localName();
     shortcut.querySelector('span').textContent = ctx ? ctx.account.name : 'Хранение';
     shortcut.title = summary+' · Настройки хранения';
     shortcut.setAttribute('aria-label',shortcut.title);
@@ -262,7 +275,12 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     }
     if (host.home()) host.render();
     else host.refreshStatus();
+    if (!document.querySelector('#fontDialog')?.classList.contains('hidden')) host.fontsUI?.renderFonts();
   }
+  const resModule = createResourcesUI({ host, sync, multi, editor, menu, button, grid, search, sort, filter, update });
+  host.resourcesUI = resModule.resourcesUI;
+  host.fontsUI = resModule.fontsUI;
+  host.preflightBackup = resModule.preflightBackup;
 
   async function perform(row,task,action) {
     const ctx = sync.context;
@@ -834,6 +852,8 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       pages.replaceChildren();
       return;
     }
+    resModule.resourcesUI.clearSelection(true);
+    for (const b of $('#libraryViewControls').querySelectorAll('[data-library-view]')) b.hidden = false;
     const options = {query:search.value,sort:sort.value,storage:filter.value,project,type};
     const token = JSON.stringify(options);
     if (token !== lastQuery) { page = 0; lastQuery = token; }

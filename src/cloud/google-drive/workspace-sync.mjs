@@ -1,5 +1,7 @@
 import { titleSync } from './title-sync.mjs';
 import { revisionMetaSync } from './revision-meta-sync.mjs';
+import { resourceSync } from './resource-sync.mjs';
+import { fontSync } from './font-sync.mjs';
 import { buildRevisionTimeline } from './revision-history.mjs';
 import { restoreHistoricalVersion, copyHistoricalVersion } from './revision-restore.mjs';
 import { prepareCloudPreviewResources, substituteCloudFonts } from './editor-session.mjs';
@@ -61,9 +63,11 @@ export function workspaceSync(manager,host,editor,update) {
     const local = host.localDocs().find(d=>d.id === docId && d.projectId === projectId);
     return unifiedRows(local ? [local] : [],current,[indexes.get(versions)?.get(docId) || []])[0];
   }
-  const connected = ctx => !!ctx && ctx === current && navigator.onLine && ctx.library.connected();
+  const connected = ctx => !!ctx && ctx === current && globalThis.navigator?.onLine !== false && ctx.library.connected();
   const titles = titleSync({host,editor,connected,rows,lookup,update,current:() => current});
   const revMeta = revisionMetaSync({host,connected,lookup,update,current:() => current});
+  const resources = resourceSync({host,connected,update,current:() => current});
+  const fonts = fontSync({host,connected,update,current:() => current});
   const activeHistory = new Map();
   const historyKey = (p,d,r) => JSON.stringify([p,d,r]);
   const setHistoryBusy = (p,d,r,on) => {
@@ -144,23 +148,33 @@ export function workspaceSync(manager,host,editor,update) {
     }, pollDelay(ctx));
   }
 
-  function select(accountId,auto = false) {
+  function select(accountId,auto = false,extras = {}) {
     const clientId = manager.view().clientId;
     if (accountId && !manager.get(accountId)) return;
-    try { localStorage.setItem(preference,JSON.stringify({clientId,accountId,auto})); }
+    const autoResources = extras.autoResources !== undefined ? !!extras.autoResources : !!choice.autoResources;
+    const autoFonts = extras.autoFonts !== undefined ? !!extras.autoFonts : !!choice.autoFonts;
+    try { localStorage.setItem(preference,JSON.stringify({clientId,accountId,auto,autoResources,autoFonts})); }
     catch { host.notify('Не удалось сохранить выбор аккаунта.'); return; }
-    choice = {clientId,accountId,auto};
+    choice = {clientId,accountId,auto,autoResources,autoFonts};
     changed();
+  }
+  function setAutoResources(enabled) {
+    select(choice.accountId || '',choice.auto === true,{autoResources:!!enabled});
+  }
+  function setAutoFonts(enabled) {
+    select(choice.accountId || '',choice.auto === true,{autoFonts:!!enabled});
   }
   function changed() {
     if (!ready) return;
-    const {clientId,accountId,auto} = choice;
+    const {clientId,accountId,auto,autoResources,autoFonts} = choice;
     const account = host.db() && clientId && clientId === manager.view().clientId && manager.get(accountId);
     if (current && !account && accountId) choice = {};
     if (current && (account !== current.account || clientId !== current.clientId)) {
       current.controller.abort();
       clearTimeout(current.titleTimer);
       clearTimeout(current.revMetaTimer);
+      clearTimeout(current.resQueueTimer);
+      clearTimeout(current.fontQueueTimer);
       stopPoll(current);
       for (const timer of current.timers.values()) clearTimeout(timer);
       current = null;
@@ -174,6 +188,10 @@ export function workspaceSync(manager,host,editor,update) {
       current = {account,clientId,accountId,library,controller,projects:new Map(),views:new Map(),catalog:new Map(),
         titles:new Map(),titleSending:new Set(),titleFlight:new Map(),titleErrors:new Map(),titleWrites:0,
         revMeta:new Map(),revMetaSending:new Set(),revMetaFlight:new Map(),revMetaErrors:new Map(),revMetaWrites:0,
+        resMeta:new Map(),folderMeta:new Map(),resOptOut:new Map(),cachedAssetShas:new Set(),
+        resSending:new Set(),resFlight:new Map(),resErrors:new Map(),folderSending:new Set(),folderFlight:new Map(),folderErrors:new Map(),
+        fontMeta:new Map(),fontOptOut:new Set(),cachedFontShas:new Set(),pinnedFontShas:new Set(),loadedCloudFonts:new Map(),
+        fontSending:new Set(),fontFlight:new Map(),fontErrors:new Map(),
         states:new Map(),conflicts:new Set(),scan:0,errors:new Map(),busy:new Map(),timers:new Map(),
         uploadFailures:new Map(),syncFailures:0,syncPaused:false,bootstrapped:false,lastSyncAt:0,
         stoppingProjects:new Set(),removalHints:new Map(),
@@ -189,6 +207,8 @@ export function workspaceSync(manager,host,editor,update) {
     }
     const ctx = current;
     ctx.auto = auto === true;
+    ctx.autoResources = autoResources === true;
+    ctx.autoFonts = autoFonts === true;
     const online = connected(ctx);
     // The registry keeps the account object when replacing its OAuth session.
     const session = account.session;
@@ -208,6 +228,9 @@ export function workspaceSync(manager,host,editor,update) {
         for (const [key,error] of ctx.titleErrors) if (isTransientError(error)) ctx.titleErrors.delete(key);
         for (const [key,error] of ctx.revMetaErrors) if (isTransientError(error)) ctx.revMetaErrors.delete(key);
         for (const [key,error] of ctx.metaErrors) if (isTransientError(error)) ctx.metaErrors.delete(key);
+        for (const [key,error] of ctx.resErrors || []) if (isTransientError(error)) ctx.resErrors.delete(key);
+        for (const [key,error] of ctx.folderErrors || []) if (isTransientError(error)) ctx.folderErrors.delete(key);
+        for (const [key,error] of ctx.fontErrors || []) if (isTransientError(error)) ctx.fontErrors.delete(key);
       } else {
         ctx.syncPaused = true;
         stopPoll(ctx);
@@ -299,12 +322,14 @@ export function workspaceSync(manager,host,editor,update) {
       if (ctx !== current || scan !== ctx.scan) return false;
       await titles.load(ctx,id);
       await revMeta.load(ctx,id);
+      await resources.load(ctx,id);
       await readProject(ctx,id,false);
       if (!ctx.projects.has(id) && ctx.catalog.get(id)?.some(r => r.cached || r.work)) {
         const prior = cached.find(p => p.projectId === id);
         if (prior) ctx.projects.set(id,prior);
       }
     }
+    await fonts.load(ctx);
     return ctx === current && scan === ctx.scan;
   }
 
@@ -420,6 +445,35 @@ export function workspaceSync(manager,host,editor,update) {
             await revMeta.pull(ctx,revMetaProjects);
             if (ctx === current) update();
           }
+          if (signal.aborted || ctx !== current) return;
+          const resProjects = first || syncResult.mode === 'full'
+            ? [...ctx.projects.keys()]
+            : [...new Set([
+                ...(syncResult.changedResourceProjects || []),
+                ...(syncResult.changedFolderProjects || []),
+                ...[...(ctx.resErrors?.keys() || []), ...(ctx.folderErrors?.keys() || [])].map(k => JSON.parse(k)[0]),
+              ])];
+          if (syncResult.removedFiles?.size) {
+            for (const [pid, map] of ctx.resMeta || []) {
+              for (const st of map.values()) if (st.headIds?.some(id => syncResult.removedFiles.has(id)) && !resProjects.includes(pid)) resProjects.push(pid);
+            }
+            for (const [pid, map] of ctx.folderMeta || []) {
+              for (const st of map.values()) if (st.headIds?.some(id => syncResult.removedFiles.has(id)) && !resProjects.includes(pid)) resProjects.push(pid);
+            }
+          }
+          if (resProjects.length) {
+            await resources.pull(ctx, resProjects);
+            if (ctx === current) update();
+          }
+          if (signal.aborted || ctx !== current) return;
+          let fontRemoved = false;
+          if (syncResult.removedFiles?.size && ctx.fontMeta) {
+            for (const st of ctx.fontMeta.values()) if (st.headIds?.some(id => syncResult.removedFiles.has(id))) { fontRemoved = true; break; }
+          }
+          if (first || syncResult.mode === 'full' || syncResult.changedFonts || fontRemoved || ctx.fontErrors?.size) {
+            await fonts.pull(ctx);
+            if (ctx === current) update();
+          }
           if (ctx !== current || epoch !== ctx.connectionEpoch) return;
           ctx.reloadCache = false;
           ctx.syncedEpoch = epoch;
@@ -446,6 +500,8 @@ export function workspaceSync(manager,host,editor,update) {
           if (resume && epoch === ctx.connectionEpoch && ctx.syncedEpoch === epoch && connected(ctx) && !ctx.syncPaused) {
             titles.schedule(ctx);
             revMeta.schedule(ctx);
+            resources.schedule(ctx);
+            fonts.schedule(ctx);
             const now = Date.now();
             for (const row of rows()) {
               const failInfo = ctx.uploadFailures.get(row.key);
@@ -973,6 +1029,15 @@ export function workspaceSync(manager,host,editor,update) {
       if (ctx.revMeta) for (const rk of [...ctx.revMeta.keys()]) {
         try { if (JSON.parse(rk)[0] === projectId) { ctx.revMeta.delete(rk); ctx.revMetaErrors?.delete(rk); } } catch {}
       }
+      ctx.resMeta?.delete(projectId);
+      ctx.folderMeta?.delete(projectId);
+      ctx.resOptOut?.delete(projectId);
+      for (const map of [ctx.resErrors,ctx.folderErrors]) {
+        if (!map) continue;
+        for (const rk of [...map.keys()]) {
+          try { if (JSON.parse(rk)[0] === projectId) map.delete(rk); } catch {}
+        }
+      }
       return;
     }
     for (const id of ids) {
@@ -996,6 +1061,7 @@ export function workspaceSync(manager,host,editor,update) {
     if (ctx?.loading || ctx?.removing ||
         titles.hasSending(ctx,projectId,scopeIds) ||
         revMeta.hasSending(ctx,projectId,scopeIds) ||
+        (mode === 'project' && resources.hasSending(ctx,projectId)) ||
         isProjectHistoryBusy(projectId,scopeIds) ||
         [...targets].some(id => {
           const key = keyFor(projectId,id);
@@ -1007,6 +1073,7 @@ export function workspaceSync(manager,host,editor,update) {
     if (ctx) {
       if (ctx.titleTimer) { clearTimeout(ctx.titleTimer); ctx.titleTimer = null; }
       if (ctx.revMetaTimer) { clearTimeout(ctx.revMetaTimer); ctx.revMetaTimer = null; }
+      if (mode === 'project' && ctx.resQueueTimer) { clearTimeout(ctx.resQueueTimer); ctx.resQueueTimer = null; }
       ctx.scanController?.abort();
       ctx.removingKeys = new Set([...targets].map(id=>keyFor(projectId,id)));
       ctx.removing = true;
@@ -1023,6 +1090,7 @@ export function workspaceSync(manager,host,editor,update) {
         await ctx?.metaQueue;
         await titles.waitIdle(ctx,projectId,scopeIds);
         await revMeta.waitIdle(ctx,projectId,scopeIds);
+        if (mode === 'project') await resources.waitIdle(ctx,projectId);
         if (ctx !== current || !host.canWrite()) throw Error('Аккаунт изменился');
         if (ctx && !project) project = (await ctx.library.cachedProjects()).find(p => p.projectId === projectId);
         const args = {...options,folderId:project?.folderId,
@@ -1060,6 +1128,7 @@ export function workspaceSync(manager,host,editor,update) {
         await ctx.metaQueue;
         await titles.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
         await revMeta.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
+        if (plan.mode === 'project') await resources.waitIdle(ctx,plan.projectId);
         if (ctx !== current || !host.canWrite()) throw Error('Аккаунт изменился');
         await ctx.library.discardUnstartedRemoval(plan);
       });
@@ -1089,6 +1158,7 @@ export function workspaceSync(manager,host,editor,update) {
         await ctx.metaQueue;
         await titles.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
         await revMeta.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
+        if (plan.mode === 'project') await resources.waitIdle(ctx,plan.projectId);
         if (ctx !== current || !host.canWrite()) throw Error('Аккаунт изменился');
         const result = await ctx.library.reconfirmRemoval(plan,expectedExtraIds);
         host.removed(result);
@@ -1130,6 +1200,10 @@ export function workspaceSync(manager,host,editor,update) {
     updateRevisionMeta:revMeta.updateMeta,
     retryRevisionMeta:revMeta.retry,
     refreshRevisionMeta:(projectId,docId) => current ? revMeta.pull(current,[projectId],docId) : Promise.resolve(),
+    resources,
+    fonts,
+    setAutoResources,
+    setAutoFonts,
     setHistoryBusy,isHistoryBusy,
     preferences:() => devicePreferences(host.db()),
     deviceOnlyIds:id => deviceOnlyIds(host.db(),id),

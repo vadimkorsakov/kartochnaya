@@ -1,6 +1,7 @@
 import { listTitles, checkedTitleFile, titleHeads, applyTitle } from './document-titles.mjs';
 import { listRevisionMeta, checkedRevisionMetaFile } from './revision-metadata.mjs';
 import { listProjectMetadata, checkedMetaFile, metadataHead } from './project-metadata.mjs';
+import { listResMeta, checkedResMetaFile, listFolderMeta, checkedFolderMetaFile } from './resource-metadata.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { signature } from './linked-local.mjs';
 import { scanCatalog, resolveHeads, listProjectThumbs, listFolders, discoverProjects, epochFor } from './catalog.mjs';
@@ -80,6 +81,17 @@ async function inspectDevice(db,plan,sharedKeys,{resuming = false} = {}) {
       const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
       if (info?.pending || info?.flight) stop('Сначала заверши сохранение описания версии.',{code:'metadata_changed'});
     }
+    if (type === 'res-state' || type === 'folder-state') {
+      const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
+      if (c !== client || a !== account) {
+        if (info?.pending || info?.flight || info?.conflict)
+          stop('Ресурсы проекта связаны с другим аккаунтом. Проверь его перед удалением.',{code:'foreign_account'});
+      } else if (info?.pending || info?.flight) {
+        stop('Сначала заверши синхронизацию ресурсов и папок проекта.',{code:'unsaved_local_changes'});
+      }
+      continue;
+    }
+    if (type === 'res-meta' || type === 'folder-meta' || type === 'res-local-optout') continue;
     if (type === 'title') {
       const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
       if (info?.pending || info?.conflict) stop('Сначала подтверди название документа.',{code:'metadata_changed'});
@@ -183,6 +195,10 @@ async function inventory(op,plan) {
     for (const group of names.values()) for (const file of group.values()) files.push(checkedTitleFile(project,file));
     const revMetas = await listRevisionMeta(op,projectId);
     for (const group of revMetas.values()) for (const file of group.values()) files.push(checkedRevisionMetaFile(project,file));
+    const resMetas = await listResMeta(op,projectId);
+    for (const group of resMetas.values()) for (const file of group.values()) files.push(checkedResMetaFile(project,file));
+    const folderMetas = await listFolderMeta(op,projectId);
+    for (const group of folderMetas.values()) for (const file of group.values()) files.push(checkedFolderMetaFile(project,file));
     const thumbs = await listProjectThumbs(op,projectId);
 
     if (!rows.length) {
@@ -269,6 +285,10 @@ async function inventory(op,plan) {
     if ((metadataHead(project,infos)?.id || '') !== (plan.metaId || ''))
       stop('Метаданные проекта изменились. Обнови каталог.',{code:'metadata_changed'});
     for (const file of infos?.values() || []) files.push(checkedMetaFile(project,file));
+    const resMetas = await listResMeta(op,projectId);
+    for (const group of resMetas.values()) for (const file of group.values()) files.push(checkedResMetaFile(project,file));
+    const folderMetas = await listFolderMeta(op,projectId);
+    for (const group of folderMetas.values()) for (const file of group.values()) files.push(checkedFolderMetaFile(project,file));
   }
   const thumbs = plan.mode === 'device' ? new Map() : await listProjectThumbs(op,projectId);
   const external = new Set(rows.filter(r => !belongs(plan,r.docId)).flatMap(r => [r.thumbFileId,...r.extraThumbs]));
@@ -402,6 +422,30 @@ async function executeDrive(op,plan,resuming) {
             file.sha256Checksum !== expected.sha) stop();
       }
     }
+    if (whole) {
+      const resMetas = await listResMeta(op,projectId);
+      for (const group of resMetas.values()) for (const file of group.values()) {
+        if (final) stop();
+        const expected = planned.get(file.id);
+        if (!expected) {
+          if (resuming && known) unexpectedStop();
+          stop();
+        }
+        if (expected.kind !== 'res-meta' || expected.resId !== file.appProperties.resId ||
+            expected.sha !== file.appProperties.metaSha || file.sha256Checksum !== expected.sha) stop();
+      }
+      const folderMetas = await listFolderMeta(op,projectId);
+      for (const group of folderMetas.values()) for (const file of group.values()) {
+        if (final) stop();
+        const expected = planned.get(file.id);
+        if (!expected) {
+          if (resuming && known) unexpectedStop();
+          stop();
+        }
+        if (expected.kind !== 'folder-meta' || expected.folderId !== file.appProperties.folderId ||
+            expected.sha !== file.appProperties.metaSha || file.sha256Checksum !== expected.sha) stop();
+      }
+    }
     const thumbs = await listProjectThumbs(op,projectId);
     for (const [id,file] of thumbs) if (belongs(plan,file.appProperties.docId)) {
       if (final) stop();
@@ -446,7 +490,7 @@ async function commitDevice(db,plan,check) {
       // Array keys sort after every string ID. Delete each service namespace
       // explicitly rather than treating [] as an inclusive high sentinel.
       for (const tag of ['state','draft','outbox','local','folders','project','title','historic-title']) cloud.delete(range([...prefix,[tag]]));
-      for (const tag of ['rev-meta','history-cache','restore','history-copy'])
+      for (const tag of ['rev-meta','history-cache','restore','history-copy','res-meta','res-state','folder-meta','folder-state','res-local-optout'])
         cloud.delete(IDBKeyRange.bound([...prefix,[tag]],[...prefix,[tag,[]]],false,true));
       cloud.delete(IDBKeyRange.bound([...prefix,['resolution']],[...prefix,['resolution',[]]]));
       access('cloud_catalog').delete(range(prefix));

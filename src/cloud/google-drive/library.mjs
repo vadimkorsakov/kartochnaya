@@ -1,5 +1,5 @@
 import { listProjectMetadata, readProjectMetadata, publishProjectMetadata, mergeProjectMetadata } from './project-metadata.mjs';
-import { changeStorage, removals } from './lifecycle.mjs';
+import { changeStorage, discardUnstartedRemoval, inspectIncompleteRemoval, reconfirmRemoval, removals } from './lifecycle.mjs';
 import { bootstrapChanges, readSyncCheckpoint, syncChanges } from './changes-sync.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { DEFAULT_LIMITS, unpackDocumentPackage, validateImage } from '../package.mjs';
@@ -139,10 +139,14 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     ]);
     const historic = new Map(names.map(n=>[n.revisionId,n]));
     const cached = new Set(keys.filter(k => typeof k[3] === 'string' && k[4]).map(k => JSON.stringify(k.slice(3))));
+    const historyCached = new Set(keys.filter(k => Array.isArray(k[3]) && k[3][0] === 'history-cache' && k[4])
+      .map(k => JSON.stringify([k[3][1],k[4]])));
     for (const row of rows) {
       const name = historic.get(row.docId);
       if (row.titleTruncated && name && name.sha === row.sourceSha256) row.fullTitle = name.title;
-      row.cached = cached.has(revisionKey(row));
+      const revKey = revisionKey(row);
+      row.cached = cached.has(revKey);
+      row.historyCached = historyCached.has(revKey);
       const state = states.get(row.docId);
       if (state) row.work = state;
     }
@@ -232,6 +236,85 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
       await touch(catalog,[projectId,docId,revisionId]);
     }
     return result;
+  }
+
+  function withHistoryLease(projectId,docId,revisionId,fn,cancel) {
+    const key = [...prefix,projectId,docId,'history',revisionId];
+    return locks ? locks.request('karto-drive:'+JSON.stringify(key),{mode:'shared',signal:cancel},fn) : fn();
+  }
+
+  async function historySource(projectId,docId,revisionId,{ cacheOnly = false, cancel } = {}) {
+    const entry = await status(projectId,docId,revisionId);
+    if (entry.sourceSizeBytes > limits.maxArchiveBytes) throw Error('Исходник превышает лимит устройства.');
+    const local = await get(docs,projectId,docId,revisionId);
+    if (local) {
+      if (!local.verified || local.bytes?.length !== entry.sourceSizeBytes ||
+          sha256Hex(local.bytes) !== entry.sourceSha256) throw Error('Повреждён локальный пакет. SHA-256 не совпадает.');
+      const decoded = await unpackDocumentPackage(local.bytes,{limits,verifyImage});
+      if (decoded.manifest.projectId !== projectId || decoded.manifest.docId !== docId ||
+          decoded.manifest.revisionId !== revisionId || decoded.packageSha256 !== entry.sourceSha256)
+        throw Error('Подмена ревизии.');
+      return { ...decoded, bytes:local.bytes, fromCache:true };
+    }
+    const ephemeral = await get(docs,projectId,['history-cache',docId],revisionId);
+    let result;
+    if (ephemeral) {
+      if (!ephemeral.verified || ephemeral.bytes?.length !== entry.sourceSizeBytes ||
+          sha256Hex(ephemeral.bytes) !== entry.sourceSha256) throw Error('Повреждён локальный пакет. SHA-256 не совпадает.');
+      result = { ...await unpackDocumentPackage(ephemeral.bytes,{limits,verifyImage}), bytes:ephemeral.bytes, fromCache:true };
+    } else {
+      if (cacheOnly || entry.missingRemote || entry.deleted || entry.duplicate)
+        throw Error('Нет доступной копии этой ревизии.');
+      result = await remote(op => loadRevision(op,entry.sourceFileId,{
+        expectedEntry:entry, expectedSha256:entry.sourceSha256, limits, verifyImage,
+      }),cancel);
+    }
+    const m = result.manifest;
+    if (m.projectId !== projectId || m.docId !== docId || m.revisionId !== revisionId ||
+        result.packageSha256 !== entry.sourceSha256) throw Error('Подмена ревизии.');
+    assertRevision(await status(projectId,docId,revisionId),entry);
+    cancel?.throwIfAborted();
+    if (!ephemeral) {
+      await put(docs,{projectId,docId:['history-cache',docId],revisionId,sha256:result.packageSha256,
+        bytes:result.bytes,...cacheInfo(result.bytes)}).catch(error => {
+        if (error.name !== 'QuotaExceededError') throw error;
+      });
+    } else {
+      await touch(docs,[projectId,['history-cache',docId],revisionId]);
+    }
+    return result;
+  }
+
+  async function evictHistoryCache(projectId,docId,revisionId,expectedSha256,cancel,allowed = () => true) {
+    check();
+    cancel?.throwIfAborted();
+    if (!locks) throw Error('Для очистки кэша нужна поддержка Web Locks.');
+    const lockKey = 'karto-drive:'+JSON.stringify([...prefix,projectId,docId,'history',revisionId]);
+    let freed = 0;
+    const ok = await locks.request(lockKey,{ifAvailable:true},async lock => {
+      if (!lock) throw Object.assign(Error('Версия сейчас используется.'),{userMessage:true});
+      let failure;
+      await runStoreTransaction(db,[docs],'readwrite',access => {
+        const table = access(docs), id = [...prefix,projectId,['history-cache',docId],revisionId];
+        const req = table.get(id);
+        req.onsuccess = () => {
+          try {
+            check();
+            cancel?.throwIfAborted();
+            if (!allowed()) throw Object.assign(Error('Операция отменена.'),{userMessage:true});
+            const data = req.result;
+            if (!data) return;
+            if (!data.verified || data.sha256 !== expectedSha256 || sha256Hex(data.bytes) !== expectedSha256)
+              throw Object.assign(Error('Не удалось подтвердить кэш версии.'),{userMessage:true});
+            freed = data.bytes.byteLength;
+            table.delete(id);
+          } catch (error) { failure = error; table.transaction.abort(); }
+        };
+      }).catch(error => { throw failure || error; });
+      return true;
+    });
+    if (!ok) throw Object.assign(Error('Версия сейчас используется.'),{userMessage:true});
+    return freed;
   }
 
   async function touch(store,keys) {
@@ -432,8 +515,12 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   }
   const library = { historicalTitle, titleOperation:remote, connected, foreignProjects, exportSource, materializeProject, editMetadata, syncMetadata,
     removals:() => removals(db,clientId,accountId),
-    changeStorage:options => changeStorage({...options,db,scope,remote,check,limits,verifyImage}), ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
-    source, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };
+    changeStorage:options => changeStorage({...options,db,scope,remote,check,limits,verifyImage}),
+    discardUnstartedRemoval:plan => discardUnstartedRemoval({db,scope,remote,check,plan}),
+    inspectIncompleteRemoval:plan => inspectIncompleteRemoval({db,scope,remote,check,plan}),
+    reconfirmRemoval:(plan,expectedExtraIds) => reconfirmRemoval({db,scope,remote,check,plan,expectedExtraIds}),
+    ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
+    source, historySource, evictHistoryCache, withHistoryLease, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };
   library.syncChanges = cancel => syncChanges({db,prefix,remote,check,signal:combine(cancel),library});
   library.fullSync = cancel => bootstrapChanges({db,prefix,remote,check,signal:combine(cancel),library});
   library.syncCheckpoint = () => readSyncCheckpoint(db,prefix,signal);

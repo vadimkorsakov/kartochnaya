@@ -50,6 +50,7 @@ export function encodeDocRevisionProperties({
   parentRev = null,
   mergedRev = null,
   mergedRevisionIds = [],
+  restoredFrom = null,
   docSha,
   thumbId = '',
   width,
@@ -68,6 +69,7 @@ export function encodeDocRevisionProperties({
     throw Error('Неверные объединённые ревизии');
   if (![projectId,docId,revId].every(v => typeof v === 'string' && v.length) ||
       !['template','card'].includes(docType) || !/^[a-f0-9]{64}$/.test(docSha) || parentRev === revId ||
+      (restoredFrom && (typeof restoredFrom !== 'string' || restoredFrom === revId)) ||
       (thumbId && !validId(thumbId)) || ![width,height,slideCount].every(v => Number.isFinite(v) && v > 0) ||
       ![createdAt,updatedAt].every(Number.isSafeInteger)) throw Error('Неверные параметры ревизии');
   const maxTitleValueBytes = MAX_APP_PROPERTY_BYTES - utf8ByteLength('title');
@@ -92,6 +94,7 @@ export function encodeDocRevisionProperties({
     deleted: deleted ? '1' : '0',
   };
   for (let i = 1; i < merged.length; i++) props['mergedRev' + (i + 1)] = merged[i];
+  if (restoredFrom) props.restoredFrom = String(restoredFrom);
   return assertAppPropertiesBudget(props);
 }
 
@@ -100,7 +103,8 @@ export function decodeDocRevisionProperties(file) {
   if (!validId(file?.id) || file.trashed || file.mimeType !== PACKAGE_MIME ||
       p?.app !== CLOUD_APP || p.kind !== 'doc-rev' || p.schema !== '1' ||
       !['card','template'].includes(p.docType) || !p.projId || !p.docId || !p.revId ||
-      p.revId === p.parentRev || (p.thumbId && !validId(p.thumbId)) || !/^[a-f0-9]{64}$/.test(p.docSha)) return null;
+      p.revId === p.parentRev || (p.restoredFrom && p.restoredFrom === p.revId) ||
+      (p.thumbId && !validId(p.thumbId)) || !/^[a-f0-9]{64}$/.test(p.docSha)) return null;
   try { assertAppPropertiesBudget(p); } catch { return null; }
   const mergedRevisionIds = [p.mergedRev, p.mergedRev2, p.mergedRev3, p.mergedRev4,
     p.mergedRev5, p.mergedRev6, p.mergedRev7, p.mergedRev8].filter(v => typeof v === 'string' && v.length);
@@ -118,6 +122,7 @@ export function decodeDocRevisionProperties(file) {
     width:+dims[1], height:+dims[2], slideCount:+dims[3], createdAt:+p.cAt, updatedAt:+p.uAt,
     title:p.title, titleTruncated:p.titleTrunc === '1', deleted:p.deleted === '1',
     epoch:p.epoch || '',
+    restoredFromRevisionId:p.restoredFrom || null,
     extraThumbs:[p.thumb2,p.thumb3].filter(validId),
     remoteModifiedTime:file.modifiedTime || file.createdTime || null,
   };
@@ -128,6 +133,7 @@ function properties(manifest, docSha, thumbId) {
   return encodeDocRevisionProperties({
     ...manifest, revId:manifest.revisionId, parentRev:manifest.parentRevisionId,
     mergedRev:manifest.mergedRevisionIds?.[0] || null, mergedRevisionIds:manifest.mergedRevisionIds || [],
+    restoredFrom:manifest.restoredFromRevisionId || null,
     docSha, thumbId,
   });
 }
@@ -211,6 +217,7 @@ export function assertRevision(entry, expected) {
     'width','height','slideCount','docType','title','titleTruncated','parentRevisionId','mergedRev',
     'thumbFileId','createdAt','updatedAt','deleted'];
   if (keys.some(key => entry[key] !== expected[key]) || (entry.epoch || '') !== (expected.epoch || '') ||
+      (entry.restoredFromRevisionId || '') !== (expected.restoredFromRevisionId || '') ||
       JSON.stringify(entry.extraThumbs || []) !== JSON.stringify(expected.extraThumbs || []) ||
       JSON.stringify(entry.mergedRevisionIds || []) !== JSON.stringify(expected.mergedRevisionIds || [])) throw Error('Ревизия отличается от каталога. Обнови каталог.');
 }

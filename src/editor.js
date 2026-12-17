@@ -6248,6 +6248,14 @@ const cloudLibraryHost={
   const hasUndoHistory=(active?app.history.length:tab.view?.history?.length||1)>1;
   return {open:true,active,clean,hasUndoHistory,busyGesture,tabId:tab.id};
  },
+ tabDocSnapshot(tabId){
+  const tab=documentTabSession.tabs.find(t=>t.id===tabId);
+  if(!tab)return null;
+  const active=documentTabSession.activeId===tab.id;
+  const doc=clone(active?mobileTextConfirmedDocument(app.doc):tab.doc);
+  if(active)syncCurrentSlide(doc);
+  return doc;
+ },
  replaceOpenDoc(tabId,newDoc,{sessionFonts}={}){
   const tab=documentTabSession.tabs.find(t=>t.id===tabId);
   if(!tab)return false;
@@ -6295,12 +6303,16 @@ const cloudLibraryHost={
   }
   return true;
  },
- async applyLinkedCloudUpdate(docId,decoded,headRow,scope,expectedBaseRevId,expectedDigest,{forceReplace=false,detachOnly=false,signal}={}){
+ async applyLinkedCloudUpdate(docId,decoded,headRow,scope,expectedBaseRevId,expectedDigest,{forceReplace=false,detachOnly=false,guardLocalDigest=undefined,deleteCloudKeys=[],signal}={}){
   await fontImports;
   const existingFonts=await runStoreRequest(app.db,'fonts','readonly',s=>s.getAll());
   existingFonts.forEach(normaliseFont);
   const docCopy=clone(headRow&&scope===this.storage?.context?this.storage.decorate(decoded,headRow).doc:decoded.doc);
   docCopy.id=docId;docCopy.projectId=headRow?.projectId||docCopy.projectId;
+  ensureDocumentSlides(docCopy);
+  ensureGroupData(docCopy);
+  docCopy.activeSlideIndex=Math.max(0,Math.min(docCopy.activeSlideIndex??0,(docCopy.slides?.length||1)-1));
+  applySlideToRoot(docCopy,docCopy.activeSlideIndex);
   const readySystemFaces=await prepareSystemReferences(docCopy);
   const selection=selectArchiveFonts(decoded.dependencies?.fonts||[],[docCopy],'needed',existingFonts,undefined,readySystemFaces);
   const diagnostics={warnings:[],info:[]};
@@ -6334,7 +6346,7 @@ const cloudLibraryHost={
    return res;
   }
   const result=await applyCloudUpdateToLinked(app.db,scope,docId,{
-   doc:docCopy,headRow,expectedBaseRevId,expectedDigest,forceReplace,
+   doc:docCopy,headRow,expectedBaseRevId,expectedDigest,forceReplace,guardLocalDigest,deleteCloudKeys,
    fontRecords:records,includeMarkers:!!deps.listMarkers?.length,
    archiveMarkersRecord:{markers:deps.listMarkers||[]},
    includeShapeCatalog:!!deps.shapeCatalogEntries?.length,

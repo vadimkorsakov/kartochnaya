@@ -391,6 +391,7 @@ export async function packDocumentPackage({
   revisionId = globalThis.crypto?.randomUUID?.() || `rev-${Date.now()}`,
   parentRevisionId = null,
   mergedRevisionIds = [],
+  restoredFromRevisionId = null,
   packageId = globalThis.crypto?.randomUUID?.() || `pkg-${Date.now()}`,
   now = new Date(),
   appVersion = '0.45',
@@ -511,6 +512,8 @@ export async function packDocumentPackage({
   const packedAt = (now instanceof Date ? now : new Date(now)).toISOString();
   const slideCount = Array.isArray(doc.slides) && doc.slides.length ? doc.slides.length : 1;
   const merged = normalizeMergedRevisionIds(mergedRevisionIds, String(revisionId), parentRevisionId ? String(parentRevisionId) : null);
+  const restoredFrom = restoredFromRevisionId ? String(restoredFromRevisionId) : '';
+  if (restoredFrom && restoredFrom === String(revisionId)) throw Error('Некорректная ссылка на восстановленную ревизию');
   const manifest = {
     format: PACKAGE_FORMAT,
     formatVersion: 1,
@@ -526,6 +529,7 @@ export async function packDocumentPackage({
     revisionId: String(revisionId),
     parentRevisionId: parentRevisionId ? String(parentRevisionId) : null,
     ...(merged.length && { mergedRevisionIds: merged }),
+    ...(restoredFrom && { restoredFromRevisionId: restoredFrom }),
     createdAt: Number(doc.createdAt || 0),
     updatedAt: Number(doc.updatedAt || 0),
     packedAt,
@@ -621,6 +625,10 @@ function checkMetadata(m, doc, deps) {
     if (!Array.isArray(m.mergedRevisionIds) || !m.mergedRevisionIds.length)
       throw Error('Некорректный список объединённых ревизий');
     normalizeMergedRevisionIds(m.mergedRevisionIds, m.revisionId, m.parentRevisionId);
+  }
+  if (m.restoredFromRevisionId !== undefined) {
+    if (typeof m.restoredFromRevisionId !== 'string' || !m.restoredFromRevisionId || m.restoredFromRevisionId === m.revisionId)
+      throw Error('Некорректная ссылка на восстановленную ревизию');
   }
   if (m.docId !== doc.id || m.projectId !== (doc.projectId || '') || m.docType !== doc.type ||
       m.title !== (doc.title || '') || m.width !== doc.width || m.height !== doc.height ||

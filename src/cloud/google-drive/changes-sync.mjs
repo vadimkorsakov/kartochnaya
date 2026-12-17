@@ -78,6 +78,7 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
   const projectStopsMap = new Map();
   const changedProjects = new Set();
   const changedDocs = new Set();
+  const stoppingProjects = new Set();
   let invalidProjects = 0;
 
   for (const project of projectsList) {
@@ -92,7 +93,10 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
     changedProjects.add(project.projectId);
     for (const r of rows) changedDocs.add(keyFor(project.projectId, r.docId));
     if (stops?.size) stopsMap.set(project.projectId, stops);
-    if (projectStops?.size) projectStopsMap.set(project.projectId, projectStops);
+    if (projectStops?.size) {
+      projectStopsMap.set(project.projectId, projectStops);
+      if (!project.retired) stoppingProjects.add(project.projectId);
+    }
   }
 
   check();
@@ -111,6 +115,7 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
     mode: 'full',
     changedProjects,
     changedDocs,
+    stoppingProjects,
     changeCount: changedDocs.size,
     hasChanges: true,
     invalidProjects,
@@ -118,7 +123,7 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
   };
 }
 
-function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles) {
+function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles, changedRevMeta) {
   const folderEvents = [];
   const docGroups = new Map();
   const stopEvents = [];
@@ -142,6 +147,10 @@ function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles) {
       const projId = p.projId;
       if (kind === 'doc-meta' && validId(projId)) {
         changedTitles.add(projId);
+        continue;
+      }
+      if (kind === 'rev-meta' && validId(projId)) {
+        changedRevMeta.add(projId);
         continue;
       }
       if (kind === 'project-meta' && validId(projId)) {
@@ -209,7 +218,7 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
   // Persist follow-up work with each page. A failed list or a reload must
   // not turn a committed cursor into an acknowledgement of that work.
   const reconcileProjects = new Set(initial.reconcileProjects || []);
-  const changedTitles = new Set(), removedFiles = new Set();
+  const changedTitles = new Set(), changedRevMeta = new Set(), removedFiles = new Set();
   let needFolders = !!initial.needFolders;
   let pageId;
   let changeCount = 0;
@@ -223,7 +232,7 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
       const nextToken = meta?.nextPageToken || meta?.newStartPageToken;
       if (!nextToken) throw Error('Нет следующего токена Drive');
 
-      const { folderEvents, docGroups, stopEvents, unknownRemovedIds } = classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles);
+      const { folderEvents, docGroups, stopEvents, unknownRemovedIds } = classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles, changedRevMeta);
       for (const id of unknownRemovedIds) removedFiles.add(id);
       const now = Date.now();
       lastSyncAt = now;
@@ -547,12 +556,22 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
     });
   }
 
+  const stoppingProjects = new Set();
+  for (const [projId, ids] of projectStopsMap) {
+    if (ids.size) stoppingProjects.add(projId);
+  }
+  const latestProjects = await runStoreRequest(db, projectsStore, 'readonly', s => s.getAll(range(prefix)), signal);
+  for (const p of latestProjects) {
+    if (p?.projectId && p.retired) stoppingProjects.delete(p.projectId);
+  }
+
   return {
-    mode: 'incremental', changedTitles, removedFiles,
+    mode: 'incremental', changedTitles, changedRevMeta, removedFiles,
     changedProjects,
     changedDocs,
+    stoppingProjects,
     changeCount,
-    hasChanges: changedProjects.size > 0 || changedDocs.size > 0 || needFolders || reconcileProjects.size > 0,
+    hasChanges: changedProjects.size > 0 || changedDocs.size > 0 || needFolders || reconcileProjects.size > 0 || changedRevMeta.size > 0,
     invalidProjects,
     lastSyncAt,
   };

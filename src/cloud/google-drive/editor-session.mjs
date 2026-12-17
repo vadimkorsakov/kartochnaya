@@ -88,9 +88,10 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
   document.body.append(menu);
   const title = node('strong'), detail = node('p'), warning = node('p'), explanation = node('small');
   const resolveBtn = node('button','Разрешить конфликт'), updateBtn = node('button','Обновить до новой версии');
+  const historyBtn = node('button','История версий');
   const save = node('button','Сохранить сейчас'), rescue = node('button','Скачать свои правки .kartodoc');
   const leave = node('button','К проектам');
-  resolveBtn.hidden = updateBtn.hidden = true;
+  resolveBtn.hidden = updateBtn.hidden = historyBtn.hidden = true;
   const offline = node('button');
   offline.id = 'workspaceOffline';
   offline.setAttribute('aria-controls','pwaStatus');
@@ -103,7 +104,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
   if (worker) new MutationObserver(() => { offline.textContent = 'Приложение · '+worker.textContent; })
     .observe(worker,{subtree:true,childList:true,characterData:true});
   offline.textContent = worker ? 'Приложение · '+worker.textContent : '';
-  menu.append(title,detail,warning,explanation,save,resolveBtn,updateBtn,rescue,leave,offline);
+  menu.append(title,detail,warning,explanation,save,resolveBtn,updateBtn,historyBtn,rescue,leave,offline);
   const updateBanner = node('div');
   updateBanner.id = 'cloudUpdateBanner';
   updateBanner.hidden = true;
@@ -113,7 +114,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
   const sessions = new Map();
   const pendingUpdates = new Map();
   const inFlightUpdates = new Set();
-  let active, local, conflictOpener;
+  let active, local, conflictOpener, historyOpener;
   function refreshBanner() {
     const id = active ? active.docKey : local ? keyFor(local.projectId,local.id) : null;
     const row = id && host.storage?.rows().find(r => r.key === id);
@@ -141,6 +142,14 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
     const key = active ? active.docKey : local ? keyFor(local.projectId,local.id) : null;
     const row = key && sync.rows().find(r => r.key === key);
     if (row) conflictOpener(row);
+  };
+  historyBtn.onclick = () => {
+    show(false);
+    const sync = host.storage;
+    if (!sync?.context || !historyOpener) return;
+    const key = active ? active.docKey : local ? keyFor(local.projectId,local.id) : null;
+    const row = key && sync.rows().find(r => r.key === key);
+    if (row && (row.cloud || row.remote)) historyOpener(row);
   };
   function show(value) {
     menu.hidden = !value;
@@ -228,6 +237,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       resolveBtn.classList.toggle('primary',!resolveBtn.hidden);
       updateBtn.hidden = history || !hasUpdate;
       updateBtn.classList.toggle('primary',!updateBtn.hidden);
+      historyBtn.hidden = history || !historyOpener || !ctx || !(row?.cloud || row?.remote);
       save.textContent = localError ? 'Повторить запись' : !ctx || !navigator.onLine ? 'Сохранить на устройстве' :
         !sync.online ? 'Подключить Google Drive' : !linked ? 'Сохранить в облаке' : issue ? 'Повторить отправку' : 'Сохранить сейчас';
       save.hidden = history || (!localError && !!conflict);
@@ -239,7 +249,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
     if (!active) {
       badge.textContent = button.title = '';
       title.textContent = detail.textContent = warning.textContent = explanation.textContent = '';
-      resolveBtn.hidden = updateBtn.hidden = true;
+      resolveBtn.hidden = updateBtn.hidden = historyBtn.hidden = true;
       refreshBanner();
       return;
     }
@@ -346,7 +356,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
           if (transfer) await transfer.catch(() => {});
           return fn({
             work,
-            packDoc:({doc,dependencies},parentRev,mergedIds) => pack({doc,dependencies},parentRev,false,mergedIds),
+            packDoc:({doc,dependencies},parentRev,mergedIds,restoredFromRevisionId = null) => pack({doc,dependencies},parentRev,false,mergedIds,restoredFromRevisionId),
             snapshot,
             applyResolution:async result => {
               if (result.detached) {
@@ -390,14 +400,14 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         }
         return {doc,dependencies:dependencies(doc,embedded,host),warnings:[...warnings]};
       }
-      async function pack({doc,dependencies},parentRevisionId,emergency = false,mergedRevisionIds = []) {
+      async function pack({doc,dependencies},parentRevisionId,emergency = false,mergedRevisionIds = [],restoredFromRevisionId = null) {
         const cover = host.cover(doc);
         let preview;
         try { preview = await host.preview(substitute(cover,resources.aliases)); }
         catch (failure) { if (!emergency) throw failure; }
         const packed = await packDocumentPackage({doc,project:{id:projectId,name:project.name},
           preview,fonts:dependencies?.fonts || [],shapeCatalog:shapeSections(dependencies?.shapeCatalogEntries || []),
-          limits:host.limits(),parentRevisionId,mergedRevisionIds});
+          limits:host.limits(),parentRevisionId,mergedRevisionIds,restoredFromRevisionId});
         for (const note of packed.warnings) warnings.add(note);
         return emergency ? packed : host.derivatives(packed,doc,cover => substitute(cover,resources.aliases));
       }
@@ -435,6 +445,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         resolveBtn.classList.toggle('primary',!resolveBtn.hidden);
         updateBtn.hidden = !hasUpdate;
         updateBtn.classList.toggle('primary',!updateBtn.hidden);
+        historyBtn.hidden = !historyOpener || !sameWorkspace();
         save.textContent = session.localError ? 'Повторить запись' : !navigator.onLine ? 'Сохранить на устройстве' :
           !connected() ? 'Подключить Google Drive' : error ? 'Повторить отправку' : 'Сохранить сейчас';
         save.hidden = effectiveConflict && !session.localError;
@@ -656,5 +667,6 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
   }
   return {open,packDraft,owns,sessionFor,onExternalChanges,exportCopy,
     setConflictOpener(fn) { conflictOpener = fn; },
+    setHistoryOpener(fn) { historyOpener = fn; },
     has:() => !!sessions.size,changed() { for (const session of sessions.values()) session.changed(); }};
 }

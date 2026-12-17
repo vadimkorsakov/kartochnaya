@@ -39,6 +39,20 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
     <p role="status"></p><details><summary>Подробности хранения</summary><div></div>
     <button class="btn btn-outline" id="persistStorage" hidden>Запросить устойчивое хранение</button></details>`;
   settings.after(panel);
+  panel.after((() => {
+    const hPanel = node('section',null,'home-tool-card ws-settings cloud-history-stats');
+    hPanel.id = 'cloudHistoryStats';
+    hPanel.innerHTML = `
+      <header><h2>История в Google Drive</h2><strong></strong></header>
+      <div class="cloud-history-metrics"></div>
+      <p class="cloud-history-incomplete" hidden></p>
+      <p class="cloud-history-policy">Политика хранения: хранится вся история версий. Автоматическое удаление файлов в Google Drive не выполняется.</p>
+      <p class="cloud-history-note">Учитываются только известные приложению файлы из каталога (без запроса полного доступа к Google Drive). Отсутствующие удалённые размеры не скачиваются и не принимаются за ноль.</p>
+      <details><summary>Диагностика облачной истории</summary><div class="cloud-history-diag"></div></details>`;
+    return hPanel;
+  })());
+  const hPanel = document.querySelector('#cloudHistoryStats');
+  const hEl = selector => hPanel.querySelector(selector);
   const el = selector=>panel.querySelector(selector);
   const auto = el('#cacheAuto'), limit = el('#cacheLimit'), clear = el('#clearCache');
   const status = el('[role=status]'), info = el('details div'), persist = el('#persistStorage');
@@ -121,12 +135,45 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
     const budget = read().mb*1e6;
     status.textContent = [last,!sync.online && s.cache ? offline : '',
       budget && budget<s.cache-available && !last.includes(insufficient) ? insufficient : ''].filter(Boolean).join(' ');
+    const metric = (name, value) => {
+      const item = node('div', null, 'cloud-history-metric');
+      item.append(node('span', name), node('strong', value));
+      return item;
+    };
+    if (!sync.context) {
+      hPanel.hidden = true;
+    } else {
+      hPanel.hidden = false;
+      const ctx = sync.context;
+      const incomplete = !ctx.bootstrapped || !!ctx.connectionError || !sync.online;
+      hEl('header strong').textContent = h.count ? `${h.count} ревизий · ≈ ${size(h.bytes)}` : 'Нет облачных версий';
+      hEl('.cloud-history-metrics').replaceChildren(
+        metric('Облачных документов', String(h.docCount)),
+        metric('Графических ревизий', `${h.count} (исторических: ${h.older})`),
+        metric('Важных защищённых версий', String(h.protectedCount)),
+        metric('Объём актуальных пакетов', h.currentCount ? size(h.currentBytes) : 'нет данных'),
+        metric('Объём исторических пакетов', h.older ? size(h.olderBytes) : '0 Б (нет старых версий)'),
+        metric('Миниатюры и метаданные', `${h.thumbs} ссылок · на устройстве: ${h.hasCachedThumb ? size(h.cachedThumbBytes) : 'нет данных'} / мета: ${h.hasCachedMeta ? size(h.cachedMetaBytes) : 'нет данных'}`),
+      );
+      const incEl = hEl('.cloud-history-incomplete');
+      incEl.hidden = !incomplete;
+      incEl.textContent = incomplete
+        ? 'Каталог неполный или нет подключения к Drive — показаны последние локально известные сведения каталога.'
+        : '';
+      const a = h.archive;
+      hEl('.cloud-history-diag').replaceChildren(
+        node('p', a && a.totalHistorical
+          ? `Неразрушающая диагностика (пример порога 5 последних версий на документ): кандидатов для компактного архива — ${a.archivableCount} (${size(a.archivableBytes)}); обязательно сохраняются актуальные головы, конфликты, защищённые важные версии и предки слияний (${a.protectedHistorical} · ${size(a.protectedHistoricalBytes)}).`
+          : 'Исторических версий для архивирования пока нет.'),
+        node('p', 'При локальном просмотре старой версии её пакет попадает во временный кэш и очищается по LRU без превращения в постоянную копию.'),
+      );
+    }
     const details = [
       'Только на устройстве · '+size(s.originals)+'. Связанные оригиналы · '+size(s.linked)+'. Офлайн-копии · '+size(s.offline)+'.',
       'Рабочие данные · '+size(s.work)+'. Очереди · '+size(s.queue)+'. Ресурсы · '+size(s.resources)+'. Шрифты · '+size(s.fonts)+'. Миниатюры · '+size(s.thumbs)+'.',
       reasons(snapshot),safe,
       'Без записи в каталоге · пакеты '+d.orphans+', миниатюры '+d.unmatchedThumbs+'. Незавершённые отправки · '+d.uploads+'. Журналы операций · '+d.operations+'. Эти записи не очищаем.',
-      sync.context && 'По каталогу текущего аккаунта · '+h.count+' ревизий ('+size(h.bytes)+'), в том числе предыдущих · '+h.older+'. Ссылок на миниатюры · '+h.thumbs+'. Размеры миниатюр и истории имён в сумму Drive не входят.',
+      sync.context && 'По каталогу текущего аккаунта · '+h.count+' ревизий ('+size(h.bytes)+'), в том числе предыдущих · '+h.older+'. Ссылок на миниатюры · '+h.thumbs+'. Размеры удалённых миниатюр и истории имён не скачиваются.',
       'Квота сайта не показывает свободное место устройства. Даже устойчивое хранение не заменяет резервные копии.',
       persistent && 'Браузер разрешил устойчивое хранение.',
     ];
@@ -142,7 +189,7 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
     if (!el('header strong').textContent) el('header strong').textContent = 'Считаем…';
     try {
       const [snapshot,quota,persistent] = await Promise.all([
-        inventory(host.db(),ctx,blocked),navigator.storage?.estimate?.().catch(()=>null),
+        inventory(host.db(),ctx,blocked,false,(p,d,r)=>!!sync.isHistoryBusy?.(p,d,r)),navigator.storage?.estimate?.().catch(()=>null),
         navigator.storage?.persisted?.().catch(()=>null),
       ]);
       if (!again && ctx===sync.context) display(snapshot,quota,persistent);
@@ -194,7 +241,7 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
     running = true;
     clear.disabled = true;
     try {
-      const s = await inventory(host.db(),ctx,blocked,!manual);
+      const s = await inventory(host.db(),ctx,blocked,!manual,(p,d,r)=>!!sync.isHistoryBusy?.(p,d,r));
       if (ctx!==sync.context || !manual && s.sizes.cache<=budget) return;
       if (manual && !await confirmCache(s)) return;
       if (!manual && !s.available) {
@@ -211,8 +258,14 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
       const changed = new Set();
       const progress = multi.cacheJob(job);
       try {
-        const freed = await trimCache(s,budget,async ({head,access})=>{
+        const freed = await trimCache(s,budget,async item=>{
           if (!allowed()) { job.cancelled = true; throw Error(); }
+          if (item.kind === 'history-cache') {
+            const bytes = await ctx.library.evictHistoryCache(item.projectId,item.docId,item.revisionId,item.sha256,ctx.controller.signal,()=>allowed());
+            changed.add(item.projectId);
+            return bytes;
+          }
+          const {head,access} = item;
           const work = ctx.library.workingCopy(head.projectId,head.docId);
           const bytes = await work.evict(head,ctx.controller.signal,current=>
             allowed() && !blocked(head) && work.state?.lastAccessedAt===access &&

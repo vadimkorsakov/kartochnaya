@@ -1,8 +1,21 @@
 import { node, label as itemLabel } from './library-view.mjs';
 
 export function advice(error) {
-  if (error.userMessage) return error.message;
-  if (['insufficient_permissions','service_disabled','forbidden','server_error'].includes(error.code)) return error.message;
+  if (!error) return 'Не удалось завершить операцию. Обнови список и повтори.';
+  if (typeof error === 'object' && error.userMessage) return error.message;
+  const code = typeof error === 'object' ? error.code : undefined;
+  if (code === 'auth_expired' || code === 'auth_required') return 'Срок доступа истёк. Подключи Google Drive повторно.';
+  if (code === 'offline') return 'Нет интернета. Локальные проекты и ZIP доступны.';
+  if (code === 'network_error') return 'Нет связи с Google Drive. Проверь интернет и повтори.';
+  if (code === 'rate_limit') return 'Превышен лимит запросов Google Drive. Попробуй позже.';
+  if (code === 'server_error') return 'Google Drive временно недоступен. Повтори позже.';
+  if (['insufficient_permissions','service_disabled','forbidden','storage_quota'].includes(code)) return error.message;
+  if (code === 'cloud_versions_changed') return 'Состав проекта или версии в Google Drive изменились. Обнови список и проверь документы.';
+  if (code === 'unsaved_local_changes') return 'На устройстве есть незавершённые правки. Сначала сохрани или синхронизируй изменения.';
+  if (code === 'metadata_changed') return 'Метаданные проекта или версий изменились. Обнови список и повтори.';
+  if (code === 'unfinished_operation') return 'Не завершена предыдущая операция. Заверши её перед продолжением.';
+  if (code === 'local_write_failed') return 'Не удалось подтвердить локальную запись в хранилище устройства.';
+  if (code === 'ownership_mismatch') return 'Не удалось подтвердить владельца или структуру файла в Google Drive.';
   const text = error.message || String(error);
   if (error.name === 'QuotaExceededError' || /quota exceeded|exceeded the quota|storage quota/i.test(text))
     return 'Недостаточно места на устройстве. Освободи место через «Очистить кэш» в настройках и повтори.';
@@ -20,7 +33,7 @@ export function advice(error) {
   if (/SHA|поврежд|подмена|не совпадает|ревизи/i.test(text)) return 'Файл не прошёл проверку. Обнови каталог и попробуй другую версию.';
   if (/правка не завершена/.test(text)) return 'Заверши редактирование документа и повтори.';
   if (/шрифт/i.test(text)) return 'Проверь доступ к шрифтам документа и повтори.';
-  return 'Проверь подключение и доступ к проекту, затем повтори.';
+  return 'Не удалось завершить операцию. Обнови список и проверь состояние проекта.';
 }
 
 // C3 may report both a successful write and a receipt failure for one item.

@@ -92,11 +92,12 @@ async function request(op, url, init, probe = false) {
     op.check();
     let res;
     try { res = await op.request(url, init); }
-    catch {
+    catch (error) {
+      if (error?.code === 'auth_expired' || error?.code === 'auth_required') throw error;
       op.check();
       if ((!probe && method !== 'GET') || attempt >= 2) {
         if (method !== 'GET') throw uncertain();
-        throw Error('Ошибка сети Drive API');
+        throw Object.assign(Error(error?.message || 'Ошибка сети Drive API'), { code: error?.code || 'network_error', retryable: true });
       }
     }
     op.check();
@@ -184,16 +185,25 @@ export async function patchMetadata(op, id, data) {
   return file;
 }
 // Only lifecycle operations can trash a verified, individually owned binary.
-export async function trashBinary(op, expected) {
-  const file = await metadata(op,expected.id);
+export async function trashBinary(op, expected, { allowMissing = false } = {}) {
+  let file;
+  try { file = await metadata(op, expected.id); }
+  catch (error) {
+    if (allowMissing && error?.code === 'not_found') return;
+    throw error;
+  }
   const p = file.appProperties;
   if (!file.ownedByMe || !expected.sha || file.sha256Checksum !== expected.sha ||
       file.mimeType === FOLDER_MIME || file.mimeType !== expected.mime ||
       file.parents?.length !== 1 || file.parents[0] !== expected.parent ||
-      p?.app !== 'karto-cloud-v1' || p.kind !== expected.kind || !['doc-rev','doc-thumb','project-meta','doc-meta'].includes(p.kind) ||
+      p?.app !== 'karto-cloud-v1' || p.kind !== expected.kind ||
+      !['doc-rev','doc-thumb','project-meta','doc-meta','rev-meta'].includes(p.kind) ||
       p.projId !== expected.projectId || p.docId !== expected.docId || p.revId !== expected.revisionId ||
-      (p.kind === 'doc-thumb' ? p.thumbSha : ['project-meta','doc-meta'].includes(p.kind) ? p.metaSha : p.docSha) !== expected.sha)
-    throw Error('Принадлежность файла Drive не подтверждена.');
+      (p.kind === 'doc-thumb' ? p.thumbSha : ['project-meta','doc-meta','rev-meta'].includes(p.kind) ? p.metaSha : p.docSha) !== expected.sha)
+    throw Object.assign(Error('Принадлежность файла Drive не подтверждена. Обнови список и проверь проект.'), {
+      code: 'ownership_mismatch',
+      userMessage: true,
+    });
   if (file.trashed) return;
   const result = await writeMetadata(op,fileUrl(file.id),'PATCH',{trashed:true});
   if (result.id !== file.id || !result.trashed) throw uncertain();

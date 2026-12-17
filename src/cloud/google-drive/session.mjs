@@ -107,7 +107,12 @@ export function createDriveSession({ load = loadGoogleIdentity, request = global
       emit('connected', 'Google Drive подключён' + (account ? ' — ' + account : '') + '.', account, user.permissionId, user.emailAddress);
     } catch { if (run === generation) fail(online() ? 'Ошибка сети при проверке Google Drive. Подключи повторно.' : 'Отсутствует интернет. Локальные проекты и ZIP доступны.', online() ? 'error' : 'offline'); }
   }
-  function expire() { if (token) fail('Срок доступа истёк. Подключи Google Drive повторно.', 'expired'); }
+  function expire() {
+    if (token) {
+      state = { ...state, status: 'expired' };
+      fail('Срок доступа истёк. Подключи Google Drive повторно.', 'expired');
+    }
+  }
   function networkChanged() {
     if (!online() && ['offline','expired'].includes(state.status)) return;
     if (!online() && token && state.accountId && state.status === 'connected') {
@@ -115,24 +120,40 @@ export function createDriveSession({ load = loadGoogleIdentity, request = global
       // Abort the current generation. Never revive a login in progress.
       generation++;
       for (const controller of operations) controller.abort();
-      emit('offline','Отсутствует интернет. Локальные проекты и ZIP доступны.',state.account,state.accountId);
+      emit('offline','Отсутствует интернет. Локальные проекты и ZIP доступны.',state.account,state.accountId,state.email);
     } else if (!online()) { fail('Отсутствует интернет. Локальные проекты и ZIP доступны.', 'offline'); }
     else if (token && Date.now() >= expiresAt) expire();
     else if (state.status === 'offline' && token && state.accountId)
-      emit('connected','Google Drive подключён.',state.account,state.accountId);
+      emit('connected','Google Drive подключён.',state.account,state.accountId,state.email);
     else if (state.status === 'offline') emit(clientId ? 'disconnected' : 'unconfigured', clientId ? 'Не подключён. Интернет доступен, можно подключиться.' : 'Не настроен Client ID.');
   }
   async function withDriveOperation(action, { signal: external } = {}) {
     if (token && Date.now() >= expiresAt) expire();
-    if (!token || state.status !== 'connected') throw Error('Подключи Google Drive повторно.');
+    if (!token || state.status !== 'connected') {
+      throw Object.assign(Error('Подключи Google Drive повторно.'), {
+        code: state.status === 'expired' ? 'auth_expired' : state.status === 'offline' ? 'offline' : 'auth_required',
+        userMessage: true,
+      });
+    }
     const run = generation, controller = new AbortController(); operations.add(controller);
     const signal = external ? AbortSignal.any([controller.signal, external]) : controller.signal;
+    const abortErr = () => state.status === 'expired'
+      ? Object.assign(Error('Срок доступа истёк. Подключи Google Drive повторно.'), {
+          code: 'auth_expired',
+          status: 401,
+          userMessage: true,
+        })
+      : Object.assign(Error('Облачная операция прервана. Проверь список копий перед повторной загрузкой.'), {
+          code: 'aborted',
+        });
     const check = () => {
       if (token && Date.now() >= expiresAt) expire();
-      if (signal.aborted || run !== generation || !token) throw Error('Облачная операция прервана. Проверь список копий перед повторной загрузкой.');
+      if (signal.aborted || run !== generation || !token) throw abortErr();
     };
     let rejectAbort;
-    const cancelled = new Promise((_, reject) => { rejectAbort = () => reject(Error('Облачная операция прервана. Проверь список копий перед повторной загрузкой.')); });
+    const cancelled = new Promise((_, reject) => {
+      rejectAbort = () => reject(abortErr());
+    });
     signal.addEventListener('abort', rejectAbort, { once: true });
     try {
       check();
@@ -142,9 +163,23 @@ export function createDriveSession({ load = loadGoogleIdentity, request = global
         const headers = new Headers(options.headers); headers.set('Authorization', 'Bearer ' + token);
         let res;
         try { res = await request(endpoint, { ...options, method, headers, signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]), credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' }); }
-        catch { check(); throw Error('Ошибка сети или время ожидания Drive API истекло.'); }
+        catch {
+          check();
+          const isOnline = online();
+          throw Object.assign(Error(isOnline ? 'Ошибка сети или время ожидания Drive API истекло.' : 'Отсутствует интернет. Локальные проекты и ZIP доступны.'), {
+            code: isOnline ? 'network_error' : 'offline',
+            retryable: true,
+          });
+        }
         check();
-        if (res.status === 401) { expire(); throw Error('Срок доступа истёк. Подключи Google Drive повторно.'); }
+        if (res.status === 401) {
+          expire();
+          throw Object.assign(Error('Срок доступа истёк. Подключи Google Drive повторно.'), {
+            code: 'auth_expired',
+            status: 401,
+            userMessage: true,
+          });
+        }
         return res;
       } })]);
     } finally { signal.removeEventListener('abort', rejectAbort); operations.delete(controller); controller.abort(); }

@@ -199,6 +199,7 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
       progress.max = job.total;
       progress.value = done;
       item.append(progress,node('p',(job.cancelled?'Остановлено. ':'')+'Готово '+job.success+' · Пропущено '+job.skips.length+' · Ошибок '+job.failed.length));
+      if (job.stage && !job.finished) item.append(node('p',job.stage));
       if (job.result) item.append(node('p',job.result));
       if (job.queued) item.append(node('p','Из них поставлено в очередь на устройстве · '+job.queued));
       if (job.skips.length) {
@@ -442,6 +443,13 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
     cacheJob(job) {
       const prior = jobs.findIndex(j=>j.mode==='cache' && j.finished);
       if (prior>=0) jobs.splice(prior,1);
+      jobs.unshift(job);
+      renderTasks();
+      return renderTasks;
+    },
+    trackJob(job) {
+      const sameModeFinished = jobs.findIndex(j=>j.mode===job.mode && j.finished);
+      if (sameModeFinished>=0 && jobs.length > 8) jobs.splice(sameModeFinished,1);
       jobs.unshift(job);
       renderTasks();
       return renderTasks;

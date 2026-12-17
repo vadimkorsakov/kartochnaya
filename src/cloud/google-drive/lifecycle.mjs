@@ -522,6 +522,11 @@ async function commitDevice(db,plan,check) {
   return {plan};
 }
 
+const planSignature = value => {
+  if (!value || typeof value !== 'object') return signature(value);
+  const { queueState, queueMessage, ...rest } = value;
+  return signature(rest);
+};
 function makePlan({mode,projectId,folderId,metaId,title,rows,localProject,completeRemoteRemoval,expectedRemainingDocIds}, {clientId,accountId}) {
   return {mode,projectId,folderId,metaId,title,clientId,accountId,
     ...(completeRemoteRemoval ? {completeRemoteRemoval:true,expectedRemainingDocIds:[...(expectedRemainingDocIds || [])]} : {}),
@@ -539,9 +544,9 @@ export function checkProjectRemoval(db,scope,projectId,localProject,rows) {
 
 // Register a whole selection in one transaction per project. There is no
 // Drive mutation until this ticket is promoted to a complete C4.1 plan.
-export async function registerDeletes(db,scope,rows,folderId) {
+export async function registerDeletes(db,scope,rows,folderId,{queued = false} = {}) {
   const plans = rows.map(row => ({...makePlan({mode:'delete',projectId:row.projectId,
-    rows:[row],title:row.title,folderId},scope),ticket:crypto.randomUUID()}));
+    rows:[row],title:row.title,folderId},scope),ticket:crypto.randomUUID(),...(queued ? {queued:true} : {})}));
   const keys = await runStoreRequest(db,store,'readonly',s=>s.getAllKeys());
   await Promise.all(plans.map(plan=>inspectDevice(db,plan,keys)));
   await runStoreTransaction(db,[store],'readwrite',access => {
@@ -573,7 +578,7 @@ export async function changeStorage({db,scope,remote,check,limits,verifyImage,mo
   if (plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   if (resume) {
     const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-    if (!record || signature(record.value) !== signature(plan)) stop();
+    if (!record || planSignature(record.value) !== planSignature(plan)) stop();
   } else if (mode !== 'project' && rows.length !== 1 || !['detach','delete','device','project'].includes(mode)) stop();
   await inspectDevice(db,plan,undefined,{resuming:!!resume});
   if (!resume && mode === 'device' && !plan.heads.length) stop();
@@ -639,7 +644,7 @@ export async function discardUnstartedRemoval({db,scope,remote,check,plan}) {
   check();
   if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-  if (!record || signature(record.value) !== signature(plan))
+  if (!record || planSignature(record.value) !== planSignature(plan))
     stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
   if (plan.markerId) {
     await remote(async op => {
@@ -716,7 +721,7 @@ export async function inspectIncompleteRemoval({db,scope,remote,check,plan}) {
   check();
   if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-  if (!record || signature(record.value) !== signature(plan))
+  if (!record || planSignature(record.value) !== planSignature(plan))
     stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
   return remote(op => collectIncompleteFiles(op,plan));
 }
@@ -725,7 +730,7 @@ export async function reconfirmRemoval({db,scope,remote,check,plan,expectedExtra
   check();
   if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-  if (!record || signature(record.value) !== signature(plan))
+  if (!record || planSignature(record.value) !== planSignature(plan))
     stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
   const next = structuredClone(plan);
   const {files,extraFiles} = await remote(op => collectIncompleteFiles(op,next));

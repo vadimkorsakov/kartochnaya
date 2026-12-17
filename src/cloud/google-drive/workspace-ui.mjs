@@ -32,7 +32,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   editor.setConflictOpener?.(row => conflictDialog.open(row));
   let project, lastLocal, images, opening, page = 0, lastQuery, lastGridKey = '', initialized = false;
   const operations = new Map();
-  const multi = installBatchActions({grid,host,sync,editor,operations,details});
+  const multi = installBatchActions({grid,host,sync,editor,operations,details,reconnect:() => reconnect(sync.context)});
   const historyDialog = createHistoryDialog({
     sync, host, editor, multi, operations,
     openConflict: row => conflictDialog.open(row),
@@ -168,12 +168,15 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   auto.onchange = () => sync.select(account.value,auto.checked);
   autoResources.onchange = () => sync.setAutoResources(autoResources.checked);
   const shortcut = button('cloud','Хранение',() => host.show('settings'),'btn btn-outline ws-shortcut');
+  const quickReconnect = button('user','Переподключить',() => reconnect(sync.context),'btn btn-primary ws-quick-reconnect');
+  quickReconnect.id = 'workspaceQuickReconnect';
+  quickReconnect.hidden = true;
   const reload = button('refresh','Обновить',() => sync.refresh(true,true),'btn btn-outline ws-refresh');
   reload.id = 'workspaceRefresh';
-  $('#createProjectBtn').before(shortcut,reload);
+  $('#createProjectBtn').before(shortcut,quickReconnect,reload);
   const side = $('.home-sidebar-bottom');
   function reconnect(ctx) {
-    if (ctx === sync.context) void manager.reconnect(ctx.accountId).catch(error => host.notify(error.message));
+    if (ctx === sync.context) void manager.reconnect(ctx.accountId).catch(error => host.notify(advice(error)));
   }
   const removalFeedback = new Map();
   const feedbackKey = p => (p?.projectId || '')+':'+(p?.ticket || '');
@@ -210,6 +213,12 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     shortcut.querySelector('span').textContent = ctx ? ctx.account.name : 'Хранение';
     shortcut.title = summary+' · Настройки хранения';
     shortcut.setAttribute('aria-label',shortcut.title);
+    const needsReconnect = !!(ctx && navigator.onLine && (!sync.online || permission));
+    quickReconnect.hidden = !needsReconnect;
+    quickReconnect.disabled = !!authorization?.busy || !!ctx?.account.operation;
+    quickReconnect.querySelector('span').textContent = auth?.busy ? 'Подключаем…' : 'Переподключить';
+    quickReconnect.title = ctx ? (expired ? 'Срок доступа истёк · ' : 'Подключить · ') + ctx.account.name : 'Переподключить Google Drive';
+    quickReconnect.setAttribute('aria-label',quickReconnect.title);
     reload.hidden = !sync.online;
     reload.disabled = !!ctx?.loading;
     filter.hidden = !ctx;
@@ -438,6 +447,16 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       host.notify(options.mode === 'detach' ? 'Документ сохранён только на устройстве.' :
         options.mode === 'device' ? 'Документ остался в Google Drive.' : options.mode === 'project' ? 'Проект удалён.' : 'Документ удалён.');
     } catch (error) {
+      if (error?.code && options.queued && ['auth_expired','auth_required','offline'].includes(error.code)) {
+        if (job) {
+          job.stage = 'Ожидает подключения Google Drive';
+          job.result = 'Ожидает подключения Google Drive';
+          job.finished = true;
+          repaintJob();
+        }
+        host.notify('Операция поставлена в очередь и ожидает подключения Google Drive.');
+        return;
+      }
       const text = advice(error);
       const msg = 'Удаление не завершено. '+text;
       if (options.resume || options.mode === 'project') {
@@ -461,21 +480,29 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   async function removeDocument(row,mode) {
     const ctx = sync.context;
     const session = editor.sessionFor(ctx,row.projectId,row.docId);
-    const what = mode === 'detach' ? 'Переместить все версии и миниатюры в корзину Google Drive? На устройстве останется редактируемый документ. Автоматическая отправка отключится для него.' :
-      mode === 'device' ? 'Удалить документ с устройства, включая офлайн-копию? Документ останется в Google Drive.' :
-      row.cloud ? 'Удалить документ полностью? Все версии и миниатюры попадут в корзину Google Drive. '+
-        (row.device ? 'Копия на этом устройстве будет удалена.' : 'На этом устройстве копии нет.') :
-      'Удалить единственный экземпляр с устройства? Облачной копии нет. Отменить удаление нельзя.';
     if (multi.active(row.key) || operations.has(row.key)) return host.notify('Дождись завершения операции над документом.');
     if (row.pending || row.attention || row.outdated || (session ? !host.tabSyncState(session.id).clean : host.unsettled(row.projectId,new Set([row.docId])))) {
       host.notify('Сначала сохрани правки и проверь версии документа.');
       return;
     }
-    if (row.cloud && !sync.online) { host.notify('Для проверки копий подключи Google Drive.'); return; }
-    if (!confirm('«'+row.title+'»\n\n'+what+(session ? ' Открытая вкладка документа закроется.' : ''))) return;
+    if (mode === 'delete' && await sync.isPurelyLocalDoc?.(row.projectId,row.docId)) {
+      const localPrompt = '«'+row.title+'»\n\nУдалить единственный экземпляр с устройства? Облачной копии нет. Отменить удаление нельзя.'+(session ? ' Открытая вкладка документа закроется.' : '');
+      if (!confirm(localPrompt)) return;
+      if (session && !await host.close(session.id)) return;
+      await host.localRemoveDoc(row.projectId,row.docId);
+      host.notify('Документ удалён.');
+      return;
+    }
+    const offlineHint = row.cloud && !sync.online ? '\n\nСейчас нет подключения к Google Drive — удаление будет поставлено в очередь до восстановления подключения.' : '';
+    const what = mode === 'detach' ? 'Переместить все версии и миниатюры в корзину Google Drive? На устройстве останется редактируемый документ. Автоматическая отправка отключится для него.' :
+      mode === 'device' ? 'Удалить документ с устройства, включая офлайн-копию? Документ останется в Google Drive.' :
+      row.cloud ? 'Удалить документ полностью? Все версии и миниатюры попадут в корзину Google Drive. '+
+        (row.device ? 'Копия на этом устройстве будет удалена.' : 'На этом устройстве копии нет.') :
+      'Удалить единственный экземпляр с устройства? Облачной копии нет. Отменить удаление нельзя.';
+    if (!confirm('«'+row.title+'»\n\n'+what+offlineHint+(session ? ' Открытая вкладка документа закроется.' : ''))) return;
     if (session && !await host.close(session.id)) return;
-    if (ctx === sync.context && mode === 'delete') return multi.deleteOne(row);
-    if (ctx === sync.context) void remove({mode,projectId:row.projectId,rows:[row],title:row.title});
+    if (ctx === sync.context && mode === 'delete') return multi.deleteOne(row, { queued: true });
+    if (ctx === sync.context) void remove({mode,projectId:row.projectId,rows:[row],title:row.title,queued:true});
   }
   const deletion = node('dialog',null,'ws-confirm');
   deletion.id = 'workspaceDelete';
@@ -500,6 +527,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
         metaId,
         rows,
         title:selected.name,
+        queued:true,
         ...(remoteHint ? {
           completeRemoteRemoval:true,
           expectedRemainingDocIds:remoteHint.remainingDocIds,
@@ -508,7 +536,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     },'ws-danger');
     accept.disabled = true;
     const warning = node('p',blocked ? 'Есть неотправленные правки или неподтверждённые версии. Сначала заверши синхронизацию.' :
-      ctx?.loading ? 'Дождись обновления каталога.' : online && !sync.online ? 'Подключи Google Drive для проверки версий.' :
+      online && !sync.online ? 'Подключи Google Drive для проверки версий.' :
       remoteHint ? 'Удаление этого проекта начато на другом устройстве. В Drive осталось документов: '+remoteHint.remainingDocs+'. Проверь устройство…' :
       'Проверяем сохранённые версии и очередь отправки…',blocked ? 'ws-error' : '');
     const actions = node('footer');
@@ -520,7 +548,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       warning,actions);
     deletion.showModal();
     cancel.focus();
-    if (blocked || ctx?.loading || online && !sync.online) return;
+    if (blocked || online && !sync.online) return;
     sync.checkDeletion(selected.id,rows).then(() => {
       if (ctx !== sync.context) { deletion.close(); return; }
       warning.textContent = remoteHint
@@ -830,7 +858,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     const headingName = $('#activeProjectName');
     if (selected && headingName) headingName.textContent = selected.name;
     $('#projectDeleteBtn').onclick = () => selected && confirmProject(selected);
-    density.hidden = mode === 'list' || type === 'resource';
+    density.hidden = mode === 'list';
     layout();
     const resource = type === 'resource';
     controls.classList.toggle('hidden',resource);

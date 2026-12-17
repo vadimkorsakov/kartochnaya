@@ -219,7 +219,9 @@ export function assertRevision(entry, expected) {
   if (keys.some(key => entry[key] !== expected[key]) || (entry.epoch || '') !== (expected.epoch || '') ||
       (entry.restoredFromRevisionId || '') !== (expected.restoredFromRevisionId || '') ||
       JSON.stringify(entry.extraThumbs || []) !== JSON.stringify(expected.extraThumbs || []) ||
-      JSON.stringify(entry.mergedRevisionIds || []) !== JSON.stringify(expected.mergedRevisionIds || [])) throw Error('Ревизия отличается от каталога. Обнови каталог.');
+      JSON.stringify(entry.mergedRevisionIds || []) !== JSON.stringify(expected.mergedRevisionIds || [])) {
+    throw Object.assign(Error('Ревизия отличается от каталога. Обнови каталог.'), { code: 'cloud_versions_changed', userMessage: true });
+  }
 }
 
 export async function loadThumbnail(op, entry) {

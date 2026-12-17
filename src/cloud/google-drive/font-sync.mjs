@@ -327,37 +327,76 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
       return;
     }
 
+    const sameIds = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+    const fontWork = [];
     for (const [fontId, filesMap] of groups) {
       if (epoch !== ctx.connectionEpoch || ctx !== current()) return;
       if (ctx.fontSending.has(fontId)) continue;
       const prior = ctx.fontMeta.get(fontId) || null;
       try {
-        const cached = await loadCachedNodes(ctx, fontId);
-        const { headIds, nodes } = await ctx.library.titleOperation(
-          op => readFontMetaNodes(op, roots.fontsDirId, fontId, filesMap, cached),
-        );
-        await cacheMetaNodes(ctx, nodes);
-        const reconciled = reconcileFontMeta(nodes, headIds, prior?.baseMeta || null);
-        const acked = prior?.flight && headIds.includes(prior.flight.id);
-        const nextState = {
-          ...(prior || {}),
-          meta: reconciled.meta,
-          baseMeta: reconciled.conflict ? prior?.baseMeta || null : reconciled.meta,
-          headIds,
-          pending: acked && !reconciled.conflict && prior.pending === prior.flight.token
-            ? ''
-            : reconciled.merged ? crypto.randomUUID() : (prior?.pending || ''),
-          pendingPayload: reconciled.merged ? reconciled.meta : prior?.pendingPayload,
-          flight: acked ? null : prior?.flight || null,
-          blobFlight: acked ? null : prior?.blobFlight || null,
-          conflict: reconciled.conflict,
-          updatedAt: Date.now(),
-        };
-        await saveFontState(ctx, fontId, nextState);
-        ctx.fontErrors.delete(fontId);
+        const { headIds } = resolveDagHeads(filesMap, f => checkedFontMetaFile(roots.fontsDirId, f));
+        if (prior?.meta && !prior.conflict && !prior.flight && !prior.pending &&
+            !ctx.fontErrors.has(fontId) && sameIds(prior.headIds, headIds)) {
+          continue;
+        }
+        fontWork.push([fontId, filesMap, prior]);
       } catch (error) {
         ctx.fontErrors.set(fontId, advice(error));
       }
+    }
+
+    const pendingFontStates = [];
+    const pendingNodeCaches = [];
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < fontWork.length) {
+        const [fontId, filesMap, prior] = fontWork[cursor++];
+        if (epoch !== ctx.connectionEpoch || ctx !== current()) return;
+        try {
+          const cached = await loadCachedNodes(ctx, fontId);
+          const { headIds, nodes } = await ctx.library.titleOperation(
+            op => readFontMetaNodes(op, roots.fontsDirId, fontId, filesMap, cached),
+          );
+          pendingNodeCaches.push(nodes);
+          const reconciled = reconcileFontMeta(nodes, headIds, prior?.baseMeta || null);
+          const acked = prior?.flight && headIds.includes(prior.flight.id);
+          const nextState = {
+            ...(prior || {}),
+            meta: reconciled.meta,
+            baseMeta: reconciled.conflict ? prior?.baseMeta || null : reconciled.meta,
+            headIds,
+            pending: acked && !reconciled.conflict && prior.pending === prior.flight.token
+              ? ''
+              : reconciled.merged ? crypto.randomUUID() : (prior?.pending || ''),
+            pendingPayload: reconciled.merged ? reconciled.meta : prior?.pendingPayload,
+            flight: acked ? null : prior?.flight || null,
+            blobFlight: acked ? null : prior?.blobFlight || null,
+            conflict: reconciled.conflict,
+            updatedAt: Date.now(),
+          };
+          pendingFontStates.push([fontId, nextState]);
+          ctx.fontErrors.delete(fontId);
+        } catch (error) {
+          ctx.fontErrors.set(fontId, advice(error));
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, fontWork.length) }, worker));
+    if (epoch !== ctx.connectionEpoch || ctx !== current()) return;
+    const db = host.db();
+    if (db && (pendingFontStates.length || pendingNodeCaches.length)) {
+      await runStoreTransaction(db, [docsStore], 'readwrite', access => {
+        const docs = access(docsStore);
+        for (const nodes of pendingNodeCaches) {
+          for (const [nodeId, node] of nodes) {
+            docs.put({ clientId: ctx.clientId, accountId: ctx.accountId, projectId: ['fonts'], docId: ['font-meta', node.fontId], revisionId: nodeId, value: node });
+          }
+        }
+        for (const [fontId, value] of pendingFontStates) {
+          docs.put({ clientId: ctx.clientId, accountId: ctx.accountId, projectId: ['fonts'], docId: ['font-state', fontId], revisionId: '', value });
+        }
+      });
+      for (const [fontId, value] of pendingFontStates) ctx.fontMeta.set(fontId, value);
     }
     if (ctx === current()) update();
   }

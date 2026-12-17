@@ -1,6 +1,6 @@
 import { icon, node, when } from './library-view.mjs';
 import { advice } from './library-feedback.mjs';
-import { buildUnifiedResourceView, wouldCreateFolderCycle } from './resource-metadata.mjs';
+import { buildUnifiedResourceView, compareManualOrder, generateOrderKey, wouldCreateFolderCycle } from './resource-metadata.mjs';
 import { decodeDataUrl, readDedupStats } from './asset-blobs.mjs';
 
 const $ = s => document.querySelector(s);
@@ -63,8 +63,34 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
   const selectedIds = new Set();
   let currentProjectId = null;
   let lastAnchorId = null;
+  let visibleFolders = [];
   let visibleResources = [];
   let lastGridSignature = '';
+  let inResourceTab = false;
+  let lastCardSort = 'updated-desc';
+  const RES_SORT_KEY = 'kartochnaya-resource-sort';
+  const RES_DRAG_MIME = 'application/x-kartochnaya-res-drag';
+  let lastResourceSort = (() => {
+    try { return localStorage.getItem(RES_SORT_KEY) || 'updated-desc'; } catch { return 'updated-desc'; }
+  })();
+  let dragState = null;
+
+  let manualSortOption = sort?.querySelector('option[value="manual"]') || null;
+  if (sort && !manualSortOption) {
+    manualSortOption = new Option('Вручную', 'manual');
+    manualSortOption.dataset.resourceOnly = '1';
+    manualSortOption.hidden = true;
+    manualSortOption.disabled = true;
+    sort.append(manualSortOption);
+  }
+  sort?.addEventListener('change', () => {
+    if (host.currentFilter?.() === 'resource') {
+      lastResourceSort = sort.value;
+      try { localStorage.setItem(RES_SORT_KEY, lastResourceSort); } catch {}
+    } else if (sort.value !== 'manual') {
+      lastCardSort = sort.value;
+    }
+  });
 
   // Selection banner for resources tab
   const selBanner = node('div', null, 'ws-selection ws-res-selection');
@@ -108,7 +134,17 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
   function clearSelection(resetGrid = false) {
     selectedIds.clear();
     lastAnchorId = null;
-    if (resetGrid) lastGridSignature = '';
+    if (resetGrid) {
+      lastGridSignature = '';
+      if (inResourceTab) {
+        inResourceTab = false;
+        if (manualSortOption) {
+          manualSortOption.hidden = true;
+          manualSortOption.disabled = true;
+        }
+        if (sort && sort.value === 'manual') sort.value = lastCardSort || 'updated-desc';
+      }
+    }
     paintSelection();
   }
 
@@ -166,7 +202,27 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     return p;
   }
 
-  function hydrateThumb(img, projectId, resource) {
+  let thumbObserver = null;
+  const observedThumbs = new WeakMap();
+  function ensureThumbObserver() {
+    if (thumbObserver || typeof IntersectionObserver !== 'function') return thumbObserver;
+    thumbObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const img = entry.target;
+        const meta = observedThumbs.get(img);
+        thumbObserver.unobserve(img);
+        if (!meta || !img.isConnected) continue;
+        observedThumbs.delete(img);
+        void requestThumbUrl(meta.projectId, meta.resource).then(url => {
+          if (url && img.isConnected) img.src = url;
+        });
+      }
+    }, { root: $('#homeMain') || null, rootMargin: '220px' });
+    return thumbObserver;
+  }
+
+  function hydrateThumb(img, projectId, resource, eager = false) {
     if (resource.local?.src) {
       img.src = resource.local.src;
       return;
@@ -177,6 +233,12 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       return;
     }
     if (!thumbId || !sync.online) return;
+    const obs = !eager && ensureThumbObserver();
+    if (obs) {
+      observedThumbs.set(img, { projectId, resource });
+      obs.observe(img);
+      return;
+    }
     void requestThumbUrl(projectId, resource).then(url => {
       if (url && img.isConnected) img.src = url;
     });
@@ -444,16 +506,36 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
   function editInlineName(entity, label, isFolder, projectId) {
     if (!label || label.querySelector('textarea')) return;
     const original = entity.name || '';
+    const card = label.closest('.project-card');
+    const prevDraggable = card ? card.draggable : false;
+    if (card) {
+      card.draggable = false;
+      card.dataset.renaming = '1';
+    }
     const textarea = document.createElement('textarea');
     textarea.className = 'project-title-edit';
     textarea.rows = 2;
     textarea.maxLength = isFolder ? 100 : 180;
     textarea.value = original;
+    textarea.setAttribute('aria-label', isFolder ? 'Название папки' : 'Название ресурса');
     label.textContent = '';
     label.append(textarea);
-    textarea.focus();
-    textarea.select();
+
+    for (const evName of ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick']) {
+      textarea.addEventListener(evName, e => e.stopPropagation());
+    }
+    textarea.addEventListener('dragstart', e => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
     let done = false;
+    const restoreCard = () => {
+      if (card) {
+        delete card.dataset.renaming;
+        card.draggable = prevDraggable;
+      }
+    };
     const finish = async (commit = true) => {
       if (done) return;
       done = true;
@@ -468,14 +550,19 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
         }
       }
       textarea.remove();
+      restoreCard();
+      lastGridSignature = '';
       host.render();
     };
     textarea.addEventListener('keydown', e => {
       e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void finish(true); }
       else if (e.key === 'Escape') { e.preventDefault(); void finish(false); }
     });
     textarea.addEventListener('blur', () => { if (textarea.isConnected) void finish(true); }, { once: true });
+    textarea.focus();
+    textarea.select();
   }
 
   async function useInEditor(projectId, resource) {
@@ -709,25 +796,320 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     } catch (err) { host.notify(advice(err)); }
   }
 
+  function computeReorderUpdates(items, draggedIds, targetId, insertAfter) {
+    const draggedSet = new Set(draggedIds);
+    const draggedItems = items.filter(x => draggedSet.has(x.id));
+    if (!draggedItems.length) return [];
+    const remaining = items.filter(x => !draggedSet.has(x.id));
+    const targetIdx = remaining.findIndex(x => x.id === targetId);
+    if (targetIdx < 0) return [];
+    const insertAt = insertAfter ? targetIdx + 1 : targetIdx;
+    const nextItem = remaining[insertAt] || null;
+    const upperBound = nextItem?.sortOrder || '';
+    const updates = [];
+    let cursor = '';
+    for (let i = 0; i < insertAt; i++) {
+      const k = remaining[i].sortOrder;
+      if (k && (!cursor || k > cursor) && (!upperBound || k < upperBound)) {
+        cursor = k;
+      } else {
+        cursor = generateOrderKey(cursor, upperBound);
+        updates.push({ id: remaining[i].id, sortOrder: cursor });
+      }
+    }
+    for (const item of draggedItems) {
+      cursor = generateOrderKey(cursor, upperBound);
+      updates.push({ id: item.id, sortOrder: cursor });
+    }
+    return updates;
+  }
+
+  async function applyManualReorder(projectId, kind, draggedIds, targetId, insertAfter) {
+    const items = kind === 'folder' ? visibleFolders : visibleResources;
+    const updates = computeReorderUpdates(items, draggedIds, targetId, insertAfter);
+    if (!updates.length) return;
+    try {
+      if (kind === 'folder') await sync.resources.reorderFolders(projectId, updates);
+      else await sync.resources.reorderResources(projectId, updates);
+    } catch (err) {
+      host.notify(advice(err));
+    }
+  }
+
+  async function stepReorder(projectId, kind, itemId, delta) {
+    const items = kind === 'folder' ? visibleFolders : visibleResources;
+    const idx = items.findIndex(x => x.id === itemId);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= items.length) return;
+    const targetId = items[targetIdx].id;
+    await applyManualReorder(projectId, kind, [itemId], targetId, delta > 0);
+  }
+
+  function clearInternalDropIndicators() {
+    for (const el of grid.querySelectorAll('.folder-over,.folder-drop-invalid,.drop-insert-before,.drop-insert-after')) {
+      el.classList.remove('folder-over', 'folder-drop-invalid', 'drop-insert-before', 'drop-insert-after');
+    }
+    const bc = $('#resourceBreadcrumbs');
+    if (bc) {
+      for (const el of bc.querySelectorAll('.folder-over,.folder-drop-invalid')) {
+        el.classList.remove('folder-over', 'folder-drop-invalid');
+      }
+    }
+  }
+
+  function isInternalResDrag(e) {
+    const types = Array.from(e.dataTransfer?.types || []);
+    return !!dragState || types.includes(RES_DRAG_MIME);
+  }
+
+  function parseDragPayload(e) {
+    if (dragState) return dragState;
+    try {
+      const raw = e.dataTransfer?.getData(RES_DRAG_MIME);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.kind === 'folder' && parsed.id) {
+          return { kind: 'folder', ids: [parsed.id], projectId: currentProjectId };
+        }
+        if (parsed?.kind === 'resource' && Array.isArray(parsed.ids) && parsed.ids.length) {
+          return { kind: 'resource', ids: parsed.ids, projectId: currentProjectId };
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  function canDropIntoFolder(projectId, state, targetFolderId) {
+    if (!state) return false;
+    if (state.kind === 'folder') {
+      const folderId = state.ids[0];
+      if (!folderId || folderId === targetFolderId) return false;
+      const view = projectView(projectId);
+      const cur = view.folders.find(f => f.id === folderId);
+      if ((cur?.effectiveParentId || '') === (targetFolderId || '')) return false;
+      return !wouldCreateFolderCycle(view.folders, folderId, targetFolderId || '');
+    }
+    const view = projectView(projectId);
+    return state.ids.some(id => {
+      const r = view.resources.find(x => x.id === id);
+      return r && (r.effectiveFolderId || '') !== (targetFolderId || '');
+    });
+  }
+
+  function installResourceDragAndDrop() {
+    if (grid.dataset.resDndInstalled) return;
+    grid.dataset.resDndInstalled = '1';
+    const bc = $('#resourceBreadcrumbs');
+
+    grid.addEventListener('dragstart', e => {
+      if (host.currentFilter?.() !== 'resource') return;
+      if (e.target.closest('textarea, .project-title-edit, input, select, .ws-more, .ws-res-reorder')) {
+        e.preventDefault();
+        return;
+      }
+      const resCard = e.target.closest('.ws-res-card[data-assetid]');
+      const folderCard = !resCard && e.target.closest('.ws-res-folder[data-folder-card]');
+      if (!resCard && !folderCard) return;
+      const card = resCard || folderCard;
+      if (card.dataset.renaming === '1') {
+        e.preventDefault();
+        return;
+      }
+      if (resCard) {
+        const resId = resCard.dataset.assetid;
+        const ids = selectedIds.has(resId) && selectedIds.size > 1
+          ? visibleResources.filter(r => selectedIds.has(r.id)).map(r => r.id)
+          : [resId];
+        dragState = { kind: 'resource', ids, projectId: currentProjectId };
+        e.dataTransfer?.setData(RES_DRAG_MIME, JSON.stringify({ kind: 'resource', ids }));
+        if (ids.length === 1) e.dataTransfer?.setData('application/x-kartochnaya-resource', ids[0]);
+      } else {
+        const folderId = folderCard.dataset.folderCard;
+        dragState = { kind: 'folder', ids: [folderId], projectId: currentProjectId };
+        e.dataTransfer?.setData(RES_DRAG_MIME, JSON.stringify({ kind: 'folder', id: folderId }));
+      }
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+      card.classList.add('is-dragging');
+    });
+
+    grid.addEventListener('dragend', () => {
+      for (const el of grid.querySelectorAll('.is-dragging')) el.classList.remove('is-dragging');
+      clearInternalDropIndicators();
+      dragState = null;
+    });
+
+    const handleGridDragOver = e => {
+      if (host.currentFilter?.() !== 'resource' || !isInternalResDrag(e)) return;
+      const state = dragState;
+      if (!state) return;
+      const isManual = (sort?.value === 'manual') && !(search?.value || '').trim();
+      const listMode = grid.classList.contains('list-view');
+      const folderCard = e.target.closest('.ws-res-folder[data-folder-card]');
+      const resCard = !folderCard && e.target.closest('.ws-res-card[data-assetid]');
+
+      clearInternalDropIndicators();
+      if (folderCard) {
+        const targetId = folderCard.dataset.folderCard;
+        if (state.kind === 'folder' && isManual && !state.ids.includes(targetId)) {
+          const rect = folderCard.getBoundingClientRect();
+          const pos = listMode ? (e.clientY - rect.top) / Math.max(1, rect.height) : (e.clientX - rect.left) / Math.max(1, rect.width);
+          if (pos <= 0.25 || pos >= 0.75) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            folderCard.classList.add(pos < 0.5 ? 'drop-insert-before' : 'drop-insert-after');
+            return;
+          }
+        }
+        e.preventDefault();
+        const allowed = canDropIntoFolder(currentProjectId, state, targetId);
+        e.dataTransfer.dropEffect = allowed ? 'move' : 'none';
+        folderCard.classList.add(allowed ? 'folder-over' : 'folder-drop-invalid');
+        return;
+      }
+
+      if (resCard && isManual && state.kind === 'resource' && !state.ids.includes(resCard.dataset.assetid)) {
+        const rect = resCard.getBoundingClientRect();
+        const pos = listMode ? (e.clientY - rect.top) / Math.max(1, rect.height) : (e.clientX - rect.left) / Math.max(1, rect.width);
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        resCard.classList.add(pos < 0.5 ? 'drop-insert-before' : 'drop-insert-after');
+      }
+    };
+
+    const handleGridDrop = async e => {
+      if (host.currentFilter?.() !== 'resource' || !isInternalResDrag(e)) return;
+      const state = parseDragPayload(e);
+      const isManual = (sort?.value === 'manual') && !(search?.value || '').trim();
+      const listMode = grid.classList.contains('list-view');
+      const folderCard = e.target.closest('.ws-res-folder[data-folder-card]');
+      const resCard = !folderCard && e.target.closest('.ws-res-card[data-assetid]');
+      clearInternalDropIndicators();
+      dragState = null;
+      if (!state) return;
+      const projectId = state.projectId || currentProjectId;
+
+      if (folderCard) {
+        const targetId = folderCard.dataset.folderCard;
+        if (state.kind === 'folder' && isManual && !state.ids.includes(targetId)) {
+          const rect = folderCard.getBoundingClientRect();
+          const pos = listMode ? (e.clientY - rect.top) / Math.max(1, rect.height) : (e.clientX - rect.left) / Math.max(1, rect.width);
+          if (pos <= 0.25 || pos >= 0.75) {
+            e.preventDefault();
+            e.stopPropagation();
+            await applyManualReorder(projectId, 'folder', state.ids, targetId, pos >= 0.75);
+            return;
+          }
+        }
+        if (!canDropIntoFolder(projectId, state, targetId)) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (state.kind === 'folder' && state.ids[0] !== targetId) {
+            host.notify('Нельзя переместить папку внутрь самой себя или вложенной папки.');
+          }
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          if (state.kind === 'folder') {
+            await sync.resources.moveFolder(projectId, state.ids[0], targetId);
+            host.notify('Папка перемещена.');
+          } else {
+            await sync.resources.moveResources(projectId, state.ids, targetId);
+            clearSelection();
+            host.notify(state.ids.length > 1 ? `Перемещено ресурсов: ${state.ids.length}` : 'Ресурс перемещён.');
+          }
+        } catch (err) { host.notify(advice(err)); }
+        return;
+      }
+
+      if (resCard && isManual && state.kind === 'resource' && !state.ids.includes(resCard.dataset.assetid)) {
+        const rect = resCard.getBoundingClientRect();
+        const pos = listMode ? (e.clientY - rect.top) / Math.max(1, rect.height) : (e.clientX - rect.left) / Math.max(1, rect.width);
+        e.preventDefault();
+        e.stopPropagation();
+        await applyManualReorder(projectId, 'resource', state.ids, resCard.dataset.assetid, pos >= 0.5);
+      }
+    };
+
+    grid.addEventListener('dragover', handleGridDragOver);
+    grid.addEventListener('dragleave', e => {
+      if (!e.relatedTarget || !grid.contains(e.relatedTarget)) clearInternalDropIndicators();
+    });
+    grid.addEventListener('drop', e => { void handleGridDrop(e); });
+
+    if (bc) {
+      bc.addEventListener('dragover', e => {
+        if (host.currentFilter?.() !== 'resource' || !isInternalResDrag(e)) return;
+        const target = e.target.closest('[data-drop-folder]');
+        clearInternalDropIndicators();
+        if (!target || !dragState) return;
+        const targetFolderId = target.dataset.dropFolder || '';
+        const allowed = canDropIntoFolder(currentProjectId, dragState, targetFolderId);
+        e.preventDefault();
+        e.dataTransfer.dropEffect = allowed ? 'move' : 'none';
+        target.classList.add(allowed ? 'folder-over' : 'folder-drop-invalid');
+      });
+      bc.addEventListener('dragleave', e => {
+        if (!e.relatedTarget || !bc.contains(e.relatedTarget)) clearInternalDropIndicators();
+      });
+      bc.addEventListener('drop', async e => {
+        if (host.currentFilter?.() !== 'resource' || !isInternalResDrag(e)) return;
+        const target = e.target.closest('[data-drop-folder]');
+        const state = parseDragPayload(e);
+        clearInternalDropIndicators();
+        dragState = null;
+        if (!target || !state) return;
+        const targetFolderId = target.dataset.dropFolder || '';
+        const projectId = state.projectId || currentProjectId;
+        if (!canDropIntoFolder(projectId, state, targetFolderId)) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          if (state.kind === 'folder') {
+            await sync.resources.moveFolder(projectId, state.ids[0], targetFolderId);
+            host.notify('Папка перемещена.');
+          } else {
+            await sync.resources.moveResources(projectId, state.ids, targetFolderId);
+            clearSelection();
+            host.notify(state.ids.length > 1 ? `Перемещено ресурсов: ${state.ids.length}` : 'Ресурс перемещён.');
+          }
+        } catch (err) { host.notify(advice(err)); }
+      });
+    }
+  }
+  installResourceDragAndDrop();
+
   function renderLibrary() {
+    if (!inResourceTab) {
+      inResourceTab = true;
+      if (sort) {
+        if (sort.value !== 'manual') lastCardSort = sort.value;
+        if (manualSortOption) {
+          manualSortOption.hidden = false;
+          manualSortOption.disabled = false;
+        }
+        if ([...sort.options].some(o => o.value === lastResourceSort)) {
+          sort.value = lastResourceSort;
+        }
+      }
+    }
     const projectId = resolveProjectId();
     currentProjectId = projectId;
     const controls = $('#cardListControls');
     const density = $('#workspaceColumns');
     const switcher = $('#libraryViewControls');
+    const listMode = grid.classList.contains('list-view');
     if (controls) controls.classList.remove('hidden');
     if (switcher) {
       switcher.classList.remove('hidden');
-      for (const b of switcher.querySelectorAll('[data-library-view]')) b.hidden = true;
+      for (const b of switcher.querySelectorAll('[data-library-view]')) b.hidden = false;
     }
-    if (density) density.hidden = false;
-
-    const noteSpan = $('#resourceControls > span');
-    if (noteSpan) {
-      noteSpan.textContent = sync.context
-        ? 'Общая библиотека ресурсов (локально и Google Drive)'
-        : 'Локальная библиотека изображений этого проекта';
-    }
+    if (density) density.hidden = listMode;
 
     if (!projectId) {
       grid.replaceChildren(node('div', 'Выбери или создай проект для работы с ресурсами.', 'empty-state'));
@@ -745,11 +1127,6 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     // Breadcrumbs
     const bc = $('#resourceBreadcrumbs');
     bc.replaceChildren();
-    const rootBtn = node('button', 'Все ресурсы');
-    rootBtn.type = 'button';
-    rootBtn.dataset.folderOpen = 'root';
-    rootBtn.dataset.dropFolder = '';
-    bc.append(rootBtn);
     const path = [];
     const seen = new Set();
     let curId = activeFolderId;
@@ -760,18 +1137,47 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       path.unshift(f);
       curId = f.effectiveParentId || null;
     }
-    for (const f of path) {
-      bc.append(node('span', '›'));
+    if (path.length) {
+      const parentId = path.length > 1 ? path[path.length - 2].id : 'root';
+      const upBtn = node('button', '←', 'resource-bc-up');
+      upBtn.type = 'button';
+      upBtn.dataset.folderOpen = parentId;
+      upBtn.dataset.dropFolder = parentId === 'root' ? '' : parentId;
+      upBtn.title = 'На уровень выше';
+      upBtn.setAttribute('aria-label', 'На уровень выше');
+      bc.append(upBtn);
+    }
+    const rootBtn = node('button', 'Все ресурсы');
+    rootBtn.type = 'button';
+    rootBtn.dataset.folderOpen = 'root';
+    rootBtn.dataset.dropFolder = '';
+    if (!path.length) {
+      rootBtn.classList.add('is-current');
+      rootBtn.setAttribute('aria-current', 'page');
+    }
+    bc.append(rootBtn);
+    for (let i = 0; i < path.length; i++) {
+      const f = path[i];
+      const sep = node('span', '›', 'resource-bc-sep');
+      sep.setAttribute('aria-hidden', 'true');
+      bc.append(sep);
       const b = node('button', f.name);
       b.type = 'button';
+      b.title = f.name;
       b.dataset.folderOpen = f.id;
       b.dataset.dropFolder = f.id;
+      if (i === path.length - 1) {
+        b.classList.add('is-current');
+        b.setAttribute('aria-current', 'page');
+      }
       bc.append(b);
     }
 
     const q = (search?.value || '').trim().toLocaleLowerCase('ru');
     const storageVal = filter?.value || 'all';
-    const [sortField, sortOrder] = (sort?.value || 'updated-desc').split('-');
+    const rawSort = sort?.value || 'updated-desc';
+    const isManualSort = rawSort === 'manual';
+    const [sortField, sortOrder] = rawSort.split('-');
 
     const matchesStorage = item => {
       if (storageVal === 'all') return true;
@@ -787,12 +1193,13 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     const folders = view.folders
       .filter(f => (q ? f.name.toLocaleLowerCase('ru').includes(q) : (f.effectiveParentId || '') === (activeFolderId || '')))
       .filter(matchesStorage)
-      .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+      .sort((a, b) => isManualSort ? compareManualOrder(a, b) : a.name.localeCompare(b.name, 'ru'));
 
     const resources = view.resources
       .filter(r => (q ? r.name.toLocaleLowerCase('ru').includes(q) : (r.effectiveFolderId || '') === (activeFolderId || '')))
       .filter(matchesStorage)
       .sort((a, b) => {
+        if (isManualSort) return compareManualOrder(a, b);
         const cmp = sortField === 'title'
           ? a.name.localeCompare(b.name, 'ru')
           : sortField === 'created'
@@ -801,17 +1208,22 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
         return sortOrder === 'asc' ? cmp : -cmp;
       });
 
+    visibleFolders = folders;
     visibleResources = resources;
     for (const id of [...selectedIds]) {
       if (!resources.some(r => r.id === id)) selectedIds.delete(id);
     }
 
     const signatureKey = JSON.stringify([
-      projectId, activeFolderId || '', q, storageVal, sortField, sortOrder,
-      folders.map(f => [f.id, f.name, f.status, f.treeIssue, !!f.conflict]),
-      resources.map(r => [r.id, r.name, r.status, r.pinned, r.hasCached, r.treeIssue, !!r.conflict, r.thumbId, r.local?.src?.length || 0]),
+      projectId, activeFolderId || '', listMode, q, storageVal, rawSort,
+      folders.map(f => [f.id, f.name, f.sortOrder, f.status, f.treeIssue, !!f.conflict]),
+      resources.map(r => [r.id, r.name, r.sortOrder, r.status, r.pinned, r.hasCached, r.treeIssue, !!r.conflict, r.thumbId, r.local?.src?.length || 0]),
     ]);
     const isResourceGrid = grid.classList.contains('resource-grid') && !grid.querySelector('[data-docid]');
+    if (grid.querySelector('.project-title-edit')) {
+      paintSelection();
+      return;
+    }
     if (signatureKey === lastGridSignature && grid.childElementCount > 0 && isResourceGrid) {
       paintSelection();
       return;
@@ -820,8 +1232,28 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
 
     const fragment = document.createDocumentFragment();
 
+    const buildReorderBar = (kind, itemId, idx, total) => {
+      if (!isManualSort || q || total <= 1) return null;
+      const bar = node('div', null, 'ws-res-reorder');
+      const prevBtn = node('button', '←', 'ws-reorder-btn');
+      prevBtn.type = 'button';
+      prevBtn.disabled = idx === 0;
+      prevBtn.title = 'Переместить назад';
+      prevBtn.setAttribute('aria-label', 'Переместить назад');
+      prevBtn.onclick = e => { e.stopPropagation(); void stepReorder(projectId, kind, itemId, -1); };
+      const nextBtn = node('button', '→', 'ws-reorder-btn');
+      nextBtn.type = 'button';
+      nextBtn.disabled = idx === total - 1;
+      nextBtn.title = 'Переместить вперёд';
+      nextBtn.setAttribute('aria-label', 'Переместить вперёд');
+      nextBtn.onclick = e => { e.stopPropagation(); void stepReorder(projectId, kind, itemId, 1); };
+      bar.append(prevBtn, nextBtn);
+      return bar;
+    };
+
     const folderIconSvg = '<svg viewBox="0 0 64 48" aria-hidden="true"><path d="M5 13V9Q5 6 9 6H26L32 12H55Q59 12 59 17V40Q59 44 55 44H9Q5 44 5 40Z"/></svg>';
-    for (const folder of folders) {
+    for (let fIdx = 0; fIdx < folders.length; fIdx++) {
+      const folder = folders[fIdx];
       const descendants = new Set([folder.id]);
       let ch = true;
       while (ch) {
@@ -837,6 +1269,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       card.dataset.folderCard = folder.id;
       card.dataset.dropFolder = folder.id;
       card.dataset.previewCount = String(previews.length);
+      card.draggable = true;
 
       const btn = node('button', null, 'resource-folder-preview');
       btn.type = 'button';
@@ -885,12 +1318,15 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       moreBtn.setAttribute('aria-haspopup', 'dialog');
 
       footer.append(titleEl, metaRow);
+      const reorderBar = buildReorderBar('folder', folder.id, fIdx, folders.length);
+      if (reorderBar) footer.append(reorderBar);
       card.append(btn, footer, moreBtn);
       card.oncontextmenu = e => { e.preventDefault(); detailsFolder(projectId, folder, moreBtn, card); };
       fragment.append(card);
     }
 
-    for (const res of resources) {
+    for (let rIdx = 0; rIdx < resources.length; rIdx++) {
+      const res = resources[rIdx];
       const card = node('article', null, 'project-card asset-card ws-card ws-res-card');
       card.dataset.assetid = res.id;
       card.dataset.key = `${projectId}:${res.id}`;
@@ -973,7 +1409,8 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       }, 'ws-more');
       moreBtn.setAttribute('aria-haspopup', 'dialog');
 
-      card.append(thumb, titleEl, meta, moreBtn);
+      const reorderBar = buildReorderBar('resource', res.id, rIdx, resources.length);
+      card.append(thumb, titleEl, meta, ...(reorderBar ? [reorderBar] : []), moreBtn);
       card.oncontextmenu = e => { e.preventDefault(); detailsResource(projectId, res, moreBtn, card); };
       fragment.append(card);
     }
@@ -985,8 +1422,12 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       fragment.append(empty);
     }
 
+    const homeMain = $('#homeMain');
+    const savedMainScroll = homeMain?.scrollTop || 0;
+    thumbObserver?.disconnect();
     grid.replaceChildren(fragment);
     paintSelection();
+    if (homeMain && savedMainScroll) homeMain.scrollTop = savedMainScroll;
   }
 
   function renderAssetsPopover() {
@@ -1395,6 +1836,22 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     async onLocalResourcesAdded(projectId, addedAssets) {
       if (!addedAssets?.length || !sync.context?.autoResources || !sync.online) return;
       await sync.resources.uploadResources(projectId, addedAssets.map(a => a.id));
+    },
+    reportImportResult({ total = 0, added = 0, duplicates = 0, failed = [] } = {}) {
+      if (!total) return;
+      const { job, refreshTasks } = trackResourceJob('res-import', 'Импорт ресурсов', total);
+      job.success = added;
+      if (duplicates) job.skips.push(['Дубликаты', `Пропущено: ${duplicates}`]);
+      for (const f of failed) {
+        job.failed.push({ title: f.name || 'Файл', message: f.reason || 'Ошибка импорта' });
+      }
+      job.result = [
+        `Добавлено: ${added}`,
+        duplicates ? `дубли: ${duplicates}` : '',
+        failed.length ? `ошибок: ${failed.length}` : '',
+      ].filter(Boolean).join(' · ');
+      job.finished = true;
+      refreshTasks();
     },
     async uploadProjectResourcesWithConfirm(projectId) {
       const ctx = sync.context;

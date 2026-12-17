@@ -14,14 +14,18 @@ import {
   verifyAssetBlobOnDrive,
 } from './asset-blobs.mjs';
 import {
+  checkedFolderMetaFile,
+  checkedResMetaFile,
   listFolderMeta,
   listResMeta,
+  normalizeSortOrder,
   publishFolderMeta,
   publishResMeta,
   readFolderMetaNodes,
   readResMetaNodes,
   reconcileFolderMeta,
   reconcileResourceMeta,
+  resolveDagHeads,
   validFolderName,
   validResourceName,
   wouldCreateFolderCycle,
@@ -34,6 +38,19 @@ const range = prefix => IDBKeyRange.bound(prefix, [...prefix, []], false, true);
 const problem = msg => Object.assign(Error(msg), { userMessage: true });
 const itemKey = (projectId, id) => JSON.stringify([projectId, id]);
 const cloneValue = v => structuredClone(v);
+const sameIds = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+
+async function runPool(items, concurrency, fn) {
+  if (!items.length) return;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < items.length) {
+      const item = items[cursor++];
+      await fn(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+}
 
 function ensureMaps(ctx) {
   if (!ctx.resMeta) ctx.resMeta = new Map();
@@ -228,19 +245,95 @@ export function resourceSync({ host, connected, update, current, locks = globalT
       let localDirty = false;
       const fMap = projectMap(ctx.folderMeta, projectId);
       const rMap = projectMap(ctx.resMeta, projectId);
+      const pendingFolderStates = [];
+      const pendingResStates = [];
+      const pendingNodeCaches = [];
 
-      // Reconcile folders
+      const syncLocalFolderMirror = (folderId, nextState) => {
+        if (!localProject || nextState.pending || nextState.conflict || !nextState.meta) return;
+        localProject.resourceFolders ||= [];
+        const idx = localProject.resourceFolders.findIndex(f => f.id === folderId);
+        if (nextState.meta.deleted) {
+          if (idx >= 0) {
+            const hasLocalKids = (localProject.resources || []).some(a => a.folderId === folderId) ||
+              localProject.resourceFolders.some(f => f.parentId === folderId);
+            if (!hasLocalKids) {
+              localProject.resourceFolders.splice(idx, 1);
+              localDirty = true;
+            }
+          }
+        } else if (idx >= 0) {
+          const cur = localProject.resourceFolders[idx];
+          const remoteSort = normalizeSortOrder(nextState.meta.sortOrder);
+          if (cur.name !== nextState.meta.name || (cur.parentId || '') !== (nextState.meta.parentId || '') ||
+              normalizeSortOrder(cur.sortOrder) !== remoteSort) {
+            localProject.resourceFolders[idx] = {
+              ...cur,
+              name: nextState.meta.name,
+              parentId: nextState.meta.parentId || null,
+              ...(remoteSort ? { sortOrder: remoteSort } : {}),
+            };
+            if (!remoteSort) delete localProject.resourceFolders[idx].sortOrder;
+            localDirty = true;
+          }
+        }
+      };
+
+      const syncLocalResMirror = (resId, nextState) => {
+        if (!localProject || nextState.pending || nextState.conflict || !nextState.meta) return;
+        localProject.resources ||= [];
+        const idx = localProject.resources.findIndex(a => a.id === resId);
+        if (nextState.meta.deleted) {
+          if (idx >= 0) {
+            localProject.resources.splice(idx, 1);
+            localDirty = true;
+          }
+        } else if (idx >= 0) {
+          const cur = localProject.resources[idx];
+          const remoteSort = normalizeSortOrder(nextState.meta.sortOrder);
+          if (cur.name !== nextState.meta.name || (cur.folderId || '') !== (nextState.meta.folderId || '') ||
+              normalizeSortOrder(cur.sortOrder) !== remoteSort) {
+            localProject.resources[idx] = {
+              ...cur,
+              name: nextState.meta.name,
+              folderId: nextState.meta.folderId || null,
+              ...(remoteSort ? { sortOrder: remoteSort } : {}),
+            };
+            if (!remoteSort) delete localProject.resources[idx].sortOrder;
+            localDirty = true;
+          }
+        }
+      };
+
+      // Filter unchanged folders via Drive metadata headIds before hitting IDB/network
+      const folderWork = [];
       for (const [folderId, filesMap] of folderGroups) {
         if (epoch !== ctx.connectionEpoch) return;
         const fk = itemKey(projectId, folderId);
         if (ctx.folderSending.has(fk) || ctx.removing) continue;
         const prior = fMap.get(folderId) || null;
         try {
+          const { headIds } = resolveDagHeads(filesMap, f => checkedFolderMetaFile(project, f));
+          if (prior?.meta && !prior.conflict && !prior.flight && !prior.pending &&
+              !ctx.folderErrors.has(fk) && sameIds(prior.headIds, headIds)) {
+            syncLocalFolderMirror(folderId, prior);
+            continue;
+          }
+          folderWork.push([folderId, filesMap, prior]);
+        } catch (error) {
+          ctx.folderErrors.set(fk, advice(error));
+        }
+      }
+
+      await runPool(folderWork, 4, async ([folderId, filesMap, prior]) => {
+        if (epoch !== ctx.connectionEpoch) return;
+        const fk = itemKey(projectId, folderId);
+        try {
           const cached = await loadCachedNodes(ctx, projectId, 'folder-meta', folderId);
           const { headIds, nodes } = await ctx.library.titleOperation(
             op => readFolderMetaNodes(op, project, folderId, filesMap, cached),
           );
-          await cacheMetaNodes(ctx, projectId, 'folder-meta', nodes);
+          pendingNodeCaches.push(['folder-meta', nodes]);
           const reconciled = reconcileFolderMeta(nodes, headIds, prior?.baseMeta || null);
           const acked = prior?.flight && headIds.includes(prior.flight.id);
           let nextState;
@@ -255,10 +348,8 @@ export function resourceSync({ host, connected, update, current, locks = globalT
               updatedAt: Date.now(),
             };
           } else if (prior?.pending && !acked && !reconciled.conflict && reconciled.headIds.length) {
-            // Preserve unsent local intent; check whether remote diverged from our baseMeta
             const remoteChanged = !prior.baseMeta || reconciled.headIds.some(id => id !== prior.baseMeta.id);
             if (remoteChanged && prior.baseMeta) {
-              // Auto-merge local pending change against remote head
               const fakeRemote = reconciled.meta;
               const localTarget = prior.pendingPayload || {};
               const nameConflict = localTarget.name && fakeRemote.name !== prior.baseMeta.name && localTarget.name !== fakeRemote.name;
@@ -284,6 +375,9 @@ export function resourceSync({ host, connected, update, current, locks = globalT
                   folderId,
                   name: localTarget.name !== undefined && localTarget.name !== prior.baseMeta.name ? localTarget.name : fakeRemote.name,
                   parentId: localTarget.parentId !== undefined && (localTarget.parentId || '') !== (prior.baseMeta.parentId || '') ? localTarget.parentId : (fakeRemote.parentId || ''),
+                  sortOrder: localTarget.sortOrder !== undefined && normalizeSortOrder(localTarget.sortOrder) !== normalizeSortOrder(prior.baseMeta.sortOrder)
+                    ? normalizeSortOrder(localTarget.sortOrder)
+                    : normalizeSortOrder(fakeRemote.sortOrder),
                   deleted: !!(localTarget.deleted || fakeRemote.deleted),
                   createdAt: fakeRemote.createdAt || localTarget.createdAt || Date.now(),
                   updatedAt: Date.now(),
@@ -312,50 +406,43 @@ export function resourceSync({ host, connected, update, current, locks = globalT
               updatedAt: Date.now(),
             };
           }
-          // Sync local project folder mirror cleanly if not locally dirty
-          if (localProject && !nextState.pending && !nextState.conflict && nextState.meta) {
-            localProject.resourceFolders ||= [];
-            const idx = localProject.resourceFolders.findIndex(f => f.id === folderId);
-            if (nextState.meta.deleted) {
-              if (idx >= 0) {
-                const hasLocalKids = (localProject.resources || []).some(a => a.folderId === folderId) ||
-                  localProject.resourceFolders.some(f => f.parentId === folderId);
-                if (!hasLocalKids) {
-                  localProject.resourceFolders.splice(idx, 1);
-                  localDirty = true;
-                }
-              }
-            } else if (idx >= 0) {
-              const cur = localProject.resourceFolders[idx];
-              if (cur.name !== nextState.meta.name || (cur.parentId || '') !== (nextState.meta.parentId || '')) {
-                localProject.resourceFolders[idx] = {
-                  ...cur,
-                  name: nextState.meta.name,
-                  parentId: nextState.meta.parentId || null,
-                };
-                localDirty = true;
-              }
-            }
-          }
-          await saveFolderState(ctx, projectId, folderId, nextState);
+          syncLocalFolderMirror(folderId, nextState);
+          pendingFolderStates.push([folderId, nextState]);
           ctx.folderErrors.delete(fk);
         } catch (error) {
           ctx.folderErrors.set(fk, advice(error));
         }
-      }
+      });
 
-      // Reconcile resources
+      // Filter unchanged resources via Drive metadata headIds before hitting IDB/network
+      const resWork = [];
       for (const [resId, filesMap] of resGroups) {
         if (epoch !== ctx.connectionEpoch) return;
         const rk = itemKey(projectId, resId);
         if (ctx.resSending.has(rk) || ctx.removing) continue;
         const prior = rMap.get(resId) || null;
         try {
+          const { headIds } = resolveDagHeads(filesMap, f => checkedResMetaFile(project, f));
+          if (prior?.meta && !prior.conflict && !prior.flight && !prior.pending &&
+              !ctx.resErrors.has(rk) && sameIds(prior.headIds, headIds)) {
+            syncLocalResMirror(resId, prior);
+            continue;
+          }
+          resWork.push([resId, filesMap, prior]);
+        } catch (error) {
+          ctx.resErrors.set(rk, advice(error));
+        }
+      }
+
+      await runPool(resWork, 4, async ([resId, filesMap, prior]) => {
+        if (epoch !== ctx.connectionEpoch) return;
+        const rk = itemKey(projectId, resId);
+        try {
           const cached = await loadCachedNodes(ctx, projectId, 'res-meta', resId);
           const { headIds, nodes } = await ctx.library.titleOperation(
             op => readResMetaNodes(op, project, resId, filesMap, cached),
           );
-          await cacheMetaNodes(ctx, projectId, 'res-meta', nodes);
+          pendingNodeCaches.push(['res-meta', nodes]);
           const reconciled = reconcileResourceMeta(nodes, headIds, prior?.baseMeta || null);
           const acked = prior?.flight && headIds.includes(prior.flight.id);
           let nextState;
@@ -403,10 +490,12 @@ export function resourceSync({ host, connected, update, current, locks = globalT
                   },
                 };
               } else {
+                const sortChangedL = localTarget.sortOrder !== undefined && normalizeSortOrder(localTarget.sortOrder) !== normalizeSortOrder(base.sortOrder);
                 const mergedPayload = {
                   ...remoteMeta,
                   name: nameChangedL ? localTarget.name : remoteMeta.name,
                   folderId: folderChangedL ? (localTarget.folderId || '') : (remoteMeta.folderId || ''),
+                  sortOrder: sortChangedL ? normalizeSortOrder(localTarget.sortOrder) : normalizeSortOrder(remoteMeta.sortOrder),
                   ...(contentChangedL ? {
                     assetSha: localTarget.assetSha,
                     blobFileId: localTarget.blobFileId || '',
@@ -446,36 +535,43 @@ export function resourceSync({ host, connected, update, current, locks = globalT
             };
           }
 
-          if (localProject && !nextState.pending && !nextState.conflict && nextState.meta) {
-            localProject.resources ||= [];
-            const idx = localProject.resources.findIndex(a => a.id === resId);
-            if (nextState.meta.deleted) {
-              if (idx >= 0) {
-                localProject.resources.splice(idx, 1);
-                localDirty = true;
-              }
-            } else if (idx >= 0) {
-              const cur = localProject.resources[idx];
-              if (cur.name !== nextState.meta.name || (cur.folderId || '') !== (nextState.meta.folderId || '')) {
-                localProject.resources[idx] = {
-                  ...cur,
-                  name: nextState.meta.name,
-                  folderId: nextState.meta.folderId || null,
-                };
-                localDirty = true;
-              }
-            }
-          }
-          await saveResState(ctx, projectId, resId, nextState);
+          syncLocalResMirror(resId, nextState);
+          pendingResStates.push([resId, nextState]);
           ctx.resErrors.delete(rk);
         } catch (error) {
           ctx.resErrors.set(rk, advice(error));
         }
-      }
+      });
 
-      if (localDirty && localProject) {
-        await runStoreRequest(host.db(), projectsStore, 'readwrite', s => s.put(cloneValue(localProject)));
-        applyLocalProjectToHost(localProject);
+      if (epoch !== ctx.connectionEpoch || ctx !== current()) return;
+      const db = host.db();
+      if (db && (pendingFolderStates.length || pendingResStates.length || pendingNodeCaches.length || (localDirty && localProject))) {
+        const stores = (localDirty && localProject) ? [docsStore, projectsStore] : [docsStore];
+        await runStoreTransaction(db, stores, 'readwrite', access => {
+          const docs = access(docsStore);
+          for (const [kindTag, nodes] of pendingNodeCaches) {
+            for (const [nodeId, node] of nodes) {
+              docs.put({
+                clientId: ctx.clientId,
+                accountId: ctx.accountId,
+                projectId,
+                docId: [kindTag, node.resId || node.folderId],
+                revisionId: nodeId,
+                value: node,
+              });
+            }
+          }
+          for (const [folderId, value] of pendingFolderStates) {
+            docs.put({ clientId: ctx.clientId, accountId: ctx.accountId, projectId, docId: ['folder-state', folderId], revisionId: '', value });
+          }
+          for (const [resId, value] of pendingResStates) {
+            docs.put({ clientId: ctx.clientId, accountId: ctx.accountId, projectId, docId: ['res-state', resId], revisionId: '', value });
+          }
+          if (localDirty && localProject) access(projectsStore).put(cloneValue(localProject));
+        });
+        for (const [folderId, value] of pendingFolderStates) fMap.set(folderId, value);
+        for (const [resId, value] of pendingResStates) rMap.set(resId, value);
+        if (localDirty && localProject) applyLocalProjectToHost(localProject);
       }
     }
     if (ctx === current()) update();
@@ -806,6 +902,7 @@ export function resourceSync({ host, connected, update, current, locks = globalT
           folderId: fid,
           name: f.name,
           parentId: f.parentId || '',
+          ...(normalizeSortOrder(f.sortOrder) ? { sortOrder: normalizeSortOrder(f.sortOrder) } : {}),
           deleted: false,
           createdAt: f.createdAt || Date.now(),
           updatedAt: Date.now(),
@@ -815,6 +912,7 @@ export function resourceSync({ host, connected, update, current, locks = globalT
           folderId: fid,
           name: f.name,
           parentId: f.parentId || '',
+          ...(normalizeSortOrder(f.sortOrder) ? { sortOrder: normalizeSortOrder(f.sortOrder) } : {}),
           deleted: false,
           createdAt: f.createdAt || Date.now(),
           updatedAt: Date.now(),
@@ -848,6 +946,7 @@ export function resourceSync({ host, connected, update, current, locks = globalT
         resId: asset.id,
         name: asset.name,
         folderId: asset.folderId || '',
+        ...(normalizeSortOrder(asset.sortOrder) ? { sortOrder: normalizeSortOrder(asset.sortOrder) } : {}),
         assetSha: sha,
         mime: decoded.mime,
         size: decoded.bytes.byteLength,
@@ -1406,6 +1505,7 @@ export function resourceSync({ host, connected, update, current, locks = globalT
       await runStoreRequest(host.db(), projectsStore, 'readwrite', s => s.put(cloneValue(localProject)));
       applyLocalProjectToHost(localProject);
     }
+    let stagedCloudTombstone = false;
     if (ctx) {
       const rMap = projectMap(ctx.resMeta, projectId);
       for (const resId of resIds) {
@@ -1422,11 +1522,12 @@ export function resourceSync({ host, connected, update, current, locks = globalT
             pendingPayload: payload,
             conflict: null,
           });
+          stagedCloudTombstone = true;
         } else if (st) {
           await saveResState(ctx, projectId, resId, null);
         }
       }
-      schedule(ctx);
+      if (stagedCloudTombstone) schedule(ctx);
     }
     update();
   }
@@ -1513,6 +1614,82 @@ export function resourceSync({ host, connected, update, current, locks = globalT
     if (connected(ctx)) await drain(ctx);
   }
 
+  async function reorderResources(projectId, updates) {
+    if (!updates?.length) return;
+    const ctx = current();
+    const localProject = await readLocalProject(projectId);
+    let localChanged = false;
+    const now = Date.now();
+    for (const { id: resId, sortOrder } of updates) {
+      const cleanOrder = normalizeSortOrder(sortOrder);
+      const localIdx = localProject?.resources?.findIndex(a => a.id === resId) ?? -1;
+      if (localIdx >= 0) {
+        const nextItem = { ...localProject.resources[localIdx] };
+        if (cleanOrder) nextItem.sortOrder = cleanOrder;
+        else delete nextItem.sortOrder;
+        localProject.resources[localIdx] = nextItem;
+        localChanged = true;
+      }
+      const existing = ctx ? projectMap(ctx.resMeta, projectId).get(resId) : null;
+      if (ctx && existing?.meta && !existing.meta.deleted) {
+        const payload = { ...existing.meta, sortOrder: cleanOrder, updatedAt: now };
+        ctx.resErrors.delete(itemKey(projectId, resId));
+        await saveResState(ctx, projectId, resId, {
+          ...existing,
+          meta: payload,
+          pending: crypto.randomUUID(),
+          pendingContent: false,
+          pendingPayload: payload,
+          conflict: null,
+        });
+      }
+    }
+    if (localChanged && localProject) {
+      await runStoreRequest(host.db(), projectsStore, 'readwrite', s => s.put(cloneValue(localProject)));
+      applyLocalProjectToHost(localProject);
+    }
+    update();
+    if (ctx) schedule(ctx);
+  }
+
+  async function reorderFolders(projectId, updates) {
+    if (!updates?.length) return;
+    const ctx = current();
+    const localProject = await readLocalProject(projectId);
+    let localChanged = false;
+    const now = Date.now();
+    for (const { id: folderId, sortOrder } of updates) {
+      const cleanOrder = normalizeSortOrder(sortOrder);
+      const localFolder = localProject?.resourceFolders?.find(f => f.id === folderId);
+      if (localFolder) {
+        if (cleanOrder) localFolder.sortOrder = cleanOrder;
+        else delete localFolder.sortOrder;
+        localChanged = true;
+      }
+      const existing = ctx ? projectMap(ctx.folderMeta, projectId).get(folderId) : null;
+      if (ctx && existing?.meta && !existing.meta.deleted) {
+        const payload = { ...existing.meta, sortOrder: cleanOrder, updatedAt: now };
+        ctx.folderErrors.delete(itemKey(projectId, folderId));
+        await saveFolderState(ctx, projectId, folderId, {
+          ...existing,
+          meta: payload,
+          pending: crypto.randomUUID(),
+          pendingPayload: payload,
+          conflict: null,
+        });
+      }
+    }
+    if (localChanged && localProject) {
+      await runStoreRequest(host.db(), projectsStore, 'readwrite', s => s.put(cloneValue(localProject)));
+      applyLocalProjectToHost(localProject);
+    }
+    update();
+    if (ctx) schedule(ctx);
+  }
+
+  const reorderResource = (projectId, resId, sortOrder) => reorderResources(projectId, [{ id: resId, sortOrder }]);
+  const reorderFolder = (projectId, folderId, sortOrder) => reorderFolders(projectId, [{ id: folderId, sortOrder }]);
+
   return {
     load,
     pull,
@@ -1526,6 +1703,10 @@ export function resourceSync({ host, connected, update, current, locks = globalT
     estimateUploadScope,
     renameResource,
     moveResources,
+    reorderResource,
+    reorderResources,
+    reorderFolder,
+    reorderFolders,
     duplicateResource,
     createFolder,
     renameFolder,

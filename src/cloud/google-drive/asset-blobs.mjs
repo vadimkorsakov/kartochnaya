@@ -767,6 +767,53 @@ export async function cacheCloudFontLocally(db, scope, {
   return saved;
 }
 
+const isFatalBlobError = err => {
+  const tag = err?.code || err?.name;
+  return tag === 'auth_expired' || tag === 'auth_required' || tag === 'AbortError' ||
+    tag === 'aborted' || tag === 'QuotaExceededError' || tag === 'network_error' ||
+    tag === 'offline' || err?.status === 401;
+};
+
+async function downloadWithCandidateFallback({
+  op,
+  primaryFileId,
+  checkPrimary,
+  listAlternatives,
+  tryCandidate,
+  failureMessage,
+}) {
+  const tried = new Set();
+  if (validId(primaryFileId)) {
+    let checked = null;
+    try {
+      const file = await metadata(op, primaryFileId);
+      checked = checkPrimary(file);
+    } catch (error) {
+      if (isFatalBlobError(error)) throw error;
+    }
+    if (checked) {
+      tried.add(checked.fileId);
+      const result = await tryCandidate(checked);
+      if (result) return result;
+    } else {
+      tried.add(primaryFileId);
+    }
+  }
+
+  const alternatives = await listAlternatives();
+  for (const candidate of alternatives) {
+    if (tried.has(candidate.fileId)) continue;
+    tried.add(candidate.fileId);
+    const result = await tryCandidate(candidate);
+    if (result) return result;
+  }
+
+  throw Object.assign(Error(failureMessage), {
+    code: 'blob_integrity_failed',
+    userMessage: true,
+  });
+}
+
 export async function downloadVerifiedAssetBlob(op, db, scope, {
   sha256,
   fileId = '',
@@ -782,53 +829,46 @@ export async function downloadVerifiedAssetBlob(op, db, scope, {
   }
 
   const roots = await ensureResourceRoots(op, db, scope);
-  const candidates = [];
-  if (validId(fileId)) {
-    try {
-      const file = await metadata(op, fileId);
-      const checked = checkedAssetBlobFile(file, roots.assetsDirId, sha256, expectedSize);
-      if (checked) candidates.push(checked);
-    } catch {}
-  }
-  if (!candidates.length) {
-    const listed = await listAssetBlobs(op, db, scope, { sha256 });
-    candidates.push(...listed.blobs.filter(b => expectedSize == null || b.size === expectedSize));
-  }
-
-  for (const candidate of candidates) {
-    try {
-      const bytes = await downloadMedia(op, candidate.fileId, candidate.size, MAX_ASSET_BLOB_BYTES);
-      if (bytes.byteLength !== candidate.size || sha256Hex(bytes) !== sha256) continue;
-      const info = inspectAssetBytes(bytes, candidate.mime || mime);
-      let saved = null;
-      let quotaExceeded = false;
+  return downloadWithCandidateFallback({
+    op,
+    primaryFileId: fileId,
+    checkPrimary: file => checkedAssetBlobFile(file, roots.assetsDirId, sha256, expectedSize),
+    listAlternatives: async () => {
+      const listed = await listAssetBlobs(op, db, scope, { sha256 });
+      return listed.blobs.filter(b => expectedSize == null || b.size === expectedSize);
+    },
+    tryCandidate: async candidate => {
       try {
-        saved = await cacheAssetBlobLocally(db, scope, {
-          bytes,
-          mime: info.mime,
-          byteLength: bytes.byteLength,
-          width: candidate.width,
-          height: candidate.height,
-          fileId: candidate.fileId,
-          sha256,
-        });
-      } catch (cacheError) {
-        if (cacheError?.name !== 'QuotaExceededError') throw cacheError;
-        quotaExceeded = true;
+        const bytes = await downloadMedia(op, candidate.fileId, candidate.size, MAX_ASSET_BLOB_BYTES);
+        if (bytes.byteLength !== candidate.size || sha256Hex(bytes) !== sha256) return null;
+        const info = inspectAssetBytes(bytes, candidate.mime || mime);
+        let saved = null;
+        let quotaExceeded = false;
+        try {
+          saved = await cacheAssetBlobLocally(db, scope, {
+            bytes,
+            mime: info.mime,
+            byteLength: bytes.byteLength,
+            width: candidate.width,
+            height: candidate.height,
+            fileId: candidate.fileId,
+            sha256,
+          });
+        } catch (cacheError) {
+          if (cacheError?.name !== 'QuotaExceededError') throw cacheError;
+          quotaExceeded = true;
+        }
+        return {
+          ...(saved || { bytes, mime: info.mime, byteLength: bytes.byteLength, width: candidate.width, height: candidate.height, sha256, fileId: candidate.fileId }),
+          quotaExceeded,
+          fromCache: false,
+        };
+      } catch (error) {
+        if (isFatalBlobError(error)) throw error;
+        return null;
       }
-      return {
-        ...(saved || { bytes, mime: info.mime, byteLength: bytes.byteLength, width: candidate.width, height: candidate.height, sha256, fileId: candidate.fileId }),
-        quotaExceeded,
-        fromCache: false,
-      };
-    } catch (error) {
-      if (['auth_expired', 'auth_required', 'AbortError', 'QuotaExceededError'].includes(error?.code || error?.name)) throw error;
-    }
-  }
-
-  throw Object.assign(Error('Не удалось подтвердить целостность ресурса из Google Drive.'), {
-    code: 'blob_integrity_failed',
-    userMessage: true,
+    },
+    failureMessage: 'Не удалось подтвердить целостность ресурса из Google Drive.',
   });
 }
 
@@ -860,53 +900,46 @@ export async function downloadVerifiedFontBlob(op, db, scope, {
   }
 
   const roots = await ensureResourceRoots(op, db, scope);
-  const candidates = [];
-  if (validId(fileId)) {
-    try {
-      const file = await metadata(op, fileId);
-      const checked = checkedFontBlobFile(file, roots.fontsDirId, sha256, expectedSize);
-      if (checked) candidates.push(checked);
-    } catch {}
-  }
-  if (!candidates.length) {
-    const listed = await listFontBlobs(op, db, scope, { sha256 });
-    candidates.push(...listed.blobs.filter(b => expectedSize == null || b.size === expectedSize));
-  }
-
-  for (const candidate of candidates) {
-    try {
-      const bytes = await downloadMedia(op, candidate.fileId, candidate.size, MAX_FONT_BLOB_BYTES);
-      if (bytes.byteLength !== candidate.size || sha256Hex(bytes) !== sha256) continue;
-      const info = inspectFontBytes(bytes);
-      let saved = null;
-      let quotaExceeded = false;
+  return downloadWithCandidateFallback({
+    op,
+    primaryFileId: fileId,
+    checkPrimary: file => checkedFontBlobFile(file, roots.fontsDirId, sha256, expectedSize),
+    listAlternatives: async () => {
+      const listed = await listFontBlobs(op, db, scope, { sha256 });
+      return listed.blobs.filter(b => expectedSize == null || b.size === expectedSize);
+    },
+    tryCandidate: async candidate => {
       try {
-        saved = await cacheCloudFontLocally(db, scope, {
-          sha256,
-          bytes,
-          mime: info.mime,
-          byteLength: bytes.byteLength,
-          fileId: candidate.fileId,
-          pinned,
-        });
-      } catch (cacheError) {
-        if (cacheError?.name !== 'QuotaExceededError') throw cacheError;
-        if (pinned) throw cacheError;
-        quotaExceeded = true;
+        const bytes = await downloadMedia(op, candidate.fileId, candidate.size, MAX_FONT_BLOB_BYTES);
+        if (bytes.byteLength !== candidate.size || sha256Hex(bytes) !== sha256) return null;
+        const info = inspectFontBytes(bytes);
+        let saved = null;
+        let quotaExceeded = false;
+        try {
+          saved = await cacheCloudFontLocally(db, scope, {
+            sha256,
+            bytes,
+            mime: info.mime,
+            byteLength: bytes.byteLength,
+            fileId: candidate.fileId,
+            pinned,
+          });
+        } catch (cacheError) {
+          if (cacheError?.name !== 'QuotaExceededError') throw cacheError;
+          if (pinned) throw cacheError;
+          quotaExceeded = true;
+        }
+        return {
+          ...(saved || { bytes, mime: info.mime, byteLength: bytes.byteLength, sha256, fileId: candidate.fileId }),
+          quotaExceeded,
+          fromCache: false,
+        };
+      } catch (error) {
+        if (isFatalBlobError(error)) throw error;
+        return null;
       }
-      return {
-        ...(saved || { bytes, mime: info.mime, byteLength: bytes.byteLength, sha256, fileId: candidate.fileId }),
-        quotaExceeded,
-        fromCache: false,
-      };
-    } catch (error) {
-      if (['auth_expired', 'auth_required', 'AbortError', 'QuotaExceededError'].includes(error?.code || error?.name)) throw error;
-    }
-  }
-
-  throw Object.assign(Error('Не удалось подтвердить целостность шрифта из Google Drive.'), {
-    code: 'blob_integrity_failed',
-    userMessage: true,
+    },
+    failureMessage: 'Не удалось подтвердить целостность шрифта из Google Drive.',
   });
 }
 

@@ -14,6 +14,45 @@ const parentsOf = p => Array.from({ length: 8 }, (_, i) => p['parent' + i]).filt
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const invalid = msg => Object.assign(Error(msg || 'Метаданные ресурсов в Drive не прошли проверку.'), { userMessage: true });
 
+const ORDER_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+export const validSortOrder = v => typeof v === 'string' && v.length <= 64 && /^[0-9A-Za-z]*$/.test(v);
+export const normalizeSortOrder = v => (validSortOrder(v) ? v : '');
+
+export function generateOrderKey(prevKey = '', nextKey = '') {
+  const a = normalizeSortOrder(prevKey);
+  let b = normalizeSortOrder(nextKey);
+  if (!a && !b) return 'V';
+  if (a && b && a >= b) b = '';
+  let prefix = '';
+  for (let i = 0; i < 60; i++) {
+    const lo = i < a.length ? ORDER_ALPHABET.indexOf(a[i]) : 0;
+    const hi = b ? (i < b.length ? ORDER_ALPHABET.indexOf(b[i]) : 62) : 62;
+    if (hi - lo > 1) {
+      return prefix + ORDER_ALPHABET[Math.floor((lo + hi) / 2)];
+    }
+    if (hi - lo === 1) {
+      prefix += ORDER_ALPHABET[lo];
+      b = '';
+      continue;
+    }
+    prefix += ORDER_ALPHABET[lo];
+  }
+  return (a || prefix) + 'V';
+}
+
+export function compareManualOrder(a, b) {
+  const ka = normalizeSortOrder(a?.sortOrder);
+  const kb = normalizeSortOrder(b?.sortOrder);
+  if (ka && kb && ka !== kb) return ka < kb ? -1 : 1;
+  if (ka !== kb) return ka ? -1 : 1;
+  const ca = Number(a?.createdAt || 0);
+  const cb = Number(b?.createdAt || 0);
+  if (ca !== cb) return ca - cb;
+  const nameCmp = String(a?.name || '').localeCompare(String(b?.name || ''), 'ru');
+  if (nameCmp !== 0) return nameCmp;
+  return String(a?.id || '').localeCompare(String(b?.id || ''));
+}
+
 export const validMetaEntityId = id =>
   typeof id === 'string' && id.length > 0 && id.length <= 100 && !/[\x00-\x1f]/.test(id);
 
@@ -171,6 +210,7 @@ export async function readResMetaNodes(op, project, resId, filesMap, cachedNodes
       resId: data.resId,
       name: data.name,
       folderId: data.folderId || '',
+      sortOrder: normalizeSortOrder(data.sortOrder),
       assetSha: data.assetSha,
       blobFileId: data.blobFileId || '',
       thumbId: data.thumbId || '',
@@ -221,6 +261,7 @@ export async function readFolderMetaNodes(op, project, folderId, filesMap, cache
       folderId: data.folderId,
       name: data.name,
       parentId: data.parentId || '',
+      sortOrder: normalizeSortOrder(data.sortOrder),
       deleted: !!data.deleted,
       createdAt: Number(data.createdAt || 0),
       updatedAt: Number(data.updatedAt || 0),
@@ -270,6 +311,18 @@ function mergeField(headValues, baseValue, serialize = v => String(v ?? '')) {
     if (changed.length === 1) return { resolved: true, value: changed[0][1] };
   }
   return { resolved: false, values: [...unique.values()] };
+}
+
+function mergeSortOrder(versions, baseValue) {
+  const merged = mergeField(versions.map(v => normalizeSortOrder(v.sortOrder)), baseValue !== undefined ? normalizeSortOrder(baseValue) : undefined);
+  if (merged.resolved) return merged.value;
+  // Concurrent sortOrder edits resolve deterministically via LWW (never raise conflict).
+  const ordered = versions.slice().sort((a, b) => {
+    const dt = Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
+    if (dt !== 0) return dt;
+    return String(b.id || '').localeCompare(String(a.id || ''));
+  });
+  return normalizeSortOrder(ordered[0]?.sortOrder);
 }
 
 export function reconcileResourceMeta(nodes, headIds, baseMeta = null) {
@@ -355,6 +408,7 @@ export function reconcileResourceMeta(nodes, headIds, baseMeta = null) {
   }
 
   const content = contentMerge.value;
+  const sortOrder = mergeSortOrder(versions, base ? base.sortOrder : undefined);
   return {
     headIds,
     merged: true,
@@ -363,6 +417,7 @@ export function reconcileResourceMeta(nodes, headIds, baseMeta = null) {
       ...versions[0],
       name: nameMerge.value,
       folderId: folderMerge.value,
+      sortOrder,
       deleted: delMerge.value,
       assetSha: content.assetSha,
       blobFileId: content.blobFileId,
@@ -427,6 +482,7 @@ export function reconcileFolderMeta(nodes, headIds, baseMeta = null) {
     };
   }
 
+  const sortOrder = mergeSortOrder(versions, base ? base.sortOrder : undefined);
   return {
     headIds,
     merged: true,
@@ -435,6 +491,7 @@ export function reconcileFolderMeta(nodes, headIds, baseMeta = null) {
       ...versions[0],
       name: nameMerge.value,
       parentId: parentMerge.value,
+      sortOrder,
       deleted: delMerge.value,
       parents: headIds,
       updatedAt: Math.max(...versions.map(v => Number(v.updatedAt || 0))),
@@ -453,6 +510,7 @@ export async function publishResMeta(op, project, payload, { id, parents = [] })
     parents,
     name: String(payload.name || '').trim().slice(0, 180),
     folderId: payload.folderId || '',
+    ...(normalizeSortOrder(payload.sortOrder) ? { sortOrder: normalizeSortOrder(payload.sortOrder) } : {}),
     assetSha: payload.assetSha,
     blobFileId: payload.blobFileId || '',
     thumbId: payload.thumbId || '',
@@ -498,6 +556,7 @@ export async function publishFolderMeta(op, project, payload, { id, parents = []
     parents,
     name: String(payload.name || '').trim().slice(0, 100),
     parentId: payload.parentId || '',
+    ...(normalizeSortOrder(payload.sortOrder) ? { sortOrder: normalizeSortOrder(payload.sortOrder) } : {}),
     deleted: !!payload.deleted,
     createdAt: Number(payload.createdAt || Date.now()),
     updatedAt: Number(payload.updatedAt || Date.now()),
@@ -608,6 +667,7 @@ export function buildUnifiedResourceView({
       projectId,
       name,
       parentId,
+      sortOrder: normalizeSortOrder(local?.sortOrder || meta?.sortOrder),
       local,
       cloud: meta && !deletedCloud ? meta : null,
       cloudState: cloud || null,
@@ -643,6 +703,7 @@ export function buildUnifiedResourceView({
       projectId,
       name: local?.name || meta?.name || 'Ресурс',
       folderId: local ? (local.folderId || '') : (meta?.folderId || ''),
+      sortOrder: normalizeSortOrder(local?.sortOrder || meta?.sortOrder),
       assetSha: meta?.assetSha || cloud?.localSha || '',
       blobFileId: meta?.blobFileId || '',
       thumbId: meta?.thumbId || '',

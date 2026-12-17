@@ -695,7 +695,7 @@ function isLayerLocked(e,doc=app.doc){return !!e&&(e.locked===true||ancestorGrou
 function groupEffectiveVisible(g,doc=app.doc){return !!g&&!ancestorGroups(g.id,doc).some(p=>p.visible===false)}
 function groupEffectiveLocked(g,doc=app.doc){return !!g&&ancestorGroups(g.id,doc).some(p=>p.locked===true)}
 function groupDescendantIds(id){return app.doc.groups.filter(g=>groupAncestor(g.id,id)).map(g=>g.id)}
-function expandSelection(ids,isolated=false){if(isolated)return ids;const chosen=new Set(ids);for(const id of ids){const e=app.doc.elements.find(x=>x.id===id);if(e?.groupId){let g=groupInfo(e.groupId);while(g?.parentId)g=groupInfo(g.parentId);if(g)for(const m of groupMembers(g.id))chosen.add(m.id)}}return app.doc.elements.filter(e=>chosen.has(e.id)).map(e=>e.id)}
+function expandSelection(ids,isolated=false){if(!app.doc)return [];if(isolated)return ids;const chosen=new Set(ids);for(const id of ids){const e=app.doc.elements.find(x=>x.id===id);if(e?.groupId){let g=groupInfo(e.groupId);while(g?.parentId)g=groupInfo(g.parentId);if(g)for(const m of groupMembers(g.id))chosen.add(m.id)}}return app.doc.elements.filter(e=>chosen.has(e.id)).map(e=>e.id)}
 function selectGroup(id,toggle=false){
  const members=groupMembers(id).map(e=>e.id);
  const gs=toggle?[...(app.selectedGroupIds||[])]:[];
@@ -904,7 +904,7 @@ function onMobileMultiAction(action){if(action==='all'){for(const row of layerRo
 }
 function active(){return app.doc?.elements.find(e=>e.id===app.selected)||null}
 function picked(){return app.doc?.elements.filter(e=>app.selectedIds.includes(e.id))||[]}
-function setSelected(ids,isolated=false){if(blockMobileRichTextAction())return;if(app.inkDraft&&(app.maskEditId||!ids.includes(app.inkDraft.targetId)))inkCancel();if(app.editingId&&(ids.length!==1||ids[0]!==app.editingId))closeInlineText();cancelRegionEffects();if(app.maskEditId&&!ids.includes(app.maskEditId))app.maskEditId=null;app.selectedGroupIds=[];app.focusGroupId=null;app.groupIsolation=isolated?(ids[0]||null):null;app.selectedIds=expandSelection([...new Set(ids)].filter(id=>app.doc.elements.some(e=>e.id===id)),isolated);app.selected=app.selectedIds.length===1?app.selectedIds[0]:null;app.guides=[];app.cropMode=false;$('#cropActions').classList.add('hidden');refreshLayers();refreshInspector();refreshMobileTools();paint()}
+function setSelected(ids,isolated=false){if(blockMobileRichTextAction())return;if(app.inkDraft&&(app.maskEditId||!ids.includes(app.inkDraft.targetId)))inkCancel();if(app.editingId&&(ids.length!==1||ids[0]!==app.editingId))closeInlineText();cancelRegionEffects();if(app.maskEditId&&!ids.includes(app.maskEditId))app.maskEditId=null;app.selectedGroupIds=[];app.focusGroupId=null;app.groupIsolation=isolated?(ids[0]||null):null;const docEls=app.doc?.elements||[];app.selectedIds=expandSelection([...new Set(ids)].filter(id=>docEls.some(e=>e.id===id)),isolated);app.selected=app.selectedIds.length===1?app.selectedIds[0]:null;app.guides=[];app.cropMode=false;$('#cropActions').classList.add('hidden');refreshLayers();refreshInspector();refreshMobileTools();paint()}
 const iconPaths={reset:'M4 11a8 8 0 1 1 2.5 6 M4 5v6h6',plus:'M12 5v14 M5 12h14',typography:'M7 9l-4 4 4 4 M11 9l-4 4 4 4 M13 9l4 4-4 4 M17 9l4 4-4 4 M17 2v4 M15 4h4',textFit:'M8 3H3v5 M16 3h5v5 M3 16v5h5 M21 16v5h-5 M8 8h8 M12 8v8',text:'M4 5h16 M12 5v15 M8 20h8',image:'M3 4h18v16H3z M6 16l5-5 4 3 3-4 3 4 M8 9h.01',rect:'M4 5h16v14H4z',circle:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',triangle:'M12 3 22 21H2z',star:'M12 2 15 9l8 .4-6 5 2 8-7-4.5L5 22l2-8-6-5 8-.4z',hexagon:'M7 3h10l5 9-5 9H7l-5-9z',parallelogram:'M8 4h13l-5 16H3z',edit:'M4 20h4L19 9l-4-4L4 16z M14 6l4 4',font:'M3 19 10 4l7 15 M6 13h9 M18 5h4 M20 5v14',size:'M4 6h16 M12 6v14 M8 20h8',color:'M12 3a9 9 0 1 0 9 9c0-2-2-2-3-1s-3 0-2-2S16 3 12 3z M7 10h.01 M11 7h.01 M16 8h.01',align:'M4 6h16 M4 10h10 M4 14h16 M4 18h10',spacing:'M4 4v16 M20 4v16 M8 9h8 M8 15h8',opacity:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 2a10 10 0 0 1 0 20z',crop:'M7 3v14a3 3 0 0 0 3 3h11 M3 7h14a3 3 0 0 1 3 3v11',replace:'M4 6h16v13H4z M4 15l5-5 4 4 3-3 4 5 M8 9h.01',stroke:'M3 12h18 M12 3v18',round:'M3 21V10a7 7 0 0 1 7-7h11',layers:'M4 7l8-4 8 4-8 4z M4 12l8 4 8-4 M4 17l8 4 8-4',duplicate:'M8 7h12v14H8z M4 17V3h13',delete:'M4 7h16 M9 7V4h6v3 M7 7l1 14h8l1-14',back:'M19 12H5m7-7-7 7 7 7',position:'M12 2v20 M2 12h20 M8 6l4-4 4 4 M8 18l4 4 4-4',more:'M5 12h.01 M12 12h.01 M19 12h.01',fill:'M5 14 13 4l7 7-8 8-7-5z M4 21h17',settings:'M5 6h14 M5 12h14 M5 18h14',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6 M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',eyeOff:'M3 3l18 18 M10 6c6-2 11 6 11 6s-2 4-5 5 M8 18C4 17 2 12 2 12s1-2 3-4',lock:'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4',unlock:'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0',alignLeft:'M4 4v16 M7 7h13 M7 12h9 M7 17h13',alignCenter:'M12 3v18 M4 7h16 M7 12h10 M4 17h16',alignJustify:'M4 5h16 M4 10h16 M4 15h16 M4 20h16',alignRight:'M20 4v16 M4 7h13 M8 12h9 M4 17h13',alignTop:'M3 4h18 M7 7v13 M12 7v9 M17 7v13',alignMiddle:'M3 12h18 M7 4v16 M12 7v10 M17 4v16',alignBottom:'M3 20h18 M7 4v13 M12 8v9 M17 4v13'};
 iconPaths.folder='M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8h18';
 iconPaths.chevronRight='M9 6l6 6-6 6';
@@ -1252,6 +1252,7 @@ function refreshInspector(){
 
  if(mobileV36Small()&&app.panelOpen&&app.mobilePane){renderMobilePane();return}
  const root=$('#inspectorContent'),es=picked(),e=active(),d=app.doc;
+ if(!d){if(root)root.innerHTML='';return}
  if(es.length>1){
   const allText=es.every(x=>x.type==='text'),common=es[0],opts=fontFamilies().map(f=>[f,f]);
   root.innerHTML=`<div class="ins-object-title">${uiIcon('layers')} ${isOneGroup()?'Группа':`Выбрано ${es.length} слоя`}</div>${propertySection('Выравнивание',alignBar(),'align')}${allText?propertySection('Типографика',`${fontSelectControl(common)}<div class="cols2">${fontVariantField(common)}${fontSizeField(common,'Размер')}</div><div class="cols2">${lineHeightField(common)}${letterSpacingField(common)}</div>${textDecorationControls()}${alignBar('text')}`,'font')+propertySection('Заливка',fillRow('Заливка текста','fill',common.fill,common.fillType||'solid'),'fill')+propertySection('Обводка',textStrokeControls(common),'stroke'):''}${propertySection('Эффекты',fxInspectorContent(common),'settings')}${propertySection('Действия',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="group">${uiIcon('layers')} ${isOneGroup()?'Разгруппировать':'Сгруппировать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'more')}`;return;
@@ -2098,7 +2099,7 @@ function fxShowChooser(region=false){
  el.querySelector('button')?.focus({preventScroll:true});
 }
 // A chooser request is transient UI state, never a document/history entry.
-function regionEffectsRequest(){const r=app.pendingRegionEffects;return r?.documentId===app.doc?.id&&r.historyIndex===app.historyIndex?r:null}
+function regionEffectsRequest(){const r=app.pendingRegionEffects;return r&&app.doc&&r.documentId===app.doc.id&&r.historyIndex===app.historyIndex?r:null}
 function cancelRegionEffects(){app.pendingRegionEffects=null;fxCloseChooser()}
 function fxAdd(type){if(!FX_TYPES[type]||!app.doc)return;
  const request=regionEffectsRequest(),maskSrc=request?.maskSrc||app.pixelSelection?.mask.toDataURL('image/png');
@@ -5108,18 +5109,52 @@ const figmaExchange=installFigmaExchange({
  openDocument:doc=>openDocumentTab(doc),download:downloadBlob,report:toast,
 });
 const projectDrop=$('#projectFileDropZone');
-const isFileDrop=event=>Array.from(event.dataTransfer?.types||[]).includes('Files');
+const isFileDrop=event=>{
+ const types=Array.from(event.dataTransfer?.types||[]);
+ return types.includes('Files')&&!types.includes('application/x-kartochnaya-res-drag')&&!types.includes('application/x-kartochnaya-resource');
+};
 function fileDropZone(target){
  const shape=target.closest?.('#shapeTray');if(shape)return ['shape',shape,'shape-file-hover'];
- const resources=target.closest?.('#assetsPopover')||app.filter==='resource'&&target.closest?.('#projectGrid,#resourceBreadcrumbs');
- if(resources)return ['resource',resources,'asset-drop-active'];
+ const pop=target.closest?.('#assetsPopover');if(pop)return ['resource',pop,'asset-drop-active'];
+ if(homeVisible()&&app.filter==='resource'&&target.closest?.('#homeWorkspacePane,#homeMain')){
+  return ['resource',$('#homeWorkspacePane')||$('#homeMain'),'asset-drop-active'];
+ }
  const stage=target.closest?.('#stageScroller');if(stage)return ['canvas',stage,'drag-over'];
  return [null,target.closest?.('#uploadFontBtn'),'dragover'];
 }
-let dropHighlight,dropQueue=Promise.resolve();
+let dropHighlight,dropFolderHover,dropHintBanner,dropQueue=Promise.resolve();
 const handledFileDrops=new WeakSet();
+function updateResourceFileDropHint(zone,target){
+ if(zone!=='resource'||!homeVisible()||app.filter!=='resource'){
+  dropFolderHover?.classList.remove('folder-file-over');
+  dropFolderHover=null;
+  dropHintBanner?.remove();
+  dropHintBanner=null;
+  return;
+ }
+ const folderEl=target?.closest?.('[data-drop-folder]');
+ if(dropFolderHover!==folderEl){
+  dropFolderHover?.classList.remove('folder-file-over');
+  dropFolderHover=folderEl||null;
+  dropFolderHover?.classList.add('folder-file-over');
+ }
+ const pane=$('#homeWorkspacePane');
+ if(pane){
+  if(!dropHintBanner){
+   dropHintBanner=document.createElement('div');
+   dropHintBanner.id='resourceFileDropHint';
+   dropHintBanner.className='resource-file-drop-hint';
+   dropHintBanner.setAttribute('aria-hidden','true');
+  }
+  const folderName=folderEl?(folderEl.querySelector('.folder-name')?.textContent||folderEl.textContent||'папку').trim():'';
+  dropHintBanner.textContent=folderEl?(folderEl.dataset.dropFolder?`Перетащите файлы для импорта в папку «${folderName}»`:'Перетащите файлы для импорта в «Все ресурсы»'):'Перетащите файлы для импорта';
+  if(!dropHintBanner.isConnected)pane.append(dropHintBanner);
+ }
+}
 function clearFileDropHighlight(){
  dropHighlight?.[0]?.classList.remove(dropHighlight[1]);dropHighlight=null;
+ dropFolderHover?.classList.remove('folder-file-over');dropFolderHover=null;
+ dropHintBanner?.remove();dropHintBanner=null;
  projectDrop.classList.add('hidden');
 }
 let jsonImportPending=false;
@@ -5134,18 +5169,20 @@ window.addEventListener('dragover',event=>{
  if(!isFileDrop(event))return;
  event.preventDefault();
  event.dataTransfer.dropEffect='copy';
- const [,area,highlight]=fileDropZone(event.target);
+ const [zoneKind,area,highlight]=fileDropZone(event.target);
  const {items}=event.dataTransfer;
  // File names are protected until drop. An empty MIME type may be any file.
  const entries=Array.from(items||[]).filter(item=>item.kind==='file');
  const images=entries.some(item=>!item.type||item.type.startsWith('image/'))||!entries.length;
- const zone=highlight==='dragover'||images?area:null;
+ const zone=highlight==='dragover'||(zoneKind==='resource'&&homeVisible()&&app.filter==='resource')||images?area:null;
  if(dropHighlight?.[0]!==zone){clearFileDropHighlight();dropHighlight=[zone,highlight];zone?.classList.add(highlight)}
+ updateResourceFileDropHint(zone?zoneKind:null,event.target);
  projectDrop.classList.toggle('hidden',!!zone||entries.length>0&&entries.every(item=>item.type.startsWith('image/')));
 },{capture:true});
 window.addEventListener('dragleave',event=>{
  if(isFileDrop(event)&&(!event.relatedTarget||!dropHighlight?.[0]?.contains(event.relatedTarget)))clearFileDropHighlight();
 });
+window.addEventListener('dragend',clearFileDropHighlight);
 window.addEventListener('drop',event=>{
  if(!isFileDrop(event))return;
  clearFileDropHighlight();event.preventDefault();event.stopImmediatePropagation();
@@ -5158,17 +5195,18 @@ window.addEventListener('drop',event=>{
  const plan=fileDropPlan(files,zone);
  const canvasTarget={doc:app.doc,slide:app.doc?.activeSlideIndex,point:zone==='canvas'?clientDocPoint(event):null};
  const importProjectId=homeExportVisible()?homeTransferProject.value:app.currentProjectId;
- const project=currentProject(),folderId=event.target.closest?.('[data-drop-folder]')?.dataset.dropFolder||app.resourceFolderId||null;
+ const project=currentProject(),dropFolderEl=event.target.closest?.('[data-drop-folder]');
+ const folderId=dropFolderEl?(dropFolderEl.dataset.dropFolder||null):(app.resourceFolderId||null);
  dropQueue=dropQueue.then(async()=>{
   const folderFonts=(await Promise.all(folders.map(folder=>traverseFontEntry(folder)))).flat().filter(isFontFile);
   if(plan.fonts.length)await importFontFiles(plan.fonts);
   if(folderFonts.length)await importFontFiles(folderFonts,true);
-  if(plan.images.length){
-   if(zone==='resource')await addProjectResources(plan.images,project,folderId);
-   if(zone==='canvas')await addDroppedImages(plan.images,canvasTarget);
-   if(zone==='shape')await svgFilesToShapes(plan.images);
+  if(plan.images.length||zone==='resource'&&plan.rejected.length){
+   if(zone==='resource')await addProjectResources(plan.images,project,folderId,plan.rejected);
+   if(zone==='canvas'&&plan.images.length)await addDroppedImages(plan.images,canvasTarget);
+   if(zone==='shape'&&plan.images.length)await svgFilesToShapes(plan.images);
   }
-  if(plan.rejected.length)toast('Формат файла не поддерживается в этой области: '+plan.rejected.map(file=>file.name).join(', '));
+  if(plan.rejected.length&&zone!=='resource')toast('Формат файла не поддерживается в этой области: '+plan.rejected.map(file=>file.name).join(', '));
   else if(folders.length&&!folderFonts.length)toast('В папке нет подходящих шрифтов');
   for await(const file of distinctProjectFiles(plan.projects)){
    if(/\.kartodoc$/i.test(file.name))await importNative(file,importProjectId);
@@ -5539,7 +5577,7 @@ function showHome(section='workspace'){
 function openEditor(){closeDocumentTabsMenu();closeDialogs();$('#homeScreen').classList.add('hidden');$('#app').classList.remove('hidden');document.dispatchEvent(new CustomEvent('karto-screen-change',{detail:{screen:'editor'}}));requestAnimationFrame(()=>{if(!app.doc)return;applyZoom();paint();refreshLayers();refreshInspector();renderDocumentTabs()})}
 function showDialog(id){closeDocumentTabsMenu();if(id==='libraryDialog'){showHome('workspace');return}if(id==='fontDialog'){showHome('fonts');return}if(id==='layersDialog')renderMobileLayers();$$('.dialog').forEach(x=>x.classList.add('hidden'));$('#shade').classList.remove('hidden');$('#'+id).classList.remove('hidden')}
 function closeDialogs(){$$('.dialog').forEach(x=>x.classList.add('hidden'));$('#shade').classList.add('hidden')}
-const libraryViews={template:'grid',card:'grid'};
+const libraryViews={template:'grid',card:'grid',resource:(()=>{try{return localStorage.getItem('kartochnaya-resource-view')==='list'?'list':'grid'}catch{return 'grid'}})()};
 const libraryIcons={
  plus:'<path d="M12 5v14M5 12h14"/>',
  copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
@@ -5613,10 +5651,10 @@ function renderLibrary(){
  $('#resourceControls').classList.toggle('hidden',app.filter!=='resource');
  const resource=app.filter==='resource';
  $('#resourceFabActions').classList.toggle('hidden',!resource);
- const switcher=$('#libraryViewControls');switcher.classList.toggle('hidden',resource);
- const mode=resource?'grid':libraryViews[app.filter]||'grid';
+ const switcher=$('#libraryViewControls');switcher.classList.remove('hidden');
+ const mode=libraryViews[app.filter]||'grid';
  switcher.querySelectorAll('[data-library-view]').forEach(btn=>{const active=btn.dataset.libraryView===mode;btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',active?'true':'false')});
- grid.classList.toggle('list-view',mode==='list'&&!resource);
+ grid.classList.toggle('list-view',mode==='list');
  grid.classList.toggle('resource-grid',resource);
  cloudLibraryHost.storage?.render(app.filter,mode);
  if(resource){
@@ -5646,7 +5684,7 @@ async function renameLibraryItem(label){
  const doc=card.dataset.docid?app.docs.find(d=>d.id===card.dataset.docid):null;
  const project=currentProject();const asset=card.dataset.assetid?project?.resources?.find(a=>a.id===card.dataset.assetid):null;
  const target=doc||asset;if(!target)return;
- const initial=target.name??target.title;const textarea=document.createElement('textarea');textarea.className='project-title-edit';textarea.rows=2;textarea.maxLength=180;textarea.value=initial;label.textContent='';label.append(textarea);textarea.focus();textarea.select();
+ const initial=target.name??target.title;const prevDrag=card.draggable;card.draggable=false;const textarea=document.createElement('textarea');textarea.className='project-title-edit';textarea.rows=2;textarea.maxLength=180;textarea.value=initial;label.textContent='';label.append(textarea);for(const ev of ['pointerdown','mousedown','mouseup','click','dblclick'])textarea.addEventListener(ev,e=>e.stopPropagation());textarea.addEventListener('dragstart',e=>{e.preventDefault();e.stopPropagation()});textarea.focus();textarea.select();
  let completed=false;
  async function finish(commit=true){if(completed)return;completed=true;const name=textarea.value.trim();if(commit&&name&&name!==initial){
   try{if(doc){
@@ -5662,7 +5700,7 @@ async function renameLibraryItem(label){
    if(!await saveDocumentSnapshot(record))throw Error('Сохранение названия не подтверждено');
   }else {asset.name=name;await persistProject(project)};toast('Название сохранено')}
   catch(err){console.error(err);toast('Не удалось сохранить название')}
- }textarea.remove();renderLibrary()}
+ }textarea.remove();card.draggable=prevDrag;renderLibrary()}
  textarea.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.key==='Enter'&&!ev.shiftKey){ev.preventDefault();finish()}else if(ev.key==='Escape'){ev.preventDefault();finish(false)}});
  textarea.addEventListener('blur',()=>finish(),{once:true});
 }
@@ -5702,17 +5740,20 @@ async function createProject(){
  }finally{creatingProject=false;button.disabled=false}
 }
 async function switchProject(id){app.resumeAfterRestore=null;if(id===app.currentProjectId)return;useProjectId(id);app.filter='template';renderLibrary();toast('Проект переключён');}
-async function zipOriginal_addProjectResources(files,p,folderId){
- if(!p||!files.length)return;
- const prepared=[],failed=[];
+async function zipOriginal_addProjectResources(files,p,folderId,rejectedFiles=[]){
+ const allRejected=(rejectedFiles||[]).map(f=>({name:f.name,reason:'Неподдерживаемый формат файла'}));
+ if(!p||(!files.length&&!allRejected.length))return;
+ const prepared=[],failed=[...allRejected];
+ const MAX_RES_BYTES=32*1024*1024;
  for(const file of files){
-  if(!isImageFile(file)){failed.push(file.name);continue}
+  if(!isImageFile(file)){failed.push({name:file.name,reason:'Неподдерживаемый формат файла'});continue}
+  if(file.size>MAX_RES_BYTES){failed.push({name:file.name,reason:'Размер превышает 32 МБ'});continue}
   try{
    // Decode SVG only in image mode and persist the raster, as for the picker.
    const input=!file.type&&/\.svg$/i.test(file.name)?new Blob([file],{type:'image/svg+xml'}):file;
    const image=await compressImage(input);
    prepared.push({id:uid(),name:file.name,src:image.src,folderId,createdAt:Date.now(),width:image.width,height:image.height});
-  }catch{failed.push(file.name)}
+  }catch{failed.push({name:file.name,reason:'Не удалось декодировать изображение'})}
  }
  if(!availableProjects().some(x=>x.id===p.id)||folderId&&!resourceFolders(p).some(folder=>folder.id===folderId)&&!cloudLibraryHost.resourcesUI?.hasFolder(p.id,folderId)){
   toast('Проект или папка изменились. Выбери место назначения и повтори импорт');return;
@@ -5721,10 +5762,10 @@ async function zipOriginal_addProjectResources(files,p,folderId){
  if(!targetProject){toast('Не удалось подготовить проект для ресурсов');return}
  const resources=[...(targetProject.resources||[])],existing=new Set(resources.filter(asset=>asset.folderId===folderId||!asset.folderId&&!folderId)
   .map(asset=>asset.name+'\n'+asset.src));
- let added=0;const newlyAdded=[];
+ let added=0,dups=0;const newlyAdded=[];
  for(const asset of prepared){
   const key=asset.name+'\n'+asset.src;
-  if(existing.has(key))continue;
+  if(existing.has(key)){dups++;continue}
   existing.add(key);resources.push(asset);newlyAdded.push(asset);added++;
  }
  if(added){
@@ -5737,7 +5778,8 @@ async function zipOriginal_addProjectResources(files,p,folderId){
   }
   void cloudLibraryHost.resourcesUI?.onLocalResourcesAdded(next.id,newlyAdded);
  }
- toast(`Добавлено ресурсов: ${added}${prepared.length>added?' · Дубли: '+(prepared.length-added):''}${failed.length?' · Не удалось открыть: '+failed.join(', '):''}`);
+ cloudLibraryHost.resourcesUI?.reportImportResult?.({total:files.length+allRejected.length,added,duplicates:dups,failed});
+ toast(`Добавлено ресурсов: ${added}${dups?' · Дубли: '+dups:''}${failed.length?' · Ошибок: '+failed.length+' ('+failed.map(f=>f.name).join(', ')+')':''}`);
 }
 
 // Folder navigation and moving assets work in both project library and editor popover.
@@ -5745,13 +5787,13 @@ $('#resourceBreadcrumbs').addEventListener('click',ev=>{const b=ev.target.closes
 $('#assetsPopoverBreadcrumbs').addEventListener('click',ev=>{const b=ev.target.closest('[data-folder-open]');if(b)openResourceFolder(b.dataset.folderOpen)});
 for(const root of [$('#projectGrid'),$('#assetsPopoverGrid')]){
  root.addEventListener('change',ev=>{const sel=ev.target.closest('[data-asset-move]');if(sel)moveAssetToFolder(sel.dataset.assetMove,sel.value)});
- root.addEventListener('dragstart',ev=>{const asset=ev.target.closest('[data-assetid],[data-asset-pop-id]');if(!asset)return;ev.dataTransfer.setData('application/x-kartochnaya-resource',asset.dataset.assetid||asset.dataset.assetPopId);ev.dataTransfer.effectAllowed='move'});
- root.addEventListener('dragover',ev=>{const target=ev.target.closest('[data-drop-folder]');if(!target)return;if(ev.dataTransfer?.types?.includes('application/x-kartochnaya-resource')){ev.preventDefault();target.classList.add('folder-over')}});
- root.addEventListener('dragleave',ev=>{const target=ev.target.closest('[data-drop-folder]');if(target)target.classList.remove('folder-over')});
- root.addEventListener('drop',ev=>{const target=ev.target.closest('[data-drop-folder]');if(!target)return;const id=ev.dataTransfer.getData('application/x-kartochnaya-resource');target.classList.remove('folder-over');if(id){ev.preventDefault();ev.stopPropagation();moveAssetToFolder(id,target.dataset.dropFolder)}})
+ root.addEventListener('dragstart',ev=>{if(root.id==='projectGrid'&&cloudLibraryHost.resourcesUI)return;const asset=ev.target.closest('[data-assetid],[data-asset-pop-id]');if(!asset)return;ev.dataTransfer.setData('application/x-kartochnaya-resource',asset.dataset.assetid||asset.dataset.assetPopId);ev.dataTransfer.effectAllowed='move'});
+ root.addEventListener('dragover',ev=>{if(root.id==='projectGrid'&&cloudLibraryHost.resourcesUI)return;const target=ev.target.closest('[data-drop-folder]');if(!target)return;if(ev.dataTransfer?.types?.includes('application/x-kartochnaya-resource')){ev.preventDefault();target.classList.add('folder-over')}});
+ root.addEventListener('dragleave',ev=>{if(root.id==='projectGrid'&&cloudLibraryHost.resourcesUI)return;const target=ev.target.closest('[data-drop-folder]');if(target)target.classList.remove('folder-over')});
+ root.addEventListener('drop',ev=>{if(root.id==='projectGrid'&&cloudLibraryHost.resourcesUI)return;const target=ev.target.closest('[data-drop-folder]');if(!target)return;const id=ev.dataTransfer.getData('application/x-kartochnaya-resource');target.classList.remove('folder-over');if(id){ev.preventDefault();ev.stopPropagation();moveAssetToFolder(id,target.dataset.dropFolder)}})
 }
 
-$('#projectGrid').addEventListener('dblclick',ev=>{const f=ev.target.closest('[data-rename-folder]');if(f){ev.preventDefault();ev.stopPropagation();renameResourceFolder(f.dataset.renameFolder);return}const label=ev.target.closest('.project-title[data-rename]');if(label){ev.preventDefault();ev.stopPropagation();renameLibraryItem(label)}});
+$('#projectGrid').addEventListener('dblclick',ev=>{if(ev.target.closest('textarea,.project-title-edit'))return;const f=ev.target.closest('[data-rename-folder]');if(f){if(cloudLibraryHost.resourcesUI)return;ev.preventDefault();ev.stopPropagation();renameResourceFolder(f.dataset.renameFolder);return}const label=ev.target.closest('.project-title[data-rename]');if(label){if(cloudLibraryHost.resourcesUI&&label.dataset.rename==='asset')return;ev.preventDefault();ev.stopPropagation();renameLibraryItem(label)}});
 $('#projectGrid').addEventListener('click',async ev=>{
  const openFolder=ev.target.closest('[data-folder-open]');if(openFolder){await openResourceFolder(openFolder.dataset.folderOpen);return}
  const renameFolder=ev.target.closest('[data-folder-rename]');if(renameFolder){await renameResourceFolder(renameFolder.dataset.folderRename);return}
@@ -5772,7 +5814,7 @@ $('#projectGrid').addEventListener('click',async ev=>{
  if(act==='open')openDocumentTab(d)
 });
 $('#projectGrid').addEventListener('keydown',ev=>{const preview=ev.target.closest('.project-thumb[role="button"]');if(preview&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();preview.click()}});
-$('#libraryViewControls').addEventListener('click',ev=>{const btn=ev.target.closest('[data-library-view]');if(!btn||app.filter==='resource')return;libraryViews[app.filter]=btn.dataset.libraryView;renderLibrary()});
+$('#libraryViewControls').addEventListener('click',ev=>{const btn=ev.target.closest('[data-library-view]');if(!btn)return;libraryViews[app.filter]=btn.dataset.libraryView;if(app.filter==='resource'){try{localStorage.setItem('kartochnaya-resource-view',btn.dataset.libraryView)}catch{}}renderLibrary()});
 
 function renderFonts(){
  if(cloudLibraryHost.fontsUI){cloudLibraryHost.fontsUI.renderFonts();return}
@@ -6085,6 +6127,16 @@ const cloudLibraryHost={
    if(app.currentProjectId===plan.projectId)useProjectId(availableProjects().find(p=>p.id!==plan.projectId)?.id||null);
   }
   renderDocumentTabs();
+ },
+ async localRemoveDoc(projectId,docId){
+  await dbOp('docs','readwrite',s=>s.delete(docId));
+  documentSaves.delete(docId);
+  app.docs=app.docs.filter(d=>d.id!==docId);
+  documentTabSession.tabs=documentTabSession.tabs.filter(t=>t.id!==docId);
+  if(documentTabSession.lastDocumentId===docId)documentTabSession.lastDocumentId=documentTabSession.tabs.at(-1)?.id||null;
+  if(app.doc?.id===docId){clearTimeout(app.saveTimer);app.doc=null}
+  renderDocumentTabs();
+  renderLibrary();
  },
  download:downloadBlob,
  async batchPNG(doc,index){
@@ -10869,8 +10921,8 @@ function importFontFiles(...args){
  return workspaceBarrier.track(fontImports);
 }
 let resourceImports=Promise.resolve();
-function addProjectResources(files,p=currentProject(),folderId=app.resourceFolderId||null){
- const pending=resourceImports.then(()=>zipOriginal_addProjectResources(files,p,folderId));
+function addProjectResources(files,p=currentProject(),folderId=app.resourceFolderId||null,rejectedFiles=[]){
+ const pending=resourceImports.then(()=>zipOriginal_addProjectResources(files,p,folderId,rejectedFiles));
  resourceImports=pending.catch(error=>{console.warn('Ресурсы не сохранены:',error);toast('Не удалось сохранить ресурсы проекта')});
  return workspaceBarrier.track(resourceImports);
 }

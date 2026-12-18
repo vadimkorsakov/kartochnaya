@@ -3336,13 +3336,28 @@ html,body{background:#1e1f27!important;}
 }
 .ws-res-selection button:hover{background:#3d3852;border-color:#7466a0}
 .ws-res-selection button svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.ws-res-folder{position:relative;min-width:0;border:1px solid #454553}
+.ws-res-folder{position:relative;min-width:0;border:1px solid #454553;cursor:pointer;touch-action:manipulation}
+.ws-res-folder .folder-name{cursor:pointer}
+.asset-pop-folder{cursor:pointer;touch-action:manipulation}
 .ws-res-folder .ws-more{position:absolute;top:8px;right:8px;bottom:auto;z-index:3}
 .ws-res-folder-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;flex:none}
 .ws-res-folder-meta .ws-status,.ws-res-card .ws-status{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none}
 .ws-res-folder-meta .ws-status svg,.ws-res-card .ws-status svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .ws-res-card{position:relative;min-width:0}
-.ws-res-card .project-thumb{position:relative}
+.ws-res-card .project-thumb{position:relative;touch-action:manipulation}
+.is-thumb-loading img,.is-thumb-error img{opacity:0}
+.is-thumb-ready img{opacity:1;transition:opacity .15s ease-out}
+.project-thumb.is-thumb-loading,.assets-preview.is-thumb-loading,.folder-preview-cell.is-thumb-loading{
+ background:linear-gradient(120deg,#2c2938 25%,#39354a 50%,#2c2938 75%);
+ background-size:200% 100%;
+ animation:wsThumbPulse 1.4s ease-in-out infinite;
+}
+.project-thumb.is-thumb-error::before,.assets-preview.is-thumb-error::before{
+ content:'';position:absolute;inset:0;margin:auto;width:28px;height:28px;opacity:.45;
+ background:radial-gradient(circle at 35% 35%,#b4a6da 0 3px,transparent 3.5px),linear-gradient(135deg,transparent 46%,#9c8ec4 47% 53%,transparent 54%);
+ border:1.5px solid #8a7cb4;border-radius:6px;pointer-events:none
+}
+@keyframes wsThumbPulse{0%{background-position:200% 0}100%{background-position:-200% 0}}
 .unified #libraryDialog #resourceControls{display:flex;align-items:center;justify-content:flex-start;width:100%;margin:0 0 12px;min-width:0}
 .unified #libraryDialog #resourceControls.hidden{display:none}
 .unified #libraryDialog .resource-breadcrumbs{

@@ -9,6 +9,7 @@ async function createDevice(browser, drive, {
   viewport = { width: 1360, height: 900 },
   hasTouch = false,
   isMobile = false,
+  ignoreStatuses = [],
   account = { permissionId: 'c62-user-1', displayName: 'Студия К62' },
 } = {}) {
   const context = await browser.newContext({
@@ -25,7 +26,8 @@ async function createDevice(browser, drive, {
   page.on('pageerror', error => errors.push(`pageerror: ${error.stack || error.message}`));
   page.on('console', message => {
     const ignored = (message.location().url.endsWith('/favicon.ico') && message.text().includes('404')) ||
-      message.text().includes('Failed to load resource: net::ERR_INTERNET_DISCONNECTED');
+      message.text().includes('Failed to load resource: net::ERR_INTERNET_DISCONNECTED') ||
+      ignoreStatuses.some(code => message.text().includes(`status of ${code}`));
     if (message.type() === 'error' && !ignored) errors.push(`console: ${message.text()}`);
   });
   await page.addInitScript(() => {
@@ -481,6 +483,10 @@ test('C6.2 • mobile viewports 360px & 390px: zero horizontal overflow, resourc
     await pm.locator('#mobilePrimary [data-mobile="assets"]').tap();
     await expect(pm.locator('#assetsPopover')).toBeVisible();
     await expect(pm.locator('#assetsPopoverGrid')).toContainText('Фото товара.png');
+    await expect.poll(async () => pm.evaluate(() => {
+      const imgs = [...document.querySelectorAll('#assetsPopoverGrid .assets-preview img')];
+      return imgs.length >= 2 && imgs.every(im => im.complete && im.naturalWidth > 0 && im.naturalHeight > 0);
+    })).toBe(true);
     const overflowEditor390 = await pm.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflowEditor390).toBeLessThanOrEqual(0);
     await captureC62(pm, captureDir, '12-mobile-editor-pickers');
@@ -491,5 +497,251 @@ test('C6.2 • mobile viewports 360px & 390px: zero horizontal overflow, resourc
     const e1 = await devDesktop.close({ checkErrors: !mobError });
     const e2 = await devMob360.close({ checkErrors: !mobError });
     if (mobError && (e1.length || e2.length)) console.error('Deferred mobile page errors:', [...e1, ...e2]);
+  }
+});
+
+test('C6.2.2 • mobile touch (isMobile+hasTouch 360/390): folder tap, decoded cloud thumbs, late connect & retry, picker full-res insert, manual folder sort', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const captureDir = process.env.C622_CAPTURE || '';
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  const devDesktop = await createDevice(browser, drive, { account: { permissionId: 'c622-mob', displayName: 'Синхронизация К622' } });
+  const devMobile = await createDevice(browser, drive, {
+    viewport: { width: 360, height: 800 },
+    hasTouch: true,
+    isMobile: true,
+    ignoreStatuses: ['503'],
+    account: { permissionId: 'c622-mob', displayName: 'Синхронизация К622' },
+  });
+
+  let mobErr;
+  try {
+    const pd = devDesktop.page;
+    await devDesktop.connect({ auto: true, autoResources: true });
+    await createNamedProject(pd, 'Каталог Смартфон');
+    await pd.click('.project-tabs [data-filter="resource"]');
+
+    // Create folder "Коллекция" -> nested "Иконки"
+    pd.once('dialog', d => d.accept('Коллекция'));
+    await pd.click('#resourceNewFolder');
+    await expect(card(pd, 'Коллекция')).toBeVisible();
+    await card(pd, 'Коллекция').locator('.resource-folder-preview').click();
+    await expect(pd.locator('#resourceBreadcrumbs')).toContainText('Коллекция');
+
+    pd.once('dialog', d => d.accept('Иконки'));
+    await pd.click('#resourceNewFolder');
+    await expect(card(pd, 'Иконки')).toBeVisible();
+
+    // Generate transparent PNG (360x480), JPEG (400x300), SVG inside "Коллекция" + PNG inside "Иконки"
+    const alphaPng = await pd.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 360; c.height = 480;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 360, 480);
+      ctx.fillStyle = '#ff5252';
+      ctx.beginPath();
+      ctx.arc(180, 240, 140, 0, Math.PI * 2);
+      ctx.fill();
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    const jpegBuf = await pd.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 400; c.height = 300;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#2980b9';
+      ctx.fillRect(0, 0, 400, 300);
+      ctx.fillStyle = '#f1c40f';
+      ctx.fillRect(60, 60, 280, 180);
+      return c.toDataURL('image/jpeg', 0.92).split(',')[1];
+    });
+    const svgBuf = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><circle cx="60" cy="60" r="50" fill="#2ecc71"/></svg>', 'utf8');
+    const nestedPng = await generatePngBuffer(pd, { width: 280, height: 280, palette: ['#8e44ad', '#f39c12'], title: 'NESTED', badge: 'SUB', motif: 'logo' });
+
+    await pd.locator('#resourceInput').setInputFiles([
+      { name: 'Прозрачный.png', mimeType: 'image/png', buffer: Buffer.from(alphaPng, 'base64') },
+      { name: 'Баннер.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegBuf, 'base64') },
+      { name: 'Значок.svg', mimeType: 'image/svg+xml', buffer: svgBuf },
+    ]);
+    await expect(card(pd, 'Значок.svg').locator('.ws-status')).toHaveAttribute('title', /устройстве и в облаке/i, { timeout: 15_000 });
+
+    await card(pd, 'Иконки').locator('.resource-folder-preview').click();
+    await pd.locator('#resourceInput').setInputFiles([
+      { name: 'Вложенный.png', mimeType: 'image/png', buffer: nestedPng },
+    ]);
+    await expect(card(pd, 'Вложенный.png').locator('.ws-status')).toHaveAttribute('title', /устройстве и в облаке/i, { timeout: 15_000 });
+
+    // Simulate transient 503 on first thumbnail media download on mobile
+    const origRequest = drive.request;
+    let failedFirstThumb = false;
+    drive.request = async (url, init) => {
+      const urlStr = String(url);
+      if (!failedFirstThumb && (!init?.method || init.method === 'GET') && urlStr.includes('alt=media')) {
+        const m = urlStr.match(/\/files\/([^?]+)/);
+        const file = m && drive.files.get(m[1]);
+        if (file?.appProperties?.kind === 'asset-thumb') {
+          failedFirstThumb = true;
+          return new Response(JSON.stringify({ error: { code: 503, message: 'Temporary Drive outage' } }), { status: 503 });
+        }
+      }
+      return origRequest(url, init);
+    };
+
+    // Mobile Profile 2 (clean, no local originals): visit home BEFORE connecting (grid built pre-auth), then connect
+    const pm = devMobile.page;
+    await pm.click('.project-tabs [data-filter="all"]');
+    await devMobile.connect({ auto: true, autoResources: false });
+    await pm.click('#workspaceRefresh');
+    await pm.locator('#projectChooser button.project-choice', { hasText: 'Каталог Смартфон' }).tap({ timeout: 15_000 });
+    await pm.click('.project-tabs [data-filter="resource"]');
+    await expect(card(pm, 'Коллекция')).toBeVisible({ timeout: 15_000 });
+
+    // Verify folder preview thumbnails decode (including transient 503 auto-retry!)
+    await expect.poll(async () => pm.evaluate(() => {
+      const imgs = [...document.querySelectorAll('#projectGrid .ws-res-folder .folder-preview-cell img')];
+      return imgs.length > 0 && imgs.every(im => im.complete && im.naturalWidth > 0 && im.naturalHeight > 0);
+    }), { timeout: 15_000 }).toBe(true);
+    expect(failedFirstThumb).toBe(true);
+
+    // Tapping .ws-more opens ONLY context menu (does not navigate into folder)
+    await card(pm, 'Коллекция').locator('.ws-more').tap();
+    await expect(pm.locator('#workspaceMenu')).toBeVisible();
+    await pm.locator('#workspaceMenu').getByRole('button', { name: 'Закрыть', exact: true }).tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).not.toContainText('Коллекция');
+
+    // Vertical scroll drag gesture over folder tile must NOT accidentally open folder
+    const folderBox = await card(pm, 'Коллекция').boundingBox();
+    expect(folderBox).toBeTruthy();
+    await pm.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, pointerType: 'touch', clientX: x, clientY: y }));
+      el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, pointerType: 'touch', clientX: x, clientY: y + 40 }));
+      el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, pointerType: 'touch', clientX: x, clientY: y + 40 }));
+      el.click();
+    }, { x: folderBox.x + folderBox.width / 2, y: folderBox.y + folderBox.height / 2 });
+    await expect(pm.locator('#resourceBreadcrumbs')).not.toContainText('Коллекция');
+
+    // Single tap on folder NAME opens folder (grid mode)
+    await card(pm, 'Коллекция').locator('.folder-name').tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Коллекция');
+    await expect(card(pm, 'Прозрачный.png')).toBeVisible();
+
+    // Verify all 3 cloud thumbnails inside folder actually decoded (naturalWidth > 0)
+    await expect.poll(async () => pm.evaluate(() => {
+      const imgs = [...document.querySelectorAll('#projectGrid .ws-res-card .project-thumb img')];
+      return imgs.length === 3 && imgs.every(im => im.complete && im.naturalWidth > 0 && im.naturalHeight > 0);
+    }), { timeout: 15_000 }).toBe(true);
+    await pm.locator('#resourceBreadcrumbs').scrollIntoViewIfNeeded();
+    await captureC62(pm, captureDir, 'c622-mobile-library-folder');
+
+    // Switch to list mode, go back to root via breadcrumbs, and open via single tap on folder preview
+    await pm.locator('#libraryViewControls [data-library-view="list"]').tap();
+    await pm.locator('#resourceBreadcrumbs button', { hasText: 'Все ресурсы' }).tap();
+    await expect(card(pm, 'Коллекция')).toBeVisible();
+    await card(pm, 'Коллекция').locator('.resource-folder-preview').tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Коллекция');
+
+    // Open nested folder "Иконки" via single tap on tile, verify nested decoded thumbnail, then go up via breadcrumb
+    await card(pm, 'Иконки').locator('.folder-name').tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Иконки');
+    await expect.poll(async () => pm.evaluate(() => {
+      const imgs = [...document.querySelectorAll('#projectGrid .ws-res-card .project-thumb img')];
+      return imgs.length === 1 && imgs[0].complete && imgs[0].naturalWidth > 0;
+    }), { timeout: 15_000 }).toBe(true);
+    await pm.locator('#resourceBreadcrumbs .resource-bc-up').tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).not.toContainText('Иконки');
+
+    // Manual sorting inside folder on mobile (legacy resources without initial sortOrder)
+    await pm.locator('#libraryViewControls [data-library-view="grid"]').tap();
+    await pm.locator('#cardSort').selectOption('manual');
+    const orderBefore = await pm.locator('#projectGrid .ws-res-card .project-title').allTextContents();
+    expect(orderBefore.length).toBe(3);
+    // Move first resource right twice -> moves to last position immediately without F5
+    const movedName = orderBefore[0];
+    await card(pm, movedName).locator('.ws-reorder-btn').nth(1).tap();
+    await expect.poll(() => pm.locator('#projectGrid .ws-res-card .project-title').allTextContents()).toEqual([
+      orderBefore[1], orderBefore[0], orderBefore[2],
+    ]);
+    await card(pm, movedName).locator('.ws-reorder-btn').nth(1).tap();
+    const expectedOrder = [orderBefore[1], orderBefore[2], orderBefore[0]];
+    await expect.poll(() => pm.locator('#projectGrid .ws-res-card .project-title').allTextContents()).toEqual(expectedOrder);
+
+    // Reload mobile page -> manual order & folder navigation persist offline
+    await pm.reload();
+    await expect(pm.locator('#homeScreen')).toBeVisible();
+    await pm.locator('#projectChooser button.project-choice', { hasText: 'Каталог Смартфон' }).tap();
+    await pm.click('.project-tabs [data-filter="resource"]');
+    await card(pm, 'Коллекция').locator('.folder-name').tap();
+    await expect.poll(() => pm.locator('#projectGrid .ws-res-card .project-title').allTextContents()).toEqual(expectedOrder);
+
+    // Reconnect Google Drive after reload (tokens are never persisted in storage), then open mobile editor picker
+    await devMobile.connect({ auto: true, autoResources: false });
+    await pm.setViewportSize({ width: 390, height: 844 });
+    await pm.click('.project-tabs [data-filter="template"]');
+    await pm.click('#createTemplateBtn');
+    await pm.fill('#newDocTitle', 'Мобильный редактор К622');
+    await pm.click('#confirmNewDoc');
+    await expect(pm.locator('#app')).toBeVisible();
+
+    await pm.locator('#mobilePrimary [data-mobile="assets"]').tap();
+    await expect(pm.locator('#assetsPopover')).toBeVisible();
+    // Tap "Коллекция" inside editor picker -> reflects manual sort order + decoded cloud thumbnails!
+    await pm.locator('#assetsPopoverGrid .asset-pop-folder .folder-name', { hasText: 'Коллекция' }).tap();
+    await expect(pm.locator('#assetsPopoverBreadcrumbs')).toContainText('Коллекция');
+    await expect.poll(async () => pm.evaluate(() => {
+      const imgs = [...document.querySelectorAll('#assetsPopoverGrid .assets-preview img')];
+      return imgs.length === 3 && imgs.every(im => im.complete && im.naturalWidth > 0 && im.naturalHeight > 0);
+    }), { timeout: 15_000 }).toBe(true);
+    const pickerOrder = await pm.locator('#assetsPopoverGrid .assets-choice .assets-name').allTextContents();
+    expect(pickerOrder).toEqual(expectedOrder);
+    await captureC62(pm, captureDir, 'c622-mobile-editor-picker');
+
+    // Tap nested folder inside picker
+    await pm.locator('#assetsPopoverGrid .asset-pop-folder .folder-name', { hasText: 'Иконки' }).tap();
+    await expect(pm.locator('#assetsPopoverBreadcrumbs')).toContainText('Иконки');
+    await expect.poll(async () => pm.evaluate(() => {
+      const imgs = [...document.querySelectorAll('#assetsPopoverGrid .assets-preview img')];
+      return imgs.length === 1 && imgs[0].complete && imgs[0].naturalWidth > 0;
+    }), { timeout: 15_000 }).toBe(true);
+
+    // Go up to "Коллекция" via picker breadcrumb and tap "Прозрачный.png" -> inserts FULL 360x480 original (not 256px thumb)
+    await pm.locator('#assetsPopoverBreadcrumbs button', { hasText: 'Коллекция' }).tap();
+    await pm.locator('#assetsPopoverGrid .assets-choice', { hasText: 'Прозрачный.png' }).tap();
+    await expect(pm.locator('#assetsPopover')).toBeHidden({ timeout: 15_000 });
+    await expect.poll(async () => pm.evaluate(async () => {
+      const req = indexedDB.open('kartochnaya_local_v1', 4);
+      const db = await new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+      try {
+        const docs = await new Promise((res, rej) => {
+          const tx = db.transaction('docs', 'readonly');
+          const r = tx.objectStore('docs').getAll();
+          r.onsuccess = () => res(r.result);
+          r.onerror = () => rej(r.error);
+        });
+        const d = docs.find(x => x.title === 'Мобильный редактор К622');
+        const el = d?.elements?.find(e => e.name === 'Прозрачный.png');
+        if (!el?.imageSrc) return null;
+        const im = new Image();
+        im.src = el.imageSrc;
+        await im.decode();
+        return { w: im.naturalWidth, h: im.naturalHeight };
+      } finally {
+        db.close();
+      }
+    }), { timeout: 15_000 }).toEqual({ w: 360, h: 480 });
+
+    // Sync manual sort back to Desktop Profile 1 and verify identical folder order
+    await pd.locator('#resourceBreadcrumbs button', { hasText: 'Коллекция' }).click();
+    await pd.locator('#cardSort').selectOption('manual');
+    await expect.poll(async () => {
+      await pd.click('#workspaceRefresh');
+      return pd.locator('#projectGrid .ws-res-card .project-title').allTextContents();
+    }, { timeout: 20_000, intervals: [600, 1000, 1500] }).toEqual(expectedOrder);
+  } catch (err) {
+    mobErr = err;
+    throw err;
+  } finally {
+    const e1 = await devDesktop.close({ checkErrors: !mobErr });
+    const e2 = await devMobile.close({ checkErrors: !mobErr });
+    if (mobErr && (e1.length || e2.length)) console.error('Deferred C6.2.2 mobile errors:', [...e1, ...e2]);
   }
 });

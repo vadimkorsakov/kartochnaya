@@ -15,29 +15,118 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const invalid = msg => Object.assign(Error(msg || 'Метаданные ресурсов в Drive не прошли проверку.'), { userMessage: true });
 
 const ORDER_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const SAFE_ORDER_ALPHABET = ORDER_ALPHABET.slice(1, 61);
 export const validSortOrder = v => typeof v === 'string' && v.length <= 64 && /^[0-9A-Za-z]*$/.test(v);
 export const normalizeSortOrder = v => (validSortOrder(v) ? v : '');
 
 export function generateOrderKey(prevKey = '', nextKey = '') {
   const a = normalizeSortOrder(prevKey);
-  let b = normalizeSortOrder(nextKey);
-  if (!a && !b) return 'V';
-  if (a && b && a >= b) b = '';
+  const bOrig = normalizeSortOrder(nextKey);
+  if (!a && !bOrig) return 'V';
+  if (a && bOrig && a >= bOrig) return null;
+  let b = bOrig;
   let prefix = '';
-  for (let i = 0; i < 60; i++) {
+  let cand = '';
+  for (let i = 0; i < 64; i++) {
     const lo = i < a.length ? ORDER_ALPHABET.indexOf(a[i]) : 0;
-    const hi = b ? (i < b.length ? ORDER_ALPHABET.indexOf(b[i]) : 62) : 62;
+    const hi = b ? (i < b.length ? ORDER_ALPHABET.indexOf(b[i]) : ORDER_ALPHABET.length) : ORDER_ALPHABET.length;
     if (hi - lo > 1) {
-      return prefix + ORDER_ALPHABET[Math.floor((lo + hi) / 2)];
+      cand = prefix + ORDER_ALPHABET[Math.floor((lo + hi) / 2)];
+      break;
     }
     if (hi - lo === 1) {
       prefix += ORDER_ALPHABET[lo];
       b = '';
       continue;
     }
+    if (b && i === b.length - 1 && lo === 0) return null;
     prefix += ORDER_ALPHABET[lo];
   }
-  return (a || prefix) + 'V';
+  if (!cand || cand.length > 64) return null;
+  if (a && cand <= a) return null;
+  if (bOrig && cand >= bOrig) return null;
+  return cand;
+}
+
+export function generateSpacedOrderKeys(count) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  if (!n) return [];
+  const base = SAFE_ORDER_ALPHABET.length;
+  let width = 2;
+  let capacity = base ** width;
+  while (capacity <= n + 1 && width < 64) {
+    width++;
+    capacity = base ** width;
+  }
+  const keys = [];
+  for (let i = 1; i <= n; i++) {
+    let val = Math.floor((i * capacity) / (n + 1));
+    let key = '';
+    for (let w = 0; w < width; w++) {
+      key = SAFE_ORDER_ALPHABET[val % base] + key;
+      val = Math.floor(val / base);
+    }
+    keys.push(key);
+  }
+  return keys;
+}
+
+export function computeManualReorderUpdates(items, draggedIds, targetId, insertAfter) {
+  const draggedSet = new Set(draggedIds);
+  const draggedItems = items.filter(x => draggedSet.has(x.id));
+  if (!draggedItems.length) return [];
+  const remaining = items.filter(x => !draggedSet.has(x.id));
+  const targetIdx = remaining.findIndex(x => x.id === targetId);
+  if (targetIdx < 0) return [];
+  const insertAt = insertAfter ? targetIdx + 1 : targetIdx;
+  const desired = [...remaining.slice(0, insertAt), ...draggedItems, ...remaining.slice(insertAt)];
+  if (desired.every((item, i) => item.id === items[i]?.id)) return [];
+
+  let remainingValid = true;
+  for (let i = 0; i < remaining.length; i++) {
+    const k = normalizeSortOrder(remaining[i].sortOrder);
+    if (!k || (i > 0 && k <= normalizeSortOrder(remaining[i - 1].sortOrder))) {
+      remainingValid = false;
+      break;
+    }
+  }
+
+  if (remainingValid) {
+    const prevKey = insertAt > 0 ? normalizeSortOrder(remaining[insertAt - 1].sortOrder) : '';
+    const nextKey = insertAt < remaining.length ? normalizeSortOrder(remaining[insertAt].sortOrder) : '';
+    let cursor = prevKey;
+    const assigned = [];
+    let ok = true;
+    for (const item of draggedItems) {
+      const k = generateOrderKey(cursor, nextKey);
+      if (!k) { ok = false; break; }
+      assigned.push({ id: item.id, sortOrder: k });
+      cursor = k;
+    }
+    if (ok) {
+      const updatesById = new Map(assigned.map(u => [u.id, u.sortOrder]));
+      const simulated = desired.map(item => ({
+        ...item,
+        sortOrder: updatesById.has(item.id) ? updatesById.get(item.id) : normalizeSortOrder(item.sortOrder),
+      }));
+      const resorted = simulated.slice().sort(compareManualOrder);
+      if (resorted.every((item, i) => item.id === desired[i].id)) {
+        return assigned.filter(u => {
+          const orig = draggedItems.find(x => x.id === u.id);
+          return normalizeSortOrder(orig?.sortOrder) !== u.sortOrder;
+        });
+      }
+    }
+  }
+
+  const keys = generateSpacedOrderKeys(desired.length);
+  const updates = [];
+  for (let i = 0; i < desired.length; i++) {
+    if (normalizeSortOrder(desired[i].sortOrder) !== keys[i]) {
+      updates.push({ id: desired[i].id, sortOrder: keys[i] });
+    }
+  }
+  return updates;
 }
 
 export function compareManualOrder(a, b) {
@@ -667,7 +756,7 @@ export function buildUnifiedResourceView({
       projectId,
       name,
       parentId,
-      sortOrder: normalizeSortOrder(local?.sortOrder || meta?.sortOrder),
+      sortOrder: normalizeSortOrder(meta?.sortOrder || local?.sortOrder),
       local,
       cloud: meta && !deletedCloud ? meta : null,
       cloudState: cloud || null,
@@ -703,7 +792,7 @@ export function buildUnifiedResourceView({
       projectId,
       name: local?.name || meta?.name || 'Ресурс',
       folderId: local ? (local.folderId || '') : (meta?.folderId || ''),
-      sortOrder: normalizeSortOrder(local?.sortOrder || meta?.sortOrder),
+      sortOrder: normalizeSortOrder(meta?.sortOrder || local?.sortOrder),
       assetSha: meta?.assetSha || cloud?.localSha || '',
       blobFileId: meta?.blobFileId || '',
       thumbId: meta?.thumbId || '',

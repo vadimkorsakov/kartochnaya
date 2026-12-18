@@ -1,6 +1,6 @@
 import { icon, node, when } from './library-view.mjs';
 import { advice } from './library-feedback.mjs';
-import { buildUnifiedResourceView, compareManualOrder, generateOrderKey, wouldCreateFolderCycle } from './resource-metadata.mjs';
+import { buildUnifiedResourceView, compareManualOrder, computeManualReorderUpdates, wouldCreateFolderCycle } from './resource-metadata.mjs';
 import { decodeDataUrl, readDedupStats } from './asset-blobs.mjs';
 
 const $ = s => document.querySelector(s);
@@ -58,6 +58,19 @@ const weightLabel = (weight, style = 'normal') => {
 export function createResourcesUI({ host, sync, multi, editor, menu, button, grid, search, sort, filter, update }) {
   const thumbUrls = new Map();
   const thumbPending = new Map();
+  const thumbFailures = new Map();
+  const thumbRetryTimers = new Map();
+  let lastThumbScopeKey = '';
+  let lastOnlineState = null;
+  let folderClickTimer = null;
+  const clearFolderClickTimer = () => {
+    if (folderClickTimer) {
+      clearTimeout(folderClickTimer);
+      folderClickTimer = null;
+    }
+  };
+  const isCoarsePointer = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const THUMB_BACKOFF_MS = [1200, 3500, 8000];
   const loadingFonts = new Map();
   const fontErrors = new Map();
   const selectedIds = new Set();
@@ -185,64 +198,301 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     });
   }
 
-  function requestThumbUrl(projectId, resource) {
+  function thumbScopeKey() {
+    return `${sync.context?.clientId || ''}:${sync.context?.accountId || ''}`;
+  }
+
+  function ensureThumbScope() {
+    const scope = thumbScopeKey();
+    if (scope === lastThumbScopeKey) return scope;
+    lastThumbScopeKey = scope;
+    thumbUrls.clear();
+    thumbPending.clear();
+    thumbFailures.clear();
+    for (const timer of thumbRetryTimers.values()) clearTimeout(timer);
+    thumbRetryTimers.clear();
+    return scope;
+  }
+
+  function clearNonPermanentThumbFailures() {
+    for (const [k, info] of thumbFailures) {
+      if (!info.permanent) thumbFailures.delete(k);
+    }
+  }
+
+  function thumbCacheKey(projectId, resource) {
+    const scope = ensureThumbScope();
+    const thumbId = resource.thumbId || resource.cloud?.thumbId || '';
+    const assetSha = resource.assetSha || resource.cloud?.assetSha || '';
+    const thumbSha = resource.thumbSha || resource.cloud?.thumbSha || '';
+    return `${scope}:${projectId}:${resource.id}:${thumbId}:${assetSha}:${thumbSha}`;
+  }
+
+  function isPermanentThumbError(err) {
+    if (!err) return false;
+    if (err.status === 404 || err.status === 403 || err.code === 'forbidden') return true;
+    const msg = String(err.message || '');
+    return /не прошла проверку|SHA-256/i.test(msg);
+  }
+
+  function markThumbState(img, state) {
+    if (!img) return;
+    img.dataset.thumbState = state;
+    const box = img.closest('.project-thumb, .folder-preview-cell, .assets-preview');
+    if (!box) return;
+    box.classList.toggle('is-thumb-loading', state === 'loading');
+    box.classList.toggle('is-thumb-ready', state === 'ready');
+    box.classList.toggle('is-thumb-error', state === 'error');
+  }
+
+  function applyThumbUrl(img, url) {
+    if (!img || !url) return;
+    img.onload = () => {
+      if (img.naturalWidth > 0) markThumbState(img, 'ready');
+      else markThumbState(img, 'error');
+    };
+    img.onerror = () => {
+      img.removeAttribute('src');
+      markThumbState(img, 'error');
+    };
+    img.src = url;
+    if (img.complete && img.naturalWidth > 0) markThumbState(img, 'ready');
+  }
+
+  function scheduleThumbRetry(key, img, projectId, resource, delay) {
+    if (thumbRetryTimers.has(key)) return;
+    const scopeAtStart = thumbScopeKey();
+    const timer = setTimeout(() => {
+      thumbRetryTimers.delete(key);
+      if (!img.isConnected || !sync.online || thumbScopeKey() !== scopeAtStart) return;
+      hydrateThumb(img, projectId, resource, { eager: true });
+    }, delay);
+    thumbRetryTimers.set(key, timer);
+  }
+
+  function requestThumbUrl(projectId, resource, img = null) {
     if (resource.local?.src) return Promise.resolve(resource.local.src);
-    const thumbId = resource.thumbId || resource.cloud?.thumbId;
-    if (!thumbId || !sync.context) return Promise.resolve(null);
-    if (thumbUrls.has(thumbId)) return Promise.resolve(thumbUrls.get(thumbId));
-    if (thumbPending.has(thumbId)) return thumbPending.get(thumbId);
+    if (!sync.context) return Promise.resolve(null);
+    const key = thumbCacheKey(projectId, resource);
+    if (thumbUrls.has(key)) return Promise.resolve(thumbUrls.get(key));
+    const fail = thumbFailures.get(key);
+    if (fail?.permanent) return Promise.resolve(null);
+    if (fail && Date.now() < fail.nextAt) {
+      if (img && fail.attempts < THUMB_BACKOFF_MS.length) {
+        scheduleThumbRetry(key, img, projectId, resource, Math.max(50, fail.nextAt - Date.now()));
+      }
+      return Promise.resolve(null);
+    }
+    if (thumbPending.has(key)) return thumbPending.get(key);
+    const scopeAtStart = thumbScopeKey();
     const p = sync.resources.loadThumbnailUrl(projectId, resource.id)
       .then(url => {
-        if (url) thumbUrls.set(thumbId, url);
+        if (url && thumbScopeKey() === scopeAtStart) {
+          thumbUrls.set(key, url);
+          thumbFailures.delete(key);
+        }
         return url;
       })
-      .catch(() => null)
-      .finally(() => thumbPending.delete(thumbId));
-    thumbPending.set(thumbId, p);
+      .catch(err => {
+        if (thumbScopeKey() === scopeAtStart) {
+          const prev = thumbFailures.get(key);
+          const attempts = (prev?.attempts || 0) + 1;
+          const permanent = isPermanentThumbError(err) || attempts >= THUMB_BACKOFF_MS.length;
+          const delay = THUMB_BACKOFF_MS[Math.min(attempts - 1, THUMB_BACKOFF_MS.length - 1)];
+          thumbFailures.set(key, {
+            attempts,
+            nextAt: permanent ? Infinity : Date.now() + delay,
+            permanent,
+          });
+          if (!permanent && img && img.isConnected && sync.online) {
+            scheduleThumbRetry(key, img, projectId, resource, delay);
+          }
+        }
+        return null;
+      })
+      .finally(() => thumbPending.delete(key));
+    thumbPending.set(key, p);
     return p;
   }
 
-  let thumbObserver = null;
+  let libraryThumbObserver = null;
+  let popoverThumbObserver = null;
   const observedThumbs = new WeakMap();
-  function ensureThumbObserver() {
-    if (thumbObserver || typeof IntersectionObserver !== 'function') return thumbObserver;
-    thumbObserver = new IntersectionObserver(entries => {
+
+  function makeThumbObserver(rootEl = null, rootMargin = '240px') {
+    if (typeof IntersectionObserver !== 'function') return null;
+    const obs = new IntersectionObserver(entries => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         const img = entry.target;
         const meta = observedThumbs.get(img);
-        thumbObserver.unobserve(img);
+        obs.unobserve(img);
         if (!meta || !img.isConnected) continue;
         observedThumbs.delete(img);
-        void requestThumbUrl(meta.projectId, meta.resource).then(url => {
-          if (url && img.isConnected) img.src = url;
-        });
+        void loadAndApplyThumb(img, meta.projectId, meta.resource);
       }
-    }, { root: $('#homeMain') || null, rootMargin: '220px' });
-    return thumbObserver;
+    }, { root: rootEl, rootMargin });
+    return obs;
   }
 
-  function hydrateThumb(img, projectId, resource, eager = false) {
+  function ensureLibraryThumbObserver() {
+    if (!libraryThumbObserver) libraryThumbObserver = makeThumbObserver(null, '240px');
+    return libraryThumbObserver;
+  }
+
+  function ensurePopoverThumbObserver() {
+    const popGrid = $('#assetsPopoverGrid');
+    if (!popoverThumbObserver) popoverThumbObserver = makeThumbObserver(popGrid || null, '120px');
+    return popoverThumbObserver;
+  }
+
+  function loadAndApplyThumb(img, projectId, resource) {
+    return requestThumbUrl(projectId, resource, img).then(url => {
+      if (!img.isConnected) return false;
+      if (url) {
+        applyThumbUrl(img, url);
+        return true;
+      }
+      const key = thumbCacheKey(projectId, resource);
+      const fail = thumbFailures.get(key);
+      if (fail?.permanent || (!resource.thumbId && !resource.cloud?.thumbId && !resource.hasCached)) {
+        markThumbState(img, 'error');
+      } else if (!sync.online) {
+        markThumbState(img, 'pending');
+      } else {
+        markThumbState(img, 'loading');
+      }
+      return false;
+    });
+  }
+
+  function hydrateThumb(img, projectId, resource, { eager = false, observer = null, pendingList = null } = {}) {
+    img._thumbMeta = { projectId, resource };
     if (resource.local?.src) {
-      img.src = resource.local.src;
+      applyThumbUrl(img, resource.local.src);
       return;
     }
     const thumbId = resource.thumbId || resource.cloud?.thumbId;
-    if (thumbId && thumbUrls.has(thumbId)) {
-      img.src = thumbUrls.get(thumbId);
+    if (!sync.context) {
+      if (thumbId || resource.hasCached) markThumbState(img, 'pending');
+      else markThumbState(img, 'empty');
       return;
     }
-    if (!thumbId || !sync.online) return;
-    const obs = !eager && ensureThumbObserver();
-    if (obs) {
-      observedThumbs.set(img, { projectId, resource });
-      obs.observe(img);
+    const key = thumbCacheKey(projectId, resource);
+    if (thumbUrls.has(key)) {
+      applyThumbUrl(img, thumbUrls.get(key));
       return;
     }
-    void requestThumbUrl(projectId, resource).then(url => {
-      if (url && img.isConnected) img.src = url;
-    });
+    if (!thumbId && !resource.hasCached) {
+      markThumbState(img, 'empty');
+      return;
+    }
+    const fail = thumbFailures.get(key);
+    if (fail?.permanent) {
+      markThumbState(img, 'error');
+      return;
+    }
+    markThumbState(img, sync.online || resource.hasCached ? 'loading' : 'pending');
+    if (!sync.online && !resource.hasCached) {
+      // Still attempt local IDB cloud_thumbs cache once; if absent, mark pending for later rehydration
+      void loadAndApplyThumb(img, projectId, resource);
+      return;
+    }
+    if (eager || !observer) {
+      void loadAndApplyThumb(img, projectId, resource);
+      return;
+    }
+    if (pendingList) {
+      pendingList.push(img);
+      return;
+    }
+    observedThumbs.set(img, { projectId, resource });
+    observer.observe(img);
   }
+
+  function rehydratePendingThumbs(container, observer, { eagerLimit = 0 } = {}) {
+    if (!container || !sync.context) return;
+    let eagerCount = 0;
+    const eagerTasks = [];
+    for (const img of container.querySelectorAll('img[data-thumb-state="pending"], img[data-thumb-state="loading"], img[data-thumb-state="error"]')) {
+      const meta = img._thumbMeta;
+      if (!meta || !img.isConnected) continue;
+      const key = thumbCacheKey(meta.projectId, meta.resource);
+      if (thumbUrls.has(key)) {
+        applyThumbUrl(img, thumbUrls.get(key));
+        continue;
+      }
+      const fail = thumbFailures.get(key);
+      if (fail?.permanent) continue;
+      if (!sync.online && !meta.resource.hasCached) continue;
+      if (eagerCount < eagerLimit) {
+        eagerCount++;
+        eagerTasks.push({ img, meta });
+      } else if (observer) {
+        observedThumbs.set(img, meta);
+        observer.observe(img);
+      } else {
+        eagerTasks.push({ img, meta });
+      }
+    }
+    if (eagerTasks.length) {
+      void runThumbPool(eagerTasks, 4, ({ img, meta }) => loadAndApplyThumb(img, meta.projectId, meta.resource));
+    }
+  }
+
+  async function runThumbPool(items, concurrency, fn) {
+    let idx = 0;
+    const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+      while (idx < items.length) {
+        const cur = items[idx++];
+        await fn(cur).catch(() => {});
+      }
+    });
+    await Promise.all(workers);
+  }
+
+  function installTouchTapGuard(container) {
+    if (!container || container.dataset.tapGuardInstalled) return container?._tapGuard;
+    container.dataset.tapGuardInstalled = '1';
+    let down = null;
+    let moved = false;
+    let lastType = '';
+    container.addEventListener('pointerdown', e => {
+      lastType = e.pointerType || '';
+      down = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      moved = false;
+    }, { passive: true });
+    container.addEventListener('pointermove', e => {
+      if (!down || e.pointerId !== down.id) return;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) moved = true;
+    }, { passive: true });
+    const resetSoon = () => {
+      down = null;
+      setTimeout(() => { moved = false; }, 0);
+    };
+    container.addEventListener('pointercancel', resetSoon, { passive: true });
+    container.addEventListener('pointerup', () => { down = null; setTimeout(() => { moved = false; }, 50); }, { passive: true });
+    const guard = {
+      wasMoved: () => moved,
+      lastPointerType: () => lastType,
+    };
+    container._tapGuard = guard;
+    return guard;
+  }
+
+  const gridTapGuard = installTouchTapGuard(grid);
+
+  window.addEventListener('online', () => {
+    clearNonPermanentThumbFailures();
+    if (grid.classList.contains('resource-grid')) {
+      rehydratePendingThumbs(grid, ensureLibraryThumbObserver());
+    }
+    const pop = $('#assetsPopover');
+    const popGrid = $('#assetsPopoverGrid');
+    if (pop && !pop.classList.contains('hidden') && popGrid) {
+      rehydratePendingThumbs(popGrid, ensurePopoverThumbObserver(), { eagerLimit: 12 });
+    }
+  });
 
   function resourceBadge(status, titleText, extraText = '') {
     const badge = node('span', null, `ws-status ws-${status === 'cached' ? 'both' : status}`);
@@ -379,8 +629,8 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       statusP.textContent = `${statusTitles[resource.status] || ''}`;
       return;
     }
-    const thumbId = resource.thumbId || resource.cloud?.thumbId;
-    if (thumbId && thumbUrls.has(thumbId)) img.src = thumbUrls.get(thumbId);
+    const thumbKey = thumbCacheKey(projectId, resource);
+    if (thumbUrls.has(thumbKey)) img.src = thumbUrls.get(thumbKey);
     try {
       const loaded = await sync.resources.ensureResourceData(projectId, resource.id);
       if (!previewDialog.open) return;
@@ -797,31 +1047,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
   }
 
   function computeReorderUpdates(items, draggedIds, targetId, insertAfter) {
-    const draggedSet = new Set(draggedIds);
-    const draggedItems = items.filter(x => draggedSet.has(x.id));
-    if (!draggedItems.length) return [];
-    const remaining = items.filter(x => !draggedSet.has(x.id));
-    const targetIdx = remaining.findIndex(x => x.id === targetId);
-    if (targetIdx < 0) return [];
-    const insertAt = insertAfter ? targetIdx + 1 : targetIdx;
-    const nextItem = remaining[insertAt] || null;
-    const upperBound = nextItem?.sortOrder || '';
-    const updates = [];
-    let cursor = '';
-    for (let i = 0; i < insertAt; i++) {
-      const k = remaining[i].sortOrder;
-      if (k && (!cursor || k > cursor) && (!upperBound || k < upperBound)) {
-        cursor = k;
-      } else {
-        cursor = generateOrderKey(cursor, upperBound);
-        updates.push({ id: remaining[i].id, sortOrder: cursor });
-      }
-    }
-    for (const item of draggedItems) {
-      cursor = generateOrderKey(cursor, upperBound);
-      updates.push({ id: item.id, sortOrder: cursor });
-    }
-    return updates;
+    return computeManualReorderUpdates(items, draggedIds, targetId, insertAfter);
   }
 
   async function applyManualReorder(projectId, kind, draggedIds, targetId, insertAfter) {
@@ -831,6 +1057,9 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     try {
       if (kind === 'folder') await sync.resources.reorderFolders(projectId, updates);
       else await sync.resources.reorderResources(projectId, updates);
+      lastGridSignature = '';
+      host.render();
+      if (!$('#assetsPopover')?.classList.contains('hidden')) renderAssetsPopover();
     } catch (err) {
       host.notify(advice(err));
     }
@@ -942,7 +1171,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       if (host.currentFilter?.() !== 'resource' || !isInternalResDrag(e)) return;
       const state = dragState;
       if (!state) return;
-      const isManual = (sort?.value === 'manual') && !(search?.value || '').trim();
+      const isManual = (sort?.value === 'manual') && !(search?.value || '').trim() && (filter?.value || 'all') === 'all';
       const listMode = grid.classList.contains('list-view');
       const folderCard = e.target.closest('.ws-res-folder[data-folder-card]');
       const resCard = !folderCard && e.target.closest('.ws-res-card[data-assetid]');
@@ -979,7 +1208,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     const handleGridDrop = async e => {
       if (host.currentFilter?.() !== 'resource' || !isInternalResDrag(e)) return;
       const state = parseDragPayload(e);
-      const isManual = (sort?.value === 'manual') && !(search?.value || '').trim();
+      const isManual = (sort?.value === 'manual') && !(search?.value || '').trim() && (filter?.value || 'all') === 'all';
       const listMode = grid.classList.contains('list-view');
       const folderCard = e.target.closest('.ws-res-folder[data-folder-card]');
       const resCard = !folderCard && e.target.closest('.ws-res-card[data-assetid]');
@@ -1214,8 +1443,15 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       if (!resources.some(r => r.id === id)) selectedIds.delete(id);
     }
 
+    const scopeNow = ensureThumbScope();
+    const onlineNow = !!sync.online;
+    if (onlineNow && lastOnlineState === false) {
+      clearNonPermanentThumbFailures();
+    }
+    lastOnlineState = onlineNow;
+
     const signatureKey = JSON.stringify([
-      projectId, activeFolderId || '', listMode, q, storageVal, rawSort,
+      projectId, activeFolderId || '', listMode, q, storageVal, rawSort, scopeNow,
       folders.map(f => [f.id, f.name, f.sortOrder, f.status, f.treeIssue, !!f.conflict]),
       resources.map(r => [r.id, r.name, r.sortOrder, r.status, r.pinned, r.hasCached, r.treeIssue, !!r.conflict, r.thumbId, r.local?.src?.length || 0]),
     ]);
@@ -1226,14 +1462,19 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     }
     if (signatureKey === lastGridSignature && grid.childElementCount > 0 && isResourceGrid) {
       paintSelection();
+      rehydratePendingThumbs(grid, ensureLibraryThumbObserver());
       return;
     }
     lastGridSignature = signatureKey;
 
+    const libObserver = ensureLibraryThumbObserver();
+    libObserver?.disconnect();
+    const observeQueue = [];
     const fragment = document.createDocumentFragment();
+    const allowDrag = !isCoarsePointer();
 
     const buildReorderBar = (kind, itemId, idx, total) => {
-      if (!isManualSort || q || total <= 1) return null;
+      if (!isManualSort || q || storageVal !== 'all' || total <= 1) return null;
       const bar = node('div', null, 'ws-res-reorder');
       const prevBtn = node('button', '←', 'ws-reorder-btn');
       prevBtn.type = 'button';
@@ -1269,14 +1510,13 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       card.dataset.folderCard = folder.id;
       card.dataset.dropFolder = folder.id;
       card.dataset.previewCount = String(previews.length);
-      card.draggable = true;
+      card.draggable = allowDrag;
 
       const btn = node('button', null, 'resource-folder-preview');
       btn.type = 'button';
       btn.dataset.folderOpen = folder.id;
       btn.title = `Открыть папку «${folder.name}»`;
       btn.setAttribute('aria-label', btn.title);
-      btn.onclick = () => host.openResourceFolder(folder.id);
 
       const gridPreview = node('span', null, 'folder-preview-grid');
       gridPreview.setAttribute('aria-hidden', 'true');
@@ -1285,9 +1525,8 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
         if (previews[i]) {
           const img = document.createElement('img');
           img.alt = '';
-          img.loading = 'lazy';
-          hydrateThumb(img, projectId, previews[i]);
           cell.append(img);
+          hydrateThumb(img, projectId, previews[i], { observer: libObserver, pendingList: observeQueue });
         }
         gridPreview.append(cell);
       }
@@ -1304,6 +1543,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       titleEl.title = folder.name;
       titleEl.ondblclick = e => {
         e.stopPropagation();
+        clearFolderClickTimer();
         editInlineName(folder, titleEl, true, projectId);
       };
       const metaRow = node('div', null, 'ws-res-folder-meta');
@@ -1321,6 +1561,29 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       const reorderBar = buildReorderBar('folder', folder.id, fIdx, folders.length);
       if (reorderBar) footer.append(reorderBar);
       card.append(btn, footer, moreBtn);
+      card.onclick = e => {
+        if (card.dataset.renaming === '1') return;
+        if (gridTapGuard.wasMoved()) return;
+        if (e.target.closest('.ws-more, .ws-res-reorder, .ws-status, textarea, .project-title-edit, input, select')) return;
+        e.stopPropagation();
+        const isTouch = gridTapGuard.lastPointerType() === 'touch' || isCoarsePointer();
+        const onTitle = !!e.target.closest('.folder-name');
+        if (onTitle && !isTouch) {
+          if (e.detail >= 2) { clearFolderClickTimer(); return; }
+          clearFolderClickTimer();
+          folderClickTimer = setTimeout(() => {
+            folderClickTimer = null;
+            if (card.isConnected && card.dataset.renaming !== '1') {
+              clearNonPermanentThumbFailures();
+              void host.openResourceFolder(folder.id);
+            }
+          }, 220);
+          return;
+        }
+        clearFolderClickTimer();
+        clearNonPermanentThumbFailures();
+        void host.openResourceFolder(folder.id);
+      };
       card.oncontextmenu = e => { e.preventDefault(); detailsFolder(projectId, folder, moreBtn, card); };
       fragment.append(card);
     }
@@ -1331,17 +1594,16 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       card.dataset.assetid = res.id;
       card.dataset.key = `${projectId}:${res.id}`;
       card.dataset.storage = res.status;
-      card.draggable = true;
+      card.draggable = allowDrag;
 
       const thumb = node('div', null, 'project-thumb');
       thumb.tabIndex = 0;
       thumb.setAttribute('role', 'button');
       thumb.setAttribute('aria-label', `Использовать ресурс ${res.name}`);
       const img = document.createElement('img');
-      img.alt = res.name;
-      img.loading = 'lazy';
-      hydrateThumb(img, projectId, res);
+      img.alt = '';
       thumb.append(img);
+      hydrateThumb(img, projectId, res, { observer: libObserver, pendingList: observeQueue });
 
       const checkWrap = node('label', null, 'ws-res-check-wrap');
       const check = document.createElement('input');
@@ -1364,6 +1626,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       }
 
       thumb.onclick = e => {
+        if (gridTapGuard.wasMoved()) return;
         if (e.shiftKey && lastAnchorId) {
           const idxA = visibleResources.findIndex(x => x.id === lastAnchorId);
           const idxB = visibleResources.findIndex(x => x.id === res.id);
@@ -1424,8 +1687,17 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
 
     const homeMain = $('#homeMain');
     const savedMainScroll = homeMain?.scrollTop || 0;
-    thumbObserver?.disconnect();
     grid.replaceChildren(fragment);
+    if (libObserver) {
+      for (const img of observeQueue) {
+        if (img._thumbMeta && img.isConnected) {
+          observedThumbs.set(img, img._thumbMeta);
+          libObserver.observe(img);
+        }
+      }
+    } else if (observeQueue.length) {
+      void runThumbPool(observeQueue, 4, img => loadAndApplyThumb(img, img._thumbMeta.projectId, img._thumbMeta.resource));
+    }
     paintSelection();
     if (homeMain && savedMainScroll) homeMain.scrollTop = savedMainScroll;
   }
@@ -1435,11 +1707,13 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     const list = $('#assetsPopoverGrid');
     const bc = $('#assetsPopoverBreadcrumbs');
     if (!list || !bc) return;
+    const popTapGuard = installTouchTapGuard(list);
     if (!projectId) {
       bc.replaceChildren();
       list.replaceChildren(node('div', 'Выбери проект для доступа к ресурсам.', 'assets-empty'));
       return;
     }
+    ensureThumbScope();
     const view = projectView(projectId);
     let activeFolderId = host.getResourceFolderId?.() || null;
     if (activeFolderId && !view.folders.some(f => f.id === activeFolderId)) {
@@ -1469,14 +1743,20 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       bc.append(b);
     }
 
+    const isManualSort = lastResourceSort === 'manual';
     const folders = view.folders
       .filter(f => (f.effectiveParentId || '') === (activeFolderId || ''))
-      .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+      .sort((a, b) => isManualSort ? compareManualOrder(a, b) : a.name.localeCompare(b.name, 'ru'));
     const resources = view.resources
       .filter(r => (r.effectiveFolderId || '') === (activeFolderId || ''))
-      .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+      .sort((a, b) => isManualSort ? compareManualOrder(a, b) : Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
 
+    const popObserver = ensurePopoverThumbObserver();
+    popObserver?.disconnect();
+    const eagerTasks = [];
+    const popObserveQueue = [];
     const frag = document.createDocumentFragment();
+    const allowDrag = !isCoarsePointer();
     const folderIconSvg = '<svg viewBox="0 0 64 48" aria-hidden="true"><path d="M5 13V9Q5 6 9 6H26L32 12H55Q59 12 59 17V40Q59 44 55 44H9Q5 44 5 40Z"/></svg>';
     for (const f of folders) {
       const tile = node('div', null, 'asset-folder asset-pop-folder');
@@ -1489,22 +1769,34 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       const nameSpan = node('span', f.name, 'assets-name folder-name');
       nameSpan.dataset.renameFolder = f.id;
       tile.append(openBtn, nameSpan);
+      tile.onclick = e => {
+        if (popTapGuard?.wasMoved()) return;
+        e.stopPropagation();
+        const isTouch = popTapGuard?.lastPointerType() === 'touch' || isCoarsePointer();
+        if (e.target.closest('.folder-name') && !isTouch && e.detail >= 2) return;
+        clearNonPermanentThumbFailures();
+        void host.openResourceFolder(f.id);
+      };
       frag.append(tile);
     }
 
-    for (const res of resources) {
+    for (let rIdx = 0; rIdx < resources.length; rIdx++) {
+      const res = resources[rIdx];
       const choice = node('div', null, 'assets-choice');
       choice.dataset.assetPopId = res.id;
-      choice.draggable = true;
+      choice.draggable = allowDrag;
       choice.title = `Добавить на холст: ${res.name}`;
       const previewBtn = node('button', null, 'assets-preview');
       previewBtn.type = 'button';
       previewBtn.dataset.insertPopId = res.id;
       const img = document.createElement('img');
       img.alt = '';
-      img.loading = 'lazy';
-      hydrateThumb(img, projectId, res);
       previewBtn.append(img);
+      if (eagerTasks.length < 12 && !res.local?.src && (res.thumbId || res.cloud?.thumbId || res.hasCached)) {
+        hydrateThumb(img, projectId, res, { pendingList: eagerTasks });
+      } else {
+        hydrateThumb(img, projectId, res, { observer: popObserver, pendingList: popObserveQueue });
+      }
       if (res.cloud && !res.local && !res.hasCached) {
         const badge = node('span', null, 'ws-pop-cloud-badge');
         badge.innerHTML = icon('cloud');
@@ -1514,6 +1806,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       const nameSpan = node('span', res.name, 'assets-name');
       choice.append(previewBtn, nameSpan);
       choice.onclick = async ev => {
+        if (popTapGuard?.wasMoved()) return;
         if (ev.target.closest('select')) return;
         const tabAtStart = host.activeTabId?.();
         const projectAtStart = projectId;
@@ -1551,6 +1844,19 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       frag.append(node('div', 'Папка пуста. Нажми «+», чтобы добавить изображение, или создай папку.', 'assets-empty'));
     }
     list.replaceChildren(frag);
+    if (eagerTasks.length) {
+      void runThumbPool(eagerTasks, 4, img => loadAndApplyThumb(img, img._thumbMeta.projectId, img._thumbMeta.resource));
+    }
+    if (popObserver) {
+      for (const img of popObserveQueue) {
+        if (img._thumbMeta && img.isConnected) {
+          observedThumbs.set(img, img._thumbMeta);
+          popObserver.observe(img);
+        }
+      }
+    } else if (popObserveQueue.length) {
+      void runThumbPool(popObserveQueue, 4, img => loadAndApplyThumb(img, img._thumbMeta.projectId, img._thumbMeta.resource));
+    }
   }
 
   // Keyboard shortcuts for resource selection
@@ -1802,6 +2108,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
   const resourcesUI = {
     renderLibrary,
     renderAssetsPopover,
+    resolveProjectId,
     clearSelection,
     hasFolder(projectId, folderId) {
       if (!projectId || !folderId) return false;

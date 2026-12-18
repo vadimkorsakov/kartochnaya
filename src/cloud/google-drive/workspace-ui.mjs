@@ -284,6 +284,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     }
     if (host.home()) host.render();
     else host.refreshStatus();
+    if (!document.querySelector('#assetsPopover')?.classList.contains('hidden')) host.resourcesUI?.renderAssetsPopover();
     if (!document.querySelector('#fontDialog')?.classList.contains('hidden')) host.fontsUI?.renderFonts();
   }
   const resModule = createResourcesUI({ host, sync, multi, editor, menu, button, grid, search, sort, filter, update });

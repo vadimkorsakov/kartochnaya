@@ -26,7 +26,12 @@ import {
 } from '../src/cloud/google-drive/asset-blobs.mjs';
 import {
   buildUnifiedResourceView,
+  compareManualOrder,
+  computeManualReorderUpdates,
+  generateOrderKey,
+  generateSpacedOrderKeys,
   reconcileResourceMeta,
+  validSortOrder,
   validateAndNormalizeFolderTree,
   wouldCreateFolderCycle,
 } from '../src/cloud/google-drive/resource-metadata.mjs';
@@ -949,4 +954,169 @@ test('C6.2 lifecycle & LRU protection: 401 interrupted removal resume, .kartodoc
   await assert.rejects(dev2.lib().evictCloudFont(shaFont), err => /защищён/i.test(err.message));
   assert.ok(await readCachedAssetBlob(dev2.db, dev2.scope, shaAsset));
   assert.ok(await readCachedCloudFont(dev2.db, dev2.scope, shaFont));
+});
+
+test('C6.2.2: generateOrderKey & computeManualReorderUpdates satisfy ordering invariants for legacy and exhausted keys', () => {
+  // Pairwise midpoint invariants
+  const pairs = [
+    ['', ''],
+    ['', 'V'],
+    ['0', '1'],
+    ['0z', '1'],
+    ['V', 'W'],
+    ['V', 'V1'],
+    ['V0', 'V1'],
+    ['V', 'VV0'],
+    ['V', 'V01'],
+    ['00', '1'],
+  ];
+  for (const [a, b] of pairs) {
+    const k = generateOrderKey(a, b);
+    assert.ok(k && validSortOrder(k), `Expected valid key for (${a}, ${b}), got ${k}`);
+    if (a) assert.ok(k > a, `Expected ${k} > ${a}`);
+    if (b) assert.ok(k < b, `Expected ${k} < ${b}`);
+  }
+
+  // Impossible gaps / inverted / 64-char exhaustion return null instead of corrupting order
+  assert.equal(generateOrderKey('', '0'), null);
+  assert.equal(generateOrderKey('V', 'V0'), null);
+  assert.equal(generateOrderKey('V0', 'V00'), null);
+  assert.equal(generateOrderKey('W', 'V'), null);
+  assert.equal(generateOrderKey('V', 'V'), null);
+  assert.equal(generateOrderKey('0'.repeat(64), '0'.repeat(63) + '1'), null);
+
+  // Legacy items with missing sortOrder: first->end, last->start, between, multi-select, consecutive swaps
+  const applyUpdates = (items, updates) => {
+    const byId = new Map(updates.map(u => [u.id, u.sortOrder]));
+    return items
+      .map(it => (byId.has(it.id) ? { ...it, sortOrder: byId.get(it.id) } : it))
+      .sort(compareManualOrder);
+  };
+
+  let items = [
+    { id: 'r1', name: 'One', sortOrder: '', createdAt: 100 },
+    { id: 'r2', name: 'Two', sortOrder: '', createdAt: 200 },
+    { id: 'r3', name: 'Three', sortOrder: '', createdAt: 300 },
+    { id: 'r4', name: 'Four', sortOrder: '', createdAt: 400 },
+  ];
+  // First to end
+  items = applyUpdates(items, computeManualReorderUpdates(items, ['r1'], 'r4', true));
+  assert.deepEqual(items.map(x => x.id), ['r2', 'r3', 'r4', 'r1']);
+  // Last to start
+  items = applyUpdates(items, computeManualReorderUpdates(items, ['r1'], 'r2', false));
+  assert.deepEqual(items.map(x => x.id), ['r1', 'r2', 'r3', 'r4']);
+  // Between neighbors
+  items = applyUpdates(items, computeManualReorderUpdates(items, ['r4'], 'r3', false));
+  assert.deepEqual(items.map(x => x.id), ['r1', 'r2', 'r4', 'r3']);
+  // Multi-select reorder
+  items = applyUpdates(items, computeManualReorderUpdates(items, ['r1', 'r4'], 'r3', true));
+  assert.deepEqual(items.map(x => x.id), ['r2', 'r3', 'r1', 'r4']);
+
+  // Consecutive repeated front-to-back & swap operations
+  for (let step = 0; step < 30; step++) {
+    const first = items[0].id;
+    const last = items[items.length - 1].id;
+    const updates = computeManualReorderUpdates(items, [first], last, true);
+    assert.ok(updates.every(u => validSortOrder(u.sortOrder) && u.sortOrder.length <= 64));
+    items = applyUpdates(items, updates);
+    assert.equal(items[items.length - 1].id, first);
+  }
+
+  // Mixed legacy (missing sortOrder) and sorted items
+  const mixed = [
+    { id: 'm1', name: 'Sorted', sortOrder: 'B1', createdAt: 100 },
+    { id: 'm2', name: 'LegacyA', sortOrder: '', createdAt: 200 },
+    { id: 'm3', name: 'LegacyB', sortOrder: '', createdAt: 300 },
+  ].sort(compareManualOrder);
+  const mixedNext = applyUpdates(mixed, computeManualReorderUpdates(mixed, ['m3'], 'm1', false));
+  assert.deepEqual(mixedNext.map(x => x.id), ['m3', 'm1', 'm2']);
+
+  // Exhausted gap ('V' vs 'V0') normalizes cleanly via generateSpacedOrderKeys
+  const tight = [
+    { id: 't1', name: 'A', sortOrder: 'V', createdAt: 10 },
+    { id: 't2', name: 'B', sortOrder: 'V0', createdAt: 20 },
+    { id: 't3', name: 'C', sortOrder: 'W', createdAt: 30 },
+  ];
+  const tightNext = applyUpdates(tight, computeManualReorderUpdates(tight, ['t3'], 't2', false));
+  assert.deepEqual(tightNext.map(x => x.id), ['t1', 't3', 't2']);
+  assert.equal(generateSpacedOrderKeys(5).length, 5);
+});
+
+test('C6.2.2: reorderResources/reorderFolders preserve conflict & pendingContent, handle cloud-only folders & sync sortOrder cleanly', async t => {
+  const drive = mockDrive();
+  const dev1 = await createDevice(t, drive, { clientId: 'c622-1', accountId: 'acc-1', name: 'A' });
+  const dev2 = await createDevice(t, drive, { clientId: 'c622-2', accountId: 'acc-1', name: 'B' });
+  dev1.selectAccount(false);
+  dev2.selectAccount(false);
+  await Promise.all([dev1.sync.refresh(true, true), dev2.sync.refresh(true, true)]);
+
+  const proj = {
+    id: 'proj-sort',
+    name: 'Sort Project',
+    cover: '',
+    resourceFolders: [{ id: 'f-root', name: 'RootFolder', parentId: null, createdAt: 1000 }],
+    resources: [
+      { ...makeAssetRecord('r-a', 'Alpha.png', pngA), folderId: 'f-root', createdAt: 1000 },
+      { ...makeAssetRecord('r-b', 'Beta.png', pngB), folderId: 'f-root', createdAt: 2000 },
+      { ...makeAssetRecord('r-c', 'Gamma.png', pngC), folderId: 'f-root', createdAt: 3000 },
+    ],
+    createdAt: 1000,
+    updatedAt: 1000,
+  };
+  await runStoreRequest(dev1.db, 'projects', 'readwrite', s => s.put(proj));
+  dev1.localProjects.push(proj);
+  await dev1.sync.resources.uploadProjectResources('proj-sort');
+
+  // dev2 pulls with NO local project record (cloud-only folder & resources)
+  await dev2.sync.refresh(true, true);
+  assert.equal(dev2.localProjects.some(p => p.id === 'proj-sort'), false);
+
+  // Inject conflict + pendingContent flag on r-b in dev1 to ensure reorder does NOT wipe them
+  const rMap1 = dev1.sync.context.resMeta.get('proj-sort');
+  const stB = rMap1.get('r-b');
+  const fakeConflict = { kind: 'concurrent-rename', headIds: ['h1', 'h2'], versions: [stB.meta], fields: ['name'] };
+  rMap1.set('r-b', { ...stB, conflict: fakeConflict, pendingContent: true });
+
+  // Reorder inside folder on dev2 (cloud-only, no local project!) and check zero blob uploads occur
+  const blobCountBefore = [...drive.files.values()].filter(f => f.appProperties?.kind === 'asset-blob' && !f.trashed).length;
+  const view2Before = buildUnifiedResourceView({
+    projectId: 'proj-sort',
+    localProject: null,
+    cloudFolders: dev2.sync.context.folderMeta.get('proj-sort'),
+    cloudResources: dev2.sync.context.resMeta.get('proj-sort'),
+  });
+  const folderItems2 = view2Before.resources.filter(r => r.effectiveFolderId === 'f-root').sort(compareManualOrder);
+  const updates = computeManualReorderUpdates(folderItems2, ['r-c'], 'r-a', false);
+  await dev2.sync.resources.reorderResources('proj-sort', updates);
+  await dev2.sync.resources.drain(dev2.sync.context);
+  const blobCountAfter = [...drive.files.values()].filter(f => f.appProperties?.kind === 'asset-blob' && !f.trashed).length;
+  assert.equal(blobCountAfter, blobCountBefore, 'Reordering must not re-upload binary blobs');
+
+  // Also test reorderResources preserves conflict & pendingContent locally on dev1
+  await dev1.sync.resources.reorderResources('proj-sort', [{ id: 'r-b', sortOrder: 'Z1' }]);
+  const stBAfter = dev1.sync.context.resMeta.get('proj-sort').get('r-b');
+  assert.deepEqual(stBAfter.conflict, fakeConflict, 'Reorder must preserve unresolved conflict');
+  assert.equal(stBAfter.pendingContent, true, 'Reorder must preserve pendingContent');
+
+  // Fresh cloud sortOrder overrides stale local sortOrder in buildUnifiedResourceView
+  const viewOverride = buildUnifiedResourceView({
+    projectId: 'proj-sort',
+    localProject: {
+      ...proj,
+      resources: proj.resources.map(r => (r.id === 'r-c' ? { ...r, sortOrder: 'ZZ' } : r)),
+    },
+    cloudFolders: dev2.sync.context.folderMeta.get('proj-sort'),
+    cloudResources: dev2.sync.context.resMeta.get('proj-sort'),
+  });
+  const sortedIds = viewOverride.resources.filter(r => r.effectiveFolderId === 'f-root').sort(compareManualOrder).map(r => r.id);
+  assert.equal(sortedIds[0], 'r-c', 'Fresh cloud sortOrder must override stale local sortOrder');
+
+  // Unchanged cloud metadata pull does NOT erase local sortOrder
+  const localProjBeforePull = dev1.localProjects.find(p => p.id === 'proj-sort');
+  localProjBeforePull.resources[0].sortOrder = 'A5';
+  await runStoreRequest(dev1.db, 'projects', 'readwrite', s => s.put(structuredClone(localProjBeforePull)));
+  // Reset r-b pending/conflict so pull takes unchanged fast-path on r-a
+  rMap1.set('r-b', stB);
+  await dev1.sync.resources.pull(dev1.sync.context, ['proj-sort']);
+  assert.equal(dev1.localProjects.find(p => p.id === 'proj-sort').resources[0].sortOrder, 'A5');
 });

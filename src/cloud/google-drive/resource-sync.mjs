@@ -249,7 +249,7 @@ export function resourceSync({ host, connected, update, current, locks = globalT
       const pendingResStates = [];
       const pendingNodeCaches = [];
 
-      const syncLocalFolderMirror = (folderId, nextState) => {
+      const syncLocalFolderMirror = (folderId, nextState, { unchanged = false } = {}) => {
         if (!localProject || nextState.pending || nextState.conflict || !nextState.meta) return;
         localProject.resourceFolders ||= [];
         const idx = localProject.resourceFolders.findIndex(f => f.id === folderId);
@@ -265,21 +265,24 @@ export function resourceSync({ host, connected, update, current, locks = globalT
         } else if (idx >= 0) {
           const cur = localProject.resourceFolders[idx];
           const remoteSort = normalizeSortOrder(nextState.meta.sortOrder);
+          const localSort = normalizeSortOrder(cur.sortOrder);
+          const preserveLocalSort = unchanged && !remoteSort && !!localSort;
+          const nextSort = preserveLocalSort ? localSort : remoteSort;
           if (cur.name !== nextState.meta.name || (cur.parentId || '') !== (nextState.meta.parentId || '') ||
-              normalizeSortOrder(cur.sortOrder) !== remoteSort) {
+              localSort !== nextSort) {
             localProject.resourceFolders[idx] = {
               ...cur,
               name: nextState.meta.name,
               parentId: nextState.meta.parentId || null,
-              ...(remoteSort ? { sortOrder: remoteSort } : {}),
+              ...(nextSort ? { sortOrder: nextSort } : {}),
             };
-            if (!remoteSort) delete localProject.resourceFolders[idx].sortOrder;
+            if (!nextSort) delete localProject.resourceFolders[idx].sortOrder;
             localDirty = true;
           }
         }
       };
 
-      const syncLocalResMirror = (resId, nextState) => {
+      const syncLocalResMirror = (resId, nextState, { unchanged = false } = {}) => {
         if (!localProject || nextState.pending || nextState.conflict || !nextState.meta) return;
         localProject.resources ||= [];
         const idx = localProject.resources.findIndex(a => a.id === resId);
@@ -291,15 +294,18 @@ export function resourceSync({ host, connected, update, current, locks = globalT
         } else if (idx >= 0) {
           const cur = localProject.resources[idx];
           const remoteSort = normalizeSortOrder(nextState.meta.sortOrder);
+          const localSort = normalizeSortOrder(cur.sortOrder);
+          const preserveLocalSort = unchanged && !remoteSort && !!localSort;
+          const nextSort = preserveLocalSort ? localSort : remoteSort;
           if (cur.name !== nextState.meta.name || (cur.folderId || '') !== (nextState.meta.folderId || '') ||
-              normalizeSortOrder(cur.sortOrder) !== remoteSort) {
+              localSort !== nextSort) {
             localProject.resources[idx] = {
               ...cur,
               name: nextState.meta.name,
               folderId: nextState.meta.folderId || null,
-              ...(remoteSort ? { sortOrder: remoteSort } : {}),
+              ...(nextSort ? { sortOrder: nextSort } : {}),
             };
-            if (!remoteSort) delete localProject.resources[idx].sortOrder;
+            if (!nextSort) delete localProject.resources[idx].sortOrder;
             localDirty = true;
           }
         }
@@ -316,7 +322,7 @@ export function resourceSync({ host, connected, update, current, locks = globalT
           const { headIds } = resolveDagHeads(filesMap, f => checkedFolderMetaFile(project, f));
           if (prior?.meta && !prior.conflict && !prior.flight && !prior.pending &&
               !ctx.folderErrors.has(fk) && sameIds(prior.headIds, headIds)) {
-            syncLocalFolderMirror(folderId, prior);
+            syncLocalFolderMirror(folderId, prior, { unchanged: true });
             continue;
           }
           folderWork.push([folderId, filesMap, prior]);
@@ -425,7 +431,7 @@ export function resourceSync({ host, connected, update, current, locks = globalT
           const { headIds } = resolveDagHeads(filesMap, f => checkedResMetaFile(project, f));
           if (prior?.meta && !prior.conflict && !prior.flight && !prior.pending &&
               !ctx.resErrors.has(rk) && sameIds(prior.headIds, headIds)) {
-            syncLocalResMirror(resId, prior);
+            syncLocalResMirror(resId, prior, { unchanged: true });
             continue;
           }
           resWork.push([resId, filesMap, prior]);
@@ -1395,15 +1401,21 @@ export function resourceSync({ host, connected, update, current, locks = globalT
   async function loadThumbnailUrl(projectId, resId, signal) {
     const ctx = current();
     const state = ctx ? projectMap(ctx.resMeta, projectId).get(resId) : null;
-    if (!ctx || !state?.meta?.thumbId) return null;
+    if (!ctx || !state?.meta || state.meta.deleted) return null;
     const scope = { clientId: ctx.clientId, accountId: ctx.accountId };
-    const cached = await readCachedAssetThumbnail(host.db(), scope, {
-      thumbId: state.meta.thumbId,
-      assetSha: state.meta.assetSha,
-      thumbSha: state.meta.thumbSha,
-    }, signal);
-    if (cached) return encodeDataUrl(cached.bytes, cached.mime);
-    if (!connected(ctx)) return null;
+    if (state.meta.thumbId) {
+      const cached = await readCachedAssetThumbnail(host.db(), scope, {
+        thumbId: state.meta.thumbId,
+        assetSha: state.meta.assetSha,
+        thumbSha: state.meta.thumbSha,
+      }, signal);
+      if (cached) return encodeDataUrl(cached.bytes, cached.mime);
+    }
+    if (state.meta.assetSha) {
+      const cachedBlob = await readCachedAssetBlob(host.db(), scope, state.meta.assetSha, signal).catch(() => null);
+      if (cachedBlob?.bytes) return encodeDataUrl(cachedBlob.bytes, cachedBlob.mime);
+    }
+    if (!state.meta.thumbId || !connected(ctx)) return null;
     const loaded = await ctx.library.titleOperation(
       op => loadAssetThumbnail(op, host.db(), scope, {
         thumbId: state.meta.thumbId,
@@ -1632,15 +1644,16 @@ export function resourceSync({ host, connected, update, current, locks = globalT
       }
       const existing = ctx ? projectMap(ctx.resMeta, projectId).get(resId) : null;
       if (ctx && existing?.meta && !existing.meta.deleted) {
-        const payload = { ...existing.meta, sortOrder: cleanOrder, updatedAt: now };
+        const basePayload = existing.pendingPayload || existing.meta;
+        const payload = { ...basePayload, sortOrder: cleanOrder, updatedAt: now };
         ctx.resErrors.delete(itemKey(projectId, resId));
         await saveResState(ctx, projectId, resId, {
           ...existing,
-          meta: payload,
+          meta: { ...existing.meta, sortOrder: cleanOrder, updatedAt: now },
           pending: crypto.randomUUID(),
-          pendingContent: false,
+          pendingContent: !!existing.pendingContent,
           pendingPayload: payload,
-          conflict: null,
+          conflict: existing.conflict || null,
         });
       }
     }
@@ -1668,14 +1681,15 @@ export function resourceSync({ host, connected, update, current, locks = globalT
       }
       const existing = ctx ? projectMap(ctx.folderMeta, projectId).get(folderId) : null;
       if (ctx && existing?.meta && !existing.meta.deleted) {
-        const payload = { ...existing.meta, sortOrder: cleanOrder, updatedAt: now };
+        const basePayload = existing.pendingPayload || existing.meta;
+        const payload = { ...basePayload, sortOrder: cleanOrder, updatedAt: now };
         ctx.folderErrors.delete(itemKey(projectId, folderId));
         await saveFolderState(ctx, projectId, folderId, {
           ...existing,
-          meta: payload,
+          meta: { ...existing.meta, sortOrder: cleanOrder, updatedAt: now },
           pending: crypto.randomUUID(),
           pendingPayload: payload,
-          conflict: null,
+          conflict: existing.conflict || null,
         });
       }
     }

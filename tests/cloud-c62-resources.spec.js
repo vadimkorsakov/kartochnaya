@@ -745,3 +745,257 @@ test('C6.2.2 • mobile touch (isMobile+hasTouch 360/390): folder tap, decoded c
     if (mobErr && (e1.length || e2.length)) console.error('Deferred C6.2.2 mobile errors:', [...e1, ...e2]);
   }
 });
+
+test('C6.2.3 • mobile All Projects mode (isMobile+hasTouch): folder tap, context menu, list mode, background refresh, explicit project', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  const devDesktop = await createDevice(browser, drive, { account: { permissionId: 'c623-mob', displayName: 'Синхронизация К623' } });
+  const devMobile = await createDevice(browser, drive, {
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    account: { permissionId: 'c623-mob', displayName: 'Синхронизация К623' },
+  });
+
+  let mobErr;
+  try {
+    const pd = devDesktop.page;
+    await devDesktop.connect({ auto: true, autoResources: true });
+    await createNamedProject(pd, 'Туман');
+    await pd.click('.project-tabs [data-filter="resource"]');
+
+    // Folder "Логотипы" -> nested "Монограммы" + resources
+    pd.once('dialog', d => d.accept('Логотипы'));
+    await pd.click('#resourceNewFolder');
+    await expect(card(pd, 'Логотипы')).toBeVisible();
+    await card(pd, 'Логотипы').locator('.resource-folder-preview').click();
+    await expect(pd.locator('#resourceBreadcrumbs')).toContainText('Логотипы');
+
+    pd.once('dialog', d => d.accept('Монограммы'));
+    await pd.click('#resourceNewFolder');
+    await expect(card(pd, 'Монограммы')).toBeVisible();
+
+    const logoPng = await generatePngBuffer(pd, { width: 280, height: 280, palette: ['#1d3557', '#457b9d'], title: 'LOGO', badge: '1', motif: 'logo' });
+    const markPng = await generatePngBuffer(pd, { width: 260, height: 260, palette: ['#6a040f', '#dc2f02'], title: 'MARK', badge: '2', motif: 'logo' });
+    const monoPng = await generatePngBuffer(pd, { width: 240, height: 240, palette: ['#2b2d42', '#8d99ae'], title: 'MONO', badge: 'SUB', motif: 'logo' });
+    const shapePng = await generatePngBuffer(pd, { width: 300, height: 300, palette: ['#1b4332', '#52b788'], title: 'SHAPE', badge: 'SVG', motif: 'pattern' });
+
+    await pd.locator('#resourceInput').setInputFiles([
+      { name: 'Эмблема.png', mimeType: 'image/png', buffer: logoPng },
+      { name: 'Знак.png', mimeType: 'image/png', buffer: markPng },
+    ]);
+    await expect(card(pd, 'Знак.png').locator('.ws-status')).toHaveAttribute('title', /устройстве и в облаке/i, { timeout: 15_000 });
+
+    await card(pd, 'Монограммы').locator('.resource-folder-preview').click();
+    await expect(pd.locator('#resourceBreadcrumbs')).toContainText('Монограммы');
+    await pd.locator('#resourceInput').setInputFiles([
+      { name: 'Монограмма.png', mimeType: 'image/png', buffer: monoPng },
+    ]);
+    await expect(card(pd, 'Монограмма.png').locator('.ws-status')).toHaveAttribute('title', /устройстве и в облаке/i, { timeout: 15_000 });
+
+    // Root -> folder "Шейпы" + resource
+    await pd.locator('#resourceBreadcrumbs button', { hasText: 'Все ресурсы' }).click();
+    pd.once('dialog', d => d.accept('Шейпы'));
+    await pd.click('#resourceNewFolder');
+    await expect(card(pd, 'Шейпы')).toBeVisible();
+    await card(pd, 'Шейпы').locator('.resource-folder-preview').click();
+    await expect(pd.locator('#resourceBreadcrumbs')).toContainText('Шейпы');
+    await pd.locator('#resourceInput').setInputFiles([
+      { name: 'Шейп-круг.png', mimeType: 'image/png', buffer: shapePng },
+    ]);
+    await expect(card(pd, 'Шейп-круг.png').locator('.ws-status')).toHaveAttribute('title', /устройстве и в облаке/i, { timeout: 15_000 });
+
+    // Mobile Profile 2: remove default local "Мой проект" so no local project exists -> "Все проекты" active
+    const pm = devMobile.page;
+    await pm.locator('#projectChooser button.project-choice', { hasText: 'Мой проект' }).tap();
+    await pm.locator('#projectDeleteBtn').tap();
+    await expect(pm.locator('#workspaceDelete button', { hasText: 'Удалить проект' })).toBeEnabled({ timeout: 15_000 });
+    await pm.locator('#workspaceDelete button', { hasText: 'Удалить проект' }).tap();
+    await expect(pm.locator('#projectChooser button.project-choice', { hasText: 'Мой проект' })).toHaveCount(0, { timeout: 15_000 });
+
+    await devMobile.connect({ auto: true, autoResources: false });
+    await pm.click('#workspaceRefresh');
+    await expect(pm.locator('#projectChooser button.project-choice', { hasText: 'Туман' })).toBeVisible({ timeout: 15_000 });
+    await expect(pm.locator('#projectChooser button.project-choice.active')).toContainText('Все проекты');
+
+    // Open Resources tab while "Все проекты" is selected
+    await pm.locator('.project-tabs [data-filter="resource"]').tap();
+    await expect(pm.locator('#projectChooser button.project-choice.active')).toContainText('Все проекты');
+    await expect(card(pm, 'Логотипы')).toBeVisible({ timeout: 15_000 });
+    await expect(card(pm, 'Шейпы')).toBeVisible();
+    await expect(card(pm, 'Логотипы')).toContainText('3 шт.');
+    await expect(card(pm, 'Шейпы')).toContainText('1 шт.');
+
+    // Wait for folder preview thumbnails to decode
+    await expect.poll(async () => pm.evaluate(() => {
+      const imgs = [...document.querySelectorAll('#projectGrid .ws-res-folder .folder-preview-cell img')];
+      return imgs.length >= 4 && imgs.every(im => im.complete && im.naturalWidth > 0 && im.naturalHeight > 0);
+    }), { timeout: 15_000 }).toBe(true);
+
+    // Tap "Логотипы" in grid mode -> breadcrumbs & folder contents update
+    await card(pm, 'Логотипы').locator('.folder-name').tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Логотипы');
+    await expect(card(pm, 'Эмблема.png')).toBeVisible();
+    await expect(card(pm, 'Знак.png')).toBeVisible();
+    await expect(card(pm, 'Монограммы')).toBeVisible();
+
+    // Open nested "Монограммы" -> navigate up
+    await card(pm, 'Монограммы').locator('.folder-name').tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Логотипы');
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Монограммы');
+    await expect(card(pm, 'Монограмма.png')).toBeVisible();
+    await pm.locator('#resourceBreadcrumbs .resource-bc-up').tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Логотипы');
+    await expect(pm.locator('#resourceBreadcrumbs')).not.toContainText('Монограммы');
+
+    // Trigger repeated renderLibrary & background catalog refresh -> open folder must NOT reset
+    await pm.evaluate(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    await pm.click('#workspaceRefresh');
+    await expect(pm.locator('#workspaceRefresh')).toBeEnabled({ timeout: 15_000 });
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Логотипы');
+    await expect(card(pm, 'Эмблема.png')).toBeVisible();
+
+    // Return to root via breadcrumbs
+    await pm.locator('#resourceBreadcrumbs button', { hasText: 'Все ресурсы' }).tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).not.toContainText('Логотипы');
+    await expect(card(pm, 'Логотипы')).toBeVisible();
+    await expect(card(pm, 'Шейпы')).toBeVisible();
+
+    // Open "Шейпы" via context menu -> "Открыть"
+    await card(pm, 'Шейпы').locator('.ws-more').tap();
+    await expect(pm.locator('#workspaceMenu')).toBeVisible();
+    await pm.locator('#workspaceMenu').getByRole('button', { name: 'Открыть', exact: true }).tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Шейпы');
+    await expect(card(pm, 'Шейп-круг.png')).toBeVisible();
+
+    // Return to root, switch to list mode, repeat tap + context menu navigation
+    await pm.locator('#resourceBreadcrumbs button', { hasText: 'Все ресурсы' }).tap();
+    await pm.locator('#libraryViewControls [data-library-view="list"]').tap();
+    await expect(card(pm, 'Логотипы')).toBeVisible();
+
+    await card(pm, 'Логотипы').locator('.resource-folder-preview').tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Логотипы');
+    await expect(card(pm, 'Эмблема.png')).toBeVisible();
+
+    await pm.locator('#resourceBreadcrumbs button', { hasText: 'Все ресурсы' }).tap();
+    await card(pm, 'Шейпы').locator('.ws-more').tap();
+    await expect(pm.locator('#workspaceMenu')).toBeVisible();
+    await pm.locator('#workspaceMenu').getByRole('button', { name: 'Открыть', exact: true }).tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Шейпы');
+    await expect(card(pm, 'Шейп-круг.png')).toBeVisible();
+
+    // Repeat after explicitly selecting project "Туман"
+    await pm.locator('#projectChooser button.project-choice', { hasText: 'Туман' }).tap();
+    await pm.locator('.project-tabs [data-filter="resource"]').tap();
+    await expect(pm.locator('#projectChooser button.project-choice.active')).toContainText('Туман');
+    await pm.locator('#libraryViewControls [data-library-view="grid"]').tap();
+    await card(pm, 'Логотипы').locator('.folder-name').tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Логотипы');
+    await card(pm, 'Монограммы').locator('.folder-name').tap();
+    await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Монограммы');
+    await expect(card(pm, 'Монограмма.png')).toBeVisible();
+  } catch (err) {
+    mobErr = err;
+    throw err;
+  } finally {
+    const e1 = await devDesktop.close({ checkErrors: !mobErr });
+    const e2 = await devMobile.close({ checkErrors: !mobErr });
+    if (mobErr && (e1.length || e2.length)) console.error('Deferred C6.2.3 mobile errors:', [...e1, ...e2]);
+  }
+});
+
+test('C6.2.3 • desktop & multi-project All Projects safety: navigation, project switching, no accidental cross-project mutation', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  const dev1 = await createDevice(browser, drive, { account: { permissionId: 'c623-multi', displayName: 'Студия К623' } });
+  const dev2 = await createDevice(browser, drive, { account: { permissionId: 'c623-multi', displayName: 'Студия К623' } });
+
+  let err;
+  try {
+    const p1 = dev1.page;
+    await dev1.connect({ auto: true, autoResources: true });
+
+    const alphaPng = await generatePngBuffer(p1, { width: 220, height: 220, palette: ['#264653', '#2a9d8f'], title: 'ALPHA', badge: 'A' });
+    const betaPng = await generatePngBuffer(p1, { width: 220, height: 220, palette: ['#7f4f24', '#b08968'], title: 'BETA', badge: 'B' });
+    const extraPng = await generatePngBuffer(p1, { width: 200, height: 200, palette: ['#3a0ca3', '#7209b7'], title: 'EXTRA', badge: 'X' });
+
+    await createNamedProject(p1, 'Проект Альфа');
+    await p1.click('.project-tabs [data-filter="resource"]');
+    p1.once('dialog', d => d.accept('Альфа-папка'));
+    await p1.click('#resourceNewFolder');
+    await expect(card(p1, 'Альфа-папка')).toBeVisible();
+    await card(p1, 'Альфа-папка').locator('.resource-folder-preview').click();
+    await p1.locator('#resourceInput').setInputFiles([{ name: 'alpha.png', mimeType: 'image/png', buffer: alphaPng }]);
+    await expect(card(p1, 'alpha.png').locator('.ws-status')).toHaveAttribute('title', /устройстве и в облаке/i, { timeout: 15_000 });
+
+    await createNamedProject(p1, 'Проект Бета');
+    await p1.click('.project-tabs [data-filter="resource"]');
+    p1.once('dialog', d => d.accept('Бета-папка'));
+    await p1.click('#resourceNewFolder');
+    await expect(card(p1, 'Бета-папка')).toBeVisible();
+    await card(p1, 'Бета-папка').locator('.resource-folder-preview').click();
+    await p1.locator('#resourceInput').setInputFiles([{ name: 'beta.png', mimeType: 'image/png', buffer: betaPng }]);
+    await expect(card(p1, 'beta.png').locator('.ws-status')).toHaveAttribute('title', /устройстве и в облаке/i, { timeout: 15_000 });
+
+    // Profile 2 (desktop): remove default local "Мой проект", connect Drive, stay in "Все проекты"
+    const p2 = dev2.page;
+    await p2.locator('#projectChooser button.project-choice', { hasText: 'Мой проект' }).click();
+    await p2.click('#projectDeleteBtn');
+    await expect(p2.locator('#workspaceDelete button', { hasText: 'Удалить проект' })).toBeEnabled({ timeout: 15_000 });
+    await p2.locator('#workspaceDelete button', { hasText: 'Удалить проект' }).click();
+    await expect(p2.locator('#projectChooser button.project-choice', { hasText: 'Мой проект' })).toHaveCount(0, { timeout: 15_000 });
+
+    await dev2.connect({ auto: true, autoResources: false });
+    await p2.click('#workspaceRefresh');
+    await expect(p2.locator('#projectChooser button.project-choice', { hasText: 'Проект Альфа' })).toBeVisible({ timeout: 15_000 });
+    await expect(p2.locator('#projectChooser button.project-choice', { hasText: 'Проект Бета' })).toBeVisible();
+    await expect(p2.locator('#projectChooser button.project-choice.active')).toContainText('Все проекты');
+
+    // Open Resources in "Все проекты" mode: folder navigation + refresh preservation
+    await p2.click('.project-tabs [data-filter="resource"]');
+    await expect(card(p2, 'Альфа-папка')).toBeVisible({ timeout: 15_000 });
+    await card(p2, 'Альфа-папка').locator('.resource-folder-preview').click();
+    await expect(p2.locator('#resourceBreadcrumbs')).toContainText('Альфа-папка');
+    await expect(card(p2, 'alpha.png')).toBeVisible();
+    await p2.click('#workspaceRefresh');
+    await expect(p2.locator('#workspaceRefresh')).toBeEnabled({ timeout: 15_000 });
+    await expect(p2.locator('#resourceBreadcrumbs')).toContainText('Альфа-папка');
+
+    // Multi-project All Projects safety: createFolder & upload must NOT mutate first project when no single project is selected
+    let promptSeen = false;
+    const onDialog = d => { promptSeen = true; d.dismiss(); };
+    p2.on('dialog', onDialog);
+    await p2.click('#resourceNewFolder');
+    p2.off('dialog', onDialog);
+    expect(promptSeen).toBe(false);
+    await expect(p2.locator('#toast')).toContainText(/выбери проект/i);
+
+    await p2.locator('#resourceInput').setInputFiles([{ name: 'extra.png', mimeType: 'image/png', buffer: extraPng }]);
+    await expect(card(p2, 'extra.png')).toHaveCount(0);
+
+    // Switch explicitly to "Проект Бета" -> folder resets to root & navigates cleanly, then switch to "Проект Альфа"
+    await p2.locator('#projectChooser button.project-choice', { hasText: 'Проект Бета' }).click();
+    await p2.click('.project-tabs [data-filter="resource"]');
+    await expect(p2.locator('#resourceBreadcrumbs')).not.toContainText('Альфа-папка');
+    await expect(card(p2, 'Бета-папка')).toBeVisible();
+    await card(p2, 'Бета-папка').locator('.resource-folder-preview').click();
+    await expect(p2.locator('#resourceBreadcrumbs')).toContainText('Бета-папка');
+    await expect(card(p2, 'beta.png')).toBeVisible();
+
+    await p2.locator('#projectChooser button.project-choice', { hasText: 'Проект Альфа' }).click();
+    await p2.click('.project-tabs [data-filter="resource"]');
+    await expect(p2.locator('#resourceBreadcrumbs')).not.toContainText('Бета-папка');
+    await expect(card(p2, 'Альфа-папка')).toBeVisible();
+  } catch (e) {
+    err = e;
+    throw e;
+  } finally {
+    const e1 = await dev1.close({ checkErrors: !err });
+    const e2 = await dev2.close({ checkErrors: !err });
+    if (err && (e1.length || e2.length)) console.error('Deferred C6.2.3 multi-project errors:', [...e1, ...e2]);
+  }
+});

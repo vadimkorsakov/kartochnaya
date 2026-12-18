@@ -217,7 +217,7 @@ async function svgFilesToShapes(files){const shapes=[];for(const file of [...fil
  if(!shapes.length){toast('Не найдено подходящих SVG');return}app.shapeQueue=shapes.slice(1);shapeModalOpen(shapes[0],'Импорт SVG');}
 
 const builtinFonts=['Arial','Georgia','Verdana','Tahoma','Trebuchet MS','Times New Roman','Impact','Courier New','Roboto','sans-serif'];
-const app={mobileRichText:null,resourceFolderId:null,shapeQueue:[],shapePending:null,doc:null,docs:[],projects:[],currentProjectId:null,fonts:[],selected:null,zoom:.3,drag:null,history:[],historyIndex:0,dirty:false,saveTimer:null,db:null,filter:'template',cropMode:false,cropBefore:null,pendingImage:null,panelOpen:false,selectedIds:[],guides:[],altDown:false,mouseDoc:null,pinch:null,spaceDown:false,handTool:false,handDrag:null,editingId:null,editorBefore:null,layerClipboard:null,multiMode:false,mobileLayersOpen:false,layerPointer:null,showRulers:true,guideDrag:null,mobilePane:'',scrub:null,contextTarget:null,groupIsolation:null,contextGuide:-1,penTool:false,penDraft:null,penEditId:null,penNode:-1,penHover:null,marqueeTool:false,marqueeKind:'rect',magicTolerance:32,pixelSelection:null,pixelDraft:null,selectionTargetId:null,insertTool:null,insertShape:'rect',fontPreview:null,inkTool:null,inkDraft:null,inkSettings:{size:18,color:'#7457ed',alpha:100,hardness:100,smoothing:48,profile:'round'},maskEditId:null,maskPaintColor:'#000000',maskDraft:null,textToolMode:'horizontal',textDraft:null,textPathDraft:null,altBrushDrag:null};
+const app={mobileRichText:null,resourceFolderId:null,resourceFolderProjectId:null,shapeQueue:[],shapePending:null,doc:null,docs:[],projects:[],currentProjectId:null,fonts:[],selected:null,zoom:.3,drag:null,history:[],historyIndex:0,dirty:false,saveTimer:null,db:null,filter:'template',cropMode:false,cropBefore:null,pendingImage:null,panelOpen:false,selectedIds:[],guides:[],altDown:false,mouseDoc:null,pinch:null,spaceDown:false,handTool:false,handDrag:null,editingId:null,editorBefore:null,layerClipboard:null,multiMode:false,mobileLayersOpen:false,layerPointer:null,showRulers:true,guideDrag:null,mobilePane:'',scrub:null,contextTarget:null,groupIsolation:null,contextGuide:-1,penTool:false,penDraft:null,penEditId:null,penNode:-1,penHover:null,marqueeTool:false,marqueeKind:'rect',magicTolerance:32,pixelSelection:null,pixelDraft:null,selectionTargetId:null,insertTool:null,insertShape:'rect',fontPreview:null,inkTool:null,inkDraft:null,inkSettings:{size:18,color:'#7457ed',alpha:100,hardness:100,smoothing:48,profile:'round'},maskEditId:null,maskPaintColor:'#000000',maskDraft:null,textToolMode:'horizontal',textDraft:null,textPathDraft:null,altBrushDrag:null};
 const canvas=$('#canvas'),ctx=canvas.getContext('2d'),imgCache=new Map();
 const rasterCache=new Map(); // data URL -> live offscreen canvas for immediate rendering of strokes
 function rememberRaster(src,cv){rasterCache.set(src,cv);if(rasterCache.size>24)rasterCache.delete(rasterCache.keys().next().value)}
@@ -303,7 +303,7 @@ async function persistProjectForUI(p){
 function projectDocs(pid=app.currentProjectId){return app.docs.filter(d=>d.projectId===pid)}
 function useProjectId(id){
  if(id&&!availableProjects().some(p=>p.id===id))return false;
- app.resumeAfterRestore=null;app.resourceFolderId=null;app.currentProjectId=id||null;
+ app.resumeAfterRestore=null;app.resourceFolderId=null;app.resourceFolderProjectId=null;app.currentProjectId=id||null;
  try{if(id)localStorage.setItem('kartochnaya_current_project',id);else localStorage.removeItem('kartochnaya_current_project')}catch(e){}
  renderDocumentTabs();const badge=$('#homeProjectBadge');if(badge)badge.textContent=currentProject()?.name||'Проекты';
  return true;
@@ -5619,11 +5619,14 @@ function folderHTML(folder,popover=false){
 }
 function resourceMoveSelect(asset){return `<select class="resource-move" data-asset-move="${html(asset.id)}" title="Переместить в папку"><option value="" ${!asset.folderId?'selected':''}>↳ Корень</option>`+resourceFolders().map(f=>`<option value="${html(f.id)}" ${f.id===asset.folderId?'selected':''}>${'· '.repeat(resourceFolderPath(f.id).length-1)}${html(f.name)}</option>`).join('')+'</select>'}
 function folderChildren(project,folderId){const folders=resourceFolders(project);const found=new Set([folderId]),queue=[folderId];for(const id of queue){for(const f of folders){if(f.parentId===id&&!found.has(f.id)){found.add(f.id);queue.push(f.id)}}}return found}
-async function moveAssetToFolder(assetId,folderId){if(cloudLibraryHost.resourcesUI){await cloudLibraryHost.resourcesUI.moveResource(app.currentProjectId,assetId,folderId);return}const p=currentProject(),a=p?.resources?.find(a=>a.id===assetId);if(!a)return;if(folderId&&!resourceFolders(p).some(f=>f.id===folderId))return;const next=clone(p);next.resources.find(a=>a.id===assetId).folderId=folderId||null;if(!await persistProjectForUI(next))return;Object.assign(p,next);renderLibrary();if(!$('#assetsPopover').classList.contains('hidden'))renderAssetsPopover()}
-async function openResourceFolder(id){const p=currentProject();const pid=p?.id||cloudLibraryHost.resourcesUI?.resolveProjectId?.()||null;if(id&&id!=='root'&&!resourceFolders(p).some(f=>f.id===id)&&!cloudLibraryHost.resourcesUI?.hasFolder(pid,id))return;app.resourceFolderId=id==='root'?null:id;renderLibrary();if(!$('#assetsPopover').classList.contains('hidden'))renderAssetsPopover()}
-async function createResourceFolder(){const p=currentProject();if(!p)return;if(cloudLibraryHost.resourcesUI){await cloudLibraryHost.resourcesUI.createFolder(p.id,app.resourceFolderId);return}const name=prompt('Название новой папки','Новая папка')?.trim();if(!name)return;const parentId=app.resourceFolderId||null;const next=clone(p);resourceFolders(next).push({id:uid(),name:name.slice(0,100),parentId,createdAt:Date.now()});if(!await persistProjectForUI(next))return;Object.assign(p,next);renderLibrary();if(!$('#assetsPopover').classList.contains('hidden'))renderAssetsPopover();toast('Папка создана')}
-async function renameResourceFolder(id){const p=currentProject();if(p&&cloudLibraryHost.resourcesUI){await cloudLibraryHost.resourcesUI.renameFolder(p.id,id);return}const f=resourceFolders(p).find(x=>x.id===id);if(!f)return;const name=prompt('Название папки',f.name)?.trim();if(!name||name===f.name)return;const next=clone(p);next.resourceFolders.find(f=>f.id===id).name=name.slice(0,100);if(!await persistProjectForUI(next))return;Object.assign(p,next);renderLibrary();renderAssetsPopover()}
-async function deleteResourceFolder(id){const p=currentProject();if(p&&cloudLibraryHost.resourcesUI){await cloudLibraryHost.resourcesUI.deleteFolder(p.id,id);return}const folder=resourceFolders(p).find(f=>f.id===id);if(!folder)return;
+function resolveResourceProjectId(explicitProjectId=null){return explicitProjectId||currentProject()?.id||cloudLibraryHost.resourcesUI?.resolveProjectId?.(app.resourceFolderProjectId)||null}
+function resolveResourceMutationProject(){const cur=currentProject();if(cur)return cur;const all=availableProjects();return all.length===1?all[0]:null}
+function hasResourceFolder(projectId,folderId){if(!projectId||!folderId)return false;const local=availableProjects().find(x=>x.id===projectId);return resourceFolders(local).some(f=>f.id===folderId)||!!cloudLibraryHost.resourcesUI?.hasFolder(projectId,folderId)}
+async function moveAssetToFolder(assetId,folderId,projectId=null){if(cloudLibraryHost.resourcesUI){const pid=projectId||resolveResourceMutationProject()?.id||null;if(!pid){toast('Сначала выбери проект');return}await cloudLibraryHost.resourcesUI.moveResource(pid,assetId,folderId);return}const p=currentProject(),a=p?.resources?.find(a=>a.id===assetId);if(!a)return;if(folderId&&!resourceFolders(p).some(f=>f.id===folderId))return;const next=clone(p);next.resources.find(a=>a.id===assetId).folderId=folderId||null;if(!await persistProjectForUI(next))return;Object.assign(p,next);renderLibrary();if(!$('#assetsPopover').classList.contains('hidden'))renderAssetsPopover()}
+async function openResourceFolder(id,projectId=null){const pid=resolveResourceProjectId(projectId);if(id&&id!=='root'&&!hasResourceFolder(pid,id))return;app.resourceFolderId=!id||id==='root'?null:id;app.resourceFolderProjectId=pid||null;renderLibrary();if(!$('#assetsPopover').classList.contains('hidden'))renderAssetsPopover()}
+async function createResourceFolder(){const p=resolveResourceMutationProject();if(!p){toast('Сначала выбери проект');return}if(cloudLibraryHost.resourcesUI){await cloudLibraryHost.resourcesUI.createFolder(p.id,app.resourceFolderId);return}const name=prompt('Название новой папки','Новая папка')?.trim();if(!name)return;const parentId=app.resourceFolderId||null;const next=clone(p);resourceFolders(next).push({id:uid(),name:name.slice(0,100),parentId,createdAt:Date.now()});if(!await persistProjectForUI(next))return;Object.assign(p,next);renderLibrary();if(!$('#assetsPopover').classList.contains('hidden'))renderAssetsPopover();toast('Папка создана')}
+async function renameResourceFolder(id,projectId=null){const p=projectId?availableProjects().find(x=>x.id===projectId):resolveResourceMutationProject();if(p&&cloudLibraryHost.resourcesUI){await cloudLibraryHost.resourcesUI.renameFolder(p.id,id);return}const f=resourceFolders(p).find(x=>x.id===id);if(!f)return;const name=prompt('Название папки',f.name)?.trim();if(!name||name===f.name)return;const next=clone(p);next.resourceFolders.find(f=>f.id===id).name=name.slice(0,100);if(!await persistProjectForUI(next))return;Object.assign(p,next);renderLibrary();renderAssetsPopover()}
+async function deleteResourceFolder(id,projectId=null){const p=projectId?availableProjects().find(x=>x.id===projectId):resolveResourceMutationProject();if(p&&cloudLibraryHost.resourcesUI){await cloudLibraryHost.resourcesUI.deleteFolder(p.id,id);return}const folder=resourceFolders(p).find(f=>f.id===id);if(!folder)return;
  const descendants=folderChildren(p,id),count=p.resources.filter(a=>descendants.has(a.folderId)).length;
  const destroy=confirm(`Папка «${folder.name}»: удалить вместе с содержимым (${count} ресурсов)?\nOK — удалить папку и содержимое.\nОтмена — выбрать перемещение в корень.`);
  if(!destroy&&!confirm('Переместить все ресурсы этой папки (и вложенных папок) в корень и удалить папки?'))return;
@@ -5640,7 +5643,7 @@ function renderLibrary(){
   $('#projectChooser').replaceChildren();$('#projectGrid').replaceChildren();return;
  }
  if(!p&&cloudLibraryHost.storage&&!cloudLibraryHost.resourcesUI&&app.filter==='resource')app.filter='all';
- const grid=$('#projectGrid');if(p&&!Array.isArray(p.resourceFolders))p.resourceFolders=[];if(app.resourceFolderId&&!p?.resourceFolders.some(f=>f.id===app.resourceFolderId)&&!cloudLibraryHost.resourcesUI?.hasFolder(p?.id,app.resourceFolderId))app.resourceFolderId=null;
+ const grid=$('#projectGrid');if(p&&!Array.isArray(p.resourceFolders))p.resourceFolders=[];const resProjectId=resolveResourceProjectId();if(app.resourceFolderId&&!hasResourceFolder(resProjectId,app.resourceFolderId)){app.resourceFolderId=null;app.resourceFolderProjectId=null;}
  const heading=$('#activeProjectName');if(heading)heading.textContent=p?.name||'';
  if(!cloudLibraryHost.storage)$('#projectChooser').innerHTML=app.projects.map(project=>`<button type="button" class="project-choice ${project.id===app.currentProjectId?'active':''}" data-switch-project="${project.id}" title="${html(project.name)}" aria-current="${project.id===app.currentProjectId?'true':'false'}"><span class="project-choice-cover">${project.cover?`<img src="${project.cover}" alt="" loading="lazy">`:`<span class="project-initial">${html(project.name.slice(0,1).toUpperCase())}</span>`}</span><span class="project-choice-name">${html(project.name)}</span></button>`).join('');
  $$('.project-tabs .tab').forEach(x=>x.classList.toggle('active',x.dataset.filter===app.filter));
@@ -5712,9 +5715,9 @@ function renderAssetsPopover(){if(cloudLibraryHost.resourcesUI){cloudLibraryHost
 }
 function showAssets(){const root=$('#assetsPopover');if(!root.classList.contains('hidden')){root.classList.add('hidden');return}openToolPopover('resources');root.classList.remove('hidden');renderAssetsPopover();const btn=mobileV36Small()?document.querySelector('[data-mobile="assets"]'):$('#dockAssets');if(!mobileV36Small()){const r=btn.getBoundingClientRect();root.style.left=Math.max(10,Math.min(innerWidth-root.offsetWidth-10,r.left+r.width/2-root.offsetWidth/2))+'px';root.style.bottom=Math.max(12,innerHeight-r.top+10)+'px'}else{root.style.removeProperty('left');root.style.removeProperty('bottom');syncMobileOverlayState()}}
 $('#assetsPopoverClose').onclick=()=>$('#assetsPopover').classList.add('hidden');
-$('#assetsPopoverAdd').onclick=()=>$('#resourceInput').click();$('#assetsFolderAdd').onclick=createResourceFolder;$('#resourceNewFolder').onclick=createResourceFolder;
+$('#assetsPopoverAdd').onclick=()=>{if(!resolveResourceMutationProject())return toast('Сначала выбери проект');$('#resourceInput').click()};$('#assetsFolderAdd').onclick=createResourceFolder;$('#resourceNewFolder').onclick=createResourceFolder;
 $('#assetsPopoverGrid').addEventListener('dblclick',ev=>{const label=ev.target.closest('[data-rename-folder]');if(label){ev.preventDefault();ev.stopPropagation();renameResourceFolder(label.dataset.renameFolder)}});
-$('#assetsPopoverGrid').addEventListener('click',async ev=>{if(cloudLibraryHost.resourcesUI&&ev.target.closest('.asset-pop-folder'))return;const folder=ev.target.closest('[data-folder-open]');if(folder){await openResourceFolder(folder.dataset.folderOpen);return}if(cloudLibraryHost.resourcesUI)return;if(ev.target.closest('select'))return;const card=ev.target.closest('[data-asset-pop-id]');if(!card)return;const a=currentProject()?.resources?.find(x=>x.id===card.dataset.assetPopId);if(!a)return;$('#assetsPopover').classList.add('hidden');await insertResourceAsset(a)});
+$('#assetsPopoverGrid').addEventListener('click',async ev=>{if(cloudLibraryHost.resourcesUI&&ev.target.closest('.asset-pop-folder'))return;const folder=ev.target.closest('[data-folder-open]');if(folder){await openResourceFolder(folder.dataset.folderOpen,folder.dataset.projectId||null);return}if(cloudLibraryHost.resourcesUI)return;if(ev.target.closest('select'))return;const card=ev.target.closest('[data-asset-pop-id]');if(!card)return;const a=currentProject()?.resources?.find(x=>x.id===card.dataset.assetPopId);if(!a)return;$('#assetsPopover').classList.add('hidden');await insertResourceAsset(a)});
 document.addEventListener('pointerdown',ev=>{if(!$('#assetsPopover').classList.contains('hidden')&&!ev.target.closest('#assetsPopover,#dockAssets,#assetsBtn,[data-mobile="assets"]'))$('#assetsPopover').classList.add('hidden')});
 
 async function zipOriginal_insertResourceAsset(asset){if(!asset)return;if(documentTabSession.activeId==='home'){const target=app.doc?.projectId===app.currentProjectId?app.doc:(projectDocs()[0]||newDoc());openDocumentTab(target)}if(!app.doc)return;const im=new Image();im.src=asset.src;try{await im.decode()}catch{toast('Ресурс не удалось открыть');return}
@@ -5755,7 +5758,7 @@ async function zipOriginal_addProjectResources(files,p,folderId,rejectedFiles=[]
    prepared.push({id:uid(),name:file.name,src:image.src,folderId,createdAt:Date.now(),width:image.width,height:image.height});
   }catch{failed.push({name:file.name,reason:'Не удалось декодировать изображение'})}
  }
- if(!availableProjects().some(x=>x.id===p.id)||folderId&&!resourceFolders(p).some(folder=>folder.id===folderId)&&!cloudLibraryHost.resourcesUI?.hasFolder(p.id,folderId)){
+ if(!availableProjects().some(x=>x.id===p.id)||folderId&&!hasResourceFolder(p.id,folderId)){
   toast('Проект или папка изменились. Выбери место назначения и повтори импорт');return;
  }
  const targetProject=await ensureProject(p.id).catch(()=>null);
@@ -5783,8 +5786,8 @@ async function zipOriginal_addProjectResources(files,p,folderId,rejectedFiles=[]
 }
 
 // Folder navigation and moving assets work in both project library and editor popover.
-$('#resourceBreadcrumbs').addEventListener('click',ev=>{const b=ev.target.closest('[data-folder-open]');if(b)openResourceFolder(b.dataset.folderOpen)});
-$('#assetsPopoverBreadcrumbs').addEventListener('click',ev=>{const b=ev.target.closest('[data-folder-open]');if(b)openResourceFolder(b.dataset.folderOpen)});
+$('#resourceBreadcrumbs').addEventListener('click',ev=>{const b=ev.target.closest('[data-folder-open]');if(b)openResourceFolder(b.dataset.folderOpen,b.dataset.projectId||null)});
+$('#assetsPopoverBreadcrumbs').addEventListener('click',ev=>{const b=ev.target.closest('[data-folder-open]');if(b)openResourceFolder(b.dataset.folderOpen,b.dataset.projectId||null)});
 for(const root of [$('#projectGrid'),$('#assetsPopoverGrid')]){
  root.addEventListener('change',ev=>{const sel=ev.target.closest('[data-asset-move]');if(sel)moveAssetToFolder(sel.dataset.assetMove,sel.value)});
  root.addEventListener('dragstart',ev=>{if(root.id==='projectGrid'&&cloudLibraryHost.resourcesUI)return;const asset=ev.target.closest('[data-assetid],[data-asset-pop-id]');if(!asset)return;ev.dataTransfer.setData('application/x-kartochnaya-resource',asset.dataset.assetid||asset.dataset.assetPopId);ev.dataTransfer.effectAllowed='move'});
@@ -5796,7 +5799,7 @@ for(const root of [$('#projectGrid'),$('#assetsPopoverGrid')]){
 $('#projectGrid').addEventListener('dblclick',ev=>{if(ev.target.closest('textarea,.project-title-edit'))return;const f=ev.target.closest('[data-rename-folder]');if(f){if(cloudLibraryHost.resourcesUI)return;ev.preventDefault();ev.stopPropagation();renameResourceFolder(f.dataset.renameFolder);return}const label=ev.target.closest('.project-title[data-rename]');if(label){if(cloudLibraryHost.resourcesUI&&label.dataset.rename==='asset')return;ev.preventDefault();ev.stopPropagation();renameLibraryItem(label)}});
 $('#projectGrid').addEventListener('click',async ev=>{
  if(ev.target.closest('.ws-res-folder')&&cloudLibraryHost.resourcesUI)return;
- const openFolder=ev.target.closest('[data-folder-open]');if(openFolder){await openResourceFolder(openFolder.dataset.folderOpen);return}
+ const openFolder=ev.target.closest('[data-folder-open]');if(openFolder){await openResourceFolder(openFolder.dataset.folderOpen,openFolder.dataset.projectId||null);return}
  const renameFolder=ev.target.closest('[data-folder-rename]');if(renameFolder){await renameResourceFolder(renameFolder.dataset.folderRename);return}
  const deleteFolder=ev.target.closest('[data-folder-delete]');if(deleteFolder){await deleteResourceFolder(deleteFolder.dataset.folderDelete);return}
  if(ev.target.closest('.project-title, .project-title-edit'))return;
@@ -6252,7 +6255,8 @@ const cloudLibraryHost={
  activateProject:useProjectId,
  currentFilter:()=>app.filter,
  getResourceFolderId:()=>app.resourceFolderId,
- setResourceFolderId:id=>{app.resourceFolderId=id||null},
+ getResourceFolderProjectId:()=>app.resourceFolderProjectId,
+ setResourceFolderId:(id,projectId=null)=>{app.resourceFolderId=id||null;app.resourceFolderProjectId=id?(projectId||resolveResourceProjectId()):(projectId||null)},
  openResourceFolder,
  activeTabId:()=>documentTabSession.activeId,
  async insertLoadedResource(asset){
@@ -6630,7 +6634,7 @@ $('#projectCoverBtn').onclick=()=>{coverTarget=currentProject();$('#projectCover
 $('#projectCoverInput').oncancel=()=>{coverTarget=undefined};
 $('#projectCoverInput').onchange=async ev=>{const p=coverTarget||currentProject(),file=ev.target.files?.[0];coverTarget=undefined;ev.target.value='';if(!file)return;try{const photo=await compressImage(file);const im=new Image();im.src=photo.src;await im.decode();const c=document.createElement('canvas');const scale=Math.min(1,360/Math.max(im.naturalWidth,im.naturalHeight));c.width=Math.round(im.naturalWidth*scale);c.height=Math.round(im.naturalHeight*scale);c.getContext('2d').drawImage(im,0,0,c.width,c.height);if(!p||p!==currentProject())throw Error('Проект изменился');
  const next={...p,cover:c.toDataURL('image/webp',.84)};await persistProject(next);Object.assign(p,next);renderLibrary()}catch(e){console.error(e);toast('Обложку не удалось загрузить')}};
-$('#uploadResourcesBtn').onclick=()=>$('#resourceInput').click();
+$('#uploadResourcesBtn').onclick=()=>{if(!resolveResourceMutationProject())return toast('Сначала выбери проект');$('#resourceInput').click()};
 $('#resourceInput').onchange=ev=>{const files=[...ev.target.files];ev.target.value='';return addProjectResources(files)};
 $('#cardSearch').oninput=renderLibrary;$('#cardSort').onchange=renderLibrary;
 $('#createTemplateBtn').onclick=()=>{
@@ -7673,7 +7677,7 @@ for(const type of ['click','change'])$('#homeSettingsContent').addEventListener(
 // v0.33: one resident editor renderer, independent live document contexts.
 // The Canvas and its event handlers never unmount; only the bound document/session changes.
 const documentTabSession={activeId:'home',lastDocumentId:null,tabs:[]};
-const DOCUMENT_TAB_FIELDS=['selected','selectedIds','selectedGroupIds','focusGroupId','groupIsolation','zoom','lastZoom','renderScale','history','historyNames','historyIndex','historyBase','historyPreviewOriginal','pixelSelection','pixelDraft','polyDraft','selectionTargetId','guides','showRulers','handTool','penTool','penDraft','penEditId','penNode','marqueeTool','marqueeKind','magicTolerance','insertTool','insertShape','inkTool','inkSettings','maskEditId','maskPaintColor','textToolMode','textDraft','textPathDraft','cropMode','cropBefore','multiMode','panelOpen','mobilePane','mobileLayersOpen','resourceFolderId','filter'];
+const DOCUMENT_TAB_FIELDS=['selected','selectedIds','selectedGroupIds','focusGroupId','groupIsolation','zoom','lastZoom','renderScale','history','historyNames','historyIndex','historyBase','historyPreviewOriginal','pixelSelection','pixelDraft','polyDraft','selectionTargetId','guides','showRulers','handTool','penTool','penDraft','penEditId','penNode','marqueeTool','marqueeKind','magicTolerance','insertTool','insertShape','inkTool','inkSettings','maskEditId','maskPaintColor','textToolMode','textDraft','textPathDraft','cropMode','cropBefore','multiMode','panelOpen','mobilePane','mobileLayersOpen','resourceFolderId','resourceFolderProjectId','filter'];
 function liveDocumentTab(){return documentTabSession.tabs.find(t=>t.id===documentTabSession.activeId)||null}
 // These surfaces belong to the current editor visit, not a saved document view.
 function closeEditorTransientUI(){mobileNudgeClearMeasurements();$('#mobileNudge')?.classList.add('hidden');fxCloseMenu();fxClosePopover();cancelRegionEffects();closeListStylePanel();
@@ -10922,7 +10926,8 @@ function importFontFiles(...args){
  return workspaceBarrier.track(fontImports);
 }
 let resourceImports=Promise.resolve();
-function addProjectResources(files,p=currentProject(),folderId=app.resourceFolderId||null,rejectedFiles=[]){
+function addProjectResources(files,p=resolveResourceMutationProject(),folderId=app.resourceFolderId||null,rejectedFiles=[]){
+ if(!p){if(files?.length||rejectedFiles?.length)toast('Сначала выбери проект');return Promise.resolve()}
  const pending=resourceImports.then(()=>zipOriginal_addProjectResources(files,p,folderId,rejectedFiles));
  resourceImports=pending.catch(error=>{console.warn('Ресурсы не сохранены:',error);toast('Не удалось сохранить ресурсы проекта')});
  return workspaceBarrier.track(resourceImports);

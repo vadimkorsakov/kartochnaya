@@ -174,10 +174,13 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     }
   }
 
-  function resolveProjectId() {
+  function resolveProjectId(preferredProjectId = null) {
     const cur = host.current?.();
     if (cur) return cur;
     const all = sync.projects();
+    if (!all.length) return null;
+    const preferred = preferredProjectId || host.getResourceFolderProjectId?.() || null;
+    if (preferred && all.some(p => p.id === preferred)) return preferred;
     return all[0]?.id || null;
   }
 
@@ -996,7 +999,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       if (folder.conflict) {
         item('alert', 'Разрешить конфликт папки', () => openResourceConflictDialog(projectId, folder, true));
       }
-      item('folder', 'Открыть', () => host.openResourceFolder(folder.id));
+      item('folder', 'Открыть', () => host.openResourceFolder(folder.id, projectId));
       item('edit', 'Переименовать', () => {
         const label = card?.querySelector('.folder-name');
         if (label) editInlineName(folder, label, true, projectId);
@@ -1216,6 +1219,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       dragState = null;
       if (!state) return;
       const projectId = state.projectId || currentProjectId;
+      if (!projectId || (currentProjectId && projectId !== currentProjectId)) return;
 
       if (folderCard) {
         const targetId = folderCard.dataset.folderCard;
@@ -1291,6 +1295,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
         if (!target || !state) return;
         const targetFolderId = target.dataset.dropFolder || '';
         const projectId = state.projectId || currentProjectId;
+        if (!projectId || (currentProjectId && projectId !== currentProjectId)) return;
         if (!canDropIntoFolder(projectId, state, targetFolderId)) {
           e.preventDefault();
           e.stopPropagation();
@@ -1350,7 +1355,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     let activeFolderId = host.getResourceFolderId?.() || null;
     if (activeFolderId && !view.folders.some(f => f.id === activeFolderId)) {
       activeFolderId = null;
-      host.setResourceFolderId?.(null);
+      host.setResourceFolderId?.(null, projectId);
     }
 
     // Breadcrumbs
@@ -1371,6 +1376,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       const upBtn = node('button', '←', 'resource-bc-up');
       upBtn.type = 'button';
       upBtn.dataset.folderOpen = parentId;
+      upBtn.dataset.projectId = projectId;
       upBtn.dataset.dropFolder = parentId === 'root' ? '' : parentId;
       upBtn.title = 'На уровень выше';
       upBtn.setAttribute('aria-label', 'На уровень выше');
@@ -1379,6 +1385,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     const rootBtn = node('button', 'Все ресурсы');
     rootBtn.type = 'button';
     rootBtn.dataset.folderOpen = 'root';
+    rootBtn.dataset.projectId = projectId;
     rootBtn.dataset.dropFolder = '';
     if (!path.length) {
       rootBtn.classList.add('is-current');
@@ -1394,6 +1401,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       b.type = 'button';
       b.title = f.name;
       b.dataset.folderOpen = f.id;
+      b.dataset.projectId = projectId;
       b.dataset.dropFolder = f.id;
       if (i === path.length - 1) {
         b.classList.add('is-current');
@@ -1575,14 +1583,14 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
             folderClickTimer = null;
             if (card.isConnected && card.dataset.renaming !== '1') {
               clearNonPermanentThumbFailures();
-              void host.openResourceFolder(folder.id);
+              void host.openResourceFolder(folder.id, projectId);
             }
           }, 220);
           return;
         }
         clearFolderClickTimer();
         clearNonPermanentThumbFailures();
-        void host.openResourceFolder(folder.id);
+        void host.openResourceFolder(folder.id, projectId);
       };
       card.oncontextmenu = e => { e.preventDefault(); detailsFolder(projectId, folder, moreBtn, card); };
       fragment.append(card);
@@ -1718,12 +1726,13 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     let activeFolderId = host.getResourceFolderId?.() || null;
     if (activeFolderId && !view.folders.some(f => f.id === activeFolderId)) {
       activeFolderId = null;
-      host.setResourceFolderId?.(null);
+      host.setResourceFolderId?.(null, projectId);
     }
     bc.replaceChildren();
     const rootBtn = node('button', 'Все ресурсы');
     rootBtn.type = 'button';
     rootBtn.dataset.folderOpen = 'root';
+    rootBtn.dataset.projectId = projectId;
     bc.append(rootBtn);
     const path = [];
     const seen = new Set();
@@ -1740,6 +1749,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       const b = node('button', f.name);
       b.type = 'button';
       b.dataset.folderOpen = f.id;
+      b.dataset.projectId = projectId;
       bc.append(b);
     }
 
@@ -1775,7 +1785,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
         const isTouch = popTapGuard?.lastPointerType() === 'touch' || isCoarsePointer();
         if (e.target.closest('.folder-name') && !isTouch && e.detail >= 2) return;
         clearNonPermanentThumbFailures();
-        void host.openResourceFolder(f.id);
+        void host.openResourceFolder(f.id, projectId);
       };
       frag.append(tile);
     }
@@ -2111,8 +2121,9 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     resolveProjectId,
     clearSelection,
     hasFolder(projectId, folderId) {
-      if (!projectId || !folderId) return false;
-      return projectView(projectId).folders.some(f => f.id === folderId);
+      const pid = projectId || resolveProjectId();
+      if (!pid || !folderId) return false;
+      return projectView(pid).folders.some(f => f.id === folderId);
     },
     async createFolder(projectId, parentId) {
       const name = prompt('Название новой папки', 'Новая папка')?.trim();

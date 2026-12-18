@@ -90,7 +90,7 @@ function projectOptOut(ctx, projectId) {
   return ctx.resOptOut.get(projectId);
 }
 
-export function resourceSync({ host, connected, update, current, locks = globalThis.navigator?.locks }) {
+export function resourceSync({ host, connected, update, current, localRemovals = new Set(), locks = globalThis.navigator?.locks }) {
   async function readLocalProject(projectId) {
     const inMem = host.projectList?.().find(p => p.id === projectId);
     const db = host.db();
@@ -1704,36 +1704,49 @@ export function resourceSync({ host, connected, update, current, locks = globalT
   const reorderResource = (projectId, resId, sortOrder) => reorderResources(projectId, [{ id: resId, sortOrder }]);
   const reorderFolder = (projectId, folderId, sortOrder) => reorderFolders(projectId, [{ id: folderId, sortOrder }]);
 
+  // Cover the interval before the first durable resource/folder intent.
+  const active = new Map();
+  const tracked = operation => async (id,...args) => {
+    if (localRemovals.has(id)) throw problem('Проект удаляется.');
+    active.set(id,(active.get(id) || 0) + 1);
+    try { return await operation(id,...args); }
+    finally {
+      if (active.get(id) === 1) active.delete(id);
+      else active.set(id,active.get(id) - 1);
+    }
+  };
+
   return {
     load,
     pull,
     schedule,
     drain,
+    active: id => active.has(id),
     hasPending,
     hasSending,
     waitIdle,
-    uploadResources,
-    uploadProjectResources,
+    uploadResources: tracked(uploadResources),
+    uploadProjectResources: tracked(uploadProjectResources),
     estimateUploadScope,
-    renameResource,
-    moveResources,
-    reorderResource,
-    reorderResources,
-    reorderFolder,
-    reorderFolders,
-    duplicateResource,
-    createFolder,
-    renameFolder,
-    moveFolder,
-    deleteFolder,
-    ensureResourceData,
+    renameResource: tracked(renameResource),
+    moveResources: tracked(moveResources),
+    reorderResource: tracked(reorderResource),
+    reorderResources: tracked(reorderResources),
+    reorderFolder: tracked(reorderFolder),
+    reorderFolders: tracked(reorderFolders),
+    duplicateResource: tracked(duplicateResource),
+    createFolder: tracked(createFolder),
+    renameFolder: tracked(renameFolder),
+    moveFolder: tracked(moveFolder),
+    deleteFolder: tracked(deleteFolder),
+    ensureResourceData: tracked(ensureResourceData),
     loadThumbnailUrl,
-    pinResources,
-    unpinResources,
-    removeFromDevice,
-    removeFromCloud,
-    deleteCompletely,
-    resolveResourceConflict,
-    resolveFolderConflict,
+    pinResources: tracked(pinResources),
+    unpinResources: tracked(unpinResources),
+    removeFromDevice: tracked(removeFromDevice),
+    removeFromCloud: tracked(removeFromCloud),
+    deleteCompletely: tracked(deleteCompletely),
+    resolveResourceConflict: tracked(resolveResourceConflict),
+    resolveFolderConflict: tracked(resolveFolderConflict),
   };
 }

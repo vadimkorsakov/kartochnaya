@@ -514,3 +514,115 @@ test('C6.2.1 • purely local deletion fast-path and resilient queued cloud remo
   );
   assert.equal(devReloaded.sync.removalState(plan4)?.state, 'needs-confirm');
 });
+
+async function localRemovalFixture(dev, projectId) {
+  const project = { id:projectId, name:projectId, resources:[], resourceFolders:[], exportCounters:{ card:3 } };
+  const doc = { ...(await examples())[0].doc, type:'card', projectId, id:'card-' + projectId };
+  dev.localProjects.push(project);
+  dev.localDocs.push(doc);
+  await runStoreTransaction(dev.db, ['projects','docs'], 'readwrite', access => {
+    access('projects').add(project);
+    access('docs').add(doc);
+  });
+  const rows = dev.sync.rows().filter(row => row.projectId === projectId);
+  return { doc, options:{ mode:'project', projectId, rows, queued:true } };
+}
+
+test('C6.2.4 • expired OAuth, all-account records and pending project operations', async t => {
+  const dev = await createDevice(t, mockDrive());
+  dev.selectAccount();
+  await dev.sync.context.syncInFlight;
+  const { options } = await localRemovalFixture(dev, 'local');
+  const { projectId, rows } = options;
+  const shared = [
+    ['fonts',{id:'user-font'}],
+    ['cloud_fonts',{...dev.scope,sha256:'shared-font'}],
+    ['cloud_docs',{...dev.scope,projectId:['blobs'],docId:['asset-blob-index'],revisionId:'asset'}],
+    ['cloud_docs',{...dev.scope,projectId:'another',docId:['history-cache','doc'],revisionId:'rev'}],
+  ];
+  for (const [name,rec] of shared) await runStoreRequest(dev.db,name,'readwrite',s => s.add(rec));
+  const sharedSnapshot = () => Promise.all(['fonts','cloud_fonts','cloud_docs'].map(name =>
+    runStoreRequest(dev.db,name,'readonly',s => s.getAll())));
+  const before = await sharedSnapshot();
+  dev.setConnected(false);
+  const calls = dev.drive.calls.length;
+  const local = () => dev.sync.isPurelyLocalProject(projectId,rows);
+  assert.equal(await local(),true);
+  const ctx = dev.sync.context;
+  ctx.metaPending.add(projectId);
+  assert.equal(await local(),false);
+  ctx.metaPending.delete(projectId);
+  for (const [name,tag] of [
+    ['cloud_projects'], ['cloud_catalog','doc'], ...['project','folders','state','outbox','draft',
+      'res-state','folder-state','res-meta','folder-meta','removal','unknown'].map(tag => ['cloud_docs',[tag]]),
+  ]) {
+    const record = { ...dev.scope, accountId:'acc-2', projectId, docId:tag, revisionId:'', pending:true };
+    const key = await runStoreRequest(dev.db,name,'readwrite',s => s.add(record));
+    assert.equal(await local(),false,String(tag || name));
+    if (name === 'cloud_projects' || tag?.[0] === 'project')
+      await assert.rejects(dev.sync.checkDeletion(projectId,rows),{code:'foreign_account'});
+    await assert.rejects(dev.sync.remove(options));
+    assert.equal(dev.removedPlans.length,0);
+    await runStoreRequest(dev.db,name,'readwrite',s => s.delete(key));
+  }
+  await dev.sync.remove(options);
+  assert.equal(dev.removedPlans.length,1);
+  assert.equal(dev.drive.calls.length,calls);
+  assert.deepEqual(await sharedSnapshot(),before);
+  for (const store of ['projects','docs']) assert.equal(await runStoreRequest(dev.db,store,'readonly',s => s.count()),0);
+});
+
+test('C6.2.4 • first upload blocks its own removal but not deletion of another project', async t => {
+  const drive = mockDrive();
+  const dev = await createDevice(t, drive);
+  dev.selectAccount();
+  await dev.sync.context.syncInFlight;
+  const first = await localRemovalFixture(dev, 'upload');
+  const other = await localRemovalFixture(dev, 'other');
+  const gate = Promise.withResolvers(), started = Promise.withResolvers();
+  const request = drive.request;
+  drive.request = async (url, init) => {
+    if (init?.method === 'POST') {
+      started.resolve();
+      await gate.promise;
+    }
+    return request(url,init);
+  };
+  first.options.confirmedLocal = await dev.sync.checkDeletion('upload',first.options.rows);
+  assert.equal(first.options.confirmedLocal,true);
+  await dev.sync.attach([first.doc]);
+  const upload = dev.sync.retry(first.doc);
+  try {
+    await Promise.race([started.promise,upload.then(() => assert.fail('upload did not start'))]);
+    assert.equal(await dev.sync.isPurelyLocalProject('upload',first.options.rows),false);
+    await assert.rejects(dev.sync.checkDeletion('upload',first.options.rows));
+    await assert.rejects(dev.sync.remove(first.options),{userMessage:true});
+    const calls = drive.calls.length;
+    await dev.sync.remove(other.options);
+    assert.deepEqual(dev.removedPlans.map(p => p.projectId),['other']);
+    assert.equal(drive.calls.length,calls);
+  } finally { gate.resolve(); await upload; }
+  assert.ok([...drive.files.values()].some(f => f.appProperties?.projId === 'upload'));
+  assert.ok(await runStoreRequest(dev.db,'projects','readonly',s => s.get('upload')));
+});
+
+test('C6.2.4 • protected recheck rolls back on late cloud records and prevents first uploads', async t => {
+  const dev = await createDevice(t, mockDrive());
+  dev.selectAccount();
+  await dev.sync.context.syncInFlight;
+  const { doc, options } = await localRemovalFixture(dev,'race');
+  const calls = dev.drive.calls.length;
+  dev.host.exclusive = async (_, action) => {
+    await dev.sync.attach([doc]);
+    await assert.rejects(dev.sync.resources.createFolder('race',{name:'Cloud',syncToCloud:true}));
+    assert.equal(dev.sync.context.states.size,0);
+    await runStoreRequest(dev.db,'cloud_catalog','readwrite',s => s.add({
+      ...dev.scope,projectId:'race',docId:doc.id,revisionId:'late',
+    }));
+    return action();
+  };
+  await assert.rejects(dev.sync.remove(options),{name:'AbortError'});
+  assert.equal(dev.removedPlans.length,0);
+  for (const store of ['projects','docs','cloud_catalog']) assert.equal(await runStoreRequest(dev.db,store,'readonly',s => s.count()),1);
+  assert.equal(dev.drive.calls.length,calls);
+});

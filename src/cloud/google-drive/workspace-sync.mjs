@@ -5,7 +5,7 @@ import { fontSync } from './font-sync.mjs';
 import { buildRevisionTimeline } from './revision-history.mjs';
 import { restoreHistoricalVersion, copyHistoricalVersion } from './revision-restore.mjs';
 import { prepareCloudPreviewResources, substituteCloudFonts } from './editor-session.mjs';
-import { changeStorage, checkProjectRemoval, registerDeletes, releaseTicket } from './lifecycle.mjs';
+import { changeStorage, checkProjectRemoval, hasProjectRecords, registerDeletes, releaseTicket } from './lifecycle.mjs';
 import { createCloudLibrary } from './library.mjs';
 import { signature, writeLinked, protectsOriginal, deviceOnlyIds, devicePreferences } from './linked-local.mjs';
 import { collectConflictVersions, resolveConflict } from './conflicts.mjs';
@@ -138,7 +138,8 @@ export function workspaceSync(manager,host,editor,update) {
   const connected = ctx => !!ctx && ctx === current && globalThis.navigator?.onLine !== false && ctx.library.connected();
   const titles = titleSync({host,editor,connected,rows,lookup,update,current:() => current});
   const revMeta = revisionMetaSync({host,connected,lookup,update,current:() => current});
-  const resources = resourceSync({host,connected,update,current:() => current});
+  const localRemovals = new Set();
+  const resources = resourceSync({host,connected,update,current:() => current,localRemovals});
   const fonts = fontSync({host,connected,update,current:() => current});
   const activeHistory = new Map();
   const historyKey = (p,d,r) => JSON.stringify([p,d,r]);
@@ -648,6 +649,7 @@ export function workspaceSync(manager,host,editor,update) {
   }
   async function write(doc,signal,local) {
     const ctx = current, key = keyOf(doc);
+    if (localRemovals.has(doc.projectId)) throw Error('Проект удаляется.');
     const attach = ctx && origins.get(doc.id) === ctx;
     origins.delete(doc.id);
     if (!ctx || (!attach && !ctx.states.get(key)?.linked)) return local();
@@ -747,7 +749,7 @@ export function workspaceSync(manager,host,editor,update) {
     for (const doc of docs) {
       if (ctx !== current || !host.canWrite()) break;
       const key = keyOf(doc);
-      if (ctx.removingKeys?.has(key)) continue;
+      if (ctx.removingKeys?.has(key) || localRemovals.has(doc.projectId)) continue;
       if (ctx.foreign.has(doc.projectId)) { host.notify(scopeWarning); continue; }
       try {
         const state = await writeLinked(host.db(),ctx,doc,{attach:true,explicit,write:false,signal:ctx.controller.signal});
@@ -1159,6 +1161,55 @@ export function workspaceSync(manager,host,editor,update) {
       for (const map of [ctx.titleErrors,ctx.states,ctx.errors,ctx.busy,ctx.timers,ctx.conflicts,ctx.uploadFailures]) map.delete(key);
     }
   }
+  function localCandidate(ctx,id,docs) {
+    if (ctx !== current || !host.projectList().some(p => p.id === id) || resources.active(id) ||
+        isProjectHistoryBusy(id) || docs.some(r => r.projectId !== id || !r.local || r.cloud || r.remote ||
+          r.linked || r.pending || r.busy || r.attention || r.outdated || origins.has(r.docId) ||
+          editor.sessionFor(ctx,id,r.docId))) return false;
+    if (!ctx) return true;
+    if (ctx.projects.has(id) || ctx.views.has(id) || ctx.catalog.get(id)?.length || ctx.foreign.has(id) ||
+        ctx.metaPending.has(id) || ctx.metaErrors.has(id) || ctx.projectEnsurePromises?.has(id) ||
+        ctx.resMeta.get(id)?.size || ctx.folderMeta.get(id)?.size || ctx.resOptOut.get(id)?.size ||
+        ctx.stoppingProjects.has(id) || ctx.removalHints.has(id) || ctx.removingProjectId === id ||
+        ctx.removals?.some(plan => plan.projectId === id)) return false;
+    for (const map of [ctx.states,ctx.busy,ctx.timers,ctx.errors,ctx.uploadFailures,ctx.conflicts,
+      ctx.titles,ctx.titleSending,ctx.titleFlight,ctx.titleErrors,ctx.revMeta,ctx.revMetaSending,
+      ctx.revMetaFlight,ctx.revMetaErrors,ctx.resSending,ctx.folderSending,ctx.resFlight,ctx.folderFlight,
+      ctx.resErrors,ctx.folderErrors]) {
+      for (const key of map.keys()) if (JSON.parse(key)[0] === id) return false;
+    }
+    return true;
+  }
+
+  async function isPurelyLocalProject(id,docs = rows().filter(row => row.projectId === id)) {
+    const ctx = current;
+    return !!(id && host.db() && localCandidate(ctx,id,docs) &&
+      !await hasProjectRecords(host.db(),id) && localCandidate(ctx,id,docs));
+  }
+
+  async function removeLocalProject(ctx,options) {
+    const {projectId,rows} = options;
+    const check = () => {
+      if (!host.canWrite() || !localCandidate(ctx,projectId,rows))
+        throw Object.assign(Error('Состояние проекта изменилось. Проверь проект и повтори удаление.'),{userMessage:true});
+    };
+    // Reserve before yielding. Operations already writing a link are also
+    // caught by the cloud store checks in the deletion transaction.
+    check();
+    localRemovals.add(projectId);
+    try {
+      await withExclusiveLock(options,async () => {
+        const result = await changeStorage({...options,scope:{},db:host.db(),check,localOnly:true,
+          localProject:host.projectList().find(p => p.id === projectId)});
+        host.removed(result);
+        if (ctx) {
+          ctx.catalog.delete(projectId);
+          clearProjectContextMaps(ctx,projectId,result.plan.ids,'project');
+        }
+      });
+    } finally { localRemovals.delete(projectId); }
+  }
+
   async function executeRemoval(options) {
     const ctx = current;
     const {projectId,mode,queued} = options;
@@ -1173,6 +1224,14 @@ export function workspaceSync(manager,host,editor,update) {
     if (ctx?.foreign.has(projectId)) throw Object.assign(Error(scopeWarning),{code:'foreign_account',userMessage:true});
     if ([...targets].some(id => editor.sessionFor(ctx,projectId,id)) || isProjectHistoryBusy(projectId,scopeIds)) {
       throw Object.assign(Error('Закрой выбранные документы и дождись завершения операции истории.'),{code:'unfinished_operation',userMessage:true});
+    }
+
+    if (mode === 'project' && !plan && !options.metaId && !options.completeRemoteRemoval) {
+      // A local confirmation must never become permission to trash a new Drive copy.
+      const local = options.confirmedLocal ?? await isPurelyLocalProject(projectId,options.rows);
+      if (localRemovals.has(projectId) || resources.active(projectId))
+        throw Object.assign(Error('Дождись завершения операции над проектом.'),{userMessage:true});
+      if (local) return removeLocalProject(ctx,options);
     }
 
     const waitIncompatible = async () => {
@@ -1365,7 +1424,7 @@ export function workspaceSync(manager,host,editor,update) {
       }
     }
   }
-  return {stageDeletes,remove,cancelQueuedRemoval,discardUnstartedRemoval,inspectIncompleteRemoval,reconfirmRemoval,isPurelyLocalDoc,removalState:plan => removalStatuses.get(planStatusKey(plan)) || null,rows,lookup,projects,rename:titles.rename,decorate:titles.decorate,titleFor:titles.titleFor,
+  return {stageDeletes,remove,cancelQueuedRemoval,discardUnstartedRemoval,inspectIncompleteRemoval,reconfirmRemoval,isPurelyLocalDoc,isPurelyLocalProject,removalState:plan => removalStatuses.get(planStatusKey(plan)) || null,rows,lookup,projects,rename:titles.rename,decorate:titles.decorate,titleFor:titles.titleFor,
     async editorTitle(doc,session,previous) {
       const ctx = current;
       if (!ctx || !previous || doc.type === 'card' && !doc.hasCustomName) return;
@@ -1395,7 +1454,10 @@ export function workspaceSync(manager,host,editor,update) {
     setHistoryBusy,isHistoryBusy,
     preferences:() => devicePreferences(host.db()),
     deviceOnlyIds:id => deviceOnlyIds(host.db(),id),
-    checkDeletion:(id,docs) => checkProjectRemoval(host.db(),current || {},id,host.projectList().find(p => p.id === id),docs),
+    async checkDeletion(id,docs) {
+      await checkProjectRemoval(host.db(),current || {},id,host.projectList().find(p => p.id === id),docs);
+      return isPurelyLocalProject(id,docs);
+    },
     retryDraft:row => { current?.uploadFailures.delete(row.key); return enqueue(current,row,true); },
     disconnect(id) { if (id === choice.accountId) select(''); },
     protect:doc => !!current?.states.get(keyOf(doc))?.linked,

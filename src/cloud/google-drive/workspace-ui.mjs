@@ -517,6 +517,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     const remoteHint = ctx?.removalHints?.get(selected.id);
     const blocked = ctx?.metaErrors.has(selected.id) || ctx?.projects.get(selected.id)?.metaError || host.unsettled(selected.id) || rows.some(r => multi.active(r.key) || r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud);
     const online = ctx?.projects.has(selected.id) || cloud;
+    let confirmedLocal = false;
     const title = node('h2','Удалить проект?');
     title.id = 'ws-question';
     const cancel = button('close','Отмена',() => deletion.close());
@@ -525,6 +526,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       if (ctx === sync.context) void remove({
         mode:'project',
         projectId:selected.id,
+        confirmedLocal,
         metaId,
         rows,
         title:selected.name,
@@ -550,7 +552,8 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     deletion.showModal();
     cancel.focus();
     if (blocked || online && !sync.online) return;
-    sync.checkDeletion(selected.id,rows).then(() => {
+    sync.checkDeletion(selected.id,rows).then(localOnly => {
+      confirmedLocal = localOnly && !online && !remoteHint;
       if (ctx !== sync.context) { deletion.close(); return; }
       warning.textContent = remoteHint
         ? 'На другом устройстве остались незавершённые данные проекта ('+remoteHint.remainingDocs+'). Нажми «Завершить удаление».'

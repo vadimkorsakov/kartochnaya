@@ -1,4 +1,4 @@
-const { test, expect, openHome } = require('./helpers');
+const { test, expect, openHome, records } = require('./helpers');
 const { join } = require('node:path');
 const { mkdirSync } = require('node:fs');
 
@@ -634,4 +634,106 @@ test('C6.2.1 • quick reconnect, non-blocking sync & resilient removal queue (d
   } finally {
     await mobile.close();
   }
+});
+
+for (const empty of [false, true]) test('C6.2.4 • delete '+(empty ? 'empty' : 'default')+' project while large Drive catalog is blocked', async ({ browser }) => {
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const { CLOUD_APP } = await import('../src/cloud/google-drive/documents.mjs');
+  const { FOLDER_MIME } = await import('../src/cloud/google-drive/transport.mjs');
+  const drive = mockDrive();
+  for (let i = 0; i < 250; i++) {
+    const id = 'folder-' + i;
+    drive.files.set(id, { id, name: 'Drive ' + i, mimeType: FOLDER_MIME,
+      appProperties: { app: CLOUD_APP, kind: 'project-root', projId: 'remote-' + i } });
+  }
+  const dev = await createDevice(browser, drive);
+  const { page } = dev;
+  const gate = Promise.withResolvers();
+  let blocked = false;
+  const requests = [];
+  await page.route('https://www.googleapis.com/**', async route => {
+    const url = new URL(route.request().url());
+    requests.push(url.pathname);
+    if (url.pathname === '/drive/v3/files' && route.request().method() === 'GET') {
+      blocked = true;
+      await gate.promise;
+      blocked = false;
+    }
+    await route.fallback();
+  });
+  const local = page.locator('#projectChooser .project-choice', { hasText: 'Мой проект' });
+  try {
+    await expect(local).toHaveCount(1);
+    if (empty) {
+      await local.click();
+      page.once('dialog', dialog => dialog.accept());
+      await page.click('.project-card .ws-more');
+      await page.click('#workspaceMenu [data-projectact="delete"]');
+      await expect.poll(async () => (await records(page, 'docs')).length).toBe(0);
+    }
+    await dev.connect({ auto: false });
+    await expect.poll(() => blocked).toBe(true);
+    await local.click();
+    await page.click('#projectDeleteBtn');
+    const accept = page.locator('#workspaceDelete .ws-danger');
+    await expect(accept).toBeEnabled();
+    const before = requests.length;
+    const start = Date.now();
+    await accept.click();
+    await expect(local).toHaveCount(0);
+    console.log(empty ? 'Empty' : 'Default', 'project removal (ms)', Date.now() - start);
+    expect(blocked).toBe(true);
+    expect(requests.slice(before)).toEqual([]);
+    gate.resolve();
+    await expect(page.locator('#projectChooser .project-choice', { hasText: 'Drive 249' })).toHaveCount(1);
+    await openHome(page);
+    await expect(local).toHaveCount(0);
+    expect(await records(page, 'projects')).toEqual([]);
+  } finally {
+    gate.resolve();
+    await dev.close();
+  }
+});
+
+test('C6.2.4 • offline deletion clears local tabs, nested resources and current project across reload', async ({ browser }) => {
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  const dev = await createDevice(browser, drive);
+  const { page } = dev;
+  try {
+    await page.locator('#projectChooser .project-choice', { hasText: 'Мой проект' }).click();
+    for (const title of ['Один', 'Два']) {
+      await page.click('#createTemplateBtn');
+      await page.fill('#newDocTitle', title);
+      await page.click('#confirmNewDoc');
+      await page.click('#documentTabsHome');
+    }
+    await page.click('.project-tabs [data-filter="resource"]');
+    for (const name of ['Архив', 'Вложенная']) {
+      page.once('dialog', dialog => dialog.accept(name));
+      await page.click('#resourceNewFolder');
+      await card(page, name).locator('.resource-folder-preview').click();
+    }
+    await page.setInputFiles('#resourceInput', {
+      name: 'local.png', mimeType: 'image/png', buffer: await generatePngBuffer(page),
+    });
+    await expect(card(page, 'local.png')).toBeVisible();
+    const [project] = await records(page, 'projects');
+    expect(project.resourceFolders).toHaveLength(2);
+    expect(project.resources).toHaveLength(1);
+    expect((await records(page, 'docs')).map(d => d.title)).toEqual(expect.arrayContaining(['Один', 'Два']));
+    await expect(page.locator('.document-tab[data-tab-id]')).toHaveCount(2);
+    await page.click('#projectDeleteBtn');
+    await page.click('#workspaceDelete .ws-danger');
+    await expect(page.locator('#projectChooser')).not.toContainText('Мой проект');
+    await expect(page.locator('.document-tab[data-tab-id]')).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('kartochnaya_current_project'))).toBeNull();
+    expect(await records(page, 'docs')).toEqual([]);
+    expect(await records(page, 'projects')).toEqual([]);
+    await page.reload();
+    await expect(page.locator('#createProjectBtn')).toBeVisible();
+    expect(await records(page, 'projects')).toEqual([]);
+    expect(await records(page, 'docs')).toEqual([]);
+    expect(drive.calls).toEqual([]);
+  } finally { await dev.close(); }
 });

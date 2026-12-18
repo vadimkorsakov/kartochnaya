@@ -37,6 +37,11 @@ async function inspectDevice(db,plan,sharedKeys,{resuming = false} = {}) {
   const local = new Map(plan.locals), linked = new Set();
   const heads = new Map(plan.heads.map(r => [r.docId,r]));
   const read = (name,fn) => runStoreRequest(db,name,'readonly',fn);
+  if (plan.mode === 'project' && plan.projectDigest) {
+    const projects = await read('cloud_projects',s => s.getAllKeys());
+    if (projects.some(([c,a,p]) => p === pid && (c !== client || a !== account)))
+      stop('Для удаления проекта выбери исходный аккаунт Drive.',{code:'foreign_account'});
+  }
   const keys = sharedKeys || await read(store,s => s.getAllKeys());
   for (const [c,a,p,tag,id] of keys) {
     if (p !== pid) continue;
@@ -472,12 +477,33 @@ async function executeDrive(op,plan,resuming) {
   }
 }
 
-async function commitDevice(db,plan,check) {
+// Project IDs occupy the same key position across every client and account.
+// Unknown namespaces also disqualify the local shortcut.
+const projectStores = ['cloud_projects','cloud_catalog',store];
+const containsProject = (keys,id) => keys.some(key => key[2] === id);
+
+export async function hasProjectRecords(db,id) {
+  const keys = await Promise.all(projectStores.map(name =>
+    runStoreRequest(db,name,'readonly',table => table.getAllKeys())));
+  return keys.some(list => containsProject(list,id));
+}
+
+async function commitDevice(db,plan,check,localOnly = false) {
   const prefix = scoped(plan), {projectId,mode,clientId,accountId} = plan;
   const whole = mode === 'project';
   await runStoreTransaction(db,['projects','docs',store,'cloud_projects','cloud_catalog','cloud_thumbs'],'readwrite',access => {
     check();
     const docs = access('docs'), cloud = access(store);
+    if (localOnly) {
+      // Serialize the last check with linked writes and folder reservations.
+      // Abort rolls back both the project and every queued document delete.
+      for (const name of projectStores) {
+        const request = access(name).getAllKeys();
+        request.onsuccess = () => {
+          if (containsProject(request.result,projectId)) docs.transaction.abort();
+        };
+      }
+    }
     if (mode !== 'detach') for (const [id] of plan.locals) docs.delete(id);
     if (whole && plan.projectDigest) {
       const projects = access('projects');
@@ -571,7 +597,7 @@ export async function releaseTicket(db,plan) {
 // Called under the editor's exclusive workspace lock, after its save FIFO and
 // the account upload queue drain. No Drive mutation before the durable plan.
 export async function changeStorage({db,scope,remote,check,limits,verifyImage,mode,projectId,folderId,metaId,
-  rows,localProject,title,resume,materialize,completeRemoteRemoval,expectedRemainingDocIds}) {
+  rows,localProject,title,resume,materialize,completeRemoteRemoval,expectedRemainingDocIds,localOnly = false}) {
   check();
   const plan = resume ? structuredClone(resume) :
     makePlan({mode,projectId,folderId,metaId,title,rows,localProject,completeRemoteRemoval,expectedRemainingDocIds},scope);
@@ -585,6 +611,11 @@ export async function changeStorage({db,scope,remote,check,limits,verifyImage,mo
   if (!resume && mode === 'detach' && !plan.heads.length) stop();
   if (!resume && rows.some(r => r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud))
     stop('Сначала заверши синхронизацию и проверь версии документов.',{code:'unsaved_local_changes'});
+  if (localOnly) {
+    if (mode !== 'project' || resume || !localProject || plan.accountId || folderId || metaId ||
+        plan.heads.length || plan.locals.length !== rows.length || completeRemoteRemoval) stop();
+    return commitDevice(db,plan,check,true);
+  }
   if (!plan.markerId && (plan.heads.length || mode === 'project' && folderId)) {
     const {files,previous,existingStopId} = await remote(op => inventory(op,plan));
     if (mode === 'device' || mode === 'detach') {

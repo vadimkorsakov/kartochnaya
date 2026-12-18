@@ -955,17 +955,27 @@ test('C6.2.3 • desktop & multi-project All Projects safety: navigation, projec
     await expect(p2.locator('#projectChooser button.project-choice', { hasText: 'Проект Бета' })).toBeVisible();
     await expect(p2.locator('#projectChooser button.project-choice.active')).toContainText('Все проекты');
 
-    // Open Resources in "Все проекты" mode: folder navigation + refresh preservation
+    // Open Resources in "Все проекты" mode: resolve whichever cloud project is first (UUID-ordered)
+    const firstChipName = (await p2.locator('#projectChooser button.project-choice .project-choice-name').nth(1).innerText()).trim();
+    const firstIsAlpha = firstChipName === 'Проект Альфа';
+    expect(firstIsAlpha || firstChipName === 'Проект Бета').toBe(true);
+    const firstProj = firstIsAlpha
+      ? { name: 'Проект Альфа', folder: 'Альфа-папка', asset: 'alpha.png' }
+      : { name: 'Проект Бета', folder: 'Бета-папка', asset: 'beta.png' };
+    const otherProj = firstIsAlpha
+      ? { name: 'Проект Бета', folder: 'Бета-папка', asset: 'beta.png' }
+      : { name: 'Проект Альфа', folder: 'Альфа-папка', asset: 'alpha.png' };
+
     await p2.click('.project-tabs [data-filter="resource"]');
-    await expect(card(p2, 'Альфа-папка')).toBeVisible({ timeout: 15_000 });
-    await card(p2, 'Альфа-папка').locator('.resource-folder-preview').click();
-    await expect(p2.locator('#resourceBreadcrumbs')).toContainText('Альфа-папка');
-    await expect(card(p2, 'alpha.png')).toBeVisible();
+    await expect(card(p2, firstProj.folder)).toBeVisible({ timeout: 15_000 });
+    await card(p2, firstProj.folder).locator('.resource-folder-preview').click();
+    await expect(p2.locator('#resourceBreadcrumbs')).toContainText(firstProj.folder);
+    await expect(card(p2, firstProj.asset)).toBeVisible();
     await p2.click('#workspaceRefresh');
     await expect(p2.locator('#workspaceRefresh')).toBeEnabled({ timeout: 15_000 });
-    await expect(p2.locator('#resourceBreadcrumbs')).toContainText('Альфа-папка');
+    await expect(p2.locator('#resourceBreadcrumbs')).toContainText(firstProj.folder);
 
-    // Multi-project All Projects safety: createFolder & upload must NOT mutate first project when no single project is selected
+    // Multi-project All Projects safety: createFolder & upload must NOT mutate any project when no single project is selected
     let promptSeen = false;
     const onDialog = d => { promptSeen = true; d.dismiss(); };
     p2.on('dialog', onDialog);
@@ -977,19 +987,21 @@ test('C6.2.3 • desktop & multi-project All Projects safety: navigation, projec
     await p2.locator('#resourceInput').setInputFiles([{ name: 'extra.png', mimeType: 'image/png', buffer: extraPng }]);
     await expect(card(p2, 'extra.png')).toHaveCount(0);
 
-    // Switch explicitly to "Проект Бета" -> folder resets to root & navigates cleanly, then switch to "Проект Альфа"
-    await p2.locator('#projectChooser button.project-choice', { hasText: 'Проект Бета' }).click();
+    // Switch explicitly to the other project -> folder resets to root & navigates cleanly, then switch back to the first project
+    await p2.locator('#projectChooser button.project-choice', { hasText: otherProj.name }).click();
     await p2.click('.project-tabs [data-filter="resource"]');
-    await expect(p2.locator('#resourceBreadcrumbs')).not.toContainText('Альфа-папка');
-    await expect(card(p2, 'Бета-папка')).toBeVisible();
-    await card(p2, 'Бета-папка').locator('.resource-folder-preview').click();
-    await expect(p2.locator('#resourceBreadcrumbs')).toContainText('Бета-папка');
-    await expect(card(p2, 'beta.png')).toBeVisible();
+    await expect(p2.locator('#resourceBreadcrumbs')).not.toContainText(firstProj.folder);
+    await expect(card(p2, otherProj.folder)).toBeVisible();
+    await expect(card(p2, 'extra.png')).toHaveCount(0);
+    await card(p2, otherProj.folder).locator('.resource-folder-preview').click();
+    await expect(p2.locator('#resourceBreadcrumbs')).toContainText(otherProj.folder);
+    await expect(card(p2, otherProj.asset)).toBeVisible();
 
-    await p2.locator('#projectChooser button.project-choice', { hasText: 'Проект Альфа' }).click();
+    await p2.locator('#projectChooser button.project-choice', { hasText: firstProj.name }).click();
     await p2.click('.project-tabs [data-filter="resource"]');
-    await expect(p2.locator('#resourceBreadcrumbs')).not.toContainText('Бета-папка');
-    await expect(card(p2, 'Альфа-папка')).toBeVisible();
+    await expect(p2.locator('#resourceBreadcrumbs')).not.toContainText(otherProj.folder);
+    await expect(card(p2, firstProj.folder)).toBeVisible();
+    await expect(card(p2, 'extra.png')).toHaveCount(0);
   } catch (e) {
     err = e;
     throw e;

@@ -1,4 +1,4 @@
-const { test, expect, openHome, canvasPoint } = require('./helpers');
+const { test, expect, openHome, records, canvasPoint } = require('./helpers');
 const { join } = require('node:path');
 const { mkdirSync, readFileSync } = require('node:fs');
 
@@ -78,12 +78,14 @@ async function createDevice(browser, drive, {
   };
 }
 
-async function createNamedProject(page, name) {
+async function createDefaultProject(page) {
   const beforeCount = await page.locator('#projectChooser button.project-choice').count();
   await page.click('#createProjectBtn');
   await expect(page.locator('#projectChooser button.project-choice')).toHaveCount(beforeCount + 1, { timeout: 10_000 });
-  const newChip = page.locator('#projectChooser button.project-choice', { hasText: /^Проект \d+/ }).last();
-  await newChip.click();
+  await page.locator('#projectChooser button.project-choice', { hasText: /^Проект \d+$/ }).click();
+}
+
+async function renameActiveProject(page, name) {
   await page.click('#projectRenameBtn');
   const input = page.locator('input.rename-project');
   await expect(input).toBeVisible();
@@ -91,6 +93,50 @@ async function createNamedProject(page, name) {
   await input.press('Enter');
   await expect(page.locator('#activeProjectName')).toHaveText(name);
 }
+
+function driveProjectName(drive, projectId) {
+  const files = [...drive.files.values()].filter(f => !f.trashed && f.appProperties?.projId === projectId);
+  const revisions = files.filter(f => f.appProperties.kind === 'project-meta');
+  const parents = new Set(revisions.map(f => f.appProperties.parent));
+  const head = revisions.find(f => !parents.has(f.id));
+  if (head) return JSON.parse(Buffer.from(drive.media.get(head.id)).toString()).name;
+  return files.find(f => f.appProperties.kind === 'project-root')?.name;
+}
+
+async function createNamedProject(page, drive, name) {
+  await createDefaultProject(page);
+  await renameActiveProject(page, name);
+  const project = (await records(page, 'projects')).find(p => p.name === name);
+  // A fast rename can already be in the root. Otherwise wait for the metadata revision.
+  await expect.poll(() => driveProjectName(drive, project.id), { timeout: 15_000 }).toBe(name);
+}
+
+test('C6.2 • rename during first project upload publishes the new name', async ({ browser }) => {
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  const device = await createDevice(browser, drive);
+  const { page } = device;
+  const release = Promise.withResolvers();
+  const request = drive.request.bind(drive);
+  drive.request = async (url, options) => {
+    const response = await request(url, options);
+    if (options.method === 'POST' && JSON.parse(options.body).appProperties?.kind === 'project-root')
+      await release.promise;
+    return response;
+  };
+  try {
+    await device.connect();
+    await createDefaultProject(page);
+    const root = () => [...drive.files.values()].find(f => f.appProperties?.kind === 'project-root');
+    await expect.poll(() => root()?.name).toBe('Проект 1');
+    await renameActiveProject(page, 'Новое имя');
+    release.resolve();
+    await expect.poll(() => driveProjectName(drive, root().appProperties.projId)).toBe('Новое имя');
+  } finally {
+    release.resolve();
+    await device.close();
+  }
+});
 
 async function captureC62(page, dir, name, { resetScroll = false } = {}) {
   if (!dir) return;
@@ -167,7 +213,7 @@ test('C6.2 • desktop 2-device resource sync, folders, fonts, dedup, editor laz
     await dev1.connect({ auto: true, autoResources: false });
 
     // 1. Create project "Коллекция Осень" and switch to Resources tab
-    await createNamedProject(page1, 'Коллекция Осень');
+    await createNamedProject(page1, drive, 'Коллекция Осень');
     await page1.click('.project-tabs [data-filter="resource"]');
 
     // Create nested folder tree: "Брендинг" -> "Логотипы"
@@ -386,7 +432,7 @@ test('C6.2 • desktop 2-device resource sync, folders, fonts, dedup, editor laz
 
     // Step 11: Add duplicate blob in second project -> Drive blob count does NOT increase for same bytes
     const blobsBeforeDedup = [...drive.files.values()].filter(f => f.appProperties?.kind === 'asset-blob' && !f.trashed).length;
-    await createNamedProject(page1, 'Второй каталог');
+    await createNamedProject(page1, drive, 'Второй каталог');
     await page1.click('.project-tabs [data-filter="resource"]');
     await page1.locator('#resourceInput').setInputFiles([{ name: 'Копия обложки.png', mimeType: 'image/png', buffer: posterPng }]);
     await expect(card(page1, 'Копия обложки.png')).toBeVisible();
@@ -441,7 +487,7 @@ test('C6.2 • mobile viewports 360px & 390px: zero horizontal overflow, resourc
     // Seed cloud project + resources + custom font from desktop
     const pd = devDesktop.page;
     await devDesktop.connect({ auto: true, autoResources: true });
-    await createNamedProject(pd, 'Мобильный каталог');
+    await createNamedProject(pd, drive, 'Мобильный каталог');
     const img1 = await generatePngBuffer(pd, { width: 300, height: 300, palette: ['#2c3e50', '#3498db'], title: 'CARD', badge: 'HD' });
     const img2 = await generatePngBuffer(pd, { width: 300, height: 300, palette: ['#6d214f', '#f8efba'], title: 'HERO', badge: 'PROMO', motif: 'logo' });
     await pd.click('.project-tabs [data-filter="resource"]');
@@ -518,7 +564,7 @@ test('C6.2.2 • mobile touch (isMobile+hasTouch 360/390): folder tap, decoded c
   try {
     const pd = devDesktop.page;
     await devDesktop.connect({ auto: true, autoResources: true });
-    await createNamedProject(pd, 'Каталог Смартфон');
+    await createNamedProject(pd, drive, 'Каталог Смартфон');
     await pd.click('.project-tabs [data-filter="resource"]');
 
     // Create folder "Коллекция" -> nested "Иконки"
@@ -762,7 +808,7 @@ test('C6.2.3 • mobile All Projects mode (isMobile+hasTouch): folder tap, conte
   try {
     const pd = devDesktop.page;
     await devDesktop.connect({ auto: true, autoResources: true });
-    await createNamedProject(pd, 'Туман');
+    await createNamedProject(pd, drive, 'Туман');
     await pd.click('.project-tabs [data-filter="resource"]');
 
     // Folder "Логотипы" -> nested "Монограммы" + resources
@@ -923,7 +969,7 @@ test('C6.2.3 • desktop & multi-project All Projects safety: navigation, projec
     const betaPng = await generatePngBuffer(p1, { width: 220, height: 220, palette: ['#7f4f24', '#b08968'], title: 'BETA', badge: 'B' });
     const extraPng = await generatePngBuffer(p1, { width: 200, height: 200, palette: ['#3a0ca3', '#7209b7'], title: 'EXTRA', badge: 'X' });
 
-    await createNamedProject(p1, 'Проект Альфа');
+    await createNamedProject(p1, drive, 'Проект Альфа');
     await p1.click('.project-tabs [data-filter="resource"]');
     p1.once('dialog', d => d.accept('Альфа-папка'));
     await p1.click('#resourceNewFolder');
@@ -932,7 +978,7 @@ test('C6.2.3 • desktop & multi-project All Projects safety: navigation, projec
     await p1.locator('#resourceInput').setInputFiles([{ name: 'alpha.png', mimeType: 'image/png', buffer: alphaPng }]);
     await expect(card(p1, 'alpha.png').locator('.ws-status')).toHaveAttribute('title', /устройстве и в облаке/i, { timeout: 15_000 });
 
-    await createNamedProject(p1, 'Проект Бета');
+    await createNamedProject(p1, drive, 'Проект Бета');
     await p1.click('.project-tabs [data-filter="resource"]');
     p1.once('dialog', d => d.accept('Бета-папка'));
     await p1.click('#resourceNewFolder');

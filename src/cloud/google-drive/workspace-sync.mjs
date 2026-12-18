@@ -196,7 +196,17 @@ export function workspaceSync(manager,host,editor,update) {
   }
   async function editMetadata(local,prior) {
     const ctx = current;
-    if (!ctx || ctx.foreign.has(local.id) || !ctx.projects.has(local.id)) return false;
+    if (!ctx || ctx.foreign.has(local.id)) return false;
+    if (!ctx.projects.has(local.id)) {
+      // The first linked upload may already have reserved the old folder name.
+      // Journal the edit now so enqueue can publish it once the project exists.
+      const uploading = host.localDocs().some(doc => {
+        if (doc.projectId !== local.id) return false;
+        const state = ctx.states.get(keyOf(doc));
+        return state?.linked && state.dirty && !state.base?.revisionId;
+      });
+      if (!uploading) return false;
+    }
     await ctx.library.editMetadata(local,prior);
     Object.assign(prior,local);
     void syncMetadata(ctx,[local.id]).then(() => { if (ctx === current) update(); });

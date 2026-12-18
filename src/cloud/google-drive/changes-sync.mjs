@@ -115,6 +115,11 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
     mode: 'full',
     changedProjects,
     changedDocs,
+    changedResourceProjects: new Set(changedProjects),
+    changedFolderProjects: new Set(changedProjects),
+    changedFonts: true,
+    changedBlobs: true,
+    needResourceRoots: false,
     stoppingProjects,
     changeCount: changedDocs.size,
     hasChanges: true,
@@ -123,7 +128,7 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
   };
 }
 
-function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles, changedRevMeta) {
+function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles, changedRevMeta, resourceEvents) {
   const folderEvents = [];
   const docGroups = new Map();
   const stopEvents = [];
@@ -153,6 +158,26 @@ function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles, cha
         changedRevMeta.add(projId);
         continue;
       }
+      if (kind === 'res-meta' && validId(projId)) {
+        resourceEvents.resourceProjects.add(projId);
+        continue;
+      }
+      if (kind === 'folder-meta' && validId(projId)) {
+        resourceEvents.folderProjects.add(projId);
+        continue;
+      }
+      if (kind === 'font-meta') {
+        resourceEvents.fontsChanged = true;
+        continue;
+      }
+      if (kind === 'asset-blob' || kind === 'font-blob') {
+        resourceEvents.blobsChanged = true;
+        continue;
+      }
+      if (file?.mimeType === FOLDER_MIME && ['assets-root', 'asset-thumbs-dir', 'fonts-root'].includes(kind)) {
+        resourceEvents.needResourceRoots = true;
+        continue;
+      }
       if (kind === 'project-meta' && validId(projId)) {
         folderEvents.push({fileId,removed,kind,projId});
         continue;
@@ -173,7 +198,7 @@ function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles, cha
         addDocEvent(projId, p.docId, { fileId, removed, file });
         continue;
       }
-      if (kind === 'doc-thumb') {
+      if (kind === 'doc-thumb' || kind === 'asset-thumb') {
         // Thumbnails are loaded lazily on visible tiles, never eagerly during catalog sync.
         continue;
       }
@@ -219,6 +244,13 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
   // not turn a committed cursor into an acknowledgement of that work.
   const reconcileProjects = new Set(initial.reconcileProjects || []);
   const changedTitles = new Set(), changedRevMeta = new Set(), removedFiles = new Set();
+  const resourceEvents = {
+    resourceProjects: new Set(),
+    folderProjects: new Set(),
+    fontsChanged: false,
+    blobsChanged: false,
+    needResourceRoots: false,
+  };
   let needFolders = !!initial.needFolders;
   let pageId;
   let changeCount = 0;
@@ -232,7 +264,9 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
       const nextToken = meta?.nextPageToken || meta?.newStartPageToken;
       if (!nextToken) throw Error('Нет следующего токена Drive');
 
-      const { folderEvents, docGroups, stopEvents, unknownRemovedIds } = classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles, changedRevMeta);
+      const { folderEvents, docGroups, stopEvents, unknownRemovedIds } = classifyPage(
+        pageChanges, stopsMap, projectStopsMap, changedTitles, changedRevMeta, resourceEvents,
+      );
       for (const id of unknownRemovedIds) removedFiles.add(id);
       const now = Date.now();
       lastSyncAt = now;
@@ -567,11 +601,18 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
 
   return {
     mode: 'incremental', changedTitles, changedRevMeta, removedFiles,
+    changedResourceProjects: resourceEvents.resourceProjects,
+    changedFolderProjects: resourceEvents.folderProjects,
+    changedFonts: resourceEvents.fontsChanged,
+    changedBlobs: resourceEvents.blobsChanged,
+    needResourceRoots: resourceEvents.needResourceRoots,
     changedProjects,
     changedDocs,
     stoppingProjects,
     changeCount,
-    hasChanges: changedProjects.size > 0 || changedDocs.size > 0 || needFolders || reconcileProjects.size > 0 || changedRevMeta.size > 0,
+    hasChanges: changedProjects.size > 0 || changedDocs.size > 0 || needFolders || reconcileProjects.size > 0 ||
+      changedRevMeta.size > 0 || resourceEvents.resourceProjects.size > 0 ||
+      resourceEvents.folderProjects.size > 0 || resourceEvents.fontsChanged,
     invalidProjects,
     lastSyncAt,
   };

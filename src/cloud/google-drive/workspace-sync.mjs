@@ -1,9 +1,11 @@
 import { titleSync } from './title-sync.mjs';
 import { revisionMetaSync } from './revision-meta-sync.mjs';
+import { resourceSync } from './resource-sync.mjs';
+import { fontSync } from './font-sync.mjs';
 import { buildRevisionTimeline } from './revision-history.mjs';
 import { restoreHistoricalVersion, copyHistoricalVersion } from './revision-restore.mjs';
 import { prepareCloudPreviewResources, substituteCloudFonts } from './editor-session.mjs';
-import { changeStorage, checkProjectRemoval, registerDeletes, releaseTicket } from './lifecycle.mjs';
+import { changeStorage, checkProjectRemoval, hasProjectRecords, registerDeletes, releaseTicket } from './lifecycle.mjs';
 import { createCloudLibrary } from './library.mjs';
 import { signature, writeLinked, protectsOriginal, deviceOnlyIds, devicePreferences } from './linked-local.mjs';
 import { collectConflictVersions, resolveConflict } from './conflicts.mjs';
@@ -11,7 +13,7 @@ import { reserveRevision, saveRevision } from './documents.mjs';
 import { keyFor, unifiedRows, unifiedProjects } from './unified-model.mjs';
 import { advice } from './library-feedback.mjs';
 import { packDocumentPackage, shapeSections } from '../package.mjs';
-import { runStoreTransaction } from '../../storage/indexeddb.mjs';
+import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { isSystemFont } from '../../render/system-fonts.mjs';
 
 const preference = 'kartochnaya-drive-workspace-v1';
@@ -27,10 +29,82 @@ export function workspaceSync(manager,host,editor,update) {
   const keyOf = doc => keyFor(doc.projectId,doc.id);
   const projects = () => unifiedProjects(host.projectList(),current);
   const scopeWarning = 'Проект связан с другим аккаунтом Drive. Выбери исходный аккаунт для синхронизации.';
+  const removalStatuses = new Map();
+  const cancelledTickets = new Set();
+  let exclusiveQueue = Promise.resolve();
+  function withExclusiveLock(options, fn) {
+    const task = exclusiveQueue.then(() => host.exclusive(options, fn));
+    exclusiveQueue = task.catch(() => {});
+    return task;
+  }
+  const planStatusKey = plan => (plan?.projectId || '') + ':' + (plan?.ticket || plan?.mode || '');
+  function setRemovalStatus(ctx, plan, state, message = '') {
+    if (!plan) return;
+    const key = planStatusKey(plan);
+    if (!state) removalStatuses.delete(key);
+    else removalStatuses.set(key, { state, message, updatedAt: Date.now() });
+    if (ctx === current) update();
+  }
+  async function persistPlanQueueState(plan, fields) {
+    const db = host.db();
+    if (!db || !plan?.clientId || !plan?.accountId || !plan?.projectId) return;
+    Object.assign(plan, fields);
+    const slotId = plan.ticket ? plan.ids?.[0] : '';
+    const key = [plan.clientId, plan.accountId, plan.projectId, ['removal'], slotId];
+    await runStoreTransaction(db, ['cloud_docs'], 'readwrite', access => {
+      const table = access('cloud_docs');
+      const req = table.get(key);
+      req.onsuccess = () => {
+        if (!req.result) return;
+        table.put({ ...req.result, value: { ...req.result.value, ...fields } });
+      };
+    }).catch(() => {});
+  }
+  async function isPurelyLocalDoc(projectId, docId) {
+    const db = host.db();
+    if (!db || !projectId || !docId) return false;
+    const ctx = current;
+    const key = keyFor(projectId, docId);
+    if (ctx && (ctx.states.has(key) || ctx.titles.has(key) ||
+        ctx.catalog.get(projectId)?.some(r => r.docId === docId && !r.deleted) ||
+        ctx.removals?.some(p => p.projectId === projectId && p.ids?.includes(docId)))) {
+      return false;
+    }
+    const cloudTags = new Set(['state', 'outbox', 'draft', 'removal', 'title', 'rev-meta', 'restore', 'history-copy']);
+    const docsKeys = await runStoreRequest(db, 'cloud_docs', 'readonly', s => s.getAllKeys());
+    for (const [c, a, p, tag, id] of docsKeys) {
+      if (p !== projectId) continue;
+      if (Array.isArray(tag)) {
+        if (cloudTags.has(tag[0]) && (tag[1] === docId || id === docId || (!tag[1] && !id))) return false;
+      } else if (id === docId || tag === docId) {
+        return false;
+      }
+    }
+    const catKeys = await runStoreRequest(db, 'cloud_catalog', 'readonly', s => s.getAllKeys());
+    for (const k of catKeys) {
+      if (k[2] === projectId && k[3] === docId) {
+        const rec = await runStoreRequest(db, 'cloud_catalog', 'readonly', s => s.get(k));
+        if (rec && !rec.deleted) return false;
+      }
+    }
+    return true;
+  }
+  function resumeQueuedRemovals(ctx) {
+    if (!ctx || ctx !== current || !connected(ctx) || !ctx.removals?.length) return;
+    for (const plan of ctx.removals) {
+      if (!plan.queued || plan.markerId) continue;
+      if (plan.queueState === 'needs-confirm' || plan.queueState === 'error') continue;
+      const st = removalStatuses.get(planStatusKey(plan))?.state;
+      if (st === 'waiting-op' || st === 'checking' || st === 'running') continue;
+      void remove({ ...plan, resume: plan, queued: true }).catch(() => {});
+    }
+  }
   const initializing = new WeakMap();
   function materializeProject(project) {
     const ctx = current;
-    if (!ctx || !host.canWrite() || ctx.removing || !projects().includes(project))
+    const removingThisProject = ctx?.removingProjectId === project?.id ||
+      ctx?.removals?.some(p => p.scope === 'project' && p.projectId === project?.id && p.mode === 'delete');
+    if (!ctx || !host.canWrite() || removingThisProject || !projects().includes(project))
       throw Error('Проект недоступен. Проверь подключение Google Drive.');
     if (initializing.has(project)) return initializing.get(project);
     const task = ctx.library.materializeProject(project).finally(() => initializing.delete(project));
@@ -61,9 +135,12 @@ export function workspaceSync(manager,host,editor,update) {
     const local = host.localDocs().find(d=>d.id === docId && d.projectId === projectId);
     return unifiedRows(local ? [local] : [],current,[indexes.get(versions)?.get(docId) || []])[0];
   }
-  const connected = ctx => !!ctx && ctx === current && navigator.onLine && ctx.library.connected();
+  const connected = ctx => !!ctx && ctx === current && globalThis.navigator?.onLine !== false && ctx.library.connected();
   const titles = titleSync({host,editor,connected,rows,lookup,update,current:() => current});
   const revMeta = revisionMetaSync({host,connected,lookup,update,current:() => current});
+  const localRemovals = new Set();
+  const resources = resourceSync({host,connected,update,current:() => current,localRemovals});
+  const fonts = fontSync({host,connected,update,current:() => current});
   const activeHistory = new Map();
   const historyKey = (p,d,r) => JSON.stringify([p,d,r]);
   const setHistoryBusy = (p,d,r,on) => {
@@ -120,7 +197,17 @@ export function workspaceSync(manager,host,editor,update) {
   }
   async function editMetadata(local,prior) {
     const ctx = current;
-    if (!ctx || ctx.foreign.has(local.id) || !ctx.projects.has(local.id)) return false;
+    if (!ctx || ctx.foreign.has(local.id)) return false;
+    if (!ctx.projects.has(local.id)) {
+      // The first linked upload may already have reserved the old folder name.
+      // Journal the edit now so enqueue can publish it once the project exists.
+      const uploading = host.localDocs().some(doc => {
+        if (doc.projectId !== local.id) return false;
+        const state = ctx.states.get(keyOf(doc));
+        return state?.linked && state.dirty && !state.base?.revisionId;
+      });
+      if (!uploading) return false;
+    }
     await ctx.library.editMetadata(local,prior);
     Object.assign(prior,local);
     void syncMetadata(ctx,[local.id]).then(() => { if (ctx === current) update(); });
@@ -144,23 +231,33 @@ export function workspaceSync(manager,host,editor,update) {
     }, pollDelay(ctx));
   }
 
-  function select(accountId,auto = false) {
+  function select(accountId,auto = false,extras = {}) {
     const clientId = manager.view().clientId;
     if (accountId && !manager.get(accountId)) return;
-    try { localStorage.setItem(preference,JSON.stringify({clientId,accountId,auto})); }
+    const autoResources = extras.autoResources !== undefined ? !!extras.autoResources : !!choice.autoResources;
+    const autoFonts = extras.autoFonts !== undefined ? !!extras.autoFonts : !!choice.autoFonts;
+    try { localStorage.setItem(preference,JSON.stringify({clientId,accountId,auto,autoResources,autoFonts})); }
     catch { host.notify('Не удалось сохранить выбор аккаунта.'); return; }
-    choice = {clientId,accountId,auto};
+    choice = {clientId,accountId,auto,autoResources,autoFonts};
     changed();
+  }
+  function setAutoResources(enabled) {
+    select(choice.accountId || '',choice.auto === true,{autoResources:!!enabled});
+  }
+  function setAutoFonts(enabled) {
+    select(choice.accountId || '',choice.auto === true,{autoFonts:!!enabled});
   }
   function changed() {
     if (!ready) return;
-    const {clientId,accountId,auto} = choice;
+    const {clientId,accountId,auto,autoResources,autoFonts} = choice;
     const account = host.db() && clientId && clientId === manager.view().clientId && manager.get(accountId);
     if (current && !account && accountId) choice = {};
     if (current && (account !== current.account || clientId !== current.clientId)) {
       current.controller.abort();
       clearTimeout(current.titleTimer);
       clearTimeout(current.revMetaTimer);
+      clearTimeout(current.resQueueTimer);
+      clearTimeout(current.fontQueueTimer);
       stopPoll(current);
       for (const timer of current.timers.values()) clearTimeout(timer);
       current = null;
@@ -174,6 +271,10 @@ export function workspaceSync(manager,host,editor,update) {
       current = {account,clientId,accountId,library,controller,projects:new Map(),views:new Map(),catalog:new Map(),
         titles:new Map(),titleSending:new Set(),titleFlight:new Map(),titleErrors:new Map(),titleWrites:0,
         revMeta:new Map(),revMetaSending:new Set(),revMetaFlight:new Map(),revMetaErrors:new Map(),revMetaWrites:0,
+        resMeta:new Map(),folderMeta:new Map(),resOptOut:new Map(),cachedAssetShas:new Set(),
+        resSending:new Set(),resFlight:new Map(),resErrors:new Map(),folderSending:new Set(),folderFlight:new Map(),folderErrors:new Map(),
+        fontMeta:new Map(),fontOptOut:new Set(),cachedFontShas:new Set(),pinnedFontShas:new Set(),loadedCloudFonts:new Map(),
+        fontSending:new Set(),fontFlight:new Map(),fontErrors:new Map(),
         states:new Map(),conflicts:new Set(),scan:0,errors:new Map(),busy:new Map(),timers:new Map(),
         uploadFailures:new Map(),syncFailures:0,syncPaused:false,bootstrapped:false,lastSyncAt:0,
         stoppingProjects:new Set(),removalHints:new Map(),
@@ -189,6 +290,8 @@ export function workspaceSync(manager,host,editor,update) {
     }
     const ctx = current;
     ctx.auto = auto === true;
+    ctx.autoResources = autoResources === true;
+    ctx.autoFonts = autoFonts === true;
     const online = connected(ctx);
     // The registry keeps the account object when replacing its OAuth session.
     const session = account.session;
@@ -208,13 +311,18 @@ export function workspaceSync(manager,host,editor,update) {
         for (const [key,error] of ctx.titleErrors) if (isTransientError(error)) ctx.titleErrors.delete(key);
         for (const [key,error] of ctx.revMetaErrors) if (isTransientError(error)) ctx.revMetaErrors.delete(key);
         for (const [key,error] of ctx.metaErrors) if (isTransientError(error)) ctx.metaErrors.delete(key);
+        for (const [key,error] of ctx.resErrors || []) if (isTransientError(error)) ctx.resErrors.delete(key);
+        for (const [key,error] of ctx.folderErrors || []) if (isTransientError(error)) ctx.folderErrors.delete(key);
+        for (const [key,error] of ctx.fontErrors || []) if (isTransientError(error)) ctx.fontErrors.delete(key);
       } else {
         ctx.syncPaused = true;
         stopPoll(ctx);
       }
       ctx.online = online;
       if (online) ctx.reloadCache = true;
-      void refresh(online,true);
+      void refresh(online,true).then(() => {
+        if (online && ctx === current && connected(ctx)) resumeQueuedRemovals(ctx);
+      });
     }
     update();
   }
@@ -285,7 +393,19 @@ export function workspaceSync(manager,host,editor,update) {
     // the result of an older IndexedDB read.
     const before = ctx.removals;
     const plans = await ctx.library.removals();
-    if (before === ctx.removals) ctx.removals = plans;
+    if (before === ctx.removals) {
+      ctx.removals = plans;
+      for (const plan of plans) {
+        if (!plan.queued) continue;
+        const key = planStatusKey(plan);
+        if (!removalStatuses.has(key)) {
+          const state = plan.queueState === 'needs-confirm' ? 'needs-confirm'
+            : plan.queueState === 'error' ? 'error'
+            : !connected(ctx) ? 'waiting-auth' : 'queued';
+          removalStatuses.set(key, { state, message: plan.queueMessage || '', updatedAt: Date.now() });
+        }
+      }
+    }
   }
 
   async function loadCachedState(ctx,scan) {
@@ -299,12 +419,14 @@ export function workspaceSync(manager,host,editor,update) {
       if (ctx !== current || scan !== ctx.scan) return false;
       await titles.load(ctx,id);
       await revMeta.load(ctx,id);
+      await resources.load(ctx,id);
       await readProject(ctx,id,false);
       if (!ctx.projects.has(id) && ctx.catalog.get(id)?.some(r => r.cached || r.work)) {
         const prior = cached.find(p => p.projectId === id);
         if (prior) ctx.projects.set(id,prior);
       }
     }
+    await fonts.load(ctx);
     return ctx === current && scan === ctx.scan;
   }
 
@@ -420,6 +542,35 @@ export function workspaceSync(manager,host,editor,update) {
             await revMeta.pull(ctx,revMetaProjects);
             if (ctx === current) update();
           }
+          if (signal.aborted || ctx !== current) return;
+          const resProjects = first || syncResult.mode === 'full'
+            ? [...ctx.projects.keys()]
+            : [...new Set([
+                ...(syncResult.changedResourceProjects || []),
+                ...(syncResult.changedFolderProjects || []),
+                ...[...(ctx.resErrors?.keys() || []), ...(ctx.folderErrors?.keys() || [])].map(k => JSON.parse(k)[0]),
+              ])];
+          if (syncResult.removedFiles?.size) {
+            for (const [pid, map] of ctx.resMeta || []) {
+              for (const st of map.values()) if (st.headIds?.some(id => syncResult.removedFiles.has(id)) && !resProjects.includes(pid)) resProjects.push(pid);
+            }
+            for (const [pid, map] of ctx.folderMeta || []) {
+              for (const st of map.values()) if (st.headIds?.some(id => syncResult.removedFiles.has(id)) && !resProjects.includes(pid)) resProjects.push(pid);
+            }
+          }
+          if (resProjects.length) {
+            await resources.pull(ctx, resProjects);
+            if (ctx === current) update();
+          }
+          if (signal.aborted || ctx !== current) return;
+          let fontRemoved = false;
+          if (syncResult.removedFiles?.size && ctx.fontMeta) {
+            for (const st of ctx.fontMeta.values()) if (st.headIds?.some(id => syncResult.removedFiles.has(id))) { fontRemoved = true; break; }
+          }
+          if (first || syncResult.mode === 'full' || syncResult.changedFonts || fontRemoved || ctx.fontErrors?.size) {
+            await fonts.pull(ctx);
+            if (ctx === current) update();
+          }
           if (ctx !== current || epoch !== ctx.connectionEpoch) return;
           ctx.reloadCache = false;
           ctx.syncedEpoch = epoch;
@@ -446,6 +597,8 @@ export function workspaceSync(manager,host,editor,update) {
           if (resume && epoch === ctx.connectionEpoch && ctx.syncedEpoch === epoch && connected(ctx) && !ctx.syncPaused) {
             titles.schedule(ctx);
             revMeta.schedule(ctx);
+            resources.schedule(ctx);
+            fonts.schedule(ctx);
             const now = Date.now();
             for (const row of rows()) {
               const failInfo = ctx.uploadFailures.get(row.key);
@@ -460,6 +613,8 @@ export function workspaceSync(manager,host,editor,update) {
             const next = ctx.syncQueued;
             ctx.syncQueued = null;
             void refresh(next.remote,next.resume,{forceFull:next.forceFull,quiet:next.quiet});
+          } else if (connected(ctx)) {
+            resumeQueuedRemovals(ctx);
           }
         }
       }
@@ -494,6 +649,7 @@ export function workspaceSync(manager,host,editor,update) {
   }
   async function write(doc,signal,local) {
     const ctx = current, key = keyOf(doc);
+    if (localRemovals.has(doc.projectId)) throw Error('Проект удаляется.');
     const attach = ctx && origins.get(doc.id) === ctx;
     origins.delete(doc.id);
     if (!ctx || (!attach && !ctx.states.get(key)?.linked)) return local();
@@ -593,7 +749,7 @@ export function workspaceSync(manager,host,editor,update) {
     for (const doc of docs) {
       if (ctx !== current || !host.canWrite()) break;
       const key = keyOf(doc);
-      if (ctx.removingKeys?.has(key)) continue;
+      if (ctx.removingKeys?.has(key) || localRemovals.has(doc.projectId)) continue;
       if (ctx.foreign.has(doc.projectId)) { host.notify(scopeWarning); continue; }
       try {
         const state = await writeLinked(host.db(),ctx,doc,{attach:true,explicit,write:false,signal:ctx.controller.signal});
@@ -908,14 +1064,14 @@ export function workspaceSync(manager,host,editor,update) {
 
     return openSession ? openSession.withLock(exec) : exec(null);
   }
-  async function stageDeletes(rows,active) {
+  async function stageDeletes(rows,active, { queued = false } = {}) {
     const ctx = current;
     const tickets = new Map();
     if (!ctx) return tickets;
     for (const projectId of new Set(rows.map(r=>r.projectId))) {
       const group = rows.filter(r=>r.projectId === projectId);
       try {
-        await host.exclusive({mode:'delete',projectId,rows:group},async () => {
+        await withExclusiveLock({mode:'delete',projectId,rows:group},async () => {
           if (ctx !== current || ctx.foreign.has(projectId) || group.some(r => {
             const now = lookup(projectId,r.docId);
             return !now || now.pending || now.busy || now.attention || now.outdated || now.linked && !now.cloud ||
@@ -923,8 +1079,13 @@ export function workspaceSync(manager,host,editor,update) {
               now.title !== r.title || now.titleState?.version !== r.titleState?.version ||
               editor.sessionFor(ctx,projectId,r.docId) || ctx.titleSending.has(r.key);
           })) throw Object.assign(Error('Документы изменились. Проверь версии и повтори удаление.'),{userMessage:true});
-          const plans = await registerDeletes(host.db(),ctx,group,ctx.projects.get(projectId)?.folderId);
-          for (const plan of plans) active.add(plan.ticket);
+          const plans = await registerDeletes(host.db(),ctx,group,ctx.projects.get(projectId)?.folderId, { queued });
+          for (const plan of plans) {
+            active.add(plan.ticket);
+            if (queued) {
+              setRemovalStatus(ctx, plan, !connected(ctx) ? 'waiting-auth' : ctx.syncInFlight || ctx.removing ? 'waiting-op' : 'queued');
+            }
+          }
           ctx.removals = [...(ctx.removals || []),...plans];
           plans.forEach((plan,i)=>tickets.set(group[i].key,plan));
           update();
@@ -946,8 +1107,11 @@ export function workspaceSync(manager,host,editor,update) {
           remainingDocs: error.remainingDocs || 0,
         });
       }
-      if (options.resume?.ticket) {
+      const keepQueued = !!(options.queued && options.resume?.ticket && !options.resume?.markerId &&
+        ['auth_expired','auth_required','offline','cloud_versions_changed','plan_stale_unstarted','metadata_changed','unexpected_remote_files'].includes(error?.code));
+      if (options.resume?.ticket && !keepQueued) {
         await releaseTicket(host.db(),options.resume);
+        setRemovalStatus(ctx, options.resume, null);
         if (ctx === current) { await loadRemovals(ctx).catch(() => {}); update(); }
       }
       throw error;
@@ -973,6 +1137,15 @@ export function workspaceSync(manager,host,editor,update) {
       if (ctx.revMeta) for (const rk of [...ctx.revMeta.keys()]) {
         try { if (JSON.parse(rk)[0] === projectId) { ctx.revMeta.delete(rk); ctx.revMetaErrors?.delete(rk); } } catch {}
       }
+      ctx.resMeta?.delete(projectId);
+      ctx.folderMeta?.delete(projectId);
+      ctx.resOptOut?.delete(projectId);
+      for (const map of [ctx.resErrors,ctx.folderErrors]) {
+        if (!map) continue;
+        for (const rk of [...map.keys()]) {
+          try { if (JSON.parse(rk)[0] === projectId) map.delete(rk); } catch {}
+        }
+      }
       return;
     }
     for (const id of ids) {
@@ -988,80 +1161,221 @@ export function workspaceSync(manager,host,editor,update) {
       for (const map of [ctx.titleErrors,ctx.states,ctx.errors,ctx.busy,ctx.timers,ctx.conflicts,ctx.uploadFailures]) map.delete(key);
     }
   }
+  function localCandidate(ctx,id,docs) {
+    if (ctx !== current || !host.projectList().some(p => p.id === id) || resources.active(id) ||
+        isProjectHistoryBusy(id) || docs.some(r => r.projectId !== id || !r.local || r.cloud || r.remote ||
+          r.linked || r.pending || r.busy || r.attention || r.outdated || origins.has(r.docId) ||
+          editor.sessionFor(ctx,id,r.docId))) return false;
+    if (!ctx) return true;
+    if (ctx.projects.has(id) || ctx.views.has(id) || ctx.catalog.get(id)?.length || ctx.foreign.has(id) ||
+        ctx.metaPending.has(id) || ctx.metaErrors.has(id) || ctx.projectEnsurePromises?.has(id) ||
+        ctx.resMeta.get(id)?.size || ctx.folderMeta.get(id)?.size || ctx.resOptOut.get(id)?.size ||
+        ctx.stoppingProjects.has(id) || ctx.removalHints.has(id) || ctx.removingProjectId === id ||
+        ctx.removals?.some(plan => plan.projectId === id)) return false;
+    for (const map of [ctx.states,ctx.busy,ctx.timers,ctx.errors,ctx.uploadFailures,ctx.conflicts,
+      ctx.titles,ctx.titleSending,ctx.titleFlight,ctx.titleErrors,ctx.revMeta,ctx.revMetaSending,
+      ctx.revMetaFlight,ctx.revMetaErrors,ctx.resSending,ctx.folderSending,ctx.resFlight,ctx.folderFlight,
+      ctx.resErrors,ctx.folderErrors]) {
+      for (const key of map.keys()) if (JSON.parse(key)[0] === id) return false;
+    }
+    return true;
+  }
+
+  async function isPurelyLocalProject(id,docs = rows().filter(row => row.projectId === id)) {
+    const ctx = current;
+    return !!(id && host.db() && localCandidate(ctx,id,docs) &&
+      !await hasProjectRecords(host.db(),id) && localCandidate(ctx,id,docs));
+  }
+
+  async function removeLocalProject(ctx,options) {
+    const {projectId,rows} = options;
+    const check = () => {
+      if (!host.canWrite() || !localCandidate(ctx,projectId,rows))
+        throw Object.assign(Error('Состояние проекта изменилось. Проверь проект и повтори удаление.'),{userMessage:true});
+    };
+    // Reserve before yielding. Operations already writing a link are also
+    // caught by the cloud store checks in the deletion transaction.
+    check();
+    localRemovals.add(projectId);
+    try {
+      await withExclusiveLock(options,async () => {
+        const result = await changeStorage({...options,scope:{},db:host.db(),check,localOnly:true,
+          localProject:host.projectList().find(p => p.id === projectId)});
+        host.removed(result);
+        if (ctx) {
+          ctx.catalog.delete(projectId);
+          clearProjectContextMaps(ctx,projectId,result.plan.ids,'project');
+        }
+      });
+    } finally { localRemovals.delete(projectId); }
+  }
+
   async function executeRemoval(options) {
     const ctx = current;
-    const {projectId,mode} = options;
-    const targets = new Set(options.resume?.ids || options.rows?.map(r => r.docId) || []);
+    const {projectId,mode,queued} = options;
+    const plan = options.resume || null;
+    const ticket = plan?.ticket || '';
+    if (ticket && cancelledTickets.has(ticket)) {
+      cancelledTickets.delete(ticket);
+      return null;
+    }
+    const targets = new Set(plan?.ids || options.rows?.map(r => r.docId) || []);
     const scopeIds = mode === 'project' ? null : targets;
-    if (ctx?.loading || ctx?.removing ||
-        titles.hasSending(ctx,projectId,scopeIds) ||
-        revMeta.hasSending(ctx,projectId,scopeIds) ||
-        isProjectHistoryBusy(projectId,scopeIds) ||
-        [...targets].some(id => {
-          const key = keyFor(projectId,id);
-          return editor.sessionFor(ctx,projectId,id) || ctx?.busy.has(key) || ctx?.titleSending.has(key);
-        }))
-      throw Object.assign(Error('Закрой выбранные документы и дождись завершения синхронизации.'),{code:'unfinished_operation',userMessage:true});
     if (ctx?.foreign.has(projectId)) throw Object.assign(Error(scopeWarning),{code:'foreign_account',userMessage:true});
-    let project = ctx?.projects.get(projectId);
-    if (ctx) {
-      if (ctx.titleTimer) { clearTimeout(ctx.titleTimer); ctx.titleTimer = null; }
-      if (ctx.revMetaTimer) { clearTimeout(ctx.revMetaTimer); ctx.revMetaTimer = null; }
-      ctx.scanController?.abort();
-      ctx.removingKeys = new Set([...targets].map(id=>keyFor(projectId,id)));
-      ctx.removing = true;
-      ctx.scan++;
-      stopPoll(ctx);
+    if ([...targets].some(id => editor.sessionFor(ctx,projectId,id)) || isProjectHistoryBusy(projectId,scopeIds)) {
+      throw Object.assign(Error('Закрой выбранные документы и дождись завершения операции истории.'),{code:'unfinished_operation',userMessage:true});
     }
-    if (ctx && (mode === 'device' || mode === 'detach')) {
-      for (const key of ctx.removingKeys) ctx.busy.set(key,'Проверяем копии…');
-      update();
+
+    if (mode === 'project' && !plan && !options.metaId && !options.completeRemoteRemoval) {
+      // A local confirmation must never become permission to trash a new Drive copy.
+      const local = options.confirmedLocal ?? await isPurelyLocalProject(projectId,options.rows);
+      if (localRemovals.has(projectId) || resources.active(projectId))
+        throw Object.assign(Error('Дождись завершения операции над проектом.'),{userMessage:true});
+      if (local) return removeLocalProject(ctx,options);
     }
-    try {
-      await host.exclusive({mode,projectId,rows:options.rows || [],resume:options.resume},async () => {
-        await ctx?.queue;
-        await ctx?.metaQueue;
+
+    const waitIncompatible = async () => {
+      if (!ctx) return;
+      if (ctx.syncInFlight || ctx.removing || titles.hasSending(ctx,projectId,scopeIds) ||
+          revMeta.hasSending(ctx,projectId,scopeIds) || (mode === 'project' && resources.hasSending(ctx,projectId))) {
+        if (plan) setRemovalStatus(ctx, plan, 'waiting-op');
+        if (ctx.syncInFlight) await ctx.syncInFlight.catch(() => {});
+        await ctx.queue;
+        await ctx.metaQueue;
         await titles.waitIdle(ctx,projectId,scopeIds);
         await revMeta.waitIdle(ctx,projectId,scopeIds);
-        if (ctx !== current || !host.canWrite()) throw Error('Аккаунт изменился');
-        if (ctx && !project) project = (await ctx.library.cachedProjects()).find(p => p.projectId === projectId);
-        const args = {...options,folderId:project?.folderId,
-          localProject:host.projectList().find(p => p.id === projectId),
-          materialize:(data,detach,check) => host.materialize(data,project,detach,check)};
-        const result = ctx ? await ctx.library.changeStorage(args) :
-          await changeStorage({...args,scope:{},check:() => { if (current) throw Error(); },db:host.db()});
-        host.removed(result);
-        if (!ctx) return;
-        ctx.catalog.delete(projectId);
-        clearProjectContextMaps(ctx,projectId,result.plan.ids,mode);
-      });
-    } finally {
+        if (mode === 'project') await resources.waitIdle(ctx,projectId);
+      }
+    };
+
+    const runStep = async () => {
+      if (ticket && cancelledTickets.has(ticket)) {
+        cancelledTickets.delete(ticket);
+        return null;
+      }
+      if (ctx && ctx !== current) throw Error('Аккаунт изменился');
+      await waitIncompatible();
+      if (ticket && cancelledTickets.has(ticket)) {
+        cancelledTickets.delete(ticket);
+        return null;
+      }
+      if (ctx && !connected(ctx)) {
+        if (queued && plan && !plan.markerId) {
+          await persistPlanQueueState(plan, { queued: true, queueState: 'waiting-auth', queueMessage: '' });
+          setRemovalStatus(ctx, plan, 'waiting-auth');
+        }
+        throw Object.assign(Error('Ожидает подключения Google Drive.'), { code: 'auth_required', userMessage: true });
+      }
+      if (!queued && (ctx?.loading || ctx?.removing ||
+          titles.hasSending(ctx,projectId,scopeIds) ||
+          revMeta.hasSending(ctx,projectId,scopeIds) ||
+          (mode === 'project' && resources.hasSending(ctx,projectId)) ||
+          [...targets].some(id => {
+            const key = keyFor(projectId,id);
+            return ctx?.busy.has(key) || ctx?.titleSending.has(key);
+          }))) {
+        throw Object.assign(Error('Закрой выбранные документы и дождись завершения синхронизации.'),{code:'unfinished_operation',userMessage:true});
+      }
+      let project = ctx?.projects.get(projectId);
       if (ctx) {
-        if (ctx.removingKeys) for (const key of ctx.removingKeys) ctx.busy.delete(key);
-        ctx.removing = false;
-        ctx.removingKeys = null;
+        if (ctx.titleTimer) { clearTimeout(ctx.titleTimer); ctx.titleTimer = null; }
+        if (ctx.revMetaTimer) { clearTimeout(ctx.revMetaTimer); ctx.revMetaTimer = null; }
+        if (mode === 'project' && ctx.resQueueTimer) { clearTimeout(ctx.resQueueTimer); ctx.resQueueTimer = null; }
+        if (mode === 'project') ctx.removingProjectId = projectId;
+        ctx.removingKeys = new Set([...targets].map(id=>keyFor(projectId,id)));
+        ctx.removing = true;
+        stopPoll(ctx);
       }
-      if (ctx === current) {
-        await loadRemovals(ctx).catch(() => {});
-        await refresh(false,true).catch(() => {});
+      if (plan) setRemovalStatus(ctx, plan, 'checking');
+      if (ctx && (mode === 'device' || mode === 'detach')) {
+        for (const key of ctx.removingKeys) ctx.busy.set(key,'Проверяем копии…');
         update();
-        schedulePoll(ctx);
       }
+      try {
+        await withExclusiveLock({mode,projectId,rows:options.rows || [],resume:options.resume},async () => {
+          if (ctx) {
+            await ctx.queue;
+            await ctx.metaQueue;
+            await titles.waitIdle(ctx,projectId,scopeIds);
+            await revMeta.waitIdle(ctx,projectId,scopeIds);
+            if (mode === 'project') await resources.waitIdle(ctx,projectId);
+          }
+          if (ctx !== current || !host.canWrite()) throw Error('Аккаунт изменился');
+          if (ctx && !project) project = (await ctx.library.cachedProjects()).find(p => p.projectId === projectId);
+          if (plan) setRemovalStatus(ctx, plan, 'running');
+          const args = {...options,folderId:project?.folderId,
+            localProject:host.projectList().find(p => p.id === projectId),
+            materialize:(data,detach,check) => host.materialize(data,project,detach,check)};
+          const result = ctx ? await ctx.library.changeStorage(args) :
+            await changeStorage({...args,scope:{},check:() => { if (current) throw Error(); },db:host.db()});
+          host.removed(result);
+          if (plan) setRemovalStatus(ctx, plan, null);
+          if (!ctx) return;
+          ctx.catalog.delete(projectId);
+          clearProjectContextMaps(ctx,projectId,result.plan.ids,mode);
+        });
+      } catch (error) {
+        if (queued && plan && !plan.markerId) {
+          if (['auth_expired','auth_required','offline'].includes(error?.code)) {
+            await persistPlanQueueState(plan, { queued: true, queueState: 'waiting-auth', queueMessage: '' });
+            setRemovalStatus(ctx, plan, 'waiting-auth');
+          } else if (['cloud_versions_changed','plan_stale_unstarted','metadata_changed','unexpected_remote_files'].includes(error?.code)) {
+            await persistPlanQueueState(plan, { queued: true, queueState: 'needs-confirm', queueMessage: advice(error) });
+            setRemovalStatus(ctx, plan, 'needs-confirm', advice(error));
+          } else {
+            setRemovalStatus(ctx, plan, 'error', advice(error));
+          }
+        }
+        throw error;
+      } finally {
+        if (ctx) {
+          if (ctx.removingKeys) for (const key of ctx.removingKeys) ctx.busy.delete(key);
+          ctx.removingProjectId = null;
+          ctx.removing = false;
+          ctx.removingKeys = null;
+        }
+        if (ctx === current) {
+          await loadRemovals(ctx).catch(() => {});
+          await refresh(false,true).catch(() => {});
+          update();
+          schedulePoll(ctx);
+        }
+      }
+    };
+
+    if (ctx) {
+      const next = (ctx.removalQueue || Promise.resolve()).then(runStep);
+      ctx.removalQueue = next.catch(() => {});
+      return next;
     }
+    return runStep();
+  }
+  async function cancelQueuedRemoval(plan) {
+    const ctx = current;
+    if (!ctx || !plan || plan.markerId) throw Object.assign(Error('Удаление уже началось в Google Drive — отменить его нельзя.'), { userMessage: true });
+    if (plan.ticket) cancelledTickets.add(plan.ticket);
+    await releaseTicket(host.db(), plan);
+    setRemovalStatus(ctx, plan, null);
+    ctx.removals = (ctx.removals || []).filter(p => p.ticket !== plan.ticket);
+    await loadRemovals(ctx).catch(() => {});
+    update();
   }
   async function discardUnstartedRemoval(plan) {
     const ctx = current;
-    if (!ctx || ctx.loading || ctx.removing) throw Object.assign(Error('Дождись завершения текущей операции.'),{userMessage:true});
+    if (!ctx || ctx.removing) throw Object.assign(Error('Дождись завершения текущей операции.'),{userMessage:true});
     ctx.removing = true;
     stopPoll(ctx);
     try {
-      await host.exclusive({mode:plan.mode,projectId:plan.projectId,rows:[],resume:plan},async () => {
+      await withExclusiveLock({mode:plan.mode,projectId:plan.projectId,rows:[],resume:plan},async () => {
+        if (ctx.syncInFlight) await ctx.syncInFlight.catch(() => {});
         await ctx.queue;
         await ctx.metaQueue;
         await titles.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
         await revMeta.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
+        if (plan.mode === 'project') await resources.waitIdle(ctx,plan.projectId);
         if (ctx !== current || !host.canWrite()) throw Error('Аккаунт изменился');
         await ctx.library.discardUnstartedRemoval(plan);
+        setRemovalStatus(ctx, plan, null);
       });
     } finally {
       ctx.removing = false;
@@ -1080,18 +1394,21 @@ export function workspaceSync(manager,host,editor,update) {
   }
   async function reconfirmRemoval(plan,expectedExtraIds = []) {
     const ctx = current;
-    if (!ctx || ctx.loading || ctx.removing) throw Object.assign(Error('Дождись завершения текущей операции.'),{userMessage:true});
+    if (!ctx || ctx.removing) throw Object.assign(Error('Дождись завершения текущей операции.'),{userMessage:true});
     ctx.removing = true;
     stopPoll(ctx);
     try {
-      await host.exclusive({mode:plan.mode,projectId:plan.projectId,rows:[],resume:plan},async () => {
+      await withExclusiveLock({mode:plan.mode,projectId:plan.projectId,rows:[],resume:plan},async () => {
+        if (ctx.syncInFlight) await ctx.syncInFlight.catch(() => {});
         await ctx.queue;
         await ctx.metaQueue;
         await titles.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
         await revMeta.waitIdle(ctx,plan.projectId,plan.mode === 'project' ? null : new Set(plan.ids || []));
+        if (plan.mode === 'project') await resources.waitIdle(ctx,plan.projectId);
         if (ctx !== current || !host.canWrite()) throw Error('Аккаунт изменился');
         const result = await ctx.library.reconfirmRemoval(plan,expectedExtraIds);
         host.removed(result);
+        setRemovalStatus(ctx, plan, null);
         if (ctx === current) {
           ctx.catalog.delete(plan.projectId);
           clearProjectContextMaps(ctx,plan.projectId,result.plan.ids,plan.mode);
@@ -1107,7 +1424,7 @@ export function workspaceSync(manager,host,editor,update) {
       }
     }
   }
-  return {stageDeletes,remove,discardUnstartedRemoval,inspectIncompleteRemoval,reconfirmRemoval,rows,lookup,projects,rename:titles.rename,decorate:titles.decorate,titleFor:titles.titleFor,
+  return {stageDeletes,remove,cancelQueuedRemoval,discardUnstartedRemoval,inspectIncompleteRemoval,reconfirmRemoval,isPurelyLocalDoc,isPurelyLocalProject,removalState:plan => removalStatuses.get(planStatusKey(plan)) || null,rows,lookup,projects,rename:titles.rename,decorate:titles.decorate,titleFor:titles.titleFor,
     async editorTitle(doc,session,previous) {
       const ctx = current;
       if (!ctx || !previous || doc.type === 'card' && !doc.hasCustomName) return;
@@ -1130,10 +1447,17 @@ export function workspaceSync(manager,host,editor,update) {
     updateRevisionMeta:revMeta.updateMeta,
     retryRevisionMeta:revMeta.retry,
     refreshRevisionMeta:(projectId,docId) => current ? revMeta.pull(current,[projectId],docId) : Promise.resolve(),
+    resources,
+    fonts,
+    setAutoResources,
+    setAutoFonts,
     setHistoryBusy,isHistoryBusy,
     preferences:() => devicePreferences(host.db()),
     deviceOnlyIds:id => deviceOnlyIds(host.db(),id),
-    checkDeletion:(id,docs) => checkProjectRemoval(host.db(),current || {},id,host.projectList().find(p => p.id === id),docs),
+    async checkDeletion(id,docs) {
+      await checkProjectRemoval(host.db(),current || {},id,host.projectList().find(p => p.id === id),docs);
+      return isPurelyLocalProject(id,docs);
+    },
     retryDraft:row => { current?.uploadFailures.delete(row.key); return enqueue(current,row,true); },
     disconnect(id) { if (id === choice.accountId) select(''); },
     protect:doc => !!current?.states.get(keyOf(doc))?.linked,

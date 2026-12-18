@@ -90,12 +90,13 @@ export function mockDrive() {
       if (method === 'PATCH') {
         const f = files.get(id);
         if (!f) return Response.json({}, { status: 404 });
-        Object.assign(f, JSON.parse(body));
+        Object.assign(f, JSON.parse(body), { modifiedTime: new Date().toISOString() });
         recordChange(id, f, !!f.trashed);
         return Response.json(f);
       }
       if (method === 'POST') {
-        const data = { ...JSON.parse(body), ownedByMe: true };
+        const now = new Date().toISOString();
+        const data = { createdTime: now, modifiedTime: now, ...JSON.parse(body), ownedByMe: true };
         if (files.has(data.id)) return Response.json({}, { status: 409 });
         if (!q.has('uploadType')) {
           files.set(data.id, data);
@@ -107,19 +108,26 @@ export function mockDrive() {
       if (method === 'PUT') {
         const key = q.get('upload_id'), file = pending.get(key);
         if (!body.length) return Response.json({ id: key });
-        const stored = { ...file, size: String(body.length), sha256Checksum: sha256Hex(body) };
+        const now = new Date().toISOString();
+        const stored = { createdTime: file?.createdTime || now, modifiedTime: now, ...file, size: String(body.length), sha256Checksum: sha256Hex(body) };
         files.set(key, stored);
         media.set(key, body.slice());
         return Response.json({ id: key });
       }
       if (id === 'files') {
-        const query = q.get('q');
+        const query = q.get('q') || '';
         call.catalog = query.includes('doc-rev');
         const match = [...query.matchAll(/key='([^']+)' and value='([^']+)'/g)];
+        const parentMatch = [...query.matchAll(/'([^']+)' in parents/g)].map(m => m[1]);
+        const kindMatches = match.filter(([, k]) => k === 'kind').map(([, , v]) => v);
+        const multiKind = query.includes(' or ') && kindMatches.length > 1;
+        const otherMatches = match.filter(([, k]) => k !== 'kind');
         const rows = [...files.values()].filter(f => !f.trashed &&
           (!query.includes('mimeType =') || f.mimeType === FOLDER_MIME) &&
+          (!parentMatch.length || parentMatch.some(pid => f.parents?.includes(pid))) &&
           (!call.catalog || ['doc-rev', 'doc-stop', 'project-stop'].includes(f.appProperties?.kind)) &&
-          match.every(([, k, v]) => call.catalog && k === 'kind' || f.appProperties?.[k] === v));
+          (!kindMatches.length || call.catalog || (multiKind ? kindMatches.includes(f.appProperties?.kind) : f.appProperties?.kind === kindMatches[0])) &&
+          otherMatches.every(([, k, v]) => f.appProperties?.[k] === v));
         const start = Number(q.get('pageToken')), end = start + Math.min(drive.pageSize, Number(q.get('pageSize')));
         const json = JSON.stringify({ files: rows.slice(start, end), nextPageToken: end < rows.length ? String(end) : undefined });
         call.bytes = Buffer.byteLength(json);

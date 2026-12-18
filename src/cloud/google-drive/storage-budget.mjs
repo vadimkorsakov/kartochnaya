@@ -1,6 +1,7 @@
 import { runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { canEvictLocalCopy } from './working-copy.mjs';
 import { analyzeRetention } from './history-archive.mjs';
+import { diagnoseSharedBlobs } from './asset-blobs.mjs';
 
 const encode = new TextEncoder();
 const key = JSON.stringify;
@@ -42,7 +43,7 @@ async function walk(db,name,visit,metadataOnly=false) {
           keys.result.forEach((id,index)=>{
             if (rows) visit(id,rows.result[index]);
             else if (name==='docs' || typeof id[3]==='string' && id[4] ||
-                Array.isArray(id[3]) && !['state','title','project'].includes(id[3][0])) visit(id,null);
+                Array.isArray(id[3]) && !['state','title','project','res-state','font-state','asset-blob-index','font-blob-index'].includes(id[3][0])) visit(id,null);
             else {
               const value = table.get(id);
               value.onsuccess = ()=>visit(id,value.result);
@@ -63,7 +64,7 @@ async function walk(db,name,visit,metadataOnly=false) {
   } while (after !== undefined);
 }
 
-export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,blockedHistory=()=>false) {
+export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,blockedHistory=()=>false,blockedResource=()=>false) {
   const sizes = {originals:0,linked:0,offline:0,work:0,queue:0,cache:0,resources:0,fonts:0,thumbs:0,service:0};
   const diagnostics = {orphans:0,unmatchedThumbs:0,operations:0,uploads:0};
   const history = {
@@ -73,6 +74,13 @@ export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,bloc
   };
   const groups = new Map(), linked = new Set(), blockedProjects = new Set(), thumbnails = new Set();
   const activeDocIds = new Set(), activeRows = [], protectedRevKeys = new Set(), activeBaseKeys = new Set(), pendingDocIds = new Set();
+  const assetBlobs = new Map(), deferredMetaAssets = [], assetBlobIndex = new Map(), fontBlobIndex = new Map();
+  const referencedAssetShas = new Set(), pinnedAssetShas = new Set(), pendingAssetShas = new Set();
+  const referencedFontShas = new Set(), pendingFontShas = new Set();
+  const referencedAssetSizes = new Map(), referencedFontSizes = new Map();
+  const activeResourceKeys = new Set(), activeFolderKeys = new Set(), activeFontKeys = new Set();
+  let localResourceBytes = 0, localFontBytes = 0;
+  const localFontShas = new Set(), cloudFontRecords = [];
   const active = (c,a)=>ctx && c===ctx.clientId && a===ctx.accountId;
   function group(c,a,p,d) {
     const id = key([c,a,p,d]);
@@ -104,6 +112,58 @@ export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,bloc
   });
   await walk(db,'cloud_docs',([c,a,p,d,r],row)=>{
     const tag = Array.isArray(d) ? d[0] : '';
+    if (['asset-blob','asset-blob-index','font-blob-index','res-meta','res-state','folder-meta','folder-state','res-local-optout','font-meta','font-state','font-local-optout','resource-roots','dedup-stats'].includes(tag)) {
+      if (tag === 'asset-blob') {
+        const sha = d[1];
+        if (metadataOnly) {
+          deferredMetaAssets.push({c,a,sha});
+          return;
+        }
+        if (row?.value && binary(row.value.bytes)) {
+          const {bytes,...meta} = row.value;
+          sizes.service += recordBytes(meta);
+          const length = bytes.size ?? bytes.byteLength;
+          assetBlobs.set(key([c,a,sha]),{
+            c,a,sha,length,time:row.value.lastAccessedAt || row.value.cachedAt || 0,
+            fileId:row.value.fileId || '',verified:!!(row.value.verified && row.value.byteLength===length),
+          });
+        }
+        return;
+      }
+      if (!metadataOnly && row) sizes.service += recordBytes(row);
+      const val = row?.value;
+      if (tag === 'asset-blob-index' && active(c,a) && val && !val.trashed) {
+        assetBlobIndex.set(key([c,a,val.sha256]),val);
+      } else if (tag === 'font-blob-index' && active(c,a) && val && !val.trashed) {
+        fontBlobIndex.set(key([c,a,val.sha256]),val);
+      } else if (tag === 'res-state' && val) {
+        if (val.pending || val.flight) diagnostics.operations++;
+        if (active(c,a) && val.meta && !val.meta.deleted) {
+          activeResourceKeys.add(key([p,d[1]]));
+          referencedAssetShas.add(val.meta.assetSha);
+          if (val.meta.assetSha && Number(val.meta.size) > 0 && !referencedAssetSizes.has(val.meta.assetSha)) {
+            referencedAssetSizes.set(val.meta.assetSha, Number(val.meta.size));
+          }
+          if (val.meta.thumbId) thumbnails.add(key([c,a,val.meta.thumbId,val.meta.assetSha]));
+          if (val.pinned) pinnedAssetShas.add(val.meta.assetSha);
+          if (val.pending || val.flight) pendingAssetShas.add(val.meta.assetSha);
+        }
+      } else if (tag === 'folder-state' && val) {
+        if (val.pending || val.flight) diagnostics.operations++;
+        if (active(c,a) && val.meta && !val.meta.deleted) activeFolderKeys.add(key([p,d[1]]));
+      } else if (tag === 'font-state' && val) {
+        if (val.pending || val.flight) diagnostics.operations++;
+        if (active(c,a) && val.meta && !val.meta.deleted) {
+          activeFontKeys.add(d[1]);
+          referencedFontShas.add(val.meta.fontSha);
+          if (val.meta.fontSha && Number(val.meta.size) > 0 && !referencedFontSizes.has(val.meta.fontSha)) {
+            referencedFontSizes.set(val.meta.fontSha, Number(val.meta.size));
+          }
+          if (val.pending || val.flight) pendingFontShas.add(val.meta.fontSha);
+        }
+      }
+      return;
+    }
     const g = group(c,a,p,tag ? (d[1] || r) : d);
     if (metadataOnly && !tag && r) {
       const entry = g.rows.get(r);
@@ -180,6 +240,10 @@ export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,bloc
       }
     }
   },metadataOnly);
+  for (const {c,a,sha} of deferredMetaAssets) {
+    const indexed = assetBlobIndex.get(key([c,a,sha]));
+    if (indexed) assetBlobs.set(key([c,a,sha]),{c,a,sha,length:indexed.size||0,time:0,fileId:indexed.fileId||'',verified:true});
+  }
   history.docCount = activeDocIds.size;
   for (const r of activeRows) {
     if (protectedRevKeys.has(key([r.projectId,r.docId,r.revisionId]))) history.protectedCount++;
@@ -198,8 +262,18 @@ export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,bloc
     sizes[linked.has(local)?'linked':'originals'] += recordBytes(doc);
   },metadataOnly);
   if (!metadataOnly) {
-    await walk(db,'projects',(_,{resources,cover,...meta})=>{
-      if (resources?.length) sizes.resources += recordBytes(resources);
+    await walk(db,'projects',(_,proj)=>{
+      const {resources,resourceFolders,cover,...meta} = proj;
+      if (resources?.length) {
+        const rb = recordBytes(resources);
+        sizes.resources += rb;
+        localResourceBytes += rb;
+        for (const r of resources) if (r?.id) activeResourceKeys.add(key([proj.id,r.id]));
+      }
+      if (resourceFolders?.length) {
+        sizes.service += recordBytes(resourceFolders);
+        for (const f of resourceFolders) if (f?.id) activeFolderKeys.add(key([proj.id,f.id]));
+      }
       if (cover) sizes.thumbs += recordBytes(cover);
       sizes.service += recordBytes(meta);
     });
@@ -212,13 +286,84 @@ export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,bloc
       }
       if (!thumbnails.has(key(id))) diagnostics.unmatchedThumbs++;
     });
-    for (const name of ['fonts','cloud_fonts','settings','cloud_projects']) {
+    await walk(db,'fonts',(_,row)=>{
+      const bytes = recordBytes(row);
+      sizes.fonts += bytes;
+      localFontBytes += bytes;
+      if (row?.signature) localFontShas.add(row.signature);
+      if (row?.id) activeFontKeys.add(row.id);
+    });
+    await walk(db,'cloud_fonts',([c,a,sha],row)=>{
+      cloudFontRecords.push({c,a,sha,row});
+    });
+    for (const name of ['settings','cloud_projects']) {
       await walk(db,name,(_,row)=>{
-        sizes[name.endsWith('fonts')?'fonts':row.key==='shapes-v1'?'resources':'service'] += recordBytes(row);
+        sizes[row.key==='shapes-v1'?'resources':'service'] += recordBytes(row);
       });
     }
   }
   const candidates = [], excluded = {};
+  let cacheAssetBytes = 0, protectedAssetBytes = 0, cacheFontBytes = 0, protectedFontBytes = 0;
+  for (const item of assetBlobs.values()) {
+    if (!item.length) continue;
+    if (!active(item.c,item.a)) {
+      sizes.resources += item.length;
+      excluded['Другой или отключённый аккаунт'] = (excluded['Другой или отключённый аккаунт'] || 0) + item.length;
+      continue;
+    }
+    if (pinnedAssetShas.has(item.sha)) {
+      sizes.resources += item.length;
+      protectedAssetBytes += item.length;
+      continue;
+    }
+    if (pendingAssetShas.has(item.sha) || !item.verified) {
+      sizes.resources += item.length;
+      protectedAssetBytes += item.length;
+      excluded['Нужна проверка или отправка'] = (excluded['Нужна проверка или отправка'] || 0) + item.length;
+      continue;
+    }
+    if (blockedResource({kind:'asset-blob',sha256:item.sha})) {
+      sizes.resources += item.length;
+      protectedAssetBytes += item.length;
+      excluded['Ресурс используется'] = (excluded['Ресурс используется'] || 0) + item.length;
+      continue;
+    }
+    sizes.cache += item.length;
+    cacheAssetBytes += item.length;
+    candidates.push({kind:'asset-blob',sha256:item.sha,fileId:item.fileId,bytes:item.length,time:item.time});
+  }
+  for (const {c,a,sha,row} of cloudFontRecords) {
+    if (!row) continue;
+    const {bytes:rawBytes,...meta} = row;
+    if (!metadataOnly) sizes.service += recordBytes(meta);
+    const length = binary(rawBytes) ? (rawBytes.size ?? rawBytes.byteLength) : 0;
+    if (!length) continue;
+    if (!active(c,a)) {
+      sizes.fonts += length;
+      excluded['Другой или отключённый аккаунт'] = (excluded['Другой или отключённый аккаунт'] || 0) + length;
+      continue;
+    }
+    if (row.pinned || localFontShas.has(sha) || pendingFontShas.has(sha)) {
+      sizes.fonts += length;
+      protectedFontBytes += length;
+      continue;
+    }
+    if (!row.verified || row.byteLength !== length) {
+      sizes.fonts += length;
+      protectedFontBytes += length;
+      excluded['Нужна проверка шрифта'] = (excluded['Нужна проверка шрифта'] || 0) + length;
+      continue;
+    }
+    if (blockedResource({kind:'cloud-font',sha256:sha})) {
+      sizes.fonts += length;
+      protectedFontBytes += length;
+      excluded['Шрифт используется'] = (excluded['Шрифт используется'] || 0) + length;
+      continue;
+    }
+    sizes.cache += length;
+    cacheFontBytes += length;
+    candidates.push({kind:'cloud-font',sha256:sha,fileId:row.fileId || '',bytes:length,time:row.lastAccessedAt || row.cachedAt || 0});
+  }
   let processed = 0;
   for (const g of groups.values()) {
     if (++processed%512===0) {
@@ -272,7 +417,54 @@ export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,bloc
   }
   const total = Object.values(sizes).reduce((a,b)=>a+b,0);
   const available = candidates.reduce((n,item)=>n+item.bytes,0);
-  return {sizes,total,available,excluded,candidates,diagnostics,history};
+  const blobDiag = ctx && !metadataOnly
+    ? await diagnoseSharedBlobs(db, ctx, { referencedAssetShas, referencedFontShas })
+    : null;
+  if (blobDiag) {
+    for (const [sha, sz] of referencedAssetSizes) {
+      if (!assetBlobIndex.has(key([ctx.clientId, ctx.accountId, sha]))) {
+        blobDiag.uniqueAssetBlobs += 1;
+        blobDiag.totalUniqueBlobs += 1;
+        blobDiag.knownAssetCloudBytes += sz;
+        blobDiag.knownTotalCloudBytes += sz;
+      }
+    }
+    for (const [sha, sz] of referencedFontSizes) {
+      if (!fontBlobIndex.has(key([ctx.clientId, ctx.accountId, sha]))) {
+        blobDiag.uniqueFontBlobs += 1;
+        blobDiag.totalUniqueBlobs += 1;
+        blobDiag.knownFontCloudBytes += sz;
+        blobDiag.knownTotalCloudBytes += sz;
+      }
+    }
+  }
+  const resourcesSummary = {
+    resourceCount: activeResourceKeys.size,
+    folderCount: activeFolderKeys.size,
+    fontCount: activeFontKeys.size,
+    localBytes: localResourceBytes + localFontBytes,
+    localResourceBytes,
+    localFontBytes,
+    cacheBytes: cacheAssetBytes + cacheFontBytes,
+    cacheAssetBytes,
+    cacheFontBytes,
+    protectedBytes: localResourceBytes + localFontBytes + protectedAssetBytes + protectedFontBytes,
+    protectedAssetBytes,
+    protectedFontBytes,
+    ...(blobDiag || {
+      uniqueAssetBlobs: 0,
+      uniqueFontBlobs: 0,
+      totalUniqueBlobs: 0,
+      totalDuplicateFiles: 0,
+      totalOrphanedBlobs: 0,
+      knownTotalCloudBytes: 0,
+      knownAssetCloudBytes: 0,
+      knownFontCloudBytes: 0,
+      avoidedUploadBytes: 0,
+      avoidedUploadCount: 0,
+    }),
+  };
+  return {sizes,total,available,excluded,candidates,diagnostics,history,resources:resourcesSummary};
 }
 
 export function lru(candidates) {

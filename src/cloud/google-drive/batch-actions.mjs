@@ -71,7 +71,18 @@ function disclosure(label,entries) {
   return details;
 }
 
-export function installBatchActions({grid,host,sync,editor,operations,details}) {
+const queueStateLabels = {
+  queued: 'В очереди',
+  'waiting-op': 'Ожидает завершения другой операции',
+  'waiting-auth': 'Ожидает подключения Google Drive',
+  checking: 'Проверяем версии',
+  running: 'Выполняется',
+  done: 'Завершено',
+  'needs-confirm': 'Требуется подтверждение',
+  error: 'Ошибка',
+};
+
+export function installBatchActions({grid,host,sync,editor,operations,details,reconnect}) {
   const hub = document.querySelector('#libraryDialog');
   const start = button('Выбрать',() => { selecting = true; paint(); },'ws-select');
   hub.querySelector('.project-tabs').append(start);
@@ -178,17 +189,63 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
     for (const plan of pending) {
       const item = node('article');
       item.append(node('strong',plan.title));
-      if (ctx.removing) item.append(node('p','Проверяем удаление…'));
-      else item.append(node('p','Удаление не завершено'),button('Продолжить удаление',async () => {
-        if (ctx !== sync.context || ctx.removing) return;
-        try {
-          const task = sync.remove({...plan,resume:plan});
+      const qStatus = sync.removalState?.(plan);
+      const state = qStatus?.state || (plan.markerId ? (ctx.removing ? 'running' : 'interrupted') : (!sync.online ? 'waiting-auth' : 'queued'));
+      if (plan.markerId) {
+        if (ctx.removing) item.append(node('p','Проверяем удаление…'));
+        else item.append(node('p','Удаление не завершено'),button('Продолжить удаление',async () => {
+          if (ctx !== sync.context || ctx.removing) return;
+          try {
+            const task = sync.remove({...plan,resume:plan});
+            renderTasks();
+            await task;
+            host.notify('Документ удалён.');
+          } catch (error) { host.notify(advice(error)); }
           renderTasks();
-          await task;
-          host.notify('Документ удалён.');
-        } catch (error) { host.notify(advice(error)); }
-        renderTasks();
-      }));
+        }));
+      } else {
+        const label = queueStateLabels[state] || 'В очереди';
+        item.append(node('p', qStatus?.message ? `${label}: ${qStatus.message}` : label));
+        if (state === 'waiting-auth' && reconnect && navigator.onLine) {
+          item.append(button('Переподключить', () => reconnect()));
+        }
+        if (state === 'needs-confirm') {
+          item.append(button('Проверить и подтвердить', async () => {
+            if (ctx !== sync.context) return;
+            try {
+              if (!confirm(`Версии документа «${plan.title}» изменились в облаке. Проверить актуальную версию и удалить заново?`)) return;
+              await sync.cancelQueuedRemoval(plan);
+              await sync.refresh(true, true);
+              const fresh = sync.lookup(plan.projectId, plan.ids?.[0]);
+              if (!fresh) {
+                host.notify('Документ больше не найден в каталоге.');
+                return;
+              }
+              void deleteOne(fresh, { queued: true });
+            } catch (error) { host.notify(advice(error)); }
+            renderTasks();
+          }));
+        } else if (state === 'error') {
+          item.append(button('Повторить', async () => {
+            if (ctx !== sync.context) return;
+            try {
+              await sync.remove({ ...plan, resume: plan, queued: true });
+              host.notify('Документ удалён.');
+            } catch (error) { host.notify(advice(error)); }
+            renderTasks();
+          }));
+        }
+        if (state !== 'running' && state !== 'checking') {
+          item.append(button('Отменить', async () => {
+            if (ctx !== sync.context) return;
+            try {
+              await sync.cancelQueuedRemoval(plan);
+              host.notify('Удаление из очереди отменено.');
+            } catch (error) { host.notify(advice(error)); }
+            renderTasks();
+          }));
+        }
+      }
       items.push(item);
     }
     for (const job of jobs) {
@@ -216,7 +273,12 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
       }
       if (!job.finished && job.mode !== 'delete') item.append(button('Остановить после текущего',() => { job.cancelled = true; renderTasks(); }));
       else if (job.finished) {
-        if (!job.retried && job.failed.some(f=>!f.partial) && job.context === sync.context) item.append(button('Повторить ошибки',() => {
+        if (!job.retried && job.onRetry && job.failed.length && job.context === sync.context) item.append(button('Повторить ошибки', () => {
+          center.close();
+          job.retried = true;
+          void job.onRetry();
+        }));
+        else if (!job.retried && job.failed.some(f=>!f.partial) && job.context === sync.context) item.append(button('Повторить ошибки',() => {
           center.close();
           const keys = new Set(job.failed.filter(f=>!f.partial).map(f => f.key));
           const retry = sync.rows().filter(r=>keys.has(r.key));
@@ -350,7 +412,8 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
     const oldest = jobs.findLastIndex(j=>j.finished && !j.failed.length);
     if (oldest >= 12) jobs.splice(oldest,1);
     renderTasks();
-    const registration = mode === 'delete' && ctx && sync.stageDeletes(selected.filter(r=>!excluded.has(r.key)),deleting);
+    const queued = !!options?.queued;
+    const registration = mode === 'delete' && ctx && sync.stageDeletes(selected.filter(r=>!excluded.has(r.key)),deleting,{queued});
     queue = queue.then(async () => {
       const tickets = await registration;
       const archive = mode === 'export' && batchArchive(host,options.format,selected,sync.projects());
@@ -363,11 +426,15 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
           const plan = tickets.get(key);
           try {
             if (plan.error) throw plan.error;
-            await sync.remove({...plan,resume:plan});
+            await sync.remove({...plan,resume:plan,queued});
             job.success++;
           } catch (error) {
-            const partial = plan.ticket && ctx.removals?.some(p=>p.ticket === plan.ticket);
-            job.failed.push({key,title,partial,message:advice(error)});
+            if (queued && !plan.markerId && ['auth_expired','auth_required','offline','cloud_versions_changed','plan_stale_unstarted','metadata_changed','unexpected_remote_files'].includes(error?.code)) {
+              job.queued++;
+            } else {
+              const partial = plan.ticket && ctx.removals?.some(p=>p.ticket === plan.ticket);
+              job.failed.push({key,title,partial,message:advice(error)});
+            }
           } finally {
             deleting.delete(plan.ticket);
             renderTasks();
@@ -455,7 +522,7 @@ export function installBatchActions({grid,host,sync,editor,operations,details}) 
       return renderTasks;
     },
     index:row=>visible.findIndex(r=>r.key === row.key),
-    deleteOne:row=>run('delete',[row],{}),
+    deleteOne:(row,opts = {})=>run('delete',[row],opts),
     targets(row) {
       if (selection.has(row.key)) return visible.filter(r=>selection.has(r.key));
       if (selecting) reset();

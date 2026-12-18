@@ -1,6 +1,7 @@
 import { listTitles, checkedTitleFile, titleHeads, applyTitle } from './document-titles.mjs';
 import { listRevisionMeta, checkedRevisionMetaFile } from './revision-metadata.mjs';
 import { listProjectMetadata, checkedMetaFile, metadataHead } from './project-metadata.mjs';
+import { listResMeta, checkedResMetaFile, listFolderMeta, checkedFolderMetaFile } from './resource-metadata.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { signature } from './linked-local.mjs';
 import { scanCatalog, resolveHeads, listProjectThumbs, listFolders, discoverProjects, epochFor } from './catalog.mjs';
@@ -36,6 +37,11 @@ async function inspectDevice(db,plan,sharedKeys,{resuming = false} = {}) {
   const local = new Map(plan.locals), linked = new Set();
   const heads = new Map(plan.heads.map(r => [r.docId,r]));
   const read = (name,fn) => runStoreRequest(db,name,'readonly',fn);
+  if (plan.mode === 'project' && plan.projectDigest) {
+    const projects = await read('cloud_projects',s => s.getAllKeys());
+    if (projects.some(([c,a,p]) => p === pid && (c !== client || a !== account)))
+      stop('Для удаления проекта выбери исходный аккаунт Drive.',{code:'foreign_account'});
+  }
   const keys = sharedKeys || await read(store,s => s.getAllKeys());
   for (const [c,a,p,tag,id] of keys) {
     if (p !== pid) continue;
@@ -80,6 +86,17 @@ async function inspectDevice(db,plan,sharedKeys,{resuming = false} = {}) {
       const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
       if (info?.pending || info?.flight) stop('Сначала заверши сохранение описания версии.',{code:'metadata_changed'});
     }
+    if (type === 'res-state' || type === 'folder-state') {
+      const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
+      if (c !== client || a !== account) {
+        if (info?.pending || info?.flight || info?.conflict)
+          stop('Ресурсы проекта связаны с другим аккаунтом. Проверь его перед удалением.',{code:'foreign_account'});
+      } else if (info?.pending || info?.flight) {
+        stop('Сначала заверши синхронизацию ресурсов и папок проекта.',{code:'unsaved_local_changes'});
+      }
+      continue;
+    }
+    if (type === 'res-meta' || type === 'folder-meta' || type === 'res-local-optout') continue;
     if (type === 'title') {
       const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
       if (info?.pending || info?.conflict) stop('Сначала подтверди название документа.',{code:'metadata_changed'});
@@ -183,6 +200,10 @@ async function inventory(op,plan) {
     for (const group of names.values()) for (const file of group.values()) files.push(checkedTitleFile(project,file));
     const revMetas = await listRevisionMeta(op,projectId);
     for (const group of revMetas.values()) for (const file of group.values()) files.push(checkedRevisionMetaFile(project,file));
+    const resMetas = await listResMeta(op,projectId);
+    for (const group of resMetas.values()) for (const file of group.values()) files.push(checkedResMetaFile(project,file));
+    const folderMetas = await listFolderMeta(op,projectId);
+    for (const group of folderMetas.values()) for (const file of group.values()) files.push(checkedFolderMetaFile(project,file));
     const thumbs = await listProjectThumbs(op,projectId);
 
     if (!rows.length) {
@@ -269,6 +290,10 @@ async function inventory(op,plan) {
     if ((metadataHead(project,infos)?.id || '') !== (plan.metaId || ''))
       stop('Метаданные проекта изменились. Обнови каталог.',{code:'metadata_changed'});
     for (const file of infos?.values() || []) files.push(checkedMetaFile(project,file));
+    const resMetas = await listResMeta(op,projectId);
+    for (const group of resMetas.values()) for (const file of group.values()) files.push(checkedResMetaFile(project,file));
+    const folderMetas = await listFolderMeta(op,projectId);
+    for (const group of folderMetas.values()) for (const file of group.values()) files.push(checkedFolderMetaFile(project,file));
   }
   const thumbs = plan.mode === 'device' ? new Map() : await listProjectThumbs(op,projectId);
   const external = new Set(rows.filter(r => !belongs(plan,r.docId)).flatMap(r => [r.thumbFileId,...r.extraThumbs]));
@@ -402,6 +427,30 @@ async function executeDrive(op,plan,resuming) {
             file.sha256Checksum !== expected.sha) stop();
       }
     }
+    if (whole) {
+      const resMetas = await listResMeta(op,projectId);
+      for (const group of resMetas.values()) for (const file of group.values()) {
+        if (final) stop();
+        const expected = planned.get(file.id);
+        if (!expected) {
+          if (resuming && known) unexpectedStop();
+          stop();
+        }
+        if (expected.kind !== 'res-meta' || expected.resId !== file.appProperties.resId ||
+            expected.sha !== file.appProperties.metaSha || file.sha256Checksum !== expected.sha) stop();
+      }
+      const folderMetas = await listFolderMeta(op,projectId);
+      for (const group of folderMetas.values()) for (const file of group.values()) {
+        if (final) stop();
+        const expected = planned.get(file.id);
+        if (!expected) {
+          if (resuming && known) unexpectedStop();
+          stop();
+        }
+        if (expected.kind !== 'folder-meta' || expected.folderId !== file.appProperties.folderId ||
+            expected.sha !== file.appProperties.metaSha || file.sha256Checksum !== expected.sha) stop();
+      }
+    }
     const thumbs = await listProjectThumbs(op,projectId);
     for (const [id,file] of thumbs) if (belongs(plan,file.appProperties.docId)) {
       if (final) stop();
@@ -428,12 +477,33 @@ async function executeDrive(op,plan,resuming) {
   }
 }
 
-async function commitDevice(db,plan,check) {
+// Project IDs occupy the same key position across every client and account.
+// Unknown namespaces also disqualify the local shortcut.
+const projectStores = ['cloud_projects','cloud_catalog',store];
+const containsProject = (keys,id) => keys.some(key => key[2] === id);
+
+export async function hasProjectRecords(db,id) {
+  const keys = await Promise.all(projectStores.map(name =>
+    runStoreRequest(db,name,'readonly',table => table.getAllKeys())));
+  return keys.some(list => containsProject(list,id));
+}
+
+async function commitDevice(db,plan,check,localOnly = false) {
   const prefix = scoped(plan), {projectId,mode,clientId,accountId} = plan;
   const whole = mode === 'project';
   await runStoreTransaction(db,['projects','docs',store,'cloud_projects','cloud_catalog','cloud_thumbs'],'readwrite',access => {
     check();
     const docs = access('docs'), cloud = access(store);
+    if (localOnly) {
+      // Serialize the last check with linked writes and folder reservations.
+      // Abort rolls back both the project and every queued document delete.
+      for (const name of projectStores) {
+        const request = access(name).getAllKeys();
+        request.onsuccess = () => {
+          if (containsProject(request.result,projectId)) docs.transaction.abort();
+        };
+      }
+    }
     if (mode !== 'detach') for (const [id] of plan.locals) docs.delete(id);
     if (whole && plan.projectDigest) {
       const projects = access('projects');
@@ -446,7 +516,7 @@ async function commitDevice(db,plan,check) {
       // Array keys sort after every string ID. Delete each service namespace
       // explicitly rather than treating [] as an inclusive high sentinel.
       for (const tag of ['state','draft','outbox','local','folders','project','title','historic-title']) cloud.delete(range([...prefix,[tag]]));
-      for (const tag of ['rev-meta','history-cache','restore','history-copy'])
+      for (const tag of ['rev-meta','history-cache','restore','history-copy','res-meta','res-state','folder-meta','folder-state','res-local-optout'])
         cloud.delete(IDBKeyRange.bound([...prefix,[tag]],[...prefix,[tag,[]]],false,true));
       cloud.delete(IDBKeyRange.bound([...prefix,['resolution']],[...prefix,['resolution',[]]]));
       access('cloud_catalog').delete(range(prefix));
@@ -478,6 +548,11 @@ async function commitDevice(db,plan,check) {
   return {plan};
 }
 
+const planSignature = value => {
+  if (!value || typeof value !== 'object') return signature(value);
+  const { queueState, queueMessage, ...rest } = value;
+  return signature(rest);
+};
 function makePlan({mode,projectId,folderId,metaId,title,rows,localProject,completeRemoteRemoval,expectedRemainingDocIds}, {clientId,accountId}) {
   return {mode,projectId,folderId,metaId,title,clientId,accountId,
     ...(completeRemoteRemoval ? {completeRemoteRemoval:true,expectedRemainingDocIds:[...(expectedRemainingDocIds || [])]} : {}),
@@ -495,9 +570,9 @@ export function checkProjectRemoval(db,scope,projectId,localProject,rows) {
 
 // Register a whole selection in one transaction per project. There is no
 // Drive mutation until this ticket is promoted to a complete C4.1 plan.
-export async function registerDeletes(db,scope,rows,folderId) {
+export async function registerDeletes(db,scope,rows,folderId,{queued = false} = {}) {
   const plans = rows.map(row => ({...makePlan({mode:'delete',projectId:row.projectId,
-    rows:[row],title:row.title,folderId},scope),ticket:crypto.randomUUID()}));
+    rows:[row],title:row.title,folderId},scope),ticket:crypto.randomUUID(),...(queued ? {queued:true} : {})}));
   const keys = await runStoreRequest(db,store,'readonly',s=>s.getAllKeys());
   await Promise.all(plans.map(plan=>inspectDevice(db,plan,keys)));
   await runStoreTransaction(db,[store],'readwrite',access => {
@@ -522,20 +597,25 @@ export async function releaseTicket(db,plan) {
 // Called under the editor's exclusive workspace lock, after its save FIFO and
 // the account upload queue drain. No Drive mutation before the durable plan.
 export async function changeStorage({db,scope,remote,check,limits,verifyImage,mode,projectId,folderId,metaId,
-  rows,localProject,title,resume,materialize,completeRemoteRemoval,expectedRemainingDocIds}) {
+  rows,localProject,title,resume,materialize,completeRemoteRemoval,expectedRemainingDocIds,localOnly = false}) {
   check();
   const plan = resume ? structuredClone(resume) :
     makePlan({mode,projectId,folderId,metaId,title,rows,localProject,completeRemoteRemoval,expectedRemainingDocIds},scope);
   if (plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   if (resume) {
     const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-    if (!record || signature(record.value) !== signature(plan)) stop();
+    if (!record || planSignature(record.value) !== planSignature(plan)) stop();
   } else if (mode !== 'project' && rows.length !== 1 || !['detach','delete','device','project'].includes(mode)) stop();
   await inspectDevice(db,plan,undefined,{resuming:!!resume});
   if (!resume && mode === 'device' && !plan.heads.length) stop();
   if (!resume && mode === 'detach' && !plan.heads.length) stop();
   if (!resume && rows.some(r => r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud))
     stop('Сначала заверши синхронизацию и проверь версии документов.',{code:'unsaved_local_changes'});
+  if (localOnly) {
+    if (mode !== 'project' || resume || !localProject || plan.accountId || folderId || metaId ||
+        plan.heads.length || plan.locals.length !== rows.length || completeRemoteRemoval) stop();
+    return commitDevice(db,plan,check,true);
+  }
   if (!plan.markerId && (plan.heads.length || mode === 'project' && folderId)) {
     const {files,previous,existingStopId} = await remote(op => inventory(op,plan));
     if (mode === 'device' || mode === 'detach') {
@@ -595,7 +675,7 @@ export async function discardUnstartedRemoval({db,scope,remote,check,plan}) {
   check();
   if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-  if (!record || signature(record.value) !== signature(plan))
+  if (!record || planSignature(record.value) !== planSignature(plan))
     stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
   if (plan.markerId) {
     await remote(async op => {
@@ -672,7 +752,7 @@ export async function inspectIncompleteRemoval({db,scope,remote,check,plan}) {
   check();
   if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-  if (!record || signature(record.value) !== signature(plan))
+  if (!record || planSignature(record.value) !== planSignature(plan))
     stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
   return remote(op => collectIncompleteFiles(op,plan));
 }
@@ -681,7 +761,7 @@ export async function reconfirmRemoval({db,scope,remote,check,plan,expectedExtra
   check();
   if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-  if (!record || signature(record.value) !== signature(plan))
+  if (!record || planSignature(record.value) !== planSignature(plan))
     stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
   const next = structuredClone(plan);
   const {files,extraFiles} = await remote(op => collectIncompleteFiles(op,next));

@@ -184,7 +184,23 @@ export async function patchMetadata(op, id, data) {
   if (file.id !== id) throw uncertain();
   return file;
 }
+const TRASHABLE_KINDS = new Set([
+  'doc-rev', 'doc-thumb', 'project-meta', 'doc-meta', 'rev-meta',
+  'res-meta', 'folder-meta', 'font-meta',
+]);
+const META_TRASH_KINDS = new Set([
+  'project-meta', 'doc-meta', 'rev-meta', 'res-meta', 'folder-meta', 'font-meta',
+]);
+
+function matchesTrashIdentity(p, expected) {
+  if (p.kind === 'res-meta') return p.projId === expected.projectId && validId(expected.resId) && p.resId === expected.resId;
+  if (p.kind === 'folder-meta') return p.projId === expected.projectId && validId(expected.folderId) && p.folderId === expected.folderId;
+  if (p.kind === 'font-meta') return validId(expected.fontId) && p.fontId === expected.fontId;
+  return p.projId === expected.projectId && p.docId === expected.docId && p.revId === expected.revisionId;
+}
+
 // Only lifecycle operations can trash a verified, individually owned binary.
+// Shared content-addressed blobs (asset-blob, asset-thumb, font-blob) are never trashed here.
 export async function trashBinary(op, expected, { allowMissing = false } = {}) {
   let file;
   try { file = await metadata(op, expected.id); }
@@ -193,13 +209,16 @@ export async function trashBinary(op, expected, { allowMissing = false } = {}) {
     throw error;
   }
   const p = file.appProperties;
+  const expectedShaProp = p?.kind === 'doc-thumb'
+    ? p.thumbSha
+    : META_TRASH_KINDS.has(p?.kind) ? p.metaSha : p?.docSha;
   if (!file.ownedByMe || !expected.sha || file.sha256Checksum !== expected.sha ||
       file.mimeType === FOLDER_MIME || file.mimeType !== expected.mime ||
       file.parents?.length !== 1 || file.parents[0] !== expected.parent ||
       p?.app !== 'karto-cloud-v1' || p.kind !== expected.kind ||
-      !['doc-rev','doc-thumb','project-meta','doc-meta','rev-meta'].includes(p.kind) ||
-      p.projId !== expected.projectId || p.docId !== expected.docId || p.revId !== expected.revisionId ||
-      (p.kind === 'doc-thumb' ? p.thumbSha : ['project-meta','doc-meta','rev-meta'].includes(p.kind) ? p.metaSha : p.docSha) !== expected.sha)
+      !TRASHABLE_KINDS.has(p.kind) ||
+      !matchesTrashIdentity(p, expected) ||
+      expectedShaProp !== expected.sha)
     throw Object.assign(Error('Принадлежность файла Drive не подтверждена. Обнови список и проверь проект.'), {
       code: 'ownership_mismatch',
       userMessage: true,

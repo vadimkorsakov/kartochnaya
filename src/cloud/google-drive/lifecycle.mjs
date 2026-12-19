@@ -1,3 +1,4 @@
+import { discardableUpload } from './unified-model.mjs';
 import { listTitles, checkedTitleFile, titleHeads, applyTitle } from './document-titles.mjs';
 import { listRevisionMeta, checkedRevisionMetaFile } from './revision-metadata.mjs';
 import { listProjectMetadata, checkedMetaFile, metadataHead } from './project-metadata.mjs';
@@ -32,7 +33,7 @@ export async function removals(db,clientId,accountId) {
 
 // Check durable originals as well as C4 drafts, pending C3 creates and links
 // outside the selected account. Never assume that the visible filter is complete.
-async function inspectDevice(db,plan,sharedKeys,{resuming = false} = {}) {
+async function inspectDevice(db,plan,sharedKeys,{resuming = false,discardIds = new Set()} = {}) {
   const [client,account,pid] = scoped(plan);
   const local = new Map(plan.locals), linked = new Set();
   const heads = new Map(plan.heads.map(r => [r.docId,r]));
@@ -117,8 +118,12 @@ async function inspectDevice(db,plan,sharedKeys,{resuming = false} = {}) {
       const baseMismatch = !state || state.base?.revisionId !== base.revisionId ||
         state.base.sourceSha256 !== base.sourceSha256 || state.base.sourceFileId !== base.sourceFileId;
       const localDirty = !!(state?.dirty || state?.pending || (state?.linked && state.digest !== local.get(id)));
-      if (localDirty) stop('На устройстве есть неотправленные правки. Сначала сохрани или синхронизируй изменения.',{code:'unsaved_local_changes'});
-      if (baseMismatch || (!(resuming && plan.markerId) && (state.conflict || state.error)))
+      const discard = (plan.mode === 'delete' || plan.mode === 'project') &&
+        (discardIds.has(id) || resuming && (plan.ticket || plan.markerId)) &&
+        state?.linked && state.dirty && !state.pending && !state.conflict &&
+        local.has(id) && state.digest === local.get(id);
+      if (localDirty && !discard) stop('На устройстве есть неотправленные правки. Сначала сохрани или синхронизируй изменения.',{code:'unsaved_local_changes'});
+      if (baseMismatch || (!(resuming && plan.markerId) && (state.conflict || state.error && !discard)))
         stop('Сначала синхронизируй изменения и проверь версии.',{code:'cloud_versions_changed'});
     }
     if (!type && id && c === client && a === account && !heads.has(tag)) {
@@ -488,6 +493,83 @@ export async function hasProjectRecords(db,id) {
   return keys.some(list => containsProject(list,id));
 }
 
+// A first upload with no outbox has not allocated a Drive revision.
+// Compare every account's keys and discard only matching unstarted links.
+// Keep the original local-only path strict for confirmations made before attach.
+export async function removeUnpublished(db,ctx,rows,project,check) {
+  const pid = rows[0].projectId;
+  const byId = new Map(rows.map(row=>[row.docId,row]));
+  const plan = makePlan({mode:project ? 'project' : 'delete',projectId:pid,rows,localProject:project},ctx);
+  const stores = ['docs',store,'cloud_catalog',...(project ? ['projects','cloud_projects'] : [])];
+  await runStoreTransaction(db,stores,'readwrite',access=>{
+    check();
+    const docs = access('docs'), cloud = access(store);
+    const abort = () => docs.transaction.abort();
+    const keys = cloud.getAllKeys();
+    keys.onsuccess = () => {
+      const expected = new Set(rows.filter(r=>r.linked).map(r=>r.docId));
+      for (const key of keys.result) {
+        const [client,account,p,tag,id] = key;
+        if (p !== pid) continue;
+        const type = Array.isArray(tag) && tag[0];
+        if (!project && !byId.has(type ? tag[1] || id : tag) && !(type === 'removal' && !id)) continue;
+        const row = byId.get(id);
+        if (client !== ctx.clientId || account !== ctx.accountId) return abort();
+        if (type === 'local' && row && !row.linked) {
+          cloud.delete(key);
+          continue;
+        }
+        if (type !== 'state' || !row?.linked) return abort();
+        expected.delete(id);
+        const req = cloud.get(key);
+        req.onsuccess = () => {
+          const state = req.result?.value;
+          if (!state?.linked || !state.dirty || state.conflict || state.pending || state.base?.revisionId !== null ||
+              state.generation !== row.work.generation || state.digest !== signature(row.local)) return abort();
+          cloud.delete(key);
+        };
+      }
+      if (expected.size) abort();
+    };
+    for (const name of project ? ['cloud_catalog','cloud_projects'] : ['cloud_catalog']) {
+      const req = access(name).getAllKeys();
+      req.onsuccess = () => {
+        for (const key of req.result) {
+          if (key[2] !== pid) continue;
+          if (project) return abort();
+          if (!byId.has(key[3])) continue;
+          const entry = access(name).get(key);
+          entry.onsuccess = () => { if (!entry.result?.deleted) abort(); };
+        }
+      };
+    }
+    const seen = new Set();
+    const scan = docs.openCursor(project ? undefined : rows[0].docId);
+    scan.onsuccess = () => {
+      const cursor = scan.result;
+      if (!cursor) {
+        if (seen.size !== byId.size) abort();
+        return;
+      }
+      if (cursor.value.projectId === pid && (project || byId.has(cursor.key))) {
+        const row = byId.get(cursor.key);
+        if (!row?.local || signature(cursor.value) !== signature(row.local)) return abort();
+        seen.add(cursor.key);
+        cursor.delete();
+      }
+      cursor.continue();
+    };
+    if (project) {
+      const req = access('projects').get(pid);
+      req.onsuccess = () => {
+        if (projectSignature(req.result) !== plan.projectDigest) return abort();
+        access('projects').delete(pid);
+      };
+    }
+  });
+  return {plan};
+}
+
 async function commitDevice(db,plan,check,localOnly = false) {
   const prefix = scoped(plan), {projectId,mode,clientId,accountId} = plan;
   const whole = mode === 'project';
@@ -564,8 +646,10 @@ function makePlan({mode,projectId,folderId,metaId,title,rows,localProject,comple
 
 // Preview reads durable state, including work hidden by the account selector.
 // The actual operation always repeats validation under the exclusive lock.
+const confirmedUploads = rows => new Set(rows.filter(discardableUpload).map(r => r.docId));
+
 export function checkProjectRemoval(db,scope,projectId,localProject,rows) {
-  return inspectDevice(db,makePlan({mode:'project',projectId,localProject,rows},scope));
+  return inspectDevice(db,makePlan({mode:'project',projectId,localProject,rows},scope),undefined,{discardIds:confirmedUploads(rows)});
 }
 
 // Register a whole selection in one transaction per project. There is no
@@ -574,7 +658,8 @@ export async function registerDeletes(db,scope,rows,folderId,{queued = false} = 
   const plans = rows.map(row => ({...makePlan({mode:'delete',projectId:row.projectId,
     rows:[row],title:row.title,folderId},scope),ticket:crypto.randomUUID(),...(queued ? {queued:true} : {})}));
   const keys = await runStoreRequest(db,store,'readonly',s=>s.getAllKeys());
-  await Promise.all(plans.map(plan=>inspectDevice(db,plan,keys)));
+  const discardIds = confirmedUploads(rows);
+  await Promise.all(plans.map(plan=>inspectDevice(db,plan,keys,{discardIds})));
   await runStoreTransaction(db,[store],'readwrite',access => {
     scope.controller.signal.throwIfAborted();
     for (const plan of plans) access(store).add(journal(plan));
@@ -606,10 +691,11 @@ export async function changeStorage({db,scope,remote,check,limits,verifyImage,mo
     const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
     if (!record || planSignature(record.value) !== planSignature(plan)) stop();
   } else if (mode !== 'project' && rows.length !== 1 || !['detach','delete','device','project'].includes(mode)) stop();
-  await inspectDevice(db,plan,undefined,{resuming:!!resume});
+  const discardIds = !resume && mode === 'project' ? confirmedUploads(rows) : new Set();
+  await inspectDevice(db,plan,undefined,{resuming:!!resume,discardIds});
   if (!resume && mode === 'device' && !plan.heads.length) stop();
   if (!resume && mode === 'detach' && !plan.heads.length) stop();
-  if (!resume && rows.some(r => r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud))
+  if (!resume && rows.some(r => !discardIds.has(r.docId) && (r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud)))
     stop('Сначала заверши синхронизацию и проверь версии документов.',{code:'unsaved_local_changes'});
   if (localOnly) {
     if (mode !== 'project' || resume || !localProject || plan.accountId || folderId || metaId ||
@@ -664,7 +750,7 @@ export async function changeStorage({db,scope,remote,check,limits,verifyImage,mo
   }
   if (plan.markerId) {
     check();
-    await inspectDevice(db,plan,undefined,{resuming:!!(resume || plan.reusedMarker)});
+    await inspectDevice(db,plan,undefined,{resuming:!!(resume || plan.reusedMarker),discardIds});
     await remote(op => executeDrive(op,plan,!!(resume?.markerId || plan.reusedMarker)));
   }
   check();

@@ -1,3 +1,4 @@
+import { uploadWriter } from './upload-state.mjs';
 import { sha256Hex } from '../../exchange/sha256.mjs';
 import { isSystemFont } from '../../render/system-fonts.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
@@ -374,7 +375,7 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
             conflict: reconciled.conflict,
             updatedAt: Date.now(),
           };
-          pendingFontStates.push([fontId, nextState]);
+          pendingFontStates.push([fontId, nextState, prior]);
           ctx.fontErrors.delete(fontId);
         } catch (error) {
           ctx.fontErrors.set(fontId, advice(error));
@@ -384,6 +385,7 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
     await Promise.all(Array.from({ length: Math.min(4, fontWork.length) }, worker));
     if (epoch !== ctx.connectionEpoch || ctx !== current()) return;
     const db = host.db();
+    if (pendingFontStates.some(([id,,prior]) => (ctx.fontMeta.get(id) || null) !== prior)) return;
     if (db && (pendingFontStates.length || pendingNodeCaches.length)) {
       await runStoreTransaction(db, [docsStore], 'readwrite', access => {
         const docs = access(docsStore);
@@ -408,6 +410,7 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
   }
 
   async function processFontUpload(ctx, fontId, state) {
+    const write = uploadWriter(host.db(),ctx,current,['fonts'],'font-state',fontId,ctx.fontMeta,state);
     const scope = { clientId: ctx.clientId, accountId: ctx.accountId };
     const roots = await ctx.library.titleOperation(op => ensureResourceRoots(op, host.db(), scope));
     let currentState = state;
@@ -424,7 +427,7 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
         flight: currentState.blobFlight || null,
         onFlight: async blobFlight => {
           currentState = { ...currentState, blobFlight };
-          await saveFontState(ctx, fontId, currentState);
+          if (!await write(currentState)) return;
         },
       }));
       ctx.cachedFontShas.add(uploadedBlob.sha256);
@@ -442,13 +445,13 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
         updatedAt: Date.now(),
       };
       currentState = { ...currentState, pendingPayload: payload };
-      await saveFontState(ctx, fontId, currentState);
+      if (!await write(currentState)) return;
     }
 
     if (!currentState.flight || currentState.flight.token !== currentState.pending) {
       const [id] = await ctx.library.titleOperation(op => generateIds(op, 1));
       currentState = { ...currentState, flight: { id, token: currentState.pending, payload } };
-      await saveFontState(ctx, fontId, currentState);
+      if (!await write(currentState)) return;
     }
 
     const node = await ctx.library.titleOperation(
@@ -497,7 +500,7 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
         updatedAt: Date.now(),
       };
     }
-    await saveFontState(ctx, fontId, finalState);
+    await write(finalState,true);
   }
 
   async function drain(ctx) {
@@ -726,6 +729,8 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
           pinned: true,
         });
       }
+      if (ctx !== current() || ctx.fontMeta.get(unified.id)?.meta?.fontSha !== m.fontSha ||
+          ctx.fontMeta.get(unified.id)?.meta?.deleted) throw problem('Шрифт или аккаунт изменился.');
       ctx.cachedFontShas.add(m.fontSha);
       if (pin || loaded.pinned) ctx.pinnedFontShas.add(m.fontSha);
 
@@ -787,8 +792,18 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
       expectedSize: item.cloud.size,
     }));
     if (!verified) throw problem('Облачная копия шрифта не подтверждена в Google Drive.');
+    if (ctx !== current() || ctx.fontMeta.get(fontId)?.meta !== item.cloud)
+      throw problem('Аккаунт или шрифт изменился. Повтори проверку.');
     if (item.local) {
-      await runStoreRequest(host.db(), fontsStore, 'readwrite', s => s.delete(item.local.id));
+      await runStoreTransaction(host.db(), [fontsStore], 'readwrite', access => {
+        const fonts = access(fontsStore);
+        const req = fonts.get(item.local.id);
+        req.onsuccess = () => {
+          if (ctx !== current() || !req.result || sha256Hex(decodeDataUrl(req.result.data).bytes) !== item.cloud.fontSha)
+            return fonts.transaction.abort();
+          fonts.delete(item.local.id);
+        };
+      });
       host.onLocalFontRemoved?.(item.local);
     }
     await unpinFont(fontId);
@@ -803,8 +818,9 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
     // Materialize to local fonts store first if remote-only so user doesn't lose it
     if (!item.local && item.cloud) {
       const { record } = await ensureFontLoaded(fontId);
+      if (ctx !== current()) throw problem('Аккаунт изменился.');
       const localRecord = { ...record, fromCloud: undefined };
-      await runStoreRequest(host.db(), fontsStore, 'readwrite', s => s.put(localRecord));
+      await runStoreRequest(host.db(), fontsStore, 'readwrite', s => s.add(localRecord));
       host.onLocalFontAdded?.(localRecord);
     }
     const st = ctx.fontMeta.get(fontId);

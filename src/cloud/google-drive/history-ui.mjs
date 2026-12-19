@@ -123,7 +123,8 @@ export function createHistoryDialog({ sync, host, editor, multi, operations, ope
 
     let info;
     try {
-      info = await sync.inspectHistory(row, { refreshRemote: sync.online });
+      info = await sync.inspectHistory(row);
+      if (!info.timeline.length && sync.online) info = await sync.inspectHistory(row,{refreshRemote:true});
     } catch (error) {
       if (controller.signal.aborted) return;
       dialog.close();
@@ -131,6 +132,10 @@ export function createHistoryDialog({ sync, host, editor, multi, operations, ope
       return;
     }
     if (controller.signal.aborted) return;
+    if (ctx !== sync.context) { dialog.close(); return; }
+    const closeOnSwitch = () => { if (subDialog.open) subDialog.close('cancel'); dialog.close(); };
+    ctx.controller.signal.addEventListener('abort',closeOnSwitch,{once:true});
+    disposers.push(()=>ctx.controller.signal.removeEventListener('abort',closeOnSwitch));
 
     const state = {
       info,
@@ -761,7 +766,11 @@ export function createHistoryDialog({ sync, host, editor, multi, operations, ope
 
     async function handleRestore(target) {
       if (busy) return;
-      const latestInfo = await sync.inspectHistory(row, { refreshRemote: sync.online }).catch(() => state.info);
+      // The write re-reads Drive under the document lock. Don't hold the
+      // confirmation dialog behind a redundant remote catalog scan.
+      const latestInfo = await sync.inspectHistory(row).catch(() => null);
+      if (controller.signal.aborted || ctx !== sync.context) return;
+      if (!latestInfo) return host.notify('Не удалось проверить текущие правки. Открой историю повторно.');
       state.info = latestInfo;
       if (latestInfo.hasConflict) {
         refreshAll();
@@ -777,7 +786,7 @@ export function createHistoryDialog({ sync, host, editor, multi, operations, ope
         const h2 = node('h2', latestInfo.hasUnsavedEdits ? 'Есть несохранённые изменения' : 'Восстановить эту версию?');
         h2.id = 'wsHistorySubTitle';
         const desc1 = node('p', latestInfo.hasUnsavedEdits
-          ? `У документа «${latestInfo.docTitle}» есть несинхронизированные правки на устройстве. Чтобы не потерять их, сначала сохраните текущие изменения отдельной версией или создайте независимую копию.`
+          ? `У документа «${latestInfo.docTitle}» есть несинхронизированные правки на устройстве. Можно сохранить правки отдельной версией или создать копию выбранной версии.`
           : `Документ «${latestInfo.docTitle}» получит новую актуальную версию с макетом от ${when(target.updatedAt)}.`);
         const desc2 = node('p', 'Все предыдущие версии останутся в истории. Текущее название документа сохранится.');
         const footer = node('footer');
@@ -793,6 +802,13 @@ export function createHistoryDialog({ sync, host, editor, multi, operations, ope
           saveAndRestoreBtn.type = 'button';
           saveAndRestoreBtn.onclick = () => finish('save-restore');
           footer.append(cancelBtn, copyBtn, saveAndRestoreBtn);
+          if (latestInfo.discardEdits) {
+            desc1.textContent += ' При восстановлении без сохранения текущие правки на устройстве будут безвозвратно потеряны.';
+            const discard = node('button','Восстановить без сохранения','btn btn-outline ws-danger');
+            discard.type = 'button';
+            discard.onclick = () => finish('discard');
+            footer.append(discard);
+          }
         } else {
           const confirmBtn = node('button', 'Восстановить версию', 'btn btn-primary');
           confirmBtn.type = 'button';
@@ -806,7 +822,7 @@ export function createHistoryDialog({ sync, host, editor, multi, operations, ope
         void handleCopy(target);
         return;
       }
-      if (choice !== 'restore' && choice !== 'save-restore') return;
+      if (!['restore','save-restore','discard'].includes(choice) || ctx !== sync.context) return;
 
       const liveRow = sync.lookup(state.info.projectId, state.info.docId) || row;
       if (operations.has(liveRow.key) || multi.active(liveRow.key)) {
@@ -839,6 +855,7 @@ export function createHistoryDialog({ sync, host, editor, multi, operations, ope
           preserveTitle: latestInfo.docTitle,
           preserveHasCustomName: latestInfo.hasCustomName,
           saveCurrentFirst: choice === 'save-restore',
+          discardEdits: choice === 'discard' ? latestInfo.discardEdits : null,
           onStage: stageText => {
             job.stage = stageText;
             updateJob();
@@ -895,12 +912,23 @@ export function createHistoryDialog({ sync, host, editor, multi, operations, ope
           enteredTitle = val;
           finish('copy');
         };
-        footer.append(cancelBtn, okBtn);
+        footer.append(cancelBtn);
+        if (ctx.auto && sync.online) {
+          const local = node('button','Только на устройстве','btn btn-outline');
+          local.type = 'button';
+          local.onclick = () => {
+            if (!input.reportValidity() || !input.value.trim()) return;
+            enteredTitle = input.value.trim();
+            finish('local');
+          };
+          footer.append(local);
+        }
+        footer.append(okBtn);
         subDialog.replaceChildren(h2, desc, label, footer);
         queueMicrotask(() => { input.focus(); input.select(); });
       });
 
-      if (choice !== 'copy') return;
+      if (!['copy','local'].includes(choice) || ctx !== sync.context || controller.signal.aborted) return;
 
       const liveRow = sync.lookup(state.info.projectId, state.info.docId) || row;
       const job = {
@@ -920,6 +948,7 @@ export function createHistoryDialog({ sync, host, editor, multi, operations, ope
         const res = await sync.copyRevision(liveRow, {
           targetRevisionId: target.revisionId,
           copyTitle: enteredTitle,
+          localOnly: choice === 'local' || !sync.online,
           onStage: stageText => {
             job.stage = stageText;
             updateJob();
@@ -943,6 +972,17 @@ export function createHistoryDialog({ sync, host, editor, multi, operations, ope
     }
 
     refreshAll();
+    if (sync.online) {
+      // Keep the cached timeline interactive, including offline copies.
+      void sync.inspectHistory(row,{refreshRemote:true}).then(latest => {
+        if (controller.signal.aborted || ctx !== sync.context || subDialog.open || state.editingLabelFor) return;
+        if (state.selectedId === info.currentHead?.revisionId) state.selectedId = latest.currentHead?.revisionId;
+        state.info = latest;
+        refreshAll();
+      }).catch(error => {
+        if (!controller.signal.aborted && ctx === sync.context) host.notify('История с устройства. '+advice(error));
+      });
+    }
   }
 
   return { open };

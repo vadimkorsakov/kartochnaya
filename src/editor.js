@@ -5372,15 +5372,16 @@ function exportProjectDocuments(id){
 async function exportProjectBackup({projectId=app.currentProjectId,emergency=false}={}){
  if(blockMobileRichTextAction())return;
  if(emergency){if(!confirm('Аварийная копия содержит доступные данные из памяти. Полнота сохранения не гарантируется'))return}
- else if(app.doc?.projectId===projectId&&!await flushSave())return;
+ else if(!homeVisible()&&app.doc?.projectId===projectId&&!await flushSave())return;
  try{
  const project=availableProjects().find(entry=>entry.id===projectId);if(!project)throw Error('Выбранный проект недоступен');
- if(!emergency&&cloudLibraryHost.storage?.rows().some(r=>r.projectId===projectId&&!r.local)&&
-    !confirm('JSON проекта включает только локальные документы. Облачные документы можно экспортировать по одному. Продолжить?'))return;
+ const partial=cloudLibraryHost.storage?.rows().some(r=>r.projectId===projectId&&!r.local)||
+  cloudLibraryHost.resourcesUI?.hasCloudOnlyItems(projectId);
+ if(!emergency&&partial&&!confirm('JSON проекта включает только локальные документы, папки и ресурсы. Облачные оригиналы и история не войдут в файл. Продолжить?'))return;
  const documents=exportProjectDocuments(projectId),projectSnapshot=clone(project),shapeCatalog=shapeCatalogSnapshot();
  const {fonts,warning}=await exportProjectFonts(documents);
  const archive={format:'kartochnaya-project-v1',version:'0.19',exportedAt:new Date().toISOString(),project:projectSnapshot,documents,shapeCatalog,fonts};
- downloadBlob(new Blob([JSON.stringify(archive)],{type:'application/json'}),niceName(project.name)+(emergency?' - аварийная копия':' - проект Карточной')+'.json');toast(warning||(emergency?'Аварийный JSON проекта подготовлен':'Файл JSON проекта подготовлен'));
+ downloadBlob(new Blob([JSON.stringify(archive)],{type:'application/json'}),niceName(project.name)+(emergency?' - аварийная копия':' - проект Карточной')+'.json');toast(warning||(emergency?'Аварийный JSON проекта подготовлен':partial?'JSON содержит только локальные данные проекта':'Файл JSON проекта подготовлен'));
  }catch(error){console.error(error);toast('Ошибка подготовки JSON: '+error.message)}
 }
 $('#emergencyExportBtn').onclick=()=>cloudTab()?exportNative(app.doc):exportProjectBackup({emergency:true});
@@ -5549,10 +5550,21 @@ async function makeCardFrom(template){const fromEditor=!homeVisible()&&app.doc?.
  // Keep the source template open in its tab; do not unexpectedly navigate away
  // if the user switched documents during the asynchronous save.
  if(fromEditor&&!homeVisible()&&app.doc?.id===template.id)openDocumentTab(doc)}
-async function duplicateDoc(source){if(!await flushSave())return;const doc=cloneDocumentGraph(source);doc.projectId=source.projectId;doc.title=source.title+' · копия';if(doc.type==='card')doc.hasCustomName=true;doc.createdAt=doc.updatedAt=Date.now();
+async function duplicateDoc(source){if(!homeVisible()&&!await flushSave())return;const doc=cloneDocumentGraph(source);doc.projectId=source.projectId;doc.title=source.title+' · копия';if(doc.type==='card')doc.hasCustomName=true;doc.createdAt=doc.updatedAt=Date.now();
  ensureDocumentSlides(doc);applySlideToRoot(doc,0);
  if(!await storeNewDocument(doc))return;if(!homeVisible())toast('Копия создана. Открой её из рабочего пространства.')}
-async function removeDoc(source){if(cloudLibraryHost.storage&&!await cloudLibraryHost.storage.canDelete(source.projectId,source.id))return;if(!confirm(`Удалить «${source.title}»? Это действие нельзя отменить.`))return;if(app.doc?.id===source.id&&!await flushSave())return;if(!await closeDocumentTab(source.id))return;try{await dbOp('docs','readwrite',s=>s.delete(source.id))}catch(error){return}app.docs=app.docs.filter(d=>d.id!==source.id);if(app.doc?.id===source.id){app.doc=null}renderDocumentTabs();renderLibrary()}
+async function removeDoc(source){
+ const {id:docId,projectId}=source;
+ const storage=cloudLibraryHost.storage;
+ if(storage&&!await storage.canDelete(projectId,docId))return;
+ const discardTabs=cloudLibraryHost.deletionSnapshot(projectId,new Set([docId]));
+ if(discardTabs===null)return toast('Заверши редактирование или предпросмотр документа.');
+ if(!confirm(`Удалить «${source.title}» с устройства? Вкладка закроется, несохранённые правки будут потеряны. Отменить удаление нельзя.`))return;
+ try{
+  await cloudLibraryHost.exclusive({mode:'delete',projectId,rows:[{docId}],discardTabs},
+   ()=>cloudLibraryHost.localRemoveDoc(projectId,docId,source));
+ }catch(error){toast(error.userMessage?error.message:'Не удалось удалить документ. Проверь состояние копий.')}
+}
 function homeVisible(){return !$('#homeScreen').classList.contains('hidden')}
 function showHome(section='workspace'){
  if(blockMobileRichTextAction())return;
@@ -5628,7 +5640,7 @@ async function createResourceFolder(){const p=resolveResourceMutationProject();i
 async function renameResourceFolder(id,projectId=null){const p=projectId?availableProjects().find(x=>x.id===projectId):resolveResourceMutationProject();if(p&&cloudLibraryHost.resourcesUI){await cloudLibraryHost.resourcesUI.renameFolder(p.id,id);return}const f=resourceFolders(p).find(x=>x.id===id);if(!f)return;const name=prompt('Название папки',f.name)?.trim();if(!name||name===f.name)return;const next=clone(p);next.resourceFolders.find(f=>f.id===id).name=name.slice(0,100);if(!await persistProjectForUI(next))return;Object.assign(p,next);renderLibrary();renderAssetsPopover()}
 async function deleteResourceFolder(id,projectId=null){const p=projectId?availableProjects().find(x=>x.id===projectId):resolveResourceMutationProject();if(p&&cloudLibraryHost.resourcesUI){await cloudLibraryHost.resourcesUI.deleteFolder(p.id,id);return}const folder=resourceFolders(p).find(f=>f.id===id);if(!folder)return;
  const descendants=folderChildren(p,id),count=p.resources.filter(a=>descendants.has(a.folderId)).length;
- const destroy=confirm(`Папка «${folder.name}»: удалить вместе с содержимым (${count} ресурсов)?\nOK — удалить папку и содержимое.\nОтмена — выбрать перемещение в корень.`);
+ const destroy=confirm(`Папка «${folder.name}»: удалить вместе с содержимым (${count} ресурсов)?\nОК — безвозвратно удалить папки и ресурсы из библиотеки устройства. Изображения в документах останутся.\nОтмена — выбрать перемещение в корень.`);
  if(!destroy&&!confirm('Переместить все ресурсы этой папки (и вложенных папок) в корень и удалить папки?'))return;
  const next=clone(p);if(destroy)next.resources=next.resources.filter(a=>!descendants.has(a.folderId));else for(const a of next.resources)if(descendants.has(a.folderId))a.folderId=null;
  next.resourceFolders=next.resourceFolders.filter(f=>!descendants.has(f.id));if(!await persistProjectForUI(next))return;Object.assign(p,next);if(descendants.has(app.resourceFolderId))app.resourceFolderId=folder.parentId||null;renderLibrary();renderAssetsPopover();toast('Папка удалена')
@@ -5691,7 +5703,7 @@ async function renameLibraryItem(label){
  let completed=false;
  async function finish(commit=true){if(completed)return;completed=true;const name=textarea.value.trim();if(commit&&name&&name!==initial){
   try{if(doc){
-   if(!await flushSave())throw Error('Сохранение не подтверждено');
+   if(!homeVisible()&&!await flushSave())throw Error('Сохранение не подтверждено');
    const openTab=documentTabSession.tabs.find(t=>t.id===doc.id);
    if(openTab?.view.historyPreviewOriginal)throw Error('Выйди из предпросмотра истории перед переименованием');
    const live=openTab?.doc||(app.doc?.id===doc.id?app.doc:null);
@@ -5806,7 +5818,7 @@ $('#projectGrid').addEventListener('click',async ev=>{
  const assetRow=ev.target.closest('[data-assetid]');
  if(assetRow){const act=ev.target.closest('[data-assetact]')?.dataset.assetact;if(!act)return;
   const p=currentProject(),asset=p?.resources?.find(a=>a.id===assetRow.dataset.assetid);if(!asset)return;
-  if(act==='remove'){if(!confirm('Удалить ресурс «'+asset.name+'»?'))return;const next={...clone(p),resources:p.resources.filter(a=>a.id!==asset.id)};if(!await persistProjectForUI(next))return;Object.assign(p,next);renderLibrary();return}
+  if(act==='remove'){if(!confirm('Удалить ресурс «'+asset.name+'» из библиотеки на устройстве? Отменить удаление нельзя. Вставленные в документы изображения останутся.'))return;const next={...clone(p),resources:p.resources.filter(a=>a.id!==asset.id)};if(!await persistProjectForUI(next))return;Object.assign(p,next);renderLibrary();return}
   if(act==='insert')await insertResourceAsset(asset);return;
  }
  const card=ev.target.closest('[data-docid]');if(!card)return;
@@ -5867,7 +5879,7 @@ $('#fontCatalogSearch').oninput=renderFonts;
 $('#fontList').onclick=async event=>{
  const button=event.target.closest('[data-remove-font]');if(!button)return;
  const family=button.dataset.removeFont,removed=app.fonts.filter(font=>font.family===family);
- if(!removed.length||!confirm(`Удалить загруженные начертания «${fontFamilyLabel(family)}»? Документы сохранят исходное имя шрифта.`))return;
+ if(!removed.length||!confirm(`Удалить загруженные начертания «${fontFamilyLabel(family)}»? Удаление из библиотеки устройства необратимо. Документы сохранят имя шрифта, но текст может выглядеть иначе.`))return;
  button.disabled=true;
  try{
   await workspaceBarrier.track(runStoreTransaction(app.db,['fonts'],'readwrite',store=>{
@@ -6084,7 +6096,12 @@ const cloudLibraryHost={
     state.saved!==JSON.stringify(tab.doc);
   });
  },
- async exclusive({rows,resume,projectId,mode},action){
+ deletionSnapshot(projectId,ids){
+  const tabs=documentTabSession.tabs.filter(t=>t.doc.projectId===projectId&&(!ids||ids.has(t.id)));
+  if(tabs.some(t=>t.id===documentTabSession.activeId||cloudTab(t.id)||t.view?.historyPreviewOriginal||t.view?.cropMode))return null;
+  return JSON.stringify(tabs.map(t=>t.doc));
+ },
+ async exclusive({rows,resume,projectId,mode,discardTabs},action){
   const fail=message=>{throw Object.assign(Error(message),{userMessage:true})};
   if(projectOperation||zipWorkspaceBusy||!this.canWrite()||mode==='project'&&!homeVisible())fail('Дождись завершения текущей операции.');
   projectOperation=true;
@@ -6096,8 +6113,9 @@ const cloudLibraryHost={
    try{await workspaceInstances.acquire()}catch{fail('Для безопасного удаления закрой остальные окна приложения. Нужна поддержка Web Locks.')}
    await Promise.all([...documentSaves.values()].map(s=>s.pending?.promise));
    await workspaceBarrier.drain();
-   if(this.unsettled(projectId,mode==='project'?null:ids))
-    fail('Есть незавершённые правки. Сохрани и закрой документ, затем повтори.');
+   const targets=mode==='project'?null:ids;
+   if(discardTabs!=null?this.deletionSnapshot(projectId,targets)!==discardTabs:this.unsettled(projectId,targets))
+    fail('Документ изменился. Проверь правки и повтори удаление.');
    await action();
   }finally{await workspaceInstances.release();removingDocuments=null;projectOperation=false}
  },
@@ -6132,8 +6150,21 @@ const cloudLibraryHost={
   }
   renderDocumentTabs();
  },
- async localRemoveDoc(projectId,docId){
-  await dbOp('docs','readwrite',s=>s.delete(docId));
+ async localRemoveDoc(projectId,docId,expected){
+  await runStoreTransaction(app.db,['docs','cloud_docs','cloud_catalog'],'readwrite',store=>{
+   const docs=store('docs'),request=docs.get(docId);
+   request.onsuccess=()=>{
+    if(request.result?.projectId!==projectId||JSON.stringify(request.result)!==JSON.stringify(expected))docs.transaction.abort();
+    else docs.delete(docId);
+   };
+   for(const name of ['cloud_docs','cloud_catalog']){
+    const keys=store(name).getAllKeys();
+    keys.onsuccess=()=>{
+     if(keys.result.some(([, ,p,tag,id])=>p===projectId&&(tag===docId||Array.isArray(tag)&&
+       (tag[1]===docId||id===docId||tag[0]==='removal'&&!id))))docs.transaction.abort();
+    };
+   }
+  });
   documentSaves.delete(docId);
   app.docs=app.docs.filter(d=>d.id!==docId);
   documentTabSession.tabs=documentTabSession.tabs.filter(t=>t.id!==docId);
@@ -6215,9 +6246,9 @@ const cloudLibraryHost={
   if(state.pending)await state.pending.promise;
   const live=documentTabSession.tabs.find(t=>t.id===id);
   const local=app.docs.find(d=>d.id===id&&d.projectId===source.projectId);
-  if(!local||local.title!==source.title||state.error||state.pending||live?.view.historyPreviewOriginal||
-     live&&state.saved!==JSON.stringify(live.doc))throw Object.assign(Error('Сначала сохрани правки документа.'),{userMessage:true});
-  const rec={...local,title,updatedAt:Date.now()};
+  if(!local||local.title!==source.title||state.pending||live?.view.historyPreviewOriginal||live?.view.cropMode||
+     live&&live.doc.title!==source.title)throw Object.assign(Error('Документ изменился. Проверь название и повтори.'),{userMessage:true});
+  const rec={...(live?this.tabDocSnapshot(id):local),title,updatedAt:Date.now()};
   if(rec.type==='card')rec.hasCustomName=true;
   if(!await saveDocumentSnapshot(rec))throw Object.assign(Error('Не удалось записать название.'),{userMessage:true});
   this.reflectTitle(id,title,rec);
@@ -6247,6 +6278,7 @@ const cloudLibraryHost={
   }
   renderDocumentTabs();refreshSaveStatus();
  },
+ ensureLocalProject:ensureProject,
  localDocs:()=>app.docs,projectList:()=>app.projects,localOpen:openDocumentTab,card:makeCardFrom,duplicate:duplicateDoc,delete:removeDoc,
  render:renderLibrary,refreshStatus:refreshSaveStatus,home:homeVisible,
  show:showHome,notify:toast,dismissNotice:()=>$('#toast').classList.remove('show'),rename:renameLibraryItem,
@@ -6467,7 +6499,7 @@ const cloudLibraryHost={
   }
   return true;
  },
- async applyLinkedCloudUpdate(docId,decoded,headRow,scope,expectedBaseRevId,expectedDigest,{forceReplace=false,detachOnly=false,guardLocalDigest=undefined,deleteCloudKeys=[],signal}={}){
+ async applyLinkedCloudUpdate(docId,decoded,headRow,scope,expectedBaseRevId,expectedDigest,{forceReplace=false,detachOnly=false,guardLocalDigest=undefined,guardTab,deleteCloudKeys=[],signal}={}){
   await fontImports;
   const existingFonts=await runStoreRequest(app.db,'fonts','readonly',s=>s.getAll());
   existingFonts.forEach(normaliseFont);
@@ -6510,7 +6542,7 @@ const cloudLibraryHost={
    return res;
   }
   const result=await applyCloudUpdateToLinked(app.db,scope,docId,{
-   doc:docCopy,headRow,expectedBaseRevId,expectedDigest,forceReplace,guardLocalDigest,deleteCloudKeys,
+   doc:docCopy,headRow,expectedBaseRevId,expectedDigest,forceReplace,guardLocalDigest,guardTab,deleteCloudKeys,
    fontRecords:records,includeMarkers:!!deps.listMarkers?.length,
    archiveMarkersRecord:{markers:deps.listMarkers||[]},
    includeShapeCatalog:!!deps.shapeCatalogEntries?.length,
@@ -6523,11 +6555,17 @@ const cloudLibraryHost={
   if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
   if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
   renderFonts();
+  guardTab?.();
   this.replaceOpenDoc(docId,result.doc);
   return result;
  },
- async createIndependentCopy(sec,copyTitle,project,signal,journal){
+ async createIndependentCopy(sec,copyTitle,project,signal,journal,localOnly=false){
   const projectId=project.projectId;
+  if(localOnly){
+   signal?.throwIfAborted();
+   await ensureProject(projectId);
+   signal?.throwIfAborted();
+  }
   const target=app.projects.find(p=>p.id===projectId);
   if(sec.source==='device'&&!sec.dependencies){
    const remapped=remapDocumentGraph(clone(sec.doc),uid,{reservedIds:app.docs.flatMap(canvasGraphIds)});
@@ -8145,16 +8183,15 @@ async function deleteProject(id){
  const project=app.projects.find(p=>p.id===id);if(!project)return;
  if(cloudLibraryHost.storage&&!await cloudLibraryHost.storage.canDelete(id))return;
  if(projectOperation||!app.projects.includes(project))return;
- if(!confirm(`Удалить проект «${project.name}» и все его ${projectDocs(id).length} документов, ресурсы и настройки?\n\nЭто действие нельзя отменить. Рекомендуется предварительно создать ZIP-копию.`))return;
+ if(!confirm(`Удалить проект «${project.name}» и все его ${projectDocs(id).length} документов, ресурсы и настройки?\n\nВкладки проекта закроются, несохранённые правки будут потеряны. Это действие нельзя отменить. ZIP-копии сохранятся.`))return;
  projectOperation=true;
  try{
-  if(!await flushSave())return;
-  for(const tab of documentTabSession.tabs.filter(t=>t.doc.projectId===id)){
-   if(tab.view.historyPreviewOriginal){toast('Выйди из предпросмотра истории перед этим действием');return}
-   const rec=clone(tab.doc);if(!await saveDocumentSnapshot(rec)||JSON.stringify(rec)!==JSON.stringify(tab.doc))return;
-  }
+  if(cloudLibraryHost.deletionSnapshot(id)===null){toast('Заверши редактирование или предпросмотр документа.');return}
+  await workspaceInstances.acquire();
+  if(cloudLibraryHost.storage&&!await cloudLibraryHost.storage.canDelete(id))return;
   // Stop new saves of this project, then drain snapshots already issued by this instance.
-  deletingProjectId=id;clearTimeout(app.saveTimer);app.saveTimer=null;
+  deletingProjectId=id;
+  if(app.doc?.projectId===id){clearTimeout(app.saveTimer);app.saveTimer=null}
   await Promise.all([...documentSaves.values()].map(state=>state.pending?.promise));
   await runStoreTransaction(app.db,['projects','docs'],'readwrite',store=>{
    const projects=store('projects');projects.delete(id);
@@ -8163,6 +8200,7 @@ async function deleteProject(id){
   deletedProjectIds.add(id);
   app.docs=app.docs.filter(d=>d.projectId!==id);app.projects=app.projects.filter(p=>p.id!==id);
   const removed=new Set(documentTabSession.tabs.filter(t=>t.doc.projectId===id).map(t=>t.id));
+  for(const docId of removed)documentSaves.delete(docId);
   documentTabSession.tabs=documentTabSession.tabs.filter(t=>!removed.has(t.id));
   if(removed.has(documentTabSession.lastDocumentId))documentTabSession.lastDocumentId=documentTabSession.tabs.at(-1)?.id||null;
   if(removed.has(documentTabSession.activeId))documentTabSession.activeId='home';
@@ -8170,7 +8208,7 @@ async function deleteProject(id){
   if(app.currentProjectId===id){useProjectId(availableProjects().at(0)?.id||null);showHome('workspace')}
   renderDocumentTabs();renderLibrary();toast('Проект удалён');
  }catch(error){console.error(error);toast('Не удалось удалить проект; данные сохранены')}
- finally{deletingProjectId=null;projectOperation=false}
+ finally{await workspaceInstances.release();deletingProjectId=null;projectOperation=false}
 }
 async function importWorkspaceBackup(payload){return importProjectSet(payload,payload.projects,5000)}
 

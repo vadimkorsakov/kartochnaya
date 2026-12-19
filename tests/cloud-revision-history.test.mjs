@@ -810,3 +810,46 @@ test('C6.1 P2: non-destructive archive index verifies equivalence, handles Chang
   // All source files in mock Drive remain completely untouched
   assert.equal([...drive.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev').length, 6);
 });
+
+test('C6.2.5: discard only the confirmed draft generation, preserving both ancestors', async t => {
+  const drive = mockDrive();
+  const devA = await createDevice(t, drive, { clientId: 'client-a' });
+  const libA = devA.bind('acc-1');
+  const project = await libA.createProject('Guard Project');
+
+  const doc = { ...singleFixture.doc, id: 'doc-guard', projectId: project.projectId, title: 'Охраняемый' };
+  await uploadDoc(libA, drive, project, doc, { revisionId: 'g-1' });
+  await uploadDoc(libA, drive, project, { ...doc, elements: [{ ...doc.elements[0], fill: '#aa0000' }] }, { revisionId: 'g-2', parentRevisionId: 'g-1' });
+  await libA.syncChanges();
+
+  // Unsaved draft on working copy
+  const workA = libA.workingCopy(project.projectId, doc.id);
+  const opened = await workA.open(await libA.status(project.projectId, doc.id, 'g-2'));
+  const dirtyDoc = { ...opened.doc, elements: [{ ...opened.doc.elements[0], fill: '#00ff00' }] };
+  await workA.save({ doc: dirtyDoc, dependencies: opened.dependencies });
+  await workA.close();
+
+  const packDoc = async ({ doc: d, dependencies }, parentRevisionId, mergedRevisionIds, restoredFromRevisionId) =>
+    packDocumentPackage({
+      doc: d,
+      project: { id: project.projectId, name: project.name },
+      preview,
+      fonts: dependencies?.fonts || [],
+      parentRevisionId,
+      mergedRevisionIds,
+      restoredFromRevisionId,
+    });
+
+
+  const opts = {
+    db:devA.db, scope:devA.scope(), library:libA, locks:devA.locks,
+    remote:(fn, sig) => devA.sessions.get('acc-1').session.withDriveOperation(fn, {signal:sig}),
+    check:() => {}, projectId:project.projectId, docId:doc.id,
+    targetRevisionId:'g-1', expectedHeadId:'g-2', packDoc,
+  };
+  await assert.rejects(restoreHistoricalVersion({...opts,discardEdits:{generation:0}}), e=>e.needsUnsavedGuard);
+  const result = await restoreHistoricalVersion({...opts,discardEdits:{generation:1}});
+  assert.equal(result.head.parentRevisionId,'g-2');
+  assert.equal(result.head.restoredFromRevisionId,'g-1');
+  assert.equal((await libA.listDocuments(project.projectId)).rows.length,3);
+});

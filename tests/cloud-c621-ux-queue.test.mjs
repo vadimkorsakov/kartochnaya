@@ -626,3 +626,165 @@ test('C6.2.4 • protected recheck rolls back on late cloud records and prevents
   for (const store of ['projects','docs','cloud_catalog']) assert.equal(await runStoreRequest(dev.db,store,'readonly',s => s.count()),1);
   assert.equal(dev.drive.calls.length,calls);
 });
+
+test('C6.2.5 • offline deletion binds dirty linked bytes and never publishes them', async t => {
+  const drive = mockDrive();
+  const dev = await createDevice(t, drive);
+  dev.selectAccount('acc-1', false);
+  const p = {id:'p-dirty',name:'Dirty',cover:'',resources:[],resourceFolders:[],createdAt:10,updatedAt:10};
+  const doc = {...(await examples())[0].doc,projectId:p.id,id:'dirty',type:'card',title:'Start'};
+  dev.localProjects.push(p);
+  dev.localDocs.push(doc);
+  await runStoreRequest(dev.db,'projects','readwrite',s=>s.put(p));
+  await runStoreRequest(dev.db,'docs','readwrite',s=>s.put(doc));
+  const {sync} = dev;
+  await sync.refresh(true,true);
+  await sync.attach([doc],false);
+  await sync.retry(doc);
+  await sync.refresh(true,true);
+  dev.setConnected(false);
+  const dirty = {...doc,updatedAt:Date.now()};
+  await sync.write(dirty,undefined,()=>assert.fail('lost link'));
+  dev.localDocs[0] = dirty;
+  const row = sync.lookup(p.id,doc.id);
+  assert.ok(row.pending && row.cloud);
+  const count = drive.calls.length;
+  const tickets = await sync.stageDeletes([row],new Set(),{queued:true});
+  const plan = tickets.get(row.key);
+  assert.ifError(plan.error);
+  await assert.rejects(sync.remove({...plan,resume:plan,queued:true}),e=>e.code==='auth_required');
+  assert.equal(drive.calls.length,count);
+  dev.setConnected(true);
+  await sync.remove({...plan,resume:plan,queued:true});
+  assert.equal(dev.localDocs.length,0);
+  assert.equal(sync.lookup(p.id,doc.id),undefined);
+});
+
+test('C6.2.5 • rename while blob upload is blocked, then detach and pull', async t => {
+  const drive = mockDrive();
+  const dev = await createDevice(t, drive);
+  dev.selectAccount();
+  const proj = {id:'busy-res',name:'Images',resources:[makeAssetRecord('img','Before',pngA)],resourceFolders:[],createdAt:10,updatedAt:10};
+  dev.localProjects.push(proj);
+  await runStoreRequest(dev.db,'projects','readwrite',s=>s.put(proj));
+  const {sync} = dev;
+  await sync.refresh(true,true);
+  const started = Promise.withResolvers(), gate = Promise.withResolvers(), request = drive.request;
+  drive.request = async (url,init) => {
+    if (init?.method === 'PUT') { started.resolve(); await gate.promise; }
+    return request(url,init);
+  };
+  const upload = sync.resources.uploadResources(proj.id,['img']);
+  await started.promise;
+  try {
+    await sync.resources.renameResource(proj.id,'img','After');
+    assert.equal(dev.localProjects[0].resources[0].name,'After');
+  } finally { gate.resolve(); }
+  await upload;
+  const ctx = sync.context;
+  await sync.resources.drain(ctx);
+  await sync.resources.pull(ctx,[proj.id]);
+  assert.equal(ctx.resMeta.get(proj.id).get('img').meta.name,'After');
+  await sync.resources.removeFromCloud(proj.id,['img']);
+  await sync.resources.drain(ctx);
+  await sync.resources.pull(ctx,[proj.id]);
+  assert.equal(dev.localProjects[0].resources[0]?.name,'After');
+  assert.equal(ctx.resMeta.get(proj.id).get('img').meta.deleted,true);
+});
+
+for (const project of [false,true]) test('C6.2.5 • cancel offline first upload with '+(project?'project':'document'),async t=>{
+  const dev = await createDevice(t,mockDrive());
+  dev.selectAccount();
+  await dev.sync.context.syncInFlight;
+  dev.setConnected(false);
+  const {doc,options} = await localRemovalFixture(dev,'offline');
+  await dev.sync.attach([doc]);
+  const rows = dev.sync.rows();
+  const calls = dev.drive.calls.length;
+  assert.ok(rows[0].linked && rows[0].pending);
+  if (project) await dev.sync.remove({...options,rows,confirmedLocal:await dev.sync.checkDeletion(doc.projectId,rows)});
+  else await dev.sync.removeLocalDocument(rows[0]);
+  assert.equal(dev.drive.calls.length,calls);
+  assert.equal(dev.localDocs.length,0);
+  assert.equal(await runStoreRequest(dev.db,'docs','readonly',s=>s.get(doc.id)),undefined);
+  assert.equal((await runStoreRequest(dev.db,'cloud_docs','readonly',s=>s.getAllKeys())).some(k=>k[2]===doc.projectId),false);
+  assert.equal(!!await runStoreRequest(dev.db,'projects','readonly',s=>s.get(doc.projectId)),!project);
+});
+
+test('C6.2.5 • late asset upload cannot resurrect a removed library item', async t => {
+  const drive = mockDrive();
+  const dev = await createDevice(t,drive);
+  dev.selectAccount();
+  const {sync} = dev;
+  const p = {id:'late',name:'Late',resources:[makeAssetRecord('img','Before',pngA)],resourceFolders:[],createdAt:10,updatedAt:10};
+  dev.localProjects.push(p);
+  await runStoreRequest(dev.db,'projects','readwrite',s=>s.put(p));
+  await sync.refresh(true,true);
+  const started = Promise.withResolvers(), gate = Promise.withResolvers(), request = drive.request;
+  drive.request = async (url,init) => {
+    if (init?.method === 'PUT') { started.resolve(); await gate.promise; }
+    return request(url,init);
+  };
+  const upload = sync.resources.uploadResources(p.id,['img']);
+  await started.promise;
+  try {
+    assert.equal(await sync.resources.deleteCompletely(p.id,['img']),true);
+    assert.equal(dev.localProjects[0].resources.length,0);
+  } finally { gate.resolve(); }
+  await upload;
+  const ctx = sync.context;
+  await sync.resources.drain(ctx);
+  await sync.resources.pull(ctx,[p.id]);
+  assert.equal(ctx.resMeta.get(p.id).get('img').meta.deleted,true);
+  assert.equal(dev.localProjects[0].resources.length,0);
+  assert.ok([...drive.files.values()].some(f=>f.appProperties.kind==='asset-blob' && !f.trashed));
+});
+
+test('C6.2.5 • late outbox or foreign link rolls back first-upload deletion', async t=>{
+  const dev = await createDevice(t,mockDrive());
+  dev.selectAccount();
+  await dev.sync.context.syncInFlight;
+  dev.setConnected(false);
+  const {doc} = await localRemovalFixture(dev,'race-first');
+  await dev.sync.attach([doc]);
+  const row = dev.sync.lookup(doc.projectId,doc.id);
+  const ctx = dev.sync.context;
+  for (const [accountId,tag] of [[ctx.accountId,'outbox'],['acc-2','state']]) {
+    const key = [ctx.clientId,accountId,doc.projectId,[tag],doc.id];
+    await runStoreRequest(dev.db,'cloud_docs','readwrite',s=>s.add({
+      clientId:ctx.clientId,accountId,projectId:doc.projectId,docId:[tag],revisionId:doc.id,value:{},
+    }));
+    await assert.rejects(dev.sync.removeLocalDocument(row),{name:'AbortError'});
+    assert.deepEqual(await runStoreRequest(dev.db,'docs','readonly',s=>s.get(doc.id)),doc);
+    assert.ok(await runStoreRequest(dev.db,'cloud_docs','readonly',s=>s.get(key)));
+    assert.ok(dev.sync.lookup(doc.projectId,doc.id).linked);
+    await runStoreRequest(dev.db,'cloud_docs','readwrite',s=>s.delete(key));
+  }
+});
+
+test('C6.2.5 • an earlier session and a late acknowledgement cannot overwrite a second tab',async t=>{
+  const {uploadWriter} = await import('../src/cloud/google-drive/upload-state.mjs');
+  const db = await openDatabase({indexedDB:new IDBFactory()});
+  t.after(()=>db.close());
+  const ctx = {clientId:'client',accountId:'A',connectionEpoch:1};
+  let selected = ctx;
+  const first = {pending:'first'};
+  const map = new Map([['item',first]]);
+  const write = uploadWriter(db,ctx,()=>selected,'p','folder-state','item',map,first);
+  const key = ['client','A','p',['folder-state','item'],''];
+  const second = {pending:'second',pendingPayload:{name:'Later'},flight:{token:'first'}};
+  await runStoreRequest(db,'cloud_docs','readwrite',s=>s.put({
+    clientId:'client',accountId:'A',projectId:'p',docId:key[3],revisionId:'',value:second,
+  }));
+  const read = async ()=>(await runStoreRequest(db,'cloud_docs','readonly',s=>s.get(key))).value;
+  const ack = {headIds:['new-head'],baseMeta:{name:'Before'},pending:''};
+  selected = {...ctx,accountId:'B'};
+  assert.equal(await write(ack,true),false);
+  assert.deepEqual(await read(),second);
+  selected = ctx;
+  assert.equal(await write(ack,true),true);
+  assert.equal((await read()).pendingPayload.name,'Later');
+  assert.deepEqual((await read()).headIds,['new-head']);
+  ctx.connectionEpoch++;
+  assert.equal(await write(ack,true),false);
+});

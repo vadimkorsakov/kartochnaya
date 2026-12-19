@@ -98,6 +98,7 @@ export async function applyCloudUpdateToLinked(db, scope, docId, {
   expectedDigest = undefined,
   forceReplace = false,
   guardLocalDigest = undefined,
+  guardTab,
   deleteCloudKeys = [],
   fontRecords = [],
   includeMarkers = false,
@@ -147,6 +148,7 @@ export async function applyCloudUpdateToLinked(db, scope, docId, {
             throw Object.assign(Error('Документ изменился на устройстве во время обновления.'), { conflict: true, userMessage: true });
           }
         }
+        guardTab?.();
         if (guardLocalDigest !== undefined) {
           if (!existingDoc || signature(existingDoc) !== guardLocalDigest) {
             throw Object.assign(Error('Во время восстановления на устройстве появились новые правки. Открой разрешение конфликтов, чтобы сохранить нужные изменения.'), {

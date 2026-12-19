@@ -562,10 +562,10 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
             job.success++;
           } else if (mode === 'detach') {
             await sync.resources.removeFromCloud(projectId, [item.id]);
-            job.success++;
+            job.queued = (job.queued || 0) + 1;
           } else if (mode === 'delete') {
-            await sync.resources.deleteCompletely(projectId, [item.id]);
-            job.success++;
+            if (await sync.resources.deleteCompletely(projectId, [item.id])) job.queued = (job.queued || 0) + 1;
+            else job.success++;
           }
         } catch (err) {
           job.failed.push({ title: item.name, message: advice(err) });
@@ -578,6 +578,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       }
       job.result = [
         `Готово: ${job.success}`,
+        job.queued ? 'ожидают подтверждения Drive — '+job.queued : '',
         job.skips.length ? `пропущено: ${job.skips.length}` : '',
         job.failed.length ? `ошибок: ${job.failed.length}` : '',
         dedupSaved > 0 ? `сэкономлено дедупликацией: ${formatBytes(dedupSaved)}` : '',
@@ -900,7 +901,7 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
           item('cloud', `Удалить из облака (${inCloud.length})`, () => runBulkResourceAction('detach', projectId, inCloud));
         }
         item('trash', `Удалить полностью (${group.length})`, () => {
-          if (confirm(`Удалить выбранные ресурсы (${group.length}) на устройстве и в облаке? Уже созданные документы останутся нетронутыми.`)) {
+          if (confirm(`Удалить выбранные ресурсы (${group.length}) из библиотеки на устройстве и в Drive? Отменить удаление нельзя. Документы и общие файлы сохранятся.`)) {
             void runBulkResourceAction('delete', projectId, group);
             clearSelection();
           }
@@ -976,16 +977,16 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
         item('cloud', 'Удалить из облака', async () => {
           try {
             await sync.resources.removeFromCloud(projectId, [resource.id]);
-            host.notify('Ресурс оставлен на устройстве и отвязан от облака.');
+            host.notify('Локальная копия сохранена. Удаление из библиотеки Drive в очереди.');
           } catch (err) { host.notify(advice(err)); }
         });
       }
       divider();
       item('trash', 'Удалить полностью', async () => {
-        if (!confirm(`Удалить ресурс «${resource.name}»? Уже созданные документы останутся нетронутыми.`)) return;
+        if (!confirm(`Удалить ресурс «${resource.name}»? Запись исчезнет из библиотеки на устройстве и в Drive, если она там есть. Отменить удаление нельзя. Документы и общие файлы сохранятся.`)) return;
         try {
-          await sync.resources.deleteCompletely(projectId, [resource.id]);
-          host.notify('Ресурс удалён.');
+          const queued = await sync.resources.deleteCompletely(projectId, [resource.id]);
+          host.notify(queued ? 'Ресурс убран с устройства. Удаление из библиотеки Drive в очереди.' : 'Ресурс удалён с устройства.');
         } catch (err) { host.notify(advice(err)); }
       }, 'ws-danger');
     });
@@ -1039,13 +1040,25 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
       }
     }
     const insideCount = view.resources.filter(r => descendants.has(r.effectiveFolderId)).length;
-    const destroy = confirm(
-      `Папка «${folder.name}»: удалить вместе с содержимым (${insideCount} ресурсов)?\nOK — удалить папку и содержимое.\nОтмена — выбрать перемещение ресурсов в корень.`,
-    );
-    if (!destroy && !confirm('Переместить все ресурсы этой папки (и вложенных папок) в корень и удалить папки?')) return;
+    const ctx = sync.context;
+    const dialog = node('dialog',null,'ws-confirm');
+    dialog.id = 'workspaceDeleteFolder';
+    const footer = node('footer');
+    footer.append(button('close','Отмена',()=>dialog.close('cancel')));
+    if (insideCount) footer.append(button('folder','Перенести ресурсы в корень',()=>dialog.close('move')));
+    footer.append(button('trash',insideCount ? 'Удалить с содержимым' : 'Удалить папку',()=>dialog.close('delete'),'ws-danger'));
+    dialog.append(node('h2','Удалить папку «'+folder.name+'»?'),
+      node('p','Папок вместе с вложенными — '+descendants.size+'. Ресурсов — '+insideCount+'.'),
+      node('p','Папки исчезнут из библиотеки на устройстве и в Drive, если они синхронизируются. Удаление необратимо. Документы и общие файлы сохранятся.'),footer);
+    document.body.append(dialog);
+    await new Promise(resolve => { dialog.onclose = resolve; dialog.showModal(); });
+    dialog.remove();
+    if (!['move','delete'].includes(dialog.returnValue) || ctx !== sync.context) return;
+    const destroy = dialog.returnValue === 'delete';
     try {
-      await sync.resources.deleteFolder(projectId, folder.id, { deleteContents: destroy });
-      host.notify('Папка удалена.');
+      const expectedIds = view.resources.filter(r => descendants.has(r.effectiveFolderId)).map(r => r.id);
+      const queued = await sync.resources.deleteFolder(projectId, folder.id, { deleteContents: destroy, expectedIds, expectedFolders:descendants });
+      host.notify(queued ? 'Папка убрана из библиотеки. Изменения для Drive в очереди.' : 'Папка удалена.');
     } catch (err) { host.notify(advice(err)); }
   }
 
@@ -2020,15 +2033,15 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
           actions.append(button('cloud', 'Удалить из облака', async () => {
             try {
               for (const g of cloudItems) await sync.fonts.removeFontFromCloud(g.id);
-              host.notify('Шрифт оставлен на устройстве и удалён из облака.');
+              host.notify('Шрифт оставлен на устройстве. Удаление из библиотеки Drive в очереди.');
             } catch (err) { host.notify(advice(err)); }
           }, 'btn btn-outline'));
         }
         actions.append(button('trash', 'Удалить загруженные файлы', async () => {
-          if (!confirm(`Удалить загруженные начертания «${label}»? Существующие документы сохранят встроенные шрифты.`)) return;
+          if (!confirm(`Удалить загруженные начертания «${label}»? Удаление из библиотеки на устройстве и в Drive необратимо. Встроенные копии сохранятся. Без них текст может выглядеть иначе.`)) return;
           try {
             for (const g of group) await sync.fonts.deleteFontCompletely(g.id);
-            host.notify('Шрифт удалён из библиотеки.');
+            host.notify(cloudItems.length ? 'Шрифт убран с устройства. Удаление из библиотеки Drive в очереди.' : 'Шрифт удалён из библиотеки.');
           } catch (err) { host.notify(advice(err)); }
         }, 'btn btn-outline ws-danger'));
         details.append(actions);
@@ -2120,6 +2133,10 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     renderAssetsPopover,
     resolveProjectId,
     clearSelection,
+    hasCloudOnlyItems(projectId) {
+      const view = projectView(projectId);
+      return view.resources.some(r=>r.cloud && !r.local) || view.folders.some(f=>f.cloud && !f.local);
+    },
     hasFolder(projectId, folderId) {
       const pid = projectId || resolveProjectId();
       if (!pid || !folderId) return false;

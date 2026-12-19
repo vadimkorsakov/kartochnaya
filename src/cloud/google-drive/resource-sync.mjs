@@ -1,3 +1,4 @@
+import { uploadWriter } from './upload-state.mjs';
 import { sha256Hex } from '../../exchange/sha256.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { advice } from './library-feedback.mjs';
@@ -245,6 +246,8 @@ export function resourceSync({ host, connected, update, current, localRemovals =
       let localDirty = false;
       const fMap = projectMap(ctx.folderMeta, projectId);
       const rMap = projectMap(ctx.resMeta, projectId);
+      const originalFolders = new Map(fMap), originalResources = new Map(rMap);
+      const originalProject = host.projectList?.().find(p => p.id === projectId);
       const pendingFolderStates = [];
       const pendingResStates = [];
       const pendingNodeCaches = [];
@@ -283,7 +286,8 @@ export function resourceSync({ host, connected, update, current, localRemovals =
       };
 
       const syncLocalResMirror = (resId, nextState, { unchanged = false } = {}) => {
-        if (!localProject || nextState.pending || nextState.conflict || !nextState.meta) return;
+        if (!localProject || nextState.pending || nextState.conflict || !nextState.meta ||
+            projectOptOut(ctx,projectId).has(resId)) return;
         localProject.resources ||= [];
         const idx = localProject.resources.findIndex(a => a.id === resId);
         if (nextState.meta.deleted) {
@@ -349,6 +353,7 @@ export function resourceSync({ host, connected, update, current, localRemovals =
               baseMeta: reconciled.meta,
               headIds,
               pending: prior.pending === prior.flight.token ? '' : prior.pending,
+              pendingPayload: prior.pending === prior.flight.token ? null : prior.pendingPayload,
               flight: null,
               conflict: null,
               updatedAt: Date.now(),
@@ -550,6 +555,10 @@ export function resourceSync({ host, connected, update, current, localRemovals =
       });
 
       if (epoch !== ctx.connectionEpoch || ctx !== current()) return;
+      // A slow pull cannot replace a newer move, deletion, rename or upload.
+      if (originalProject !== host.projectList?.().find(p => p.id === projectId) ||
+          pendingFolderStates.some(([id])=>originalFolders.get(id) !== fMap.get(id)) ||
+          pendingResStates.some(([id])=>originalResources.get(id) !== rMap.get(id))) continue;
       const db = host.db();
       if (db && (pendingFolderStates.length || pendingResStates.length || pendingNodeCaches.length || (localDirty && localProject))) {
         const stores = (localDirty && localProject) ? [docsStore, projectsStore] : [docsStore];
@@ -590,6 +599,7 @@ export function resourceSync({ host, connected, update, current, localRemovals =
   }
 
   async function processFolderUpload(ctx, projectId, folderId, state) {
+    const write = uploadWriter(host.db(),ctx,current,projectId,'folder-state',folderId,projectMap(ctx.folderMeta, projectId),state);
     const project = await ensureProjectOnce(ctx, projectId);
     let currentState = state;
     if (!currentState.flight || currentState.flight.token !== currentState.pending) {
@@ -599,7 +609,7 @@ export function resourceSync({ host, connected, update, current, localRemovals =
         ...currentState,
         flight: { id, token: currentState.pending, payload: { ...payload, folderId } },
       };
-      await saveFolderState(ctx, projectId, folderId, currentState);
+      if (!await write(currentState)) return;
     }
     const { id, payload } = currentState.flight;
     const node = await ctx.library.titleOperation(
@@ -639,10 +649,11 @@ export function resourceSync({ host, connected, update, current, localRemovals =
         updatedAt: Date.now(),
       };
     }
-    await saveFolderState(ctx, projectId, folderId, finalState);
+    await write(finalState,true);
   }
 
   async function processResourceUpload(ctx, projectId, resId, state) {
+    const write = uploadWriter(host.db(),ctx,current,projectId,'res-state',resId,projectMap(ctx.resMeta, projectId),state);
     const project = await ensureProjectOnce(ctx, projectId);
     let currentState = state;
     let payload = { ...(currentState.pendingPayload || currentState.meta || {}), resId };
@@ -668,14 +679,14 @@ export function resourceSync({ host, connected, update, current, localRemovals =
         flight: currentState.blobFlight || null,
         onFlight: async blobFlight => {
           currentState = { ...currentState, blobFlight };
-          await saveResState(ctx, projectId, resId, currentState);
+          if (!await write(currentState)) return;
         },
       }));
       ctx.cachedAssetShas.add(uploadedBlob.sha256);
       payload = {
         ...payload,
         name: localAsset.name || payload.name,
-        folderId: localAsset.folderId || payload.folderId || '',
+        folderId: localAsset.folderId || '',
         assetSha: uploadedBlob.sha256,
         blobFileId: uploadedBlob.fileId,
         thumbId: uploadedBlob.thumbId || '',
@@ -693,7 +704,7 @@ export function resourceSync({ host, connected, update, current, localRemovals =
         localSize: uploadedBlob.size,
         pendingPayload: payload,
       };
-      await saveResState(ctx, projectId, resId, currentState);
+      if (!await write(currentState)) return;
     }
 
     if (!currentState.flight || currentState.flight.token !== currentState.pending) {
@@ -702,7 +713,7 @@ export function resourceSync({ host, connected, update, current, localRemovals =
         ...currentState,
         flight: { id, token: currentState.pending, payload },
       };
-      await saveResState(ctx, projectId, resId, currentState);
+      if (!await write(currentState)) return;
     }
 
     const node = await ctx.library.titleOperation(
@@ -751,7 +762,7 @@ export function resourceSync({ host, connected, update, current, localRemovals =
         updatedAt: Date.now(),
       };
     }
-    await saveResState(ctx, projectId, resId, finalState);
+    await write(finalState,true);
   }
 
   async function drain(ctx) {
@@ -1032,13 +1043,13 @@ export function resourceSync({ host, connected, update, current, localRemovals =
     }
     const existing = ctx ? projectMap(ctx.resMeta, projectId).get(resId) : null;
     if (ctx && existing?.meta && !existing.meta.deleted) {
-      const payload = { ...existing.meta, name: clean, updatedAt: Date.now() };
+      const payload = { ...(existing.pendingPayload || existing.meta), name: clean, updatedAt: Date.now() };
       ctx.resErrors.delete(itemKey(projectId, resId));
       await saveResState(ctx, projectId, resId, {
         ...existing,
         meta: payload,
         pending: crypto.randomUUID(),
-        pendingContent: false,
+        pendingContent: !!existing.pendingContent,
         pendingPayload: payload,
         conflict: null,
       }, { localProject: localIdx >= 0 ? localProject : null });
@@ -1078,13 +1089,13 @@ export function resourceSync({ host, connected, update, current, localRemovals =
       }
       const existing = ctx ? projectMap(ctx.resMeta, projectId).get(resId) : null;
       if (ctx && existing?.meta && !existing.meta.deleted) {
-        const payload = { ...existing.meta, folderId, updatedAt: Date.now() };
+        const payload = { ...(existing.pendingPayload || existing.meta), folderId, updatedAt: Date.now() };
         ctx.resErrors.delete(itemKey(projectId, resId));
         await saveResState(ctx, projectId, resId, {
           ...existing,
           meta: payload,
           pending: crypto.randomUUID(),
-          pendingContent: false,
+          pendingContent: !!existing.pendingContent,
           pendingPayload: payload,
           conflict: null,
         });
@@ -1253,7 +1264,7 @@ export function resourceSync({ host, connected, update, current, localRemovals =
     update();
   }
 
-  async function deleteFolder(projectId, folderId, { deleteContents = false } = {}) {
+  async function deleteFolder(projectId, folderId, { deleteContents = false, expectedIds, expectedFolders } = {}) {
     const ctx = current();
     const localProject = await readLocalProject(projectId);
     const fMap = ctx ? projectMap(ctx.folderMeta, projectId) : new Map();
@@ -1285,12 +1296,18 @@ export function resourceSync({ host, connected, update, current, localRemovals =
       if (st?.meta && !st.meta.deleted && descendants.has(st.meta.folderId || '')) affectedResIds.add(id);
     }
 
+    if (ctx !== current() || expectedIds && (expectedIds.length !== affectedResIds.size || expectedIds.some(id=>!affectedResIds.has(id))) ||
+        expectedFolders && (expectedFolders.size !== descendants.size || [...expectedFolders].some(id=>!descendants.has(id))))
+      throw problem('Состав папки изменился. Проверь содержимое и повтори удаление.');
+    const queued = [...descendants].some(id=>fMap.get(id)?.meta && !fMap.get(id).meta.deleted) ||
+      [...affectedResIds].some(id=>rMap.get(id)?.meta && !rMap.get(id).meta.deleted);
     if (deleteContents) {
       await deleteCompletely(projectId, [...affectedResIds]);
     } else if (affectedResIds.size) {
       await moveResources(projectId, [...affectedResIds], '');
     }
 
+    if (ctx !== current()) throw problem('Аккаунт изменился. Проверь состав папки.');
     const updatedLocal = await readLocalProject(projectId);
     if (updatedLocal) {
       updatedLocal.resourceFolders = (updatedLocal.resourceFolders || []).filter(f => !descendants.has(f.id));
@@ -1317,12 +1334,14 @@ export function resourceSync({ host, connected, update, current, localRemovals =
       schedule(ctx);
     }
     update();
+    return queued;
   }
 
   async function ensureResourceData(projectId, resId, { signal, pin = false, materializeLocal = false } = {}) {
-    const localProject = await readLocalProject(projectId);
-    const localAsset = localProject?.resources?.find(a => a.id === resId);
     const ctx = current();
+    const localProject = await readLocalProject(projectId);
+    if (ctx !== current()) throw problem('Аккаунт изменился.');
+    const localAsset = localProject?.resources?.find(a => a.id === resId);
     const state = ctx ? projectMap(ctx.resMeta, projectId).get(resId) : null;
     if (localAsset?.src) {
       if (pin && ctx && state) {
@@ -1353,11 +1372,16 @@ export function resourceSync({ host, connected, update, current, localRemovals =
           signal,
         );
       }
+      if (ctx !== current() || projectMap(ctx.resMeta,projectId).get(resId) !== state)
+        throw problem('Ресурс или аккаунт изменился. Открой ресурс повторно.');
       ctx.cachedAssetShas.add(assetSha);
       const src = encodeDataUrl(loaded.bytes, loaded.mime || mime);
       if (pin || materializeLocal) {
         let nextLocal = null;
-        if (materializeLocal && localProject) {
+        if (materializeLocal) {
+          const localProject = await readLocalProject(projectId);
+          if (!localProject || ctx !== current() || projectMap(ctx.resMeta,projectId).get(resId) !== state)
+            throw problem('Не удалось подтвердить локальную копию ресурса. Проверь проект.');
           localProject.resources ||= [];
           if (!localProject.resources.some(a => a.id === resId)) {
             localProject.resources.push({
@@ -1466,14 +1490,31 @@ export function resourceSync({ host, connected, update, current, localRemovals =
       if (!verified) {
         throw problem('Облачная копия ресурса не подтверждена в Google Drive.');
       }
+      if (ctx !== current() || rMap.get(resId) !== st)
+        throw problem('Аккаунт или ресурс изменился. Повтори проверку.');
       const before = localProject.resources?.length || 0;
       localProject.resources = (localProject.resources || []).filter(a => a.id !== resId);
       if (localProject.resources.length < before) removed++;
       if (st.pinned) await saveResState(ctx, projectId, resId, { ...st, pinned: false });
     }
     if (removed) {
-      await runStoreRequest(host.db(), projectsStore, 'readwrite', s => s.put(cloneValue(localProject)));
-      applyLocalProjectToHost(localProject);
+      let updated;
+      await runStoreTransaction(host.db(),[projectsStore],'readwrite',access => {
+        const projects = access(projectsStore);
+        const req = projects.get(projectId);
+        req.onsuccess = () => {
+          updated = req.result;
+          if (!updated || ctx !== current() || resIds.some(id => {
+            const asset = updated.resources?.find(r => r.id === id);
+            const state = rMap.get(id);
+            return !asset || !state?.meta || state.pending || state.conflict ||
+              sha256Hex(decodeDataUrl(asset.src).bytes) !== state.meta.assetSha;
+          })) return projects.transaction.abort();
+          updated.resources = updated.resources.filter(a => !resIds.includes(a.id));
+          projects.put(updated);
+        };
+      });
+      applyLocalProjectToHost(updated);
     }
     update();
     return removed;
@@ -1486,9 +1527,14 @@ export function resourceSync({ host, connected, update, current, localRemovals =
     for (const resId of resIds) {
       const st = rMap.get(resId);
       const localProject = await readLocalProject(projectId);
-      const hasLocal = !!localProject?.resources?.some(a => a.id === resId);
+      const hasLocal = !!localProject?.resources?.some(a => a.id === resId && a.src);
+      if (ctx !== current()) throw problem('Аккаунт изменился.');
       if (!hasLocal && st?.meta && !st.meta.deleted) {
+        if (!localProject) await host.ensureLocalProject?.(projectId);
+        if (ctx !== current()) throw problem('Аккаунт изменился.');
         await ensureResourceData(projectId, resId, { materializeLocal: true });
+        if (ctx !== current() || rMap.get(resId)?.pending !== st.pending || rMap.get(resId)?.meta?.assetSha !== st.meta.assetSha)
+          throw problem('Ресурс изменился. Проверь локальную копию.');
       }
       if (st?.meta && !st.meta.deleted) {
         const payload = { ...st.meta, deleted: true, updatedAt: Date.now() };
@@ -1511,37 +1557,45 @@ export function resourceSync({ host, connected, update, current, localRemovals =
 
   async function deleteCompletely(projectId, resIds) {
     const ctx = current();
-    const localProject = await readLocalProject(projectId);
-    if (localProject) {
-      localProject.resources = (localProject.resources || []).filter(a => !resIds.includes(a.id));
-      await runStoreRequest(host.db(), projectsStore, 'readwrite', s => s.put(cloneValue(localProject)));
-      applyLocalProjectToHost(localProject);
-    }
-    let stagedCloudTombstone = false;
-    if (ctx) {
-      const rMap = projectMap(ctx.resMeta, projectId);
-      for (const resId of resIds) {
-        const st = rMap.get(resId);
-        // Never trash shared asset-blob! Only publish res-meta tombstone.
-        if (st?.meta && !st.meta.deleted) {
-          const payload = { ...st.meta, deleted: true, updatedAt: Date.now() };
-          await saveResState(ctx, projectId, resId, {
-            ...st,
-            meta: payload,
-            pinned: false,
-            pending: crypto.randomUUID(),
-            pendingContent: false,
-            pendingPayload: payload,
-            conflict: null,
-          });
-          stagedCloudTombstone = true;
-        } else if (st) {
-          await saveResState(ctx, projectId, resId, null);
-        }
+    if (ctx?.foreign.has(projectId)) throw problem('Проект связан с другим аккаунтом.');
+    const ids = new Set(resIds);
+    const changes = new Map();
+    let local;
+    // Delete library entries and persist their cloud intents together.
+    // Shared asset blobs and embedded document data are never touched here.
+    await runStoreTransaction(host.db(),[projectsStore,docsStore],'readwrite',access=>{
+      const projects = access(projectsStore), docs = access(docsStore);
+      const project = projects.get(projectId);
+      project.onsuccess = () => {
+        if (ctx !== current()) return projects.transaction.abort();
+        local = project.result;
+        if (!local) return;
+        local.resources = (local.resources || []).filter(a=>!ids.has(a.id));
+        projects.put(local);
+      };
+      if (!ctx) return;
+      for (const id of ids) {
+        const key = [ctx.clientId,ctx.accountId,projectId,['res-state',id],''];
+        const req = docs.get(key);
+        req.onsuccess = () => {
+          const st = req.result?.value;
+          if (!st?.meta || st.meta.deleted) return;
+          const payload = {...st.meta,deleted:true,updatedAt:Date.now()};
+          const value = {...st,meta:payload,pinned:false,pending:crypto.randomUUID(),
+            pendingContent:false,pendingPayload:payload,conflict:null};
+          docs.put({...req.result,value});
+          changes.set(id,value);
+        };
       }
-      if (stagedCloudTombstone) schedule(ctx);
+    });
+    if (local) applyLocalProjectToHost(local);
+    for (const [id,value] of changes) {
+      projectMap(ctx.resMeta,projectId).set(id,value);
+      ctx.resErrors.delete(itemKey(projectId,id));
     }
+    if (changes.size) schedule(ctx);
     update();
+    return !!changes.size;
   }
 
   async function resolveResourceConflict(projectId, resId, resolution) {

@@ -496,12 +496,12 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   }
 
   // Detached exports never create a cache entry or open an editor session.
-  function exportSource(entry,cancel) {
+  function exportSource(entry,cancel,{preferDevice = false,deviceOnly = false} = {}) {
     const key = [...prefix,entry.projectId,entry.docId,'source'];
-    const read = () => readExport(entry,cancel);
+    const read = () => readExport(entry,cancel,preferDevice,deviceOnly);
     return locks ? locks.request('karto-drive:'+JSON.stringify(key),{mode:'shared',signal:cancel},read) : read();
   }
-  async function readExport(entry,cancel) {
+  async function readExport(entry,cancel,preferDevice,deviceOnly) {
     check();
     const {projectId,docId,revisionId} = entry;
     if (entry.clientId !== clientId || entry.accountId !== accountId) throw Error('Выбран другой аккаунт.');
@@ -513,6 +513,13 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
       return structuredClone(draft.value);
     }
     const row = await status(projectId,docId,revisionId);
+    // A snapshot export makes no claim to be the newest remote head.
+    // Keep the source lease, manifest identity and full package validation.
+    if (preferDevice && row.cached) {
+      assertRevision(row,entry);
+      return source(projectId,docId,revisionId,{cacheOnly:true,cancel});
+    }
+    if (deviceOnly) throw Object.assign(Error('Локальная версия изменилась. Открой меню повторно.'),{userMessage:true});
     if (connected() && !row.missingRemote && !row.deleted) {
       const current = await remote(op => scanCatalog(op,projectId),cancel);
       const history = resolveHeads(current.rows.filter(r => r.docId === docId));

@@ -1,3 +1,4 @@
+import { discardableUpload, unpublished } from './unified-model.mjs';
 import { batchArchive, tooLarge } from './batch-export.mjs';
 import { validTitle } from './document-titles.mjs';
 import { advice } from './library-feedback.mjs';
@@ -14,6 +15,10 @@ const pause = () => new Promise(resolve => setTimeout(resolve,0));
 
 export function skipReason(mode,row,{online,ctx,open,blocked,format}) {
   if (!row) return 'Документ недоступен';
+  if ((row.local || row.work?.dirty && row.remote && format !== 'kartofx') && (mode === 'export' || mode === 'duplicate')) {
+    if (ctx?.foreign.has(row.projectId)) return 'Другой аккаунт';
+    return blocked ? 'Выполняется другая операция' : '';
+  }
   if (row.conflict || row.changed || row.titleState?.conflict) return 'Проверь версии';
   if (blocked || row.busy && mode !== 'rename') return 'Выполняется другая операция';
   if (ctx?.foreign.has(row.projectId)) return 'Другой аккаунт';
@@ -31,14 +36,16 @@ export function skipReason(mode,row,{online,ctx,open,blocked,format}) {
   }
   if (destructive(mode)) {
     if (mode !== 'delete' && (!row.cloud || !row.device)) return 'Единственная копия';
-    if (row.pending || row.attention || row.outdated || row.linked && !row.cloud) return 'Есть неподтверждённые изменения';
+    if ((row.pending || row.attention || row.outdated || row.linked && !row.cloud) &&
+        !(mode === 'delete' && (discardableUpload(row) || unpublished(row)))) return 'Есть неподтверждённые изменения';
     if (open) return 'Сначала закрой документ';
-    if (row.cloud && !online) return 'Для проверки нужен Drive';
+    if (row.cloud && !online && !(mode === 'delete' && ctx && row.remote)) return 'Для проверки нужен Drive';
   }
   if (mode === 'export' || mode === 'duplicate') {
     if (format === 'kartofx' && !row.local) return 'Для Figma нужен локальный оригинал';
     if (row.outdated) return 'Сначала обнови документ';
   }
+  if (mode === 'delete' && ctx && row.remote) return '';
   if (!row.local && !row.device && !online) return 'Нет доступа к исходнику';
   return '';
 }
@@ -213,15 +220,19 @@ export function installBatchActions({grid,host,sync,editor,operations,details,re
           item.append(button('Проверить и подтвердить', async () => {
             if (ctx !== sync.context) return;
             try {
-              if (!confirm(`Версии документа «${plan.title}» изменились в облаке. Проверить актуальную версию и удалить заново?`)) return;
+              if (!sync.online) return host.notify('Для проверки новых версий подключи Drive.');
               await sync.cancelQueuedRemoval(plan);
               await sync.refresh(true, true);
+              if (ctx !== sync.context) return;
               const fresh = sync.lookup(plan.projectId, plan.ids?.[0]);
               if (!fresh) {
                 host.notify('Документ больше не найден в каталоге.');
                 return;
               }
-              void deleteOne(fresh, { queued: true });
+              if (fresh.conflict || fresh.changed || fresh.outdated || fresh.busy || !fresh.cloud)
+                return host.notify('Проверь версии в меню документа. Удаление отменено.');
+              if (confirm('Удалить «'+fresh.title+'» с устройства и все версии из Drive? Неотправленные правки будут потеряны. Отменить удаление нельзя.'))
+                run('delete',[fresh],{queued:true});
             } catch (error) { host.notify(advice(error)); }
             renderTasks();
           }));
@@ -250,7 +261,7 @@ export function installBatchActions({grid,host,sync,editor,operations,details,re
     }
     for (const job of jobs) {
       const item = node('article');
-      const done = job.success + job.failed.length + job.skips.length;
+      const done = job.success + job.failed.length + job.skips.length + (job.mode === 'delete' ? job.queued : 0);
       item.append(node('strong',job.label),node('span',done+' / '+job.total));
       const progress = node('progress');
       progress.max = job.total;
@@ -313,7 +324,7 @@ export function installBatchActions({grid,host,sync,editor,operations,details,re
   function reason(mode,row,format) {
     const ctx = sync.context;
     const open = row && destructive(mode) && (editor.sessionFor(ctx,row.projectId,row.docId) ||
-      host.tabSyncState(row.docId).open);
+      host.tabSyncState(row.docId).open && (mode !== 'delete' || !row.local || !host.tabSyncState(row.docId).clean));
     const blocked = row && (operations.has(row.key) || acting.has(row.key) || ctx?.removingKeys?.has(row.key));
     return skipReason(mode,row,{ctx,online:sync.online,open,blocked,format});
   }
@@ -372,7 +383,15 @@ export function installBatchActions({grid,host,sync,editor,operations,details,re
         if (selected.length > 60) summary.append(node('small','Показаны первые 60 названий.'));
       }
       if (mode === 'upload' && ctx) summary.append(node('p','Аккаунт · '+ctx.account.name+'. Последующие правки тоже будут отправляться в Drive.'));
+      if ((mode === 'export' || mode === 'duplicate') && valid.some(r=>r.local && (r.pending || r.conflict || r.outdated || r.changed)))
+        summary.append(node('p','Для документов с локальным оригиналом используется сохранённая версия на устройстве.'));
       if (destructive(mode)) {
+        if (mode === 'delete') {
+          options.queued = true;
+          if (!sync.online && valid.some(r=>r.cloud)) summary.append(node('p','Удаление из Drive будет ждать подключения.'));
+          if (valid.some(r=>r.local && host.tabSyncState(r.docId).open)) summary.append(node('p','Вкладки выбранных документов закроются.'));
+          if (valid.some(r=>discardableUpload(r) || unpublished(r))) summary.append(node('p','Неотправленные правки будут потеряны.','ws-error'));
+        }
         const local = valid.filter(r=>r.device && mode !== 'detach').length;
         const cloud = valid.filter(r=>r.cloud && mode !== 'device').length;
         summary.append(node('p','Будет удалено с устройства — '+local+', из Google Drive — '+cloud+'. '+(mode === 'delete' ?
@@ -413,8 +432,28 @@ export function installBatchActions({grid,host,sync,editor,operations,details,re
     if (oldest >= 12) jobs.splice(oldest,1);
     renderTasks();
     const queued = !!options?.queued;
-    const registration = mode === 'delete' && ctx && sync.stageDeletes(selected.filter(r=>!excluded.has(r.key)),deleting,{queued});
-    queue = queue.then(async () => {
+    // Never queue a device-only delete behind an unrelated Drive request.
+    const deviceOnly = r => mode === 'delete' && r.local && !r.remote && (!r.linked || unpublished(r));
+    const localDeletes = selected.filter(r=>!excluded.has(r.key) && deviceOnly(r));
+    const remoteDeletes = mode === 'delete' ? selected.filter(r=>!excluded.has(r.key) && !deviceOnly(r)) : [];
+    const registration = remoteDeletes.length && ctx && sync.stageDeletes(remoteDeletes,deleting,{queued});
+    const localRemoval = async () => {
+      for (const row of localDeletes) {
+        if (job.cancelled || ctx !== sync.context) { job.cancelled = true; break; }
+        try {
+          await sync.removeLocalDocument(row);
+          job.success++;
+        } catch (error) {
+          job.failed.push({key:row.key,title:row.title,message:advice(error)});
+        }
+        renderTasks();
+      }
+    };
+    const localDone = localRemoval();
+    const localRead = job.readers && selected.every(r => r.local || r.work?.dirty || r.remote?.cached);
+    const independent = localRead || mode === 'delete' && !remoteDeletes.length;
+    const task = (independent ? Promise.resolve() : queue).then(async () => {
+      await localDone;
       const tickets = await registration;
       const archive = mode === 'export' && batchArchive(host,options.format,selected,sync.projects());
       const signal = ctx?.controller.signal || new AbortController().signal;
@@ -422,12 +461,14 @@ export function installBatchActions({grid,host,sync,editor,operations,details,re
         if (job.cancelled || ctx !== sync.context || signal.aborted) { job.cancelled = true; break; }
         const {key,title} = original;
         if (excluded.has(key)) { job.skips.push([title,excluded.get(key)]); continue; }
+        if (deviceOnly(original)) continue;
         if (tickets) {
           const plan = tickets.get(key);
           try {
             if (plan.error) throw plan.error;
-            await sync.remove({...plan,resume:plan,queued});
-            job.success++;
+            const result = await sync.remove({...plan,resume:plan,queued});
+            if (result === null) job.skips.push([title,'Удаление отменено']);
+            else job.success++;
           } catch (error) {
             if (queued && !plan.markerId && ['auth_expired','auth_required','offline','cloud_versions_changed','plan_stale_unstarted','metadata_changed','unexpected_remote_files'].includes(error?.code)) {
               job.queued++;
@@ -472,7 +513,7 @@ export function installBatchActions({grid,host,sync,editor,operations,details,re
               throw problem('Состав копий изменился. Подтверди удаление повторно.');
             await sync.remove({mode,projectId:row.projectId,rows:[row],title});
           } else {
-            const data = !row.local && sync.decorate(await ctx.library.exportSource(row.remote,signal),row.remote);
+            const data = !row.local && sync.decorate(await ctx.library.exportSource(row.remote,signal,{preferDevice:true}),row.remote);
             signal.throwIfAborted();
             if (archive) await archive.add(row,data,signal);
             else await host.batchDuplicate(row,data,signal,ctx);
@@ -503,6 +544,7 @@ export function installBatchActions({grid,host,sync,editor,operations,details,re
         renderTasks();
       }
     });
+    if (!independent) queue = task;
   }
 
   return {

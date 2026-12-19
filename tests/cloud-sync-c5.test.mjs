@@ -755,3 +755,12 @@ test('C51 archive: repeated names, folder collisions, atomic series and conserva
   assert.deepEqual(Object.values(files).map(b=>new TextDecoder().decode(b)),['a0','b0','c0','c1']);
   assert.equal(rows.some(r=>r.local.touched),false);
 });
+
+test('C6.2.5: local snapshots remain readable during conflict and upload', () => {
+  for (const mode of ['export','duplicate']) {
+    const row = {local:{},busy:true,conflict:true,outdated:true,projectId:'p'};
+    assert.equal(skipReason(mode,row,{online:false}), '');
+    assert.ok(skipReason(mode,{...row,local:null},{online:false}));
+    assert.ok(skipReason(mode,row,{ctx:{foreign:new Set(['p'])}}));
+  }
+});

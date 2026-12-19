@@ -737,3 +737,32 @@ test('C6.2.4 • offline deletion clears local tabs, nested resources and curren
     expect(drive.calls).toEqual([]);
   } finally { await dev.close(); }
 });
+
+test('C6.2.5 • folder cancellation and move to root without Drive', async ({ browser }) => {
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  const dev = await createDevice(browser,drive);
+  const {page} = dev;
+  try {
+    await page.setViewportSize({width:360,height:800});
+    await page.locator('#projectChooser .project-choice', {hasText:'Мой проект'}).click();
+    await page.click('.project-tabs [data-filter="resource"]');
+    page.once('dialog', d=>d.accept('Архив'));
+    await page.click('#resourceNewFolder');
+    await card(page,'Архив').locator('.resource-folder-preview').click();
+    await page.setInputFiles('#resourceInput',{name:'keep.png',mimeType:'image/png',buffer:await generatePngBuffer(page)});
+    await expect(card(page,'keep.png')).toBeVisible();
+    await page.locator('#resourceBreadcrumbs button').first().click();
+    for (const action of ['Отмена','Перенести ресурсы в корень']) {
+      await card(page,'Архив').locator('.ws-more').click();
+      await page.locator('#workspaceMenu').getByText('Удалить папку',{exact:true}).click();
+      const dialog = page.locator('#workspaceDeleteFolder');
+      await expect(dialog).toContainText('Ресурсов — 1');
+      expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+      await dialog.getByText(action,{exact:true}).click();
+    }
+    await expect(card(page,'Архив')).toHaveCount(0);
+    await expect(card(page,'keep.png')).toBeVisible();
+    expect(drive.calls).toEqual([]);
+  } finally { await dev.close(); }
+});

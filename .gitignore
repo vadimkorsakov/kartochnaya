@@ -4,3 +4,8 @@ test-results/
 playwright-report/
 dist/
 work/
+
+# Local Codex preferences and additional environment profiles
+/.codex/config.toml
+/.codex/environments/*.toml
+!/.codex/environments/environment.toml

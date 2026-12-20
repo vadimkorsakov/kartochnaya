@@ -225,6 +225,40 @@ export async function applyCloudUpdateToLinked(db, scope, docId, {
   return { doc: updatedDoc, state: nextState, addedFonts, markersResult, shapeResult };
 }
 
+// Reconcile IndexedDB with live editor edits if a user modified or started a
+// gesture in the open tab between the restore transaction commit and applying
+// the restored document to memory. Preserves both the committed base head and
+// the user's newer edits under conflict=true.
+export async function reconcilePostCommitTabConflict(db, scope, docId, liveTabDoc, committedState) {
+  const { clientId, accountId } = scope;
+  const projectId = liveTabDoc.projectId;
+  const stateKey = [clientId, accountId, projectId, ['state'], docId];
+  const updatedDoc = { ...structuredClone(liveTabDoc), id: docId, projectId };
+  const nextDigest = signature(updatedDoc);
+  let nextState = null, applied = false;
+  await runStoreTransaction(db, ['docs', 'cloud_docs'], 'readwrite', access => {
+    const docsTable = access('docs');
+    const cloudTable = access('cloud_docs');
+    const req = cloudTable.get(stateKey);
+    req.onsuccess = () => {
+      const old = req.result?.value;
+      if (!old || old.generation !== committedState?.generation) return;
+      docsTable.put(updatedDoc);
+      nextState = {
+        ...old,
+        dirty: true,
+        conflict: true,
+        digest: nextDigest,
+        generation: (old.generation || 0) + 1,
+        lastAccessedAt: Date.now(),
+      };
+      cloudTable.put({ clientId, accountId, projectId, docId: ['state'], revisionId: docId, value: nextState });
+      applied = true;
+    };
+  });
+  return applied ? { doc: updatedDoc, state: nextState } : null;
+}
+
 export async function detachLinkedLocal(db, scope, projectId, docId, epoch = '', signal) {
   const { clientId, accountId } = scope;
   const range = prefix => IDBKeyRange.bound(prefix, [...prefix, []], false, true);

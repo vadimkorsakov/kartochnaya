@@ -514,7 +514,9 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
       ctx.fontSending.add(fontId);
       const p = processFontUpload(ctx, fontId, st)
         .catch(error => {
-          if (epoch === ctx.connectionEpoch) ctx.fontErrors.set(fontId, advice(error));
+          if (epoch === ctx.connectionEpoch && ctx.fontMeta.get(fontId)?.pending === st.pending) {
+            ctx.fontErrors.set(fontId, advice(error));
+          }
         })
         .finally(() => {
           ctx.fontSending.delete(fontId);
@@ -523,6 +525,9 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
         });
       ctx.fontFlight.set(fontId, p);
       await p;
+    }
+    if (epoch === ctx.connectionEpoch && ctx === current() && connected(ctx) && hasPending(ctx)) {
+      schedule(ctx);
     }
   }
 
@@ -813,6 +818,7 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
   async function removeFontFromCloud(fontId) {
     const ctx = current();
     if (!ctx) throw problem('Выбери аккаунт Google Drive.');
+    ensureMaps(ctx);
     const item = listUnifiedFonts().find(f => f.id === fontId);
     if (!item) return;
     // Materialize to local fonts store first if remote-only so user doesn't lose it
@@ -823,47 +829,135 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
       await runStoreRequest(host.db(), fontsStore, 'readwrite', s => s.add(localRecord));
       host.onLocalFontAdded?.(localRecord);
     }
-    const st = ctx.fontMeta.get(fontId);
-    if (st?.meta && !st.meta.deleted) {
-      const payload = { ...st.meta, deleted: true, updatedAt: Date.now() };
-      await saveFontState(ctx, fontId, {
-        ...st,
-        meta: payload,
-        pending: crypto.randomUUID(),
-        pendingContent: false,
-        pendingPayload: payload,
-        conflict: null,
-      }, { addOptOutSha: st.meta.fontSha });
-    } else if (item.signature) {
-      await saveFontState(ctx, fontId, null, { addOptOutSha: item.signature });
+    if (ctx !== current()) throw problem('Аккаунт изменился.');
+    let nextState = null, clearedState = false, optOutSha = '', failure = null;
+    try {
+      await runStoreTransaction(host.db(), [docsStore], 'readwrite', access => {
+        const table = access(docsStore);
+        const failTx = error => {
+          failure ||= error;
+          try { table.transaction.abort(); } catch {}
+        };
+        if (ctx !== current()) return failTx(problem('Аккаунт изменился.'));
+        const key = [ctx.clientId, ctx.accountId, ['fonts'], ['font-state', fontId], ''];
+        const req = table.get(key);
+        req.onsuccess = () => {
+          if (ctx !== current()) return failTx(problem('Аккаунт изменился.'));
+          const st = req.result?.value;
+          if (st?.meta && !st.meta.deleted) {
+            const payload = { ...(st.pendingPayload || st.meta), deleted: true, updatedAt: Date.now() };
+            nextState = {
+              ...st,
+              meta: payload,
+              pending: crypto.randomUUID(),
+              pendingContent: false,
+              pendingPayload: payload,
+              conflict: null,
+            };
+            table.put({
+              clientId: ctx.clientId,
+              accountId: ctx.accountId,
+              projectId: ['fonts'],
+              docId: ['font-state', fontId],
+              revisionId: '',
+              value: nextState,
+            });
+            optOutSha = st.meta.fontSha || '';
+          } else {
+            if (st && !st.meta) {
+              table.delete(key);
+              clearedState = true;
+            }
+            optOutSha = st?.meta?.fontSha || item.signature || '';
+          }
+          if (optOutSha) {
+            table.put({
+              clientId: ctx.clientId,
+              accountId: ctx.accountId,
+              projectId: ['fonts'],
+              docId: ['font-local-optout', optOutSha],
+              revisionId: '',
+              value: { optedOut: true, updatedAt: Date.now() },
+            });
+          }
+        };
+      });
+    } catch (error) {
+      throw failure || error;
     }
+    if (ctx !== current()) return;
+    ctx.fontErrors.delete(fontId);
+    if (nextState) ctx.fontMeta.set(fontId, nextState);
+    else if (clearedState) ctx.fontMeta.delete(fontId);
+    if (optOutSha) ctx.fontOptOut.add(optOutSha);
     schedule(ctx);
     update();
   }
 
   async function deleteFontCompletely(fontId) {
     const ctx = current();
+    if (ctx) ensureMaps(ctx);
     const item = listUnifiedFonts().find(f => f.id === fontId);
-    if (item?.local) {
-      await runStoreRequest(host.db(), fontsStore, 'readwrite', s => s.delete(item.local.id));
-      host.onLocalFontRemoved?.(item.local);
+    let deletedLocal = null, nextState = null, clearedState = false, failure = null;
+    const stores = ctx ? [fontsStore, docsStore] : [fontsStore];
+    try {
+      await runStoreTransaction(host.db(), stores, 'readwrite', access => {
+        const fonts = access(fontsStore);
+        const failTx = error => {
+          failure ||= error;
+          try { fonts.transaction.abort(); } catch {}
+        };
+        if (ctx !== current()) return failTx(problem('Аккаунт изменился.'));
+        if (item?.local) {
+          const req = fonts.get(item.local.id);
+          req.onsuccess = () => {
+            if (ctx !== current()) return failTx(problem('Аккаунт изменился.'));
+            if (req.result) {
+              deletedLocal = req.result;
+              fonts.delete(item.local.id);
+            }
+          };
+        }
+        if (ctx) {
+          const docs = access(docsStore);
+          const key = [ctx.clientId, ctx.accountId, ['fonts'], ['font-state', fontId], ''];
+          const req = docs.get(key);
+          req.onsuccess = () => {
+            if (ctx !== current()) return failTx(problem('Аккаунт изменился.'));
+            const st = req.result?.value;
+            if (st?.meta && !st.meta.deleted) {
+              const payload = { ...(st.pendingPayload || st.meta), deleted: true, updatedAt: Date.now() };
+              nextState = {
+                ...st,
+                meta: payload,
+                pending: crypto.randomUUID(),
+                pendingContent: false,
+                pendingPayload: payload,
+                conflict: null,
+              };
+              docs.put({
+                ...req.result,
+                value: nextState,
+              });
+            } else if (st && !st.meta) {
+              docs.delete(key);
+              clearedState = true;
+            }
+          };
+        }
+      });
+    } catch (error) {
+      throw failure || error;
     }
-    if (ctx) {
+    if (deletedLocal) host.onLocalFontRemoved?.(deletedLocal);
+    if (ctx && ctx === current()) {
       ctx.loadedCloudFonts.delete(fontId);
-      const st = ctx.fontMeta.get(fontId);
-      if (st?.meta && !st.meta.deleted) {
-        const payload = { ...st.meta, deleted: true, updatedAt: Date.now() };
-        await saveFontState(ctx, fontId, {
-          ...st,
-          meta: payload,
-          pending: crypto.randomUUID(),
-          pendingContent: false,
-          pendingPayload: payload,
-          conflict: null,
-        });
+      ctx.fontErrors.delete(fontId);
+      if (nextState) {
+        ctx.fontMeta.set(fontId, nextState);
         schedule(ctx);
-      } else if (st) {
-        await saveFontState(ctx, fontId, null);
+      } else if (clearedState) {
+        ctx.fontMeta.delete(fontId);
       }
     }
     update();

@@ -1,4 +1,4 @@
-import { discardableUpload } from './unified-model.mjs';
+import { discardableUpload, unpublished } from './unified-model.mjs';
 import { listTitles, checkedTitleFile, titleHeads, applyTitle } from './document-titles.mjs';
 import { listRevisionMeta, checkedRevisionMetaFile } from './revision-metadata.mjs';
 import { listProjectMetadata, checkedMetaFile, metadataHead } from './project-metadata.mjs';
@@ -493,6 +493,38 @@ export async function hasProjectRecords(db,id) {
   return keys.some(list => containsProject(list,id));
 }
 
+// Check whether a project containing unpublished first uploads has no foreign
+// records, outboxes, catalogs, resources, or other cloud metadata.
+// Allows the pending 7ffa53f ['project'] rename record for the same account.
+export async function canCancelUnpublished(db, scope, projectId, rows) {
+  if (!db || !scope?.clientId || !scope?.accountId || !projectId || !rows?.length) return false;
+  if (!rows.some(unpublished) || !rows.every(r => r.local && !r.remote && (!r.linked || unpublished(r)))) return false;
+  const byId = new Map(rows.map(r => [r.docId, r]));
+  const [projKeys, catKeys, cloudKeys] = await Promise.all([
+    runStoreRequest(db, 'cloud_projects', 'readonly', s => s.getAllKeys()),
+    runStoreRequest(db, 'cloud_catalog', 'readonly', s => s.getAllKeys()),
+    runStoreRequest(db, store, 'readonly', s => s.getAllKeys()),
+  ]);
+  if (projKeys.some(k => k[2] === projectId) || catKeys.some(k => k[2] === projectId)) return false;
+  const expected = new Set(rows.filter(r => r.linked).map(r => r.docId));
+  for (const key of cloudKeys) {
+    const [client, account, p, tag, id] = key;
+    if (p !== projectId) continue;
+    if (client !== scope.clientId || account !== scope.accountId) return false;
+    const type = Array.isArray(tag) && tag[0];
+    if (type === 'project' && !id) continue;
+    const row = byId.get(id);
+    if (type === 'local' && row && !row.linked) continue;
+    if (type !== 'state' || !row?.linked) return false;
+    const rec = await runStoreRequest(db, store, 'readonly', s => s.get(key));
+    const state = rec?.value;
+    if (!state?.linked || !state.dirty || state.conflict || state.pending || state.base?.revisionId !== null ||
+        state.generation !== row.work.generation || state.digest !== signature(row.local)) return false;
+    expected.delete(id);
+  }
+  return expected.size === 0;
+}
+
 // A first upload with no outbox has not allocated a Drive revision.
 // Compare every account's keys and discard only matching unstarted links.
 // Keep the original local-only path strict for confirmations made before attach.
@@ -501,72 +533,89 @@ export async function removeUnpublished(db,ctx,rows,project,check) {
   const byId = new Map(rows.map(row=>[row.docId,row]));
   const plan = makePlan({mode:project ? 'project' : 'delete',projectId:pid,rows,localProject:project},ctx);
   const stores = ['docs',store,'cloud_catalog',...(project ? ['projects','cloud_projects'] : [])];
-  await runStoreTransaction(db,stores,'readwrite',access=>{
-    check();
-    const docs = access('docs'), cloud = access(store);
-    const abort = () => docs.transaction.abort();
-    const keys = cloud.getAllKeys();
-    keys.onsuccess = () => {
-      const expected = new Set(rows.filter(r=>r.linked).map(r=>r.docId));
-      for (const key of keys.result) {
-        const [client,account,p,tag,id] = key;
-        if (p !== pid) continue;
-        const type = Array.isArray(tag) && tag[0];
-        if (!project && !byId.has(type ? tag[1] || id : tag) && !(type === 'removal' && !id)) continue;
-        const row = byId.get(id);
-        if (client !== ctx.clientId || account !== ctx.accountId) return abort();
-        if (type === 'local' && row && !row.linked) {
-          cloud.delete(key);
-          continue;
+  let failure = null;
+  try {
+    await runStoreTransaction(db,stores,'readwrite',access=>{
+      check();
+      const docs = access('docs'), cloud = access(store);
+      const abort = (msg = 'Состав копий изменился. Обнови список и повтори удаление.') => {
+        failure ||= Object.assign(new DOMException(msg, 'AbortError'), { userMessage: true, code: 'cloud_versions_changed' });
+        try { docs.transaction.abort(); } catch {}
+      };
+      const keys = cloud.getAllKeys();
+      keys.onsuccess = () => {
+        const expected = new Set(rows.filter(r=>r.linked).map(r=>r.docId));
+        for (const key of keys.result) {
+          const [client,account,p,tag,id] = key;
+          if (p !== pid) continue;
+          const type = Array.isArray(tag) && tag[0];
+          if (!project && !byId.has(type ? tag[1] || id : tag) && !(type === 'removal' && !id)) continue;
+          const row = byId.get(id);
+          if (client !== ctx.clientId || account !== ctx.accountId) return abort('Обнаружены записи другого аккаунта Drive. Выбери исходный аккаунт.');
+          if (project && type === 'project' && !id) {
+            cloud.delete(key);
+            continue;
+          }
+          if (type === 'local' && row && !row.linked) {
+            cloud.delete(key);
+            continue;
+          }
+          if (type !== 'state' || !row?.linked) return abort('Обнаружены незавершённые записи Drive. Обнови список и проверь проект.');
+          expected.delete(id);
+          const req = cloud.get(key);
+          req.onsuccess = () => {
+            const state = req.result?.value;
+            if (!state?.linked || !state.dirty || state.conflict || state.pending || state.base?.revisionId !== null ||
+                state.generation !== row.work.generation || state.digest !== signature(row.local))
+              return abort('Состояние документа изменилось во время удаления. Обнови список и повтори.');
+            cloud.delete(key);
+          };
         }
-        if (type !== 'state' || !row?.linked) return abort();
-        expected.delete(id);
-        const req = cloud.get(key);
+        if (expected.size) abort();
+      };
+      for (const name of project ? ['cloud_catalog','cloud_projects'] : ['cloud_catalog']) {
+        const req = access(name).getAllKeys();
         req.onsuccess = () => {
-          const state = req.result?.value;
-          if (!state?.linked || !state.dirty || state.conflict || state.pending || state.base?.revisionId !== null ||
-              state.generation !== row.work.generation || state.digest !== signature(row.local)) return abort();
-          cloud.delete(key);
+          for (const key of req.result) {
+            if (key[2] !== pid) continue;
+            if (project) return abort('Обнаружены опубликованные данные проекта в Drive. Обнови список и проверь версии.');
+            if (!byId.has(key[3])) continue;
+            const entry = access(name).get(key);
+            entry.onsuccess = () => {
+              if (!entry.result?.deleted) abort('Обнаружена опубликованная версия документа в Drive. Обнови список и проверь версии.');
+            };
+          }
         };
       }
-      if (expected.size) abort();
-    };
-    for (const name of project ? ['cloud_catalog','cloud_projects'] : ['cloud_catalog']) {
-      const req = access(name).getAllKeys();
-      req.onsuccess = () => {
-        for (const key of req.result) {
-          if (key[2] !== pid) continue;
-          if (project) return abort();
-          if (!byId.has(key[3])) continue;
-          const entry = access(name).get(key);
-          entry.onsuccess = () => { if (!entry.result?.deleted) abort(); };
+      const seen = new Set();
+      const scan = docs.openCursor(project ? undefined : rows[0].docId);
+      scan.onsuccess = () => {
+        const cursor = scan.result;
+        if (!cursor) {
+          if (seen.size !== byId.size) abort();
+          return;
         }
+        if (cursor.value.projectId === pid && (project || byId.has(cursor.key))) {
+          const row = byId.get(cursor.key);
+          if (!row?.local || signature(cursor.value) !== signature(row.local))
+            return abort('Документы на устройстве изменились. Обнови список и повтори удаление.');
+          seen.add(cursor.key);
+          cursor.delete();
+        }
+        cursor.continue();
       };
-    }
-    const seen = new Set();
-    const scan = docs.openCursor(project ? undefined : rows[0].docId);
-    scan.onsuccess = () => {
-      const cursor = scan.result;
-      if (!cursor) {
-        if (seen.size !== byId.size) abort();
-        return;
+      if (project) {
+        const req = access('projects').get(pid);
+        req.onsuccess = () => {
+          if (projectSignature(req.result) !== plan.projectDigest)
+            return abort('Данные проекта на устройстве изменились. Обнови список и повтори удаление.');
+          access('projects').delete(pid);
+        };
       }
-      if (cursor.value.projectId === pid && (project || byId.has(cursor.key))) {
-        const row = byId.get(cursor.key);
-        if (!row?.local || signature(cursor.value) !== signature(row.local)) return abort();
-        seen.add(cursor.key);
-        cursor.delete();
-      }
-      cursor.continue();
-    };
-    if (project) {
-      const req = access('projects').get(pid);
-      req.onsuccess = () => {
-        if (projectSignature(req.result) !== plan.projectDigest) return abort();
-        access('projects').delete(pid);
-      };
-    }
-  });
+    });
+  } catch (error) {
+    throw failure || error;
+  }
   return {plan};
 }
 

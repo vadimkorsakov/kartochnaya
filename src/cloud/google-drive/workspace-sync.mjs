@@ -5,7 +5,7 @@ import { fontSync } from './font-sync.mjs';
 import { buildRevisionTimeline } from './revision-history.mjs';
 import { restoreHistoricalVersion, copyHistoricalVersion } from './revision-restore.mjs';
 import { prepareCloudPreviewResources, substituteCloudFonts } from './editor-session.mjs';
-import { removeUnpublished, changeStorage, checkProjectRemoval, hasProjectRecords, registerDeletes, releaseTicket } from './lifecycle.mjs';
+import { canCancelUnpublished, removeUnpublished, changeStorage, checkProjectRemoval, hasProjectRecords, registerDeletes, releaseTicket } from './lifecycle.mjs';
 import { createCloudLibrary } from './library.mjs';
 import { signature, writeLinked, protectsOriginal, deviceOnlyIds, devicePreferences } from './linked-local.mjs';
 import { collectConflictVersions, resolveConflict } from './conflicts.mjs';
@@ -89,12 +89,14 @@ export function workspaceSync(manager,host,editor,update) {
     }
     return true;
   }
+  const isActiveDelete = (ctx, ticket) => !!(ticket && (ctx.activeDeletes?.has(ticket) ||
+    (ctx.activeDeleteSets && [...ctx.activeDeleteSets].some(s => s.has(ticket)))));
   function resumeQueuedRemovals(ctx) {
     if (!ctx || ctx !== current || !connected(ctx) || !ctx.removals?.length) return;
     for (const plan of ctx.removals) {
       // A batch already owns its registered tickets. A refresh between
       // documents must not enqueue the next ticket a second time.
-      if (!plan.queued || plan.markerId || ctx.activeDeletes?.has(plan.ticket)) continue;
+      if (!plan.queued || plan.markerId || isActiveDelete(ctx, plan.ticket)) continue;
       if (plan.queueState === 'needs-confirm' || plan.queueState === 'error') continue;
       const st = removalStatuses.get(planStatusKey(plan))?.state;
       if (st === 'waiting-op' || st === 'checking' || st === 'running') continue;
@@ -1130,14 +1132,15 @@ export function workspaceSync(manager,host,editor,update) {
     });
   }
 
-  async function stageDeletes(rows,active, { queued = false } = {}) {
+  async function stageDeletes(rows,active, { queued = false, discardTabs } = {}) {
     const ctx = current;
     const tickets = new Map();
     if (!ctx) return tickets;
     for (const projectId of new Set(rows.map(r=>r.projectId))) {
       const group = rows.filter(r=>r.projectId === projectId);
+      const projectDiscard = discardTabs instanceof Map ? discardTabs.get(projectId) : discardTabs;
       try {
-        await withExclusiveLock({mode:'delete',projectId,rows:group},async () => {
+        await withExclusiveLock({mode:'delete',projectId,rows:group,discardTabs:projectDiscard},async () => {
           if (ctx !== current || ctx.foreign.has(projectId) || group.some(r => {
             const now = lookup(projectId,r.docId);
             return !now || (now.pending || now.busy || now.attention || now.outdated || now.linked && !now.cloud) &&
@@ -1147,7 +1150,14 @@ export function workspaceSync(manager,host,editor,update) {
               editor.sessionFor(ctx,projectId,r.docId) || ctx.titleSending.has(r.key);
           })) throw Object.assign(Error('Документы изменились. Проверь версии и повтори удаление.'),{userMessage:true});
           const plans = await registerDeletes(host.db(),ctx,group,ctx.projects.get(projectId)?.folderId, { queued });
+          if (ctx !== current || ctx.controller.signal.aborted) {
+            throw Object.assign(Error('Аккаунт изменился'),{userMessage:true});
+          }
           ctx.activeDeletes = active;
+          if (active) {
+            ctx.activeDeleteSets ||= new Set();
+            ctx.activeDeleteSets.add(active);
+          }
           for (const plan of plans) {
             active.add(plan.ticket);
             if (queued) {
@@ -1297,7 +1307,8 @@ export function workspaceSync(manager,host,editor,update) {
     }
 
     if (mode === 'project' && !plan && !options.metaId && !options.completeRemoteRemoval) {
-      if (options.rows?.some(unpublished) && !ctx?.projects.has(projectId)) {
+      if (options.rows?.some(unpublished) && !ctx?.projects.has(projectId) && !ctx?.foreign.has(projectId) &&
+          await canCancelUnpublished(host.db(),ctx,projectId,options.rows)) {
         const project = host.projectList().find(p=>p.id === projectId);
         if (!project) throw Error('Проект недоступен.');
         return cancelFirstUpload(options.rows,project,options.discardTabs);
@@ -1534,7 +1545,8 @@ export function workspaceSync(manager,host,editor,update) {
     preferences:() => devicePreferences(host.db()),
     deviceOnlyIds:id => deviceOnlyIds(host.db(),id),
     async checkDeletion(id,docs) {
-      if (docs?.some(unpublished) && !current?.projects.has(id) && docs.every(r=>r.local && !r.remote && (!r.linked || unpublished(r)))) return true;
+      if (docs?.some(unpublished) && !current?.projects.has(id) && !current?.foreign.has(id) &&
+          await canCancelUnpublished(host.db(),current,id,docs)) return true;
       await checkProjectRemoval(host.db(),current || {},id,host.projectList().find(p => p.id === id),docs);
       return isPurelyLocalProject(id,docs);
     },

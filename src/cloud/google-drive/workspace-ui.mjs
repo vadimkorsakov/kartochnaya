@@ -503,8 +503,15 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       return;
     }
     if (row.conflict) return conflictDialog.open(row);
+    const tabUnsettled = session ? !host.tabSyncState(session.id).clean : host.unsettled(row.projectId,new Set([row.docId]));
+    const canDiscardLinkedTab = mode === 'delete' && row.local && !session && sync.online;
+    let discardTabs;
+    if (canDiscardLinkedTab && tabUnsettled) {
+      discardTabs = host.deletionSnapshot(row.projectId,new Set([row.docId]));
+      if (discardTabs === null) return host.notify('Заверши редактирование или предпросмотр документа.');
+    }
     if ((row.pending || row.attention || row.outdated) && !(mode === 'delete' && discardableUpload(row)) ||
-        (session ? !host.tabSyncState(session.id).clean : host.unsettled(row.projectId,new Set([row.docId])))) {
+        tabUnsettled && discardTabs == null) {
       return host.notify('Копии различаются или отправка ещё не подтверждена. Проверь версии или экспортируй доступную копию.');
     }
     if (mode !== 'delete' && !sync.online)
@@ -515,9 +522,11 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       row.cloud ? 'Удалить документ полностью? Все версии и миниатюры попадут в корзину Google Drive. Отменить удаление в редакторе нельзя. '+
         (row.device ? 'Копия на этом устройстве будет удалена.' : 'На этом устройстве копии нет.') :
       'Удалить единственный экземпляр с устройства? Облачной копии нет. Отменить удаление нельзя.';
-    if (!confirm('«'+row.title+'»\n\n'+what+(discardableUpload(row) ? ' Неотправленные правки будут безвозвратно потеряны.' : '')+offlineHint+(session ? ' Открытая вкладка документа закроется.' : ''))) return;
+    const discardHint = discardTabs != null ? ' Вкладка закроется, несохранённые правки будут безвозвратно потеряны.'
+      : discardableUpload(row) ? ' Неотправленные правки будут безвозвратно потеряны.' : '';
+    if (!confirm('«'+row.title+'»\n\n'+what+discardHint+offlineHint+(session ? ' Открытая вкладка документа закроется.' : ''))) return;
     if (session && !await host.close(session.id)) return;
-    if (ctx === sync.context && mode === 'delete') return multi.deleteOne(row, { queued: true });
+    if (ctx === sync.context && mode === 'delete') return multi.deleteOne(row, { queued: true, ...(discardTabs != null ? { discardTabs } : {}) });
     if (ctx === sync.context) void remove({mode,projectId:row.projectId,rows:[row],title:row.title,queued:true});
   }
   const deletion = node('dialog',null,'ws-confirm');
@@ -530,10 +539,10 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     const local = rows.filter(r => r.device).length, cloud = rows.filter(r => r.cloud).length;
     const metaId = ctx?.projects.get(selected.id)?.metaId;
     const remoteHint = ctx?.removalHints?.get(selected.id);
-    const discardTabs = !cloud && !ctx?.projects.has(selected.id) ? host.deletionSnapshot(selected.id) : undefined;
+    const discardTabs = host.deletionSnapshot(selected.id);
     const discard = host.unsettled(selected.id) || rows.some(discardableUpload) || rows.some(unpublished);
     const blocked = ctx?.metaErrors.has(selected.id) || ctx?.projects.get(selected.id)?.metaError ||
-      (!discardTabs && host.unsettled(selected.id)) || rows.some(r => multi.active(r.key) ||
+      (discardTabs == null && host.unsettled(selected.id)) || rows.some(r => multi.active(r.key) ||
         !unpublished(r) && !discardableUpload(r) && (r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud));
     const online = ctx?.projects.has(selected.id) || cloud;
     let confirmedLocal = false;
@@ -545,7 +554,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       if (ctx === sync.context) void remove({
         mode:'project',
         projectId:selected.id,
-        confirmedLocal,discardTabs:confirmedLocal ? discardTabs : undefined,
+        confirmedLocal,discardTabs:discardTabs ?? undefined,
         metaId,
         rows,
         title:selected.name,
@@ -769,6 +778,8 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
         }
         if (!ctx) store('cloud','Сохранить в облаке',() => host.show('settings'));
       } else if (!row.busy) {
+        if (row.work?.dirty && (row.conflict || row.outdated || row.pending || row.changed))
+          info.append(node('p','Для копии и экспорта используется черновик на устройстве.'));
         const cache = () => perform(row,'Проверяем…',async (ctx,signal) => {
           const work = editor.sessionFor(ctx,r.projectId,r.docId) || ctx.library.workingCopy(r.projectId,r.docId);
           await work.pin(r,!row.pinned,signal);

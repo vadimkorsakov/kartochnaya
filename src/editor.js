@@ -23,7 +23,7 @@ import { createReplacementSession } from './backup/replace.mjs';
 import { createInstanceGuard } from './backup/instances.mjs';
 import { installBackupUI } from './backup/ui.mjs';
 import { packDocumentPackage, readDocumentFile, nativeFilename, shapeSections, PACKAGE_MIME, DEFAULT_LIMITS, MOBILE_LIMITS } from './cloud/package.mjs';
-import { applyCloudUpdateToLinked } from './cloud/google-drive/linked-local.mjs';
+import { applyCloudUpdateToLinked, reconcilePostCommitTabConflict } from './cloud/google-drive/linked-local.mjs';
 import { importNativeCopy } from './storage/native-import.mjs';
 import { collectReferencedFontFaces, selectArchiveFonts, selectRestorePlan, executeSelectiveRestoreTransaction } from './backup/selective-restore.mjs';
 import { readWorkspaceSnapshot, createWorkspaceBarrier } from './backup/storage.mjs';
@@ -6549,14 +6549,38 @@ const cloudLibraryHost={
    archiveShapeSections:shapeSections(deps.shapeCatalogEntries||[]),
    fallbackShapes:shapeCatalogSnapshot(),generateId:uid,signal,
   });
+  try{
+   guardTab?.();
+  }catch(error){
+   if(error?.localChangedDuringRestore){
+    const liveTabDoc=this.tabDocSnapshot(docId);
+    if(liveTabDoc){
+     const reconciled=await reconcilePostCommitTabConflict(app.db,scope,docId,liveTabDoc,result.state);
+     if(reconciled){
+      confirmDocument(clone(reconciled.doc));
+      const st=saveState(docId);
+      st.saved=JSON.stringify(reconciled.doc);
+      st.error=null;
+      if(scope===this.storage?.context)scope.states?.set(JSON.stringify([reconciled.doc.projectId,docId]),reconciled.state);
+     }
+    }
+    app.fonts.push(...result.addedFonts);registerImportedFaces(faces);
+    if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
+    if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
+    renderFonts();
+   }
+   throw error;
+  }
   confirmDocument(clone(result.doc));
   app.fonts.push(...result.addedFonts);registerImportedFaces(faces);
-  if(faces.length)await prepareSystemReferences(result.doc);
   if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
   if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
   renderFonts();
-  guardTab?.();
   this.replaceOpenDoc(docId,result.doc);
+  if(faces.length){
+   await prepareSystemReferences(result.doc);
+   if(app.doc?.id===docId)paint();
+  }
   return result;
  },
  async createIndependentCopy(sec,copyTitle,project,signal,journal,localOnly=false){

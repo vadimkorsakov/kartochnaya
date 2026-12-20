@@ -766,3 +766,89 @@ test('C6.2.5 • folder cancellation and move to root without Drive', async ({ b
     expect(drive.calls).toEqual([]);
   } finally { await dev.close(); }
 });
+
+test('C6.2.5-R2 P1-3 • interrupted batch delete releases unstarted ticket so reconnect resumes it without reload', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  const dev = await createDevice(browser, drive);
+  const { page } = dev;
+  try {
+    await dev.connect({ auto: true, autoResources: false });
+    const accountVal = await page.locator('#workspaceAccount').inputValue();
+    await createNamedProject(page, 'Пакет R2');
+    for (const title of ['Первый', 'Второй']) {
+      await page.click('#createTemplateBtn');
+      await page.fill('#newDocTitle', title);
+      await page.click('#confirmNewDoc');
+      await page.click('#documentTabsHome');
+    }
+    await page.locator('#projectChooser button.project-choice', { hasText: 'Пакет R2' }).click();
+    await page.click('.project-tabs [data-filter="all"]');
+    await expect(page.locator('.ws-card')).toHaveCount(3, { timeout: 10_000 });
+    await expect.poll(
+      async () => (await records(page, 'cloud_catalog')).filter(r => !r.deleted).length,
+      { timeout: 25_000 },
+    ).toBe(3);
+    // Close open tabs so batch delete can register tickets without discard prompt
+    while (await page.locator('.document-tab[data-tab-id] .document-tab-close').count()) {
+      await page.locator('.document-tab[data-tab-id] .document-tab-close').first().click();
+    }
+
+    // Pause the first delete-marker creation / inventory request so we can interrupt mid-batch
+    const gate = Promise.withResolvers();
+    const paused = Promise.withResolvers();
+    let intercepted = false;
+    await page.route('https://www.googleapis.com/drive/v3/files*', async route => {
+      if (!intercepted && route.request().method() === 'GET' && route.request().url().includes('q=')) {
+        // Wait until batch delete dialog has been submitted (flag set on window)
+        const deletingNow = await page.evaluate(() => !!window.__r2BatchDeleting);
+        if (deletingNow) {
+          intercepted = true;
+          paused.resolve();
+          await gate.promise;
+          return route.abort('connectionaborted');
+        }
+      }
+      await route.fallback();
+    });
+
+    await page.click('button.ws-select');
+    await page.locator('#workspaceSelection button').filter({ hasText: 'Выбрать все' }).click();
+    await page.locator('#workspaceSelection').getByLabel('Действия с выбранными').click();
+    await page.locator('#workspaceMenu button').filter({ hasText: 'Удалить полностью' }).click();
+    const dialog = page.locator('#workspaceBatchDialog');
+    await expect(dialog).toBeVisible();
+    await page.evaluate(() => { window.__r2BatchDeleting = true; });
+    await dialog.locator('footer button').last().click();
+
+    await paused.promise;
+    // Wait until all 3 deletion tickets are persisted in IndexedDB
+    await expect.poll(
+      async () => (await records(page, 'cloud_docs')).filter(r => Array.isArray(r.docId) && r.docId[0] === 'removal').length,
+      { timeout: 10_000 },
+    ).toBe(3);
+    // Switch account to '' (no reload!) to abort batch loop after ticket 1 before tickets 2 & 3 start
+    await page.click('[data-home-nav="settings"]');
+    await page.locator('#workspaceAccount').selectOption('');
+    gate.resolve();
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { window.__r2BatchDeleting = false; });
+
+    // Switch back to original account and verify ALL 3 queued tickets resume and finish cleanly
+    await page.locator('#workspaceAccount').selectOption(accountVal);
+    await page.click('[data-home-nav="workspace"]');
+    await expect(page.locator('#workspaceRefresh')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#workspaceRefresh');
+    await expect.poll(
+      async () => (await records(page, 'docs')).filter(d => ['Первый', 'Второй', 'Новый шаблон'].includes(d.title)).length,
+      { timeout: 25_000 },
+    ).toBe(0);
+    await expect.poll(
+      async () => (await records(page, 'cloud_catalog')).filter(r => !r.deleted).length,
+      { timeout: 25_000 },
+    ).toBe(0);
+  } finally {
+    await dev.close();
+  }
+});

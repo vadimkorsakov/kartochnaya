@@ -1075,7 +1075,12 @@ test('C6.2.2: reorderResources/reorderFolders preserve conflict & pendingContent
   const rMap1 = dev1.sync.context.resMeta.get('proj-sort');
   const stB = rMap1.get('r-b');
   const fakeConflict = { kind: 'concurrent-rename', headIds: ['h1', 'h2'], versions: [stB.meta], fields: ['name'] };
-  rMap1.set('r-b', { ...stB, conflict: fakeConflict, pendingContent: true });
+  const conflictedB = { ...stB, conflict: fakeConflict, pendingContent: true };
+  rMap1.set('r-b', conflictedB);
+  await runStoreRequest(dev1.db, 'cloud_docs', 'readwrite', s => s.put({
+    clientId: dev1.sync.context.clientId, accountId: dev1.sync.context.accountId,
+    projectId: 'proj-sort', docId: ['res-state', 'r-b'], revisionId: '', value: conflictedB,
+  }));
 
   // Reorder inside folder on dev2 (cloud-only, no local project!) and check zero blob uploads occur
   const blobCountBefore = [...drive.files.values()].filter(f => f.appProperties?.kind === 'asset-blob' && !f.trashed).length;
@@ -1117,6 +1122,10 @@ test('C6.2.2: reorderResources/reorderFolders preserve conflict & pendingContent
   await runStoreRequest(dev1.db, 'projects', 'readwrite', s => s.put(structuredClone(localProjBeforePull)));
   // Reset r-b pending/conflict so pull takes unchanged fast-path on r-a
   rMap1.set('r-b', stB);
+  await runStoreRequest(dev1.db, 'cloud_docs', 'readwrite', s => s.put({
+    clientId: dev1.sync.context.clientId, accountId: dev1.sync.context.accountId,
+    projectId: 'proj-sort', docId: ['res-state', 'r-b'], revisionId: '', value: stB,
+  }));
   await dev1.sync.resources.pull(dev1.sync.context, ['proj-sort']);
   assert.equal(dev1.localProjects.find(p => p.id === 'proj-sort').resources[0].sortOrder, 'A5');
 });

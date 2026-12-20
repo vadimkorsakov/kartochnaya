@@ -788,3 +788,402 @@ test('C6.2.5 • an earlier session and a late acknowledgement cannot overwrite 
   ctx.connectionEpoch++;
   assert.equal(await write(ack,true),false);
 });
+
+test('C6.2.5-R2 P1-1 & P2-3 • font drain reschedules tombstone during upload and isolates stale errors', async t => {
+  const drive = mockDrive();
+  const dev = await createDevice(t, drive);
+  dev.selectAccount();
+  const { sync } = dev;
+  await sync.refresh(true, true);
+
+  const fontRec = {
+    id: 'font-r2-1',
+    name: 'DejaVu R2',
+    family: 'DejaVu R2',
+    weight: 400,
+    style: 'normal',
+    data: 'data:font/ttf;base64,' + Buffer.from(fontBytesA).toString('base64'),
+  };
+  dev.localFonts.push(fontRec);
+  await runStoreRequest(dev.db, 'fonts', 'readwrite', s => s.put(fontRec));
+
+  const started = Promise.withResolvers(), gate = Promise.withResolvers();
+  const request = drive.request;
+  let pausedOnce = false;
+  drive.request = async (url, init) => {
+    const u = String(url);
+    if (!pausedOnce && init?.method === 'PUT' && u.includes('uploadType=resumable')) {
+      pausedOnce = true;
+      started.resolve();
+      await gate.promise;
+    }
+    return request(url, init);
+  };
+
+  const uploadPromise = sync.fonts.uploadFonts(['font-r2-1']);
+  await started.promise;
+  try {
+    // Delete while the first font upload is paused in flight
+    await sync.fonts.deleteFontCompletely('font-r2-1');
+    assert.equal(await runStoreRequest(dev.db, 'fonts', 'readonly', s => s.get('font-r2-1')), undefined);
+  } finally {
+    gate.resolve();
+  }
+  await uploadPromise;
+
+  const ctx = sync.context;
+  // Wait for the trailing reschedule timer fired by drain() (no manual drain call!)
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline) {
+    const st = ctx.fontMeta.get('font-r2-1');
+    if (st && !st.pending && st.meta?.deleted) break;
+    await new Promise(r => setTimeout(r, 25));
+  }
+  const finalState = ctx.fontMeta.get('font-r2-1');
+  assert.equal(ctx.fontErrors.has('font-r2-1'), false, 'stale upload error must not block newer tombstone');
+  assert.equal(finalState?.pending, '');
+  assert.equal(finalState?.meta?.deleted, true);
+
+  // Genuine error on current pending token must record fontErrors and NOT loop forever
+  const fontRec2 = {
+    id: 'font-r2-err',
+    name: 'ErrFont',
+    family: 'ErrFont',
+    weight: 400,
+    style: 'normal',
+    data: 'data:font/ttf;base64,' + Buffer.from(fontBytesA).toString('base64'),
+  };
+  dev.localFonts.push(fontRec2);
+  await runStoreRequest(dev.db, 'fonts', 'readwrite', s => s.put(fontRec2));
+  let errUploads = 0;
+  drive.request = async (url, init) => {
+    if (init?.method === 'PUT' && String(url).includes('uploadType=resumable')) {
+      errUploads++;
+      return new Response('boom', { status: 500 });
+    }
+    return request(url, init);
+  };
+  await sync.fonts.uploadFonts(['font-r2-err']);
+  const uploadsAfterError = errUploads;
+  assert.equal(ctx.fontErrors.has('font-r2-err'), true);
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(errUploads, uploadsAfterError, 'must not keep retrying after fontErrors is set');
+  assert.equal(ctx.fontErrors.has('font-r2-err'), true);
+});
+
+test('C6.2.5-R2 P2-3 • deleteFontCompletely aborts atomically on account switch', async t => {
+  const drive = mockDrive();
+  const dev = await createDevice(t, drive);
+  dev.selectAccount('acc-1', false);
+  const { sync } = dev;
+  await sync.refresh(true, true);
+
+  const fontRec = {
+    id: 'font-atomic',
+    name: 'AtomicFont',
+    family: 'AtomicFont',
+    weight: 400,
+    style: 'normal',
+    data: 'data:font/ttf;base64,' + Buffer.from(fontBytesA).toString('base64'),
+  };
+  dev.localFonts.push(fontRec);
+  await runStoreRequest(dev.db, 'fonts', 'readwrite', s => s.put(fontRec));
+  await sync.fonts.uploadFonts(['font-atomic']);
+  const oldCtx = sync.context;
+  const oldKey = [oldCtx.clientId, oldCtx.accountId, ['fonts'], ['font-state', 'font-atomic'], ''];
+  const beforeState = (await runStoreRequest(dev.db, 'cloud_docs', 'readonly', s => s.get(oldKey))).value;
+  assert.equal(beforeState.meta.deleted, false);
+
+  // Switch account right as deleteFontCompletely executes its IDB transaction
+  const origTx = dev.db.transaction.bind(dev.db);
+  let switched = false;
+  dev.db.transaction = (...args) => {
+    const tx = origTx(...args);
+    if (!switched && Array.isArray(args[0]) && args[0].includes('fonts') && args[0].includes('cloud_docs')) {
+      switched = true;
+      dev.selectAccount('acc-2', false);
+    }
+    return tx;
+  };
+  try {
+    await assert.rejects(sync.fonts.deleteFontCompletely('font-atomic'), /Аккаунт изменился/);
+  } finally {
+    dev.db.transaction = origTx;
+  }
+
+  assert.ok(await runStoreRequest(dev.db, 'fonts', 'readonly', s => s.get('font-atomic')));
+  const afterState = (await runStoreRequest(dev.db, 'cloud_docs', 'readonly', s => s.get(oldKey))).value;
+  assert.equal(afterState.meta.deleted, false);
+  assert.equal(afterState.pending, '');
+});
+
+test('C6.2.5-R2 P1-2 • removeFromCloud preserves flight saved during async read and avoids DAG conflict', async t => {
+  const drive = mockDrive();
+  const dev = await createDevice(t, drive);
+  dev.selectAccount();
+  const { sync } = dev;
+  const p = { id: 'p-flight', name: 'Flight', resources: [makeAssetRecord('img', 'Before', pngA)], resourceFolders: [], createdAt: 10, updatedAt: 10 };
+  dev.localProjects.push(p);
+  await runStoreRequest(dev.db, 'projects', 'readwrite', s => s.put(p));
+  await sync.refresh(true, true);
+
+  // Hook upload of res-meta: when the flight PUT starts, trigger removeFromCloud()
+  // so removeFromCloud reads local project while flight is already committed in IDB.
+  const request = drive.request;
+  const metaStarted = Promise.withResolvers(), metaGate = Promise.withResolvers();
+  let metaPaused = false;
+  let metaNodeId = null;
+  drive.request = async (url, init) => {
+    const u = String(url);
+    if (!metaPaused && init?.method === 'POST' && u.includes('/upload/drive/v3/files') && init.body) {
+      const bodyText = typeof init.body === 'string' ? init.body : '';
+      if (bodyText.includes('"res-meta"')) {
+        metaPaused = true;
+        metaStarted.resolve();
+        await metaGate.promise;
+        const res = await request(url, init);
+        const clone = res.clone();
+        const json = await clone.json().catch(() => null);
+        if (json?.id) metaNodeId = json.id;
+        return res;
+      }
+    }
+    return request(url, init);
+  };
+
+  const upload = sync.resources.uploadResources(p.id, ['img']);
+  let removePromise;
+  await metaStarted.promise;
+  try {
+    // Also exercise renameResource preserving flight
+    await sync.resources.renameResource(p.id, 'img', 'Renamed');
+    removePromise = sync.resources.removeFromCloud(p.id, ['img']);
+    await removePromise;
+    const ctx = sync.context;
+    const midState = ctx.resMeta.get(p.id).get('img');
+    assert.ok(midState.flight?.id, 'flight must be preserved by rename and removeFromCloud');
+    assert.equal(midState.meta.name, 'Renamed');
+    assert.equal(midState.meta.deleted, true);
+  } finally {
+    metaGate.resolve();
+  }
+  await upload;
+  const ctx = sync.context;
+  // Wait for / run follow-up drain so tombstone publishes with parents: [metaNodeId]
+  await sync.resources.drain(ctx);
+  await sync.resources.pull(ctx, [p.id]);
+  const finalState = ctx.resMeta.get(p.id).get('img');
+  assert.equal(finalState.conflict, null, 'must NOT create a 2-head DAG conflict');
+  assert.equal(finalState.meta.deleted, true);
+  assert.equal(finalState.meta.name, 'Renamed');
+  assert.equal(finalState.headIds.length, 1);
+  if (metaNodeId) {
+    assert.ok(finalState.meta.parents.includes(metaNodeId), 'tombstone must descend from the first published node');
+  }
+});
+
+test('C6.2.5-R2 P1-2 • removeFromCloud preserves flight committed concurrently before stale snapshot write', async t => {
+  const drive = mockDrive();
+  const dev = await createDevice(t, drive);
+  dev.selectAccount();
+  const { sync } = dev;
+  const p = { id: 'p-flight-stale', name: 'FlightStale', resources: [makeAssetRecord('img', 'A', pngA)], resourceFolders: [], createdAt: 10, updatedAt: 10 };
+  dev.localProjects.push(p);
+  await runStoreRequest(dev.db, 'projects', 'readwrite', s => s.put(p));
+  await sync.refresh(true, true);
+
+  const ctx = sync.context;
+  const key = [ctx.clientId, ctx.accountId, p.id, ['res-state', 'img'], ''];
+  const initial = {
+    meta: { resId: 'img', name: 'A', deleted: false, assetSha: '0'.repeat(64) },
+    baseMeta: null, headIds: [], pending: 'T1', pendingContent: false, flight: null,
+  };
+  await runStoreRequest(dev.db, 'cloud_docs', 'readwrite', s => s.put({
+    clientId: ctx.clientId, accountId: ctx.accountId, projectId: p.id, docId: ['res-state', 'img'], revisionId: '', value: initial,
+  }));
+  ctx.resMeta.set(p.id, new Map([['img', initial]]));
+
+  // Inject concurrent commit of flight into IDB right when removeFromCloud reads projects store
+  const origTx = dev.db.transaction.bind(dev.db);
+  let injected = false;
+  const withFlight = { ...initial, flight: { id: 'N1', token: 'T1', payload: initial.meta } };
+  dev.db.transaction = (...args) => {
+    if (!injected && args[0] === 'projects' && args[1] === 'readonly') {
+      injected = true;
+      const wtx = origTx(['cloud_docs'], 'readwrite');
+      wtx.objectStore('cloud_docs').put({
+        clientId: ctx.clientId, accountId: ctx.accountId, projectId: p.id, docId: ['res-state', 'img'], revisionId: '', value: withFlight,
+      });
+    }
+    return origTx(...args);
+  };
+  try {
+    await sync.resources.removeFromCloud(p.id, ['img']);
+  } finally {
+    dev.db.transaction = origTx;
+  }
+
+  const stored = (await runStoreRequest(dev.db, 'cloud_docs', 'readonly', s => s.get(key))).value;
+  assert.equal(stored.meta.deleted, true);
+  assert.equal(stored.flight?.token, 'T1');
+  assert.equal(stored.flight?.id, 'N1');
+  assert.notEqual(stored.pending, 'T1');
+});
+
+test('C6.2.5-R2 P1-3 • stageDeletes ignores stale context switch and batch-actions clears only its own tickets', async t => {
+  const drive = mockDrive();
+  const dev = await createDevice(t, drive);
+  dev.selectAccount('acc-1', false);
+  const { sync } = dev;
+  const p = { id: 'p-batch-r2', name: 'BatchR2', cover: '', resources: [], resourceFolders: [], createdAt: 10, updatedAt: 10 };
+  const baseDoc = (await examples())[0].doc;
+  const d1 = { ...baseDoc, projectId: p.id, id: 'b1', type: 'card', title: 'One' };
+  const d2 = { ...baseDoc, projectId: p.id, id: 'b2', type: 'card', title: 'Two' };
+  dev.localProjects.push(p);
+  dev.localDocs.push(d1, d2);
+  await runStoreRequest(dev.db, 'projects', 'readwrite', s => s.put(p));
+  await runStoreRequest(dev.db, 'docs', 'readwrite', s => s.put(d1));
+  await runStoreRequest(dev.db, 'docs', 'readwrite', s => s.put(d2));
+  await sync.refresh(true, true);
+  await sync.attach([d1, d2], false);
+  await sync.retry(d1);
+  await sync.retry(d2);
+  await sync.refresh(true, true);
+
+  const activeSet = new Set();
+  const r1 = sync.lookup(p.id, 'b1');
+  const r2 = sync.lookup(p.id, 'b2');
+  const t1 = await sync.stageDeletes([r1], activeSet, { queued: true });
+  const plan1 = t1.get(r1.key);
+  assert.ok(plan1?.ticket && activeSet.has(plan1.ticket));
+
+  // Verify refresh while activeSet holds plan1 does not auto-resume it
+  const callsBefore = drive.calls.length;
+  await sync.refresh(true, true);
+  assert.equal(drive.calls.slice(callsBefore).filter(c => c.method === 'DELETE' || c.method === 'PATCH').length, 0);
+
+  // Switch account during stageDeletes of r2 (must NOT add ticket to activeSet after switch)
+  const origTx = dev.db.transaction.bind(dev.db);
+  let switchedDuringStage = false;
+  dev.db.transaction = (...args) => {
+    const tx = origTx(...args);
+    if (!switchedDuringStage && Array.isArray(args[0]) && args[0].includes('cloud_docs') && args[1] === 'readwrite') {
+      switchedDuringStage = true;
+      dev.selectAccount('acc-2', false);
+    }
+    return tx;
+  };
+  let abortedTickets;
+  try {
+    abortedTickets = await sync.stageDeletes([r2], activeSet, { queued: true });
+  } finally {
+    dev.db.transaction = origTx;
+  }
+  assert.equal(switchedDuringStage, true);
+  assert.ok(abortedTickets.get(r2.key)?.error, 'stageDeletes must report account switch error');
+  assert.equal(activeSet.size, 1, 'aborted stageDeletes must not add ticket to activeSet');
+
+  // Switch back to acc-1, release plan1 ticket (simulating batch-actions finally) and verify resume works
+  dev.selectAccount('acc-1', false);
+  await sync.refresh(true, true);
+  const callsBeforeRelease = drive.calls.length;
+  // Release plan1 explicitly and check r2 has no leaked ticket
+  activeSet.delete(plan1.ticket);
+  // Queue r2 cleanly while offline, then reconnect and verify both complete
+  dev.setConnected(false);
+  const r2Fresh = sync.lookup(p.id, 'b2');
+  const t2 = await sync.stageDeletes([r2Fresh], activeSet, { queued: true });
+  const plan2 = t2.get(r2Fresh.key);
+  assert.ok(plan2?.ticket && activeSet.has(plan2.ticket));
+  activeSet.delete(plan2.ticket);
+
+  dev.setConnected(true);
+  await sync.refresh(true, true);
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline && dev.localDocs.length > 0) {
+    await new Promise(r => setTimeout(r, 25));
+  }
+  assert.equal(dev.localDocs.length, 0);
+  assert.ok(callsBefore >= 0 && callsBeforeRelease >= 0);
+});
+
+test('C6.2.5-R2 P2-1 • checkDeletion and removeUnpublished handle 7ffa53f rename and reject non-cancelable records', async t => {
+  const dev = await createDevice(t, mockDrive());
+  dev.selectAccount();
+  await dev.sync.context.syncInFlight;
+  dev.setConnected(false);
+  const { doc, options } = await localRemovalFixture(dev, 'unpub-rename');
+  await dev.sync.attach([doc]);
+  const rows = dev.sync.rows();
+  const ctx = dev.sync.context;
+
+  // 1. Add 7ffa53f pending project rename record for the same account
+  const projKey = [ctx.clientId, ctx.accountId, doc.projectId, ['project'], ''];
+  await runStoreRequest(dev.db, 'cloud_docs', 'readwrite', s => s.put({
+    clientId: ctx.clientId, accountId: ctx.accountId, projectId: doc.projectId,
+    docId: ['project'], revisionId: '', name: 'Old', cover: '', pending: { name: 'Renamed', cover: '' },
+  }));
+
+  // 2. Non-cancelable record (res-state or outbox or foreign account) must return false / reject upfront
+  for (const [acc, tag, rev] of [
+    [ctx.accountId, ['outbox'], doc.id],
+    [ctx.accountId, ['res-state', 'img1'], ''],
+    ['acc-2', ['state'], doc.id],
+  ]) {
+    const extraKey = [ctx.clientId, acc, doc.projectId, tag, rev];
+    await runStoreRequest(dev.db, 'cloud_docs', 'readwrite', s => s.put({
+      clientId: ctx.clientId, accountId: acc, projectId: doc.projectId, docId: tag, revisionId: rev, value: {},
+    }));
+    await assert.rejects(dev.sync.checkDeletion(doc.projectId, rows));
+    await runStoreRequest(dev.db, 'cloud_docs', 'readwrite', s => s.delete(extraKey));
+  }
+
+  // 3. With ONLY 7ffa53f ['project'] rename + unpublished state, checkDeletion must pass and delete cleanly
+  const confirmedLocal = await dev.sync.checkDeletion(doc.projectId, rows);
+  assert.equal(confirmedLocal, true);
+  await dev.sync.remove({ ...options, rows, confirmedLocal });
+  assert.equal(dev.localDocs.length, 0);
+  assert.equal(await runStoreRequest(dev.db, 'projects', 'readonly', s => s.get(doc.projectId)), undefined);
+  assert.equal(await runStoreRequest(dev.db, 'cloud_docs', 'readonly', s => s.get(projKey)), undefined);
+});
+
+test('C6.2.5-R2 P2-4 • stageDeletes honors discardTabs snapshot and fails closed if tab mutates', async t => {
+  const drive = mockDrive();
+  const dev = await createDevice(t, drive);
+  dev.selectAccount();
+  const p = { id: 'p-discard', name: 'Discard', cover: '', resources: [], resourceFolders: [], createdAt: 10, updatedAt: 10 };
+  const doc = { ...(await examples())[0].doc, projectId: p.id, id: 'd-disc', type: 'card', title: 'TabDoc' };
+  dev.localProjects.push(p);
+  dev.localDocs.push(doc);
+  await runStoreRequest(dev.db, 'projects', 'readwrite', s => s.put(p));
+  await runStoreRequest(dev.db, 'docs', 'readwrite', s => s.put(doc));
+  await dev.sync.refresh(true, true);
+  await dev.sync.attach([doc], false);
+  await dev.sync.retry(doc);
+  await dev.sync.refresh(true, true);
+
+  let tabSnap = JSON.stringify([{ ...doc, title: 'UnsavedTabEdit' }]);
+  dev.host.tabSyncState = id => id === doc.id ? { open: true, clean: false } : { open: false };
+  dev.host.unsettled = (_pid, ids) => !ids || ids.has(doc.id);
+  dev.host.deletionSnapshot = (_pid, ids) => (!ids || ids.has(doc.id)) ? tabSnap : '[]';
+  const origExclusive = dev.host.exclusive;
+  dev.host.exclusive = async (opts, fn) => {
+    const targets = opts.mode === 'project' ? null : new Set(opts.resume?.ids || opts.rows.map(r => r.docId));
+    if (opts.discardTabs != null ? dev.host.deletionSnapshot(opts.projectId, targets) !== opts.discardTabs : dev.host.unsettled(opts.projectId, targets)) {
+      throw Object.assign(Error('Документ изменился. Проверь правки и повтори удаление.'), { userMessage: true });
+    }
+    return origExclusive(opts, fn);
+  };
+
+  const row = dev.sync.lookup(p.id, doc.id);
+  // Mismatched snapshot must fail closed
+  const badTickets = await dev.sync.stageDeletes([row], new Set(), { queued: true, discardTabs: '[]' });
+  assert.ok(badTickets.get(row.key).error?.userMessage);
+
+  // Matching snapshot succeeds and removes document
+  const okTickets = await dev.sync.stageDeletes([row], new Set(), { queued: true, discardTabs: tabSnap });
+  const plan = okTickets.get(row.key);
+  assert.ifError(plan.error);
+  await dev.sync.remove({ ...plan, resume: plan, queued: true, discardTabs: tabSnap });
+  assert.equal(dev.localDocs.length, 0);
+});

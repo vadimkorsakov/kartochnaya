@@ -853,3 +853,42 @@ test('C6.2.5: discard only the confirmed draft generation, preserving both ances
   assert.equal(result.head.restoredFromRevisionId,'g-1');
   assert.equal((await libA.listDocuments(project.projectId)).rows.length,3);
 });
+
+test('C6.2.5-R2 P2-2: reconcilePostCommitTabConflict preserves live tab edits under conflict and rejects stale generation', async t => {
+  const { reconcilePostCommitTabConflict, signature } = await import('../src/cloud/google-drive/linked-local.mjs');
+  const db = await openDatabase({ indexedDB: new IDBFactory() });
+  t.after(() => db.close());
+  const scope = { clientId: 'c-r2', accountId: 'acc-1' };
+  const docId = 'doc-post-commit';
+  const projectId = 'proj-r2';
+  const restoredDoc = { ...singleFixture.doc, id: docId, projectId, title: 'Restored' };
+  const liveTabDoc = { ...singleFixture.doc, id: docId, projectId, title: 'NewerUserEdit' };
+  const committedState = {
+    linked: true, dirty: false, pending: null, conflict: false, error: false,
+    base: { revisionId: 'r-3' }, generation: 5, digest: signature(restoredDoc),
+  };
+  await runStoreRequest(db, 'docs', 'readwrite', s => s.put(restoredDoc));
+  await runStoreRequest(db, 'cloud_docs', 'readwrite', s => s.put({
+    clientId: scope.clientId, accountId: scope.accountId, projectId, docId: ['state'], revisionId: docId, value: committedState,
+  }));
+
+  // Stale generation must NOT overwrite
+  const stale = await reconcilePostCommitTabConflict(db, scope, docId, liveTabDoc, { ...committedState, generation: 4 });
+  assert.equal(stale, null);
+  assert.equal((await runStoreRequest(db, 'docs', 'readonly', s => s.get(docId))).title, 'Restored');
+
+  // Matching generation reconciles docs + cloud_docs state atomically
+  const res = await reconcilePostCommitTabConflict(db, scope, docId, liveTabDoc, committedState);
+  assert.ok(res);
+  assert.equal(res.doc.title, 'NewerUserEdit');
+  assert.equal(res.state.dirty, true);
+  assert.equal(res.state.conflict, true);
+  assert.equal(res.state.base.revisionId, 'r-3');
+  assert.equal(res.state.generation, 6);
+  assert.equal(res.state.digest, signature(liveTabDoc));
+  assert.equal((await runStoreRequest(db, 'docs', 'readonly', s => s.get(docId))).title, 'NewerUserEdit');
+  const storedState = (await runStoreRequest(db, 'cloud_docs', 'readonly', s => s.get([scope.clientId, scope.accountId, projectId, ['state'], docId]))).value;
+  assert.equal(storedState.conflict, true);
+  assert.equal(storedState.dirty, true);
+  assert.equal(storedState.digest, signature(liveTabDoc));
+});

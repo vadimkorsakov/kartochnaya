@@ -3,7 +3,7 @@ import { createOAuth, CLIENT_ID_KEY, validClientId } from './oauth.mjs';
 import { readPreferences } from '../../backup/archive.mjs';
 import { createYandexClient, MAX_CLOUD_BYTES, ANDROID_CLOUD_BYTES } from './client.mjs';
 import { createDiagnostics, STEPS } from './diagnostics.mjs';
-export function installYandexUI({ snapshot, download, backupUI } = {}) {
+export function installYandexUI({ snapshot, download, backupUI, preflightBackup } = {}) {
   const grid = document.querySelector('#homeDataPane .home-data-grid');
   if (!grid) return;
   const card = storageRow({ id: 'yandexCard', title: 'Яндекс Диск', description: 'Резервные ZIP-копии в папке приложения', icon: 'Я', status: 'Требуется подключение' });
@@ -98,9 +98,23 @@ export function installYandexUI({ snapshot, download, backupUI } = {}) {
         showFiles(result.files); listStatus = result.truncated ? 'Список усечён: просмотрено 1000 элементов папки.' : result.files.length ? 'Список обновлён.' : 'Резервных копий пока нет';
         operationStatus = listStatus;
       } else {
-        const result = await client.create({ snapshot, preferences: () => readPreferences(localStorage), signal: controller.signal, maxBytes: /Android/i.test(navigator.userAgent) ? ANDROID_CLOUD_BYTES : MAX_CLOUD_BYTES, progress: value => { if (active()) { operationStatus = value; render(); } } });
+        const pre = preflightBackup
+          ? await preflightBackup({ selectedIds: null, recipients: ['yandex'], signal: controller.signal, entryPoint: 'yandex-disk' })
+          : { ok: true };
         if (!active()) return;
-        operationStatus = 'Копия создана: ' + result.file.name + '. ' + (result.verification === 'sha256' ? 'Размер и SHA-256 подтверждены сервером.' : 'Размер подтверждён сервером. Побайтовая проверка не выполнялась.');
+        if (pre && pre.ok === false) {
+          operationStatus = pre.reason || 'Создание копии на Яндекс Диске отменено.';
+          return;
+        }
+        const verifiedSnapshot = async () => {
+          const data = await snapshot();
+          await pre?.verifySnapshot?.(data);
+          return data;
+        };
+        const result = await client.create({ snapshot: verifiedSnapshot, preferences: () => readPreferences(localStorage), signal: controller.signal, maxBytes: /Android/i.test(navigator.userAgent) ? ANDROID_CLOUD_BYTES : MAX_CLOUD_BYTES, progress: value => { if (active()) { operationStatus = value; render(); } } });
+        if (!active()) return;
+        const base = 'Копия создана: ' + result.file.name + '. ' + (result.verification === 'sha256' ? 'Размер и SHA-256 подтверждены сервером.' : 'Размер подтверждён сервером. Побайтовая проверка не выполнялась.');
+        operationStatus = pre?.partial ? `${base} ${pre.summary || 'Создана неполная копия.'}` : base;
       }
     } catch (error) {
       if (active()) { operationStatus = error.message; if (list) { listStatus = error.message; showFiles([]); } }

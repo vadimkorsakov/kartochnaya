@@ -1,32 +1,84 @@
 import { createBackup, readBackup, readPreferences, PREFERENCE_KEYS, STORES } from './archive.mjs';
+import { existingCloudStores, formatCloudBlockers, inspectCloudStores, inspectCloudStoresInTx, WORKSPACE_PREF_KEY } from './cloud-safety.mjs';
 import { runStoreTransaction } from '../storage/indexeddb.mjs';
 
 const encode = value => JSON.stringify(value);
 
-// Validation finishes before opening the destructive transaction. The four reads
-// and all clears/puts share its lock: another writer cannot enter the check/clear gap.
-export async function replaceWorkspace(db, bytes, expected, checkPreferences = () => {}) {
+// Validation finishes before opening the destructive transaction. Local reads,
+// cloud safety/drift inspection and all clears/puts share one atomic lock:
+// another writer cannot enter the check/clear gap, and unresolved cloud
+// drafts/outbox/removal/flight records abort BEFORE any store is cleared.
+export async function replaceWorkspace(db, bytes, expected, checkPreferences = () => {}, options = {}) {
   const { manifest, data } = await readBackup(bytes);
   if (manifest.scope !== 'workspace') throw Error('Для замены нужен полный архив workspace');
   if (!expected || STORES.some(name => !Array.isArray(expected[name]))) throw Error('Нет страховочного снимка');
-  await runStoreTransaction(db, STORES, 'readwrite', store => {
-    checkPreferences();
-    let remaining = STORES.length;
-    for (const name of STORES) {
-      const request = store(name).getAll();
-      request.onsuccess = () => {
+  const cloudStores = existingCloudStores(db);
+  const txStores = [...STORES, ...cloudStores];
+  let failure;
+  try {
+    await runStoreTransaction(db, txStores, 'readwrite', store => {
+      const tx = store(STORES[0]).transaction;
+      const abortWith = error => {
+        failure ||= error;
+        try { tx.abort(); } catch {}
+      };
+      try { checkPreferences(); } catch (error) { abortWith(error); return; }
+      let remaining = STORES.length;
+      let localDone = false;
+      let cloudState = null;
+      const maybeCommit = () => {
+        if (!localDone || !cloudState) return;
         try {
-          if (encode(request.result) !== encode(expected[name])) { store(name).transaction.abort(); return; }
-          if (--remaining) return;
+          checkPreferences();
+          if (cloudState.blockers.length > 0) {
+            abortWith(Object.assign(
+              Error(
+                `Замена заблокирована: обнаружены незавершённые облачные данные или операции (${formatCloudBlockers(cloudState.blockers)}). ` +
+                'Сохрани или синхронизируй их перед заменой. ZIP v1 не содержит облачные черновики и очереди.',
+              ),
+              { code: 'cloud_blockers', blockers: cloudState.blockers },
+            ));
+            return;
+          }
+          if (options.expectedCloud?.fingerprint && cloudState.fingerprint !== options.expectedCloud.fingerprint) {
+            abortWith(Object.assign(
+              Error('Облачное состояние изменилось после подготовки. Подготовь замену заново.'),
+              { code: 'cloud_drift' },
+            ));
+            return;
+          }
           // No await, normalization, ID remapping, timestamps or generated defaults.
           for (const target of STORES) {
             store(target).clear();
             for (const record of data[target]) store(target).put(record);
           }
-        } catch { store(name).transaction.abort(); }
+          // Clear ONLY after proving inside this exact lock that every record in
+          // cloud_* is a recoverable cache or clean stale state with zero blockers.
+          for (const target of cloudStores) {
+            store(target).clear();
+          }
+        } catch (error) { abortWith(error); }
       };
-    }
-  });
+      for (const name of STORES) {
+        const request = store(name).getAll();
+        request.onsuccess = () => {
+          try {
+            if (encode(request.result) !== encode(expected[name])) {
+              abortWith(Error('Локальные данные изменились после подготовки. Подготовь замену заново.'));
+              return;
+            }
+            if (--remaining === 0) { localDone = true; maybeCommit(); }
+          } catch (error) { abortWith(error); }
+        };
+      }
+      inspectCloudStoresInTx(store, cloudStores, result => {
+        cloudState = result;
+        maybeCommit();
+      });
+    });
+  } catch (error) {
+    throw failure || error;
+  }
   return data.preferences;
 }
 
@@ -41,12 +93,23 @@ export function applyWorkspacePreferences(storage, preferences) {
   return failures;
 }
 
+function resetCloudWorkspacePreference(storage) {
+  try {
+    if (storage.getItem(WORKSPACE_PREF_KEY) !== null) {
+      storage.removeItem(WORKSPACE_PREF_KEY);
+    }
+    return [];
+  } catch {
+    return [WORKSPACE_PREF_KEY];
+  }
+}
+
 // Only this session's protected snapshot authorizes replacement. Packaging an
 // optional recovery file neither grants nor invalidates that authority.
-export function createReplacementSession({ begin, end, db, storage, download, stop, reload }) {
-  let state = 'idle', expected, preferences, preparing, releasing;
+export function createReplacementSession({ begin, end, db, storage, download, stop, reload, checkCloud = () => {} }) {
+  let state = 'idle', expected, expectedCloud, preferences, workspacePref, preparing, releasing;
   const release = () => releasing ||= (async () => {
-    state = 'cancelling'; expected = preferences = null;
+    state = 'cancelling'; expected = expectedCloud = preferences = workspacePref = null;
     try { await end(); } finally { state = 'idle'; releasing = null; }
   })();
   const cancel = async () => {
@@ -60,13 +123,35 @@ export function createReplacementSession({ begin, end, db, storage, download, st
   };
   return {
     committed: () => state === 'committed',
+    cloudCoverage() {
+      if (!expectedCloud) return null;
+      return {
+        hasCloudData: expectedCloud.hasCloudData,
+        counts: { ...expectedCloud.counts },
+        accounts: expectedCloud.accounts.map(pair => [...pair]),
+        workspaceConfigured: workspacePref !== null,
+      };
+    },
     prepare() {
       if (state !== 'idle') return Promise.reject(Error('Операция уже начата'));
       state = 'preparing';
       preparing = (async () => { try {
-        expected = await begin(); preferences = readPreferences(storage);
+        expected = await begin();
+        preferences = readPreferences(storage);
+        workspacePref = storage.getItem(WORKSPACE_PREF_KEY);
         if (state !== 'preparing') throw Error('Подготовка отменена');
         if (!expected || STORES.some(name => !Array.isArray(expected[name]))) throw Error('Контрольный снимок не подтверждён');
+        expectedCloud = await inspectCloudStores(db());
+        if (state !== 'preparing') throw Error('Подготовка отменена');
+        if (expectedCloud.blockers.length > 0) {
+          throw Object.assign(
+            Error(
+              `Замена заблокирована: обнаружены незавершённые облачные данные или операции (${formatCloudBlockers(expectedCloud.blockers)}). ` +
+              'Сохрани или синхронизируй их перед заменой. ZIP v1 не содержит облачные черновики и очереди.',
+            ),
+            { code: 'cloud_blockers', blockers: expectedCloud.blockers },
+          );
+        }
         state = 'ready';
         // Do not expose mutable references to the session's comparison proof.
         return Object.fromEntries(STORES.map(name => [name, expected[name].length]));
@@ -88,18 +173,22 @@ export function createReplacementSession({ begin, end, db, storage, download, st
       try {
         const checkPreferences = () => {
           checkActive();
+          checkCloud();
           if (encode(readPreferences(storage)) !== encode(preferences)) throw Error('Настройки изменились. Подготовь замену заново');
+          if (storage.getItem(WORKSPACE_PREF_KEY) !== workspacePref) throw Error('Выбранный облачный аккаунт изменился. Подготовь замену заново');
         };
         checkPreferences();
         // Recheck after asynchronous ZIP validation, before queuing any writes.
-        restored = await replaceWorkspace(db(), bytes, expected, checkPreferences);
+        restored = await replaceWorkspace(db(), bytes, expected, checkPreferences, { expectedCloud });
       } catch (error) { await release(); throw error; }
       state = 'committed';
-      expected = preferences = null;
+      const hadCloudWorkspace = workspacePref !== null || !!expectedCloud?.hasCloudData;
+      expected = expectedCloud = preferences = workspacePref = null;
       // From here no recovery write to IndexedDB is permitted, even if storage
       // or navigation fails. The stopped editor remains locked until reload.
       stop();
       const failures = applyWorkspacePreferences(storage, restored);
+      if (hadCloudWorkspace) failures.push(...resetCloudWorkspacePreference(storage));
       reload(failures);
       return failures;
     },

@@ -61,7 +61,7 @@ async function fault(page) {
     crypto.subtle.digest = (...args) => { if (replaceFault.failPackaging) throw Error('Injected ZIP packaging failure'); return digest(...args); };
     const tx = IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction = function (names, mode, ...args) {
-      const replacement = mode === 'readwrite' && Array.isArray(names) && names.length === 4;
+      const replacement = mode === 'readwrite' && Array.isArray(names) && ['projects', 'docs', 'fonts', 'settings'].every(n => names.includes(n));
       if (replaceFault.failSnapshot && mode === 'readonly' && Array.isArray(names) && names.length === 4) throw new DOMException('Injected safety snapshot failure', 'InvalidStateError');
       if (replacement && replaceFault.failIDB) throw new DOMException('Injected IDB failure', 'InvalidStateError');
       const t = tx.call(this, names, mode, ...args); if (replacement) replaceFault.replacements++;
@@ -70,7 +70,7 @@ async function fault(page) {
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (...args) {
       const r = put.apply(this, args), t = this.transaction, s = this;
-      if (t.mode === 'readwrite' && t.objectStoreNames.length === 4) r.addEventListener('success', () => {
+      if (t.mode === 'readwrite' && t.objectStoreNames.length >= 4 && ['projects', 'docs', 'fonts', 'settings'].every(n => t.objectStoreNames.contains(n))) r.addEventListener('success', () => {
         if (++replaceFault.successes === replaceFault.abortAt) t.abort();
         if (replaceFault.requestFailure && replaceFault.successes === 2) t.objectStore('projects').add({ id: 'restored-one' });
       });

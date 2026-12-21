@@ -287,10 +287,62 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     if (!document.querySelector('#assetsPopover')?.classList.contains('hidden')) host.resourcesUI?.renderAssetsPopover();
     if (!document.querySelector('#fontDialog')?.classList.contains('hidden')) host.fontsUI?.renderFonts();
   }
-  const resModule = createResourcesUI({ host, sync, multi, editor, menu, button, grid, search, sort, filter, update });
+  const resModule = createResourcesUI({ host, sync, manager, multi, editor, menu, button, grid, search, sort, filter, update });
   host.resourcesUI = resModule.resourcesUI;
   host.fontsUI = resModule.fontsUI;
   host.preflightBackup = resModule.preflightBackup;
+  host.prepareWorkspaceReplace = async () => {
+    if (editor.has()) throw Error('Закрой вкладки Google Drive перед заменой рабочего пространства.');
+    const mgrView = manager.view();
+    if (mgrView.batch || mgrView.authorization?.busy || manager.list().some(a => a.operation)) {
+      throw Error('Дождись завершения операции Google Drive перед заменой рабочего пространства.');
+    }
+    const opError = sync.activeOperationError?.();
+    if (opError) throw Error(opError);
+    // Hold karto-device-cache exclusively so background LRU eviction cannot run
+    // concurrently with workspace replacement.
+    let releaseCacheLock = null;
+    if (globalThis.navigator?.locks) {
+      releaseCacheLock = await new Promise((resolve, reject) => {
+        const held = globalThis.navigator.locks.request('karto-device-cache', { ifAvailable: true }, lock => {
+          if (!lock) { reject(Error('Выполняется очистка кэша устройства. Дождись её завершения и повтори.')); return; }
+          return new Promise(done => resolve(() => { done(); return held; }));
+        }).catch(reject);
+      });
+    }
+    const snapshotProof = () => JSON.stringify({
+      clientId: manager.view().clientId,
+      wsAccount: sync.context?.accountId || '',
+      wsEpoch: sync.context?.connectionEpoch ?? null,
+      accounts: manager.list().map(a => {
+        const v = a.session.view();
+        return [a.id, v.status, v.generation];
+      }),
+    });
+    const initialProof = snapshotProof();
+    const resumeSync = sync.freezeForReplace?.() || (() => {});
+    return {
+      check() {
+        if (editor.has()) throw Error('Открыта вкладка Google Drive. Подготовь замену заново.');
+        const mv = manager.view();
+        if (mv.batch || mv.authorization?.busy || manager.list().some(a => a.operation)) {
+          throw Error('Началась операция Google Drive. Подготовь замену заново.');
+        }
+        const err = sync.activeOperationError?.();
+        if (err) throw Error(err);
+        if (snapshotProof() !== initialProof) {
+          throw Error('Сеанс Google Drive изменился после подготовки. Подготовь замену заново.');
+        }
+      },
+      async release() {
+        try { resumeSync(); } finally { if (releaseCacheLock) await releaseCacheLock(); }
+      },
+    };
+  };
+  host.stopCloudForReplace = () => {
+    sync.stopForReplace?.();
+    manager.close();
+  };
 
   async function perform(row,task,action) {
     const ctx = sync.context;

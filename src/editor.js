@@ -6156,6 +6156,51 @@ const cloudLibraryHost={
   if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
   renderFonts();
  },
+ async materializeForBackup(decoded,project,headRow,ctx,checkActive){
+  const projectId=project.projectId,docId=decoded.doc.id,now=Date.now();
+  if(app.docs.some(d=>d.id===docId&&d.projectId===projectId))return {skipped:true};
+  const existingDoc=await runStoreRequest(app.db,'docs','readonly',s=>s.get(docId));
+  if(existingDoc)return {skipped:true};
+  const hasBlocker=await Promise.all(['draft','outbox','removal'].map(tag=>
+   runStoreRequest(app.db,'cloud_docs','readonly',s=>s.getKey([ctx.clientId,ctx.accountId,projectId,[tag],docId]))
+  ));
+  if(hasBlocker.some(Boolean))return {skipped:true};
+  const prevState=await runStoreRequest(app.db,'cloud_docs','readonly',s=>s.get([ctx.clientId,ctx.accountId,projectId,['state'],docId]));
+  if(prevState?.value&&(prevState.value.dirty||prevState.value.pending||prevState.value.conflict||prevState.value.error))return {skipped:true};
+  const newProject=app.projects.some(p=>p.id===projectId)?null:
+   {id:projectId,name:project.name,createdAt:now,updatedAt:now,cover:project.cover||'',resources:[],resourceFolders:[],exportCounters:{}};
+  await fontImports;
+  const cleanBase=(({work,...rest})=>rest)(headRow);
+  const journal=doc=>({
+   clientId:ctx.clientId,accountId:ctx.accountId,projectId,docId:['state'],revisionId:doc.id,
+   value:{base:cleanBase,linked:true,dirty:false,pending:null,conflict:false,error:false,
+    generation:(prevState?.value?.generation||0)+1,digest:signature(doc),lastAccessedAt:now},
+  });
+  let result;
+  try{
+   result=await importNativeCopy(app.db,decoded,{
+    projectId,newProject,preserveId:true,journal:prevState?undefined:journal,checkActive,generateId:uid,
+    reservedIds:app.docs.filter(d=>d.id!==docId).flatMap(canvasGraphIds),
+    prepareFonts:prepareImportedFonts,readySystemFaces:await prepareSystemReferences(decoded.doc),fallbackShapes:shapeCatalogSnapshot(),
+   });
+  }catch(error){
+   if(error?.name==='ConstraintError'||/Конфликт идентификатора/.test(error?.message||''))return {skipped:true};
+   throw error;
+  }
+  if(prevState){
+   await runStoreTransaction(app.db,['cloud_docs'],'readwrite',access=>{
+    access('cloud_docs').put(journal(result.doc));
+   });
+  }
+  if(newProject)app.projects.push(newProject);
+  app.docs.push(result.doc);
+  app.fonts.push(...result.addedFonts);registerImportedFaces(result.faces);
+  if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
+  if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
+  ctx.states?.set(JSON.stringify([projectId,result.doc.id]),journal(result.doc).value);
+  renderFonts();
+  return {skipped:false,doc:result.doc};
+ },
  removed({plan}){
   if(plan.mode==='detach')return;
   const removed=new Set(plan.locals.map(([id])=>id));
@@ -11122,25 +11167,35 @@ async function zipSavedSnapshot(){
   return await readWorkspaceSnapshot(app.db);
  }finally{cancelled=true;clearTimeout(timer);zipWorkspaceBusy=false}
 }
+let replaceCloudGuard=null;
 const workspaceReplacement=createReplacementSession({
  db:()=>app.db,
  storage:{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)},
  download:downloadBlob,
+ checkCloud:()=>replaceCloudGuard?.check?.(),
  begin:async()=>{
   if(replacementFrozen||projectOperation||zipWorkspaceBusy)throw Error('Дождись завершения текущей операции');
+  if(documentTabSession.tabs.some(tab=>cloudTab(tab.id)))throw Error('Закрой вкладки Google Drive перед заменой рабочего пространства.');
   replacementFrozen=true;
   try{
    await workspaceInstances.acquire();
+   replaceCloudGuard=cloudLibraryHost.prepareWorkspaceReplace?await cloudLibraryHost.prepareWorkspaceReplace():null;
    mobileV36EndNudge();
    if(v39Pending){clearTimeout(v39Pending.timer);v39Pending=null}
    const data=await zipSavedSnapshot();
    replacementSealed=true;
    clearTimeout(app.saveTimer);app.saveTimer=null;
    return data;
-  }catch(error){replacementFrozen=false;await workspaceInstances.release();throw error}
+  }catch(error){
+   const guard=replaceCloudGuard;replaceCloudGuard=null;
+   if(guard)await guard.release().catch(()=>{});
+   replacementFrozen=false;await workspaceInstances.release();throw error
+  }
  },
  end:async()=>{
   if(replacementStopped)return;
+  const guard=replaceCloudGuard;replaceCloudGuard=null;
+  if(guard)await guard.release().catch(()=>{});
   replacementSealed=false;replacementFrozen=false;
   await workspaceInstances.release();
  },
@@ -11150,6 +11205,7 @@ const workspaceReplacement=createReplacementSession({
   clearTimeout(mobileV36NudgeTimer);clearInterval(mobileV36NudgeTimer);mobileV36NudgeTimer=null;
   if(v39Pending){clearTimeout(v39Pending.timer);v39Pending=null}
   for(const state of documentSaves.values())state.cloud?.close();
+  cloudLibraryHost.stopCloudForReplace?.();
   app.doc=null;documentTabSession.tabs.length=0;documentSaves.clear();
   app.db?.close();app.db=null;
  },

@@ -1561,7 +1561,55 @@ export function workspaceSync(manager,host,editor,update) {
       }
     }
   }
-  return {removeLocalDocument,stageDeletes,remove,cancelQueuedRemoval,discardUnstartedRemoval,inspectIncompleteRemoval,reconfirmRemoval,isPurelyLocalDoc,isPurelyLocalProject,removalState:plan => removalStatuses.get(planStatusKey(plan)) || null,rows,lookup,projects,rename:titles.rename,decorate:titles.decorate,titleFor:titles.titleFor,
+  function activeOperationError() {
+    const ctx = current;
+    if (!ctx) return null;
+    if (ctx.loading || ctx.syncInFlight) return 'Дождись завершения синхронизации Google Drive.';
+    if (ctx.removing) return 'Дождись завершения удаления в Google Drive.';
+    if (ctx.busy?.size) return 'Дождись завершения отправки или загрузки документов Google Drive.';
+    if (ctx.titleSending?.size || ctx.revMetaSending?.size || ctx.resSending?.size || ctx.folderSending?.size || ctx.fontSending?.size) {
+      return 'Дождись завершения фоновой синхронизации метаданных или ресурсов Google Drive.';
+    }
+    if (ctx.titleFlight?.size || ctx.revMetaFlight?.size || ctx.resFlight?.size || ctx.folderFlight?.size || ctx.fontFlight?.size) {
+      return 'Есть незавершённая операция отправки метаданных или ресурсов Google Drive.';
+    }
+    if (activeHistory.size > 0) return 'Дождись завершения операции с историей версий.';
+    return null;
+  }
+  function freezeForReplace() {
+    const ctx = current;
+    if (!ctx) return () => {};
+    const prevPaused = ctx.syncPaused;
+    ctx.syncPaused = true;
+    stopPoll(ctx);
+    clearTimeout(ctx.titleTimer); ctx.titleTimer = null;
+    clearTimeout(ctx.revMetaTimer); ctx.revMetaTimer = null;
+    clearTimeout(ctx.resQueueTimer); ctx.resQueueTimer = null;
+    clearTimeout(ctx.fontQueueTimer); ctx.fontQueueTimer = null;
+    for (const timer of ctx.timers.values()) clearTimeout(timer);
+    ctx.timers.clear();
+    return () => {
+      if (ctx === current && !ctx.controller.signal.aborted) {
+        ctx.syncPaused = prevPaused;
+        if (connected(ctx) && !prevPaused) schedulePoll(ctx);
+      }
+    };
+  }
+  function stopForReplace() {
+    const ctx = current;
+    if (!ctx) return;
+    ctx.syncPaused = true;
+    ctx.controller.abort();
+    stopPoll(ctx);
+    clearTimeout(ctx.titleTimer);
+    clearTimeout(ctx.revMetaTimer);
+    clearTimeout(ctx.resQueueTimer);
+    clearTimeout(ctx.fontQueueTimer);
+    for (const timer of ctx.timers.values()) clearTimeout(timer);
+    ctx.timers.clear();
+    current = null;
+  }
+  return {removeLocalDocument,stageDeletes,remove,cancelQueuedRemoval,discardUnstartedRemoval,inspectIncompleteRemoval,reconfirmRemoval,isPurelyLocalDoc,isPurelyLocalProject,activeOperationError,freezeForReplace,stopForReplace,removalState:plan => removalStatuses.get(planStatusKey(plan)) || null,rows,lookup,projects,rename:titles.rename,decorate:titles.decorate,titleFor:titles.titleFor,
     async editorTitle(doc,session,previous) {
       const ctx = current;
       if (!ctx || !previous || doc.type === 'card' && !doc.hasCustomName) return;

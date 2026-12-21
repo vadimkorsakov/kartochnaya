@@ -5,6 +5,7 @@ import { openDatabase, runStoreTransaction } from '../src/storage/indexeddb.mjs'
 import { readWorkspaceSnapshot } from '../src/backup/storage.mjs';
 import { createBackup, readBackup, STORES } from '../src/backup/archive.mjs';
 import { replaceWorkspace, createReplacementSession, applyWorkspacePreferences } from '../src/backup/replace.mjs';
+import { CLOUD_STORES } from '../src/backup/cloud-safety.mjs';
 
 const old = { projects: [{ id: 'old' }], docs: [{ id: 'old-doc', projectId: 'old', width: 320, height: 240, elements: [] }], fonts: [{ id: 'old-font', data: 'data:font/ttf;base64,AA==' }], settings: [{ key: 'old-setting', value: 42 }] };
 const incoming = {
@@ -95,7 +96,7 @@ test('U3/U4: prepared proof covers all four stores and drift aborts before any c
     db.transaction = (...args) => {
       const t = original(...args);
       if (args[1] === 'readwrite') {
-        assert.deepEqual(args[0], STORES);
+        assert.deepEqual(args[0], [...STORES, ...CLOUD_STORES]);
         const objectStore = t.objectStore.bind(t);
         t.objectStore = key => { const store = objectStore(key); store.clear = () => { clears++; assert.fail('clear before drift rejection'); }; return store; };
       }

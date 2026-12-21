@@ -605,6 +605,30 @@ export function workspaceSync(manager,host,editor,update) {
             await fonts.pull(ctx);
             if (ctx === current) update();
           }
+          if (signal.aborted || ctx !== current) return;
+          if (syncResult.changedBlobs || syncResult.reconcileAssetBlobs || syncResult.reconcileFontBlobs || syncResult.mode === 'full') {
+            const needAssets = Boolean(syncResult.reconcileAssetBlobs || syncResult.changedBlobs || syncResult.mode === 'full');
+            const needFonts = Boolean(syncResult.reconcileFontBlobs || syncResult.changedBlobs || syncResult.mode === 'full');
+            const forceRefreshRoots = Boolean(syncResult.needResourceRoots);
+            try {
+              await ctx.library.reconcileBlobs?.({ assets: needAssets, fonts: needFonts, forceRefreshRoots, cancel: signal });
+            } catch (blobError) {
+              if (syncResult.mode === 'full') {
+                await ctx.library.markBlobReconcileIntent?.({ assets: needAssets, fonts: needFonts, needResourceRoots: forceRefreshRoots }).catch(() => {});
+              }
+              throw blobError;
+            }
+            if (signal.aborted || ctx !== current) return;
+            await ctx.library.clearBlobReconcileIntent?.({
+              assets: needAssets,
+              fonts: needFonts,
+              expectedEpoch: syncResult.blobReconcileEpoch,
+            }, signal);
+            if (ctx === current) {
+              update();
+              host.storage?.scheduleCache?.();
+            }
+          }
           if (ctx !== current || epoch !== ctx.connectionEpoch) return;
           ctx.reloadCache = false;
           ctx.syncedEpoch = epoch;

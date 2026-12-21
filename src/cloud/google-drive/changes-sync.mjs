@@ -119,6 +119,9 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
     changedFolderProjects: new Set(changedProjects),
     changedFonts: true,
     changedBlobs: true,
+    reconcileAssetBlobs: true,
+    reconcileFontBlobs: true,
+    blobReconcileEpoch: 1,
     needResourceRoots: false,
     stoppingProjects,
     changeCount: changedDocs.size,
@@ -126,6 +129,49 @@ export async function bootstrapChanges({ db, prefix, remote, check, signal, libr
     invalidProjects,
     lastSyncAt: now,
   };
+}
+
+export async function clearBlobReconcileIntent(db, prefix, { assets = false, fonts = false, expectedEpoch } = {}, signal) {
+  if (!assets && !fonts) return false;
+  let cleared = false;
+  await runStoreTransaction(db, [docsStore], 'readwrite', access => {
+    signal?.throwIfAborted();
+    const table = access(docsStore);
+    const req = table.get(syncKey(prefix));
+    req.onsuccess = () => {
+      const latest = req.result?.value;
+      if (!latest) return;
+      if (expectedEpoch !== undefined && Number(latest.blobReconcileEpoch || 0) !== Number(expectedEpoch)) return;
+      const next = { ...latest };
+      if (assets) next.reconcileAssetBlobs = false;
+      if (fonts) next.reconcileFontBlobs = false;
+      if (!next.reconcileAssetBlobs && !next.reconcileFontBlobs) next.needResourceRoots = false;
+      table.put(syncRecord(prefix, next));
+      cleared = true;
+    };
+  });
+  return cleared;
+}
+
+export async function markBlobReconcileIntent(db, prefix, { assets = false, fonts = false, needResourceRoots = false } = {}, signal) {
+  if (!assets && !fonts && !needResourceRoots) return false;
+  await runStoreTransaction(db, [docsStore], 'readwrite', access => {
+    signal?.throwIfAborted();
+    const table = access(docsStore);
+    const req = table.get(syncKey(prefix));
+    req.onsuccess = () => {
+      const latest = req.result?.value;
+      if (!latest) return;
+      table.put(syncRecord(prefix, {
+        ...latest,
+        reconcileAssetBlobs: Boolean(latest.reconcileAssetBlobs || assets),
+        reconcileFontBlobs: Boolean(latest.reconcileFontBlobs || fonts),
+        needResourceRoots: Boolean(latest.needResourceRoots || needResourceRoots),
+        blobReconcileEpoch: Number(latest.blobReconcileEpoch || 0) + 1,
+      }));
+    };
+  });
+  return true;
 }
 
 function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles, changedRevMeta, resourceEvents) {
@@ -170,8 +216,14 @@ function classifyPage(pageChanges, stopsMap, projectStopsMap, changedTitles, cha
         resourceEvents.fontsChanged = true;
         continue;
       }
-      if (kind === 'asset-blob' || kind === 'font-blob') {
+      if (kind === 'asset-blob') {
         resourceEvents.blobsChanged = true;
+        resourceEvents.assetBlobsChanged = true;
+        continue;
+      }
+      if (kind === 'font-blob') {
+        resourceEvents.blobsChanged = true;
+        resourceEvents.fontBlobsChanged = true;
         continue;
       }
       if (file?.mimeType === FOLDER_MIME && ['assets-root', 'asset-thumbs-dir', 'fonts-root'].includes(kind)) {
@@ -249,8 +301,13 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
     folderProjects: new Set(),
     fontsChanged: false,
     blobsChanged: false,
-    needResourceRoots: false,
+    assetBlobsChanged: false,
+    fontBlobsChanged: false,
+    needResourceRoots: !!initial.needResourceRoots,
   };
+  let reconcileAssetBlobs = !!initial.reconcileAssetBlobs;
+  let reconcileFontBlobs = !!initial.reconcileFontBlobs;
+  let blobReconcileEpoch = Number(initial.blobReconcileEpoch || 0);
   let needFolders = !!initial.needFolders;
   let pageId;
   let changeCount = 0;
@@ -267,6 +324,9 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
       const { folderEvents, docGroups, stopEvents, unknownRemovedIds } = classifyPage(
         pageChanges, stopsMap, projectStopsMap, changedTitles, changedRevMeta, resourceEvents,
       );
+      const prevAssetChanged = resourceEvents.assetBlobsChanged;
+      const prevFontChanged = resourceEvents.fontBlobsChanged;
+      const prevRootsChanged = resourceEvents.needResourceRoots;
       for (const id of unknownRemovedIds) removedFiles.add(id);
       const now = Date.now();
       lastSyncAt = now;
@@ -529,16 +589,96 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
             processStopProjects();
           }
 
-          const { stops, projectStops } = serializeStops(stopsMap, projectStopsMap);
-          docTable.put(syncRecord(prefix, {
-            changeToken: nextToken,
-            pageId: pageId = crypto.randomUUID(),
-            needFolders, reconcileProjects: [...reconcileProjects],
-            stops,
-            projectStops,
-            initializedAt: initial.initializedAt || now,
-            lastSyncAt: now,
-          }));
+          const writeCheckpoint = () => {
+            const { stops, projectStops } = serializeStops(stopsMap, projectStopsMap);
+            docTable.put(syncRecord(prefix, {
+              changeToken: nextToken,
+              pageId: pageId = crypto.randomUUID(),
+              needFolders, reconcileProjects: [...reconcileProjects],
+              reconcileAssetBlobs,
+              reconcileFontBlobs,
+              needResourceRoots: resourceEvents.needResourceRoots,
+              blobReconcileEpoch,
+              stops,
+              projectStops,
+              initializedAt: initial.initializedAt || now,
+              lastSyncAt: now,
+            }));
+          };
+
+          let pageBlobReconcilePending = false;
+          const finishBlobChecks = () => {
+            if (abortIfCancelled()) return;
+            if (resourceEvents.assetBlobsChanged || resourceEvents.needResourceRoots) {
+              reconcileAssetBlobs = true;
+            }
+            if (resourceEvents.fontBlobsChanged || resourceEvents.needResourceRoots) {
+              reconcileFontBlobs = true;
+            }
+            if (pageBlobReconcilePending ||
+                resourceEvents.assetBlobsChanged !== prevAssetChanged ||
+                resourceEvents.fontBlobsChanged !== prevFontChanged ||
+                resourceEvents.needResourceRoots !== prevRootsChanged ||
+                resourceEvents.assetBlobsChanged ||
+                resourceEvents.fontBlobsChanged) {
+              if (pageBlobReconcilePending || resourceEvents.assetBlobsChanged || resourceEvents.fontBlobsChanged || resourceEvents.needResourceRoots) {
+                blobReconcileEpoch++;
+              }
+            }
+            writeCheckpoint();
+          };
+
+          if (unknownRemovedIds.size) {
+            let blobChecksRemaining = 3;
+            const onBlobCheck = () => {
+              if (--blobChecksRemaining === 0) finishBlobChecks();
+            };
+            const rootsReq = docTable.get([...prefix, ['sync'], ['resource-roots'], '']);
+            rootsReq.onsuccess = () => {
+              const r = rootsReq.result?.value;
+              if (r && [r.cloudRootId, r.assetsDirId, r.assetThumbsDirId, r.fontsDirId].some(id => id && unknownRemovedIds.has(id))) {
+                resourceEvents.needResourceRoots = true;
+                reconcileAssetBlobs = true;
+                reconcileFontBlobs = true;
+                pageBlobReconcilePending = true;
+              }
+              onBlobCheck();
+            };
+            const assetIdxRange = IDBKeyRange.bound(
+              [...prefix, ['blobs'], ['asset-blob-index', ''], ''],
+              [...prefix, ['blobs'], ['asset-blob-index', []], []],
+              false,
+              true,
+            );
+            const assetKeysReq = docTable.getAllKeys(assetIdxRange);
+            assetKeysReq.onsuccess = () => {
+              if ((assetKeysReq.result || []).some(k => unknownRemovedIds.has(k[4]))) {
+                resourceEvents.assetBlobsChanged = true;
+                resourceEvents.blobsChanged = true;
+                reconcileAssetBlobs = true;
+                pageBlobReconcilePending = true;
+              }
+              onBlobCheck();
+            };
+            const fontIdxRange = IDBKeyRange.bound(
+              [...prefix, ['blobs'], ['font-blob-index', ''], ''],
+              [...prefix, ['blobs'], ['font-blob-index', []], []],
+              false,
+              true,
+            );
+            const fontKeysReq = docTable.getAllKeys(fontIdxRange);
+            fontKeysReq.onsuccess = () => {
+              if ((fontKeysReq.result || []).some(k => unknownRemovedIds.has(k[4]))) {
+                resourceEvents.fontBlobsChanged = true;
+                resourceEvents.blobsChanged = true;
+                reconcileFontBlobs = true;
+                pageBlobReconcilePending = true;
+              }
+              onBlobCheck();
+            };
+          } else {
+            finishBlobChecks();
+          }
         };
       });
     }), signal);
@@ -604,7 +744,10 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
     changedResourceProjects: resourceEvents.resourceProjects,
     changedFolderProjects: resourceEvents.folderProjects,
     changedFonts: resourceEvents.fontsChanged,
-    changedBlobs: resourceEvents.blobsChanged,
+    changedBlobs: resourceEvents.blobsChanged || reconcileAssetBlobs || reconcileFontBlobs,
+    reconcileAssetBlobs,
+    reconcileFontBlobs,
+    blobReconcileEpoch,
     needResourceRoots: resourceEvents.needResourceRoots,
     changedProjects,
     changedDocs,
@@ -612,7 +755,8 @@ export async function syncChanges({ db, prefix, remote, check, signal, library }
     changeCount,
     hasChanges: changedProjects.size > 0 || changedDocs.size > 0 || needFolders || reconcileProjects.size > 0 ||
       changedRevMeta.size > 0 || resourceEvents.resourceProjects.size > 0 ||
-      resourceEvents.folderProjects.size > 0 || resourceEvents.fontsChanged,
+      resourceEvents.folderProjects.size > 0 || resourceEvents.fontsChanged ||
+      resourceEvents.blobsChanged || reconcileAssetBlobs || reconcileFontBlobs,
     invalidProjects,
     lastSyncAt,
   };

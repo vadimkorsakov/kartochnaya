@@ -1,7 +1,6 @@
 import { runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { existingCloudStores, inspectCloudStores, WORKSPACE_PREF_KEY } from '../../backup/cloud-safety.mjs';
 import { keyFor } from './unified-model.mjs';
-import { modal } from '../../backup/dialog.mjs';
 
 const encode = value => {
   try { return JSON.stringify(value); } catch { return String(value); }
@@ -729,14 +728,36 @@ function defaultChoose(report, { canDownload, mode, failures = [], skippedLocalM
     syncButtons();
 
     let settled = false;
+    const returnFocus = document.activeElement;
+    const closeBtn = dialog.querySelector('[data-backup-close]');
+    const onCancel = event => { event.preventDefault(); event.stopPropagation(); finish('cancel'); };
+    const onClose = () => finish('cancel');
+    const onEscape = event => {
+      if (!dialog.open || event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      finish('cancel');
+    };
     const finish = choice => {
       if (settled) return;
       settled = true;
-      shell.close?.();
+      dialog.removeEventListener('cancel', onCancel);
+      dialog.removeEventListener('close', onClose);
+      window.removeEventListener('keydown', onEscape, true);
+      if (closeBtn) closeBtn.onclick = null;
       if (dialog.open) dialog.close();
+      if (!document.querySelector('.backup-dialog[open]')) {
+        document.documentElement.classList.remove('backup-modal-open');
+      }
+      if (returnFocus?.isConnected && returnFocus.getClientRects?.().length) {
+        returnFocus.focus({ preventScroll: true });
+      }
       resolve({ action: choice, crossAccountConsent: crossCheck.checked });
     };
-    const shell = modal(dialog, { close: () => finish('cancel') });
+    dialog.addEventListener('cancel', onCancel);
+    dialog.addEventListener('close', onClose);
+    window.addEventListener('keydown', onEscape, true);
+    if (closeBtn) closeBtn.onclick = () => finish('cancel');
     cancelBtn.onclick = () => finish('cancel');
     partialBtn.onclick = () => {
       if (needsConsent && !crossCheck.checked) return;
@@ -746,7 +767,10 @@ function defaultChoose(report, { canDownload, mode, failures = [], skippedLocalM
       if (needsConsent && !crossCheck.checked) return;
       finish('download');
     };
-    shell.open(document.activeElement);
+    if (!dialog.open) {
+      dialog.showModal();
+      document.documentElement.classList.add('backup-modal-open');
+    }
   });
 }
 

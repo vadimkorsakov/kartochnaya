@@ -1,7 +1,9 @@
-import { runStoreTransaction } from '../../storage/indexeddb.mjs';
+import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { canEvictLocalCopy } from './working-copy.mjs';
 import { analyzeRetention } from './history-archive.mjs';
 import { diagnoseSharedBlobs } from './asset-blobs.mjs';
+
+const LEGACY_META_INSPECT_CAP = 32;
 
 const encode = new TextEncoder();
 const key = JSON.stringify;
@@ -43,7 +45,7 @@ async function walk(db,name,visit,metadataOnly=false) {
           keys.result.forEach((id,index)=>{
             if (rows) visit(id,rows.result[index]);
             else if (name==='docs' || typeof id[3]==='string' && id[4] ||
-                Array.isArray(id[3]) && !['state','title','project','res-state','font-state','asset-blob-index','font-blob-index'].includes(id[3][0])) visit(id,null);
+                Array.isArray(id[3]) && !['state','title','project','res-state','font-state','asset-blob-meta','asset-blob-index','font-blob-index'].includes(id[3][0])) visit(id,null);
             else {
               const value = table.get(id);
               value.onsuccess = ()=>visit(id,value.result);
@@ -74,7 +76,7 @@ export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,bloc
   };
   const groups = new Map(), linked = new Set(), blockedProjects = new Set(), thumbnails = new Set();
   const activeDocIds = new Set(), activeRows = [], protectedRevKeys = new Set(), activeBaseKeys = new Set(), pendingDocIds = new Set();
-  const assetBlobs = new Map(), deferredMetaAssets = [], assetBlobIndex = new Map(), fontBlobIndex = new Map();
+  const assetBlobs = new Map(), assetBlobMeta = new Map(), deferredMetaAssets = [], assetBlobIndex = new Map(), fontBlobIndex = new Map();
   const referencedAssetShas = new Set(), pinnedAssetShas = new Set(), pendingAssetShas = new Set();
   const referencedFontShas = new Set(), pendingFontShas = new Set();
   const referencedAssetSizes = new Map(), referencedFontSizes = new Map();
@@ -112,7 +114,7 @@ export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,bloc
   });
   await walk(db,'cloud_docs',([c,a,p,d,r],row)=>{
     const tag = Array.isArray(d) ? d[0] : '';
-    if (['asset-blob','asset-blob-index','font-blob-index','res-meta','res-state','folder-meta','folder-state','res-local-optout','font-meta','font-state','font-local-optout','resource-roots','dedup-stats'].includes(tag)) {
+    if (['asset-blob','asset-blob-meta','asset-blob-index','font-blob-index','res-meta','res-state','folder-meta','folder-state','res-local-optout','font-meta','font-state','font-local-optout','resource-roots','dedup-stats'].includes(tag)) {
       if (tag === 'asset-blob') {
         const sha = d[1];
         if (metadataOnly) {
@@ -132,7 +134,9 @@ export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,bloc
       }
       if (!metadataOnly && row) sizes.service += recordBytes(row);
       const val = row?.value;
-      if (tag === 'asset-blob-index' && active(c,a) && val && !val.trashed) {
+      if (tag === 'asset-blob-meta' && val) {
+        assetBlobMeta.set(key([c,a,d[1]]),val);
+      } else if (tag === 'asset-blob-index' && active(c,a) && val && !val.trashed) {
         assetBlobIndex.set(key([c,a,val.sha256]),val);
       } else if (tag === 'font-blob-index' && active(c,a) && val && !val.trashed) {
         fontBlobIndex.set(key([c,a,val.sha256]),val);
@@ -240,9 +244,57 @@ export async function inventory(db,ctx,blocked=()=>false,metadataOnly=false,bloc
       }
     }
   },metadataOnly);
+  if (!metadataOnly) {
+    // Prefer the freshest local lastAccessedAt when touchAssetBlobAccess updated only asset-blob-meta.
+    for (const [k, item] of assetBlobs) {
+      const meta = assetBlobMeta.get(k);
+      if (meta?.lastAccessedAt && meta.lastAccessedAt > item.time) item.time = meta.lastAccessedAt;
+    }
+  }
+  const legacyAssets = [];
   for (const {c,a,sha} of deferredMetaAssets) {
-    const indexed = assetBlobIndex.get(key([c,a,sha]));
-    if (indexed) assetBlobs.set(key([c,a,sha]),{c,a,sha,length:indexed.size||0,time:0,fileId:indexed.fileId||'',verified:true});
+    const k = key([c,a,sha]);
+    const meta = assetBlobMeta.get(k);
+    const indexed = assetBlobIndex.get(k);
+    if (meta) {
+      const length = Number.isSafeInteger(meta.byteLength) && meta.byteLength > 0 ? meta.byteLength : 0;
+      const verified = Boolean(meta.verified && length > 0);
+      assetBlobs.set(k,{
+        c,a,sha,length,
+        time:Number(meta.lastAccessedAt || meta.cachedAt || 0),
+        fileId:meta.fileId || indexed?.fileId || '',
+        verified,
+      });
+    } else {
+      legacyAssets.push({c,a,sha,k,indexed});
+    }
+  }
+  // Bounded one-by-one fallback for legacy cached asset-blob records without asset-blob-meta.
+  // Never trusts remote asset-blob-index for local verification, byteLength or lastAccessedAt.
+  for (let i = 0; i < legacyAssets.length; i++) {
+    const {c,a,sha,k,indexed} = legacyAssets[i];
+    if (i < LEGACY_META_INSPECT_CAP) {
+      const rec = await runStoreRequest(db,'cloud_docs','readonly',s=>s.get([c,a,['blobs'],['asset-blob',sha],'']));
+      const v = rec?.value;
+      if (v && binary(v.bytes)) {
+        const length = v.bytes.size ?? v.bytes.byteLength;
+        assetBlobs.set(k,{
+          c,a,sha,length,
+          time:Number(v.lastAccessedAt || v.cachedAt || 0),
+          fileId:v.fileId || indexed?.fileId || '',
+          verified:Boolean(v.verified && v.byteLength===length),
+        });
+      }
+    } else {
+      // Fail-closed beyond bounded inspection cap: never evict without verified local metadata.
+      assetBlobs.set(k,{
+        c,a,sha,
+        length:Number(indexed?.size || 0),
+        time:0,
+        fileId:indexed?.fileId || '',
+        verified:false,
+      });
+    }
   }
   history.docCount = activeDocIds.size;
   for (const r of activeRows) {

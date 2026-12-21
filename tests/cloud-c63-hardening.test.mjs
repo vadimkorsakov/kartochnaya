@@ -8,6 +8,19 @@ import { createBackup, readBackup, STORES } from '../src/backup/archive.mjs';
 import { replaceWorkspace, createReplacementSession } from '../src/backup/replace.mjs';
 import { CLOUD_STORES, classifyCloudDocKey, inspectCloudStores, WORKSPACE_PREF_KEY } from '../src/backup/cloud-safety.mjs';
 import { createBackupPreflight, inspectBackupCompleteness } from '../src/cloud/google-drive/backup-preflight.mjs';
+import {
+  assetBlobMetaKey,
+  cacheAssetBlobLocally,
+  diagnoseSharedBlobs,
+  listAssetBlobs,
+  listFontBlobs,
+  touchAssetBlobAccess,
+} from '../src/cloud/google-drive/asset-blobs.mjs';
+import { inventory, lru } from '../src/cloud/google-drive/storage-budget.mjs';
+import { createCloudLibrary } from '../src/cloud/google-drive/library.mjs';
+import { bootstrapChanges, clearBlobReconcileIntent, readSyncCheckpoint, syncChanges } from '../src/cloud/google-drive/changes-sync.mjs';
+import { CLOUD_APP } from '../src/cloud/google-drive/documents.mjs';
+import { mockDrive } from './cloud-drive-mock.mjs';
 import { sha256Hex } from '../src/exchange/sha256.mjs';
 
 globalThis.IDBKeyRange = IDBKeyRange;
@@ -476,4 +489,303 @@ test('C6.3-A1 GAP-2: cloud drift between prepare() and commit(), rollback across
     db.transaction = origTx;
     assert.deepEqual(await snapshotAll(db), before, 'rollback must restore ALL 9 stores including cloud_*');
   }
+});
+
+// ---------- GAP-3: Memory-safe eviction & metadataOnly LRU ----------
+
+function makeDriveHarness(drive, db, scope = { clientId: 'c1', accountId: 'a1' }) {
+  const rootId = 'root-' + scope.accountId;
+  const assetsId = 'assets-' + scope.accountId;
+  const thumbsId = 'thumbs-' + scope.accountId;
+  const fontsId = 'fonts-' + scope.accountId;
+  drive.files.set(rootId, { id: rootId, mimeType: 'application/vnd.google-apps.folder', ownedByMe: true, trashed: false, appProperties: { app: CLOUD_APP, kind: 'cloud-root' } });
+  drive.files.set(assetsId, { id: assetsId, mimeType: 'application/vnd.google-apps.folder', ownedByMe: true, trashed: false, parents: [rootId], appProperties: { app: CLOUD_APP, kind: 'assets-root' } });
+  drive.files.set(thumbsId, { id: thumbsId, mimeType: 'application/vnd.google-apps.folder', ownedByMe: true, trashed: false, parents: [assetsId], appProperties: { app: CLOUD_APP, kind: 'asset-thumbs-dir' } });
+  drive.files.set(fontsId, { id: fontsId, mimeType: 'application/vnd.google-apps.folder', ownedByMe: true, trashed: false, parents: [rootId], appProperties: { app: CLOUD_APP, kind: 'fonts-root' } });
+
+  const session = {
+    view: () => ({ status: 'connected', accountId: scope.accountId, clientId: scope.clientId }),
+    withDriveOperation: (fn, opts = {}) => fn({ signal: opts.signal, check: () => opts.signal?.throwIfAborted(), request: (u, o) => drive.request(u, o) }),
+  };
+  const accObj = { session };
+  const manager = { get: id => (id === scope.accountId ? accObj : undefined), view: () => ({ clientId: scope.clientId }) };
+  const held = new Map();
+  const locks = {
+    async request(name, opts, fn) {
+      if (typeof opts === 'function') { fn = opts; opts = {}; }
+      if (opts?.ifAvailable && held.has(name)) return fn(null);
+      held.set(name, true);
+      try { return await fn({ name }); } finally { held.delete(name); }
+    },
+  };
+  const lib = createCloudLibrary({ db, manager, accountId: scope.accountId, locks });
+  return { rootId, assetsId, thumbsId, fontsId, lib, locks, session };
+}
+
+test('C6.3-A2 GAP-3: evictAssetBlob never reads unrelated binaries across 100, 1000, and 10000 records and deletes meta atomically', async t => {
+  for (const totalRecords of [100, 1000, 10000]) {
+    const db = await freshDb(t);
+    const scope = { clientId: 'c1', accountId: 'a1' };
+    const drive = mockDrive();
+    const { assetsId, lib, rootId, thumbsId, fontsId } = makeDriveHarness(drive, db, scope);
+    const targetBytes = new Uint8Array([10, 20, 30, 40, 50, 60, 70, 80]);
+    const targetSha = sha256Hex(targetBytes);
+    drive.files.set('blob-target', {
+      id: 'blob-target', mimeType: 'image/png', size: String(targetBytes.byteLength),
+      sha256Checksum: targetSha, ownedByMe: true, trashed: false, parents: [assetsId],
+      appProperties: { app: CLOUD_APP, kind: 'asset-blob', schema: '1', assetSha: targetSha, dims: '2x2' },
+    });
+    drive.media.set('blob-target', targetBytes);
+    await cacheAssetBlobLocally(db, scope, { bytes: targetBytes, mime: 'image/png', sha256: targetSha, fileId: 'blob-target' });
+    await runStoreTransaction(db, ['cloud_docs'], 'readwrite', s => {
+      const table = s('cloud_docs');
+      table.put({ ...scope, projectId: ['sync'], docId: ['resource-roots'], revisionId: '', value: { cloudRootId: rootId, assetsDirId: assetsId, assetThumbsDirId: thumbsId, fontsDirId: fontsId } });
+      for (let i = 0; i < totalRecords; i++) {
+        const p = 'proj-' + (i % 5);
+        if (i % 3 === 0) table.put({ ...scope, projectId: p, docId: 'doc-' + i, revisionId: 'rev-' + i, bytes: new Uint8Array(64), sha256: 'x'.repeat(64), verified: true });
+        else if (i % 3 === 1) table.put({ ...scope, projectId: p, docId: ['history-cache', 'doc-' + i], revisionId: 'rev-' + i, bytes: new Uint8Array(64), sha256: 'y'.repeat(64), verified: true });
+        else table.put({ ...scope, projectId: p, docId: ['res-state', 'res-' + i], revisionId: '', value: { meta: { assetSha: '0'.repeat(64), deleted: false }, pinned: false, pending: false } });
+      }
+    });
+
+    const stats = { getAllCalls: 0, getAllRecords: 0, openCursorCalls: 0, openKeyCursorCalls: 0, binaryRecordsRead: 0 };
+    const origTx = db.transaction.bind(db);
+    db.transaction = (...args) => {
+      const tx = origTx(...args);
+      const origObj = tx.objectStore.bind(tx);
+      tx.objectStore = name => {
+        const st = origObj(name);
+        if (name === 'cloud_docs') {
+          const og = st.get.bind(st), oga = st.getAll.bind(st), ooc = st.openCursor.bind(st), ookc = st.openKeyCursor.bind(st);
+          st.get = k => {
+            const r = og(k);
+            r.addEventListener('success', () => { if (r.result?.bytes || r.result?.value?.bytes) stats.binaryRecordsRead++; });
+            return r;
+          };
+          st.getAll = (q, c) => {
+            stats.getAllCalls++;
+            const r = oga(q, c);
+            r.addEventListener('success', () => {
+              const rows = r.result || [];
+              stats.getAllRecords += rows.length;
+              for (const row of rows) if (row?.bytes || row?.value?.bytes) stats.binaryRecordsRead++;
+            });
+            return r;
+          };
+          st.openCursor = (q, d) => { stats.openCursorCalls++; return ooc(q, d); };
+          st.openKeyCursor = (q, d) => { stats.openKeyCursorCalls++; return ookc(q, d); };
+        }
+        return st;
+      };
+      return tx;
+    };
+
+    const t0 = performance.now();
+    const freed = await lib.evictAssetBlob(targetSha, { expectedSize: targetBytes.byteLength, fileId: 'blob-target' });
+    const ms = (performance.now() - t0).toFixed(2);
+    db.transaction = origTx;
+
+    assert.equal(freed, targetBytes.byteLength);
+    assert.equal(stats.openCursorCalls, 0, 'must never use value cursor over cloud_docs');
+    assert.equal(stats.openKeyCursorCalls, 1, 'must use single key-only cursor skipping per project');
+    assert.equal(stats.binaryRecordsRead, 1, `only target asset-blob may be read at N=${totalRecords}, got ${stats.binaryRecordsRead}`);
+    assert.equal(await runStoreRequest(db, 'cloud_docs', 'readonly', s => s.get(assetBlobMetaKey(scope, targetSha))), undefined, 'companion meta must be removed atomically');
+    t.diagnostic(`evictAssetBlob N=${totalRecords}: ${ms}ms, getAllCalls=${stats.getAllCalls}, getAllRecords=${stats.getAllRecords}, binaryRecordsRead=${stats.binaryRecordsRead}`);
+  }
+});
+
+test('C6.3-A2 GAP-3: evictAssetBlob preserves pinned/pending/flight and Web Lock protection', async t => {
+  const db = await freshDb(t);
+  const scope = { clientId: 'c1', accountId: 'a1' };
+  const drive = mockDrive();
+  const { assetsId, lib, locks, rootId, thumbsId, fontsId } = makeDriveHarness(drive, db, scope);
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  const sha = sha256Hex(bytes);
+  drive.files.set('b1', {
+    id: 'b1', mimeType: 'image/png', size: '4', sha256Checksum: sha, ownedByMe: true, trashed: false, parents: [assetsId],
+    appProperties: { app: CLOUD_APP, kind: 'asset-blob', schema: '1', assetSha: sha, dims: '1x1' },
+  });
+  await cacheAssetBlobLocally(db, scope, { bytes, mime: 'image/png', sha256: sha, fileId: 'b1' });
+  await runStoreRequest(db, 'cloud_docs', 'readwrite', s => s.put({ ...scope, projectId: ['sync'], docId: ['resource-roots'], revisionId: '', value: { cloudRootId: rootId, assetsDirId: assetsId, assetThumbsDirId: thumbsId, fontsDirId: fontsId } }));
+
+  for (const flag of ['pinned', 'pending', 'flight']) {
+    await runStoreRequest(db, 'cloud_docs', 'readwrite', s => s.put({
+      ...scope, projectId: 'proj-z', docId: ['res-state', 'res-1'], revisionId: '',
+      value: { meta: { assetSha: sha, deleted: false }, [flag]: true },
+    }));
+    await assert.rejects(lib.evictAssetBlob(sha, { expectedSize: 4, fileId: 'b1' }), /защищён/);
+  }
+  await runStoreRequest(db, 'cloud_docs', 'readwrite', s => s.delete([...Object.values(scope), 'proj-z', ['res-state', 'res-1'], '']));
+  const lockKey = 'karto-drive:' + JSON.stringify(['asset-blob', scope.clientId, scope.accountId, sha]);
+  await locks.request(lockKey, async () => {
+    await assert.rejects(lib.evictAssetBlob(sha, { expectedSize: 4, fileId: 'b1' }), /используется/);
+  });
+  assert.equal(await lib.evictAssetBlob(sha, { expectedSize: 4, fileId: 'b1' }), 4);
+});
+
+test('C6.3-A2 GAP-3: metadataOnly LRU uses real lastAccessedAt/byteLength, fails closed on unverified, supports legacy cache', async t => {
+  const db = await freshDb(t);
+  const scope = { clientId: 'c1', accountId: 'a1' };
+  const bOld = new Uint8Array([1, 2, 3, 4]);
+  const bNew = new Uint8Array([5, 6, 7, 8, 9, 10]);
+  const bBad = new Uint8Array([11, 12, 13, 14]);
+  const bLeg = new Uint8Array([21, 22, 23, 24, 25]);
+  const shaOld = sha256Hex(bOld), shaNew = sha256Hex(bNew), shaBad = sha256Hex(bBad), shaLeg = sha256Hex(bLeg);
+
+  await cacheAssetBlobLocally(db, scope, { bytes: bOld, mime: 'image/png', sha256: shaOld, fileId: 'fOld' });
+  await cacheAssetBlobLocally(db, scope, { bytes: bNew, mime: 'image/png', sha256: shaNew, fileId: 'fNew' });
+  await cacheAssetBlobLocally(db, scope, { bytes: bBad, mime: 'image/png', sha256: shaBad, fileId: 'fBad' });
+
+  await runStoreTransaction(db, ['cloud_docs'], 'readwrite', s => {
+    const tbl = s('cloud_docs');
+    // Set distinct lastAccessedAt values in companion meta; poison remote index sizes
+    tbl.put({ ...scope, projectId: ['blobs'], docId: ['asset-blob-meta', shaOld], revisionId: '', value: { sha256: shaOld, byteLength: 4, fileId: 'fOld', verified: true, cachedAt: 100, lastAccessedAt: 1000 } });
+    tbl.put({ ...scope, projectId: ['blobs'], docId: ['asset-blob-meta', shaNew], revisionId: '', value: { sha256: shaNew, byteLength: 6, fileId: 'fNew', verified: true, cachedAt: 200, lastAccessedAt: 5000 } });
+    // Unverified local blob WITH valid-looking remote index -> MUST fail closed!
+    tbl.put({ ...scope, projectId: ['blobs'], docId: ['asset-blob-meta', shaBad], revisionId: '', value: { sha256: shaBad, byteLength: 4, fileId: 'fBad', verified: false, cachedAt: 50, lastAccessedAt: 50 } });
+    tbl.put({ ...scope, projectId: ['blobs'], docId: ['asset-blob-index', shaOld], revisionId: 'fOld', value: { sha256: shaOld, fileId: 'fOld', size: 9999, trashed: false } });
+    tbl.put({ ...scope, projectId: ['blobs'], docId: ['asset-blob-index', shaNew], revisionId: 'fNew', value: { sha256: shaNew, fileId: 'fNew', size: 8888, trashed: false } });
+    tbl.put({ ...scope, projectId: ['blobs'], docId: ['asset-blob-index', shaBad], revisionId: 'fBad', value: { sha256: shaBad, fileId: 'fBad', size: 7777, trashed: false } });
+    // Legacy cache record WITHOUT asset-blob-meta
+    tbl.put({ ...scope, projectId: ['blobs'], docId: ['asset-blob', shaLeg], revisionId: '', value: { bytes: bLeg, byteLength: 5, fileId: 'fLeg', verified: true, cachedAt: 300, lastAccessedAt: 3000 } });
+  });
+
+  // Instrument inventory(metadataOnly=true) to confirm new blobs' binaries aren't read
+  const inv = await inventory(db, scope, () => false, true);
+  const ordered = lru(inv.candidates.filter(c => c.kind === 'asset-blob'));
+  assert.deepEqual(ordered.map(c => ({ sha: c.sha256, bytes: c.bytes, time: c.time })), [
+    { sha: shaOld, bytes: 4, time: 1000 },
+    { sha: shaLeg, bytes: 5, time: 3000 },
+    { sha: shaNew, bytes: 6, time: 5000 },
+  ]);
+  assert.ok(!ordered.some(c => c.sha256 === shaBad), 'unverified local blob must never be evictable even when indexed remotely');
+
+  // touchAssetBlobAccess bumps shaOld in companion meta AND backfills legacy shaLeg
+  await touchAssetBlobAccess(db, scope, shaOld);
+  await touchAssetBlobAccess(db, scope, shaLeg);
+  const metaLeg = await runStoreRequest(db, 'cloud_docs', 'readonly', s => s.get(assetBlobMetaKey(scope, shaLeg)));
+  assert.equal(metaLeg?.value?.verified, true);
+  assert.equal(metaLeg?.value?.byteLength, 5);
+  const invAfter = await inventory(db, scope, () => false, true);
+  const orderedAfter = lru(invAfter.candidates.filter(c => c.kind === 'asset-blob'));
+  assert.equal(orderedAfter[0].sha256, shaNew, 'after touching older blobs, shaNew is now least-recently-used');
+});
+
+// ---------- GAP-4: Shared binary index reconciliation ----------
+
+test('C6.3-A2 GAP-4: add, trash, permanent remove without file/appProperties, re-add, pagination, partial failure, abort, durable retry, and account isolation', async t => {
+  const db = await freshDb(t);
+  const drive = mockDrive();
+  drive.pageSize = 2;
+  const scopeA = { clientId: 'c1', accountId: 'accA' };
+  const scopeB = { clientId: 'c1', accountId: 'accB' };
+  const hA = makeDriveHarness(drive, db, scopeA);
+  const prefixA = [scopeA.clientId, scopeA.accountId];
+  const remoteA = fn => hA.session.withDriveOperation(fn);
+
+  const addAsset = (id, sha, parent = hA.assetsId) => {
+    drive.files.set(id, {
+      id, mimeType: 'image/png', size: '16', sha256Checksum: sha, ownedByMe: true, trashed: false, parents: [parent],
+      appProperties: { app: CLOUD_APP, kind: 'asset-blob', schema: '1', assetSha: sha, dims: '4x4' },
+    });
+  };
+  const addFont = (id, sha, parent = hA.fontsId) => {
+    drive.files.set(id, {
+      id, mimeType: 'font/ttf', size: '32', sha256Checksum: sha, ownedByMe: true, trashed: false, parents: [parent],
+      appProperties: { app: CLOUD_APP, kind: 'font-blob', schema: '1', fontSha: sha },
+    });
+  };
+
+  // Seed 5 asset blobs (3 pages at pageSize=2) + 1 font blob in Account A
+  const shas = ['1', '2', '3', '4', '5'].map(c => c.repeat(64));
+  const fSha = 'f'.repeat(64);
+  shas.forEach((sha, idx) => addAsset('a-' + (idx + 1), sha));
+  addFont('fn-1', fSha);
+
+  // Seed unrelated Account B blob index entry — MUST remain completely untouched!
+  const bSha = 'b'.repeat(64);
+  await runStoreRequest(db, 'cloud_docs', 'readwrite', s => s.put({
+    ...scopeB, projectId: ['blobs'], docId: ['asset-blob-index', bSha], revisionId: 'b-file-1',
+    value: { fileId: 'b-file-1', sha256: bSha, size: 99, trashed: false },
+  }));
+
+  // Initial bootstrap + reconcile
+  const boot = await bootstrapChanges({ db, prefix: prefixA, remote: remoteA, check: () => {}, library: hA.lib });
+  assert.equal(boot.changedBlobs, true);
+  await hA.lib.reconcileBlobs({ assets: true, fonts: true });
+  await hA.lib.clearBlobReconcileIntent({ assets: true, fonts: true, expectedEpoch: boot.blobReconcileEpoch });
+
+  let diag = await diagnoseSharedBlobs(db, scopeA);
+  assert.equal(diag.uniqueAssetBlobs, 5);
+  assert.equal(diag.uniqueFontBlobs, 1);
+
+  // Permanently remove a-1 (emits removed=true with NO file/appProperties -> unknownRemovedIds!)
+  // and trash fn-1
+  drive.removeFile('a-1');
+  drive.trashFile('fn-1');
+
+  const sync1 = await syncChanges({ db, prefix: prefixA, remote: remoteA, check: () => {}, library: hA.lib });
+  assert.equal(sync1.changedBlobs, true);
+  assert.equal(sync1.reconcileAssetBlobs, true);
+  assert.equal(sync1.reconcileFontBlobs, true);
+  assert.equal(sync1.hasChanges, true);
+
+  // Simulate partial pagination failure (fail on page 2 of asset-blob list) -> ZERO deletions & durable intent persists!
+  let assetListCalls = 0;
+  drive.fault = (call, q) => {
+    if (call.id === 'files' && (q.get('q') || '').includes("value='asset-blob'")) {
+      assetListCalls++;
+      if (assetListCalls >= 2) return Response.json({ error: { message: 'boom' } }, { status: 403 });
+    }
+    return null;
+  };
+  await assert.rejects(listAssetBlobs({ signal: undefined, check: () => {}, request: (u, o) => drive.request(u, o) }, db, scopeA));
+  drive.fault = null;
+  diag = await diagnoseSharedBlobs(db, scopeA);
+  assert.equal(diag.uniqueAssetBlobs, 5, 'partial pagination failure must NEVER delete index entries');
+  const cpAfterFail = await readSyncCheckpoint(db, prefixA);
+  assert.equal(cpAfterFail.reconcileAssetBlobs, true, 'durable intent must survive failed reconcile after token advance');
+
+  // Simulate reload: fresh syncChanges with ZERO new Drive events still reports reconcileAssetBlobs=true!
+  const sync2 = await syncChanges({ db, prefix: prefixA, remote: remoteA, check: () => {}, library: hA.lib });
+  assert.equal(sync2.reconcileAssetBlobs, true);
+  assert.equal(sync2.reconcileFontBlobs, true);
+
+  // Abort mid-scan -> ZERO deletions
+  const ac = new AbortController();
+  drive.fault = (call, q) => {
+    if (call.id === 'files' && (q.get('q') || '').includes("value='asset-blob'") && q.get('pageToken')) {
+      ac.abort(Error('cancelled'));
+    }
+    return null;
+  };
+  await assert.rejects(hA.lib.reconcileBlobs({ assets: true, fonts: true, cancel: ac.signal }));
+  drive.fault = null;
+  diag = await diagnoseSharedBlobs(db, scopeA);
+  assert.equal(diag.uniqueAssetBlobs, 5, 'aborted scan must NEVER delete index entries');
+
+  // Complete reconcile now succeeds; stale epoch must NOT clear intent, exact epoch MUST clear intent
+  await hA.lib.reconcileBlobs({ assets: true, fonts: true });
+  assert.equal(await hA.lib.clearBlobReconcileIntent({ assets: true, fonts: true, expectedEpoch: sync2.blobReconcileEpoch - 1 }), false, 'stale epoch must not clear newer intent');
+  assert.equal((await readSyncCheckpoint(db, prefixA)).reconcileAssetBlobs, true);
+  assert.equal(await hA.lib.clearBlobReconcileIntent({ assets: true, fonts: true, expectedEpoch: sync2.blobReconcileEpoch }), true);
+  assert.equal((await readSyncCheckpoint(db, prefixA)).reconcileAssetBlobs, false);
+
+  diag = await diagnoseSharedBlobs(db, scopeA);
+  assert.equal(diag.uniqueAssetBlobs, 4, 'removed a-1 must be gone from index');
+  assert.equal(diag.uniqueFontBlobs, 0, 'trashed last font blob must drop count to 0');
+
+  // Re-discover a-1 with a new fileId
+  addAsset('a-1-new', shas[0]);
+  const sync3 = await syncChanges({ db, prefix: prefixA, remote: remoteA, check: () => {}, library: hA.lib });
+  assert.equal(sync3.reconcileAssetBlobs, true);
+  await hA.lib.reconcileBlobs({ assets: true, fonts: false });
+  await hA.lib.clearBlobReconcileIntent({ assets: true, fonts: false, expectedEpoch: sync3.blobReconcileEpoch });
+  diag = await diagnoseSharedBlobs(db, scopeA);
+  assert.equal(diag.uniqueAssetBlobs, 5);
+
+  // Account B index MUST be completely untouched, and ZERO Drive DELETE/PATCH calls occurred
+  const diagB = await diagnoseSharedBlobs(db, scopeB);
+  assert.equal(diagB.uniqueAssetBlobs, 1);
+  assert.equal(drive.calls.filter(c => ['DELETE', 'PATCH'].includes(c.method)).length, 0);
 });

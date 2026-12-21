@@ -319,6 +319,51 @@ function checkedFontBlobFile(file, fontsDirId, expectedSha = null, expectedSize 
   };
 }
 
+export function assetBlobMetaKey(scope, sha256) {
+  return [scope.clientId, scope.accountId, ['blobs'], ['asset-blob-meta', sha256], ''];
+}
+
+async function reconcileBlobIndex(db, scope, tag, verified, { sha256 = null } = {}) {
+  if (!db) return;
+  const idxRange = sha256
+    ? IDBKeyRange.bound(
+        [scope.clientId, scope.accountId, ['blobs'], [tag, sha256], ''],
+        [scope.clientId, scope.accountId, ['blobs'], [tag, sha256], []],
+        false,
+        true,
+      )
+    : IDBKeyRange.bound(
+        [scope.clientId, scope.accountId, ['blobs'], [tag, ''], ''],
+        [scope.clientId, scope.accountId, ['blobs'], [tag, []], []],
+        false,
+        true,
+      );
+  const liveSet = new Set(verified.map(item => JSON.stringify([item.sha256, item.fileId])));
+  await runStoreTransaction(db, [docsStore], 'readwrite', access => {
+    const table = access(docsStore);
+    const keysReq = table.getAllKeys(idxRange);
+    keysReq.onsuccess = () => {
+      for (const existingKey of keysReq.result || []) {
+        const existingSha = existingKey[3]?.[1];
+        const existingFileId = existingKey[4];
+        if (!liveSet.has(JSON.stringify([existingSha, existingFileId]))) {
+          table.delete(existingKey);
+        }
+      }
+      for (const item of verified) {
+        table.put({
+          clientId: scope.clientId,
+          accountId: scope.accountId,
+          projectId: ['blobs'],
+          docId: [tag, item.sha256],
+          revisionId: item.fileId,
+          value: item,
+        });
+      }
+    };
+  });
+}
+
 async function indexBlobCandidates(db, scope, tag, sha256, candidates) {
   if (!db || !candidates.length) return;
   await runStoreTransaction(db, [docsStore], 'readwrite', access => {
@@ -336,8 +381,8 @@ async function indexBlobCandidates(db, scope, tag, sha256, candidates) {
   });
 }
 
-export async function listAssetBlobs(op, db, scope, { sha256 = null } = {}) {
-  const roots = await ensureResourceRoots(op, db, scope);
+export async function listAssetBlobs(op, db, scope, { sha256 = null, forceRefreshRoots = false } = {}) {
+  const roots = await ensureResourceRoots(op, db, scope, { forceRefresh: forceRefreshRoots });
   const parts = [baseQuery, prop('kind', 'asset-blob')];
   if (sha256) parts.push(prop('assetSha', sha256));
   const verified = [];
@@ -347,20 +392,17 @@ export async function listAssetBlobs(op, db, scope, { sha256 = null } = {}) {
       if (checked) verified.push(checked);
     }
   });
+  op.check?.();
+  op.signal?.throwIfAborted();
   verified.sort(canonicalSort);
-  if (db && verified.length) {
-    const grouped = new Map();
-    for (const item of verified) {
-      if (!grouped.has(item.sha256)) grouped.set(item.sha256, []);
-      grouped.get(item.sha256).push(item);
-    }
-    for (const [sha, list] of grouped) await indexBlobCandidates(db, scope, 'asset-blob-index', sha, list);
+  if (db) {
+    await reconcileBlobIndex(db, scope, 'asset-blob-index', verified, { sha256 });
   }
   return { roots, blobs: verified };
 }
 
-export async function listFontBlobs(op, db, scope, { sha256 = null } = {}) {
-  const roots = await ensureResourceRoots(op, db, scope);
+export async function listFontBlobs(op, db, scope, { sha256 = null, forceRefreshRoots = false } = {}) {
+  const roots = await ensureResourceRoots(op, db, scope, { forceRefresh: forceRefreshRoots });
   const parts = [baseQuery, prop('kind', 'font-blob')];
   if (sha256) parts.push(prop('fontSha', sha256));
   const verified = [];
@@ -370,16 +412,29 @@ export async function listFontBlobs(op, db, scope, { sha256 = null } = {}) {
       if (checked) verified.push(checked);
     }
   });
+  op.check?.();
+  op.signal?.throwIfAborted();
   verified.sort(canonicalSort);
-  if (db && verified.length) {
-    const grouped = new Map();
-    for (const item of verified) {
-      if (!grouped.has(item.sha256)) grouped.set(item.sha256, []);
-      grouped.get(item.sha256).push(item);
-    }
-    for (const [sha, list] of grouped) await indexBlobCandidates(db, scope, 'font-blob-index', sha, list);
+  if (db) {
+    await reconcileBlobIndex(db, scope, 'font-blob-index', verified, { sha256 });
   }
   return { roots, blobs: verified };
+}
+
+export async function reconcileSharedBlobIndexes(op, db, scope, { assets = true, fonts = true, forceRefreshRoots = false } = {}) {
+  let assetCount = 0;
+  let fontCount = 0;
+  let refreshedRoots = false;
+  if (assets) {
+    const res = await listAssetBlobs(op, db, scope, { sha256: null, forceRefreshRoots });
+    assetCount = res.blobs.length;
+    refreshedRoots = forceRefreshRoots;
+  }
+  if (fonts) {
+    const res = await listFontBlobs(op, db, scope, { sha256: null, forceRefreshRoots: forceRefreshRoots && !refreshedRoots });
+    fontCount = res.blobs.length;
+  }
+  return { assetsReconciled: !!assets, fontsReconciled: !!fonts, assetCount, fontCount };
 }
 
 async function uploadAssetThumb(op, roots, thumbId, thumbBytes, thumbMime, assetSha) {
@@ -694,26 +749,79 @@ export async function cacheAssetBlobLocally(db, scope, {
     cachedAt: now,
     lastAccessedAt: now,
   };
-  await runStoreRequest(db, docsStore, 'readwrite', s => s.put({
-    clientId: scope.clientId,
-    accountId: scope.accountId,
-    projectId: ['blobs'],
-    docId: ['asset-blob', sha256],
-    revisionId: '',
-    value,
-  }));
+  await runStoreTransaction(db, [docsStore], 'readwrite', access => {
+    const table = access(docsStore);
+    table.put({
+      clientId: scope.clientId,
+      accountId: scope.accountId,
+      projectId: ['blobs'],
+      docId: ['asset-blob', sha256],
+      revisionId: '',
+      value,
+    });
+    table.put({
+      clientId: scope.clientId,
+      accountId: scope.accountId,
+      projectId: ['blobs'],
+      docId: ['asset-blob-meta', sha256],
+      revisionId: '',
+      value: {
+        sha256,
+        byteLength,
+        mime,
+        width,
+        height,
+        fileId,
+        verified: true,
+        cachedAt: now,
+        lastAccessedAt: now,
+      },
+    });
+  });
   return value;
 }
 
 export async function touchAssetBlobAccess(db, scope, sha256) {
   if (!db || !isSha(sha256)) return;
-  const key = [scope.clientId, scope.accountId, ['blobs'], ['asset-blob', sha256], ''];
+  const blobKey = [scope.clientId, scope.accountId, ['blobs'], ['asset-blob', sha256], ''];
+  const metaKey = assetBlobMetaKey(scope, sha256);
+  const now = Date.now();
   await runStoreTransaction(db, [docsStore], 'readwrite', access => {
     const table = access(docsStore);
-    const req = table.get(key);
-    req.onsuccess = () => {
-      if (!req.result?.value) return;
-      table.put({ ...req.result, value: { ...req.result.value, lastAccessedAt: Date.now() } });
+    const metaReq = table.get(metaKey);
+    metaReq.onsuccess = () => {
+      if (metaReq.result?.value) {
+        table.put({ ...metaReq.result, value: { ...metaReq.result.value, lastAccessedAt: now } });
+        return;
+      }
+      // Backfill companion metadata for legacy cached asset-blob records without rewriting bytes repeatedly.
+      const blobReq = table.get(blobKey);
+      blobReq.onsuccess = () => {
+        const v = blobReq.result?.value;
+        if (!v) return;
+        const raw = v.bytes;
+        const len = raw instanceof Uint8Array ? raw.byteLength : (raw?.size ?? raw?.byteLength ?? -1);
+        const verified = !!(v.verified && len > 0 && (v.byteLength == null || v.byteLength === len));
+        table.put({
+          clientId: scope.clientId,
+          accountId: scope.accountId,
+          projectId: ['blobs'],
+          docId: ['asset-blob-meta', sha256],
+          revisionId: '',
+          value: {
+            sha256,
+            byteLength: len > 0 ? len : 0,
+            mime: v.mime || '',
+            width: v.width || 0,
+            height: v.height || 0,
+            fileId: v.fileId || '',
+            verified,
+            cachedAt: v.cachedAt || now,
+            lastAccessedAt: now,
+          },
+        });
+        table.put({ ...blobReq.result, value: { ...v, lastAccessedAt: now } });
+      };
     };
   });
 }
@@ -1030,14 +1138,18 @@ export async function diagnoseSharedBlobs(db, scope, {
         db, docsStore, 'readonly',
         s => s.getAll(IDBKeyRange.bound(
           [scope.clientId, scope.accountId, ['blobs'], ['asset-blob-index', ''], ''],
-          [scope.clientId, scope.accountId, ['blobs'], ['asset-blob-index', '\uffff'], '\uffff'],
+          [scope.clientId, scope.accountId, ['blobs'], ['asset-blob-index', []], []],
+          false,
+          true,
         )),
       ),
       runStoreRequest(
         db, docsStore, 'readonly',
         s => s.getAll(IDBKeyRange.bound(
           [scope.clientId, scope.accountId, ['blobs'], ['font-blob-index', ''], ''],
-          [scope.clientId, scope.accountId, ['blobs'], ['font-blob-index', '\uffff'], '\uffff'],
+          [scope.clientId, scope.accountId, ['blobs'], ['font-blob-index', []], []],
+          false,
+          true,
         )),
       ),
     ]);

@@ -810,3 +810,85 @@ test('C6.1 P2: non-destructive archive index verifies equivalence, handles Chang
   // All source files in mock Drive remain completely untouched
   assert.equal([...drive.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev').length, 6);
 });
+
+test('C6.2.5: discard only the confirmed draft generation, preserving both ancestors', async t => {
+  const drive = mockDrive();
+  const devA = await createDevice(t, drive, { clientId: 'client-a' });
+  const libA = devA.bind('acc-1');
+  const project = await libA.createProject('Guard Project');
+
+  const doc = { ...singleFixture.doc, id: 'doc-guard', projectId: project.projectId, title: 'Охраняемый' };
+  await uploadDoc(libA, drive, project, doc, { revisionId: 'g-1' });
+  await uploadDoc(libA, drive, project, { ...doc, elements: [{ ...doc.elements[0], fill: '#aa0000' }] }, { revisionId: 'g-2', parentRevisionId: 'g-1' });
+  await libA.syncChanges();
+
+  // Unsaved draft on working copy
+  const workA = libA.workingCopy(project.projectId, doc.id);
+  const opened = await workA.open(await libA.status(project.projectId, doc.id, 'g-2'));
+  const dirtyDoc = { ...opened.doc, elements: [{ ...opened.doc.elements[0], fill: '#00ff00' }] };
+  await workA.save({ doc: dirtyDoc, dependencies: opened.dependencies });
+  await workA.close();
+
+  const packDoc = async ({ doc: d, dependencies }, parentRevisionId, mergedRevisionIds, restoredFromRevisionId) =>
+    packDocumentPackage({
+      doc: d,
+      project: { id: project.projectId, name: project.name },
+      preview,
+      fonts: dependencies?.fonts || [],
+      parentRevisionId,
+      mergedRevisionIds,
+      restoredFromRevisionId,
+    });
+
+
+  const opts = {
+    db:devA.db, scope:devA.scope(), library:libA, locks:devA.locks,
+    remote:(fn, sig) => devA.sessions.get('acc-1').session.withDriveOperation(fn, {signal:sig}),
+    check:() => {}, projectId:project.projectId, docId:doc.id,
+    targetRevisionId:'g-1', expectedHeadId:'g-2', packDoc,
+  };
+  await assert.rejects(restoreHistoricalVersion({...opts,discardEdits:{generation:0}}), e=>e.needsUnsavedGuard);
+  const result = await restoreHistoricalVersion({...opts,discardEdits:{generation:1}});
+  assert.equal(result.head.parentRevisionId,'g-2');
+  assert.equal(result.head.restoredFromRevisionId,'g-1');
+  assert.equal((await libA.listDocuments(project.projectId)).rows.length,3);
+});
+
+test('C6.2.5-R2 P2-2: reconcilePostCommitTabConflict preserves live tab edits under conflict and rejects stale generation', async t => {
+  const { reconcilePostCommitTabConflict, signature } = await import('../src/cloud/google-drive/linked-local.mjs');
+  const db = await openDatabase({ indexedDB: new IDBFactory() });
+  t.after(() => db.close());
+  const scope = { clientId: 'c-r2', accountId: 'acc-1' };
+  const docId = 'doc-post-commit';
+  const projectId = 'proj-r2';
+  const restoredDoc = { ...singleFixture.doc, id: docId, projectId, title: 'Restored' };
+  const liveTabDoc = { ...singleFixture.doc, id: docId, projectId, title: 'NewerUserEdit' };
+  const committedState = {
+    linked: true, dirty: false, pending: null, conflict: false, error: false,
+    base: { revisionId: 'r-3' }, generation: 5, digest: signature(restoredDoc),
+  };
+  await runStoreRequest(db, 'docs', 'readwrite', s => s.put(restoredDoc));
+  await runStoreRequest(db, 'cloud_docs', 'readwrite', s => s.put({
+    clientId: scope.clientId, accountId: scope.accountId, projectId, docId: ['state'], revisionId: docId, value: committedState,
+  }));
+
+  // Stale generation must NOT overwrite
+  const stale = await reconcilePostCommitTabConflict(db, scope, docId, liveTabDoc, { ...committedState, generation: 4 });
+  assert.equal(stale, null);
+  assert.equal((await runStoreRequest(db, 'docs', 'readonly', s => s.get(docId))).title, 'Restored');
+
+  // Matching generation reconciles docs + cloud_docs state atomically
+  const res = await reconcilePostCommitTabConflict(db, scope, docId, liveTabDoc, committedState);
+  assert.ok(res);
+  assert.equal(res.doc.title, 'NewerUserEdit');
+  assert.equal(res.state.dirty, true);
+  assert.equal(res.state.conflict, true);
+  assert.equal(res.state.base.revisionId, 'r-3');
+  assert.equal(res.state.generation, 6);
+  assert.equal(res.state.digest, signature(liveTabDoc));
+  assert.equal((await runStoreRequest(db, 'docs', 'readonly', s => s.get(docId))).title, 'NewerUserEdit');
+  const storedState = (await runStoreRequest(db, 'cloud_docs', 'readonly', s => s.get([scope.clientId, scope.accountId, projectId, ['state'], docId]))).value;
+  assert.equal(storedState.conflict, true);
+  assert.equal(storedState.dirty, true);
+  assert.equal(storedState.digest, signature(liveTabDoc));
+});

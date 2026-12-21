@@ -658,3 +658,68 @@ test('C6.1 stabilization • multi-profile project removal with rev-meta, 401 in
     await devB.close();
   }
 });
+
+test('C6.2.5 • cancel then discard unpublished edits without a pre-save revision', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  const devA = await createDevice(browser, drive);
+
+  try {
+    await devA.connect({ auto: true });
+
+    const payload = posterPayload({
+      docId: 'doc-ed',
+      title: 'Макет из редактора',
+      bg: '#1c2541',
+      accent: '#5bc0be',
+      badge: '#f4a261',
+      headline: 'РЕДАКТОР C6.1',
+    });
+    await importPayload(devA.page, payload, 'editor-c61.json');
+    await devA.page.click('.project-tabs [data-filter="all"]');
+    await card(devA.page, 'Макет из редактора').locator('.ws-more').click();
+    devA.page.once('dialog', d => d.accept());
+    await action(devA.page, 'Сохранить в облаке');
+    await expect(card(devA.page, 'Макет из редактора')).toHaveAttribute('data-storage', 'both', { timeout: 15_000 });
+
+    // Open in editor, create R2, then create unsaved edit
+    await card(devA.page, 'Макет из редактора').locator('.project-thumb').click();
+    await expect(status(devA.page)).toHaveText('Сохранено в облаке', { timeout: 15_000 });
+    await addShapeOnDevice(devA.page);
+    await devA.page.keyboard.press('Control+s');
+    await expect(status(devA.page)).toHaveText('Сохранено в облаке', { timeout: 20_000 });
+
+    // Unsaved edit
+    await addShapeOnDevice(devA.page);
+    await expect(status(devA.page)).not.toHaveText('Сохранено в облаке');
+
+    // Open History directly from editor status menu
+    await status(devA.page).click();
+    await expect(devA.page.locator('#cloudActions')).toBeVisible();
+    await devA.page.click('#cloudActions button:has-text("История версий")');
+    await expect(devA.page.locator('#workspaceHistory')).toBeVisible();
+    await expect(devA.page.locator('.ws-history-item')).toHaveCount(2, { timeout: 15_000 });
+
+
+    const page = devA.page;
+    await page.locator('.ws-history-item').last().click();
+    const restore = page.locator('.ws-history-actions button:has-text("Восстановить версию")');
+    await restore.click();
+    const confirm = page.locator('#workspaceHistoryConfirm');
+    await confirm.getByText('Отмена',{exact:true}).click();
+    await expect(page.locator('.ws-history-item')).toHaveCount(2);
+    await restore.click();
+    await confirm.getByText('Восстановить без сохранения',{exact:true}).click();
+    await expect(status(page)).toHaveText('Сохранено в облаке', {timeout:25000});
+    await status(page).click();
+    await page.click('#cloudActions button:has-text("История версий")');
+    await expect(page.locator('.ws-history-item')).toHaveCount(3);
+    await page.locator('.ws-history-item').last().click();
+    await page.click('.ws-history-actions button:has-text("Создать копию")');
+    await confirm.locator('input').fill('Локальная история');
+    await confirm.getByText('Только на устройстве',{exact:true}).click();
+    await home(page);
+    await expect(card(page,'Локальная история')).toHaveAttribute('data-storage','local');
+  } finally { await devA.close(); }
+});

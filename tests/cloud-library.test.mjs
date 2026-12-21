@@ -927,3 +927,23 @@ test('C6: disconnect, export lease, changed package and late account switch neve
   await assert.rejects(copy().evict(base));
   assert.ok((await read(db,'cloud_docs')).some(r=>r.docId===id && r.revisionId===base.revisionId));
 });
+
+test('C6.2.5: explicit device snapshot export avoids Drive while online',async t=>{
+  const {base,work,drive,lib} = await editing(t);
+  await work.close();
+  const gate = Promise.withResolvers(), started = Promise.withResolvers();
+  const request = drive.request;
+  drive.request = async (...args) => { started.resolve(); await gate.promise; return request(...args); };
+  const remoteCheck = lib.exportSource(base);
+  await started.promise;
+  const start = performance.now();
+  try {
+    let checked = false;
+    remoteCheck.then(()=>{ checked = true; },()=>{ checked = true; });
+    const snapshot = await lib.exportSource(base,undefined,{preferDevice:true});
+    console.log('C6.2.5 cached export with blocked Drive (ms)',Math.round(performance.now()-start));
+    assert.equal(checked,false);
+    assert.equal(snapshot.manifest.revisionId,base.revisionId);
+    assert.equal(snapshot.packageSha256,base.sourceSha256);
+  } finally { gate.resolve(); await remoteCheck; }
+});

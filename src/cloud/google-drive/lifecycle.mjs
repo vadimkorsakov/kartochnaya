@@ -1,6 +1,8 @@
+import { discardableUpload, unpublished } from './unified-model.mjs';
 import { listTitles, checkedTitleFile, titleHeads, applyTitle } from './document-titles.mjs';
 import { listRevisionMeta, checkedRevisionMetaFile } from './revision-metadata.mjs';
 import { listProjectMetadata, checkedMetaFile, metadataHead } from './project-metadata.mjs';
+import { listResMeta, checkedResMetaFile, listFolderMeta, checkedFolderMetaFile } from './resource-metadata.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { signature } from './linked-local.mjs';
 import { scanCatalog, resolveHeads, listProjectThumbs, listFolders, discoverProjects, epochFor } from './catalog.mjs';
@@ -13,7 +15,15 @@ const range = prefix => IDBKeyRange.bound(prefix,[...prefix,[]],false,true);
 const stop = (message = 'Состав проекта или версии изменились. Обнови список и проверь документы. Удаление остановлено.', extra = {}) => {
   throw Object.assign(Error(message),{userMessage:true,code:'cloud_versions_changed',...extra});
 };
-const projectSignature = p => p && signature({...p,resourceFolders:p.resourceFolders || []});
+export class CloudVersionsChangedError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'AbortError';
+    this.code = 'cloud_versions_changed';
+    this.userMessage = true;
+  }
+}
+export const projectSignature = p => p && signature({...p,resourceFolders:p.resourceFolders || []});
 const unsafe = state => state?.dirty || state?.pending || state?.conflict || state?.error;
 const belongs = (plan,id) => plan.mode === 'project' || plan.ids.includes(id);
 const markerMime = 'application/octet-stream';
@@ -31,11 +41,16 @@ export async function removals(db,clientId,accountId) {
 
 // Check durable originals as well as C4 drafts, pending C3 creates and links
 // outside the selected account. Never assume that the visible filter is complete.
-async function inspectDevice(db,plan,sharedKeys,{resuming = false} = {}) {
+async function inspectDevice(db,plan,sharedKeys,{resuming = false,discardIds = new Set()} = {}) {
   const [client,account,pid] = scoped(plan);
   const local = new Map(plan.locals), linked = new Set();
   const heads = new Map(plan.heads.map(r => [r.docId,r]));
   const read = (name,fn) => runStoreRequest(db,name,'readonly',fn);
+  if (plan.mode === 'project' && plan.projectDigest) {
+    const projects = await read('cloud_projects',s => s.getAllKeys());
+    if (projects.some(([c,a,p]) => p === pid && (c !== client || a !== account)))
+      stop('Для удаления проекта выбери исходный аккаунт Drive.',{code:'foreign_account'});
+  }
   const keys = sharedKeys || await read(store,s => s.getAllKeys());
   for (const [c,a,p,tag,id] of keys) {
     if (p !== pid) continue;
@@ -80,6 +95,17 @@ async function inspectDevice(db,plan,sharedKeys,{resuming = false} = {}) {
       const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
       if (info?.pending || info?.flight) stop('Сначала заверши сохранение описания версии.',{code:'metadata_changed'});
     }
+    if (type === 'res-state' || type === 'folder-state') {
+      const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
+      if (c !== client || a !== account) {
+        if (info?.pending || info?.flight || info?.conflict)
+          stop('Ресурсы проекта связаны с другим аккаунтом. Проверь его перед удалением.',{code:'foreign_account'});
+      } else if (info?.pending || info?.flight) {
+        stop('Сначала заверши синхронизацию ресурсов и папок проекта.',{code:'unsaved_local_changes'});
+      }
+      continue;
+    }
+    if (type === 'res-meta' || type === 'folder-meta' || type === 'res-local-optout') continue;
     if (type === 'title') {
       const info = (await read(store,s => s.get([c,a,p,tag,id])))?.value;
       if (info?.pending || info?.conflict) stop('Сначала подтверди название документа.',{code:'metadata_changed'});
@@ -100,8 +126,12 @@ async function inspectDevice(db,plan,sharedKeys,{resuming = false} = {}) {
       const baseMismatch = !state || state.base?.revisionId !== base.revisionId ||
         state.base.sourceSha256 !== base.sourceSha256 || state.base.sourceFileId !== base.sourceFileId;
       const localDirty = !!(state?.dirty || state?.pending || (state?.linked && state.digest !== local.get(id)));
-      if (localDirty) stop('На устройстве есть неотправленные правки. Сначала сохрани или синхронизируй изменения.',{code:'unsaved_local_changes'});
-      if (baseMismatch || (!(resuming && plan.markerId) && (state.conflict || state.error)))
+      const discard = (plan.mode === 'delete' || plan.mode === 'project') &&
+        (discardIds.has(id) || resuming && (plan.ticket || plan.markerId)) &&
+        state?.linked && state.dirty && !state.pending && !state.conflict &&
+        local.has(id) && state.digest === local.get(id);
+      if (localDirty && !discard) stop('На устройстве есть неотправленные правки. Сначала сохрани или синхронизируй изменения.',{code:'unsaved_local_changes'});
+      if (baseMismatch || (!(resuming && plan.markerId) && (state.conflict || state.error && !discard)))
         stop('Сначала синхронизируй изменения и проверь версии.',{code:'cloud_versions_changed'});
     }
     if (!type && id && c === client && a === account && !heads.has(tag)) {
@@ -183,6 +213,10 @@ async function inventory(op,plan) {
     for (const group of names.values()) for (const file of group.values()) files.push(checkedTitleFile(project,file));
     const revMetas = await listRevisionMeta(op,projectId);
     for (const group of revMetas.values()) for (const file of group.values()) files.push(checkedRevisionMetaFile(project,file));
+    const resMetas = await listResMeta(op,projectId);
+    for (const group of resMetas.values()) for (const file of group.values()) files.push(checkedResMetaFile(project,file));
+    const folderMetas = await listFolderMeta(op,projectId);
+    for (const group of folderMetas.values()) for (const file of group.values()) files.push(checkedFolderMetaFile(project,file));
     const thumbs = await listProjectThumbs(op,projectId);
 
     if (!rows.length) {
@@ -269,6 +303,10 @@ async function inventory(op,plan) {
     if ((metadataHead(project,infos)?.id || '') !== (plan.metaId || ''))
       stop('Метаданные проекта изменились. Обнови каталог.',{code:'metadata_changed'});
     for (const file of infos?.values() || []) files.push(checkedMetaFile(project,file));
+    const resMetas = await listResMeta(op,projectId);
+    for (const group of resMetas.values()) for (const file of group.values()) files.push(checkedResMetaFile(project,file));
+    const folderMetas = await listFolderMeta(op,projectId);
+    for (const group of folderMetas.values()) for (const file of group.values()) files.push(checkedFolderMetaFile(project,file));
   }
   const thumbs = plan.mode === 'device' ? new Map() : await listProjectThumbs(op,projectId);
   const external = new Set(rows.filter(r => !belongs(plan,r.docId)).flatMap(r => [r.thumbFileId,...r.extraThumbs]));
@@ -402,6 +440,30 @@ async function executeDrive(op,plan,resuming) {
             file.sha256Checksum !== expected.sha) stop();
       }
     }
+    if (whole) {
+      const resMetas = await listResMeta(op,projectId);
+      for (const group of resMetas.values()) for (const file of group.values()) {
+        if (final) stop();
+        const expected = planned.get(file.id);
+        if (!expected) {
+          if (resuming && known) unexpectedStop();
+          stop();
+        }
+        if (expected.kind !== 'res-meta' || expected.resId !== file.appProperties.resId ||
+            expected.sha !== file.appProperties.metaSha || file.sha256Checksum !== expected.sha) stop();
+      }
+      const folderMetas = await listFolderMeta(op,projectId);
+      for (const group of folderMetas.values()) for (const file of group.values()) {
+        if (final) stop();
+        const expected = planned.get(file.id);
+        if (!expected) {
+          if (resuming && known) unexpectedStop();
+          stop();
+        }
+        if (expected.kind !== 'folder-meta' || expected.folderId !== file.appProperties.folderId ||
+            expected.sha !== file.appProperties.metaSha || file.sha256Checksum !== expected.sha) stop();
+      }
+    }
     const thumbs = await listProjectThumbs(op,projectId);
     for (const [id,file] of thumbs) if (belongs(plan,file.appProperties.docId)) {
       if (final) stop();
@@ -428,56 +490,250 @@ async function executeDrive(op,plan,resuming) {
   }
 }
 
-async function commitDevice(db,plan,check) {
-  const prefix = scoped(plan), {projectId,mode,clientId,accountId} = plan;
-  const whole = mode === 'project';
-  await runStoreTransaction(db,['projects','docs',store,'cloud_projects','cloud_catalog','cloud_thumbs'],'readwrite',access => {
-    check();
-    const docs = access('docs'), cloud = access(store);
-    if (mode !== 'detach') for (const [id] of plan.locals) docs.delete(id);
-    if (whole && plan.projectDigest) {
-      const projects = access('projects');
-      projects.delete(projectId);
-    }
-    if (!accountId) return;
-    if (whole) {
-      access('cloud_projects').delete(prefix);
-      cloud.delete(range(prefix));
-      // Array keys sort after every string ID. Delete each service namespace
-      // explicitly rather than treating [] as an inclusive high sentinel.
-      for (const tag of ['state','draft','outbox','local','folders','project','title','historic-title']) cloud.delete(range([...prefix,[tag]]));
-      for (const tag of ['rev-meta','history-cache','restore','history-copy'])
-        cloud.delete(IDBKeyRange.bound([...prefix,[tag]],[...prefix,[tag,[]]],false,true));
-      cloud.delete(IDBKeyRange.bound([...prefix,['resolution']],[...prefix,['resolution',[]]]));
-      access('cloud_catalog').delete(range(prefix));
-    } else for (const id of plan.ids) {
-      cloud.delete(range([...prefix,id]));
-      for (const tag of ['state','draft','outbox','local']) cloud.delete([...prefix,[tag],id]);
-      cloud.delete(IDBKeyRange.bound([...prefix,['history-cache',id]],[...prefix,['history-cache',id],[]],false,true));
-      if (mode !== 'device') {
-        for (const tag of ['title','historic-title']) cloud.delete([...prefix,[tag],id]);
-        cloud.delete([...prefix,['restore',id],'']);
-        cloud.delete(IDBKeyRange.bound([...prefix,['rev-meta',id]],[...prefix,['rev-meta',id],[]],false,true));
-        cloud.delete(IDBKeyRange.bound([...prefix,['history-copy',id]],[...prefix,['history-copy',id,[]]],false,true));
-        cloud.delete(IDBKeyRange.bound([...prefix,['resolution',id]],[...prefix,['resolution',id,[]]],false,true));
-      }
-      if (mode !== 'device') access('cloud_catalog').delete(range([...prefix,id]));
-      if (mode === 'detach') cloud.put({clientId,accountId,projectId,docId:['local'],revisionId:id,epoch:plan.epoch});
-    }
-    if (mode !== 'device') {
-      const cursor = access('cloud_thumbs').openCursor(range([clientId,accountId]));
-      cursor.onsuccess = () => {
-        const c = cursor.result;
-        if (!c) return;
-        if (c.value.projectId === projectId && belongs(plan,c.value.docId)) c.delete();
-        c.continue();
+// Project IDs occupy the same key position across every client and account.
+// Unknown namespaces also disqualify the local shortcut.
+const projectStores = ['cloud_projects','cloud_catalog',store];
+const containsProject = (keys,id) => keys.some(key => key[2] === id);
+
+export async function hasProjectRecords(db,id) {
+  const keys = await Promise.all(projectStores.map(name =>
+    runStoreRequest(db,name,'readonly',table => table.getAllKeys())));
+  return keys.some(list => containsProject(list,id));
+}
+
+// Check whether a project containing unpublished first uploads has no foreign
+// records, outboxes, catalogs, resources, or other cloud metadata.
+// Allows the pending 7ffa53f ['project'] rename record for the same account.
+export async function canCancelUnpublished(db, scope, projectId, rows, expectedProjectDigest = undefined) {
+  if (!db || !scope?.clientId || !scope?.accountId || !projectId || !rows?.length) return false;
+  if (!rows.some(unpublished) || !rows.every(r => r.local && !r.remote && (!r.linked || unpublished(r)))) return false;
+  const byId = new Map(rows.map(r => [r.docId, r]));
+  const [projKeys, catKeys, cloudKeys, liveProject] = await Promise.all([
+    runStoreRequest(db, 'cloud_projects', 'readonly', s => s.getAllKeys()),
+    runStoreRequest(db, 'cloud_catalog', 'readonly', s => s.getAllKeys()),
+    runStoreRequest(db, store, 'readonly', s => s.getAllKeys()),
+    expectedProjectDigest !== undefined ? runStoreRequest(db, 'projects', 'readonly', s => s.get(projectId)) : Promise.resolve(undefined),
+  ]);
+  if (expectedProjectDigest !== undefined && (!liveProject || projectSignature(liveProject) !== expectedProjectDigest)) return false;
+  if (projKeys.some(k => k[2] === projectId) || catKeys.some(k => k[2] === projectId)) return false;
+  const expected = new Set(rows.filter(r => r.linked).map(r => r.docId));
+  for (const key of cloudKeys) {
+    const [client, account, p, tag, id] = key;
+    if (p !== projectId) continue;
+    if (client !== scope.clientId || account !== scope.accountId) return false;
+    const type = Array.isArray(tag) && tag[0];
+    if (type === 'project' && !id) continue;
+    const row = byId.get(id);
+    if (type === 'local' && row && !row.linked) continue;
+    if (type !== 'state' || !row?.linked) return false;
+    const rec = await runStoreRequest(db, store, 'readonly', s => s.get(key));
+    const state = rec?.value;
+    if (!state?.linked || !state.dirty || state.conflict || state.pending || state.base?.revisionId !== null ||
+        state.generation !== row.work.generation || state.digest !== signature(row.local)) return false;
+    expected.delete(id);
+  }
+  return expected.size === 0;
+}
+
+// A first upload with no outbox has not allocated a Drive revision.
+// Compare every account's keys and discard only matching unstarted links.
+// Keep the original local-only path strict for confirmations made before attach.
+export async function removeUnpublished(db,ctx,rows,project,check) {
+  const pid = rows[0].projectId;
+  const byId = new Map(rows.map(row=>[row.docId,row]));
+  const plan = makePlan({mode:project ? 'project' : 'delete',projectId:pid,rows,localProject:project},ctx);
+  const stores = ['docs',store,'cloud_catalog',...(project ? ['projects','cloud_projects'] : [])];
+  let failure = null;
+  try {
+    await runStoreTransaction(db,stores,'readwrite',access=>{
+      check();
+      const docs = access('docs'), cloud = access(store);
+      const abort = (msg = 'Состав копий изменился. Обнови список и повтори удаление.') => {
+        failure ||= new CloudVersionsChangedError(msg);
+        try { docs.transaction.abort(); } catch {}
       };
-    }
-    cloud.delete(journalKey(plan));
-  });
+      const keys = cloud.getAllKeys();
+      keys.onsuccess = () => {
+        const expected = new Set(rows.filter(r=>r.linked).map(r=>r.docId));
+        for (const key of keys.result) {
+          const [client,account,p,tag,id] = key;
+          if (p !== pid) continue;
+          const type = Array.isArray(tag) && tag[0];
+          if (!project && !byId.has(type ? tag[1] || id : tag) && !(type === 'removal' && !id)) continue;
+          const row = byId.get(id);
+          if (client !== ctx.clientId || account !== ctx.accountId) return abort('Обнаружены записи другого аккаунта Drive. Выбери исходный аккаунт.');
+          if (project && type === 'project' && !id) {
+            cloud.delete(key);
+            continue;
+          }
+          if (type === 'local' && row && !row.linked) {
+            cloud.delete(key);
+            continue;
+          }
+          if (type !== 'state' || !row?.linked) return abort('Обнаружены незавершённые записи Drive. Обнови список и проверь проект.');
+          expected.delete(id);
+          const req = cloud.get(key);
+          req.onsuccess = () => {
+            const state = req.result?.value;
+            if (!state?.linked || !state.dirty || state.conflict || state.pending || state.base?.revisionId !== null ||
+                state.generation !== row.work.generation || state.digest !== signature(row.local))
+              return abort('Состояние документа изменилось во время удаления. Обнови список и повтори.');
+            cloud.delete(key);
+          };
+        }
+        if (expected.size) abort();
+      };
+      for (const name of project ? ['cloud_catalog','cloud_projects'] : ['cloud_catalog']) {
+        const req = access(name).getAllKeys();
+        req.onsuccess = () => {
+          for (const key of req.result) {
+            if (key[2] !== pid) continue;
+            if (project) return abort('Обнаружены опубликованные данные проекта в Drive. Обнови список и проверь версии.');
+            if (!byId.has(key[3])) continue;
+            const entry = access(name).get(key);
+            entry.onsuccess = () => {
+              if (!entry.result?.deleted) abort('Обнаружена опубликованная версия документа в Drive. Обнови список и проверь версии.');
+            };
+          }
+        };
+      }
+      const seen = new Set();
+      const scan = docs.openCursor(project ? undefined : rows[0].docId);
+      scan.onsuccess = () => {
+        const cursor = scan.result;
+        if (!cursor) {
+          if (seen.size !== byId.size) abort();
+          return;
+        }
+        if (cursor.value.projectId === pid && (project || byId.has(cursor.key))) {
+          const row = byId.get(cursor.key);
+          if (!row?.local || signature(cursor.value) !== signature(row.local))
+            return abort('Документы на устройстве изменились. Обнови список и повтори удаление.');
+          seen.add(cursor.key);
+          cursor.delete();
+        }
+        cursor.continue();
+      };
+      if (project) {
+        const req = access('projects').get(pid);
+        req.onsuccess = () => {
+          if (!req.result || projectSignature(req.result) !== plan.projectDigest)
+            return abort('Данные проекта на устройстве изменились. Обнови список и повтори удаление.');
+          access('projects').delete(pid);
+        };
+      }
+    });
+  } catch (error) {
+    throw failure || error;
+  }
   return {plan};
 }
 
+async function commitDevice(db,plan,check,localOnly = false) {
+  const prefix = scoped(plan), {projectId,mode,clientId,accountId} = plan;
+  const whole = mode === 'project';
+  let failure = null;
+  try {
+    await runStoreTransaction(db,['projects','docs',store,'cloud_projects','cloud_catalog','cloud_thumbs'],'readwrite',access => {
+      check();
+      const docs = access('docs'), cloud = access(store);
+      const abort = msg => {
+        failure ||= new CloudVersionsChangedError(msg);
+        try { docs.transaction.abort(); } catch {}
+      };
+      if (localOnly) {
+        // Serialize the last check with linked writes and folder reservations.
+        // Abort rolls back both the project and every queued document delete.
+        for (const name of projectStores) {
+          const request = access(name).getAllKeys();
+          request.onsuccess = () => {
+            if (containsProject(request.result,projectId))
+              abort('Обнаружены записи Google Drive. Обнови список и проверь проект.');
+          };
+        }
+        if (whole) {
+          const expectedDocs = new Map(plan.locals);
+          const seenDocs = new Set();
+          const scan = docs.openCursor();
+          scan.onsuccess = () => {
+            const c = scan.result;
+            if (!c) {
+              if (seenDocs.size !== expectedDocs.size)
+                return abort('Документы на устройстве изменились. Обнови список и повтори удаление.');
+              if (mode !== 'detach') for (const [id] of plan.locals) docs.delete(id);
+              return;
+            }
+            if (c.value?.projectId === projectId) {
+              const expectedDigest = expectedDocs.get(c.key);
+              if (!expectedDigest || signature(c.value) !== expectedDigest)
+                return abort('Документы на устройстве изменились. Обнови список и повтори удаление.');
+              seenDocs.add(c.key);
+            }
+            c.continue();
+          };
+        }
+      }
+      if (mode !== 'detach' && !(localOnly && whole)) for (const [id] of plan.locals) docs.delete(id);
+      if (whole && plan.projectDigest) {
+        const projects = access('projects');
+        if (localOnly) {
+          const req = projects.get(projectId);
+          req.onsuccess = () => {
+            if (!req.result || projectSignature(req.result) !== plan.projectDigest)
+              return abort('Данные проекта на устройстве изменились. Обнови список и повтори удаление.');
+            projects.delete(projectId);
+          };
+        } else {
+          projects.delete(projectId);
+        }
+      }
+      if (!accountId) return;
+      if (whole) {
+        access('cloud_projects').delete(prefix);
+        cloud.delete(range(prefix));
+        // Array keys sort after every string ID. Delete each service namespace
+        // explicitly rather than treating [] as an inclusive high sentinel.
+        for (const tag of ['state','draft','outbox','local','folders','project','title','historic-title']) cloud.delete(range([...prefix,[tag]]));
+        for (const tag of ['rev-meta','history-cache','restore','history-copy','res-meta','res-state','folder-meta','folder-state','res-local-optout'])
+          cloud.delete(IDBKeyRange.bound([...prefix,[tag]],[...prefix,[tag,[]]],false,true));
+        cloud.delete(IDBKeyRange.bound([...prefix,['resolution']],[...prefix,['resolution',[]]]));
+        access('cloud_catalog').delete(range(prefix));
+      } else for (const id of plan.ids) {
+        cloud.delete(range([...prefix,id]));
+        for (const tag of ['state','draft','outbox','local']) cloud.delete([...prefix,[tag],id]);
+        cloud.delete(IDBKeyRange.bound([...prefix,['history-cache',id]],[...prefix,['history-cache',id],[]],false,true));
+        if (mode !== 'device') {
+          for (const tag of ['title','historic-title']) cloud.delete([...prefix,[tag],id]);
+          cloud.delete([...prefix,['restore',id],'']);
+          cloud.delete(IDBKeyRange.bound([...prefix,['rev-meta',id]],[...prefix,['rev-meta',id],[]],false,true));
+          cloud.delete(IDBKeyRange.bound([...prefix,['history-copy',id]],[...prefix,['history-copy',id,[]]],false,true));
+          cloud.delete(IDBKeyRange.bound([...prefix,['resolution',id]],[...prefix,['resolution',id,[]]],false,true));
+        }
+        if (mode !== 'device') access('cloud_catalog').delete(range([...prefix,id]));
+        if (mode === 'detach') cloud.put({clientId,accountId,projectId,docId:['local'],revisionId:id,epoch:plan.epoch});
+      }
+      if (mode !== 'device') {
+        const cursor = access('cloud_thumbs').openCursor(range([clientId,accountId]));
+        cursor.onsuccess = () => {
+          const c = cursor.result;
+          if (!c) return;
+          if (c.value.projectId === projectId && belongs(plan,c.value.docId)) c.delete();
+          c.continue();
+        };
+      }
+      cloud.delete(journalKey(plan));
+    });
+  } catch (error) {
+    throw failure || error;
+  }
+  return {plan};
+}
+
+const planSignature = value => {
+  if (!value || typeof value !== 'object') return signature(value);
+  const { queueState, queueMessage, ...rest } = value;
+  return signature(rest);
+};
 function makePlan({mode,projectId,folderId,metaId,title,rows,localProject,completeRemoteRemoval,expectedRemainingDocIds}, {clientId,accountId}) {
   return {mode,projectId,folderId,metaId,title,clientId,accountId,
     ...(completeRemoteRemoval ? {completeRemoteRemoval:true,expectedRemainingDocIds:[...(expectedRemainingDocIds || [])]} : {}),
@@ -489,17 +745,20 @@ function makePlan({mode,projectId,folderId,metaId,title,rows,localProject,comple
 
 // Preview reads durable state, including work hidden by the account selector.
 // The actual operation always repeats validation under the exclusive lock.
+const confirmedUploads = rows => new Set(rows.filter(discardableUpload).map(r => r.docId));
+
 export function checkProjectRemoval(db,scope,projectId,localProject,rows) {
-  return inspectDevice(db,makePlan({mode:'project',projectId,localProject,rows},scope));
+  return inspectDevice(db,makePlan({mode:'project',projectId,localProject,rows},scope),undefined,{discardIds:confirmedUploads(rows)});
 }
 
 // Register a whole selection in one transaction per project. There is no
 // Drive mutation until this ticket is promoted to a complete C4.1 plan.
-export async function registerDeletes(db,scope,rows,folderId) {
+export async function registerDeletes(db,scope,rows,folderId,{queued = false} = {}) {
   const plans = rows.map(row => ({...makePlan({mode:'delete',projectId:row.projectId,
-    rows:[row],title:row.title,folderId},scope),ticket:crypto.randomUUID()}));
+    rows:[row],title:row.title,folderId},scope),ticket:crypto.randomUUID(),...(queued ? {queued:true} : {})}));
   const keys = await runStoreRequest(db,store,'readonly',s=>s.getAllKeys());
-  await Promise.all(plans.map(plan=>inspectDevice(db,plan,keys)));
+  const discardIds = confirmedUploads(rows);
+  await Promise.all(plans.map(plan=>inspectDevice(db,plan,keys,{discardIds})));
   await runStoreTransaction(db,[store],'readwrite',access => {
     scope.controller.signal.throwIfAborted();
     for (const plan of plans) access(store).add(journal(plan));
@@ -522,20 +781,26 @@ export async function releaseTicket(db,plan) {
 // Called under the editor's exclusive workspace lock, after its save FIFO and
 // the account upload queue drain. No Drive mutation before the durable plan.
 export async function changeStorage({db,scope,remote,check,limits,verifyImage,mode,projectId,folderId,metaId,
-  rows,localProject,title,resume,materialize,completeRemoteRemoval,expectedRemainingDocIds}) {
+  rows,localProject,title,resume,materialize,completeRemoteRemoval,expectedRemainingDocIds,localOnly = false}) {
   check();
   const plan = resume ? structuredClone(resume) :
     makePlan({mode,projectId,folderId,metaId,title,rows,localProject,completeRemoteRemoval,expectedRemainingDocIds},scope);
   if (plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   if (resume) {
     const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-    if (!record || signature(record.value) !== signature(plan)) stop();
+    if (!record || planSignature(record.value) !== planSignature(plan)) stop();
   } else if (mode !== 'project' && rows.length !== 1 || !['detach','delete','device','project'].includes(mode)) stop();
-  await inspectDevice(db,plan,undefined,{resuming:!!resume});
+  const discardIds = !resume && mode === 'project' ? confirmedUploads(rows) : new Set();
+  await inspectDevice(db,plan,undefined,{resuming:!!resume,discardIds});
   if (!resume && mode === 'device' && !plan.heads.length) stop();
   if (!resume && mode === 'detach' && !plan.heads.length) stop();
-  if (!resume && rows.some(r => r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud))
+  if (!resume && rows.some(r => !discardIds.has(r.docId) && (r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud)))
     stop('Сначала заверши синхронизацию и проверь версии документов.',{code:'unsaved_local_changes'});
+  if (localOnly) {
+    if (mode !== 'project' || resume || !localProject || plan.accountId || folderId || metaId ||
+        plan.heads.length || plan.locals.length !== rows.length || completeRemoteRemoval) stop();
+    return commitDevice(db,plan,check,true);
+  }
   if (!plan.markerId && (plan.heads.length || mode === 'project' && folderId)) {
     const {files,previous,existingStopId} = await remote(op => inventory(op,plan));
     if (mode === 'device' || mode === 'detach') {
@@ -584,7 +849,7 @@ export async function changeStorage({db,scope,remote,check,limits,verifyImage,mo
   }
   if (plan.markerId) {
     check();
-    await inspectDevice(db,plan,undefined,{resuming:!!(resume || plan.reusedMarker)});
+    await inspectDevice(db,plan,undefined,{resuming:!!(resume || plan.reusedMarker),discardIds});
     await remote(op => executeDrive(op,plan,!!(resume?.markerId || plan.reusedMarker)));
   }
   check();
@@ -595,7 +860,7 @@ export async function discardUnstartedRemoval({db,scope,remote,check,plan}) {
   check();
   if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-  if (!record || signature(record.value) !== signature(plan))
+  if (!record || planSignature(record.value) !== planSignature(plan))
     stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
   if (plan.markerId) {
     await remote(async op => {
@@ -672,7 +937,7 @@ export async function inspectIncompleteRemoval({db,scope,remote,check,plan}) {
   check();
   if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-  if (!record || signature(record.value) !== signature(plan))
+  if (!record || planSignature(record.value) !== planSignature(plan))
     stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
   return remote(op => collectIncompleteFiles(op,plan));
 }
@@ -681,7 +946,7 @@ export async function reconfirmRemoval({db,scope,remote,check,plan,expectedExtra
   check();
   if (!plan || plan.clientId !== scope.clientId || plan.accountId !== scope.accountId) stop();
   const record = await runStoreRequest(db,store,'readonly',s => s.get(journalKey(plan)));
-  if (!record || signature(record.value) !== signature(plan))
+  if (!record || planSignature(record.value) !== planSignature(plan))
     stop('Журнал незавершённого удаления не найден.',{code:'unfinished_operation'});
   const next = structuredClone(plan);
   const {files,extraFiles} = await remote(op => collectIncompleteFiles(op,next));

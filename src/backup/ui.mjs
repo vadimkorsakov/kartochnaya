@@ -5,7 +5,7 @@ import { summarizeBackupArchive, selectRestorePlan, formatApproximateBytes } fro
 
 // No editor state or storage fallback lives in the UI. All durable reads/writes
 // go through the editor's save barrier and the existing import transaction.
-export function installBackupUI({ snapshot, restore, restoreSelective, download, replacement }) {
+export function installBackupUI({ snapshot, restore, restoreSelective, download, replacement, preflightBackup }) {
   const card = storageRow({ id: 'zipStorage', title: 'Локальные ZIP-копии', description: 'Сохраняй и восстанавливай рабочее пространство или выбранные проекты', icon: '▣' });
   const dialog = document.createElement('dialog'); dialog.id = 'zipBackupDialog'; dialog.setAttribute('aria-labelledby', 'zipTitle');
   dialog.innerHTML = '<header class="backup-header"><h2 id="zipTitle">Локальные ZIP-копии</h2><button type="button" class="backup-close" data-backup-close aria-label="Закрыть">×</button></header><div class="backup-tabs" role="tablist" aria-label="Режим ZIP"><button type="button" role="tab" id="zipCreate" aria-controls="zipBody">Создать копию</button><button type="button" role="tab" id="zipRestore" aria-controls="zipBody">Восстановить копию</button></div><div id="zipBody" class="backup-content" role="tabpanel"></div><footer class="backup-actions"><button type="button" class="btn btn-outline" id="zipCancel">Отмена</button><button type="button" class="btn btn-primary" id="zipConfirm" disabled>Продолжить</button></footer><p id="zipStatus" class="backup-status" role="status" aria-live="polite"></p>';
@@ -394,10 +394,17 @@ export function installBackupUI({ snapshot, restore, restoreSelective, download,
       const selected = body.querySelector('[name=zipScope]:checked')?.value === 'selected';
       const ids = selected ? [...body.querySelectorAll('[data-zip-project]:checked')].map(x => x.dataset.zipProject) : null;
       await task('Подтверждаем сохранения и готовим ZIP…', async () => {
+        const pre = preflightBackup ? await preflightBackup({ selectedIds: ids }) : { ok: true };
+        if (pre && pre.ok === false) {
+          status.textContent = pre.reason || 'Создание ZIP отменено.';
+          return;
+        }
         const data = await snapshot(); const preferences = readPreferences(localStorage);
         const result = await createBackup(data, { selectedIds: ids, preferences });
         download(new Blob([result.bytes], { type: 'application/zip' }), result.filename);
-        status.textContent = 'ZIP подготовлен и передан браузеру для скачивания. Сохрани файл самостоятельно и проверь загрузки: браузер может отменить или заблокировать скачивание.';
+        status.textContent = pre?.partial
+          ? `Создан неполный локальный ZIP (не включены нескачанные облачные ресурсы: ${pre.missingResources || 0}, шрифты: ${pre.missingFonts || 0}).`
+          : 'ZIP подготовлен и передан браузеру для скачивания. Сохрани файл самостоятельно и проверь загрузки: браузер может отменить или заблокировать скачивание.';
       });
     } else if (mode === 'restore' && verified && body.querySelector('[name=zipRestoreMode]:checked')?.value === 'replace') {
       if (!prepared) return;
@@ -431,7 +438,7 @@ export function installBackupUI({ snapshot, restore, restoreSelective, download,
   };
   // An explicit, module-local bridge. Both entry routes run loadArchive/readBackup
   // and use the same restore/prepare/commit handlers. Ownership transfers here.
-  const cloud = installCloudBackupUI({ snapshot, download, assertAvailable() {
+  const cloud = installCloudBackupUI({ snapshot, download, preflightBackup, assertAvailable() {
     if (busy || prepared || archiveOwner || restoreBytes || replacement.committed()) throw Error('Сначала заверши или отмени подготовленное восстановление ZIP.');
   } });
   return Object.freeze({ openCreate, openRestore, importFile, registerProvider: cloud.registerProvider, openArchive(bytes, metadata = {}) {

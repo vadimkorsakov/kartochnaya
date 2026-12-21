@@ -43,6 +43,7 @@ export async function restoreHistoricalVersion({
   preserveTitle = '',
   preserveHasCustomName,
   saveCurrentFirst = false,
+  discardEdits = null,
   packDoc,
   packCurrentDoc = null,
   applyLocalDoc,
@@ -134,7 +135,8 @@ export async function restoreHistoricalVersion({
             await clearJournal();
             throw userError('В Google Drive появилась новая версия. Обнови список и подтверди восстановление ещё раз.', { staleHistory: true });
           }
-          if (isLinked && existingJournal.localDigest && localDigest && localDigest !== existingJournal.localDigest) {
+          if (isLinked ? existingJournal.localDigest && localDigest !== existingJournal.localDigest :
+              draft && signature(draft.doc) !== existingJournal.localDigest) {
             await runStoreTransaction(db, [cloudStore], 'readwrite', access => {
               const table = access(cloudStore);
               table.delete(journalKey);
@@ -292,6 +294,22 @@ export async function restoreHistoricalVersion({
     }
     if (parentHead.revisionId === targetRevisionId && !alreadyLanded) {
       throw userError('Эта версия уже является актуальной.');
+    }
+
+    // Consent applies only to the snapshot shown before confirmation. An
+    // allocated upload can already be on Drive even after a network error.
+    if (discardEdits && !alreadyLanded) {
+      const confirmedDigest = isLinked ? localDigest : draft?.doc && signature(draft.doc);
+      if (saveCurrentFirst || activeJournal && (activeJournal.targetRevisionId !== targetRevisionId ||
+          activeJournal.localDigest !== confirmedDigest || activeJournal.saveCurrentFirst) || !workState || workState.pending || workState.conflict ||
+          workState.base?.revisionId !== parentHead.revisionId ||
+          !Number.isSafeInteger(discardEdits.generation) || workState.generation !== discardEdits.generation ||
+          (isLinked ? !workState.linked || !localDigest || discardEdits.digest !== localDigest || draft :
+            !draft || draft.generation !== discardEdits.generation) || await readCloud('outbox')) {
+        throw userError('Правки или очередь отправки изменились. Проверь версии и повтори выбор.', { needsUnsavedGuard: true });
+      }
+      localDigest = confirmedDigest;
+      hasUnsaved = false;
     }
 
     if (hasUnsaved && !alreadyLanded) {
@@ -587,16 +605,18 @@ export async function restoreHistoricalVersion({
             signal,
           });
         } catch (error) {
-          if (error?.localChangedDuringRestore) {
+          if (error?.localChangedDuringRestore && !error?.skipConflictMark && !error?.postCommitReconciled) {
+            const expectedGen = error.committedGeneration ?? workState?.generation;
             await runStoreTransaction(db, [cloudStore], 'readwrite', access => {
               const table = access(cloudStore);
               table.delete(journalKey);
               const req = table.get([...keyPrefix, ['state'], docId]);
               req.onsuccess = () => {
-                if (req.result?.value) {
+                const cur = req.result?.value;
+                if (cur && (expectedGen === undefined || cur.generation === expectedGen)) {
                   table.put({
                     ...req.result,
-                    value: { ...req.result.value, conflict: true },
+                    value: { ...cur, conflict: true },
                   });
                 }
               };
@@ -670,6 +690,7 @@ export async function copyHistoricalVersion({
   targetRevisionId,
   copyTitle,
   autoUpload = true,
+  localOnly = false,
   project,
   packDoc,
   createIndependentCopy,
@@ -688,6 +709,8 @@ export async function copyHistoricalVersion({
     onStage('Получение версии');
 
     const step = (await runStoreRequest(db, cloudStore, 'readonly', s => s.get(journalKey), signal))?.value || {};
+    if (localOnly && (step.entry || step.allocation || step.created && !step.created.local))
+      throw userError('Копия с этим именем уже отправлялась в Drive. Выбери другое название для локальной копии.');
     if (step.entry && library.connected()) {
       const scan = await library.listDocuments(projectId, signal);
       const match = scan.rows.find(r => r.sourceFileId === step.entry.sourceFileId &&
@@ -727,7 +750,8 @@ export async function copyHistoricalVersion({
       }
     }
 
-    const shouldUpload = library.connected() && (autoUpload || !created.local);
+    if (localOnly && !created.local) throw userError('Локальная копия не создана. Проверь проект.');
+    const shouldUpload = !localOnly && library.connected() && (autoUpload || !created.local);
     let entry = null;
     if (shouldUpload) {
       onStage('Отправка в Drive');

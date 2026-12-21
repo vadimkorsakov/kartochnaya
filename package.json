@@ -32,7 +32,7 @@
     "test:bundle-smoke": "playwright test --project=standalone tests/module-bundle.smoke.spec.js",
     "build:netlify": "node scripts/build.mjs netlify",
     "test:netlify": "node --test tests/netlify-deploy.test.mjs && npm run build:netlify && playwright test --config=playwright.netlify.config.js",
-    "test:drive": "node --test tests/cloud-c61-stabilization.test.mjs tests/cloud-revision-history.test.mjs tests/cloud-library.test.mjs tests/cloud-sync-c5.test.mjs tests/native-drive.test.mjs tests/google-drive.test.mjs tests/google-drive-backup.test.mjs tests/google-drive-accounts.test.mjs tests/drive-cloud-c0-package.test.mjs tests/drive-cloud-c0-drive.test.mjs tests/drive-cloud-c0-sync.test.mjs",
+    "test:drive": "node --test tests/cloud-c625-r4.test.mjs tests/cloud-c621-ux-queue.test.mjs tests/cloud-c62-resources.test.mjs tests/cloud-c61-stabilization.test.mjs tests/cloud-revision-history.test.mjs tests/cloud-library.test.mjs tests/cloud-sync-c5.test.mjs tests/native-drive.test.mjs tests/google-drive.test.mjs tests/google-drive-backup.test.mjs tests/google-drive-accounts.test.mjs tests/drive-cloud-c0-package.test.mjs tests/drive-cloud-c0-drive.test.mjs tests/drive-cloud-c0-sync.test.mjs",
     "test:c0": "node --test tests/drive-cloud-c0-package.test.mjs tests/drive-cloud-c0-drive.test.mjs tests/drive-cloud-c0-sync.test.mjs",
     "c0:measure": "node research/drive-cloud-c0/measure.mjs",
     "c0:serve": "node research/drive-cloud-c0/serve.mjs",

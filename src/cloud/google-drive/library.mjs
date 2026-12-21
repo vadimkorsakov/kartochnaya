@@ -5,6 +5,7 @@ import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mj
 import { DEFAULT_LIMITS, unpackDocumentPackage, validateImage } from '../package.mjs';
 import { sha256Hex } from '../../exchange/sha256.mjs';
 import { workingCopy, workingStates } from './working-copy.mjs';
+import { verifyAssetBlobOnDrive, verifyFontBlobOnDrive } from './asset-blobs.mjs';
 import { generateIds } from './transport.mjs';
 import { loadRevision, loadThumbnail, reserveRevision, saveRevision, assertRevision } from './documents.mjs';
 import { listFolders, discoverProjects, ensureProject, scanCatalog, revisionKey, resolveHeads } from './catalog.mjs';
@@ -317,6 +318,99 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     return freed;
   }
 
+  async function evictAssetBlob(sha256, { expectedSize, fileId } = {}, cancel, allowed = () => true) {
+    check();
+    cancel?.throwIfAborted();
+    if (!locks) throw Error('Для очистки кэша нужна поддержка Web Locks.');
+    const lockKey = 'karto-drive:' + JSON.stringify(['asset-blob', clientId, accountId, sha256]);
+    let freed = 0;
+    const ok = await locks.request(lockKey, { ifAvailable: true }, async lock => {
+      if (!lock) throw Object.assign(Error('Ресурс сейчас используется.'), { userMessage: true });
+      const verified = await remote(op => verifyAssetBlobOnDrive(op, db, scope, { sha256, fileId, expectedSize }), cancel);
+      if (!verified) throw Object.assign(Error('Не удалось подтвердить копию ресурса в Google Drive.'), { userMessage: true });
+      let failure;
+      await runStoreTransaction(db, [docs], 'readwrite', access => {
+        const table = access(docs);
+        const key = [...prefix, ['blobs'], ['asset-blob', sha256], ''];
+        const req = table.get(key);
+        const allReq = table.getAll(range(prefix));
+        allReq.onsuccess = () => {
+          try {
+            check();
+            cancel?.throwIfAborted();
+            if (!allowed()) throw Object.assign(Error('Операция отменена.'), { userMessage: true });
+            const data = req.result;
+            if (!data?.value) return;
+            const v = data.value;
+            const bytes = v.bytes instanceof Uint8Array ? v.bytes : new Uint8Array(v.bytes);
+            if (!v.verified || (expectedSize != null && bytes.byteLength !== expectedSize) || sha256Hex(bytes) !== sha256) {
+              throw Object.assign(Error('Не удалось подтвердить кэш ресурса.'), { userMessage: true });
+            }
+            for (const rec of allReq.result || []) {
+              if (Array.isArray(rec.docId) && rec.docId[0] === 'res-state' && rec.value?.meta?.assetSha === sha256 && !rec.value.meta.deleted) {
+                if (rec.value.pinned || rec.value.pending || rec.value.flight) {
+                  throw Object.assign(Error('Ресурс защищён или ещё синхронизируется.'), { userMessage: true });
+                }
+              }
+            }
+            freed = bytes.byteLength;
+            table.delete(key);
+          } catch (error) { failure = error; table.transaction.abort(); }
+        };
+      }).catch(error => { throw failure || error; });
+      return true;
+    });
+    if (!ok) throw Object.assign(Error('Ресурс сейчас используется.'), { userMessage: true });
+    return freed;
+  }
+
+  async function evictCloudFont(sha256, { expectedSize, fileId } = {}, cancel, allowed = () => true) {
+    check();
+    cancel?.throwIfAborted();
+    if (!locks) throw Error('Для очистки кэша нужна поддержка Web Locks.');
+    const lockKey = 'karto-drive:' + JSON.stringify(['font-blob', clientId, accountId, sha256]);
+    let freed = 0;
+    const ok = await locks.request(lockKey, { ifAvailable: true }, async lock => {
+      if (!lock) throw Object.assign(Error('Шрифт сейчас используется.'), { userMessage: true });
+      const verified = await remote(op => verifyFontBlobOnDrive(op, db, scope, { sha256, fileId, expectedSize }), cancel);
+      if (!verified) throw Object.assign(Error('Не удалось подтвердить копию шрифта в Google Drive.'), { userMessage: true });
+      let failure;
+      await runStoreTransaction(db, ['cloud_fonts', docs], 'readwrite', access => {
+        const fontsTable = access('cloud_fonts');
+        const docsTable = access(docs);
+        const key = [...prefix, sha256];
+        const req = fontsTable.get(key);
+        const fontStatesReq = docsTable.getAll(IDBKeyRange.bound(
+          [...prefix, ['fonts'], ['font-state', ''], ''],
+          [...prefix, ['fonts'], ['font-state', '\uffff'], '\uffff'],
+        ));
+        fontStatesReq.onsuccess = () => {
+          try {
+            check();
+            cancel?.throwIfAborted();
+            if (!allowed()) throw Object.assign(Error('Операция отменена.'), { userMessage: true });
+            const data = req.result;
+            if (!data) return;
+            const bytes = data.bytes instanceof Uint8Array ? data.bytes : new Uint8Array(data.bytes);
+            if (!data.verified || data.pinned || (expectedSize != null && bytes.byteLength !== expectedSize) || sha256Hex(bytes) !== sha256) {
+              throw Object.assign(Error('Шрифт защищён или кэш не подтверждён.'), { userMessage: true });
+            }
+            for (const rec of fontStatesReq.result || []) {
+              if (rec.value?.meta?.fontSha === sha256 && !rec.value.meta.deleted && (rec.value.pending || rec.value.flight)) {
+                throw Object.assign(Error('Шрифт ещё синхронизируется.'), { userMessage: true });
+              }
+            }
+            freed = bytes.byteLength;
+            fontsTable.delete(key);
+          } catch (error) { failure = error; fontsTable.transaction.abort(); }
+        };
+      }).catch(error => { throw failure || error; });
+      return true;
+    });
+    if (!ok) throw Object.assign(Error('Шрифт сейчас используется.'), { userMessage: true });
+    return freed;
+  }
+
   async function touch(store,keys) {
     try {
       await runStoreTransaction(db,[store],'readwrite', access => {
@@ -402,12 +496,12 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
   }
 
   // Detached exports never create a cache entry or open an editor session.
-  function exportSource(entry,cancel) {
+  function exportSource(entry,cancel,{preferDevice = false,deviceOnly = false} = {}) {
     const key = [...prefix,entry.projectId,entry.docId,'source'];
-    const read = () => readExport(entry,cancel);
+    const read = () => readExport(entry,cancel,preferDevice,deviceOnly);
     return locks ? locks.request('karto-drive:'+JSON.stringify(key),{mode:'shared',signal:cancel},read) : read();
   }
-  async function readExport(entry,cancel) {
+  async function readExport(entry,cancel,preferDevice,deviceOnly) {
     check();
     const {projectId,docId,revisionId} = entry;
     if (entry.clientId !== clientId || entry.accountId !== accountId) throw Error('Выбран другой аккаунт.');
@@ -419,6 +513,13 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
       return structuredClone(draft.value);
     }
     const row = await status(projectId,docId,revisionId);
+    // A snapshot export makes no claim to be the newest remote head.
+    // Keep the source lease, manifest identity and full package validation.
+    if (preferDevice && row.cached) {
+      assertRevision(row,entry);
+      return source(projectId,docId,revisionId,{cacheOnly:true,cancel});
+    }
+    if (deviceOnly) throw Object.assign(Error('Локальная версия изменилась. Открой меню повторно.'),{userMessage:true});
     if (connected() && !row.missingRemote && !row.deleted) {
       const current = await remote(op => scanCatalog(op,projectId),cancel);
       const history = resolveHeads(current.rows.filter(r => r.docId === docId));
@@ -520,7 +621,7 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     inspectIncompleteRemoval:plan => inspectIncompleteRemoval({db,scope,remote,check,plan}),
     reconfirmRemoval:(plan,expectedExtraIds) => reconfirmRemoval({db,scope,remote,check,plan,expectedExtraIds}),
     ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
-    source, historySource, evictHistoryCache, withHistoryLease, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };
+    source, historySource, evictHistoryCache, evictAssetBlob, evictCloudFont, withHistoryLease, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };
   library.syncChanges = cancel => syncChanges({db,prefix,remote,check,signal:combine(cancel),library});
   library.fullSync = cancel => bootstrapChanges({db,prefix,remote,check,signal:combine(cancel),library});
   library.syncCheckpoint = () => readSyncCheckpoint(db,prefix,signal);

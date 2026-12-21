@@ -98,6 +98,7 @@ export async function applyCloudUpdateToLinked(db, scope, docId, {
   expectedDigest = undefined,
   forceReplace = false,
   guardLocalDigest = undefined,
+  guardTab,
   deleteCloudKeys = [],
   fontRecords = [],
   includeMarkers = false,
@@ -147,6 +148,7 @@ export async function applyCloudUpdateToLinked(db, scope, docId, {
             throw Object.assign(Error('Документ изменился на устройстве во время обновления.'), { conflict: true, userMessage: true });
           }
         }
+        guardTab?.();
         if (guardLocalDigest !== undefined) {
           if (!existingDoc || signature(existingDoc) !== guardLocalDigest) {
             throw Object.assign(Error('Во время восстановления на устройстве появились новые правки. Открой разрешение конфликтов, чтобы сохранить нужные изменения.'), {
@@ -221,6 +223,93 @@ export async function applyCloudUpdateToLinked(db, scope, docId, {
 
   if (failure) throw failure;
   return { doc: updatedDoc, state: nextState, addedFonts, markersResult, shapeResult };
+}
+
+export async function readLinkedDocAndState(db, scope, projectId, docId) {
+  let doc = null, state = null;
+  const { clientId, accountId } = scope || {};
+  const hasScope = !!(clientId && accountId && projectId);
+  const stores = hasScope ? ['docs', 'cloud_docs'] : ['docs'];
+  await runStoreTransaction(db, stores, 'readonly', access => {
+    const docReq = access('docs').get(docId);
+    docReq.onsuccess = () => { doc = docReq.result || null; };
+    if (hasScope) {
+      const stateReq = access('cloud_docs').get([clientId, accountId, projectId, ['state'], docId]);
+      stateReq.onsuccess = () => { state = stateReq.result?.value || null; };
+    }
+  });
+  return { doc, state };
+}
+
+// Reconcile IndexedDB with live editor edits if a user modified or started a
+// gesture in the open tab between the restore transaction commit and applying
+// the restored document to memory. Preserves both the committed base head and
+// the user's newer edits under conflict=true.
+export async function reconcilePostCommitTabConflict(
+  db,
+  scope,
+  docId,
+  liveTabDoc,
+  committedState,
+  { signal, checkActive, expectedDocDigest = committedState?.digest } = {},
+) {
+  signal?.throwIfAborted();
+  checkActive?.();
+  const { clientId, accountId } = scope;
+  const projectId = liveTabDoc.projectId;
+  const stateKey = [clientId, accountId, projectId, ['state'], docId];
+  const updatedDoc = { ...structuredClone(liveTabDoc), id: docId, projectId };
+  const nextDigest = signature(updatedDoc);
+  let nextState = null, applied = false, failure = null;
+  try {
+    await runStoreTransaction(db, ['docs', 'cloud_docs'], 'readwrite', access => {
+      const docsTable = access('docs');
+      const cloudTable = access('cloud_docs');
+      const cancel = () => { try { docsTable.transaction.abort(); } catch {} };
+      const onAbort = () => {
+        failure ||= signal.reason || new DOMException('Operation aborted', 'AbortError');
+        cancel();
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      const cleanup = () => signal?.removeEventListener('abort', onAbort);
+      docsTable.transaction.addEventListener('abort', cleanup);
+      docsTable.transaction.addEventListener('complete', cleanup);
+
+      let remaining = 2;
+      let existingDoc, existingRecord;
+      const finish = () => {
+        try {
+          signal?.throwIfAborted();
+          checkActive?.();
+          const old = existingRecord?.value;
+          if (!old || old.generation !== committedState?.generation) return;
+          if (expectedDocDigest !== undefined && (!existingDoc || signature(existingDoc) !== expectedDocDigest)) return;
+          docsTable.put(updatedDoc);
+          nextState = {
+            ...old,
+            dirty: true,
+            conflict: true,
+            digest: nextDigest,
+            generation: (old.generation || 0) + 1,
+            lastAccessedAt: Date.now(),
+          };
+          cloudTable.put({ clientId, accountId, projectId, docId: ['state'], revisionId: docId, value: nextState });
+          applied = true;
+        } catch (error) {
+          failure ||= error;
+          cancel();
+        }
+      };
+      const docReq = docsTable.get(docId);
+      const stateReq = cloudTable.get(stateKey);
+      docReq.onsuccess = () => { existingDoc = docReq.result; if (--remaining === 0) finish(); };
+      stateReq.onsuccess = () => { existingRecord = stateReq.result; if (--remaining === 0) finish(); };
+    });
+  } catch (error) {
+    throw failure || error;
+  }
+  if (failure) throw failure;
+  return applied ? { doc: updatedDoc, state: nextState } : null;
 }
 
 export async function detachLinkedLocal(db, scope, projectId, docId, epoch = '', signal) {

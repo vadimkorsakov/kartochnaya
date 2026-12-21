@@ -53,6 +53,15 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
   })());
   const hPanel = document.querySelector('#cloudHistoryStats');
   const hEl = selector => hPanel.querySelector(selector);
+  const rPanel = node('section', null, 'home-tool-card ws-settings cloud-history-stats cloud-resource-stats');
+  rPanel.id = 'cloudResourceStats';
+  rPanel.innerHTML = `
+    <header><h2>Ресурсы и шрифты в Google Drive</h2><strong></strong></header>
+    <div class="cloud-history-metrics cloud-resource-metrics"></div>
+    <p class="cloud-history-note">Объёмы показывают только известные приложению файлы (<code>drive.file</code>), а не общую квоту Google Drive. Недостающие удалённые файлы не скачиваются для подсчёта.</p>
+    <details><summary>Диагностика общих бинарных объектов</summary><div class="cloud-resource-diag"></div></details>`;
+  hPanel.after(rPanel);
+  const rEl = selector => rPanel.querySelector(selector);
   const el = selector=>panel.querySelector(selector);
   const auto = el('#cacheAuto'), limit = el('#cacheLimit'), clear = el('#clearCache');
   const status = el('[role=status]'), info = el('details div'), persist = el('#persistStorage');
@@ -110,7 +119,7 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
       operations.has(id) || multi.reserved(id) || editor.sessionFor(ctx,row.projectId,row.docId);
   }
   function display(snapshot,quota,persistent) {
-    const {sizes:s,total,available,diagnostics:d,history:h} = snapshot;
+    const {sizes:s,total,available,diagnostics:d,history:h,resources:r} = snapshot;
     el('header strong').textContent = '≈ '+size(total);
     const chart = el('.storage-chart'), legend = el('.storage-legend');
     chart.replaceChildren();
@@ -167,7 +176,27 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
           : 'Исторических версий для архивирования пока нет.'),
         node('p', 'При локальном просмотре старой версии её пакет попадает во временный кэш и очищается по LRU без превращения в постоянную копию.'),
       );
+      if (r) {
+        rPanel.hidden = false;
+        rEl('header strong').textContent = `${r.resourceCount} ресурсов · ${r.fontCount} шрифтов`;
+        rEl('.cloud-resource-metrics').replaceChildren(
+          metric('Ресурсы и папки', `${r.resourceCount} · папок: ${r.folderCount}`),
+          metric('Пользовательские шрифты', String(r.fontCount)),
+          metric('Локальные и защищённые данные', size(r.protectedBytes)),
+          metric('Управляемый кэш ресурсов и шрифтов', size(r.cacheBytes)),
+          metric('Известный объём в Google Drive', r.knownTotalCloudBytes ? size(r.knownTotalCloudBytes) : '0 Б'),
+          metric('Уникальных бинарных объектов', `${r.totalUniqueBlobs} (ассеты: ${r.uniqueAssetBlobs}, шрифты: ${r.uniqueFontBlobs})`),
+          metric('Экономия дедупликации', r.avoidedUploadCount ? `${r.avoidedUploadCount} · ${size(r.avoidedUploadBytes)}` : '0 Б'),
+        );
+        rEl('.cloud-resource-diag').replaceChildren(
+          node('p', `Потенциальных физических дубликатов в Drive: ${r.totalDuplicateFiles}. Потенциально осиротевших бинарных объектов: ${r.totalOrphanedBlobs}.`),
+          node('p', 'Отсутствие ссылки в локальном каталоге не доказывает отсутствие ссылок на других устройствах или в исторических версиях. Автоматическое удаление общих бинарных объектов в C6.2 отключено.'),
+        );
+      } else {
+        rPanel.hidden = true;
+      }
     }
+    if (!sync.context) rPanel.hidden = true;
     const details = [
       'Только на устройстве · '+size(s.originals)+'. Связанные оригиналы · '+size(s.linked)+'. Офлайн-копии · '+size(s.offline)+'.',
       'Рабочие данные · '+size(s.work)+'. Очереди · '+size(s.queue)+'. Ресурсы · '+size(s.resources)+'. Шрифты · '+size(s.fonts)+'. Миниатюры · '+size(s.thumbs)+'.',
@@ -187,9 +216,10 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
     refreshing = true;
     const ctx = sync.context;
     if (!el('header strong').textContent) el('header strong').textContent = 'Считаем…';
+    const blockedResource = item => !!host.isResourceOrFontBusy?.(item, sync.context);
     try {
       const [snapshot,quota,persistent] = await Promise.all([
-        inventory(host.db(),ctx,blocked,false,(p,d,r)=>!!sync.isHistoryBusy?.(p,d,r)),navigator.storage?.estimate?.().catch(()=>null),
+        inventory(host.db(),ctx,blocked,false,(p,d,r)=>!!sync.isHistoryBusy?.(p,d,r),blockedResource),navigator.storage?.estimate?.().catch(()=>null),
         navigator.storage?.persisted?.().catch(()=>null),
       ]);
       if (!again && ctx===sync.context) display(snapshot,quota,persistent);
@@ -241,7 +271,8 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
     running = true;
     clear.disabled = true;
     try {
-      const s = await inventory(host.db(),ctx,blocked,!manual,(p,d,r)=>!!sync.isHistoryBusy?.(p,d,r));
+      const blockedResource = item => !!host.isResourceOrFontBusy?.(item, ctx);
+      const s = await inventory(host.db(),ctx,blocked,!manual,(p,d,r)=>!!sync.isHistoryBusy?.(p,d,r),blockedResource);
       if (ctx!==sync.context || !manual && s.sizes.cache<=budget) return;
       if (manual && !await confirmCache(s)) return;
       if (!manual && !s.available) {
@@ -263,6 +294,14 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
           if (item.kind === 'history-cache') {
             const bytes = await ctx.library.evictHistoryCache(item.projectId,item.docId,item.revisionId,item.sha256,ctx.controller.signal,()=>allowed());
             changed.add(item.projectId);
+            return bytes;
+          }
+          if (item.kind === 'asset-blob') {
+            const bytes = await ctx.library.evictAssetBlob(item.sha256,{expectedSize:item.bytes,fileId:item.fileId},ctx.controller.signal,()=>allowed() && !host.isResourceOrFontBusy?.(item,ctx));
+            return bytes;
+          }
+          if (item.kind === 'cloud-font') {
+            const bytes = await ctx.library.evictCloudFont(item.sha256,{expectedSize:item.bytes,fileId:item.fileId},ctx.controller.signal,()=>allowed() && !host.isResourceOrFontBusy?.(item,ctx));
             return bytes;
           }
           const {head,access} = item;

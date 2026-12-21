@@ -112,3 +112,18 @@ export function browse(rows,{query = '', sort = 'updated-desc', type = 'all', pr
     return direction === 'asc' ? diff : -diff;
   });
 }
+
+// Only a known linked snapshot without an uncertain upload can be discarded.
+// The removal journal already binds the exact local digest and remote head.
+export function discardableUpload(row) {
+  return !!(row.local && row.cloud && row.linked && row.work?.dirty &&
+    !row.work.pending && !row.changed && !row.conflict && !row.busy && !row.outdated &&
+    !row.titleState?.pending && !row.titleError && row.remote?.revisionId &&
+    row.work.base?.revisionId === row.remote.revisionId && signature(row.local) === row.work.digest);
+}
+
+export function unpublished(row) {
+  return !!(row?.local && row.linked && !row.remote && !row.cloud && !row.busy &&
+    !row.conflict && !row.changed && row.work?.dirty && !row.work.pending &&
+    row.work.base?.revisionId === null && row.work.digest === signature(row.local));
+}

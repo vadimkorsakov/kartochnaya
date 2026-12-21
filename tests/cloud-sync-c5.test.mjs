@@ -755,3 +755,20 @@ test('C51 archive: repeated names, folder collisions, atomic series and conserva
   assert.deepEqual(Object.values(files).map(b=>new TextDecoder().decode(b)),['a0','b0','c0','c1']);
   assert.equal(rows.some(r=>r.local.touched),false);
 });
+
+test('C6.2.5: local snapshots remain readable during conflict and upload', () => {
+  for (const mode of ['export','duplicate']) {
+    const row = {local:{},busy:true,conflict:true,outdated:true,projectId:'p'};
+    assert.equal(skipReason(mode,row,{online:false}), '');
+    assert.ok(skipReason(mode,{...row,local:null},{online:false}));
+    assert.ok(skipReason(mode,row,{ctx:{foreign:new Set(['p'])}}));
+  }
+});
+
+test('C6.2.5-R2 P3-1: cloud-only dirty drafts remain exportable except Figma format', () => {
+  const dirtyRemote = {local:null,remote:{revisionId:'r1'},work:{dirty:true},busy:true,conflict:true,projectId:'p'};
+  assert.equal(skipReason('export',dirtyRemote,{online:false,format:'kartodoc'}), '');
+  assert.equal(skipReason('duplicate',dirtyRemote,{online:false,format:'kartodoc'}), '');
+  assert.ok(skipReason('export',dirtyRemote,{online:false,format:'kartofx'}));
+  assert.ok(skipReason('export',dirtyRemote,{ctx:{foreign:new Set(['p'])},format:'kartodoc'}));
+});

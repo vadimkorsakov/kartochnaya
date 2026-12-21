@@ -1,12 +1,13 @@
 import { storageSettings } from './storage-settings.mjs';
 import { installBatchActions } from './batch-actions.mjs';
 import { workspaceSync } from './workspace-sync.mjs';
-import { browse, labels } from './unified-model.mjs';
+import { unpublished, discardableUpload, browse, labels } from './unified-model.mjs';
 import { icon, node, number, preview, kind, when, distinguish } from './library-view.mjs';
 import { visibleThumbnails } from './visible-thumbnails.mjs';
 import { advice } from './library-feedback.mjs';
 import { createConflictDialog } from './conflict-ui.mjs';
 import { createHistoryDialog } from './history-ui.mjs';
+import { createResourcesUI } from './resources-ui.mjs';
 import { signature } from './linked-local.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -31,7 +32,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   editor.setConflictOpener?.(row => conflictDialog.open(row));
   let project, lastLocal, images, opening, page = 0, lastQuery, lastGridKey = '', initialized = false;
   const operations = new Map();
-  const multi = installBatchActions({grid,host,sync,editor,operations,details});
+  const multi = installBatchActions({grid,host,sync,editor,operations,details,reconnect:() => reconnect(sync.context)});
   const historyDialog = createHistoryDialog({
     sync, host, editor, multi, operations,
     openConflict: row => conflictDialog.open(row),
@@ -119,9 +120,10 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   const settings = node('section',null,'home-tool-card ws-settings');
   settings.innerHTML = '<h2>Хранение документов</h2><p role="status"></p><div class="ws-account"><select id="workspaceAccount" aria-label="Аккаунт для документов"></select></div>'+
     '<label><input id="workspaceAuto" type="checkbox"> Сохранять новые документы в Google Drive</label>'+
-    '<p>Сначала сохраняем на устройстве. Уже созданные документы можно подключить из меню каждой карточки. Изменения синхронизируются между устройствами; при расхождении версий можно сравнить макеты и выбрать нужный.</p>';
+    '<label><input id="workspaceAutoResources" type="checkbox"> Сохранять новые ресурсы проектов в Google Drive</label>'+
+    '<p>Сначала сохраняем на устройстве. Уже созданные документы и ресурсы можно подключить в библиотеке. Изменения синхронизируются между устройствами; при расхождении версий можно сравнить варианты.</p>';
   $('#homeSettingsContent').before(settings);
-  const account = $('#workspaceAccount'), auto = $('#workspaceAuto');
+  const account = $('#workspaceAccount'), auto = $('#workspaceAuto'), autoResources = $('#workspaceAutoResources');
   const access = button('user','Подключить Google Drive',() => {
     const before = new Set(manager.list().filter(a => a.session.view().status === 'connected'));
     manage(access,() => {
@@ -146,7 +148,12 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       await sync.attach(docs,false);
   },'btn btn-outline');
   batch.id = 'workspaceBatch';
-  settings.append(batch,node('h3','Независимые копии'),node('p','Переноси документы между проектами без синхронизации с оригиналами.'),opener);
+  const batchResources = button('cloud','Сохранить ресурсы проекта',() => {
+    const id = host.current();
+    if (id) void host.resourcesUI?.uploadProjectResourcesWithConfirm(id);
+  },'btn btn-outline');
+  batchResources.id = 'workspaceBatchResources';
+  settings.append(batch,batchResources,node('h3','Независимые копии'),node('p','Переноси документы между проектами без синхронизации с оригиналами.'),opener);
   const storage = storageSettings({settings,host,sync,multi,editor,operations,update});
   sync.scheduleCache = storage.schedule;
   const localName = () => sync.projects().find(p => p.id === host.current())?.name;
@@ -159,13 +166,17 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     sync.select(account.value);
   };
   auto.onchange = () => sync.select(account.value,auto.checked);
+  autoResources.onchange = () => sync.setAutoResources(autoResources.checked);
   const shortcut = button('cloud','Хранение',() => host.show('settings'),'btn btn-outline ws-shortcut');
+  const quickReconnect = button('user','Переподключить',() => reconnect(sync.context),'btn btn-primary ws-quick-reconnect');
+  quickReconnect.id = 'workspaceQuickReconnect';
+  quickReconnect.hidden = true;
   const reload = button('refresh','Обновить',() => sync.refresh(true,true),'btn btn-outline ws-refresh');
   reload.id = 'workspaceRefresh';
-  $('#createProjectBtn').before(shortcut,reload);
+  $('#createProjectBtn').before(shortcut,quickReconnect,reload);
   const side = $('.home-sidebar-bottom');
   function reconnect(ctx) {
-    if (ctx === sync.context) void manager.reconnect(ctx.accountId).catch(error => host.notify(error.message));
+    if (ctx === sync.context) void manager.reconnect(ctx.accountId).catch(error => host.notify(advice(error)));
   }
   const removalFeedback = new Map();
   const feedbackKey = p => (p?.projectId || '')+':'+(p?.ticket || '');
@@ -192,11 +203,22 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     access.querySelector('span').textContent = manager.list().length ? 'Управление аккаунтами' : 'Подключить Google Drive';
     auto.checked = !!ctx?.auto;
     auto.disabled = !ctx || !sync.online && !auto.checked;
+    autoResources.checked = !!ctx?.autoResources;
+    autoResources.disabled = !ctx || !sync.online && !autoResources.checked;
     batch.hidden = !ctx || !rows.some(r => r.local && r.projectId === host.current() && !r.linked && !r.remote);
     batch.querySelector('span').textContent = 'Сохранить в Drive · '+localName();
+    const curLocal = host.projectList().find(p => p.id === host.current());
+    batchResources.hidden = !ctx || !curLocal?.resources?.length;
+    batchResources.querySelector('span').textContent = 'Сохранить ресурсы · '+localName();
     shortcut.querySelector('span').textContent = ctx ? ctx.account.name : 'Хранение';
     shortcut.title = summary+' · Настройки хранения';
     shortcut.setAttribute('aria-label',shortcut.title);
+    const needsReconnect = !!(ctx && navigator.onLine && (!sync.online || permission));
+    quickReconnect.hidden = !needsReconnect;
+    quickReconnect.disabled = !!authorization?.busy || !!ctx?.account.operation;
+    quickReconnect.querySelector('span').textContent = auth?.busy ? 'Подключаем…' : 'Переподключить';
+    quickReconnect.title = ctx ? (expired ? 'Срок доступа истёк · ' : 'Подключить · ') + ctx.account.name : 'Переподключить Google Drive';
+    quickReconnect.setAttribute('aria-label',quickReconnect.title);
     reload.hidden = !sync.online;
     reload.disabled = !!ctx?.loading;
     filter.hidden = !ctx;
@@ -262,7 +284,13 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     }
     if (host.home()) host.render();
     else host.refreshStatus();
+    if (!document.querySelector('#assetsPopover')?.classList.contains('hidden')) host.resourcesUI?.renderAssetsPopover();
+    if (!document.querySelector('#fontDialog')?.classList.contains('hidden')) host.fontsUI?.renderFonts();
   }
+  const resModule = createResourcesUI({ host, sync, multi, editor, menu, button, grid, search, sort, filter, update });
+  host.resourcesUI = resModule.resourcesUI;
+  host.fontsUI = resModule.fontsUI;
+  host.preflightBackup = resModule.preflightBackup;
 
   async function perform(row,task,action) {
     const ctx = sync.context;
@@ -306,15 +334,23 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     if (row.local) {
       try { await host.exportSnapshot(format,row.local,name); }
       catch (error) { host.notify(advice(error)); }
+    } else if (row.busy && (row.work?.dirty || row.remote?.cached)) {
+      const ctx = sync.context;
+      try {
+        const signal = ctx.controller.signal;
+        const data = await ctx.library.exportSource(row.remote,signal,{preferDevice:true,deviceOnly:true});
+        signal.throwIfAborted();
+        await editor.exportCopy(format,sync.decorate(data,row.remote),name,signal);
+      } catch (error) { if (ctx === sync.context) host.notify(advice(error)); }
     } else await perform(row,'Готовим экспорт…',async (ctx,signal) => {
-      const data = sync.decorate(await ctx.library.exportSource(row.remote,signal),row.remote);
+      const data = sync.decorate(await ctx.library.exportSource(row.remote,signal,{preferDevice:true}),row.remote);
       await editor.exportCopy(format,data,name,signal);
     });
   }
   function fromTemplate(row) {
     if (row.local) return host.card(row.local);
     return perform(row,'Создаём карточку…',async (ctx,signal) => {
-      const decoded = sync.decorate(await ctx.library.exportSource(row.remote,signal),row.remote);
+      const decoded = sync.decorate(await ctx.library.exportSource(row.remote,signal,{preferDevice:true}),row.remote);
       signal.throwIfAborted();
       await host.templateCard(decoded,row.projectId,signal,ctx);
     });
@@ -403,8 +439,9 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     cancel.focus();
   }
   async function remove(options) {
-    if (removing) return;
-    removing = true;
+    const independent = options.mode === 'project' && options.confirmedLocal;
+    if (!independent && removing) return host.notify('Другое удаление ещё выполняется. Проверь список операций.');
+    if (!independent) removing = true;
     const job = options.mode === 'project' || options.resume ? {
       mode:options.mode === 'project' ? 'project-delete' : 'resume-delete',
       label:(options.mode === 'project' ? 'Удаление проекта' : 'Удаление')+' · '+(options.title || 'Проект'),
@@ -420,6 +457,16 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       host.notify(options.mode === 'detach' ? 'Документ сохранён только на устройстве.' :
         options.mode === 'device' ? 'Документ остался в Google Drive.' : options.mode === 'project' ? 'Проект удалён.' : 'Документ удалён.');
     } catch (error) {
+      if (error?.code && options.queued && options.resume?.ticket && ['auth_expired','auth_required','offline'].includes(error.code)) {
+        if (job) {
+          job.stage = 'Ожидает подключения Google Drive';
+          job.result = 'Ожидает подключения Google Drive';
+          job.finished = true;
+          repaintJob();
+        }
+        host.notify('Операция поставлена в очередь и ожидает подключения Google Drive.');
+        return;
+      }
       const text = advice(error);
       const msg = 'Удаление не завершено. '+text;
       if (options.resume || options.mode === 'project') {
@@ -438,26 +485,49 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
         const latest = sync.projects().find(p => p.id === options.projectId);
         if (latest) confirmProject(latest);
       }
-    } finally { removing = false; update(); }
+    } finally { if (!independent) removing = false; update(); }
   }
   async function removeDocument(row,mode) {
     const ctx = sync.context;
     const session = editor.sessionFor(ctx,row.projectId,row.docId);
-    const what = mode === 'detach' ? 'Переместить все версии и миниатюры в корзину Google Drive? На устройстве останется редактируемый документ. Автоматическая отправка отключится для него.' :
-      mode === 'device' ? 'Удалить документ с устройства, включая офлайн-копию? Документ останется в Google Drive.' :
-      row.cloud ? 'Удалить документ полностью? Все версии и миниатюры попадут в корзину Google Drive. '+
-        (row.device ? 'Копия на этом устройстве будет удалена.' : 'На этом устройстве копии нет.') :
-      'Удалить единственный экземпляр с устройства? Облачной копии нет. Отменить удаление нельзя.';
     if (multi.active(row.key) || operations.has(row.key)) return host.notify('Дождись завершения операции над документом.');
-    if (row.pending || row.attention || row.outdated || (session ? !host.tabSyncState(session.id).clean : host.unsettled(row.projectId,new Set([row.docId])))) {
-      host.notify('Сначала сохрани правки и проверь версии документа.');
+    if (mode === 'delete' && (unpublished(row) || row.local && !row.cloud && !row.linked && await sync.isPurelyLocalDoc(row.projectId,row.docId))) {
+      if (ctx !== sync.context) return;
+      const discardTabs = host.deletionSnapshot(row.projectId,new Set([row.docId]));
+      if (discardTabs === null) return host.notify('Заверши редактирование или предпросмотр документа.');
+      if (!confirm('«'+row.title+'»\n\nУдалить единственный экземпляр с устройства? Облачной копии нет. Вкладка закроется, несохранённые правки будут потеряны. Отменить удаление нельзя.')) return;
+      try {
+        await sync.removeLocalDocument(row,discardTabs);
+        host.notify('Документ удалён.');
+      } catch (error) { host.notify('Удаление не завершено. '+advice(error)); }
       return;
     }
-    if (row.cloud && !sync.online) { host.notify('Для проверки копий подключи Google Drive.'); return; }
-    if (!confirm('«'+row.title+'»\n\n'+what+(session ? ' Открытая вкладка документа закроется.' : ''))) return;
+    if (row.conflict) return conflictDialog.open(row);
+    const tabUnsettled = session ? !host.tabSyncState(session.id).clean : host.unsettled(row.projectId,new Set([row.docId]));
+    const canDiscardLinkedTab = mode === 'delete' && row.local && !session && sync.online;
+    let discardTabs;
+    if (canDiscardLinkedTab && tabUnsettled) {
+      discardTabs = host.deletionSnapshot(row.projectId,new Set([row.docId]));
+      if (discardTabs === null) return host.notify('Заверши редактирование или предпросмотр документа.');
+    }
+    if ((row.pending || row.attention || row.outdated) && !(mode === 'delete' && discardableUpload(row)) ||
+        tabUnsettled && discardTabs == null) {
+      return host.notify('Копии различаются или отправка ещё не подтверждена. Проверь версии или экспортируй доступную копию.');
+    }
+    if (mode !== 'delete' && !sync.online)
+      return host.notify('Для проверки оставшейся копии нужен Google Drive. Можно экспортировать документ на устройство.');
+    const offlineHint = row.cloud && !sync.online ? '\n\nСейчас нет подключения к Google Drive — удаление будет поставлено в очередь до восстановления подключения.' : '';
+    const what = mode === 'detach' ? 'Переместить все версии и миниатюры в корзину Google Drive? На устройстве останется редактируемый документ. Автоматическая отправка отключится для него.' :
+      mode === 'device' ? 'Удалить документ с устройства, включая офлайн-копию? Документ останется в Google Drive.' :
+      row.cloud ? 'Удалить документ полностью? Все версии и миниатюры попадут в корзину Google Drive. Отменить удаление в редакторе нельзя. '+
+        (row.device ? 'Копия на этом устройстве будет удалена.' : 'На этом устройстве копии нет.') :
+      'Удалить единственный экземпляр с устройства? Облачной копии нет. Отменить удаление нельзя.';
+    const discardHint = discardTabs != null ? ' Вкладка закроется, несохранённые правки будут безвозвратно потеряны.'
+      : discardableUpload(row) ? ' Неотправленные правки будут безвозвратно потеряны.' : '';
+    if (!confirm('«'+row.title+'»\n\n'+what+discardHint+offlineHint+(session ? ' Открытая вкладка документа закроется.' : ''))) return;
     if (session && !await host.close(session.id)) return;
-    if (ctx === sync.context && mode === 'delete') return multi.deleteOne(row);
-    if (ctx === sync.context) void remove({mode,projectId:row.projectId,rows:[row],title:row.title});
+    if (ctx === sync.context && mode === 'delete') return multi.deleteOne(row, { queued: true, ...(discardTabs != null ? { discardTabs } : {}) });
+    if (ctx === sync.context) void remove({mode,projectId:row.projectId,rows:[row],title:row.title,queued:true});
   }
   const deletion = node('dialog',null,'ws-confirm');
   deletion.id = 'workspaceDelete';
@@ -465,12 +535,19 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   document.body.append(deletion);
   function confirmProject(selected) {
     const ctx = sync.context;
+    const liveLocal = host.projectList().find(p => p.id === selected.id);
+    const confirmedProject = liveLocal ? structuredClone(liveLocal) : null;
     const rows = sync.rows().filter(r => r.projectId === selected.id);
     const local = rows.filter(r => r.device).length, cloud = rows.filter(r => r.cloud).length;
     const metaId = ctx?.projects.get(selected.id)?.metaId;
     const remoteHint = ctx?.removalHints?.get(selected.id);
-    const blocked = ctx?.metaErrors.has(selected.id) || ctx?.projects.get(selected.id)?.metaError || host.unsettled(selected.id) || rows.some(r => multi.active(r.key) || r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud);
+    const discardTabs = host.deletionSnapshot(selected.id);
+    const discard = host.unsettled(selected.id) || rows.some(discardableUpload) || rows.some(unpublished);
+    const blocked = ctx?.metaErrors.has(selected.id) || ctx?.projects.get(selected.id)?.metaError ||
+      (discardTabs == null && host.unsettled(selected.id)) || rows.some(r => multi.active(r.key) ||
+        !unpublished(r) && !discardableUpload(r) && (r.pending || r.busy || r.attention || r.outdated || r.linked && !r.cloud));
     const online = ctx?.projects.has(selected.id) || cloud;
+    let confirmedLocal = false;
     const title = node('h2','Удалить проект?');
     title.id = 'ws-question';
     const cancel = button('close','Отмена',() => deletion.close());
@@ -479,9 +556,12 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       if (ctx === sync.context) void remove({
         mode:'project',
         projectId:selected.id,
+        confirmedLocal,discardTabs:discardTabs ?? undefined,
+        localProject:confirmedProject,
         metaId,
         rows,
         title:selected.name,
+        queued:true,
         ...(remoteHint ? {
           completeRemoteRemoval:true,
           expectedRemainingDocIds:remoteHint.remainingDocIds,
@@ -489,8 +569,8 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       });
     },'ws-danger');
     accept.disabled = true;
-    const warning = node('p',blocked ? 'Есть неотправленные правки или неподтверждённые версии. Сначала заверши синхронизацию.' :
-      ctx?.loading ? 'Дождись обновления каталога.' : online && !sync.online ? 'Подключи Google Drive для проверки версий.' :
+    const warning = node('p',blocked ? 'Не удалось подтвердить состав проекта. Проверь конфликты и незавершённые операции. Доступные документы можно экспортировать.' :
+      online && !sync.online ? 'Подключи Google Drive для проверки версий.' :
       remoteHint ? 'Удаление этого проекта начато на другом устройстве. В Drive осталось документов: '+remoteHint.remainingDocs+'. Проверь устройство…' :
       'Проверяем сохранённые версии и очередь отправки…',blocked ? 'ws-error' : '');
     const actions = node('footer');
@@ -502,12 +582,18 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       warning,actions);
     deletion.showModal();
     cancel.focus();
-    if (blocked || ctx?.loading || online && !sync.online) return;
-    sync.checkDeletion(selected.id,rows).then(() => {
+    if (blocked || online && !sync.online) return;
+    sync.checkDeletion(selected.id,rows,confirmedProject).then(localOnly => {
+      confirmedLocal = localOnly && !online && !remoteHint;
       if (ctx !== sync.context) { deletion.close(); return; }
+      if (!online && !confirmedLocal) {
+        warning.textContent = 'Обнаружены записи Drive. Выбери исходный аккаунт и обнови список копий.';
+        return;
+      }
       warning.textContent = remoteHint
         ? 'На другом устройстве остались незавершённые данные проекта ('+remoteHint.remainingDocs+'). Нажми «Завершить удаление».'
-        : 'Неотправленных изменений на этом устройстве нет. ZIP-копии сохранятся.';
+        : discard ? 'Открытые вкладки закроются. Неотправленные и несохранённые правки будут потеряны. Удаление необратимо. ZIP-копии сохранятся.'
+        : 'Удаление необратимо. ZIP-копии сохранятся.';
       accept.disabled = false;
     },error => { warning.textContent = advice(error); warning.className = 'ws-error'; });
   }
@@ -667,6 +753,12 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       if (row.titleError && row.titleState?.pending && !row.titleState.conflict)
         item('refresh','Повторить отправку названия',() => sync.retryTitle(row));
       if (row.conflict && !row.busy) item('alert','Разрешить конфликт',() => void conflictDialog.open(row));
+      if (row.outdated && row.local && !row.busy) item('device','Открыть версию с устройства',() => {
+        const live = sync.lookup(row.projectId,row.docId);
+        if (!live?.local || live.busy) return host.notify('Документ изменился. Открой меню повторно.');
+        host.localOpen(live.local);
+        host.notify('Открыта локальная версия. В Drive есть более новая.');
+      });
       if (row.outdated && sync.online && !row.busy) item('refresh','Обновить с облака',() => void perform(row,'Обновляем…',async (ctx,signal) => { await sync.updateOutdated(row,signal); }));
       if (row.busy && operations.has(row.key) && !row.local) item('close','Отменить',() => operations.get(row.key)?.abort());
       else if (row.device || sync.online) item('right','Открыть',() => open(row));
@@ -675,7 +767,10 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       if (row.local) {
         const act = value => host[value](row.local);
         if (row.docType === 'template') item('plus','Создать карточку',() => act('card'));
+        if (row.conflict || row.outdated || row.pending || row.changed)
+          info.append(node('p','Для копии и экспорта используется сохранённая версия на устройстве.'));
         item('copy','Дублировать',() => act('duplicate'));
+        if (row.busy) exportMenu();
         if (ctx && !row.busy && !row.conflict && (!row.linked || row.contentPending || row.changed || ctx.errors.has(row.key))) {
           store('cloud',!row.linked || row.changed ? 'Сохранить в облаке' : 'Повторить отправку',() => {
             if (!row.linked || row.changed) {
@@ -686,6 +781,8 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
         }
         if (!ctx) store('cloud','Сохранить в облаке',() => host.show('settings'));
       } else if (!row.busy) {
+        if (row.work?.dirty && (row.conflict || row.outdated || row.pending || row.changed))
+          info.append(node('p','Для копии и экспорта используется черновик на устройстве.'));
         const cache = () => perform(row,'Проверяем…',async (ctx,signal) => {
           const work = editor.sessionFor(ctx,r.projectId,r.docId) || ctx.library.workingCopy(r.projectId,r.docId);
           await work.pin(r,!row.pinned,signal);
@@ -701,19 +798,20 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
             const id = row.projectId;
             if (!confirm('Создать независимую копию в проекте «'+ctx.projects.get(id).name+'»?')) return;
             void perform(row,'Копируем…',async (ctx,signal) => {
-              const decoded = sync.decorate(await ctx.library.exportSource(r,signal),r);
+              const decoded = sync.decorate(await ctx.library.exportSource(r,signal,{preferDevice:true}),r);
               await host.copy(decoded,id,signal,() => {});
               host.finishCopies();
             });
           });
       }
+      if (row.busy && !row.local && (row.work?.dirty || r?.cached)) exportMenu();
       if (!row.busy) {
         divider();
         exportMenu();
         if (row.cloud && row.device) store('device','Удалить с устройства',() => removeDocument(row,'device'));
         if (row.cloud && row.device) store('cloud','Удалить из облака',() => removeDocument(row,'detach'));
         if (storage.length) { divider(); storage.forEach(add => add()); }
-        if (row.cloud || !row.linked && !r) {
+        if (row.cloud || unpublished(row) || !row.linked && !r) {
           divider();
           item('trash',row.cloud ? row.device ? 'Удалить везде' : 'Удалить из облака' : 'Удалить с устройства',
             () => removeDocument(row,'delete'),'ws-danger').dataset.projectact = 'delete';
@@ -812,7 +910,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     const headingName = $('#activeProjectName');
     if (selected && headingName) headingName.textContent = selected.name;
     $('#projectDeleteBtn').onclick = () => selected && confirmProject(selected);
-    density.hidden = mode === 'list' || type === 'resource';
+    density.hidden = mode === 'list';
     layout();
     const resource = type === 'resource';
     controls.classList.toggle('hidden',resource);
@@ -834,6 +932,8 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       pages.replaceChildren();
       return;
     }
+    resModule.resourcesUI.clearSelection(true);
+    for (const b of $('#libraryViewControls').querySelectorAll('[data-library-view]')) b.hidden = false;
     const options = {query:search.value,sort:sort.value,storage:filter.value,project,type};
     const token = JSON.stringify(options);
     if (token !== lastQuery) { page = 0; lastQuery = token; }

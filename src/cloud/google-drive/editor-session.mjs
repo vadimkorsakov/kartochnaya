@@ -87,11 +87,13 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
   document.querySelector('#documentTabs').append(button);
   document.body.append(menu);
   const title = node('strong'), detail = node('p'), warning = node('p'), explanation = node('small');
+  const quickReconnectBtn = node('button','Переподключить Google Drive','primary');
+  quickReconnectBtn.id = 'driveQuickReconnect';
   const resolveBtn = node('button','Разрешить конфликт'), updateBtn = node('button','Обновить до новой версии');
   const historyBtn = node('button','История версий');
   const save = node('button','Сохранить сейчас'), rescue = node('button','Скачать свои правки .kartodoc');
   const leave = node('button','К проектам');
-  resolveBtn.hidden = updateBtn.hidden = historyBtn.hidden = true;
+  quickReconnectBtn.hidden = resolveBtn.hidden = updateBtn.hidden = historyBtn.hidden = true;
   const offline = node('button');
   offline.id = 'workspaceOffline';
   offline.setAttribute('aria-controls','pwaStatus');
@@ -104,7 +106,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
   if (worker) new MutationObserver(() => { offline.textContent = 'Приложение · '+worker.textContent; })
     .observe(worker,{subtree:true,childList:true,characterData:true});
   offline.textContent = worker ? 'Приложение · '+worker.textContent : '';
-  menu.append(title,detail,warning,explanation,save,resolveBtn,updateBtn,historyBtn,rescue,leave,offline);
+  menu.append(title,detail,warning,explanation,save,quickReconnectBtn,resolveBtn,updateBtn,historyBtn,rescue,leave,offline);
   const updateBanner = node('div');
   updateBanner.id = 'cloudUpdateBanner';
   updateBanner.hidden = true;
@@ -170,6 +172,19 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       if (!document.querySelector('dialog[open]')) active ? void active.saveNow() : void saveLocal(false);
     }
   },true);
+  function triggerQuickReconnect(accountId) {
+    if (!accountId || !manager.get(accountId)) return false;
+    show(false);
+    void manager.reconnect(accountId).catch(err => host.notify?.(advice(err)));
+    return true;
+  }
+  quickReconnectBtn.onclick = () => {
+    const accountId = active ? active.accountId : host.storage?.context?.accountId;
+    if (!triggerQuickReconnect(accountId)) {
+      show(false);
+      manage(button, () => host.refreshStatus());
+    }
+  };
   async function saveLocal(manual) {
     const doc = local, sync = host.storage, ctx = sync.context;
     if (!doc || !await host.flush(doc.id) || local !== doc || ctx !== sync.context) return;
@@ -211,10 +226,16 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       const conflict = !!(state?.conflict || ctx?.conflicts.has(key) || row?.conflict);
       const hasUpdate = !!pendingUpdates.get(key) && !conflict;
       const issue = row?.titleError || ctx?.errors.get(key) || state?.error || changed;
+      const expired = ctx?.account.session.view().status === 'expired';
+      const permission = ctx?.connectionCode === 'insufficient_permissions';
+      const needsReconnect = !!(ctx && navigator.onLine && (!sync.online || permission));
+      const { authorization, targetId } = manager.view();
+      const authBusy = !!(ctx && targetId === ctx.accountId && authorization?.busy);
       const label = history ? 'Предпросмотр' : localError ? 'Ошибка записи на устройстве' :
         writing ? 'Сохранение…' : !navigator.onLine ? 'Нет интернета' :
         conflict ? 'Есть другая версия' : sending ? 'Отправка в облако…' :
-        issue ? 'Не удалось отправить' : linked && !sync.online ? 'Войдите в Google' : linked && ctx.connectionError ? 'Drive недоступен' :
+        issue ? 'Не удалось отправить' : expired ? 'Переподключить Drive' :
+        linked && !sync.online ? 'Войдите в Google' : linked && ctx.connectionError ? 'Drive недоступен' :
         hasUpdate ? 'Доступна новая версия' :
         row?.pending ? 'Ожидает синхронизации' : linked ? 'Сохранено в облаке' : 'На устройстве';
       badge.textContent = title.textContent = label;
@@ -225,14 +246,18 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         changed ? 'Локальная версия изменилась вне синхронизации. Проверь документ перед отправкой.' :
         hasUpdate ? 'В Google Drive появилась более новая версия этого документа.' :
         issue ? 'Правки на устройстве. '+(row?.titleError || ctx.errors.get(key) || 'Проверь подключение к Drive.') :
+        needsReconnect ? 'Сеанс Google Drive требует переподключения ('+ctx.account.name+').' :
         linked && !row?.pending ? 'Сохранено на устройстве и в облаке.' :
         linked ? 'На устройстве сохранено. Ждём подтверждения Google Drive.' : 'Сохранено только на этом устройстве.';
       button.title = label+' · '+detail.textContent;
-      button.dataset.tone = localError ? 'danger' : issue || conflict || hasUpdate || !navigator.onLine || linked && !sync.online ? 'warn' : '';
+      button.dataset.tone = localError ? 'danger' : issue || conflict || hasUpdate || !navigator.onLine || needsReconnect ? 'warn' : '';
       button.querySelector('svg').outerHTML = icon(linked ? 'cloud' : 'device');
       explanation.textContent = ctx ? 'Google Drive · '+ctx.account.name : 'Локальный режим';
       warning.textContent = linked && ctx.warning || '';
       warning.hidden = !warning.textContent;
+      quickReconnectBtn.hidden = history || !needsReconnect;
+      quickReconnectBtn.disabled = authBusy || !!ctx?.account.operation;
+      quickReconnectBtn.textContent = authBusy ? 'Подключаем…' : 'Переподключить ('+ctx?.account.name+')';
       resolveBtn.hidden = history || !conflict || !conflictOpener || !ctx;
       resolveBtn.classList.toggle('primary',!resolveBtn.hidden);
       updateBtn.hidden = history || !hasUpdate;
@@ -240,16 +265,16 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       historyBtn.hidden = history || !historyOpener || !ctx || !(row?.cloud || row?.remote);
       save.textContent = localError ? 'Повторить запись' : !ctx || !navigator.onLine ? 'Сохранить на устройстве' :
         !sync.online ? 'Подключить Google Drive' : !linked ? 'Сохранить в облаке' : issue ? 'Повторить отправку' : 'Сохранить сейчас';
-      save.hidden = history || (!localError && !!conflict);
+      save.hidden = history || (!!conflict && !localError);
       save.disabled = !!sending && !localError;
-      rescue.classList.toggle('primary',save.hidden && resolveBtn.hidden && updateBtn.hidden);
+      rescue.classList.toggle('primary',quickReconnectBtn.hidden && save.hidden && resolveBtn.hidden && updateBtn.hidden);
       refreshBanner();
       return;
     }
     if (!active) {
       badge.textContent = button.title = '';
       title.textContent = detail.textContent = warning.textContent = explanation.textContent = '';
-      resolveBtn.hidden = updateBtn.hidden = historyBtn.hidden = true;
+      quickReconnectBtn.hidden = resolveBtn.hidden = updateBtn.hidden = historyBtn.hidden = true;
       refreshBanner();
       return;
     }
@@ -304,7 +329,12 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         },
         changed() {
           if (!valid()) { void host.close(id); return; }
-          if (connected() && (!session.online || session.grant !== account.session)) schedule();
+          if (connected() && (!session.online || session.grant !== account.session)) {
+            const wasAuthError = error?.code === 'auth_expired' || error?.code === 'auth_required';
+            if (wasAuthError) error = null;
+            if (wasAuthError && work.state.dirty && !transfer && !work.state.conflict) void send();
+            else schedule();
+          }
           session.grant = account.session;
           session.online = connected();
           render();
@@ -418,9 +448,14 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         if (pendingUpdates.has(docKey) && syncRow && !syncRow.outdated) pendingUpdates.delete(docKey);
         const effectiveConflict = !!(conflict || syncRow?.conflict);
         const hasUpdate = !!pendingUpdates.get(docKey) && !effectiveConflict;
+        const expired = account.session.view().status === 'expired';
+        const permission = host.storage?.context?.connectionCode === 'insufficient_permissions';
+        const needsReconnect = !!(navigator.onLine && (!connected() || permission));
+        const { authorization, targetId } = manager.view();
+        const authBusy = !!(targetId === accountId && authorization?.busy);
         const label = session.localError ? 'Ошибка записи на устройстве' : session.writing ? 'Сохранение…' :
           effectiveConflict ? 'Есть другая версия' : !navigator.onLine ? 'Нет интернета' :
-          !connected() ? 'Войдите в Google' : transfer ? 'Отправка в облако…' :
+          expired ? 'Переподключить Drive' : !connected() ? 'Войдите в Google' : transfer ? 'Отправка в облако…' :
           syncRow?.titleError ? 'Проверь название' : syncRow?.titleState?.pending ? 'Ожидает синхронизации' :
           error ? 'Не удалось отправить' : host.storage?.context?.connectionError ? 'Drive недоступен' : hasUpdate ? 'Доступна новая версия' :
           dirty || !work.fresh ? 'Сохранено на устройстве' : 'Сохранено в облаке';
@@ -430,17 +465,21 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
           hasUpdate ? 'В Google Drive появилась новая версия. Нажми «Обновить до новой версии».' :
           syncRow?.titleError ? syncRow.titleError : syncRow?.titleState?.pending ? 'Название сохранено на устройстве. Ждём Drive.' :
           error && connected() ? 'Правки сохранены на устройстве. '+advice(error) :
+          needsReconnect ? 'Сеанс Google Drive требует переподключения ('+account.name+').' :
           dirty ? 'Правки сохранены на устройстве. '+(!navigator.onLine ? 'Отправим их после подключения.' : 'Ждём подтверждения Google Drive.') :
           connected() && work.fresh ? 'Google Drive подтвердил эту версию.' : 'Открыта копия с устройства. Актуальность в Drive не проверена.';
         badge.textContent = label;
         button.title = label+' · '+hint;
-        button.dataset.tone = session.localError ? 'danger' : effectiveConflict || hasUpdate || error || !connected() ? 'warn' : '';
+        button.dataset.tone = session.localError ? 'danger' : effectiveConflict || hasUpdate || error || !connected() || permission ? 'warn' : '';
         title.textContent = label;
         detail.textContent = hint;
         warning.textContent = [...warnings,host.storage?.context?.warning].filter(Boolean).join(' ');
         warning.hidden = !warning.textContent;
         explanation.textContent = 'Автоотправка '+(connected() && !effectiveConflict && !error ? 'включена, пока приложение открыто.' : 'приостановлена.')+
           ' '+project.name+' · '+account.name;
+        quickReconnectBtn.hidden = !needsReconnect;
+        quickReconnectBtn.disabled = authBusy || !!account.operation;
+        quickReconnectBtn.textContent = authBusy ? 'Подключаем…' : 'Переподключить ('+account.name+')';
         resolveBtn.hidden = !effectiveConflict || !conflictOpener;
         resolveBtn.classList.toggle('primary',!resolveBtn.hidden);
         updateBtn.hidden = !hasUpdate;
@@ -449,7 +488,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         save.textContent = session.localError ? 'Повторить запись' : !navigator.onLine ? 'Сохранить на устройстве' :
           !connected() ? 'Подключить Google Drive' : error ? 'Повторить отправку' : 'Сохранить сейчас';
         save.hidden = effectiveConflict && !session.localError;
-        rescue.classList.toggle('primary',save.hidden && resolveBtn.hidden && updateBtn.hidden);
+        rescue.classList.toggle('primary',quickReconnectBtn.hidden && save.hidden && resolveBtn.hidden && updateBtn.hidden);
         save.disabled = !!transfer && !session.localError;
         document.querySelector('#saveStatus').textContent = label;
         refreshBanner();

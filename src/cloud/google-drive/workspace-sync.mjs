@@ -5,7 +5,7 @@ import { fontSync } from './font-sync.mjs';
 import { buildRevisionTimeline } from './revision-history.mjs';
 import { restoreHistoricalVersion, copyHistoricalVersion } from './revision-restore.mjs';
 import { prepareCloudPreviewResources, substituteCloudFonts } from './editor-session.mjs';
-import { canCancelUnpublished, removeUnpublished, changeStorage, checkProjectRemoval, hasProjectRecords, registerDeletes, releaseTicket } from './lifecycle.mjs';
+import { CloudVersionsChangedError, canCancelUnpublished, removeUnpublished, changeStorage, checkProjectRemoval, hasProjectRecords, projectSignature, registerDeletes, releaseTicket } from './lifecycle.mjs';
 import { createCloudLibrary } from './library.mjs';
 import { signature, writeLinked, protectsOriginal, deviceOnlyIds, devicePreferences } from './linked-local.mjs';
 import { collectConflictVersions, resolveConflict } from './conflicts.mjs';
@@ -31,6 +31,33 @@ export function workspaceSync(manager,host,editor,update) {
   const scopeWarning = 'Проект связан с другим аккаунтом Drive. Выбери исходный аккаунт для синхронизации.';
   const removalStatuses = new Map();
   const cancelledTickets = new Set();
+  const confirmedProjectByRows = new WeakMap();
+  const confirmedProjectById = new Map();
+  const sameDocIds = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  const sortedDocIds = docs => (docs || []).map(r => r.docId).sort();
+  function rememberConfirmedProject(ctx, projectId, docs, localProject) {
+    const entry = {
+      ctx,
+      projectId,
+      localProject: localProject ? structuredClone(localProject) : null,
+      projectDigest: projectSignature(localProject),
+      docIds: sortedDocIds(docs),
+    };
+    if (docs && typeof docs === 'object') confirmedProjectByRows.set(docs, entry);
+    confirmedProjectById.set(projectId, entry);
+  }
+  function resolveConfirmedProject(ctx, projectId, options) {
+    const saved = confirmedProjectById.get(projectId);
+    confirmedProjectById.delete(projectId);
+    if (options.localProject) return structuredClone(options.localProject);
+    const byRows = options.rows && typeof options.rows === 'object' ? confirmedProjectByRows.get(options.rows) : null;
+    if (byRows && byRows.ctx === ctx && byRows.projectId === projectId) return byRows.localProject ? structuredClone(byRows.localProject) : null;
+    if (saved && saved.ctx === ctx && saved.projectId === projectId && sameDocIds(saved.docIds, sortedDocIds(options.rows))) {
+      return saved.localProject ? structuredClone(saved.localProject) : null;
+    }
+    const live = host.projectList().find(p => p.id === projectId);
+    return live ? structuredClone(live) : null;
+  }
   let exclusiveQueue = Promise.resolve();
   function withExclusiveLock(options, fn) {
     const task = exclusiveQueue.then(() => host.exclusive(options, fn));
@@ -260,6 +287,7 @@ export function workspaceSync(manager,host,editor,update) {
     if (current && (account !== current.account || clientId !== current.clientId)) {
       current.controller.abort();
       removalStatuses.clear();
+      confirmedProjectById.clear();
       clearTimeout(current.titleTimer);
       clearTimeout(current.revMetaTimer);
       clearTimeout(current.resQueueTimer);
@@ -786,7 +814,7 @@ export function workspaceSync(manager,host,editor,update) {
     await readProject(ctx,row.projectId,false);
     update();
   }
-  async function inspectHistory(row,{refreshRemote = false} = {}) {
+  async function inspectHistory(row,{refreshRemote = false, flushTab = false} = {}) {
     const ctx = current;
     if (!ctx) throw Error('Аккаунт Google Drive не выбран.');
     const {projectId,docId} = row;
@@ -799,9 +827,15 @@ export function workspaceSync(manager,host,editor,update) {
     const docEpoch = catalogRows.find(r => !r.deleted && r.epoch)?.epoch || row.remote?.epoch || '';
     const revMetaMap = revMeta.docMetaMap(ctx,projectId,docId,docEpoch);
     const timeline = buildRevisionTimeline(catalogRows,{revMetaMap});
-    const liveRow = lookup(projectId,docId) || row;
+    let liveRow = lookup(projectId,docId) || row;
     const openSession = editor.sessionFor?.(ctx,projectId,docId);
-    const tabState = host.tabSyncState(openSession ? openSession.id : docId);
+    let tabState = host.tabSyncState(openSession ? openSession.id : docId);
+    if (flushTab && !openSession && tabState.open && !tabState.clean && !tabState.busyGesture && host.flush) {
+      await host.flush(tabState.tabId).catch(() => {});
+      if (ctx !== current) throw Error('Аккаунт изменился.');
+      liveRow = lookup(projectId,docId) || row;
+      tabState = host.tabSyncState(openSession ? openSession.id : docId);
+    }
     const hasUnsavedEdits = !!(
       (tabState.open && !tabState.clean) ||
       liveRow.work?.dirty ||
@@ -884,20 +918,27 @@ export function workspaceSync(manager,host,editor,update) {
           ? packCurrentLocal
           : (draft,parentRev,mergedIds) => editor.packDraft(draft,parentRev,targetProj,mergedIds);
       if (options.discardEdits && sessionCtx) throw Error('Документ открыт в другой сессии.');
+      const checkActive = () => {
+        if (ctx !== current || ctx.controller.signal.aborted) {
+          throw Object.assign(Error('Аккаунт изменился.'), { accountChanged: true, userMessage: true });
+        }
+      };
       const guardTab = options.discardEdits && (() => {
+        checkActive();
         const tab = host.tabSyncState(tabId);
-        if (ctx !== current || tab.busyGesture ||
+        if (tab.busyGesture ||
             (tab.open ? signature(host.tabDocSnapshot(tabId)) : null) !== options.discardEdits.tab)
           throw Object.assign(Error('Документ изменился во время восстановления. Проверь версии.'),
-            {localChangedDuringRestore:true,userMessage:true});
+            {localChangedDuringRestore:true,userMessage:true,tabClosed:!tab.open && options.discardEdits.tab !== null});
       });
+      const opSignal = options.signal ? AbortSignal.any([ctx.controller.signal, options.signal]) : ctx.controller.signal;
       const result = await restoreHistoricalVersion({
         db:host.db(),
         scope:ctx,
         library:ctx.library,
         remote,
         check:() => {
-          if (ctx !== current) throw Error('Аккаунт изменился.');
+          checkActive();
           guardTab?.();
         },
         limits:host.limits(),
@@ -914,14 +955,14 @@ export function workspaceSync(manager,host,editor,update) {
         packCurrentDoc:packCurrent,
         flushCurrent:() => host.tabSyncState(tabId).open ? host.flush(tabId) : Promise.resolve(),
         applyLocalDoc:async (decoded,headRow,opts) => {
-          const res = await host.applyLinkedCloudUpdate(row.docId,decoded,headRow,ctx,undefined,undefined,{...opts,guardTab});
+          const res = await host.applyLinkedCloudUpdate(row.docId,decoded,headRow,ctx,undefined,undefined,{...opts,guardTab,checkActive,signal:opSignal});
           if (res?.state) ctx.states.set(row.key,res.state);
           return res;
         },
         applyOpenSession:sessionCtx ? res => sessionCtx.applyResolution(res) : null,
         onStage:options.onStage,
         withOpenLock:sessionCtx ? fn => fn() : null,
-        signal:options.signal,
+        signal:opSignal,
       });
       clearTimeout(ctx.timers.get(row.key));
       ctx.timers.delete(row.key);
@@ -1265,11 +1306,12 @@ export function workspaceSync(manager,host,editor,update) {
       !await hasProjectRecords(host.db(),id) && localCandidate(ctx,id,docs));
   }
 
-  async function removeLocalProject(ctx,options) {
+  async function removeLocalProject(ctx,options,confirmedProject = null) {
     const {projectId,rows} = options;
+    const projectSnapshot = confirmedProject ?? options.localProject ?? host.projectList().find(p => p.id === projectId);
     const check = () => {
       if (!host.canWrite() || !localCandidate(ctx,projectId,rows))
-        throw Object.assign(Error('Состояние проекта изменилось. Проверь проект и повтори удаление.'),{userMessage:true});
+        throw new CloudVersionsChangedError('Состояние проекта изменилось. Проверь проект и повтори удаление.');
     };
     // Reserve before yielding. Operations already writing a link are also
     // caught by the cloud store checks in the deletion transaction.
@@ -1278,7 +1320,7 @@ export function workspaceSync(manager,host,editor,update) {
     try {
       await withExclusiveLock(options,async () => {
         const result = await changeStorage({...options,scope:{},db:host.db(),check,localOnly:true,
-          localProject:host.projectList().find(p => p.id === projectId)});
+          localProject:projectSnapshot});
         host.removed(result);
         if (ctx) {
           ctx.catalog.delete(projectId);
@@ -1306,18 +1348,23 @@ export function workspaceSync(manager,host,editor,update) {
       throw Object.assign(Error('Закрой выбранные документы и дождись завершения операции истории.'),{code:'unfinished_operation',userMessage:true});
     }
 
+    const confirmedProject = mode === 'project' && !plan ? resolveConfirmedProject(ctx, projectId, options) : null;
+
     if (mode === 'project' && !plan && !options.metaId && !options.completeRemoteRemoval) {
-      if (options.rows?.some(unpublished) && !ctx?.projects.has(projectId) && !ctx?.foreign.has(projectId) &&
-          await canCancelUnpublished(host.db(),ctx,projectId,options.rows)) {
-        const project = host.projectList().find(p=>p.id === projectId);
-        if (!project) throw Error('Проект недоступен.');
-        return cancelFirstUpload(options.rows,project,options.discardTabs);
+      if (options.rows?.some(unpublished) && !ctx?.projects.has(projectId) && !ctx?.foreign.has(projectId)) {
+        if (await canCancelUnpublished(host.db(),ctx,projectId,options.rows)) {
+          if (!confirmedProject) throw Error('Проект недоступен.');
+          return cancelFirstUpload(options.rows,confirmedProject,options.discardTabs);
+        }
+        if (options.confirmedLocal === true) {
+          throw new CloudVersionsChangedError('Состав копий изменился. Обнови список и повтори удаление.');
+        }
       }
       // A local confirmation must never become permission to trash a new Drive copy.
       const local = options.confirmedLocal ?? await isPurelyLocalProject(projectId,options.rows);
       if (localRemovals.has(projectId) || resources.active(projectId))
         throw Object.assign(Error('Дождись завершения операции над проектом.'),{userMessage:true});
-      if (local) return removeLocalProject(ctx,options);
+      if (local) return removeLocalProject(ctx,options,confirmedProject);
     }
 
     const waitIncompatible = async () => {
@@ -1391,7 +1438,7 @@ export function workspaceSync(manager,host,editor,update) {
           if (ctx && !project) project = (await ctx.library.cachedProjects()).find(p => p.projectId === projectId);
           if (plan) setRemovalStatus(ctx, plan, 'running');
           const args = {...options,folderId:project?.folderId,
-            localProject:host.projectList().find(p => p.id === projectId),
+            localProject:confirmedProject ?? host.projectList().find(p => p.id === projectId),
             materialize:(data,detach,check) => host.materialize(data,project,detach,check)};
           const result = ctx ? await ctx.library.changeStorage(args) :
             await changeStorage({...args,scope:{},check:() => { if (current) throw Error(); },db:host.db()});
@@ -1544,11 +1591,21 @@ export function workspaceSync(manager,host,editor,update) {
     setHistoryBusy,isHistoryBusy,
     preferences:() => devicePreferences(host.db()),
     deviceOnlyIds:id => deviceOnlyIds(host.db(),id),
-    async checkDeletion(id,docs) {
-      if (docs?.some(unpublished) && !current?.projects.has(id) && !current?.foreign.has(id) &&
-          await canCancelUnpublished(host.db(),current,id,docs)) return true;
-      await checkProjectRemoval(host.db(),current || {},id,host.projectList().find(p => p.id === id),docs);
-      return isPurelyLocalProject(id,docs);
+    async checkDeletion(id,docs,localProjectOverride = null) {
+      const ctx = current;
+      const liveProj = localProjectOverride || host.projectList().find(p => p.id === id);
+      const frozenProject = liveProj ? structuredClone(liveProj) : null;
+      const expectedDigest = projectSignature(frozenProject);
+      confirmedProjectById.delete(id);
+      if (docs?.some(unpublished) && !ctx?.projects.has(id) && !ctx?.foreign.has(id) &&
+          await canCancelUnpublished(host.db(),ctx,id,docs,expectedDigest)) {
+        if (ctx === current) rememberConfirmedProject(ctx,id,docs,frozenProject);
+        return true;
+      }
+      await checkProjectRemoval(host.db(),ctx || {},id,frozenProject,docs);
+      const local = await isPurelyLocalProject(id,docs);
+      if (ctx === current) rememberConfirmedProject(ctx,id,docs,frozenProject);
+      return local;
     },
     retryDraft:row => { current?.uploadFailures.delete(row.key); return enqueue(current,row,true); },
     disconnect(id) { if (id === choice.accountId) select(''); },

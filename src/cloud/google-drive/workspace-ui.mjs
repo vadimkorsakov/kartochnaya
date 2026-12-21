@@ -535,6 +535,8 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   document.body.append(deletion);
   function confirmProject(selected) {
     const ctx = sync.context;
+    const liveLocal = host.projectList().find(p => p.id === selected.id);
+    const confirmedProject = liveLocal ? structuredClone(liveLocal) : null;
     const rows = sync.rows().filter(r => r.projectId === selected.id);
     const local = rows.filter(r => r.device).length, cloud = rows.filter(r => r.cloud).length;
     const metaId = ctx?.projects.get(selected.id)?.metaId;
@@ -555,6 +557,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
         mode:'project',
         projectId:selected.id,
         confirmedLocal,discardTabs:discardTabs ?? undefined,
+        localProject:confirmedProject,
         metaId,
         rows,
         title:selected.name,
@@ -580,7 +583,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     deletion.showModal();
     cancel.focus();
     if (blocked || online && !sync.online) return;
-    sync.checkDeletion(selected.id,rows).then(localOnly => {
+    sync.checkDeletion(selected.id,rows,confirmedProject).then(localOnly => {
       confirmedLocal = localOnly && !online && !remoteHint;
       if (ctx !== sync.context) { deletion.close(); return; }
       if (!online && !confirmedLocal) {

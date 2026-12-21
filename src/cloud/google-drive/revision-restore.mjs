@@ -605,16 +605,18 @@ export async function restoreHistoricalVersion({
             signal,
           });
         } catch (error) {
-          if (error?.localChangedDuringRestore) {
+          if (error?.localChangedDuringRestore && !error?.skipConflictMark && !error?.postCommitReconciled) {
+            const expectedGen = error.committedGeneration ?? workState?.generation;
             await runStoreTransaction(db, [cloudStore], 'readwrite', access => {
               const table = access(cloudStore);
               table.delete(journalKey);
               const req = table.get([...keyPrefix, ['state'], docId]);
               req.onsuccess = () => {
-                if (req.result?.value) {
+                const cur = req.result?.value;
+                if (cur && (expectedGen === undefined || cur.generation === expectedGen)) {
                   table.put({
                     ...req.result,
-                    value: { ...req.result.value, conflict: true },
+                    value: { ...cur, conflict: true },
                   });
                 }
               };

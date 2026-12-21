@@ -768,7 +768,7 @@ export function createHistoryDialog({ sync, host, editor, multi, operations, ope
       if (busy) return;
       // The write re-reads Drive under the document lock. Don't hold the
       // confirmation dialog behind a redundant remote catalog scan.
-      const latestInfo = await sync.inspectHistory(row).catch(() => null);
+      const latestInfo = await sync.inspectHistory(row, { flushTab: true }).catch(() => null);
       if (controller.signal.aborted || ctx !== sync.context) return;
       if (!latestInfo) return host.notify('Не удалось проверить текущие правки. Открой историю повторно.');
       state.info = latestInfo;

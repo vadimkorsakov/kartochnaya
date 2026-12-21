@@ -23,7 +23,7 @@ import { createReplacementSession } from './backup/replace.mjs';
 import { createInstanceGuard } from './backup/instances.mjs';
 import { installBackupUI } from './backup/ui.mjs';
 import { packDocumentPackage, readDocumentFile, nativeFilename, shapeSections, PACKAGE_MIME, DEFAULT_LIMITS, MOBILE_LIMITS } from './cloud/package.mjs';
-import { applyCloudUpdateToLinked, reconcilePostCommitTabConflict } from './cloud/google-drive/linked-local.mjs';
+import { applyCloudUpdateToLinked, readLinkedDocAndState, reconcilePostCommitTabConflict, signature } from './cloud/google-drive/linked-local.mjs';
 import { importNativeCopy } from './storage/native-import.mjs';
 import { collectReferencedFontFaces, selectArchiveFonts, selectRestorePlan, executeSelectiveRestoreTransaction } from './backup/selective-restore.mjs';
 import { readWorkspaceSnapshot, createWorkspaceBarrier } from './backup/storage.mjs';
@@ -5775,23 +5775,44 @@ async function zipOriginal_addProjectResources(files,p,folderId,rejectedFiles=[]
  }
  const targetProject=await ensureProject(p.id).catch(()=>null);
  if(!targetProject){toast('Не удалось подготовить проект для ресурсов');return}
- const resources=[...(targetProject.resources||[])],existing=new Set(resources.filter(asset=>asset.folderId===folderId||!asset.folderId&&!folderId)
-  .map(asset=>asset.name+'\n'+asset.src));
- let added=0,dups=0;const newlyAdded=[];
- for(const asset of prepared){
-  const key=asset.name+'\n'+asset.src;
-  if(existing.has(key)){dups++;continue}
-  existing.add(key);resources.push(asset);newlyAdded.push(asset);added++;
+ if(targetProject.id===deletingProjectId||deletedProjectIds.has(targetProject.id)||replacementSealed){
+  toast('Проект удаляется или уже удалён');return;
  }
- if(added){
-  const next={...targetProject,resources};
-  if(!await persistProjectForUI(next)){toast('Не удалось сохранить ресурсы проекта');return}
-  Object.assign(targetProject,next);
+ let added=0,dups=0,committedProject=null;const newlyAdded=[];
+ try{
+  await workspaceBarrier.track(runStoreTransaction(app.db,['projects'],'readwrite',access=>{
+   const store=access('projects');
+   const req=store.get(targetProject.id);
+   req.onsuccess=()=>{
+    const live=req.result||clone(targetProject);
+    live.resources=[...(live.resources||[])];
+    const existing=new Set(live.resources.filter(asset=>asset.folderId===folderId||!asset.folderId&&!folderId)
+     .map(asset=>asset.name+'\n'+asset.src));
+    for(const asset of prepared){
+     const key=asset.name+'\n'+asset.src;
+     if(existing.has(key)){dups++;continue}
+     existing.add(key);live.resources.push(asset);newlyAdded.push(asset);added++;
+    }
+    if(added){
+     live.updatedAt=Date.now();
+     store.put(live);
+     committedProject=live;
+    }
+   };
+  }),{store:'projects',write:true});
+ }catch(error){
+  if(error?.userMessage)toast(error.message);
+  else reportWriteFailure(error);
+  toast('Не удалось сохранить ресурсы проекта');
+  return;
+ }
+ if(added&&committedProject){
+  Object.assign(targetProject,committedProject);
   if(targetProject===currentProject()){
    renderLibrary();
    if(!$('#assetsPopover').classList.contains('hidden'))renderAssetsPopover();
   }
-  void cloudLibraryHost.resourcesUI?.onLocalResourcesAdded(next.id,newlyAdded);
+  void cloudLibraryHost.resourcesUI?.onLocalResourcesAdded(committedProject.id,newlyAdded);
  }
  cloudLibraryHost.resourcesUI?.reportImportResult?.({total:files.length+allRejected.length,added,duplicates:dups,failed});
  toast(`Добавлено ресурсов: ${added}${dups?' · Дубли: '+dups:''}${failed.length?' · Не удалось открыть: '+failed.map(f=>f.name).join(', '):''}`);
@@ -6499,7 +6520,7 @@ const cloudLibraryHost={
   }
   return true;
  },
- async applyLinkedCloudUpdate(docId,decoded,headRow,scope,expectedBaseRevId,expectedDigest,{forceReplace=false,detachOnly=false,guardLocalDigest=undefined,guardTab,deleteCloudKeys=[],signal}={}){
+ async applyLinkedCloudUpdate(docId,decoded,headRow,scope,expectedBaseRevId,expectedDigest,{forceReplace=false,detachOnly=false,guardLocalDigest=undefined,guardTab,checkActive,deleteCloudKeys=[],signal}={}){
   await fontImports;
   const existingFonts=await runStoreRequest(app.db,'fonts','readonly',s=>s.getAll());
   existingFonts.forEach(normaliseFont);
@@ -6549,33 +6570,110 @@ const cloudLibraryHost={
    archiveShapeSections:shapeSections(deps.shapeCatalogEntries||[]),
    fallbackShapes:shapeCatalogSnapshot(),generateId:uid,signal,
   });
+  const stateMapKey=JSON.stringify([docCopy.projectId,docId]);
+  const syncModelFromIdb=async(fallbackDoc=result.doc,fallbackState=result.state)=>{
+   let actualDoc=fallbackDoc,actualState=fallbackState;
+   try{
+    const live=await readLinkedDocAndState(app.db,scope,docCopy.projectId,docId);
+    if(live.doc)actualDoc=live.doc;
+    if(live.state)actualState=live.state;
+   }catch{}
+   if(actualDoc)confirmDocument(clone(actualDoc));
+   if(actualState&&scope===this.storage?.context)scope.states?.set(stateMapKey,actualState);
+   return {actualDoc,actualState};
+  };
+  const applyCommittedDeps=()=>{
+   app.fonts.push(...result.addedFonts);registerImportedFaces(faces);
+   if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
+   if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
+   renderFonts();
+  };
+  const isContextLost=err=>!!(err?.accountChanged||err?.name==='AbortError'||signal?.aborted||scope!==this.storage?.context);
   try{
+   checkActive?.();
+   signal?.throwIfAborted();
    guardTab?.();
   }catch(error){
+   applyCommittedDeps();
+   const st=saveState(docId);
+   if(isContextLost(error)){
+    const {actualDoc}=await syncModelFromIdb(result.doc,result.state);
+    if(!st.pending&&actualDoc)st.saved=JSON.stringify(actualDoc);
+    refreshSaveStatus();
+    if(homeVisible())renderLibrary();
+    throw error;
+   }
    if(error?.localChangedDuringRestore){
-    const liveTabDoc=this.tabDocSnapshot(docId);
-    if(liveTabDoc){
-     const reconciled=await reconcilePostCommitTabConflict(app.db,scope,docId,liveTabDoc,result.state);
-     if(reconciled){
-      confirmDocument(clone(reconciled.doc));
-      const st=saveState(docId);
-      st.saved=JSON.stringify(reconciled.doc);
-      st.error=null;
-      if(scope===this.storage?.context)scope.states?.set(JSON.stringify([reconciled.doc.projectId,docId]),reconciled.state);
-     }
+    if(st.pending)await st.pending.promise.catch(()=>{});
+    try{
+     checkActive?.();
+     signal?.throwIfAborted();
+     if(scope!==this.storage?.context)throw Object.assign(Error('Аккаунт изменился.'),{accountChanged:true,userMessage:true});
+    }catch(ctxErr){
+     const {actualDoc}=await syncModelFromIdb(result.doc,result.state);
+     if(!st.pending&&actualDoc)st.saved=JSON.stringify(actualDoc);
+     refreshSaveStatus();
+     if(homeVisible())renderLibrary();
+     throw ctxErr;
     }
-    app.fonts.push(...result.addedFonts);registerImportedFaces(faces);
-    if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
-    if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
-    renderFonts();
+    const liveTabDoc=this.tabDocSnapshot(docId);
+    if(!liveTabDoc){
+     const {actualDoc,actualState}=await syncModelFromIdb(result.doc,result.state);
+     if(!st.pending&&actualDoc){st.saved=JSON.stringify(actualDoc);st.error=null;}
+     refreshSaveStatus();
+     if(homeVisible())renderLibrary();
+     if(actualState?.generation===result.state.generation&&actualDoc&&signature(actualDoc)===result.state.digest){
+      return result;
+     }
+     error.skipConflictMark=true;
+     error.staleGeneration=true;
+     throw error;
+    }
+    let reconciled=null;
+    try{
+     reconciled=await reconcilePostCommitTabConflict(app.db,scope,docId,liveTabDoc,result.state,{
+      signal,checkActive,expectedDocDigest:result.state.digest,
+     });
+    }catch(txError){
+     const {actualDoc}=await syncModelFromIdb(result.doc,result.state);
+     if(!st.pending&&actualDoc)st.saved=JSON.stringify(actualDoc);
+     if(isContextLost(txError)){
+      refreshSaveStatus();
+      throw txError;
+     }
+     st.error=txError;
+     refreshSaveStatus();
+     error.committedGeneration=result.state.generation;
+     error.reconcileError=txError;
+     throw error;
+    }
+    if(reconciled){
+     confirmDocument(clone(reconciled.doc));
+     if(scope===this.storage?.context)scope.states?.set(stateMapKey,reconciled.state);
+     const reconciledKey=JSON.stringify(reconciled.doc);
+     if(!st.pending){st.saved=reconciledKey;st.error=null;}
+     const afterTabDoc=this.tabDocSnapshot(docId);
+     if(afterTabDoc&&JSON.stringify(afterTabDoc)!==reconciledKey){
+      if(app.doc?.id===docId)saveSoon();
+      else void saveDocumentSnapshot(afterTabDoc);
+     }
+     refreshSaveStatus();
+     error.postCommitReconciled=true;
+     error.committedGeneration=reconciled.state.generation;
+     throw error;
+    }
+    const {actualDoc}=await syncModelFromIdb(result.doc,result.state);
+    if(!st.pending&&actualDoc)st.saved=JSON.stringify(actualDoc);
+    st.error=error;
+    refreshSaveStatus();
+    error.skipConflictMark=true;
+    error.staleGeneration=true;
+    throw error;
    }
    throw error;
   }
   confirmDocument(clone(result.doc));
-  app.fonts.push(...result.addedFonts);registerImportedFaces(faces);
-  if(result.shapeResult?.changed)applyShapeCatalog(result.shapeResult.sections);
-  if(result.markersResult?.changed){renderListMarkerLibrary(result.markersResult.markers);mobileListSettings.sync()}
-  renderFonts();
+  applyCommittedDeps();
   this.replaceOpenDoc(docId,result.doc);
   if(faces.length){
    await prepareSystemReferences(result.doc);

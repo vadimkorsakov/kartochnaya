@@ -51,7 +51,7 @@ for (const stage of ['comparison', 'prepare', 'recomparison', 'locks']) test('F-
     const transaction = IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction = function(names, mode, ...args) {
       const tx = transaction.call(this, names, mode, ...args);
-      if (mode === 'readwrite' && Array.isArray(names) && names.length === 4) {
+      if (mode === 'readwrite' && Array.isArray(names) && ['projects', 'docs', 'fonts', 'settings'].every(store => names.includes(store))) {
         sessionStorage.setItem('f08-replacements', String(Number(sessionStorage.getItem('f08-replacements') || 0) + 1));
         tx.addEventListener('complete', () => sessionStorage.setItem('f08-complete', 'yes'));
       }
@@ -159,7 +159,7 @@ test('F-08 post-commit failure reports committed database and requires manual re
     const transaction = IDBDatabase.prototype.transaction, close = IDBDatabase.prototype.close;
     IDBDatabase.prototype.transaction = function(names, mode, ...args) {
       const tx = transaction.call(this, names, mode, ...args);
-      if (Array.isArray(names) && names.length === 4 && mode === 'readwrite') tx.addEventListener('complete', () => { failClose = true; });
+      if (Array.isArray(names) && ['projects', 'docs', 'fonts', 'settings'].every(store => names.includes(store)) && mode === 'readwrite') tx.addEventListener('complete', () => { failClose = true; });
       return tx;
     };
     IDBDatabase.prototype.close = function(...args) {

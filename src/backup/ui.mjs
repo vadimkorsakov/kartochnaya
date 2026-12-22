@@ -334,22 +334,43 @@ export function installBackupUI({ snapshot, restore, restoreSelective, download,
       const prepare = text('button', 'Подготовить замену', dialog.querySelector('.backup-actions')); prepare.dataset.zipExtraAction = ''; prepare.hidden = true; prepare.type = 'button'; prepare.id = 'zipReplacePrepare'; prepare.className = 'btn btn-outline';
       const final = text('div', '', panel); final.id = 'zipReplaceReady'; final.hidden = true;
       text('p', 'Текущие данные защищены контрольным снимком в памяти: проверка обнаруживает конкурентные изменения, а транзакция IndexedDB защищает от частичной записи. Редактирование заблокировано до отмены или перезагрузки.', final);
+      const cloudNotice = text('p', '', final); cloudNotice.id = 'zipReplaceCloudNotice'; cloudNotice.className = 'home-data-footnote'; cloudNotice.hidden = true;
       text('p', 'Снимок в памяти не является резервной копией для восстановления после успешной замены. Без скачанного страховочного ZIP прежние данные могут быть безвозвратно потеряны. Скачивание рекомендуется, но не обязательно. Проверь, что выбран нужный архив.', final);
       const safety = text('button', 'Скачать копию текущих данных (рекомендуется)', final); safety.type = 'button'; safety.id = 'zipSafetyDownload'; safety.className = 'btn btn-outline';
       const update = () => { confirm.disabled = !verified || !prepared; };
       const retryPreparation = () => {
         // No previous comparison or preparation proof authorizes confirmation.
-        comparison.replaceChildren(); review.hidden = false; final.hidden = true;
+        comparison.replaceChildren(); review.hidden = false; final.hidden = true; cloudNotice.hidden = true; cloudNotice.textContent = '';
         prepare.disabled = false; prepare.hidden = false; confirm.hidden = true; confirm.disabled = true;
       };
       prepare.onclick = () => task('Блокируем редактирование и подтверждаем сохранения…', async () => {
         checkArchive(); if (!verified) throw Error('Повторно открой исходный ZIP');
         const current = await replacement.prepare(); checkArchive(); compare(current); prepared = true; prepare.disabled = true; prepare.hidden = true; confirm.hidden = false; review.hidden = true; final.hidden = false;
+        const cov = replacement.cloudCoverage?.();
+        if (cov?.hasCloudData || cov?.workspaceConfigured) {
+          cloudNotice.hidden = false;
+          cloudNotice.textContent = 'Локальный кэш и привязки Google Drive будут очищены (файлы в Google Drive останутся нетронутыми). Страховочный ZIP v1 сохраняет только локальные данные, без облачных черновиков и истории ревизий Drive.';
+        } else {
+          cloudNotice.hidden = true;
+          cloudNotice.textContent = '';
+        }
         status.textContent = 'Замена подготовлена. Можно скачать копию текущих данных или перейти к финальному подтверждению.'; update();
       }, { retryPreparation });
       safety.onclick = () => task('Упаковываем копию контрольного снимка…', async () => {
-        checkArchive(); await replacement.downloadSafety(); checkArchive();
-        status.textContent = 'ZIP подготовлен и передан браузеру для скачивания. Сохрани файл самостоятельно и проверь загрузки: браузер может отменить или заблокировать скачивание.'; update();
+        checkArchive();
+        const pre = preflightBackup
+          ? await preflightBackup({ mode: 'safety', preparedCoverage: replacement.cloudCoverage?.(), entryPoint: 'replace-safety' })
+          : { ok: true };
+        if (pre && pre.ok === false) {
+          status.textContent = pre.reason || 'Скачивание страховочной копии отменено.';
+          update();
+          return;
+        }
+        await replacement.downloadSafety({ extensions: pre?.manifestExtension || {} }); checkArchive();
+        status.textContent = pre?.partial
+          ? (pre.summary || 'Создан неполный локальный страховочный ZIP (без облачных данных и истории Drive).')
+          : 'ZIP подготовлен и передан браузеру для скачивания. Сохрани файл самостоятельно и проверь загрузки: браузер может отменить или заблокировать скачивание.';
+        update();
       }, { optional: true });
       body.onchange = event => {
         if (busy) return;
@@ -394,16 +415,18 @@ export function installBackupUI({ snapshot, restore, restoreSelective, download,
       const selected = body.querySelector('[name=zipScope]:checked')?.value === 'selected';
       const ids = selected ? [...body.querySelectorAll('[data-zip-project]:checked')].map(x => x.dataset.zipProject) : null;
       await task('Подтверждаем сохранения и готовим ZIP…', async () => {
-        const pre = preflightBackup ? await preflightBackup({ selectedIds: ids }) : { ok: true };
+        const pre = preflightBackup ? await preflightBackup({ selectedIds: ids, recipients: [], entryPoint: 'local-zip' }) : { ok: true };
         if (pre && pre.ok === false) {
           status.textContent = pre.reason || 'Создание ZIP отменено.';
           return;
         }
-        const data = await snapshot(); const preferences = readPreferences(localStorage);
-        const result = await createBackup(data, { selectedIds: ids, preferences });
+        const data = await snapshot();
+        await pre?.verifySnapshot?.(data);
+        const preferences = readPreferences(localStorage);
+        const result = await createBackup(data, { selectedIds: ids, preferences, extensions: pre?.manifestExtension || {} });
         download(new Blob([result.bytes], { type: 'application/zip' }), result.filename);
         status.textContent = pre?.partial
-          ? `Создан неполный локальный ZIP (не включены нескачанные облачные ресурсы: ${pre.missingResources || 0}, шрифты: ${pre.missingFonts || 0}).`
+          ? (pre.summary || `Создан неполный локальный ZIP (не включены нескачанные облачные ресурсы: ${pre.missingResources || 0}, шрифты: ${pre.missingFonts || 0}).`)
           : 'ZIP подготовлен и передан браузеру для скачивания. Сохрани файл самостоятельно и проверь загрузки: браузер может отменить или заблокировать скачивание.';
       });
     } else if (mode === 'restore' && verified && body.querySelector('[name=zipRestoreMode]:checked')?.value === 'replace') {

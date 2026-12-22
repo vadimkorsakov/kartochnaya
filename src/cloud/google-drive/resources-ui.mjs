@@ -2,6 +2,7 @@ import { icon, node, when } from './library-view.mjs';
 import { advice } from './library-feedback.mjs';
 import { buildUnifiedResourceView, compareManualOrder, computeManualReorderUpdates, wouldCreateFolderCycle } from './resource-metadata.mjs';
 import { decodeDataUrl, readDedupStats } from './asset-blobs.mjs';
+import { createBackupPreflight } from './backup-preflight.mjs';
 
 const $ = s => document.querySelector(s);
 
@@ -55,7 +56,7 @@ const weightLabel = (weight, style = 'normal') => {
   return (labels[Number(weight)] || String(weight)) + (style === 'italic' ? ' Italic' : '');
 };
 
-export function createResourcesUI({ host, sync, multi, editor, menu, button, grid, search, sort, filter, update }) {
+export function createResourcesUI({ host, sync, manager, multi, editor, menu, button, grid, search, sort, filter, update }) {
   const thumbUrls = new Map();
   const thumbPending = new Map();
   const thumbFailures = new Map();
@@ -2205,50 +2206,13 @@ export function createResourcesUI({ host, sync, multi, editor, menu, button, gri
     },
   };
 
-  async function preflightBackup({ selectedIds = null } = {}) {
-    const ctx = sync.context;
-    if (!ctx) return { ok: true };
-    const targetProjectIds = selectedIds ? new Set(selectedIds) : new Set(sync.projects().map(p => p.id));
-    const missingResources = [];
-    for (const pid of targetProjectIds) {
-      const view = projectView(pid);
-      for (const r of view.resources) {
-        if (r.cloud && !r.local) missingResources.push({ projectId: pid, resource: r });
-      }
-    }
-    const missingFonts = sync.fonts.listUnifiedFonts().filter(f => f.cloud && !f.local);
-    if (!missingResources.length && !missingFonts.length) return { ok: true };
-
-    const mr = missingResources.length;
-    const mf = missingFonts.length;
-    if (sync.online) {
-      const downloadFirst = confirm(
-        `В выбранную резервную копию входят нескачанные облачные данные (ресурсов: ${mr}, шрифтов: ${mf}).\n` +
-        `Нажми «OK», чтобы скачать их на устройство перед созданием полного ZIP.\n` +
-        `Нажми «Отмена», чтобы выбрать неполную локальную копию или прервать.`,
-      );
-      if (downloadFirst) {
-        for (const { projectId, resource } of missingResources) {
-          await sync.resources.ensureResourceData(projectId, resource.id, { materializeLocal: true });
-        }
-        for (const font of missingFonts) {
-          const { record } = await sync.fonts.ensureFontLoaded(font.id);
-          await host.persistCloudFontLocally?.(record);
-        }
-        return { ok: true };
-      }
-    }
-
-    const partial = confirm(
-      `Создать НЕПОЛНУЮ локальную резервную копию?\n` +
-      `Не будут включены нескачанные облачные данные: ресурсов ${mr}, шрифтов ${mf}.` +
-      (!sync.online ? '\n(Нет подключения к Google Drive для их скачивания.)' : ''),
-    );
-    if (!partial) {
-      return { ok: false, reason: `Резервное копирование отменено: отсутствуют облачные ресурсы (${mr}) и шрифты (${mf}).` };
-    }
-    return { ok: true, partial: true, missingResources: mr, missingFonts: mf };
-  }
+  const preflightBackup = createBackupPreflight({
+    getDb: () => host.db(),
+    sync,
+    host,
+    manager,
+    projectView,
+  });
 
   return { resourcesUI, fontsUI, preflightBackup };
 }

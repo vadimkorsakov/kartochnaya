@@ -3,11 +3,13 @@ import { createBackup, readBackup, sha256, FORMAT } from './archive.mjs';
 // Capability shared by the two upload clients. No additional ZIP buffer is made.
 const verified = new WeakMap();
 export const preparedDigest = backup => verified.get(backup);
-export async function prepareWorkspaceBackup({ snapshot, preferences, preparing = () => {}, create = createBackup, read = readBackup }) {
+export async function prepareWorkspaceBackup({ snapshot, preferences, extensions = {}, preparing = () => {}, create = createBackup, read = readBackup }) {
   preparing('Подтверждаем сохранения IndexedDB и читаем согласованный снимок…');
   let data = await snapshot();
   preparing('Сохранения подтверждены. Создаём один полный ZIP…');
-  const backup = await create(data, { preferences: preferences() });
+  const resolvedExtensions = typeof extensions === 'function' ? extensions() : extensions;
+  const hasExt = resolvedExtensions && Object.keys(resolvedExtensions).length > 0;
+  const backup = await create(data, hasExt ? { preferences: preferences(), extensions: resolvedExtensions } : { preferences: preferences() });
   data = null;
   preparing('Проверяем ZIP: CRC, SHA-256, manifest и связи…');
   const result = await read(backup.bytes);

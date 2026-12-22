@@ -68,9 +68,19 @@ test('C3: v3 open tab blocks upgrade, retry preserves all records including pers
   const sentinel = {clientId:'client',accountId:'user',projectId:'demo',docId:'doc',revisionId:'rev',thumbFileId:'file',sha256:'sha'};
   for (const name of stores) await put(db,name,sentinel);
   const zip = await createBackup({projects:[{id:'new'}],docs:[],fonts:[],settings:[]});
-  await replaceWorkspace(db,zip.bytes,before);
+  // C6.3-A GAP-2: selective restore still leaves cloud_* untouched; replaceWorkspace
+  // fails closed on unverified cloud_fonts and preserves every store.
+  await assert.rejects(replaceWorkspace(db,zip.bytes,before),{code:'cloud_blockers'});
+  assert.deepEqual(await readWorkspaceSnapshot(db),before);
+  for (const name of stores) assert.deepEqual(await read(db,name),[sentinel]);
   await executeSelectiveRestoreTransaction(db,{projects:[{id:'copy'}],generateId:crypto.randomUUID});
   for (const name of stores) assert.deepEqual(await read(db,name),[sentinel]);
+  // Once cloud_fonts is a verified recoverable cache entry, clean replace commits
+  // atomically and clears proven-recoverable cloud_* caches.
+  const verifiedFont = {clientId:'client',accountId:'user',sha256:'sha',fileId:'font-file',verified:true,bytes:new Uint8Array([1,2,3,4]),byteLength:4};
+  await put(db,'cloud_fonts',verifiedFont);
+  await replaceWorkspace(db,zip.bytes,await readWorkspaceSnapshot(db));
+  for (const name of stores) assert.deepEqual(await read(db,name),[]);
 });
 
 test('C3: interrupted plan resumes by ID, same folder names and other namespaces remain independent',async t => {
@@ -404,7 +414,9 @@ test('C4: second tab, pin, eviction, cold reopen, expired session and workspace 
   await assert.rejects(warm.send(repack));
   await warm.close();
   const zip = await createBackup({projects:[{id:'p'}],docs:[],fonts:[],settings:[]});
-  await replaceWorkspace(db,zip.bytes,await readWorkspaceSnapshot(db));
+  // C6.3-A GAP-2: replaceWorkspace blocks while an unsynced cloud draft exists,
+  // protecting the sole copy of offline edits.
+  await assert.rejects(replaceWorkspace(db,zip.bytes,await readWorkspaceSnapshot(db)),{code:'cloud_blockers'});
   await assert.rejects(copy().evict(base));
   const recovered = copy();
   assert.equal((await recovered.open(base)).doc.title,'Без связи');

@@ -86,8 +86,28 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
   }
   async function create(ids) {
     notice = '';
-    const results = await manager.createCopies(ids, { snapshot, preferences: () => readPreferences(localStorage) });
-    notice = results.every(r => r.saved) ? 'Выбранные загрузки подтверждены.' : 'Есть неподтверждённые загрузки. Проверь результат каждого аккаунта.';
+    const pre = libraryHost?.preflightBackup
+      ? await libraryHost.preflightBackup({
+          selectedIds: null,
+          recipients: ids.map(id => 'google:' + id),
+          entryPoint: 'google-drive',
+        })
+      : { ok: true };
+    if (pre && pre.ok === false) {
+      notice = pre.reason || 'Создание облачной копии отменено.';
+      render();
+      return;
+    }
+    const verifiedSnapshot = async () => {
+      const data = await snapshot();
+      await pre?.verifySnapshot?.(data);
+      return data;
+    };
+    const results = await manager.createCopies(ids, { snapshot: verifiedSnapshot, preferences: () => readPreferences(localStorage), extensions: pre?.manifestExtension || {} });
+    const base = results.every(r => r.saved)
+      ? 'Выбранные загрузки подтверждены.'
+      : 'Есть неподтверждённые загрузки. Проверь результат каждого аккаунта.';
+    notice = pre?.partial ? `${base} ${pre.summary || 'Создана неполная копия.'}` : base;
     render();
   }
   async function refresh(id) {

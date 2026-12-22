@@ -78,9 +78,10 @@ export function selectSnapshot(snapshot, selectedIds = null) {
   if (projects.length !== ids.size) fail('Список проектов изменился; повтори выбор');
   return { ...snapshot, projects, docs: snapshot.docs.filter(d => ids.has(d.projectId)) };
 }
-export async function createBackup(snapshot, { selectedIds = null, preferences = {}, appVersion = '0.45', now = new Date(), backupId = crypto.randomUUID() } = {}) {
+export async function createBackup(snapshot, { selectedIds = null, preferences = {}, appVersion = '0.45', now = new Date(), backupId = crypto.randomUUID(), extensions = {} } = {}) {
   const data = { ...selectSnapshot(snapshot, selectedIds), preferences };
   inspectData(data);
+  if (!object(extensions)) fail('Некорректные метаданные extensions ZIP');
   const entries = {}, files = []; let total = 0;
   for (const path of DATA_PATHS) {
     const name = path.slice(5, -5), bytes = encoder.encode(JSON.stringify(data[name]));
@@ -93,7 +94,7 @@ export async function createBackup(snapshot, { selectedIds = null, preferences =
     scope: selectedIds === null ? 'workspace' : 'selected-projects', projectIds: data.projects.map(p => p.id),
     counts: Object.fromEntries([...STORES, 'preferences'].map(k => [k, Array.isArray(data[k]) ? data[k].length : Object.keys(data[k]).length])),
     globals: { fonts: 'included', settings: 'included-not-restored', preferences: 'included-not-restored', shapeCatalog: 'included-in-settings-or-preferences-not-restored' },
-    requiredFeatures: [], extensions: {}, files,
+    requiredFeatures: [], extensions, files,
   };
   entries['manifest.json'] = encoder.encode(JSON.stringify(manifest));
   // STORE avoids recompressing already encoded images, works offline and keeps

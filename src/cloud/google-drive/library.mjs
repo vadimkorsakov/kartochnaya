@@ -1,11 +1,11 @@
 import { listProjectMetadata, readProjectMetadata, publishProjectMetadata, mergeProjectMetadata } from './project-metadata.mjs';
 import { changeStorage, discardUnstartedRemoval, inspectIncompleteRemoval, reconfirmRemoval, removals } from './lifecycle.mjs';
-import { bootstrapChanges, readSyncCheckpoint, syncChanges } from './changes-sync.mjs';
+import { bootstrapChanges, clearBlobReconcileIntent, markBlobReconcileIntent, readSyncCheckpoint, syncChanges } from './changes-sync.mjs';
 import { runStoreRequest, runStoreTransaction } from '../../storage/indexeddb.mjs';
 import { DEFAULT_LIMITS, unpackDocumentPackage, validateImage } from '../package.mjs';
 import { sha256Hex } from '../../exchange/sha256.mjs';
 import { workingCopy, workingStates } from './working-copy.mjs';
-import { verifyAssetBlobOnDrive, verifyFontBlobOnDrive } from './asset-blobs.mjs';
+import { assetBlobMetaKey, reconcileSharedBlobIndexes, verifyAssetBlobOnDrive, verifyFontBlobOnDrive } from './asset-blobs.mjs';
 import { generateIds } from './transport.mjs';
 import { loadRevision, loadThumbnail, reserveRevision, saveRevision, assertRevision } from './documents.mjs';
 import { listFolders, discoverProjects, ensureProject, scanCatalog, revisionKey, resolveHeads } from './catalog.mjs';
@@ -332,9 +332,13 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
       await runStoreTransaction(db, [docs], 'readwrite', access => {
         const table = access(docs);
         const key = [...prefix, ['blobs'], ['asset-blob', sha256], ''];
+        const metaKey = assetBlobMetaKey(scope, sha256);
         const req = table.get(key);
-        const allReq = table.getAll(range(prefix));
-        allReq.onsuccess = () => {
+        let targetDone = false;
+        let scanDone = false;
+        let blocked = false;
+        const finish = () => {
+          if (!targetDone || !scanDone || blocked) return;
           try {
             check();
             cancel?.throwIfAborted();
@@ -346,16 +350,44 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
             if (!v.verified || (expectedSize != null && bytes.byteLength !== expectedSize) || sha256Hex(bytes) !== sha256) {
               throw Object.assign(Error('Не удалось подтвердить кэш ресурса.'), { userMessage: true });
             }
-            for (const rec of allReq.result || []) {
-              if (Array.isArray(rec.docId) && rec.docId[0] === 'res-state' && rec.value?.meta?.assetSha === sha256 && !rec.value.meta.deleted) {
-                if (rec.value.pinned || rec.value.pending || rec.value.flight) {
-                  throw Object.assign(Error('Ресурс защищён или ещё синхронизируется.'), { userMessage: true });
-                }
-              }
-            }
             freed = bytes.byteLength;
             table.delete(key);
+            table.delete(metaKey);
           } catch (error) { failure = error; table.transaction.abort(); }
+        };
+        req.onsuccess = () => { targetDone = true; finish(); };
+
+        // Scan ONLY string-project res-state records via a key-only cursor that
+        // jumps past each project immediately (zero .kartodoc, history-cache,
+        // draft, outbox or unrelated asset-blob bytes ever loaded).
+        const projKeyRange = IDBKeyRange.bound([...prefix, ''], [...prefix, []], false, true);
+        const cursorReq = table.openKeyCursor(projKeyRange);
+        cursorReq.onsuccess = () => {
+          if (blocked) return;
+          const cursor = cursorReq.result;
+          if (!cursor) { scanDone = true; finish(); return; }
+          const projId = cursor.key[2];
+          if (typeof projId !== 'string') { scanDone = true; finish(); return; }
+          const resStateRange = IDBKeyRange.bound(
+            [...prefix, projId, ['res-state', ''], ''],
+            [...prefix, projId, ['res-state', []], []],
+            false,
+            true,
+          );
+          const stateReq = table.getAll(resStateRange);
+          stateReq.onsuccess = () => {
+            try {
+              for (const rec of stateReq.result || []) {
+                if (rec?.value?.meta?.assetSha === sha256 && !rec.value.meta.deleted) {
+                  if (rec.value.pinned || rec.value.pending || rec.value.flight) {
+                    blocked = true;
+                    throw Object.assign(Error('Ресурс защищён или ещё синхронизируется.'), { userMessage: true });
+                  }
+                }
+              }
+              cursor.continue([...prefix, projId + '\u0000', '', '']);
+            } catch (error) { failure = error; table.transaction.abort(); }
+          };
         };
       }).catch(error => { throw failure || error; });
       return true;
@@ -382,7 +414,9 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
         const req = fontsTable.get(key);
         const fontStatesReq = docsTable.getAll(IDBKeyRange.bound(
           [...prefix, ['fonts'], ['font-state', ''], ''],
-          [...prefix, ['fonts'], ['font-state', '\uffff'], '\uffff'],
+          [...prefix, ['fonts'], ['font-state', []], []],
+          false,
+          true,
         ));
         fontStatesReq.onsuccess = () => {
           try {
@@ -621,7 +655,11 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     inspectIncompleteRemoval:plan => inspectIncompleteRemoval({db,scope,remote,check,plan}),
     reconfirmRemoval:(plan,expectedExtraIds) => reconfirmRemoval({db,scope,remote,check,plan,expectedExtraIds}),
     ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
-    source, historySource, evictHistoryCache, evictAssetBlob, evictCloudFont, withHistoryLease, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies };
+    source, historySource, evictHistoryCache, evictAssetBlob, evictCloudFont, withHistoryLease, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies,
+    reconcileBlobs:({assets = true, fonts = true, forceRefreshRoots = false, cancel} = {}) =>
+      remote(op => reconcileSharedBlobIndexes(op, db, scope, {assets, fonts, forceRefreshRoots}), cancel),
+    clearBlobReconcileIntent:(opts, cancel) => clearBlobReconcileIntent(db, prefix, opts, combine(cancel)),
+    markBlobReconcileIntent:(opts, cancel) => markBlobReconcileIntent(db, prefix, opts, combine(cancel)) };
   library.syncChanges = cancel => syncChanges({db,prefix,remote,check,signal:combine(cancel),library});
   library.fullSync = cancel => bootstrapChanges({db,prefix,remote,check,signal:combine(cancel),library});
   library.syncCheckpoint = () => readSyncCheckpoint(db,prefix,signal);

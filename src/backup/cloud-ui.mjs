@@ -17,8 +17,18 @@ export function installCloudBackupUI({ snapshot, download, assertAvailable, pref
   const pageSize = matchMedia('(max-width:760px)').matches ? 1 : 3;
   const recipientPages = pager(find('cloudRecipients'), { size: pageSize, label: 'Получатели резервной копии' });
   const resultPages = pager(find('cloudResultRows'), { size: pageSize, label: 'Результаты загрузки' });
-  let closing = false, saveNotice = '';
-  const coordinator = createCloudCoordinator({ snapshot, preferences: () => readPreferences(localStorage), providers, assertAvailable, changed: render });
+  let closing = false, saveNotice = '', pendingVerifySnapshot = null;
+  const coordinator = createCloudCoordinator({
+    snapshot: async () => {
+      const data = await snapshot();
+      await pendingVerifySnapshot?.(data);
+      return data;
+    },
+    preferences: () => readPreferences(localStorage),
+    providers,
+    assertAvailable,
+    changed: render,
+  });
   function render() {
     const v = coordinator.view(), started = v.busy || !!v.archive || v.results.length > 0;
     find('cloudSelection').hidden = started; find('cloudResults').hidden = !started;
@@ -54,15 +64,22 @@ export function installCloudBackupUI({ snapshot, download, assertAvailable, pref
   };
   find('cloudStart').onclick = async () => {
     saveNotice = '';
+    const recipients = [...find('cloudRecipients').querySelectorAll('input:checked')].map(c => c.value);
     try {
-      const pre = preflightBackup ? await preflightBackup({ selectedIds: null }) : { ok: true };
+      const pre = preflightBackup ? await preflightBackup({ selectedIds: null, recipients, entryPoint: 'cloud-dialog' }) : { ok: true };
       if (pre && pre.ok === false) {
         find('cloudStatus').textContent = pre.reason || 'Создание резервной копии отменено.';
         return;
       }
-      await coordinator.run([...find('cloudRecipients').querySelectorAll('input:checked')].map(c => c.value));
-      if (pre?.partial) {
-        saveNotice = `Неполная локальная копия (без нескачанных облачных ресурсов: ${pre.missingResources || 0}, шрифтов: ${pre.missingFonts || 0}).`;
+      pendingVerifySnapshot = pre?.verifySnapshot || null;
+      let resultView;
+      try {
+        resultView = await coordinator.run(recipients, { extensions: pre?.manifestExtension || {} });
+      } finally {
+        pendingVerifySnapshot = null;
+      }
+      if (pre?.partial && resultView?.archive) {
+        saveNotice = pre.summary || `Неполная локальная копия (без нескачанных облачных ресурсов: ${pre.missingResources || 0}, шрифтов: ${pre.missingFonts || 0}).`;
         render();
       }
     }

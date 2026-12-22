@@ -59,6 +59,8 @@ export function filterBatchDocuments(
 
     const archiveState = getDocumentArchiveState(history, doc.projectId, doc.documentId, {
       updatedAt: doc.updatedAt,
+      sourceRevisionId: doc.cloudRevisionId || null,
+      sourceSha256: doc.sourceSha256 || null,
     });
 
     if (mode === FILTER_MODES.NEW_AND_CHANGED) {

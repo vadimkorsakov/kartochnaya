@@ -5009,48 +5009,123 @@ const figmaSystemFonts={families:()=>systemFonts.families(),resolveFace:(...args
 const figmaContext=()=>({db:app.db,projectId:app.currentProjectId,doc:app.doc,tab:documentTabSession.activeId,home:homeVisible()});
 const exchangeStyleKey=({family,weight,style})=>JSON.stringify([family,String(weight==='normal'?400:weight==='bold'?700:weight),style]);
 
-async function buildFigmaPackage(signal, allSlides, source){
+async function buildFigmaPackage(signal, allSlides, source, options = {}){
  const snapshot={...source};
  const activeIndex=clamp(snapshot.activeSlideIndex??0,0,(snapshot.slides?.length||1)-1);
  // The active root is authoritative. Avoid cloning its stale saved mirror.
  if(snapshot.slides)snapshot.slides=snapshot.slides.map((slide,index)=>
   allSlides&&index!==activeIndex?slide:{id:slide.id,label:slide.label});
- const doc=mobileTextConfirmedDocument(snapshot),warnings=[],fontRecords=figmaFontRecords(),styles=new Map();
- const canvases=[[doc,'/document']];
- if(allSlides)doc.slides?.forEach((slide,index)=>{
-  if(index!==activeIndex)canvases.push([slide,'/document/slides/'+index]);
- });
- for(const [canvas,path] of canvases){
-  for(const [index,element] of (canvas.elements||[]).entries()){
-   if(element.type!=='text')continue;
-   if(element.autoFontSize&&supportsHorizontalTextLayout(element)&&!element.textPathId){
-    const sample=richTextEngine.displaySample(element);
-    canvas.elements[index]={...sample,autoFontSize:false,exchangeAutoFit:true};
+ const doc=mobileTextConfirmedDocument(snapshot),warnings=[],baseFontRecords=figmaFontRecords(),styles=new Map();
+ const extraRaw=Array.isArray(options?.extraFonts)?options.extraFonts:[];
+ const tempDocumentFaces=[];
+ const autoFitAliases=new Map();
+ const extraOriginalsByAlias=new Map();
+ let fontRecords=baseFontRecords;
+ let effectiveFontSet=document.fonts;
+ try{
+  if(extraRaw.length){
+   const slotKeyOf=f=>`${String(f.family||'').toLowerCase()}\u0000${String(f.weight==='normal'?400:f.weight==='bold'?700:(f.weight??400))}\u0000${f.style||'normal'}`;
+   const normalizedExtras=[];
+   const overriddenSlots=new Set();
+   const collidedKeys=new Set();
+   const virtualLoaded=[];
+   for(const raw of extraRaw){
+    const font=normaliseFont({...raw});
+    const buf=fontBuffer(font.data);
+    if(!buf||(isSystemFont(font.family)&&!embeddedFontPermitted(buf)))continue;
+    if(!font.exchangeStyle){
+     try{
+      const names=readFontMetadata(buf);
+      font.exchangeStyle=names.typographicSubfamily||names.subfamily;
+     }catch{}
+    }
+    const slotKey=slotKeyOf(font);
+    const weightStr=String(font.weight);
+    const styleStr=font.style||'normal';
+    const hasCollision=[...document.fonts].some(face=>
+     face.status==='loaded'&&
+     face.family.replaceAll('"','').toLowerCase()===font.family.toLowerCase()&&
+     face.weight===weightStr&&face.style===styleStr);
+    if(hasCollision){
+     const alias=`${font.family} · C7c ${Math.random().toString(36).slice(2,6)}`;
+     const face=new FontFace(alias,buf,{weight:weightStr,style:styleStr});
+     await face.load();
+     document.fonts.add(face);
+     tempDocumentFaces.push(face);
+     autoFitAliases.set(font.family.toLowerCase(),alias);
+     extraOriginalsByAlias.set(alias.toLowerCase(),font.family);
+     collidedKeys.add(slotKey);
+     virtualLoaded.push({status:'loaded',family:font.family,weight:weightStr,style:styleStr});
+    }else{
+     const face=new FontFace(font.family,buf,{weight:weightStr,style:styleStr});
+     await face.load();
+     document.fonts.add(face);
+     tempDocumentFaces.push(face);
+    }
+    if(signal.aborted)exchangeFail('operation.cancelled','');
+    overriddenSlots.add(slotKey);
+    normalizedExtras.push(font);
    }
-   for(const style of [resolveRichTextStyle(element),...richTextSpans(element).map(span=>span.style)]){
-    const face={family:style.fontFamily,weight:style.fontWeight,style:style.fontStyle};
-    styles.set(exchangeStyleKey(face),face);
+   if(normalizedExtras.length){
+    fontRecords=[...normalizedExtras,...baseFontRecords.filter(f=>!overriddenSlots.has(slotKeyOf(f)))];
+   }
+   if(collidedKeys.size){
+    const filtered=[...document.fonts].filter(face=>{
+     const k=`${face.family.replaceAll('"','').toLowerCase()}\u0000${face.weight}\u0000${face.style}`;
+     return !collidedKeys.has(k);
+    });
+    effectiveFontSet=[...filtered,...virtualLoaded];
    }
   }
-  if(canvas.rulers?.length)warnings.push({severity:'warning',code:'snapshot.rulers',path:path+'/rulers'});
-  if(canvas.palette?.length)warnings.push({severity:'warning',code:'snapshot.palette',path:path+'/palette'});
+  const canvases=[[doc,'/document']];
+  if(allSlides)doc.slides?.forEach((slide,index)=>{
+   if(index!==activeIndex)canvases.push([slide,'/document/slides/'+index]);
+  });
+  const swapFamilies=(el,map)=>{
+   const copy=clone(el);
+   const rep=f=>f&&map.get(f.toLowerCase())||f;
+   if(copy.fontFamily)copy.fontFamily=rep(copy.fontFamily);
+   if(Array.isArray(copy.textRuns))for(const run of copy.textRuns){
+    if(run?.style?.fontFamily)run.style.fontFamily=rep(run.style.fontFamily);
+   }
+   return copy;
+  };
+  for(const [canvas,path] of canvases){
+   for(const [index,element] of (canvas.elements||[]).entries()){
+    if(element.type!=='text')continue;
+    if(element.autoFontSize&&supportsHorizontalTextLayout(element)&&!element.textPathId){
+     const input=autoFitAliases.size?swapFamilies(element,autoFitAliases):element;
+     const sample=richTextEngine.displaySample(input);
+     const restored=extraOriginalsByAlias.size?swapFamilies(sample,extraOriginalsByAlias):sample;
+     canvas.elements[index]={...restored,autoFontSize:false,exchangeAutoFit:true};
+    }
+    for(const style of [resolveRichTextStyle(element),...richTextSpans(element).map(span=>span.style)]){
+     const face={family:style.fontFamily,weight:style.fontWeight,style:style.fontStyle};
+     styles.set(exchangeStyleKey(face),face);
+    }
+   }
+   if(canvas.rulers?.length)warnings.push({severity:'warning',code:'snapshot.rulers',path:path+'/rulers'});
+   if(canvas.palette?.length)warnings.push({severity:'warning',code:'snapshot.palette',path:path+'/palette'});
+  }
+  const catalog=createBrowserExchangeFonts(fontRecords,effectiveFontSet,figmaSystemFonts),faces=new Map();
+  await Promise.all([...styles].map(async ([key,style])=>{faces.set(key,await catalog.nativeFace(style))}));
+  if(signal.aborted)exchangeFail('operation.cancelled','');
+  const result=await encodeKartochnayaSnapshotWithImages({format:'kartochnaya-v1',document:doc,fonts:fontRecords},{
+   allSlides,createdAt:new Date().toISOString(),validatePixels:validateBrowserRaster,transcodeWebP:transcodeBrowserWebP,signal,
+   strictFontFaces:true,resolveFontFace:face=>faces.get(exchangeStyleKey(face)),
+  });
+  const diagnostics=[...result.diagnostics,...warnings].map(entry=>{
+   const match=/^\/document(?:\/slides\/(\d+))?\/elements\/(\d+)(?:\/|$)/.exec(entry.path);
+   if(!match)return entry;
+   const [,slide,index]=match,canvas=slide===undefined?doc:doc.slides?.[slide];
+   const name=canvas?.elements?.[index]?.name;
+   return {...entry,layerType:canvas?.elements?.[index]?.type,
+    layerName:typeof name==='string'&&name.trim()?name.slice(0,320):'Слой '+(Number(index)+1)};
+  });
+  return {...result,diagnostics,name:exchangeDownloadName(doc.title,'kartofx')};
+ }finally{
+  for(const face of tempDocumentFaces)document.fonts.delete(face);
  }
- const catalog=createBrowserExchangeFonts(fontRecords,document.fonts,figmaSystemFonts),faces=new Map();
- await Promise.all([...styles].map(async ([key,style])=>{faces.set(key,await catalog.nativeFace(style))}));
- if(signal.aborted)exchangeFail('operation.cancelled','');
- const result=await encodeKartochnayaSnapshotWithImages({format:'kartochnaya-v1',document:doc,fonts:fontRecords},{
-  allSlides,createdAt:new Date().toISOString(),validatePixels:validateBrowserRaster,transcodeWebP:transcodeBrowserWebP,signal,
-  strictFontFaces:true,resolveFontFace:face=>faces.get(exchangeStyleKey(face)),
- });
- const diagnostics=[...result.diagnostics,...warnings].map(entry=>{
-  const match=/^\/document(?:\/slides\/(\d+))?\/elements\/(\d+)(?:\/|$)/.exec(entry.path);
-  if(!match)return entry;
-  const [,slide,index]=match,canvas=slide===undefined?doc:doc.slides?.[slide];
-  const name=canvas?.elements?.[index]?.name;
-  return {...entry,layerType:canvas?.elements?.[index]?.type,
-   layerName:typeof name==='string'&&name.trim()?name.slice(0,320):'Слой '+(Number(index)+1)};
- });
- return {...result,diagnostics,name:exchangeDownloadName(doc.title,'kartofx')};
 }
 
 async function saveFigmaDocuments(target,documents,initial,signal,begin){
@@ -5101,6 +5176,7 @@ async function saveFigmaDocuments(target,documents,initial,signal,begin){
 
 const figmaExchange=installFigmaExchange({
  getProjects:availableProjects, getFonts:figmaFontRecords, getProjectId:()=>app.currentProjectId,
+ getCloudSync:()=>cloudLibraryHost.storage||null,
  systemFonts:figmaSystemFonts,
  getContext:figmaContext, getReservedIds:()=>[...app.docs,...documentTabSession.tabs.map(tab=>tab.doc)].flatMap(canvasGraphIds),
  canImport:()=>!projectImportBlocked(),

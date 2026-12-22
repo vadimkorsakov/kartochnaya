@@ -648,13 +648,19 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     });
     check();
   }
+  async function scanDocument(projectId, onlyDoc, cancel) {
+    const result = await remote(op => scanCatalog(op, projectId, onlyDoc), cancel);
+    resolveHeads(result.rows);
+    return result;
+  }
+
   const library = { historicalTitle, titleOperation:remote, connected, foreignProjects, exportSource, materializeProject, editMetadata, syncMetadata,
     removals:() => removals(db,clientId,accountId),
     changeStorage:options => changeStorage({...options,db,scope,remote,check,limits,verifyImage}),
     discardUnstartedRemoval:plan => discardUnstartedRemoval({db,scope,remote,check,plan}),
     inspectIncompleteRemoval:plan => inspectIncompleteRemoval({db,scope,remote,check,plan}),
     reconfirmRemoval:(plan,expectedExtraIds) => reconfirmRemoval({db,scope,remote,check,plan,expectedExtraIds}),
-    ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, readCatalog:projectId => withCacheState(projectId), status,
+    ensureLocalProject, states:id => workingStates(db,[...prefix,id],signal), listProjects, cachedProjects, createProject, listDocuments, scanDocument, readCatalog:projectId => withCacheState(projectId), status,
     source, historySource, evictHistoryCache, evictAssetBlob, evictCloudFont, withHistoryLease, thumbnail, copy, dependencies:async (...args) => (await source(...args)).dependencies,
     reconcileBlobs:({assets = true, fonts = true, forceRefreshRoots = false, cancel} = {}) =>
       remote(op => reconcileSharedBlobIndexes(op, db, scope, {assets, fonts, forceRefreshRoots}), cancel),

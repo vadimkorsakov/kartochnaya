@@ -420,6 +420,10 @@ export function installFigmaBatchExport({
   const runBtn = byId('figmaBatchRunBtn');
 
   let session = null;
+  let dialogGeneration = 0;
+  let sourceGeneration = 0;
+  let projectGeneration = 0;
+  let reportOpGeneration = 0;
   let activeSourceKind = 'local';
   let activeSource = localSource;
   let cloudBinding = null;
@@ -437,6 +441,34 @@ export function installFigmaBatchExport({
 
   const isOpen = () => Boolean(session) && dialog.open;
 
+  function captureUiContext({ projectId = projectSelect.value || '' } = {}) {
+    return Object.freeze({
+      session,
+      dialogGeneration,
+      sourceGeneration,
+      projectGeneration,
+      sourceKind: activeSourceKind,
+      source: activeSource,
+      historyKey: activeHistoryKey,
+      projectId,
+      binding: cloudBinding,
+    });
+  }
+
+  function isUiContextCurrent(token, { checkProject = true } = {}) {
+    if (!token || !session || session !== token.session) return false;
+    if (dialogGeneration !== token.dialogGeneration) return false;
+    if (sourceGeneration !== token.sourceGeneration) return false;
+    if (activeSourceKind !== token.sourceKind || activeSource !== token.source || activeHistoryKey !== token.historyKey) {
+      return false;
+    }
+    if (token.sourceKind === 'cloud' && cloudBinding !== token.binding) return false;
+    if (checkProject && (projectGeneration !== token.projectGeneration || (projectSelect.value || '') !== token.projectId)) {
+      return false;
+    }
+    return true;
+  }
+
   function resolveCloudSync() {
     return typeof getCloudSync === 'function' ? getCloudSync() : null;
   }
@@ -450,6 +482,9 @@ export function installFigmaBatchExport({
 
   function handleCloudContextInvalidated(reason = 'Облачный аккаунт Google Drive изменился или был отключён. Операция остановлена.') {
     if (!session || activeSourceKind !== 'cloud') return;
+    sourceGeneration++;
+    projectGeneration++;
+    reportOpGeneration++;
     session.loadController?.abort();
     session.runController?.abort();
     releaseMemoryBuffers();
@@ -464,6 +499,7 @@ export function installFigmaBatchExport({
     cloudBinding = null;
     cloudStatusEl.textContent = reason;
     refreshCloudBtn.disabled = true;
+    continueReadyBtn.disabled = false;
     setPhase('select');
     renderFilteredList();
     setStatus(reason);
@@ -603,8 +639,12 @@ export function installFigmaBatchExport({
       main.append(el('div', { className: 'fb-item-title' }, doc.title));
 
       const metaRow = el('div', { className: 'fb-item-meta' });
-      const typeLabel = doc.kind === 'card' ? 'Карточка' : 'Шаблон';
-      const slidesLabel = doc.isSeries ? `Серия · ${doc.slideCount} холстов` : `1 холст · ${doc.width} × ${doc.height}`;
+      const typeLabel = doc.kind === 'card' ? 'Карточка' : doc.kind === 'template' ? 'Шаблон' : 'Неизвестный тип';
+      const slidesLabel = doc.slideCount === null || doc.slideCount === undefined
+        ? 'число холстов неизвестно'
+        : doc.isSeries
+          ? `Серия · ${doc.slideCount} холстов`
+          : (doc.width > 0 && doc.height > 0 ? `1 холст · ${doc.width} × ${doc.height}` : '1 холст · размер неизвестен');
       metaRow.append(
         el('span', { className: 'fb-badge' }, `${typeLabel} · ${slidesLabel}`),
         el('span', {}, `Создан: ${formatDateRu(doc.createdAt)}`),
@@ -639,29 +679,32 @@ export function installFigmaBatchExport({
     updateCounterAndButtons();
   }
 
-  async function loadProjectDocuments(projectId, { refresh = false } = {}) {
+  async function loadProjectDocuments(projectId, { refresh = false, sourceToken = null } = {}) {
     if (!session || !projectId) return;
-    session.loadController?.abort();
+    if (sourceToken && !isUiContextCurrent(sourceToken, { checkProject: false })) return;
+    const opSession = session;
+    projectGeneration++;
+    reportOpGeneration++;
+    opSession.loadController?.abort();
     const loadController = new AbortController();
     const onParentAbort = () => loadController.abort();
-    session.controller.signal.addEventListener('abort', onParentAbort, { once: true });
-    session.loadController = loadController;
-    const expectedSource = activeSource;
-    const expectedHistoryKey = activeHistoryKey;
+    opSession.controller.signal.addEventListener('abort', onParentAbort, { once: true });
+    opSession.loadController = loadController;
+    const loadToken = captureUiContext({ projectId });
 
     setPhase('loading');
-    setStatus(activeSourceKind === 'cloud'
+    setStatus(loadToken.sourceKind === 'cloud'
       ? (refresh ? 'Обновляем каталог облачного проекта…' : 'Читаем облачный каталог проекта…')
       : 'Читаем сохранённые документы проекта…');
     listEl.replaceChildren(el('li', { className: 'fb-empty' }, 'Загрузка списка документов…'));
     selectedIds = new Set();
     lastRetryIds = [];
     try {
-      const docs = await expectedSource.listDocuments(projectId, { signal: loadController.signal, refresh });
-      if (!session || loadController.signal.aborted || expectedSource !== activeSource) return;
+      const docs = await loadToken.source.listDocuments(projectId, { signal: loadController.signal, refresh });
+      if (!isUiContextCurrent(loadToken, { checkProject: true }) || loadController.signal.aborted) return;
       assertActiveCloudBinding({ allowOfflineTransition: true });
       projectDocs = docs;
-      history = loadBatchHistory(undefined, expectedHistoryKey);
+      history = loadBatchHistory(undefined, loadToken.historyKey);
       setPhase('select');
       renderFilteredList();
       if (modeSelect.value === FILTER_MODES.NEW_AND_CHANGED) {
@@ -670,11 +713,11 @@ export function installFigmaBatchExport({
         }
         renderFilteredList();
       }
-      setStatus(activeSourceKind === 'cloud'
+      setStatus(loadToken.sourceKind === 'cloud'
         ? `Загружено облачных документов: ${projectDocs.length}.`
         : `Загружено сохранённых документов: ${projectDocs.length}.`);
     } catch (error) {
-      if (!session || loadController.signal.aborted || expectedSource !== activeSource) return;
+      if (!isUiContextCurrent(loadToken, { checkProject: true }) || loadController.signal.aborted) return;
       if (error?.code === 'source.account-changed' || error?.code === 'source.session-changed') {
         handleCloudContextInvalidated(error.message);
         return;
@@ -685,17 +728,44 @@ export function installFigmaBatchExport({
       renderFilteredList();
       setStatus(error?.message || 'Не удалось прочитать документы проекта.');
     } finally {
-      session?.controller.signal.removeEventListener('abort', onParentAbort);
-      if (session?.loadController === loadController) session.loadController = null;
+      opSession.controller.signal.removeEventListener('abort', onParentAbort);
+      if (session === opSession && session.loadController === loadController) session.loadController = null;
     }
   }
 
-  function finalizeParts(project, readyItems, failedSkippedCount = 0, deferredItems = [], memoryBudgetBytes = resolveBatchMemoryBudget()) {
+  async function finalizeParts(opToken, project, readyItems, failedSkippedCount = 0, deferredItems = [], memoryBudgetBytes = resolveBatchMemoryBudget()) {
+    if (!isUiContextCurrent(opToken, { checkProject: true })) {
+      releasePreparedItems(readyItems);
+      return;
+    }
+    let verifyController = null;
+    let onParentAbort = null;
     try {
-      assertActiveCloudBinding({ allowOfflineTransition: false });
-      const expectedHistoryKey = activeHistoryKey;
-      const expectedBinding = cloudBinding;
-      const expectedSourceKind = activeSourceKind;
+      if (opToken.sourceKind === 'cloud') {
+        assertCloudBinding(resolveCloudSync(), opToken.binding, { allowOfflineTransition: false });
+        if (typeof opToken.source?.verifyDocumentsUnchanged === 'function' && readyItems.length > 0) {
+          verifyController = new AbortController();
+          onParentAbort = () => verifyController.abort();
+          opToken.session.controller.signal.addEventListener('abort', onParentAbort, { once: true });
+          continueReadyBtn.disabled = true;
+          setStatus('Проверяем актуальность облачных ревизий…');
+          await opToken.source.verifyDocumentsUnchanged(
+            project.id,
+            readyItems.map(item => ({
+              documentId: item.documentId,
+              cloudRevisionId: item.sourceRevisionId,
+              sourceSha256: item.sourceSha256,
+              epoch: item.sourceEpoch ?? '',
+            })),
+            { signal: verifyController.signal },
+          );
+          if (!isUiContextCurrent(opToken, { checkProject: true })) {
+            releasePreparedItems(readyItems);
+            return;
+          }
+        }
+        assertCloudBinding(resolveCloudSync(), opToken.binding, { allowOfflineTransition: false });
+      }
       const timeZone = detectUserTimeZone();
       const { parts } = assembleBatchParts({
         project,
@@ -704,15 +774,22 @@ export function installFigmaBatchExport({
         timeZone,
         releaseInputs: true,
       });
-      assertActiveCloudBinding({ allowOfflineTransition: false });
+      if (!isUiContextCurrent(opToken, { checkProject: true })) {
+        releaseAssembledParts(parts);
+        return;
+      }
+      if (opToken.sourceKind === 'cloud') {
+        assertCloudBinding(resolveCloudSync(), opToken.binding, { allowOfflineTransition: false });
+      }
       generatedParts = parts;
       deferredDocIds = deferredItems.map(d => d.documentId);
 
+      let nextHistory = loadBatchHistory(undefined, opToken.historyKey);
       for (const part of parts) {
-        history = recordBuiltJob(history, {
+        nextHistory = recordBuiltJob(nextHistory, {
           jobId: part.jobId,
           projectId: project.id,
-          ...(expectedSourceKind === 'cloud' ? { archiveProjectId: part.archiveProjectId, sourceKind: 'cloud' } : { sourceKind: 'local' }),
+          ...(opToken.sourceKind === 'cloud' ? { archiveProjectId: part.archiveProjectId, sourceKind: 'cloud' } : { sourceKind: 'local' }),
           projectName: project.name,
           createdAt: part.manifest.createdAt,
           groupingMode: groupingSelect.value,
@@ -730,13 +807,14 @@ export function installFigmaBatchExport({
             contentFingerprint: doc.contentFingerprint,
             ...(doc.sourceRevisionId ? { sourceRevisionId: doc.sourceRevisionId } : {}),
             ...(doc.sourceSha256 ? { sourceSha256: doc.sourceSha256 } : {}),
+            ...(doc.sourceEpoch !== undefined ? { sourceEpoch: doc.sourceEpoch } : {}),
             updatedAt: doc.updatedAt,
             partIndex: part.partIndex,
             diagnosticsSummary: (doc.diagnostics || []).map(d => d.code).slice(0, 3).join(', '),
           })),
         });
       }
-      history = saveBatchHistory(history, undefined, expectedHistoryKey);
+      history = saveBatchHistory(nextHistory, undefined, opToken.historyKey);
 
       partsListEl.replaceChildren();
       const warningEntries = [];
@@ -750,10 +828,10 @@ export function installFigmaBatchExport({
         );
         const dlBtn = el('button', { type: 'button', className: 'btn btn-primary' }, 'Скачать .kartobatch');
         dlBtn.onclick = () => {
-          if (!part.bytes) return;
-          if (expectedSourceKind === 'cloud') {
+          if (!part.bytes || !isUiContextCurrent(opToken, { checkProject: true })) return;
+          if (opToken.sourceKind === 'cloud') {
             try {
-              assertCloudBinding(resolveCloudSync(), expectedBinding, { allowOfflineTransition: true });
+              assertCloudBinding(resolveCloudSync(), opToken.binding, { allowOfflineTransition: true });
             } catch (err) {
               handleCloudContextInvalidated(err.message);
               return;
@@ -761,7 +839,8 @@ export function installFigmaBatchExport({
           }
           download(new Blob([part.bytes], { type: 'application/zip' }), part.fileName);
           part.bytes = null;
-          history = saveBatchHistory(markJobDownloaded(history, part.jobId), undefined, expectedHistoryKey);
+          const latestHistory = loadBatchHistory(undefined, opToken.historyKey);
+          history = saveBatchHistory(markJobDownloaded(latestHistory, part.jobId), undefined, opToken.historyKey);
           dlBtn.disabled = true;
           dlBtn.textContent = 'Скачано (память освобождена)';
           updateCounterAndButtons();
@@ -805,13 +884,20 @@ export function installFigmaBatchExport({
           ? `Готова группа: ${totalDocs} док. Осталось: ${deferredDocIds.length}.`
           : `Готово: ${parts.length} архив(ов) .kartobatch.`);
     } catch (error) {
+      releasePreparedItems(readyItems);
       releaseMemoryBuffers();
+      if (!isUiContextCurrent(opToken, { checkProject: true })) return;
       if (error?.code === 'source.account-changed' || error?.code === 'source.session-changed') {
         handleCloudContextInvalidated(error.message);
         return;
       }
       setPhase('select');
       setStatus(error?.detail || error?.message || 'Не удалось собрать архив .kartobatch.');
+    } finally {
+      if (onParentAbort) {
+        opToken.session.controller.signal.removeEventListener('abort', onParentAbort);
+      }
+      continueReadyBtn.disabled = false;
     }
   }
 
@@ -836,13 +922,12 @@ export function installFigmaBatchExport({
       }
     }
 
+    const opSession = session;
     const runController = new AbortController();
     const onParentAbort = () => runController.abort();
-    session.controller.signal.addEventListener('abort', onParentAbort, { once: true });
-    session.runController = runController;
-    const expectedSource = activeSource;
-    const expectedBinding = cloudBinding;
-    const expectedSourceKind = activeSourceKind;
+    opSession.controller.signal.addEventListener('abort', onParentAbort, { once: true });
+    opSession.runController = runController;
+    const runToken = captureUiContext({ projectId: project.id });
 
     setPhase('preparing');
     releaseMemoryBuffers();
@@ -851,18 +936,18 @@ export function installFigmaBatchExport({
 
     try {
       const prep = await prepareBatchDocuments({
-        source: expectedSource,
+        source: runToken.source,
         project,
         selectedDocs,
         createExport,
         timeZone: detectUserTimeZone(),
         signal: runController.signal,
-        assertSession: expectedSourceKind === 'cloud'
-          ? () => assertCloudBinding(resolveCloudSync(), expectedBinding, { signal: runController.signal, allowOfflineTransition: false })
+        assertSession: runToken.sourceKind === 'cloud'
+          ? () => assertCloudBinding(resolveCloudSync(), runToken.binding, { signal: runController.signal, allowOfflineTransition: false })
           : undefined,
         memoryBudgetBytes: resolveBatchMemoryBudget(),
         onProgress({ index, total, title }) {
-          if (!session || runController.signal.aborted) return;
+          if (!isUiContextCurrent(runToken, { checkProject: true }) || runController.signal.aborted) return;
           if (index < total) {
             setStatus(`Подготавливаем ${index + 1} / ${total}: ${title}…`, index, total);
           } else {
@@ -871,7 +956,7 @@ export function installFigmaBatchExport({
         },
       });
 
-      if (!session) {
+      if (!isUiContextCurrent(runToken, { checkProject: true })) {
         releasePreparedItems(prep.readyItems);
         return;
       }
@@ -888,13 +973,13 @@ export function installFigmaBatchExport({
       }
 
       if (prep.failedItems.length > 0) {
-        pendingPartial = { project, prep };
+        pendingPartial = { project, prep, token: runToken };
         partialListEl.replaceChildren();
         for (const item of prep.failedItems) {
           const reason = item.status === DOC_PREP_STATUS.OVERSIZED
             ? item.message
             : (item.diagnostics?.map(describeDiagnosticItem).join('; ') || item.message);
-          partialListEl.append(el('li', {}, `«${item.title}» (${item.slideCount} холст.): ${reason}`));
+          partialListEl.append(el('li', {}, `«${item.title}» (${item.slideCount ?? '?'} холст.): ${reason}`));
         }
         partialSummaryEl.textContent = prep.readyItems.length > 0
           ? `Ошибок: ${prep.failedItems.length}. Готовы к включению: ${prep.readyItems.length}. Невыгруженные документы не попадут в архив.`
@@ -906,33 +991,35 @@ export function installFigmaBatchExport({
         return;
       }
 
-      finalizeParts(project, prep.readyItems, 0, prep.deferredItems, prep.memoryBudgetBytes);
+      await finalizeParts(runToken, project, prep.readyItems, 0, prep.deferredItems, prep.memoryBudgetBytes);
     } finally {
-      session?.controller.signal.removeEventListener('abort', onParentAbort);
-      if (session) session.runController = null;
+      opSession.controller.signal.removeEventListener('abort', onParentAbort);
+      if (session === opSession && session.runController === runController) session.runController = null;
     }
   }
 
   async function handleReportFile(file) {
-    if (!file) return;
-    const expectedSourceKind = activeSourceKind;
-    const expectedHistoryKey = activeHistoryKey;
-    const expectedBinding = cloudBinding;
+    if (!file || !session) return;
+    const token = captureUiContext();
+    const opGen = ++reportOpGeneration;
+    const isCurrent = () => isUiContextCurrent(token, { checkProject: true }) && reportOpGeneration === opGen;
     try {
       const text = await file.text();
-      if (expectedSourceKind === 'cloud') {
-        assertCloudBinding(resolveCloudSync(), expectedBinding, { allowOfflineTransition: true });
+      if (!isCurrent()) return;
+      if (token.sourceKind === 'cloud') {
+        assertCloudBinding(resolveCloudSync(), token.binding, { allowOfflineTransition: true });
       }
-      history = loadBatchHistory(undefined, expectedHistoryKey);
-      const validationOpts = expectedSourceKind === 'cloud' && expectedBinding
-        ? { expectedSourceKind: 'cloud', expectedProjectPrefix: 'cloud:' + expectedBinding.scopeDigest + ':' }
+      const currentHistory = loadBatchHistory(undefined, token.historyKey);
+      const validationOpts = token.sourceKind === 'cloud' && token.binding
+        ? { expectedSourceKind: 'cloud', expectedProjectPrefix: 'cloud:' + token.binding.scopeDigest + ':' }
         : { expectedSourceKind: 'local' };
-      const validated = parseAndValidateFigmaReport(text, history, validationOpts);
-      const applied = applyFigmaBatchReport(history, validated);
-      if (expectedSourceKind === 'cloud') {
-        assertCloudBinding(resolveCloudSync(), expectedBinding, { allowOfflineTransition: true });
+      const validated = parseAndValidateFigmaReport(text, currentHistory, validationOpts);
+      const applied = applyFigmaBatchReport(currentHistory, validated);
+      if (!isCurrent()) return;
+      if (token.sourceKind === 'cloud') {
+        assertCloudBinding(resolveCloudSync(), token.binding, { allowOfflineTransition: true });
       }
-      history = saveBatchHistory(applied.history, undefined, expectedHistoryKey);
+      history = saveBatchHistory(applied.history, undefined, token.historyKey);
       lastRetryIds = applied.retryDocumentIds;
       const skippedExistingPart = applied.summary.skippedExisting > 0
         ? `, пропущено без обновления новой ревизии ${applied.summary.skippedExisting}`
@@ -944,6 +1031,7 @@ export function installFigmaBatchExport({
       setStatus(msg);
       renderFilteredList();
     } catch (error) {
+      if (!isCurrent()) return;
       if (error?.code === 'source.account-changed' || error?.code === 'source.session-changed') {
         handleCloudContextInvalidated(error.message);
         return;
@@ -956,8 +1044,12 @@ export function installFigmaBatchExport({
 
   async function activateSource(kind, { preferredProjectId, refresh = false } = {}) {
     if (!session) return;
-    session.loadController?.abort();
-    session.runController?.abort();
+    const opSession = session;
+    sourceGeneration++;
+    projectGeneration++;
+    reportOpGeneration++;
+    opSession.loadController?.abort();
+    opSession.runController?.abort();
     releaseMemoryBuffers();
     detachCloudAbortListener();
     deferredDocIds = [];
@@ -966,6 +1058,7 @@ export function installFigmaBatchExport({
     projectDocs = [];
     visibleItems = [];
     projects = [];
+    projectSelect.replaceChildren();
     reportStatusEl.textContent = '';
 
     activeSourceKind = kind === 'cloud' ? 'cloud' : 'local';
@@ -978,7 +1071,6 @@ export function installFigmaBatchExport({
         activeSource = localSource;
         activeHistoryKey = BATCH_HISTORY_STORAGE_KEY;
         updateSourceChrome();
-        projectSelect.replaceChildren();
         setPhase('select');
         renderFilteredList();
         setStatus('Нет активного облачного аккаунта Google Drive.');
@@ -1000,25 +1092,58 @@ export function installFigmaBatchExport({
     history = loadBatchHistory(undefined, activeHistoryKey);
     updateSourceChrome();
 
-    const expectedSource = activeSource;
+    const sourceToken = captureUiContext({ projectId: '' });
+    const loadController = new AbortController();
+    const onParentAbort = () => loadController.abort();
+    opSession.controller.signal.addEventListener('abort', onParentAbort, { once: true });
+    opSession.loadController = loadController;
+    setPhase('loading');
+    setStatus(sourceToken.sourceKind === 'cloud'
+      ? (refresh ? 'Обновляем список облачных проектов…' : 'Загружаем список облачных проектов…')
+      : 'Загружаем список проектов…');
+
+    let loadedProjects = [];
+    let listFailed = false;
     try {
-      projects = await expectedSource.listProjects({ signal: session.controller.signal, refresh });
+      loadedProjects = await sourceToken.source.listProjects({ signal: loadController.signal, refresh });
     } catch (error) {
-      if (!session || expectedSource !== activeSource) return;
+      if (!isUiContextCurrent(sourceToken, { checkProject: false })) return;
+      if (loadController.signal.aborted) {
+        setPhase('select');
+        renderFilteredList();
+        setStatus('Загрузка списка отменена.');
+        return;
+      }
       if (error?.code === 'source.account-changed' || error?.code === 'source.session-changed') {
         handleCloudContextInvalidated(error.message);
         return;
       }
-      projects = [];
+      listFailed = true;
       setStatus(error?.message || 'Не удалось получить список проектов.');
+    } finally {
+      opSession.controller.signal.removeEventListener('abort', onParentAbort);
+      if (session === opSession && session.loadController === loadController) session.loadController = null;
     }
-    if (!session || expectedSource !== activeSource) return;
+    if (!isUiContextCurrent(sourceToken, { checkProject: false })) return;
+    if (loadController.signal.aborted) {
+      setPhase('select');
+      renderFilteredList();
+      setStatus('Загрузка списка отменена.');
+      return;
+    }
+    if (listFailed) {
+      projects = [];
+      setPhase('select');
+      renderFilteredList();
+      return;
+    }
 
+    projects = loadedProjects;
     projectSelect.replaceChildren();
     for (const p of projects) {
       projectSelect.append(el('option', { value: p.id }, p.name));
     }
-    const homeSelectProject = activeSourceKind === 'local'
+    const homeSelectProject = sourceToken.sourceKind === 'local'
       ? document.getElementById('homeExportProject')?.value
       : '';
     const defaultId = preferredProjectId || homeSelectProject || getProjectId?.() || projects[0]?.id || '';
@@ -1027,12 +1152,12 @@ export function installFigmaBatchExport({
     }
 
     if (projectSelect.value) {
-      await loadProjectDocuments(projectSelect.value, { refresh });
+      await loadProjectDocuments(projectSelect.value, { refresh, sourceToken });
     } else {
       projectDocs = [];
       setPhase('select');
       renderFilteredList();
-      setStatus(activeSourceKind === 'cloud'
+      setStatus(sourceToken.sourceKind === 'cloud'
         ? 'Нет доступных облачных проектов для активного аккаунта.'
         : 'Нет доступных локальных проектов.');
     }
@@ -1040,6 +1165,10 @@ export function installFigmaBatchExport({
 
   function dismiss() {
     if (!session) return;
+    dialogGeneration++;
+    sourceGeneration++;
+    projectGeneration++;
+    reportOpGeneration++;
     session.loadController?.abort();
     session.runController?.abort();
     session.controller.abort();
@@ -1061,6 +1190,10 @@ export function installFigmaBatchExport({
       report?.('Операция пакетного экспорта в Figma уже открыта');
       return;
     }
+    dialogGeneration++;
+    sourceGeneration++;
+    projectGeneration++;
+    reportOpGeneration++;
     session = { controller: new AbortController(), loadController: null, runController: null, phase: 'loading' };
     onActiveChange(true);
     releaseMemoryBuffers();
@@ -1087,6 +1220,8 @@ export function installFigmaBatchExport({
     }
   };
   projectSelect.onchange = () => {
+    projectGeneration++;
+    reportOpGeneration++;
     releaseMemoryBuffers();
     deferredDocIds = [];
     if (session) void loadProjectDocuments(projectSelect.value);
@@ -1142,9 +1277,13 @@ export function installFigmaBatchExport({
   };
   continueReadyBtn.onclick = () => {
     if (!pendingPartial) return;
-    const { project, prep } = pendingPartial;
+    const { project, prep, token } = pendingPartial;
     pendingPartial = null;
-    finalizeParts(project, prep.readyItems, prep.failedItems.length, prep.deferredItems, prep.memoryBudgetBytes);
+    if (!isUiContextCurrent(token, { checkProject: true })) {
+      releasePreparedItems(prep.readyItems);
+      return;
+    }
+    void finalizeParts(token, project, prep.readyItems, prep.failedItems.length, prep.deferredItems, prep.memoryBudgetBytes);
   };
   continueDeferredBtn.onclick = () => {
     const nextIds = [...deferredDocIds];

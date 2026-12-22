@@ -250,6 +250,10 @@ export async function prepareBatchDocuments({
         snapshotResult.dispose?.();
       }
       assertSession?.();
+      if (typeof source?.verifyDocumentUnchanged === 'function') {
+        await source.verifyDocumentUnchanged(project.id, meta.documentId, meta, { signal });
+      }
+      assertSession?.();
 
       if (signal?.aborted) {
         cancelled = true;
@@ -362,6 +366,7 @@ export async function prepareBatchDocuments({
         contentFingerprint,
         ...(meta.cloudRevisionId ? { sourceRevisionId: meta.cloudRevisionId } : {}),
         ...(meta.sourceSha256 ? { sourceSha256: meta.sourceSha256 } : {}),
+        ...(meta.epoch !== undefined ? { sourceEpoch: meta.epoch } : {}),
         changedSinceSelection,
         kartofxBytes: exportResult.bytes,
         packageBytes: exportResult.bytes.byteLength,
@@ -503,6 +508,7 @@ export function assembleBatchParts({
       contentFingerprint: doc.contentFingerprint,
       ...(doc.sourceRevisionId ? { sourceRevisionId: doc.sourceRevisionId } : {}),
       ...(doc.sourceSha256 ? { sourceSha256: doc.sourceSha256 } : {}),
+      ...(doc.sourceEpoch !== undefined ? { sourceEpoch: doc.sourceEpoch } : {}),
       diagnostics: doc.diagnostics,
     }));
 

@@ -48,6 +48,7 @@ import { createLayerMasks } from './render/layer-masks.mjs';
 import { createPreviewSurfaces } from './render/preview-surfaces.mjs';
 import { createGradientModel, readGradientStops, readGradientGeometry } from './core/gradient-model.mjs';
 import { installFigmaExchange } from './editor/figma-exchange.mjs';
+import { fontFaceSlotKey, hasValidFontMagic, remapElementForAutoFitAliases } from './editor/figma-batch-font-alias.mjs';
 import { distinctProjectFiles, fileDropPlan, isFontFile, isImageFile } from './editor/file-drop.mjs';
 import { commitExchangeDocuments } from './storage/exchange-import.mjs';
 import { fail as exchangeFail } from './exchange/data.mjs';
@@ -5018,13 +5019,12 @@ async function buildFigmaPackage(signal, allSlides, source, options = {}){
  const doc=mobileTextConfirmedDocument(snapshot),warnings=[],baseFontRecords=figmaFontRecords(),styles=new Map();
  const extraRaw=Array.isArray(options?.extraFonts)?options.extraFonts:[];
  const tempDocumentFaces=[];
- const autoFitAliases=new Map();
- const extraOriginalsByAlias=new Map();
+ const autoFitSlotAliases=new Map();
+ let addedTempFaces=false;
  let fontRecords=baseFontRecords;
  let effectiveFontSet=document.fonts;
  try{
   if(extraRaw.length){
-   const slotKeyOf=f=>`${String(f.family||'').toLowerCase()}\u0000${String(f.weight==='normal'?400:f.weight==='bold'?700:(f.weight??400))}\u0000${f.style||'normal'}`;
    const normalizedExtras=[];
    const overriddenSlots=new Set();
    const collidedKeys=new Set();
@@ -5032,28 +5032,33 @@ async function buildFigmaPackage(signal, allSlides, source, options = {}){
    for(const raw of extraRaw){
     const font=normaliseFont({...raw});
     const buf=fontBuffer(font.data);
-    if(!buf||(isSystemFont(font.family)&&!embeddedFontPermitted(buf)))continue;
+    if(!buf||!hasValidFontMagic(buf)||(isSystemFont(font.family)&&!embeddedFontPermitted(buf))){
+     exchangeFail('font.invalid','/fonts',String(font.family||'').slice(0,120));
+    }
     if(!font.exchangeStyle){
      try{
       const names=readFontMetadata(buf);
       font.exchangeStyle=names.typographicSubfamily||names.subfamily;
-     }catch{}
+     }catch{
+      exchangeFail('font.invalid','/fonts',String(font.family||'').slice(0,120));
+     }
     }
-    const slotKey=slotKeyOf(font);
+    if(!font.exchangeStyle||typeof font.exchangeStyle!=='string'||!font.exchangeStyle.trim()){
+     exchangeFail('font.invalid','/fonts',String(font.family||'').slice(0,120));
+    }
+    const slotKey=fontFaceSlotKey(font.family,font.weight,font.style);
     const weightStr=String(font.weight);
     const styleStr=font.style||'normal';
     const hasCollision=[...document.fonts].some(face=>
-     face.status==='loaded'&&
-     face.family.replaceAll('"','').toLowerCase()===font.family.toLowerCase()&&
-     face.weight===weightStr&&face.style===styleStr);
+     face.status==='loaded'&&fontFaceSlotKey(face.family,face.weight,face.style)===slotKey);
     if(hasCollision){
-     const alias=`${font.family} · C7c ${Math.random().toString(36).slice(2,6)}`;
+     const alias=`${font.family} · C7c ${tempDocumentFaces.length}-${Math.random().toString(36).slice(2,6)}`;
      const face=new FontFace(alias,buf,{weight:weightStr,style:styleStr});
      await face.load();
      document.fonts.add(face);
      tempDocumentFaces.push(face);
-     autoFitAliases.set(font.family.toLowerCase(),alias);
-     extraOriginalsByAlias.set(alias.toLowerCase(),font.family);
+     addedTempFaces=true;
+     autoFitSlotAliases.set(slotKey,alias);
      collidedKeys.add(slotKey);
      virtualLoaded.push({status:'loaded',family:font.family,weight:weightStr,style:styleStr});
     }else{
@@ -5061,19 +5066,18 @@ async function buildFigmaPackage(signal, allSlides, source, options = {}){
      await face.load();
      document.fonts.add(face);
      tempDocumentFaces.push(face);
+     addedTempFaces=true;
     }
     if(signal.aborted)exchangeFail('operation.cancelled','');
     overriddenSlots.add(slotKey);
     normalizedExtras.push(font);
    }
+   if(addedTempFaces)richTextEngine.invalidate();
    if(normalizedExtras.length){
-    fontRecords=[...normalizedExtras,...baseFontRecords.filter(f=>!overriddenSlots.has(slotKeyOf(f)))];
+    fontRecords=[...normalizedExtras,...baseFontRecords.filter(f=>!overriddenSlots.has(fontFaceSlotKey(f.family,f.weight,f.style)))];
    }
    if(collidedKeys.size){
-    const filtered=[...document.fonts].filter(face=>{
-     const k=`${face.family.replaceAll('"','').toLowerCase()}\u0000${face.weight}\u0000${face.style}`;
-     return !collidedKeys.has(k);
-    });
+    const filtered=[...document.fonts].filter(face=>!collidedKeys.has(fontFaceSlotKey(face.family,face.weight,face.style)));
     effectiveFontSet=[...filtered,...virtualLoaded];
    }
   }
@@ -5081,23 +5085,22 @@ async function buildFigmaPackage(signal, allSlides, source, options = {}){
   if(allSlides)doc.slides?.forEach((slide,index)=>{
    if(index!==activeIndex)canvases.push([slide,'/document/slides/'+index]);
   });
-  const swapFamilies=(el,map)=>{
-   const copy=clone(el);
-   const rep=f=>f&&map.get(f.toLowerCase())||f;
-   if(copy.fontFamily)copy.fontFamily=rep(copy.fontFamily);
-   if(Array.isArray(copy.textRuns))for(const run of copy.textRuns){
-    if(run?.style?.fontFamily)run.style.fontFamily=rep(run.style.fontFamily);
-   }
-   return copy;
-  };
   for(const [canvas,path] of canvases){
    for(const [index,element] of (canvas.elements||[]).entries()){
     if(element.type!=='text')continue;
     if(element.autoFontSize&&supportsHorizontalTextLayout(element)&&!element.textPathId){
-     const input=autoFitAliases.size?swapFamilies(element,autoFitAliases):element;
-     const sample=richTextEngine.displaySample(input);
-     const restored=extraOriginalsByAlias.size?swapFamilies(sample,extraOriginalsByAlias):sample;
-     canvas.elements[index]={...restored,autoFontSize:false,exchangeAutoFit:true};
+     const aliasedInput=autoFitSlotAliases.size?remapElementForAutoFitAliases(element,autoFitSlotAliases):null;
+     const sample=richTextEngine.displaySample(aliasedInput||element);
+     if(aliasedInput){
+      const out=clone(element);
+      if(sample.fontSize!==element.fontSize){
+       retainRichTextSizeBase(out);
+       out.fontSize=sample.fontSize;
+      }
+      canvas.elements[index]={...out,autoFontSize:false,exchangeAutoFit:true};
+     }else{
+      canvas.elements[index]={...sample,autoFontSize:false,exchangeAutoFit:true};
+     }
     }
     for(const style of [resolveRichTextStyle(element),...richTextSpans(element).map(span=>span.style)]){
      const face={family:style.fontFamily,weight:style.fontWeight,style:style.fontStyle};
@@ -5125,6 +5128,7 @@ async function buildFigmaPackage(signal, allSlides, source, options = {}){
   return {...result,diagnostics,name:exchangeDownloadName(doc.title,'kartofx')};
  }finally{
   for(const face of tempDocumentFaces)document.fonts.delete(face);
+  if(addedTempFaces)richTextEngine.invalidate();
  }
 }
 

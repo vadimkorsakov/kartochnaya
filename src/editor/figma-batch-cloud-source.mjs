@@ -4,11 +4,14 @@ import { fontBuffer, readFontMetadata } from '../render/font-metadata.mjs';
 import { resolveRichTextStyle, richTextSpans } from '../render/rich-text-layout.mjs';
 import { embeddedFontPermitted, isSystemFont } from '../render/system-fonts.mjs';
 import { normalizeTimestampToIso } from './figma-batch-calendar.mjs';
+import { hasValidFontMagic } from './figma-batch-font-alias.mjs';
 import { BATCH_HISTORY_STORAGE_KEY } from './figma-batch-history.mjs';
 import { BatchSourceError } from './figma-batch-source.mjs';
 
 const SCOPE_PREFIX = 'karto-cloud-figma-scope-v1:';
 const UNSAFE_ID_RE = /[\u0000-\u001f\u007f]/;
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+const isSha = value => typeof value === 'string' && SHA256_HEX_RE.test(value);
 const BUILTIN_FAMILY_SET = new Set(BUILTIN_FONT_FAMILIES.map(f => f.toLowerCase()));
 const LOCAL_SYSTEM_COMPAT = new Set([
   'arial', 'georgia', 'verdana', 'trebuchet ms', 'times new roman',
@@ -180,27 +183,86 @@ function collectReferencedFontFaces(doc) {
   return [...faces.values()];
 }
 
-function withExchangeStyle(record, buf) {
-  if (record.exchangeStyle) return record;
-  try {
-    const names = readFontMetadata(buf);
-    const exchangeStyle = names.typographicSubfamily || names.subfamily;
-    return exchangeStyle ? { ...record, exchangeStyle } : record;
-  } catch {
-    return record;
+function clearTransientFonts(fonts) {
+  if (!Array.isArray(fonts)) return;
+  for (const font of fonts) {
+    if (font && typeof font === 'object' && 'data' in font) {
+      font.data = '';
+    }
   }
+  fonts.length = 0;
 }
 
-function matchFontRecord(list, face) {
+function findMatchingFontRecords(list, face) {
   const fam = face.family.toLowerCase();
-  return list.find(item => {
+  return list.filter(item => {
     if (!item || typeof item !== 'object') return false;
     const origFam = typeof item.originalFamily === 'string' ? item.originalFamily.toLowerCase() : '';
     const itemFam = typeof item.family === 'string' ? item.family.toLowerCase() : '';
     if (itemFam !== fam && origFam !== fam) return false;
     return normalizeWeightNumber(item.weight) === face.weight &&
       normalizeFontStyle(item.style) === face.style;
-  }) || null;
+  });
+}
+
+function isCloudFontEntry(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.cloud && !item.cloud.deleted) return true;
+  return !item.local && item.status !== 'local' && item.status !== undefined;
+}
+
+function validateResolvedFontRecord(record, face, { expectedSha, requireSignature = false } = {}) {
+  if (!record || typeof record.data !== 'string' || !record.data) {
+    throw new BatchSourceError('source.font-load-failed', `Шрифт «${face.family}» вернул пустые данные.`);
+  }
+  const buf = fontBuffer(record.data);
+  if (!buf || !hasValidFontMagic(buf)) {
+    throw new BatchSourceError('source.font-load-failed', `Данные шрифта «${face.family}» повреждены или имеют недопустимый формат.`);
+  }
+  const actualSha = sha256Hex(new Uint8Array(buf));
+  if (requireSignature && !isSha(expectedSha)) {
+    throw new BatchSourceError('source.font-load-failed', `Отсутствует обязательная подпись SHA-256 шрифта «${face.family}».`);
+  }
+  if (expectedSha) {
+    if (!isSha(expectedSha) || actualSha !== expectedSha) {
+      throw new BatchSourceError('source.font-load-failed', `Контрольная сумма SHA-256 шрифта «${face.family}» не совпадает.`);
+    }
+    if (requireSignature && (!isSha(record.signature) || record.signature !== expectedSha)) {
+      throw new BatchSourceError('source.font-load-failed', `Подпись загруженного шрифта «${face.family}» отсутствует или не совпадает.`);
+    }
+    if (!requireSignature && record.signature !== undefined && record.signature !== '' &&
+        (!isSha(record.signature) || record.signature !== expectedSha)) {
+      throw new BatchSourceError('source.font-load-failed', `Подпись шрифта «${face.family}» не совпадает.`);
+    }
+  } else if (record.signature !== undefined && record.signature !== '' &&
+      (!isSha(record.signature) || record.signature !== actualSha)) {
+    throw new BatchSourceError('source.font-load-failed', `Подпись шрифта «${face.family}» не совпадает с содержимым файла.`);
+  }
+  if (isSystemFont(record.family || face.family) && !embeddedFontPermitted(buf)) {
+    throw new BatchSourceError('source.font-load-failed', `Использование системного шрифта «${face.family}» не разрешено.`);
+  }
+  let names;
+  try {
+    names = readFontMetadata(buf);
+  } catch {
+    throw new BatchSourceError('source.font-load-failed', `Не удалось прочитать метаданные шрифта «${face.family}».`);
+  }
+  const exchangeStyle = (typeof record.exchangeStyle === 'string' && record.exchangeStyle.trim())
+    ? record.exchangeStyle.trim()
+    : (typeof names?.typographicSubfamily === 'string' && names.typographicSubfamily.trim()
+      ? names.typographicSubfamily.trim()
+      : (typeof names?.subfamily === 'string' && names.subfamily.trim() ? names.subfamily.trim() : ''));
+  if (!exchangeStyle) {
+    throw new BatchSourceError('source.font-load-failed', `Не удалось определить начертание (exchangeStyle) шрифта «${face.family}».`);
+  }
+  return {
+    ...record,
+    family: face.family,
+    weight: face.weight,
+    style: face.style,
+    signature: actualSha,
+    exchangeStyle,
+  };
 }
 
 function isBuiltinOrSystemCompat(family) {
@@ -421,93 +483,143 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
     const docFonts = [];
     const seenSlots = new Set();
 
-    for (const face of referencedFaces) {
-      if (combinedSignal?.aborted) throw abortSourceError(combinedSignal);
-      const slotKey = `${face.family.toLowerCase()}\u0000${face.weight}\u0000${face.style}`;
-      if (seenSlots.has(slotKey)) continue;
-      seenSlots.add(slotKey);
-
-      // 1. Check font already embedded inside this .kartodoc revision.
-      const embedded = matchFontRecord(embeddedList, face);
-      if (embedded) {
-        const buf = fontBuffer(embedded.data);
-        if (!buf) {
-          throw new BatchSourceError('source.font-load-failed', `Повреждён встроенный шрифт «${face.family}».`);
-        }
-        if (isSystemFont(embedded.family || face.family) && !embeddedFontPermitted(buf)) {
-          throw new BatchSourceError('source.font-load-failed', `Встраивание системного шрифта «${face.family}» не разрешено.`);
-        }
-        docFonts.push(withExchangeStyle({
-          ...embedded,
-          family: face.family,
-          weight: face.weight,
-          style: face.style,
-        }, buf));
-        continue;
+    const loadTransientCloudFont = async (cloudCandidate, face, expectedSha) => {
+      if (typeof sync.fonts?.readFontForTransientUse !== 'function') {
+        throw new BatchSourceError(
+          'source.font-load-failed',
+          `Изолированная загрузка облачного шрифта «${face.family}» недоступна.`,
+        );
       }
-
-      // 2. Check already-installed local fonts (no network download needed).
-      const localMatch = matchFontRecord(localList, face);
-      if (localMatch) {
-        continue;
-      }
-
-      // 3. Check unified cloud font catalog (metadata only) and lazily load only this face.
-      const cloudMatch = matchFontRecord(unifiedFonts, face);
-      if (cloudMatch) {
-        if (typeof sync.fonts?.ensureFontLoaded !== 'function') {
-          throw new BatchSourceError('source.font-load-failed', `Загрузка облачного шрифта «${face.family}» недоступна.`);
+      let loaded;
+      try {
+        loaded = await sync.fonts.readFontForTransientUse(cloudCandidate.id, {
+          signal: combinedSignal,
+          expectedSignature: expectedSha,
+        });
+      } catch (error) {
+        if (isAbortLike(error, combinedSignal)) throw abortSourceError(combinedSignal);
+        if (isAccountChangedLike(error)) {
+          throw new BatchSourceError('source.account-changed', 'Облачный аккаунт Google Drive изменился во время загрузки шрифта.');
         }
-        let loaded;
-        try {
-          loaded = await sync.fonts.ensureFontLoaded(cloudMatch.id, { signal: combinedSignal });
-        } catch (error) {
-          if (isAbortLike(error, combinedSignal)) throw abortSourceError(combinedSignal);
-          if (isAccountChangedLike(error)) {
-            throw new BatchSourceError('source.account-changed', 'Облачный аккаунт Google Drive изменился во время загрузки шрифта.');
+        if (isOfflineLike(error)) {
+          throw new BatchSourceError('source.network-unavailable', `Шрифт «${face.family}» недоступен офлайн.`);
+        }
+        throw new BatchSourceError('source.font-load-failed', `Не удалось загрузить шрифт «${face.family}»: ${error?.message || 'ошибка загрузки'}`);
+      }
+      assertCloudBinding(sync, binding, { signal: combinedSignal });
+      return validateResolvedFontRecord(loaded?.record, face, {
+        expectedSha,
+        requireSignature: true,
+      });
+    };
+
+    try {
+      for (const face of referencedFaces) {
+        if (combinedSignal?.aborted) throw abortSourceError(combinedSignal);
+        const slotKey = `${face.family.toLowerCase()}\u0000${face.weight}\u0000${face.style}`;
+        if (seenSlots.has(slotKey)) continue;
+        seenSlots.add(slotKey);
+
+        // 1. Embedded font inside this .kartodoc revision always takes priority over local fonts.
+        const embeddedMatches = findMatchingFontRecords(embeddedList, face);
+        if (embeddedMatches.length > 0) {
+          const validated = embeddedMatches.map(item =>
+            validateResolvedFontRecord(item, face, {
+              expectedSha: item.signature || undefined,
+              requireSignature: false,
+            }));
+          const uniqueShas = new Set(validated.map(v => v.signature));
+          if (uniqueShas.size > 1) {
+            throw new BatchSourceError('source.font-load-failed', `Встроенный шрифт «${face.family}» неоднозначен (несколько разных файлов).`);
           }
-          if (isOfflineLike(error)) {
-            throw new BatchSourceError('source.network-unavailable', `Шрифт «${face.family}» недоступен офлайн.`);
+          docFonts.push(validated[0]);
+          continue;
+        }
+
+        // 2. Exact disambiguated cloud family match (e.g. "Family · deadbeef").
+        const famLower = face.family.toLowerCase();
+        const exactDisambiguatedCloud = unifiedFonts.filter(item =>
+          isCloudFontEntry(item) &&
+          typeof item.family === 'string' &&
+          typeof item.originalFamily === 'string' &&
+          item.family.toLowerCase() === famLower &&
+          item.family.toLowerCase() !== item.originalFamily.toLowerCase() &&
+          normalizeWeightNumber(item.weight) === face.weight &&
+          normalizeFontStyle(item.style) === face.style);
+
+        const localMatches = findMatchingFontRecords(localList, face);
+        const cloudMatches = exactDisambiguatedCloud.length > 0
+          ? exactDisambiguatedCloud
+          : findMatchingFontRecords(unifiedFonts, face).filter(isCloudFontEntry);
+
+        if (cloudMatches.length > 0) {
+          for (const candidate of cloudMatches) {
+            if (candidate.status === 'error' || candidate.conflict) {
+              throw new BatchSourceError('source.font-load-failed', `Облачный шрифт «${face.family}» содержит ошибку или конфликт синхронизации.`);
+            }
           }
-          throw new BatchSourceError('source.font-load-failed', `Не удалось загрузить шрифт «${face.family}»: ${error?.message || 'ошибка загрузки'}`);
+          const cloudShas = new Set();
+          for (const candidate of cloudMatches) {
+            const candidateSha = candidate.signature || candidate.cloud?.fontSha || '';
+            if (!isSha(candidateSha)) {
+              throw new BatchSourceError('source.font-load-failed', `У облачного шрифта «${face.family}» отсутствует валидная подпись SHA-256.`);
+            }
+            cloudShas.add(candidateSha);
+          }
+          if (cloudShas.size > 1) {
+            throw new BatchSourceError(
+              'source.font-load-failed',
+              `Найдено несколько разных облачных шрифтов для «${face.family}» (${face.weight} ${face.style}). Выберите точное начертание.`,
+            );
+          }
+          const [cloudSha] = cloudShas;
+
+          // Reuse a local font ONLY when its actual binary SHA-256 matches the verified cloud SHA.
+          let verifiedLocal = null;
+          for (const localItem of localMatches) {
+            const buf = fontBuffer(localItem?.data);
+            if (!buf || !hasValidFontMagic(buf)) continue;
+            if (sha256Hex(new Uint8Array(buf)) === cloudSha) {
+              verifiedLocal = validateResolvedFontRecord(localItem, face, {
+                expectedSha: cloudSha,
+                requireSignature: false,
+              });
+              break;
+            }
+          }
+          if (verifiedLocal) {
+            continue;
+          }
+
+          docFonts.push(await loadTransientCloudFont(cloudMatches[0], face, cloudSha));
+          continue;
         }
-        assertCloudBinding(sync, binding, { signal: combinedSignal });
-        const record = loaded?.record;
-        if (!record || typeof record.data !== 'string') {
-          throw new BatchSourceError('source.font-load-failed', `Облачный шрифт «${face.family}» вернул пустые данные.`);
+
+        // 3. Built-in / system fonts are resolved by createBrowserExchangeFonts.
+        if (isBuiltinOrSystemCompat(face.family)) {
+          continue;
         }
-        const buf = fontBuffer(record.data);
-        if (!buf) {
-          throw new BatchSourceError('source.font-load-failed', `Данные облачного шрифта «${face.family}» повреждены.`);
+
+        // 4. Unsynchronized local-only font cannot safely prove identity for a cloud revision.
+        if (localMatches.length > 0) {
+          throw new BatchSourceError(
+            'source.font-missing',
+            `Шрифт «${face.family}» (${face.weight} ${face.style}) не встроен в облачную ревизию и отсутствует в облачной библиотеке. Локальный одноимённый шрифт не подставлен без подтверждения идентичности.`,
+          );
         }
-        if (cloudMatch.signature && record.signature && record.signature !== cloudMatch.signature) {
-          throw new BatchSourceError('source.font-load-failed', `Подпись загруженного шрифта «${face.family}» не совпадает.`);
-        }
-        if (isSystemFont(record.family || face.family) && !embeddedFontPermitted(buf)) {
-          throw new BatchSourceError('source.font-load-failed', `Использование системного шрифта «${face.family}» не разрешено.`);
-        }
-        docFonts.push(withExchangeStyle({
-          ...record,
-          family: face.family,
-          weight: face.weight,
-          style: face.style,
-        }, buf));
-        continue;
+
+        // 5. Missing non-builtin font: fail explicitly rather than silently substituting.
+        throw new BatchSourceError(
+          'source.font-missing',
+          `Шрифт «${face.family}» (${face.weight} ${face.style}) отсутствует в документе, на устройстве и в облачной библиотеке.`,
+        );
       }
 
-      // 4. Built-in / system fonts are resolved by createBrowserExchangeFonts.
-      if (isBuiltinOrSystemCompat(face.family)) {
-        continue;
-      }
-
-      // 5. Missing non-builtin font: fail explicitly rather than silently substituting.
-      throw new BatchSourceError(
-        'source.font-missing',
-        `Шрифт «${face.family}» (${face.weight} ${face.style}) отсутствует в документе, на устройстве и в облачной библиотеке.`,
-      );
+      return docFonts;
+    } catch (error) {
+      clearTransientFonts(docFonts);
+      throw error;
     }
-
-    return docFonts;
   }
 
   return {
@@ -637,10 +749,19 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
         const { title, rawTitle, titleTruncated } = resolveHeadTitle(head, titleState);
         const createdAt = normalizeCloudTimestamp(head.createdAt);
         const updatedAt = normalizeCloudTimestamp(head.updatedAt);
-        const width = Number.isFinite(head.width) ? Math.round(head.width) : 0;
-        const height = Number.isFinite(head.height) ? Math.round(head.height) : 0;
-        const slideCount = Number.isInteger(head.slideCount) && head.slideCount > 0 ? head.slideCount : 1;
-        const kind = head.docType === 'card' ? 'card' : 'template';
+        const hasValidKind = head.docType === 'card' || head.docType === 'template';
+        const kind = hasValidKind ? head.docType : 'unknown';
+        const hasValidSlideCount = Number.isInteger(head.slideCount) && head.slideCount > 0;
+        const slideCount = hasValidSlideCount ? head.slideCount : null;
+        const hasValidDimensions =
+          Number.isFinite(head.width) && head.width > 0 && head.width <= 5000 &&
+          Number.isFinite(head.height) && head.height > 0 && head.height <= 5000;
+        const width = hasValidDimensions ? Math.round(head.width) : null;
+        const height = hasValidDimensions ? Math.round(head.height) : null;
+        const hasValidRevision = typeof head.revisionId === 'string' && head.revisionId.length > 0;
+        const sourceSizeBytes = Number.isFinite(head.sourceSizeBytes) && head.sourceSizeBytes >= 0
+          ? head.sourceSizeBytes
+          : null;
 
         let validStructure = true;
         let invalidReason = null;
@@ -650,28 +771,44 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
         } else if (hasConflict) {
           validStructure = false;
           invalidReason = 'Обнаружен конфликт версий — разрешите конфликт перед экспортом.';
+        } else if (!hasValidRevision) {
+          validStructure = false;
+          invalidReason = 'В метаданных каталога отсутствует идентификатор ревизии.';
+        } else if (!hasValidKind) {
+          validStructure = false;
+          invalidReason = 'Неизвестный тип документа в метаданных каталога.';
+        } else if (!hasValidSlideCount) {
+          validStructure = false;
+          invalidReason = 'Некорректное число холстов в метаданных каталога.';
         } else if (offlineUnavailable) {
           validStructure = false;
           invalidReason = 'Только в облаке — нет проверенного локального кэша для работы офлайн.';
-        } else if (!(width > 0 && width <= 5000 && height > 0 && height <= 5000)) {
+        } else if (!hasValidDimensions) {
           validStructure = false;
           invalidReason = 'Некорректные размеры холста в метаданных.';
         }
+
+        const metadataIncomplete = titleTruncated || !hasValidKind || !hasValidSlideCount || !hasValidDimensions || !hasValidRevision;
+        const metadataHint = titleTruncated
+          ? 'Название сокращено в индексе Drive; полное название уточнится при загрузке.'
+          : metadataIncomplete
+            ? 'Часть метаданных каталога отсутствует или повреждена; обновите каталог.'
+            : null;
 
         const savedSignature = computeCloudSignature(head, title);
         const meta = {
           documentId: docId,
           projectId,
           accountId: binding.accountId,
-          revisionId: head.revisionId,
-          cloudRevisionId: head.revisionId,
+          revisionId: hasValidRevision ? head.revisionId : null,
+          cloudRevisionId: hasValidRevision ? head.revisionId : null,
           sourceSha256: head.sourceSha256 || '',
-          sourceSizeBytes: Number.isFinite(head.sourceSizeBytes) ? head.sourceSizeBytes : 0,
+          sourceSizeBytes,
           epoch: head.epoch || '',
           title,
           rawTitle,
           kind,
-          isSeries: slideCount > 1,
+          isSeries: hasValidSlideCount ? slideCount > 1 : false,
           slideCount,
           width,
           height,
@@ -686,14 +823,15 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
           offlineUnavailable,
           hasConflict,
           hasUnsavedLocalDraft,
-          metadataIncomplete: titleTruncated,
-          metadataHint: titleTruncated ? 'Название сокращено в индексе Drive; полное название уточнится при загрузке.' : null,
+          metadataIncomplete,
+          metadataHint,
         };
 
         selectedCatalogMeta.set(metaCacheKey(projectId, docId), {
           projectId,
           docId,
-          revisionId: head.revisionId,
+          revisionId: meta.revisionId,
+          cloudRevisionId: meta.cloudRevisionId,
           sourceSha256: head.sourceSha256 || '',
           sourceFileId: head.sourceFileId || '',
           sourceSizeBytes: meta.sourceSizeBytes,
@@ -712,74 +850,115 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
       return out;
     },
 
-    async getDocumentSnapshot(projectId, documentId, { signal, expectedMeta } = {}) {
+    // Fail-closed drift verification across critical intervals (before/after `source`,
+    // after lazy font loading, after `createExport`, and right before archive assembly /
+    // history persistence including delayed `partial-confirm`).
+    // Boundary note: Google Drive API v3 has no atomic multi-document snapshots, so a
+    // narrow remote TOCTOU window after the final `scanDocument` HTTP response remains
+    // fundamentally irreducible on the Drive side.
+    async verifyDocumentsUnchanged(projectId, expectedMetas, { signal, checkRemote = true } = {}) {
       if (typeof projectId !== 'string' || !projectId) {
         throw new BatchSourceError('source.project-required', 'Не выбран облачный проект.');
       }
-      if (typeof documentId !== 'string' || !documentId) {
-        throw new BatchSourceError('source.doc-missing', 'Не указан идентификатор документа.');
-      }
-
-      const { sync, binding } = checkActive({ signal });
+      if (!Array.isArray(expectedMetas) || !expectedMetas.length) return;
+      const { sync, binding } = checkActive({ signal, allowOfflineTransition: false });
       const { ctx } = binding;
       const combinedSignal = combineSignals(signal, binding.controllerSignal);
 
-      const expected = expectedMeta || selectedCatalogMeta.get(metaCacheKey(projectId, documentId));
-      const expectedRevId = expected?.cloudRevisionId || expected?.revisionId || '';
-      if (!expected || !expectedRevId) {
-        throw new BatchSourceError('source.doc-missing', 'Выбранная облачная ревизия не найдена. Обновите список.');
-      }
-      const expectedEpoch = expected.epoch || '';
-      const expectedSha = expected.sourceSha256 || '';
-
-      if (isDocRemoving(ctx, projectId, documentId)) {
-        throw new BatchSourceError('source.doc-missing', 'Документ удаляется в Google Drive.');
+      if (binding.online && checkRemote && !sync.online) {
+        throw new BatchSourceError(
+          'source.network-unavailable',
+          'Соединение с Google Drive потеряно — невозможно подтвердить актуальность облачной ревизии.',
+        );
       }
 
-      const key = docMapKey(projectId, documentId);
-      const preWork = ctx.states?.get?.(key);
-      const preTitleState = ctx.titles?.get?.(key);
-      if (preWork?.conflict || ctx.conflicts?.has?.(key) || preTitleState?.conflict) {
-        throw new BatchSourceError('source.doc-conflict', 'В документе есть неразрешённый конфликт версий или названия.');
-      }
+      const normalized = expectedMetas.map(raw => {
+        const docId = raw?.documentId || raw?.docId || '';
+        const cached = selectedCatalogMeta.get(metaCacheKey(projectId, docId));
+        const expected = raw || cached;
+        const expectedRevId = expected?.cloudRevisionId || expected?.sourceRevisionId ||
+          (expected?.sourceEpoch === undefined ? expected?.revisionId : '') || cached?.cloudRevisionId || '';
+        if (!docId || !expectedRevId) {
+          throw new BatchSourceError('source.doc-missing', 'Выбранная облачная ревизия не найдена. Обновите список.');
+        }
+        return {
+          docId,
+          expectedRevId,
+          expectedEpoch: expected?.sourceEpoch ?? expected?.epoch ?? cached?.epoch ?? '',
+          expectedSha: expected?.sourceSha256 || cached?.sourceSha256 || '',
+        };
+      });
 
-      // Remote freshness check for THIS document only when online (never silently substitute revision).
-      if (sync.online && typeof ctx.library?.scanDocument === 'function') {
+      const assertLocalFlags = () => {
+        for (const item of normalized) {
+          if (isDocRemoving(ctx, projectId, item.docId)) {
+            throw new BatchSourceError('source.doc-missing', 'Документ удаляется в Google Drive.');
+          }
+          const key = docMapKey(projectId, item.docId);
+          const work = ctx.states?.get?.(key);
+          const titleState = ctx.titles?.get?.(key);
+          if (work?.conflict || ctx.conflicts?.has?.(key) || titleState?.conflict) {
+            throw new BatchSourceError('source.doc-conflict', 'В документе есть неразрешённый конфликт версий или названия.');
+          }
+          if (titleState && !titleState.pending && titleState.epoch && titleState.epoch !== item.expectedEpoch) {
+            throw new BatchSourceError(
+              'source.revision-changed',
+              'Документ обновился в Google Drive после выбора. Обновите список и выберите актуальную ревизию.',
+            );
+          }
+        }
+      };
+
+      assertLocalFlags();
+
+      // Remote metadata-only freshness check (1 doc -> single doc scan; >1 docs -> 1 project metadata scan).
+      if (sync.online && checkRemote && typeof ctx.library?.scanDocument === 'function') {
         let scan;
+        const onlyDoc = normalized.length === 1 ? normalized[0].docId : null;
         try {
-          scan = await ctx.library.scanDocument(projectId, documentId, combinedSignal);
+          scan = await ctx.library.scanDocument(projectId, onlyDoc, combinedSignal);
         } catch (error) {
           throw mapCloudError(error, combinedSignal, 'source.network-unavailable', 'Не удалось проверить актуальность документа в Google Drive.');
         }
-        assertCloudBinding(sync, binding, { signal });
+        assertCloudBinding(sync, binding, { signal, allowOfflineTransition: false });
+        assertLocalFlags();
         if (scan?.retired) {
           throw new BatchSourceError('source.doc-missing', 'Проект удалён из Google Drive.');
         }
-        const docRows = (scan?.rows || []).filter(r => r.docId === documentId);
-        const active = docRows.filter(r => !r.deleted && !r.missingRemote);
-        const heads = active.filter(r => r.head);
-        if (scan?.invalid || active.some(r => r.conflict || r.duplicate || r.cycle || r.missingParent) || heads.length > 1) {
+        if (scan?.invalid) {
           throw new BatchSourceError(
             'source.doc-conflict',
-            'В документе обнаружен конфликт версий в Google Drive. Обновите список и разрешите конфликт.',
+            'В метаданных проекта в Google Drive обнаружены повреждённые записи. Обновите список.',
           );
         }
-        if (!active.length || !heads.length) {
-          throw new BatchSourceError(
-            'source.doc-missing',
-            'Документ удалён или перенесён из проекта в Google Drive после выбора.',
-          );
-        }
-        const liveHead = heads[0];
-        if (
-          liveHead.revisionId !== expectedRevId ||
-          (expectedSha && liveHead.sourceSha256 !== expectedSha) ||
-          (liveHead.epoch || '') !== expectedEpoch
-        ) {
-          throw new BatchSourceError(
-            'source.revision-changed',
-            'Документ обновился в Google Drive после выбора. Обновите список и выберите актуальную ревизию.',
-          );
+        const allRows = Array.isArray(scan?.rows) ? scan.rows : [];
+        for (const item of normalized) {
+          const docRows = allRows.filter(r => r.docId === item.docId);
+          const active = docRows.filter(r => !r.deleted && !r.missingRemote);
+          const heads = active.filter(r => r.head);
+          if (active.some(r => r.conflict || r.duplicate || r.cycle || r.missingParent) || heads.length > 1) {
+            throw new BatchSourceError(
+              'source.doc-conflict',
+              'В документе обнаружен конфликт версий в Google Drive. Обновите список и разрешите конфликт.',
+            );
+          }
+          if (!active.length || !heads.length) {
+            throw new BatchSourceError(
+              'source.doc-missing',
+              'Документ удалён или перенесён из проекта в Google Drive после выбора.',
+            );
+          }
+          const liveHead = heads[0];
+          if (
+            liveHead.revisionId !== item.expectedRevId ||
+            (item.expectedSha && liveHead.sourceSha256 !== item.expectedSha) ||
+            (liveHead.epoch || '') !== item.expectedEpoch
+          ) {
+            throw new BatchSourceError(
+              'source.revision-changed',
+              'Документ обновился в Google Drive после выбора. Обновите список и выберите актуальную ревизию.',
+            );
+          }
         }
       }
 
@@ -791,47 +970,100 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
         } catch (error) {
           throw mapCloudError(error, combinedSignal, 'source.db-unavailable', 'Облачный каталог недоступен.');
         }
-        assertCloudBinding(sync, binding, { signal });
-      }
-      const localDocRows = (Array.isArray(catalogRows) ? catalogRows : [])
-        .filter(r => r.clientId === binding.clientId && r.accountId === binding.accountId && r.projectId === projectId && r.docId === documentId);
-      const localActive = localDocRows.filter(r => !r.deleted && !r.missingRemote);
-      const localHeads = localActive.filter(r => r.head);
-      if (localActive.some(r => r.conflict || r.duplicate || r.cycle || r.missingParent) || localHeads.length > 1) {
-        throw new BatchSourceError('source.doc-conflict', 'В локальном каталоге обнаружен конфликт версий документа.');
-      }
-      if (localHeads.length === 1) {
-        const lh = localHeads[0];
-        if (lh.revisionId !== expectedRevId || (expectedSha && lh.sourceSha256 !== expectedSha)) {
-          throw new BatchSourceError(
-            'source.revision-changed',
-            'Документ обновился после выбора. Обновите список и выберите актуальную ревизию.',
-          );
+        assertCloudBinding(sync, binding, { signal, allowOfflineTransition: false });
+        assertLocalFlags();
+        for (const item of normalized) {
+          const localDocRows = (Array.isArray(catalogRows) ? catalogRows : [])
+            .filter(r => r.clientId === binding.clientId && r.accountId === binding.accountId && r.projectId === projectId && r.docId === item.docId);
+          const localActive = localDocRows.filter(r => !r.deleted && !r.missingRemote);
+          const localHeads = localActive.filter(r => r.head);
+          if (localActive.some(r => r.conflict || r.duplicate || r.cycle || r.missingParent) || localHeads.length > 1) {
+            throw new BatchSourceError('source.doc-conflict', 'В локальном каталоге обнаружен конфликт версий документа.');
+          }
+          if (localHeads.length === 0) {
+            throw new BatchSourceError('source.doc-missing', 'Документ отсутствует в локальном каталоге. Обновите список.');
+          }
+          const lh = localHeads[0];
+          if (
+            lh.revisionId !== item.expectedRevId ||
+            (item.expectedSha && lh.sourceSha256 !== item.expectedSha) ||
+            (lh.epoch || '') !== item.expectedEpoch
+          ) {
+            throw new BatchSourceError(
+              'source.revision-changed',
+              'Документ обновился после выбора. Обновите список и выберите актуальную ревизию.',
+            );
+          }
         }
       }
 
-      let statusRow;
-      try {
-        statusRow = await ctx.library.status(projectId, documentId, expectedRevId);
-      } catch (error) {
-        throw mapCloudError(error, combinedSignal, 'source.doc-missing', 'Выбранная ревизия отсутствует в каталоге.');
+      const statusRows = new Map();
+      for (const item of normalized) {
+        let statusRow;
+        try {
+          statusRow = await ctx.library.status(projectId, item.docId, item.expectedRevId);
+        } catch (error) {
+          throw mapCloudError(error, combinedSignal, 'source.doc-missing', 'Выбранная ревизия отсутствует в каталоге.');
+        }
+        assertCloudBinding(sync, binding, { signal, allowOfflineTransition: false });
+        assertLocalFlags();
+        if (statusRow.deleted || statusRow.missingRemote) {
+          throw new BatchSourceError('source.doc-missing', 'Выбранная облачная ревизия удалена или недоступна.');
+        }
+        if (statusRow.conflict || statusRow.duplicate || statusRow.cycle || statusRow.missingParent) {
+          throw new BatchSourceError('source.doc-conflict', 'В документе обнаружен конфликт версий.');
+        }
+        if (item.expectedSha && statusRow.sourceSha256 && statusRow.sourceSha256 !== item.expectedSha) {
+          throw new BatchSourceError('source.revision-changed', 'Подпись ревизии изменилась после выбора. Обновите список.');
+        }
+        if ((statusRow.epoch || '') !== item.expectedEpoch) {
+          throw new BatchSourceError('source.revision-changed', 'Состояние ревизии изменилось после выбора. Обновите список.');
+        }
+        if (!sync.online && !statusRow.cached) {
+          throw new BatchSourceError(
+            'source.network-unavailable',
+            'Документ отсутствует в проверенном локальном кэше и недоступен офлайн.',
+          );
+        }
+        statusRows.set(item.docId, statusRow);
       }
-      assertCloudBinding(sync, binding, { signal });
-      if (statusRow.deleted || statusRow.missingRemote) {
-        throw new BatchSourceError('source.doc-missing', 'Выбранная облачная ревизия удалена или недоступна.');
+
+      return statusRows;
+    },
+
+    async verifyDocumentUnchanged(projectId, documentId, expectedMeta, { signal, checkRemote = true } = {}) {
+      const expected = expectedMeta || selectedCatalogMeta.get(metaCacheKey(projectId, documentId));
+      const map = await this.verifyDocumentsUnchanged(projectId, [{ ...expected, documentId }], { signal, checkRemote });
+      return map?.get(documentId) || null;
+    },
+
+    async getDocumentSnapshot(projectId, documentId, { signal, expectedMeta } = {}) {
+      if (typeof projectId !== 'string' || !projectId) {
+        throw new BatchSourceError('source.project-required', 'Не выбран облачный проект.');
       }
-      if (statusRow.conflict || statusRow.duplicate || statusRow.cycle || statusRow.missingParent) {
-        throw new BatchSourceError('source.doc-conflict', 'В документе обнаружен конфликт версий.');
+      if (typeof documentId !== 'string' || !documentId) {
+        throw new BatchSourceError('source.doc-missing', 'Не указан идентификатор документа.');
       }
-      if (expectedSha && statusRow.sourceSha256 && statusRow.sourceSha256 !== expectedSha) {
-        throw new BatchSourceError('source.revision-changed', 'Подпись ревизии изменилась после выбора. Обновите список.');
+
+      const { sync, binding } = checkActive({ signal, allowOfflineTransition: false });
+      const { ctx } = binding;
+      const combinedSignal = combineSignals(signal, binding.controllerSignal);
+
+      const expected = expectedMeta || selectedCatalogMeta.get(metaCacheKey(projectId, documentId));
+      const expectedRevId = expected?.cloudRevisionId || expected?.revisionId || '';
+      if (!expected || !expectedRevId) {
+        throw new BatchSourceError('source.doc-missing', 'Выбранная облачная ревизия не найдена. Обновите список.');
       }
-      if (!sync.online && !statusRow.cached) {
-        throw new BatchSourceError(
-          'source.network-unavailable',
-          'Документ отсутствует в проверенном локальном кэше и недоступен офлайн.',
-        );
-      }
+      const expectedEpoch = expected.epoch || '';
+      const expectedSha = expected.sourceSha256 || '';
+      const key = docMapKey(projectId, documentId);
+      const preWork = ctx.states?.get?.(key);
+
+      // 1. Pre-read drift & conflict check (remote metadata + local catalog/status).
+      const statusRow = await this.verifyDocumentUnchanged(projectId, documentId, expected, {
+        signal,
+        checkRemote: true,
+      });
 
       // Read strictly ONE saved cloud revision (never drafts, never working copies).
       let decoded;
@@ -844,7 +1076,7 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
       } catch (error) {
         throw mapCloudError(error, combinedSignal, 'source.read-failed', 'Не удалось загрузить облачную ревизию документа.');
       }
-      assertCloudBinding(sync, binding, { signal });
+      assertCloudBinding(sync, binding, { signal, allowOfflineTransition: false });
 
       // Release raw .kartodoc bytes immediately once unpacked.
       const packageSha256 = decoded?.packageSha256 || '';
@@ -866,6 +1098,12 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
         throw new BatchSourceError('source.doc-invalid', 'Контрольная сумма SHA-256 загруженной ревизии не совпадает.');
       }
 
+      // 2. Post-source local drift check before touching fonts/shapes.
+      await this.verifyDocumentUnchanged(projectId, documentId, expected, {
+        signal,
+        checkRemote: false,
+      });
+
       // Hydrate embedded vector shapes without mutating global app shape catalog.
       hydrateEmbeddedShapes(doc, dependencies?.shapeCatalogEntries);
 
@@ -877,7 +1115,7 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
       if (
         liveTitleState &&
         !liveTitleState.pending &&
-        liveTitleState.epoch === (expectedEpoch || statusRow.epoch || '') &&
+        liveTitleState.epoch === (expectedEpoch || statusRow?.epoch || '') &&
         typeof liveTitleState.title === 'string' &&
         liveTitleState.title.trim()
       ) {
@@ -886,9 +1124,20 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
         doc.title = manifest.title.trim();
       }
 
-      // Lazily resolve only fonts referenced by THIS document.
+      // Lazily resolve only fonts referenced by THIS document (transient, zero resident leak).
       const docFonts = await resolvePerDocumentFonts(doc, dependencies?.fonts, sync, binding, combinedSignal);
-      assertCloudBinding(sync, binding, { signal });
+      assertCloudBinding(sync, binding, { signal, allowOfflineTransition: false });
+
+      // 3. Post-source & post-font drift check (closes both long async windows).
+      try {
+        await this.verifyDocumentUnchanged(projectId, documentId, expected, {
+          signal,
+          checkRemote: true,
+        });
+      } catch (error) {
+        clearTransientFonts(docFonts);
+        throw error;
+      }
 
       const createdAt = normalizeCloudTimestamp(manifest.createdAt);
       const updatedAt = normalizeCloudTimestamp(manifest.updatedAt);
@@ -901,8 +1150,8 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
         revisionId: manifest.revisionId,
         cloudRevisionId: manifest.revisionId,
         sourceSha256: packageSha256,
-        sourceSizeBytes: statusRow.sourceSizeBytes || 0,
-        epoch: statusRow.epoch || expectedEpoch,
+        sourceSizeBytes: statusRow?.sourceSizeBytes || 0,
+        epoch: statusRow?.epoch || expectedEpoch,
         title,
         rawTitle: typeof doc.title === 'string' ? doc.title : '',
         kind: doc.type === 'card' ? 'card' : 'template',
@@ -920,7 +1169,7 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
           docId: documentId,
           revisionId: manifest.revisionId,
           sourceSha256: packageSha256,
-          epoch: statusRow.epoch || expectedEpoch,
+          epoch: statusRow?.epoch || expectedEpoch,
           createdAt: manifest.createdAt,
           updatedAt: manifest.updatedAt,
           docType: doc.type,
@@ -942,7 +1191,7 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
         meta,
         dependencies: { fonts: docFonts },
         dispose() {
-          docFonts.length = 0;
+          clearTransientFonts(docFonts);
         },
       };
     },

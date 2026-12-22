@@ -933,6 +933,110 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
     return res;
   }
 
+  async function readFontForTransientUse(fontId, { signal, expectedSignature } = {}) {
+    signal?.throwIfAborted();
+    const unified = listUnifiedFonts().find(f => f.id === fontId || f.signature === fontId);
+    if (!unified) throw problem('Шрифт не найден.');
+    const ctx = current();
+    if (!ctx) throw problem('Облачный шрифт недоступен.');
+    const st = ctx.fontMeta?.get(unified.id);
+    if (st?.conflict) throw conflictError();
+    if (ctx.fontErrors?.has(unified.id) || unified.status === 'error') {
+      throw problem(st?.error || unified.error || 'Ошибка синхронизации шрифта.');
+    }
+    if (expectedSignature != null && expectedSignature !== '' && !isSha(expectedSignature)) {
+      throw problem('Некорректная подпись шрифта.');
+    }
+    if (unified.local) {
+      const decoded = decodeDataUrl(unified.local.data);
+      const info = inspectFontBytes(decoded.bytes);
+      const actualSha = sha256Hex(decoded.bytes);
+      if (expectedSignature && actualSha !== expectedSignature) {
+        throw problem('Подпись локального шрифта не совпадает.');
+      }
+      return {
+        record: {
+          ...unified.local,
+          originalFamily: unified.originalFamily || unified.local.family,
+          signature: actualSha,
+          data: unified.local.data || encodeDataUrl(decoded.bytes, decoded.mime || info.mime),
+        },
+        bytes: decoded.bytes,
+        fromLocal: true,
+        fromCache: true,
+        transient: true,
+      };
+    }
+    const m = unified.cloud;
+    if (!m || m.deleted) throw problem('Облачный шрифт недоступен.');
+    if (!isSha(m.fontSha)) throw problem('Отсутствует подпись облачного шрифта.');
+    if (expectedSignature && m.fontSha !== expectedSignature) {
+      throw problem('Подпись облачного шрифта не совпадает.');
+    }
+    const scope = { clientId: ctx.clientId, accountId: ctx.accountId };
+    const runFetch = async () => {
+      signal?.throwIfAborted();
+      const cached = await readCachedCloudFont(host.db(), scope, m.fontSha, signal);
+      let loaded = cached;
+      if (!loaded) {
+        if (!connected(ctx)) {
+          throw Object.assign(problem('Нужен интернет для загрузки шрифта из Google Drive.'), { code: 'offline' });
+        }
+        loaded = await ctx.library.titleOperation(
+          op => downloadVerifiedFontBlob(op, host.db(), scope, {
+            sha256: m.fontSha,
+            fileId: m.blobFileId,
+            expectedSize: m.size,
+            pinned: false,
+            touchAccess: true,
+          }),
+          signal,
+        );
+      }
+      signal?.throwIfAborted();
+      const bytes = loaded?.bytes instanceof Uint8Array
+        ? loaded.bytes
+        : (loaded?.bytes ? new Uint8Array(loaded.bytes) : null);
+      if (!bytes || !bytes.byteLength || sha256Hex(bytes) !== m.fontSha) {
+        throw problem('Контрольная сумма загруженного шрифта не совпадает.');
+      }
+      const info = inspectFontBytes(bytes);
+      const liveState = ctx.fontMeta.get(unified.id);
+      if (ctx !== current() || liveState?.conflict || ctx.fontErrors?.has(unified.id) ||
+          liveState?.meta?.fontSha !== m.fontSha || liveState?.meta?.deleted) {
+        throw problem('Шрифт или аккаунт изменился.');
+      }
+      if (!loaded.quotaExceeded) {
+        ctx.cachedFontShas.add(m.fontSha);
+      }
+      const originalFamily = unified.originalFamily || m.family;
+      return {
+        record: {
+          id: unified.id,
+          name: originalFamily,
+          family: originalFamily,
+          originalFamily,
+          weight: unified.weight,
+          style: unified.style,
+          exchangeStyle: unified.exchangeStyle || m.exchangeStyle || '',
+          signature: m.fontSha,
+          data: encodeDataUrl(bytes, loaded.mime || info.mime || m.mime),
+          fromCloud: true,
+          transient: true,
+        },
+        bytes,
+        fromLocal: false,
+        fromCache: !!loaded.fromCache,
+        transient: true,
+      };
+    };
+
+    const lockKey = 'karto-drive:' + JSON.stringify(['font-blob', ctx.clientId, ctx.accountId, m.fontSha]);
+    return locks
+      ? locks.request(lockKey, { mode: 'shared', signal }, runFetch)
+      : runFetch();
+  }
+
   async function pinFont(fontId) {
     await ensureFontLoaded(fontId, { pin: true });
     update();
@@ -1222,6 +1326,7 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
     estimateFontUploadScope,
     listUnifiedFonts,
     ensureFontLoaded,
+    readFontForTransientUse,
     pinFont,
     unpinFont,
     removeFontFromDevice,

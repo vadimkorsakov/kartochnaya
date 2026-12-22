@@ -354,3 +354,428 @@ test('C7c browser: offline cached export succeeds, uncached disabled, mobile 390
   expect(errors).toEqual([]);
   await context.close();
 });
+
+test('C7c-R1 P1-1 & P2-1 browser: delayed report import ignores source/project/dialog switch and Cancel aborts pending listProjects', async ({ browser }) => {
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await seedDriveCloudData(drive);
+
+  let holdProjects = false;
+  let releaseProjects;
+  let heldProjectHits = 0;
+
+  const { context, errors, trackPage } = await setupCloudMocks(browser, drive);
+  const page = await context.newPage();
+  trackPage(page);
+
+  await context.route('https://www.googleapis.com/drive/v3/files*', async route => {
+    const req = route.request();
+    const url = req.url();
+    if (holdProjects && url.includes('folder')) {
+      heldProjectHits++;
+      await new Promise(resolve => {
+        releaseProjects = resolve;
+        setTimeout(resolve, 4000);
+      });
+    }
+    const res = await drive.request(url, { method: req.method(), body: req.postDataBuffer() });
+    const headers = { ...Object.fromEntries(res.headers), 'Access-Control-Expose-Headers': 'Location, Range' };
+    try {
+      await route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) });
+    } catch {
+      // Aborted by cancel.
+    }
+  });
+
+  await openHome(page);
+
+  // Connect Google Drive account
+  await page.locator('[data-home-nav="data"]').click();
+  await page.locator('#googleDriveCard').click();
+  await page.locator('#driveAccountsTab').click();
+  await page.locator('#driveAdd').click();
+  await expect(page.locator('#driveConnect')).toBeVisible();
+  await page.locator('#driveConnect').click();
+  await expect(page.locator('#driveAccounts')).toContainText('Подключён');
+  await page.locator('#googleDriveDialog [data-backup-close]').click();
+
+  await page.locator('[data-home-nav="export"]').click();
+  await page.locator('#homeFigmaBatchExportBtn').click();
+  await page.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
+
+  // Switch to cloud first so report import starts from cloud context
+  await page.locator('#figmaBatchSource').selectOption('cloud');
+  await expect(page.locator('#figmaBatchCloudStatus')).toContainText('онлайн');
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(2);
+
+  // P1-1: Hold File.prototype.text(), start report import in cloud, switch to local, then resolve
+  await page.evaluate(() => {
+    window.__reportResolvers = [];
+    window.__origFileText = File.prototype.text;
+    File.prototype.text = function () {
+      return new Promise(resolve => {
+        window.__reportResolvers.push(() => resolve(JSON.stringify({
+          schemaVersion: 1,
+          jobId: 'stale-cloud-job',
+          projectId: 'cloud:0000000000000000:c7c-proj',
+          status: 'completed',
+          documents: [{ docIndex: 0, documentId: 'cloud-card-1', revisionId: 'rev-1', outcome: 'imported' }],
+        })));
+      });
+    };
+  });
+
+  await page.locator('#figmaBatchReportInput').setInputFiles({
+    name: 'stale-report.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{}'),
+  });
+  await expect.poll(() => page.evaluate(() => window.__reportResolvers.length)).toBe(1);
+
+  // Switch cloud -> local while file.text() is still pending (same account, still connected!)
+  await page.locator('#figmaBatchSource').selectOption('local');
+  await expect(page.locator('#figmaBatchNotice')).toContainText('Экспортируются сохранённые версии документов');
+  const statusBeforeResolve = await page.locator('#figmaBatchStatus').textContent();
+
+  // Resolve the stale cloud report AFTER switching to local
+  await page.evaluate(() => {
+    window.__reportResolvers[0]();
+  });
+  await page.waitForTimeout(150);
+  await expect(page.locator('#figmaBatchReportStatus')).toHaveText('');
+  await expect(page.locator('#figmaBatchStatus')).toHaveText(statusBeforeResolve);
+
+  // Close & reopen dialog while another report read is pending
+  await page.locator('#figmaBatchReportInput').setInputFiles({
+    name: 'stale-local-report.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{}'),
+  });
+  await expect.poll(() => page.evaluate(() => window.__reportResolvers.length)).toBe(2);
+  await page.locator('#figmaBatchClose').click();
+  await expect(page.locator('#figmaBatchExportDialog')).toBeHidden();
+  await page.locator('#homeFigmaBatchExportBtn').click();
+  await page.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
+  await expect(page.locator('#figmaBatchNotice')).toContainText('Экспортируются сохранённые версии документов');
+  const statusAfterReopen = await page.locator('#figmaBatchStatus').textContent();
+  await page.evaluate(() => {
+    window.__reportResolvers[1]();
+    File.prototype.text = window.__origFileText;
+  });
+  await page.waitForTimeout(150);
+  await expect(page.locator('#figmaBatchReportStatus')).toHaveText('');
+  await expect(page.locator('#figmaBatchStatus')).toHaveText(statusAfterReopen);
+
+  // P2-1: Cancel during pending listProjects (refresh=true when no project is selected)
+  holdProjects = true;
+  heldProjectHits = 0;
+  await page.locator('#figmaBatchSource').selectOption('cloud');
+  await expect(page.locator('#figmaBatchProject option')).toHaveCount(1);
+  await page.evaluate(() => { document.getElementById('figmaBatchProject').value = ''; });
+  await page.locator('#figmaBatchRefreshCloudBtn').click();
+  await expect.poll(() => heldProjectHits).toBeGreaterThanOrEqual(1);
+  await expect(page.locator('#figmaBatchCancelBtn')).toHaveText('Отмена');
+  await page.locator('#figmaBatchCancelBtn').click();
+  await expect(page.locator('#figmaBatchExportDialog')).toBeVisible();
+  await expect(page.locator('#figmaBatchStatus')).toContainText('отменена');
+  if (releaseProjects) releaseProjects();
+  holdProjects = false;
+  await page.waitForTimeout(150);
+  const optCountAfterCancel = await page.locator('#figmaBatchProject option').count();
+  expect(optCountAfterCancel).toBe(0);
+
+  // P2-1: Competing cloud(refresh) -> local switch during slow listProjects must not clobber local
+  holdProjects = true;
+  const hitsBeforeRace = heldProjectHits;
+  await page.locator('#figmaBatchRefreshCloudBtn').click();
+  await expect.poll(() => heldProjectHits).toBeGreaterThan(hitsBeforeRace);
+  await expect(page.locator('#figmaBatchCancelBtn')).toHaveText('Отмена');
+  await page.locator('#figmaBatchSource').selectOption('local');
+  await expect(page.locator('#figmaBatchNotice')).toContainText('Экспортируются сохранённые версии документов');
+  if (releaseProjects) releaseProjects();
+  holdProjects = false;
+  await page.waitForTimeout(150);
+  await expect(page.locator('#figmaBatchSource')).toHaveValue('local');
+  await expect(page.locator('#figmaBatchCloudBar')).toBeHidden();
+
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('C7c-R1 P1-3 & P1-2 browser: per-slot auto-fit isolates colliding 400 from non-colliding 700 with zero FontFace leak', async ({ browser }) => {
+  const { readFile } = await import('node:fs/promises');
+  const { resolve } = await import('node:path');
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const { packDocumentPackage } = await import('../src/cloud/package.mjs');
+  const { CLOUD_APP, encodeDocRevisionProperties } = await import('../src/cloud/google-drive/documents.mjs');
+  const { sha256Hex } = await import('../src/exchange/sha256.mjs');
+  const { inspectBatchArchive, validateBatchPackages } = await import('../src/editor/figma-batch-container.mjs');
+  const { decodeExchange } = await import('../src/exchange/index.mjs');
+  const { FIGMA_EXCHANGE_LIMITS } = await import('../src/exchange/adapters/figma-profile.mjs');
+
+  const fontDir = resolve(__dirname, 'fixtures/fonts');
+  const sansBytes = new Uint8Array(await readFile(resolve(fontDir, 'DejaVuSans.ttf')));
+  const boldBytes = new Uint8Array(await readFile(resolve(fontDir, 'DejaVuSans-Bold.ttf')));
+  const nimbusBytes = new Uint8Array(await readFile(resolve(fontDir, 'NimbusSans-Regular.otf')));
+  const serifBytes = new Uint8Array(await readFile(resolve(fontDir, 'DejaVuSerif.ttf')));
+  const sansDataUrl = `data:font/ttf;base64,${Buffer.from(sansBytes).toString('base64')}`;
+  const boldDataUrl = `data:font/ttf;base64,${Buffer.from(boldBytes).toString('base64')}`;
+  const nimbusDataUrl = `data:font/otf;base64,${Buffer.from(nimbusBytes).toString('base64')}`;
+  const serifDataUrl = `data:font/ttf;base64,${Buffer.from(serifBytes).toString('base64')}`;
+  const sansSha = sha256Hex(sansBytes);
+  const boldSha = sha256Hex(boldBytes);
+  const nimbusSha = sha256Hex(nimbusBytes);
+  const serifSha = sha256Hex(serifBytes);
+
+  const drive = mockDrive();
+  const now = new Date().toISOString();
+  const mk = (id, name, kind, parent, extra = {}) => {
+    drive.files.set(id, {
+      id, name, mimeType: 'application/vnd.google-apps.folder',
+      createdTime: now, modifiedTime: now, ownedByMe: true, trashed: false,
+      ...(parent ? { parents: [parent] } : {}),
+      appProperties: { app: CLOUD_APP, kind, ...extra },
+    });
+  };
+  mk('root-cloud', 'КАРТОЧНАЯ', 'cloud-root', null);
+  mk('root-projects', 'Проекты', 'projects-root', 'root-cloud');
+  mk('proj-root-pfont', 'Шрифты C7c-R1', 'project-root', 'root-projects', { projId: 'pfont' });
+  mk('dir-pfont-card', 'Карточки', 'cards-dir', 'proj-root-pfont', { projId: 'pfont' });
+  mk('dir-pfont-template', 'Шаблоны', 'templates-dir', 'proj-root-pfont', { projId: 'pfont' });
+  mk('dir-pfont-thumb', 'Миниатюры', 'thumbs-dir', 'proj-root-pfont', { projId: 'pfont' });
+
+  const doc = {
+    id: 'font-slot-doc',
+    projectId: 'pfont',
+    title: 'Коллизия слотов',
+    type: 'card',
+    width: 1080,
+    height: 1350,
+    background: '#ffffff',
+    backgroundAlpha: 100,
+    palette: [],
+    rulers: [],
+    elements: [{
+      id: 'txt-1',
+      type: 'text',
+      name: 'Заголовок',
+      text: 'WWWMMM WWWMMM',
+      x: 40, y: 40, w: 320, h: 120,
+      fontFamily: 'BrandSlot',
+      fontSize: 64,
+      fontWeight: '400',
+      fontStyle: 'normal',
+      textColor: '#111111',
+      fillOpacity: 100,
+      autoFontSize: true,
+      lineHeight: 1.15,
+      letterSpacing: 0,
+      textRuns: [{ start: 7, end: 13, style: { fontWeight: '700' } }],
+    }],
+    groups: [],
+    createdAt: Date.parse('2026-12-10T10:00:00Z'),
+    updatedAt: Date.parse('2026-12-10T10:00:00Z'),
+  };
+
+  // Embed Nimbus (Regular, 400) AND Serif (Book, 700) — BOTH collide with local BrandSlot 400 (Book) and 700 (Bold)!
+  const packed = await packDocumentPackage({
+    doc,
+    project: { id: 'pfont', name: 'Шрифты C7c-R1' },
+    fonts: [
+      { id: 'emb-400', name: 'BrandSlot', family: 'BrandSlot', weight: 400, style: 'normal', exchangeStyle: 'Regular', signature: nimbusSha, data: nimbusDataUrl },
+      { id: 'emb-700', name: 'BrandSlot', family: 'BrandSlot', weight: 700, style: 'normal', exchangeStyle: 'Book', signature: serifSha, data: serifDataUrl },
+    ],
+    revisionId: 'rev-1',
+  });
+  drive.files.set('f-font-slot-doc', {
+    id: 'f-font-slot-doc',
+    name: 'font-slot-doc.kartodoc',
+    mimeType: 'application/vnd.kartochnaya.document+zip',
+    size: String(packed.bytes.byteLength),
+    sha256Checksum: packed.sha256,
+    createdTime: now, modifiedTime: now, ownedByMe: true, trashed: false,
+    parents: ['dir-pfont-card'],
+    appProperties: encodeDocRevisionProperties({
+      projectId: 'pfont', docId: doc.id, docType: 'card', revId: 'rev-1', docSha: packed.sha256,
+      width: doc.width, height: doc.height, slideCount: 1,
+      createdAt: doc.createdAt, updatedAt: doc.updatedAt, title: doc.title,
+    }),
+  });
+  drive.media.set('f-font-slot-doc', packed.bytes.slice());
+
+  const { context, errors, trackPage } = await setupCloudMocks(browser, drive);
+  const page = await context.newPage();
+  trackPage(page);
+
+  await openHome(page);
+  // Seed colliding local BrandSlot 400 (DejaVuSans -> 'Book') and matching local BrandSlot 700 (DejaVuSans-Bold -> 'Bold')
+  await page.evaluate(async ({ sData, bData, sSha, bSha }) => {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('kartochnaya_local_v1', 4);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('fonts', 'readwrite');
+      tx.objectStore('fonts').put({
+        id: 'local-brand-400', name: 'BrandSlot', family: 'BrandSlot',
+        weight: '400', style: 'normal', exchangeStyle: 'Book', signature: sSha, data: sData,
+      });
+      tx.objectStore('fonts').put({
+        id: 'local-brand-700', name: 'BrandSlot', family: 'BrandSlot',
+        weight: '700', style: 'normal', exchangeStyle: 'Bold', signature: bSha, data: bData,
+      });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    });
+  }, { sData: sansDataUrl, bData: boldDataUrl, sSha: sansSha, bSha: boldSha });
+
+  await page.reload();
+  await openHome(page);
+
+  // Connect Google Drive account
+  await page.locator('[data-home-nav="data"]').click();
+  await page.locator('#googleDriveCard').click();
+  await page.locator('#driveAccountsTab').click();
+  await page.locator('#driveAdd').click();
+  await expect(page.locator('#driveConnect')).toBeVisible();
+  await page.locator('#driveConnect').click();
+  await expect(page.locator('#driveAccounts')).toContainText('Подключён');
+  await page.locator('#googleDriveDialog [data-backup-close]').click();
+
+  await page.locator('[data-home-nav="export"]').click();
+  await page.locator('#homeFigmaBatchExportBtn').click();
+  await page.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
+  await page.locator('#figmaBatchSource').selectOption('cloud');
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(1);
+
+  const fontCountBefore = await page.evaluate(() => document.fonts.size);
+  await page.locator('#figmaBatchSelectVisible').click();
+  await page.locator('#figmaBatchRunBtn').click();
+  await page.locator('#figmaBatchResultsSection').waitFor({ state: 'visible' });
+  const fontCountAfter = await page.evaluate(() => document.fonts.size);
+  expect(fontCountAfter).toBe(fontCountBefore);
+
+  const dlPromise = page.waitForEvent('download');
+  await page.locator('#figmaBatchPartsList button').first().click();
+  const download = await dlPromise;
+  const stream = await download.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  const inspected = inspectBatchArchive(new Uint8Array(Buffer.concat(chunks)));
+  await validateBatchPackages(inspected);
+
+  const docEntry = inspected.manifest.documents[0];
+  const decoded = decodeExchange(inspected.packages.get(docEntry.packagePath), { limits: FIGMA_EXCHANGE_LIMITS });
+  const textNode = decoded.value.documents[0].slides[0].nodes[0];
+  expect(textNode.text.base.font.family).toBe('BrandSlot');
+  expect(textNode.text.base.font.style).toBe('Regular');
+  expect(textNode.text.runs.length).toBe(1);
+  expect(textNode.text.runs[0].font.family).toBe('BrandSlot');
+  expect(textNode.text.runs[0].font.style).toBe('Book');
+  // Auto-fit must have run and computed a reduced size without leaking C7c alias
+  expect(textNode.text.base.size).toBeLessThan(64);
+  expect(JSON.stringify(decoded.value).includes('C7c')).toBe(false);
+
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('C7c-R1 P1-4 browser: delayed partial-confirm blocks archive when ready doc updated remotely', async ({ browser }) => {
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const { packDocumentPackage } = await import('../src/cloud/package.mjs');
+  const { CLOUD_APP, encodeDocRevisionProperties } = await import('../src/cloud/google-drive/documents.mjs');
+  const drive = mockDrive();
+  const now = new Date().toISOString();
+  const mk = (id, name, kind, parent, extra = {}) => {
+    drive.files.set(id, {
+      id, name, mimeType: 'application/vnd.google-apps.folder',
+      createdTime: now, modifiedTime: now, ownedByMe: true, trashed: false,
+      ...(parent ? { parents: [parent] } : {}),
+      appProperties: { app: CLOUD_APP, kind, ...extra },
+    });
+  };
+  mk('root-cloud', 'КАРТОЧНАЯ', 'cloud-root', null);
+  mk('root-projects', 'Проекты', 'projects-root', 'root-cloud');
+  mk('proj-root-ppart', 'Частичный', 'project-root', 'root-projects', { projId: 'ppart' });
+  mk('dir-ppart-card', 'Карточки', 'cards-dir', 'proj-root-ppart', { projId: 'ppart' });
+  mk('dir-ppart-template', 'Шаблоны', 'templates-dir', 'proj-root-ppart', { projId: 'ppart' });
+  mk('dir-ppart-thumb', 'Миниатюры', 'thumbs-dir', 'proj-root-ppart', { projId: 'ppart' });
+
+  const addDoc = async (doc, revId = 'rev-1', parentRev = null) => {
+    const packed = await packDocumentPackage({ doc, project: { id: 'ppart', name: 'Частичный' }, revisionId: revId, parentRevisionId: parentRev });
+    const fileId = `f-${doc.id}-${revId}`;
+    drive.files.set(fileId, {
+      id: fileId, name: `${doc.id}.kartodoc`, mimeType: 'application/vnd.kartochnaya.document+zip',
+      size: String(packed.bytes.byteLength), sha256Checksum: packed.sha256,
+      createdTime: now, modifiedTime: now, ownedByMe: true, trashed: false,
+      parents: ['dir-ppart-card'],
+      appProperties: encodeDocRevisionProperties({
+        projectId: 'ppart', docId: doc.id, docType: 'card', revId, parentRev,
+        docSha: packed.sha256, width: doc.width, height: doc.height, slideCount: 1,
+        createdAt: doc.createdAt, updatedAt: doc.updatedAt, title: doc.title,
+      }),
+    });
+    drive.media.set(fileId, packed.bytes.slice());
+  };
+
+  const goodDoc = {
+    id: 'good-1', projectId: 'ppart', title: 'Готовая карточка', type: 'card',
+    width: 1080, height: 1080, background: '#ffffff', backgroundAlpha: 100,
+    palette: [], rulers: [],
+    elements: [{ id: 'r1', type: 'rect', name: 'Фон', x: 10, y: 10, w: 1000, h: 1000, fill: '#3366ff', opacity: 100 }],
+    groups: [], createdAt: Date.parse('2026-12-10T10:00:00Z'), updatedAt: Date.parse('2026-12-10T10:00:00Z'),
+  };
+  const badDoc = {
+    id: 'bad-1', projectId: 'ppart', title: 'Карточка с ошибкой', type: 'card',
+    width: 1080, height: 1080, background: '#ffffff', backgroundAlpha: 100,
+    palette: [], rulers: [],
+    elements: [{
+      id: 't1', type: 'text', name: 'Шрифт', text: 'Нет шрифта', x: 10, y: 10, w: 400, h: 100,
+      fontFamily: 'DefinitelyMissingC7cR1Font', fontSize: 32, fontWeight: '400', fontStyle: 'normal',
+      textColor: '#000000', fillOpacity: 100,
+    }],
+    groups: [], createdAt: Date.parse('2026-12-10T10:00:00Z'), updatedAt: Date.parse('2026-12-10T10:00:00Z'),
+  };
+  await addDoc(goodDoc, 'rev-1', null);
+  await addDoc(badDoc, 'rev-1', null);
+
+  const { context, errors, trackPage } = await setupCloudMocks(browser, drive);
+  const page = await context.newPage();
+  trackPage(page);
+
+  await openHome(page);
+  await page.locator('[data-home-nav="data"]').click();
+  await page.locator('#googleDriveCard').click();
+  await page.locator('#driveAccountsTab').click();
+  await page.locator('#driveAdd').click();
+  await expect(page.locator('#driveConnect')).toBeVisible();
+  await page.locator('#driveConnect').click();
+  await expect(page.locator('#driveAccounts')).toContainText('Подключён');
+  await page.locator('#googleDriveDialog [data-backup-close]').click();
+
+  await page.locator('[data-home-nav="export"]').click();
+  await page.locator('#homeFigmaBatchExportBtn').click();
+  await page.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
+  await page.locator('#figmaBatchSource').selectOption('cloud');
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(2);
+
+  await page.locator('#figmaBatchSelectVisible').click();
+  await page.locator('#figmaBatchRunBtn').click();
+  await page.locator('#figmaBatchPartialSection').waitFor({ state: 'visible' });
+
+  // Update goodDoc remotely while user pauses on partial-confirm
+  await addDoc({ ...goodDoc, title: 'Готовая карточка V2' }, 'rev-2', 'rev-1');
+
+  await page.locator('#figmaBatchContinueReadyBtn').click();
+  await expect(page.locator('#figmaBatchSelectSection')).toBeVisible();
+  await expect(page.locator('#figmaBatchResultsSection')).toBeHidden();
+  await expect(page.locator('#figmaBatchStatus')).toContainText('обновился');
+
+  // Verify NO archive/history was recorded for the drifted run
+  const historyKeys = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('kartochnaya-figma-batch-history-v1')));
+  expect(historyKeys.length).toBe(0);
+
+  expect(errors).toEqual([]);
+  await context.close();
+});

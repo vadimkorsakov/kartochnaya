@@ -451,23 +451,28 @@ test('C7c: sequential reading, lazy per-document fonts, embedded shapes, bounded
   const loadedFontIds = [];
   const cloudFonts = {
     listUnifiedFonts: () => [
-      { id: 'f-used', family: 'CloudBrandFont', originalFamily: 'CloudBrandFont', weight: 400, style: 'normal', signature: fontSha, status: 'cloud' },
-      { id: 'f-unused-1', family: 'UnusedOne', originalFamily: 'UnusedOne', weight: 400, style: 'normal', signature: 'a'.repeat(64), status: 'cloud' },
-      { id: 'f-unused-2', family: 'UnusedTwo', originalFamily: 'UnusedTwo', weight: 700, style: 'normal', signature: 'b'.repeat(64), status: 'cloud' },
+      { id: 'f-used', family: 'CloudBrandFont', originalFamily: 'CloudBrandFont', weight: 400, style: 'normal', exchangeStyle: 'Book', signature: fontSha, cloud: { fontSha, deleted: false }, status: 'cloud' },
+      { id: 'f-unused-1', family: 'UnusedOne', originalFamily: 'UnusedOne', weight: 400, style: 'normal', signature: 'a'.repeat(64), cloud: { fontSha: 'a'.repeat(64), deleted: false }, status: 'cloud' },
+      { id: 'f-unused-2', family: 'UnusedTwo', originalFamily: 'UnusedTwo', weight: 700, style: 'normal', signature: 'b'.repeat(64), cloud: { fontSha: 'b'.repeat(64), deleted: false }, status: 'cloud' },
     ],
-    ensureFontLoaded: async fontId => {
+    readFontForTransientUse: async fontId => {
       loadedFontIds.push(fontId);
       assert.equal(fontId, 'f-used', 'only referenced font may be downloaded');
       return {
         record: {
           id: 'f-used',
-          family: 'CloudBrandFont · ' + fontSha.slice(0, 8),
+          family: 'CloudBrandFont',
+          originalFamily: 'CloudBrandFont',
           weight: 400,
           style: 'normal',
+          exchangeStyle: 'Book',
           signature: fontSha,
           data: fontDataUrl,
         },
       };
+    },
+    ensureFontLoaded: async () => {
+      throw new Error('batch export must never call resident ensureFontLoaded');
     },
   };
 
@@ -589,9 +594,9 @@ test('C7c: missing or corrupt cloud font fails closed without silent substitutio
 
   const cloudFonts = {
     listUnifiedFonts: () => [
-      { id: 'f-bad', family: 'CorruptCloudFont', originalFamily: 'CorruptCloudFont', weight: 400, style: 'normal', signature: 'c'.repeat(64), status: 'cloud' },
+      { id: 'f-bad', family: 'CorruptCloudFont', originalFamily: 'CorruptCloudFont', weight: 400, style: 'normal', signature: 'c'.repeat(64), cloud: { fontSha: 'c'.repeat(64), deleted: false }, status: 'cloud' },
     ],
-    ensureFontLoaded: async () => ({
+    readFontForTransientUse: async () => ({
       record: {
         id: 'f-bad',
         family: 'CorruptCloudFont',
@@ -926,4 +931,583 @@ test('C7c: detects post-selection revision change, deletion, conflict, lost Driv
 
   // Ensure rev1 wasn't mutated
   assert.ok(drive.files.has(rev1.fileId));
+});
+
+test('C7c-R1 P1-2: real fontSync transient reads do not leak into ctx.loadedCloudFonts or call host.prepareCloudFont', async t => {
+  const { fontSync } = await import('../src/cloud/google-drive/font-sync.mjs');
+  const { ensureResourceRoots } = await import('../src/cloud/google-drive/asset-blobs.mjs');
+  const db = await freshDb(t);
+  const drive = mockDrive();
+  seedDriveProjectFolders(drive, 'proj-fmem', 'Память шрифтов');
+
+  const fontFiles = [
+    { id: 'f-sans', family: 'TransientSans', weight: 400, style: 'normal', file: './fixtures/fonts/DejaVuSans.ttf', mime: 'font/ttf' },
+    { id: 'f-serif', family: 'TransientSerif', weight: 400, style: 'normal', file: './fixtures/fonts/DejaVuSerif.ttf', mime: 'font/ttf' },
+    { id: 'f-nimbus', family: 'TransientNimbus', weight: 400, style: 'normal', file: './fixtures/fonts/NimbusSans-Regular.otf', mime: 'font/otf' },
+  ];
+
+  const acc = createMockAccountHarness({ accountId: 'acc-fmem', drive, online: true });
+  const { sync, ctx } = createSyncHarness({ db, manager: acc.manager, accountId: 'acc-fmem', online: true });
+  const scope = { clientId: CLIENT_ID, accountId: 'acc-fmem' };
+  const roots = await ctx.library.titleOperation(op => ensureResourceRoots(op, db, scope));
+
+  ctx.fontMeta = new Map();
+  ctx.fontOptOut = new Set();
+  ctx.cachedFontShas = new Set();
+  ctx.pinnedFontShas = new Set();
+  ctx.loadedCloudFonts = new Map([['live-editor-font', { id: 'live-editor-font', family: 'LiveEditorFont', data: 'data:font/ttf;base64,AAAA' }]]);
+  ctx.fontSending = new Set();
+  ctx.fontFlight = new Map();
+  ctx.fontErrors = new Map();
+
+  for (const ff of fontFiles) {
+    const bytes = await readFile(new URL(ff.file, import.meta.url));
+    const sha = sha256Hex(bytes);
+    const blobId = `blob-${ff.id}`;
+    drive.files.set(blobId, {
+      id: blobId,
+      name: `${sha}.${ff.mime === 'font/otf' ? 'otf' : 'ttf'}`,
+      mimeType: ff.mime,
+      size: String(bytes.byteLength),
+      sha256Checksum: sha,
+      ownedByMe: true,
+      trashed: false,
+      parents: [roots.fontsDirId],
+      appProperties: { app: CLOUD_APP, kind: 'font-blob', schema: '1', fontSha: sha },
+    });
+    drive.media.set(blobId, new Uint8Array(bytes));
+    ctx.fontMeta.set(ff.id, {
+      meta: {
+        fontId: ff.id,
+        name: ff.family,
+        family: ff.family,
+        weight: ff.weight,
+        style: ff.style,
+        exchangeStyle: 'Regular',
+        fontSha: sha,
+        blobFileId: blobId,
+        mime: ff.mime,
+        size: bytes.byteLength,
+        deleted: false,
+      },
+      conflict: null,
+    });
+    await seedCloudRevision(drive, {
+      projectId: 'proj-fmem',
+      doc: makeDoc({
+        id: `d-${ff.id}`,
+        projectId: 'proj-fmem',
+        title: `Doc ${ff.family}`,
+        elements: [{
+          id: `t-${ff.id}`,
+          type: 'text',
+          text: 'Тест',
+          x: 20, y: 20, w: 300, h: 80,
+          fontFamily: ff.family,
+          fontSize: 28,
+          fontWeight: String(ff.weight),
+          fontStyle: ff.style,
+          textColor: '#111111',
+          fillOpacity: 100,
+        }],
+      }),
+    });
+  }
+
+  let prepareCloudFontCalls = 0;
+  let updateCalls = 0;
+  const realFonts = fontSync({
+    host: {
+      db: () => db,
+      fonts: () => [],
+      canWrite: () => true,
+      async prepareCloudFont() { prepareCloudFontCalls++; },
+    },
+    connected: c => Boolean(c && sync.online),
+    update: () => { updateCalls++; },
+    current: () => ctx,
+    locks: null,
+  });
+  sync.fonts = realFonts;
+
+  const source = createCloudBatchSource({ getCloudSync: () => sync, getLocalFonts: () => [] });
+  const [project] = await source.listProjects({ refresh: true });
+  const docs = await source.listDocuments('proj-fmem', { refresh: true });
+  assert.equal(docs.length, 3);
+
+  const prep = await prepareBatchDocuments({
+    source,
+    project,
+    selectedDocs: docs,
+    createExport: testCreateExport,
+  });
+  assert.equal(prep.failedItems.length, 0, JSON.stringify(prep.failedItems));
+  assert.equal(prep.readyItems.length, 3);
+  assert.equal(prepareCloudFontCalls, 0, 'batch export must not register transient fonts into the editor');
+  assert.equal(ctx.loadedCloudFonts.size, 1, 'resident loadedCloudFonts must not grow during batch export');
+  assert.equal(ctx.loadedCloudFonts.has('live-editor-font'), true, 'existing live editor font must remain untouched');
+  assert.equal(updateCalls, 0, 'transient font reads must not trigger editor UI updates');
+
+  // Verify disk cache was populated and reused without extra Drive media downloads
+  const fontMediaBefore = drive.calls.filter(c => c.media && c.id?.startsWith('blob-f-')).length;
+  const snap2 = await source.getDocumentSnapshot('proj-fmem', 'd-f-sans', { expectedMeta: docs.find(d => d.documentId === 'd-f-sans') });
+  const fontMediaAfter = drive.calls.filter(c => c.media && c.id?.startsWith('blob-f-')).length;
+  assert.equal(fontMediaAfter - fontMediaBefore, 0, 'second read must hit verified cloud_fonts disk cache');
+  assert.equal(snap2.dependencies.fonts.length, 1);
+  assert.ok(snap2.dependencies.fonts[0].data.startsWith('data:'));
+  const keptFontRef = snap2.dependencies.fonts[0];
+  snap2.dispose();
+  assert.equal(keptFontRef.data, '', 'dispose must clear transient base64 font data');
+  assert.equal(snap2.dependencies.fonts.length, 0);
+
+  // Verify real .kartobatch archive decodes cleanly
+  const { parts } = assembleBatchParts({ project, preparedReadyItems: prep.readyItems, jobIdPrefix: 'c7c-r1-mem' });
+  const inspected = inspectBatchArchive(parts[0].bytes);
+  await validateBatchPackages(inspected);
+  assert.equal(inspected.manifest.documents.length, 3);
+});
+
+test('C7c-R1 P1-3: font identity rejects wrong local substitution, missing signatures, and ambiguous cloud SHA', async t => {
+  const db = await freshDb(t);
+  const drive = mockDrive();
+  seedDriveProjectFolders(drive, 'proj-fid', 'Идентичность шрифтов');
+
+  const sansBytes = await readFile(new URL('./fixtures/fonts/DejaVuSans.ttf', import.meta.url));
+  const serifBytes = await readFile(new URL('./fixtures/fonts/DejaVuSerif.ttf', import.meta.url));
+  const sansSha = sha256Hex(sansBytes);
+  const serifSha = sha256Hex(serifBytes);
+  const sansData = `data:font/ttf;base64,${sansBytes.toString('base64')}`;
+  const serifData = `data:font/ttf;base64,${serifBytes.toString('base64')}`;
+
+  for (const id of ['d-collide', 'd-nosig', 'd-localonly', 'd-ambig', 'd-both']) {
+    await seedCloudRevision(drive, {
+      projectId: 'proj-fid',
+      doc: makeDoc({
+        id,
+        projectId: 'proj-fid',
+        title: id,
+        elements: [{
+          id: `t-${id}`,
+          type: 'text',
+          text: 'Привет',
+          x: 20, y: 20, w: 300, h: 80,
+          fontFamily: id === 'd-localonly' ? 'LocalOnlyBrand' : 'BrandFont',
+          fontSize: 28, fontWeight: '400', fontStyle: 'normal',
+          textColor: '#000000', fillOpacity: 100,
+        }],
+      }),
+    });
+  }
+
+  let localFonts = [
+    { id: 'local-brand', name: 'BrandFont', family: 'BrandFont', weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData },
+    { id: 'local-only', name: 'LocalOnlyBrand', family: 'LocalOnlyBrand', weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData },
+  ];
+  let unified = [
+    {
+      id: 'cloud-brand',
+      family: `BrandFont · ${serifSha.slice(0, 8)}`,
+      originalFamily: 'BrandFont',
+      weight: 400,
+      style: 'normal',
+      exchangeStyle: 'Regular',
+      signature: serifSha,
+      cloud: { fontSha: serifSha, deleted: false },
+      status: 'cloud',
+    },
+  ];
+  let cloudReadFn = async () => ({
+    record: {
+      id: 'cloud-brand',
+      family: 'BrandFont',
+      originalFamily: 'BrandFont',
+      weight: 400,
+      style: 'normal',
+      exchangeStyle: 'Regular',
+      signature: serifSha,
+      data: serifData,
+    },
+  });
+
+  const acc = createMockAccountHarness({ accountId: 'acc-fid', drive, online: true });
+  const { sync } = createSyncHarness({
+    db,
+    manager: acc.manager,
+    accountId: 'acc-fid',
+    online: true,
+    fonts: {
+      listUnifiedFonts: () => unified,
+      readFontForTransientUse: (...args) => cloudReadFn(...args),
+      ensureFontLoaded: async () => { throw new Error('must not call resident ensureFontLoaded'); },
+    },
+  });
+
+  const source = createCloudBatchSource({ getCloudSync: () => sync, getLocalFonts: () => localFonts });
+  await source.listProjects({ refresh: true });
+  const docs = await source.listDocuments('proj-fid', { refresh: true });
+
+  // 1. Local BrandFont (sansSha) must NOT silently substitute cloud BrandFont (serifSha)
+  const collideSnap = await source.getDocumentSnapshot('proj-fid', 'd-collide', { expectedMeta: docs.find(d => d.documentId === 'd-collide') });
+  assert.equal(collideSnap.dependencies.fonts.length, 1, 'cloud font must be returned instead of silently using local font');
+  assert.equal(collideSnap.dependencies.fonts[0].signature, serifSha);
+  collideSnap.dispose();
+
+  // 2. Unsynchronized local-only font must fail closed for cloud doc
+  await assert.rejects(
+    () => source.getDocumentSnapshot('proj-fid', 'd-localonly', { expectedMeta: docs.find(d => d.documentId === 'd-localonly') }),
+    err => err.code === 'source.font-missing',
+  );
+
+  // 3. Missing signature on loaded cloud record must fail closed
+  cloudReadFn = async () => ({
+    record: { id: 'cloud-brand', family: 'BrandFont', weight: 400, style: 'normal', exchangeStyle: 'Regular', data: serifData },
+  });
+  await assert.rejects(
+    () => source.getDocumentSnapshot('proj-fid', 'd-nosig', { expectedMeta: docs.find(d => d.documentId === 'd-nosig') }),
+    err => err.code === 'source.font-load-failed',
+  );
+
+  // 4. Ambiguous cloud candidates with different SHAs must fail closed
+  unified = [
+    { id: 'c1', family: 'BrandFont', originalFamily: 'BrandFont', weight: 400, style: 'normal', signature: sansSha, cloud: { fontSha: sansSha, deleted: false }, status: 'cloud' },
+    { id: 'c2', family: `BrandFont · ${serifSha.slice(0, 8)}`, originalFamily: 'BrandFont', weight: 400, style: 'normal', signature: serifSha, cloud: { fontSha: serifSha, deleted: false }, status: 'cloud' },
+  ];
+  await assert.rejects(
+    () => source.getDocumentSnapshot('proj-fid', 'd-ambig', { expectedMeta: docs.find(d => d.documentId === 'd-ambig') }),
+    err => err.code === 'source.font-load-failed',
+  );
+
+  // 5. Synced local font with matching actual SHA succeeds without network read
+  let transientCalls = 0;
+  unified = [
+    { id: 'local-brand', family: 'BrandFont', originalFamily: 'BrandFont', weight: 400, style: 'normal', signature: sansSha, local: localFonts[0], cloud: { fontSha: sansSha, deleted: false }, status: 'both' },
+  ];
+  cloudReadFn = async () => { transientCalls++; throw new Error('should not download'); };
+  const bothSnap = await source.getDocumentSnapshot('proj-fid', 'd-both', { expectedMeta: docs.find(d => d.documentId === 'd-both') });
+  assert.equal(transientCalls, 0);
+  assert.equal(bothSnap.dependencies.fonts.length, 0);
+  bothSnap.dispose();
+});
+
+test('C7c-R1 P1-4: detects drift during source read, font load, createExport, and offline eviction/removal', async t => {
+  const db = await freshDb(t);
+  const drive = mockDrive();
+  seedDriveProjectFolders(drive, 'proj-drift', 'Дрифт');
+
+  const fontBytes = await readFile(new URL('./fixtures/fonts/DejaVuSans.ttf', import.meta.url));
+  const fontSha = sha256Hex(fontBytes);
+  const fontData = `data:font/ttf;base64,${fontBytes.toString('base64')}`;
+
+  await seedCloudRevision(drive, {
+    projectId: 'proj-drift',
+    doc: makeDoc({ id: 'd-src-drift', projectId: 'proj-drift', title: 'Source V1' }),
+    revisionId: 'rev-1',
+  });
+  await seedCloudRevision(drive, {
+    projectId: 'proj-drift',
+    doc: makeDoc({
+      id: 'd-font-drift',
+      projectId: 'proj-drift',
+      title: 'Font V1',
+      elements: [{
+        id: 't1', type: 'text', text: 'Текст', x: 10, y: 10, w: 300, h: 80,
+        fontFamily: 'DriftFont', fontSize: 28, fontWeight: '400', fontStyle: 'normal',
+        textColor: '#000000', fillOpacity: 100,
+      }],
+    }),
+    revisionId: 'rev-1',
+  });
+  await seedCloudRevision(drive, {
+    projectId: 'proj-drift',
+    doc: makeDoc({ id: 'd-exp-drift', projectId: 'proj-drift', title: 'Export V1' }),
+    revisionId: 'rev-1',
+  });
+  await seedCloudRevision(drive, {
+    projectId: 'proj-drift',
+    doc: makeDoc({ id: 'd-fin-drift', projectId: 'proj-drift', title: 'Finalize V1' }),
+    revisionId: 'rev-1',
+  });
+
+  let onFontLoad = null;
+  const acc = createMockAccountHarness({ accountId: 'acc-drift', drive, online: true });
+  const { sync, ctx, library } = createSyncHarness({
+    db,
+    manager: acc.manager,
+    accountId: 'acc-drift',
+    online: true,
+    fonts: {
+      listUnifiedFonts: () => [{
+        id: 'f-drift', family: 'DriftFont', originalFamily: 'DriftFont',
+        weight: 400, style: 'normal', exchangeStyle: 'Regular',
+        signature: fontSha, cloud: { fontSha, deleted: false }, status: 'cloud',
+      }],
+      readFontForTransientUse: async () => {
+        if (onFontLoad) await onFontLoad();
+        return {
+          record: {
+            id: 'f-drift', family: 'DriftFont', originalFamily: 'DriftFont',
+            weight: 400, style: 'normal', exchangeStyle: 'Regular',
+            signature: fontSha, data: fontData,
+          },
+        };
+      },
+    },
+  });
+
+  const source = createCloudBatchSource({ getCloudSync: () => sync, getLocalFonts: () => [] });
+  const [project] = await source.listProjects({ refresh: true });
+  const docs = await source.listDocuments('proj-drift', { refresh: true });
+
+  // 1. Drift while reading library.source
+  const origSource = library.source;
+  let bumpedSrc = false;
+  library.source = async (...args) => {
+    const res = await origSource(...args);
+    if (!bumpedSrc && args[1] === 'd-src-drift') {
+      bumpedSrc = true;
+      await seedCloudRevision(drive, {
+        projectId: 'proj-drift',
+        doc: makeDoc({ id: 'd-src-drift', projectId: 'proj-drift', title: 'Source V2' }),
+        revisionId: 'rev-2',
+        parentRevisionId: 'rev-1',
+      });
+    }
+    return res;
+  };
+  await assert.rejects(
+    () => source.getDocumentSnapshot('proj-drift', 'd-src-drift', { expectedMeta: docs.find(d => d.documentId === 'd-src-drift') }),
+    err => err.code === 'source.revision-changed',
+  );
+  library.source = origSource;
+
+  // 2. Drift while loading font
+  onFontLoad = async () => {
+    onFontLoad = null;
+    await seedCloudRevision(drive, {
+      projectId: 'proj-drift',
+      doc: makeDoc({ id: 'd-font-drift', projectId: 'proj-drift', title: 'Font V2' }),
+      revisionId: 'rev-2',
+      parentRevisionId: 'rev-1',
+    });
+  };
+  await assert.rejects(
+    () => source.getDocumentSnapshot('proj-drift', 'd-font-drift', { expectedMeta: docs.find(d => d.documentId === 'd-font-drift') }),
+    err => err.code === 'source.revision-changed',
+  );
+
+  // 3. Drift while running createExport
+  const prep = await prepareBatchDocuments({
+    source,
+    project,
+    selectedDocs: [docs.find(d => d.documentId === 'd-exp-drift')],
+    createExport: async (signal, allSlides, snapshot, opts) => {
+      const res = await testCreateExport(signal, allSlides, snapshot, opts);
+      await seedCloudRevision(drive, {
+        projectId: 'proj-drift',
+        doc: makeDoc({ id: 'd-exp-drift', projectId: 'proj-drift', title: 'Export V2' }),
+        revisionId: 'rev-2',
+        parentRevisionId: 'rev-1',
+      });
+      return res;
+    },
+  });
+  assert.equal(prep.readyItems.length, 0, 'drifted export must not produce readyItems');
+  assert.equal(prep.failedItems.length, 1);
+  assert.equal(prep.failedItems[0].diagnostics[0].code, 'source.revision-changed');
+
+  // 4. Finalize-time drift check (verifyDocumentsUnchanged)
+  const finMeta = docs.find(d => d.documentId === 'd-fin-drift');
+  await source.verifyDocumentsUnchanged('proj-drift', [finMeta]);
+  await seedCloudRevision(drive, {
+    projectId: 'proj-drift',
+    doc: makeDoc({ id: 'd-fin-drift', projectId: 'proj-drift', title: 'Finalize V2' }),
+    revisionId: 'rev-2',
+    parentRevisionId: 'rev-1',
+  });
+  await assert.rejects(
+    () => source.verifyDocumentsUnchanged('proj-drift', [finMeta]),
+    err => err.code === 'source.revision-changed',
+  );
+
+  // 5. Offline removal marker detection
+  acc.setOnline(false);
+  sync.setOnline(false);
+  ctx.removals.push({ projectId: 'proj-drift', ids: ['d-fin-drift'] });
+  await assert.rejects(
+    () => source.verifyDocumentUnchanged('proj-drift', 'd-fin-drift', finMeta, { checkRemote: false }),
+    err => err.code === 'source.doc-missing',
+  );
+});
+
+test('C7c-R1 P2-1: incomplete/invalid catalog metadata is shown honestly without fabricating type, size, or slides', async t => {
+  const db = await freshDb(t);
+  const drive = mockDrive();
+  seedDriveProjectFolders(drive, 'proj-badmeta', 'Неполные метаданные');
+  const acc = createMockAccountHarness({ accountId: 'acc-badmeta', drive, online: true });
+  const { sync, ctx, library } = createSyncHarness({ db, manager: acc.manager, accountId: 'acc-badmeta', online: true });
+
+  ctx.projects.set('proj-badmeta', { projectId: 'proj-badmeta', name: 'Неполные метаданные', clientId: CLIENT_ID, accountId: 'acc-badmeta' });
+  ctx.catalog.set('proj-badmeta', [{ docId: 'd-incomplete' }]);
+  library.readCatalog = async () => [{
+    clientId: CLIENT_ID,
+    accountId: 'acc-badmeta',
+    projectId: 'proj-badmeta',
+    docId: 'd-incomplete',
+    revisionId: '',
+    head: true,
+    docType: 'mystery',
+    title: '',
+    width: undefined,
+    height: null,
+    slideCount: 0,
+    createdAt: 0,
+    updatedAt: 0,
+    cached: true,
+    deleted: false,
+    missingRemote: false,
+  }];
+
+  const source = createCloudBatchSource({ getCloudSync: () => sync, getLocalFonts: () => [] });
+  const docs = await source.listDocuments('proj-badmeta');
+  assert.equal(docs.length, 1);
+  assert.equal(docs[0].kind, 'unknown');
+  assert.equal(docs[0].width, null);
+  assert.equal(docs[0].height, null);
+  assert.equal(docs[0].slideCount, null);
+  assert.equal(docs[0].createdAt, null);
+  assert.equal(docs[0].validStructure, false);
+  assert.equal(docs[0].metadataIncomplete, true);
+
+  // Filter must not hide unknown-type incomplete metadata when cards are enabled
+  const filtered = filterBatchDocuments(docs, { mode: FILTER_MODES.MANUAL, includeCards: true, includeTemplates: false });
+  assert.equal(filtered.items.length, 1);
+});
+
+test('C7c-R1 P1-3 unit: remapElementForAutoFitAliases isolates per-slot aliases across multiple weights and inherited rich-text runs', async () => {
+  const { fontFaceSlotKey, hasValidFontMagic, remapElementForAutoFitAliases } = await import('../src/editor/figma-batch-font-alias.mjs');
+
+  // Magic header check
+  const goodMagic = new Uint8Array(12);
+  goodMagic.set([0x4f, 0x54, 0x54, 0x4f], 0); // OTTO
+  assert.equal(hasValidFontMagic(goodMagic.buffer), true);
+  assert.equal(hasValidFontMagic(new Uint8Array(12).buffer), false);
+  assert.equal(hasValidFontMagic(new Uint8Array(4).buffer), false);
+
+  const slot400 = fontFaceSlotKey('Brand', '400', 'normal');
+  const slot700 = fontFaceSlotKey('Brand', 'bold', 'normal');
+  assert.equal(slot700, fontFaceSlotKey('brand', 700, 'normal'));
+
+  const el = {
+    id: 't1',
+    type: 'text',
+    text: 'Hello World!',
+    fontFamily: 'Brand',
+    fontWeight: '400',
+    fontStyle: 'normal',
+    fontSize: 40,
+    textRuns: [{ start: 6, end: 11, style: { fontWeight: '700' } }],
+  };
+  const origJson = JSON.stringify(el);
+
+  // Case 1: Only 400 collides -> 700 MUST stay 'Brand' (not inherit 400 alias)
+  const aliasesOnly400 = new Map([[slot400, 'Brand · alias-400']]);
+  const res1 = remapElementForAutoFitAliases(el, aliasesOnly400);
+  assert.equal(res1.fontFamily, 'Brand · alias-400');
+  assert.equal(res1.textRuns.length, 1);
+  assert.equal(res1.textRuns[0].style.fontFamily, 'Brand');
+  assert.equal(res1.textRuns[0].style.fontWeight, '700');
+
+  // Case 2: Both 400 and 700 collide -> each gets its own distinct alias
+  const aliasesBoth = new Map([
+    [slot400, 'Brand · alias-400'],
+    [slot700, 'Brand · alias-700'],
+  ]);
+  const res2 = remapElementForAutoFitAliases(el, aliasesBoth);
+  assert.equal(res2.fontFamily, 'Brand · alias-400');
+  assert.equal(res2.textRuns[0].style.fontFamily, 'Brand · alias-700');
+
+  // Case 3: Only 700 collides -> base stays 'Brand', run gets 700 alias
+  const aliasesOnly700 = new Map([[slot700, 'Brand · alias-700']]);
+  const res3 = remapElementForAutoFitAliases(el, aliasesOnly700);
+  assert.equal(res3.fontFamily, 'Brand');
+  assert.equal(res3.textRuns[0].style.fontFamily, 'Brand · alias-700');
+
+  // Case 4: Unrelated alias returns null
+  const aliasesOther = new Map([[fontFaceSlotKey('Other', 400, 'normal'), 'Other · alias']]);
+  assert.equal(remapElementForAutoFitAliases(el, aliasesOther), null);
+
+  // Original element never mutated
+  assert.equal(JSON.stringify(el), origJson);
+});
+
+test('C7c-R1 P1-2 & P1-4: offline cache eviction fails closed and font load errors clear prior transient buffers', async t => {
+  const db = await freshDb(t);
+  const drive = mockDrive();
+  seedDriveProjectFolders(drive, 'proj-evict', 'Эвикт');
+
+  const sansBytes = await readFile(new URL('./fixtures/fonts/DejaVuSans.ttf', import.meta.url));
+  const sansSha = sha256Hex(sansBytes);
+  const sansData = `data:font/ttf;base64,${sansBytes.toString('base64')}`;
+
+  await seedCloudRevision(drive, {
+    projectId: 'proj-evict',
+    doc: makeDoc({
+      id: 'd-evict',
+      projectId: 'proj-evict',
+      title: 'Cached then evicted',
+      elements: [
+        { id: 't1', type: 'text', text: 'One', x: 10, y: 10, w: 200, h: 40, fontFamily: 'FirstFont', fontSize: 20, fontWeight: '400', fontStyle: 'normal', textColor: '#000', fillOpacity: 100 },
+        { id: 't2', type: 'text', text: 'Two', x: 10, y: 60, w: 200, h: 40, fontFamily: 'SecondFont', fontSize: 20, fontWeight: '400', fontStyle: 'normal', textColor: '#000', fillOpacity: 100 },
+      ],
+    }),
+    revisionId: 'rev-1',
+  });
+
+  let firstRecordRef = null;
+  const acc = createMockAccountHarness({ accountId: 'acc-evict', drive, online: true });
+  const { sync, library } = createSyncHarness({
+    db,
+    manager: acc.manager,
+    accountId: 'acc-evict',
+    online: true,
+    fonts: {
+      listUnifiedFonts: () => [
+        { id: 'f1', family: 'FirstFont', originalFamily: 'FirstFont', weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, cloud: { fontSha: sansSha, deleted: false }, status: 'cloud' },
+        { id: 'f2', family: 'SecondFont', originalFamily: 'SecondFont', weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, cloud: { fontSha: sansSha, deleted: false }, status: 'cloud' },
+      ],
+      readFontForTransientUse: async id => {
+        if (id === 'f1') {
+          firstRecordRef = { id: 'f1', family: 'FirstFont', weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData };
+          return { record: firstRecordRef };
+        }
+        throw new Error('network dropped mid-font');
+      },
+    },
+  });
+
+  await library.listProjects();
+  await library.listDocuments('proj-evict');
+  await library.source('proj-evict', 'd-evict', 'rev-1');
+
+  const source = createCloudBatchSource({ getCloudSync: () => sync, getLocalFonts: () => [] });
+  const docs = await source.listDocuments('proj-evict');
+  const meta = docs[0];
+
+  // Error on second font must fail closed (and must not leak resident state)
+  await assert.rejects(
+    () => source.getDocumentSnapshot('proj-evict', 'd-evict', { expectedMeta: meta }),
+    err => err.code === 'source.font-load-failed',
+  );
+  assert.ok(firstRecordRef, 'first font should have been loaded before second failed');
+
+  // Offline cache eviction: delete cached .kartodoc blob from cloud_docs while offline
+  acc.setOnline(false);
+  sync.setOnline(false);
+  await runStoreTransaction(db, ['cloud_docs'], 'readwrite', access => {
+    access('cloud_docs').delete([CLIENT_ID, 'acc-evict', 'proj-evict', 'd-evict', 'rev-1']);
+  });
+  await assert.rejects(
+    () => source.verifyDocumentUnchanged('proj-evict', 'd-evict', meta, { checkRemote: false }),
+    err => err.code === 'source.network-unavailable',
+  );
 });

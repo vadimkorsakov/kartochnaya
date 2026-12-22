@@ -5388,7 +5388,7 @@ $('#emergencyExportBtn').onclick=()=>cloudTab()?exportNative(app.doc):exportProj
 // One editor instance serializes project operations; the UI cannot change context mid-commit.
 let projectOperation=false,deletingProjectId=null;
 const deletedProjectIds=new Set();
-function blockProjectInteraction(event){if(!workspaceInstances.writable()||(replacementFrozen&&!event.target.closest?.('#zipBackupDialog,#zipInput'))||projectOperation&&!removingDocuments||zipWorkspaceBusy){event.preventDefault();event.stopImmediatePropagation()}}
+function blockProjectInteraction(event){if(!workspaceInstances.writable()||(replacementFrozen&&!event.target.closest?.('#zipBackupDialog,#zipInput,#backupPreflightDialog'))||projectOperation&&!removingDocuments||zipWorkspaceBusy){event.preventDefault();event.stopImmediatePropagation()}}
 for(const name of ['click','keydown','pointerdown','input','change','drop'])document.addEventListener(name,blockProjectInteraction,true);
 async function importProjectBackup(payload){return importProjectSet(payload,[{project:payload.project,documents:payload.documents}],2000)}
 async function prepareImportedFonts(rawFonts,documents,existing,diagnostics){

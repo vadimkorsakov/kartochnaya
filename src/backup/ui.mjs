@@ -366,7 +366,7 @@ export function installBackupUI({ snapshot, restore, restoreSelective, download,
           update();
           return;
         }
-        await replacement.downloadSafety(); checkArchive();
+        await replacement.downloadSafety({ extensions: pre?.manifestExtension || {} }); checkArchive();
         status.textContent = pre?.partial
           ? (pre.summary || 'Создан неполный локальный страховочный ZIP (без облачных данных и истории Drive).')
           : 'ZIP подготовлен и передан браузеру для скачивания. Сохрани файл самостоятельно и проверь загрузки: браузер может отменить или заблокировать скачивание.';

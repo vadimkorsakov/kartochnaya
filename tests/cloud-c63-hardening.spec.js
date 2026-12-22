@@ -35,12 +35,23 @@ async function setupBrowserContext(browser, drive, { account = { permissionId: '
       c.callback({access_token:'c63-secret-tok-' + window.__gisTokSeq,scope:c.scope,expires_in:3600});
     }}}}}}`,
   }));
+  let mockPostSeq = 0;
   await context.route('https://www.googleapis.com/**', async route => {
     const req = route.request();
     if (req.url().includes('/about?')) {
       return route.fulfill({ json: { user: drive.identity || account } });
     }
-    const res = await drive.request(req.url(), { method: req.method(), body: req.postDataBuffer() });
+    let body = req.postDataBuffer();
+    if (req.method() === 'POST' && body && body.length && (req.headers()['content-type'] || '').includes('json')) {
+      try {
+        const parsed = JSON.parse(body.toString('utf8'));
+        if (parsed && typeof parsed === 'object' && !parsed.id) {
+          parsed.id = 'mock-id-' + (++mockPostSeq);
+          body = Buffer.from(JSON.stringify(parsed));
+        }
+      } catch {}
+    }
+    const res = await drive.request(req.url(), { method: req.method(), body });
     const headers = { ...Object.fromEntries(res.headers), 'Access-Control-Expose-Headers': 'Location, Range' };
     await route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) });
   });
@@ -291,6 +302,91 @@ test('C6.3-A GAP-4: #cloudResourceStats updates after permanent blob removal wit
   drive.removeFile('c63-blob-1');
   await refreshWorkspace();
   await expect(page.locator('#cloudResourceStats')).toContainText('0 (ассеты: 0, шрифты: 0)', { timeout: 10_000 });
+
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('C6.3-A-R1 GAP-1 (P2): replace-safety, cloud-dialog, and google-drive ZIPs preserve c63BackupCoverage', async ({ browser }) => {
+  const drive = await makeMockDrive();
+  const { context, errors, trackPage } = await setupBrowserContext(browser, drive);
+  const page = await context.newPage();
+  trackPage(page);
+  await openHome(page);
+  const { createBackup, readBackup } = await import('../src/backup/archive.mjs');
+  const incoming = await createBackup({ projects: [{ id: 'fresh-p', name: 'Fresh' }], docs: [], fonts: [], settings: [] });
+
+  // Clean cloud cache (no blockers so replace prepare succeeds)
+  await seedCloudWorkspace(page, { withDraft: false, withCloudOnlyDoc: true });
+  await page.reload();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+
+  // 1. replace-safety ZIP
+  await page.locator('[data-home-nav=data]').click();
+  await page.locator('#zipStorage').click();
+  await page.locator('#zipInput').setInputFiles({ name: 'fresh.zip', mimeType: 'application/zip', buffer: Buffer.from(incoming.bytes) });
+  await expect(page.locator('#zipConfirm')).toBeEnabled();
+  await page.locator('[name=zipRestoreMode][value=replace]').check();
+  await page.locator('#zipReplacePrepare').click();
+  await expect(page.locator('#zipReplaceReady')).toBeVisible();
+  await page.locator('#zipSafetyDownload').click();
+  const preflight = page.locator('#backupPreflightDialog');
+  await expect(preflight).toBeVisible();
+  await expect(preflight).toContainText('замороженный локальный снимок');
+  const safetyDlPromise = page.waitForEvent('download');
+  await page.locator('#preflightPartial').click();
+  const safetyBytes = await readFile(await (await safetyDlPromise).path());
+  const safetyParsed = await readBackup(safetyBytes);
+  expect(safetyParsed.manifest.extensions?.c63BackupCoverage?.complete).toBe(false);
+  expect(safetyParsed.manifest.extensions?.c63BackupCoverage?.excludesDriveHistory).toBe(true);
+  const safetyRaw = Object.values(unzipSync(safetyBytes)).map(strFromU8).join('\n');
+  expect(safetyRaw).not.toContain('c63-secret-tok');
+  expect(safetyRaw).not.toContain('c63.apps.googleusercontent.com');
+  await page.locator('#zipCancel').click();
+
+  // 2. cloud-dialog (#createBackups) local ZIP
+  await page.locator('#createBackups').click();
+  await expect(page.locator('#cloudBackupDialog')).toBeVisible();
+  for (const cb of await page.locator('#cloudRecipients input[type=checkbox]:checked').all()) {
+    await cb.uncheck();
+  }
+  await page.locator('#cloudStart').click();
+  await expect(preflight).toBeVisible();
+  await page.locator('#preflightPartial').click();
+  await expect(page.locator('#cloudSave')).toBeVisible();
+  const cloudDlPromise = page.waitForEvent('download');
+  await page.locator('#cloudSave').click();
+  const cloudBytes = await readFile(await (await cloudDlPromise).path());
+  const cloudParsed = await readBackup(cloudBytes);
+  expect(cloudParsed.manifest.extensions?.c63BackupCoverage?.complete).toBe(false);
+  expect(cloudParsed.manifest.extensions?.c63BackupCoverage?.excludesDriveHistory).toBe(true);
+  await page.locator('#cloudFinish').click();
+
+  // 3. google-drive (#driveCreateSelected) real uploaded ZIP in mock Drive
+  await page.locator('#googleDriveCard').click();
+  await page.locator('#driveAccountsTab').click();
+  await page.locator('#driveAccounts button').filter({ hasText: /^Подключить$/ }).click();
+  await expect(page.locator('#driveConnect')).toBeVisible();
+  await page.locator('#driveConnect').click();
+  await expect(page.locator('#driveAccounts')).toContainText('Подключён');
+
+  await page.locator('#driveCreateTab').click();
+  await page.locator('#driveAccounts input[type=checkbox]').first().check();
+  await page.locator('#driveCreateSelected').click();
+  await expect(preflight).toBeVisible();
+  await page.locator('#preflightPartial').click();
+  await expect(page.locator('#driveStatus')).toContainText('подтверждены', { timeout: 10_000 });
+
+  const uploadedZipEntry = [...drive.files.entries()].find(([, f]) => f.mimeType === 'application/zip' && !f.trashed);
+  expect(uploadedZipEntry).toBeTruthy();
+  const uploadedBytes = drive.media.get(uploadedZipEntry[0]);
+  expect(uploadedBytes).toBeTruthy();
+  const gdriveParsed = await readBackup(new Uint8Array(uploadedBytes));
+  expect(gdriveParsed.manifest.extensions?.c63BackupCoverage?.complete).toBe(false);
+  expect(gdriveParsed.manifest.extensions?.c63BackupCoverage?.excludesDriveHistory).toBe(true);
+  const gdriveRaw = Object.values(unzipSync(new Uint8Array(uploadedBytes))).map(strFromU8).join('\n');
+  expect(gdriveRaw).not.toContain('c63-secret-tok');
+  expect(gdriveRaw).not.toContain('c63.apps.googleusercontent.com');
 
   expect(errors).toEqual([]);
   await context.close();

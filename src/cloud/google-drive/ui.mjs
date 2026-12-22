@@ -103,7 +103,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
       await pre?.verifySnapshot?.(data);
       return data;
     };
-    const results = await manager.createCopies(ids, { snapshot: verifiedSnapshot, preferences: () => readPreferences(localStorage) });
+    const results = await manager.createCopies(ids, { snapshot: verifiedSnapshot, preferences: () => readPreferences(localStorage), extensions: pre?.manifestExtension || {} });
     const base = results.every(r => r.saved)
       ? 'Выбранные загрузки подтверждены.'
       : 'Есть неподтверждённые загрузки. Проверь результат каждого аккаунта.';

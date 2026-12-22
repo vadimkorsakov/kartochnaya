@@ -223,13 +223,15 @@ export function createYandexClient(oauth) {
       return { ...result, confirmed: true };
     }, { signal, timeoutMs: 900000 }).catch(error => sessionFailure(error, expectedGeneration));
   }
-  async function create({ snapshot, preferences, progress = () => {}, signal, maxBytes = MAX_CLOUD_BYTES }) {
+  async function create({ snapshot, preferences, extensions = {}, progress = () => {}, signal, maxBytes = MAX_CLOUD_BYTES }) {
     return oauth.operation(async op => {
       await identity(op); const rootPath = await root(op);
       progress('Подтверждаем сохранения и читаем снимок IndexedDB…');
       const data = await snapshot(); op.check();
       progress('Создаём полный ZIP рабочего пространства…');
-      const backup = await createBackup(data, { preferences: preferences() }); op.check();
+      const resolvedExtensions = typeof extensions === 'function' ? extensions() : extensions;
+      const hasExt = resolvedExtensions && Object.keys(resolvedExtensions).length > 0;
+      const backup = await createBackup(data, hasExt ? { preferences: preferences(), extensions: resolvedExtensions } : { preferences: preferences() }); op.check();
       if (!Number.isFinite(maxBytes) || maxBytes <= 0 || backup.bytes.byteLength > Math.min(maxBytes, MAX_CLOUD_BYTES)) throw Error(`ZIP превышает предел облачной загрузки (${Math.floor(Math.min(maxBytes, MAX_CLOUD_BYTES) / 1024 / 1024)} МиБ). Используй локальный ZIP.`);
       await identity(op); op.check(); // Preparation may outlive the OAuth session.
       return upload(op, backup, rootPath, progress);

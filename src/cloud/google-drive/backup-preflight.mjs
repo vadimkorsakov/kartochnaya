@@ -6,14 +6,76 @@ const encode = value => {
   try { return JSON.stringify(value); } catch { return String(value); }
 };
 
-function readWorkspacePref(storage) {
+function readWorkspacePrefRaw(storage) {
   try {
     const raw = storage?.getItem?.(WORKSPACE_PREF_KEY);
+    return raw ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readWorkspacePref(storage) {
+  try {
+    const raw = readWorkspacePrefRaw(storage);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && parsed.clientId && parsed.accountId) return parsed;
   } catch {}
   return null;
+}
+
+function resolveActiveScope(sync, storage) {
+  const ctx = sync?.context || null;
+  if (ctx) return { clientId: ctx.clientId, accountId: ctx.accountId };
+  const pref = readWorkspacePref(storage);
+  if (pref) return { clientId: pref.clientId, accountId: pref.accountId };
+  return null;
+}
+
+function normalizeRecipientList(recipients) {
+  return [...new Set((recipients || []).filter(r => typeof r === 'string' && r))].sort();
+}
+
+function sameScope(a, b) {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.clientId === b.clientId && a.accountId === b.accountId;
+}
+
+function captureContextBinding({ activeScope, scopeEpoch, contextRef, workspacePrefRaw, recipients }) {
+  return {
+    activeScope: activeScope ? { clientId: activeScope.clientId, accountId: activeScope.accountId } : null,
+    scopeEpoch: scopeEpoch ?? null,
+    contextRef: contextRef || null,
+    workspacePrefRaw: workspacePrefRaw ?? null,
+    recipients: normalizeRecipientList(recipients),
+  };
+}
+
+function isContextUnchanged(binding, sync, storage) {
+  if (!binding) return true;
+  const currentCtx = sync?.context || null;
+  const currentPrefRaw = readWorkspacePrefRaw(storage);
+  if (currentCtx !== binding.contextRef) return false;
+  if (currentPrefRaw !== binding.workspacePrefRaw) return false;
+  const currentEpoch = currentCtx?.connectionEpoch ?? null;
+  if (currentEpoch !== binding.scopeEpoch) return false;
+  const currentScope = resolveActiveScope(sync, storage);
+  if (!sameScope(currentScope, binding.activeScope)) return false;
+  return true;
+}
+
+function sessionChangedError(message = 'Активный аккаунт или сеанс Google Drive изменился во время подготовки резервной копии. Повтори проверку.') {
+  return Object.assign(Error(message), { code: 'session_changed' });
+}
+
+function snapshotDriftError(message = 'Состав данных изменился во время подготовки резервной копии. Повтори проверку перед созданием ZIP.') {
+  return Object.assign(Error(message), { code: 'backup_snapshot_drift' });
+}
+
+function snapshotIncompleteError(message) {
+  return Object.assign(Error(message), { code: 'backup_snapshot_incomplete' });
 }
 
 function formatDestinationLabel(id, manager) {
@@ -32,36 +94,88 @@ function formatAccountLabel(clientId, accountId, manager) {
   return `Аккаунт ${String(accountId).slice(0, 8)}…`;
 }
 
-async function readLocalIds(db, host) {
+function hasNonEmptyString(value) {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function buildResourceMap(resources) {
+  const map = new Map();
+  for (const r of resources || []) {
+    if (!r?.id) continue;
+    const srcDefined = Object.hasOwn(r, 'src') && r.src !== undefined;
+    map.set(r.id, {
+      id: r.id,
+      srcDefined,
+      hasSrc: hasNonEmptyString(r.src),
+    });
+  }
+  return map;
+}
+
+function recordProjectResources(targetMap, resourceIdMap, projects) {
+  for (const p of projects || []) {
+    if (!p?.id) continue;
+    const resMap = buildResourceMap(p.resources);
+    targetMap.set(p.id, resMap);
+    resourceIdMap.set(p.id, new Set(resMap.keys()));
+  }
+}
+
+async function readLocalState(db, host) {
+  const projectIds = new Set();
+  const projectResources = new Map();
+  const projectResourceIds = new Map();
+  const docEntries = [];
+  const docKeys = new Set();
+  const docIds = new Set();
+  const fonts = [];
+  const fontIds = new Set();
+  const fontSigs = new Set();
+
   if (host?.projectList && host?.localDocs && host?.fonts) {
     const projects = host.projectList() || [];
     const docs = host.localDocs() || [];
-    const fonts = host.fonts() || [];
-    return {
-      projectIds: new Set(projects.map(p => p.id)),
-      projectResourceIds: new Map(projects.map(p => [p.id, new Set((p.resources || []).map(r => r.id))])),
-      docKeys: new Set(docs.map(d => keyFor(d.projectId, d.id))),
-      docIds: new Set(docs.map(d => d.id)),
-      fontIds: new Set(fonts.map(f => f.id)),
-      fontSigs: new Set(fonts.map(f => f.signature).filter(Boolean)),
-    };
+    const rawFonts = host.fonts() || [];
+    for (const p of projects) {
+      if (p?.id) projectIds.add(p.id);
+    }
+    recordProjectResources(projectResources, projectResourceIds, projects);
+    for (const d of docs) {
+      if (!d?.id) continue;
+      const key = keyFor(d.projectId, d.id);
+      docIds.add(d.id);
+      if (!docKeys.has(key)) {
+        docKeys.add(key);
+        docEntries.push({ projectId: d.projectId, docId: d.id, key });
+      }
+    }
+    for (const f of rawFonts) {
+      if (!f?.id) continue;
+      fontIds.add(f.id);
+      if (f.signature) fontSigs.add(f.signature);
+      fonts.push({
+        id: f.id,
+        signature: f.signature || '',
+        dataDefined: Object.hasOwn(f, 'data') && f.data !== undefined,
+        hasData: hasNonEmptyString(f.data),
+      });
+    }
+    return { projectIds, projectResources, projectResourceIds, docEntries, docKeys, docIds, fonts, fontIds, fontSigs };
   }
-  const projectIds = new Set();
-  const projectResourceIds = new Map();
-  const docKeys = new Set();
-  const docIds = new Set();
-  const fontIds = new Set();
-  const fontSigs = new Set();
-  if (!db) return { projectIds, projectResourceIds, docKeys, docIds, fontIds, fontSigs };
+
+  if (!db) {
+    return { projectIds, projectResources, projectResourceIds, docEntries, docKeys, docIds, fonts, fontIds, fontSigs };
+  }
   // Read individual stores separately so we never trigger the 4-store snapshot
   // transaction predicate used by callers and tests.
   await runStoreTransaction(db, ['projects'], 'readonly', store => {
     const req = store('projects').getAll();
     req.onsuccess = () => {
-      for (const p of req.result || []) {
-        projectIds.add(p.id);
-        projectResourceIds.set(p.id, new Set((p.resources || []).map(r => r.id)));
+      const projects = req.result || [];
+      for (const p of projects) {
+        if (p?.id) projectIds.add(p.id);
       }
+      recordProjectResources(projectResources, projectResourceIds, projects);
     };
   });
   await runStoreTransaction(db, ['docs'], 'readonly', store => {
@@ -71,8 +185,12 @@ async function readLocalIds(db, host) {
       if (!c) return;
       const d = c.value;
       if (d?.id) {
+        const key = keyFor(d.projectId, d.id);
         docIds.add(d.id);
-        docKeys.add(keyFor(d.projectId, d.id));
+        if (!docKeys.has(key)) {
+          docKeys.add(key);
+          docEntries.push({ projectId: d.projectId, docId: d.id, key });
+        }
       }
       c.continue();
     };
@@ -83,23 +201,190 @@ async function readLocalIds(db, host) {
       const c = req.result;
       if (!c) return;
       const f = c.value;
-      if (f?.id) fontIds.add(f.id);
-      if (f?.signature) fontSigs.add(f.signature);
+      if (f?.id) {
+        fontIds.add(f.id);
+        if (f.signature) fontSigs.add(f.signature);
+        fonts.push({
+          id: f.id,
+          signature: f.signature || '',
+          dataDefined: Object.hasOwn(f, 'data') && f.data !== undefined,
+          hasData: hasNonEmptyString(f.data),
+        });
+      }
       c.continue();
     };
   });
-  return { projectIds, projectResourceIds, docKeys, docIds, fontIds, fontSigs };
+  return { projectIds, projectResources, projectResourceIds, docEntries, docKeys, docIds, fonts, fontIds, fontSigs };
 }
 
-function buildSnapshotLocalIds(snapshotData) {
-  const projects = snapshotData?.projects || [];
-  const docs = snapshotData?.docs || [];
-  const fonts = snapshotData?.fonts || [];
+function buildSnapshotInventory(snapshotData, selectedIds = null) {
+  const targetSet = selectedIds ? new Set(selectedIds) : null;
+  const inScope = pid => !targetSet || targetSet.has(pid);
+  const projectIds = new Set();
+  const projectResources = new Map();
+  for (const p of snapshotData?.projects || []) {
+    if (!p?.id || !inScope(p.id)) continue;
+    projectIds.add(p.id);
+    projectResources.set(p.id, buildResourceMap(p.resources));
+  }
+  const docKeys = new Set();
+  for (const d of snapshotData?.docs || []) {
+    if (!d?.id || !inScope(d.projectId)) continue;
+    docKeys.add(keyFor(d.projectId, d.id));
+  }
+  const fonts = [];
+  const fontsById = new Map();
+  const fontsBySig = new Map();
+  for (const f of snapshotData?.fonts || []) {
+    if (!f?.id) continue;
+    const entry = {
+      id: f.id,
+      signature: f.signature || '',
+      dataDefined: Object.hasOwn(f, 'data') && f.data !== undefined,
+      hasData: hasNonEmptyString(f.data),
+    };
+    fonts.push(entry);
+    fontsById.set(entry.id, entry);
+    if (entry.signature) fontsBySig.set(entry.signature, entry);
+  }
+  return { projectIds, projectResources, docKeys, fonts, fontsById, fontsBySig };
+}
+
+export function buildTransferConsentKey(report) {
+  if (!report?.crossAccountTransfer?.required) return null;
+  const active = report.activeScope
+    ? `${report.activeScope.clientId}:${report.activeScope.accountId}:${report.scopeEpoch ?? ''}`
+    : 'local';
+  const sources = (report.crossAccountTransfer.sources || [])
+    .map(s => `${s.clientId}:${s.accountId}`)
+    .sort();
+  const destinations = (report.crossAccountTransfer.destinations || [])
+    .map(d => d.id)
+    .sort();
+  return encode({ active, sources, destinations });
+}
+
+function buildExpectedPayload({
+  localState,
+  targetSet,
+  missingProjects,
+  missingDocs,
+  missingResources,
+  missingFonts,
+  cloudDrafts,
+  conflicts,
+  activeCloudProjects,
+  activeCloudDocs = [],
+  activeCloudResources,
+  activeCloudFonts,
+}) {
+  if (!localState) return null;
+  const inScopeProject = pid => !targetSet || targetSet.has(pid);
+
+  const missingProjectIds = new Set(missingProjects.map(p => p.projectId));
+  const projectSet = new Set();
+  for (const pid of localState.projectIds) {
+    if (inScopeProject(pid)) projectSet.add(pid);
+  }
+  for (const pid of activeCloudProjects) {
+    if (inScopeProject(pid) && !missingProjectIds.has(pid)) projectSet.add(pid);
+  }
+
+  const missingDocKeys = new Set(missingDocs.map(d => keyFor(d.projectId, d.docId)));
+  const draftDocKeys = new Set(cloudDrafts.filter(d => d.projectId && d.docId).map(d => keyFor(d.projectId, d.docId)));
+  const conflictDocKeys = new Set(conflicts.filter(c => c.projectId && c.docId).map(c => keyFor(c.projectId, c.docId)));
+  const docSet = new Set();
+  for (const entry of localState.docEntries) {
+    if (inScopeProject(entry.projectId)) docSet.add(entry.key);
+  }
+  for (const entry of activeCloudDocs) {
+    if (!inScopeProject(entry.projectId)) continue;
+    const key = keyFor(entry.projectId, entry.docId);
+    if (!missingDocKeys.has(key) && !draftDocKeys.has(key) && !conflictDocKeys.has(key)) {
+      docSet.add(key);
+    }
+  }
+
+  const missingResKeys = new Set(missingResources.map(r => `${r.projectId}\0${r.resource?.id || ''}`));
+  const resourceMap = new Map();
+  for (const [pid, resMap] of localState.projectResources) {
+    if (!inScopeProject(pid)) continue;
+    for (const [rid, info] of resMap) {
+      resourceMap.set(`${pid}\0${rid}`, {
+        projectId: pid,
+        id: rid,
+        requireSrc: !!info.hasSrc,
+      });
+    }
+  }
+  for (const { projectId: pid, resource: r } of activeCloudResources) {
+    if (!inScopeProject(pid) || !r?.id) continue;
+    const key = `${pid}\0${r.id}`;
+    if (missingResKeys.has(key) || resourceMap.has(key)) continue;
+    const localInfo = localState.projectResources.get(pid)?.get(r.id);
+    const requireSrc = localInfo ? !!localInfo.hasSrc : hasNonEmptyString(r.local?.src);
+    resourceMap.set(key, { projectId: pid, id: r.id, requireSrc });
+  }
+
+  const missingFontIds = new Set(missingFonts.map(f => f.id));
+  const missingFontSigs = new Set(missingFonts.map(f => f.signature).filter(Boolean));
+  const fontMap = new Map();
+  const coveredFontIds = new Set();
+  const coveredFontSigs = new Set();
+  for (const f of localState.fonts) {
+    coveredFontIds.add(f.id);
+    if (f.signature) coveredFontSigs.add(f.signature);
+    fontMap.set(`${f.id}\0${f.signature || ''}`, {
+      id: f.id,
+      signature: f.signature || '',
+      requireData: !!f.hasData,
+    });
+  }
+  for (const f of activeCloudFonts) {
+    if (!f?.id) continue;
+    const sig = f.signature || '';
+    if (missingFontIds.has(f.id) || (sig && missingFontSigs.has(sig))) continue;
+    if (coveredFontIds.has(f.id) || (sig && coveredFontSigs.has(sig))) continue;
+    coveredFontIds.add(f.id);
+    if (sig) coveredFontSigs.add(sig);
+    fontMap.set(`${f.id}\0${sig}`, {
+      id: f.id,
+      signature: sig,
+      requireData: hasNonEmptyString(f.local?.data),
+    });
+  }
+
+  const projects = [...projectSet].sort();
+  const docs = [...docSet].sort();
+  const resources = [...resourceMap.values()].sort((a, b) =>
+    a.projectId.localeCompare(b.projectId) || a.id.localeCompare(b.id));
+  const fonts = [...fontMap.values()].sort((a, b) =>
+    a.id.localeCompare(b.id) || a.signature.localeCompare(b.signature));
+
+  return { projects, docs, resources, fonts };
+}
+
+function buildExclusionsFingerprint({
+  unavailableAccounts,
+  missingProjects,
+  missingDocs,
+  cloudDrafts,
+  conflicts,
+  pendingOperations,
+  missingResources,
+  missingFonts,
+  otherAccounts,
+}) {
   return {
-    projectIds: new Set(projects.map(p => p.id)),
-    docKeys: new Set(docs.map(d => keyFor(d.projectId, d.id))),
-    docIds: new Set(docs.map(d => d.id)),
-    fontIds: new Set(fonts.map(f => f.id)),
+    unavailableAccounts: unavailableAccounts.map(a => `${a.clientId}:${a.accountId}:${a.reason || ''}`).sort(),
+    missingProjects: missingProjects.map(p => p.projectId).sort(),
+    missingDocs: missingDocs.map(d => keyFor(d.projectId, d.docId)).sort(),
+    cloudDrafts: cloudDrafts.map(d => `${d.projectId || ''}:${d.docId || ''}:${d.kind || ''}`).sort(),
+    conflicts: conflicts.map(c => `${c.projectId || ''}:${c.docId || ''}:${c.kind || ''}`).sort(),
+    pendingOperations: pendingOperations.map(o => `${o.projectId || ''}:${o.kind || ''}`).sort(),
+    missingResources: missingResources.map(r => `${r.projectId}\0${r.resource?.id || ''}`).sort(),
+    missingFonts: missingFonts.map(f => `${f.id || ''}\0${f.signature || ''}`).sort(),
+    otherAccounts: otherAccounts.map(a => `${a.clientId}:${a.accountId}`).sort(),
   };
 }
 
@@ -123,6 +408,9 @@ function buildManifestExtension(report) {
 
 export function formatExclusionLines(report) {
   const lines = [];
+  if (report.mode === 'safety' && report.hasCloudData) {
+    lines.push('Страховочный ZIP v1 сохраняет только замороженный локальный снимок (без облачных данных, черновиков и истории ревизий Google Drive)');
+  }
   if (report.unavailableAccounts.length) {
     lines.push(`Недоступные или несинхронизированные облачные аккаунты: ${report.unavailableAccounts.length} (полный состав неизвестен)`);
   }
@@ -155,6 +443,9 @@ export function formatExclusionLines(report) {
 
 export function formatPartialStatusSummary(report) {
   if (!report) return 'Создана неполная локальная копия.';
+  if (report.mode === 'safety' && report.hasCloudData) {
+    return 'Создана НЕПОЛНАЯ локальная копия (замороженный локальный снимок без облачных данных, черновиков и истории ревизий Google Drive).';
+  }
   const parts = [];
   if (report.unavailableAccounts?.length) parts.push(`недоступных аккаунтов: ${report.unavailableAccounts.length}`);
   if (report.missingProjects?.length) parts.push(`проектов: ${report.missingProjects.length}`);
@@ -167,6 +458,59 @@ export function formatPartialStatusSummary(report) {
   if (report.otherAccounts?.length) parts.push(`данных других аккаунтов: ${report.otherAccounts.length}`);
   const tail = parts.length ? ` (${parts.join(', ')})` : '';
   return `Создана НЕПОЛНАЯ локальная копия${tail}. История ревизий Google Drive не входит в ZIP v1.`;
+}
+
+function buildReportFingerprint({
+  hasCloudData,
+  complete,
+  excludesDriveHistory,
+  mode,
+  cloudFingerprint,
+  activeScope,
+  scopeEpoch,
+  selectedIds,
+  normalizedRecipients,
+  consentKey,
+  localState,
+  targetSet,
+  exclusions,
+  expectedPayload,
+}) {
+  const inScopeProject = pid => !targetSet || targetSet.has(pid);
+  const localProjects = localState
+    ? [...localState.projectIds].filter(inScopeProject).sort()
+    : null;
+  const localResources = localState
+    ? [...localState.projectResources.entries()]
+        .filter(([pid]) => inScopeProject(pid))
+        .flatMap(([pid, resMap]) =>
+          [...resMap.values()].map(r => `${pid}\0${r.id}\0${r.hasSrc ? 1 : 0}`))
+        .sort()
+    : null;
+  const localDocs = localState
+    ? localState.docEntries.filter(d => inScopeProject(d.projectId)).map(d => d.key).sort()
+    : null;
+  const localFonts = localState
+    ? localState.fonts.map(f => `${f.id}\0${f.signature || ''}\0${f.hasData ? 1 : 0}`).sort()
+    : null;
+
+  return encode({
+    hasCloudData: !!hasCloudData,
+    complete: !!complete,
+    excludesDriveHistory: !!excludesDriveHistory,
+    mode,
+    cloud: cloudFingerprint,
+    active: activeScope ? [activeScope.clientId, activeScope.accountId, scopeEpoch ?? null] : null,
+    selected: selectedIds ? [...selectedIds].sort() : null,
+    recipients: normalizedRecipients,
+    crossAccount: consentKey || null,
+    localProjects,
+    localResources,
+    localDocs,
+    localFonts,
+    exclusions,
+    expectedPayload,
+  });
 }
 
 export async function inspectBackupCompleteness({
@@ -182,12 +526,17 @@ export async function inspectBackupCompleteness({
   projectView = null,
 } = {}) {
   const ctx = sync?.context || null;
+  const workspacePrefRaw = readWorkspacePrefRaw(storage);
   const pref = readWorkspacePref(storage);
   const activeScope = ctx
     ? { clientId: ctx.clientId, accountId: ctx.accountId }
     : pref
       ? { clientId: pref.clientId, accountId: pref.accountId }
       : null;
+  const scopeEpoch = ctx?.connectionEpoch ?? null;
+  const normalizedRecipients = normalizeRecipientList(recipients);
+  const targetSet = selectedIds ? new Set(selectedIds) : null;
+  const inScopeProject = pid => !targetSet || targetSet.has(pid);
 
   // For replace safety downloads we must NEVER reread IndexedDB (test U6 contract).
   const cloudState = preparedCoverage
@@ -202,9 +551,65 @@ export async function inspectBackupCompleteness({
       ? await inspectCloudStores(db)
       : { hasCloudData: false, counts: {}, accounts: [], blockers: [], fingerprint: 'no-db' };
 
-  const hasAnyCloud = !!activeScope || cloudState.hasCloudData;
+  const hasAnyCloud = !!activeScope || cloudState.hasCloudData || !!preparedCoverage?.workspaceConfigured;
+
+  // ALWAYS read local state (unless preparedCoverage forbids rereading IDB)
+  // so pure local backups still freeze expectedPayload and verify actual ZIP contents.
+  const localState = preparedCoverage
+    ? null
+    : await readLocalState(db, host);
+
+  const contextBinding = captureContextBinding({
+    activeScope,
+    scopeEpoch,
+    contextRef: ctx,
+    workspacePrefRaw,
+    recipients: normalizedRecipients,
+  });
+
   if (!hasAnyCloud) {
+    const emptyExclusions = buildExclusionsFingerprint({
+      unavailableAccounts: [],
+      missingProjects: [],
+      missingDocs: [],
+      cloudDrafts: [],
+      conflicts: [],
+      pendingOperations: [],
+      missingResources: [],
+      missingFonts: [],
+      otherAccounts: [],
+    });
+    const expectedPayload = buildExpectedPayload({
+      localState,
+      targetSet,
+      missingProjects: [],
+      missingDocs: [],
+      missingResources: [],
+      missingFonts: [],
+      cloudDrafts: [],
+      conflicts: [],
+      activeCloudProjects: [],
+      activeCloudResources: [],
+      activeCloudFonts: [],
+    });
+    const fingerprint = buildReportFingerprint({
+      hasCloudData: false,
+      complete: true,
+      excludesDriveHistory: false,
+      mode,
+      cloudFingerprint: cloudState.fingerprint,
+      activeScope: null,
+      scopeEpoch: null,
+      selectedIds,
+      normalizedRecipients,
+      consentKey: null,
+      localState,
+      targetSet,
+      exclusions: emptyExclusions,
+      expectedPayload,
+    });
     return {
+      mode,
       hasCloudData: false,
       complete: true,
       needsPrompt: false,
@@ -218,20 +623,16 @@ export async function inspectBackupCompleteness({
       missingFonts: [],
       unavailableAccounts: [],
       otherAccounts: [],
-      crossAccountTransfer: { required: false, sources: [], destinations: [] },
-      fingerprint: 'empty',
+      crossAccountTransfer: { required: false, sources: [], destinations: [], consentKey: null },
+      expectedPayload,
+      fingerprint,
       scopeEpoch: null,
       activeScope: null,
       targetProjectIds: selectedIds ? [...selectedIds] : null,
       manifestExtension: {},
+      _contextBinding: contextBinding,
     };
   }
-
-  const localIds = preparedCoverage
-    ? null
-    : await readLocalIds(db, host);
-  const targetSet = selectedIds ? new Set(selectedIds) : null;
-  const inScopeProject = pid => !targetSet || targetSet.has(pid);
 
   const missingProjects = [];
   const missingDocs = [];
@@ -243,6 +644,10 @@ export async function inspectBackupCompleteness({
   const unavailableAccounts = [];
   const otherAccounts = [];
   const linkedSourceAccounts = new Set();
+  const activeCloudProjects = new Set();
+  const activeCloudDocs = [];
+  const activeCloudResources = [];
+  const activeCloudFonts = [];
 
   // Check active workspace account availability
   if (activeScope) {
@@ -309,7 +714,8 @@ export async function inspectBackupCompleteness({
       if (p.retired || p.missingRemote || p.ambiguous) continue;
       if (!inScopeProject(p.projectId)) continue;
       linkedSourceAccounts.add(JSON.stringify([activeScope.clientId, activeScope.accountId]));
-      if (!localIds.projectIds.has(p.projectId)) {
+      activeCloudProjects.add(p.projectId);
+      if (!localState.projectIds.has(p.projectId)) {
         missingProjects.push({
           projectId: p.projectId,
           name: p.name || p.projectId,
@@ -360,6 +766,8 @@ export async function inspectBackupCompleteness({
             row,
           });
         }
+      } else if (row.remote && !row.remote.deleted && !row.remote.missingRemote && !row.remote.duplicate) {
+        activeCloudDocs.push({ projectId: row.projectId, docId: row.docId });
       }
     }
 
@@ -371,18 +779,25 @@ export async function inspectBackupCompleteness({
       const view = projectView ? projectView(pid) : null;
       const list = view?.resources || [];
       for (const r of list) {
-        if (r.cloud && !r.local) {
+        if (r.cloud) {
           linkedSourceAccounts.add(JSON.stringify([activeScope.clientId, activeScope.accountId]));
-          missingResources.push({ projectId: pid, resource: r });
+          activeCloudResources.push({ projectId: pid, resource: r });
+          if (!r.local) {
+            missingResources.push({ projectId: pid, resource: r });
+          }
         }
       }
       // Also catch res-state entries in ctx.resMeta if projectView didn't include cloud-only project
       if (!view && ctx.resMeta?.has(pid)) {
-        const localRes = localIds.projectResourceIds.get(pid) || new Set();
+        const localRes = localState.projectResourceIds.get(pid) || new Set();
         for (const [resId, st] of ctx.resMeta.get(pid)) {
-          if (st?.meta && !st.meta.deleted && !localRes.has(resId)) {
+          if (st?.meta && !st.meta.deleted) {
             linkedSourceAccounts.add(JSON.stringify([activeScope.clientId, activeScope.accountId]));
-            missingResources.push({ projectId: pid, resource: { id: resId, name: st.meta.name || resId, cloud: true, local: false } });
+            const resEntry = { id: resId, name: st.meta.name || resId, cloud: true, local: localRes.has(resId) };
+            activeCloudResources.push({ projectId: pid, resource: resEntry });
+            if (!localRes.has(resId)) {
+              missingResources.push({ projectId: pid, resource: { id: resId, name: st.meta.name || resId, cloud: true, local: false } });
+            }
           }
         }
       }
@@ -390,9 +805,12 @@ export async function inspectBackupCompleteness({
 
     const unifiedFonts = sync?.fonts?.listUnifiedFonts?.() || [];
     for (const f of unifiedFonts) {
-      if (f.cloud && !f.local) {
+      if (f.cloud) {
         linkedSourceAccounts.add(JSON.stringify([activeScope.clientId, activeScope.accountId]));
-        missingFonts.push(f);
+        activeCloudFonts.push(f);
+        if (!f.local) {
+          missingFonts.push(f);
+        }
       }
     }
   } else if (activeScope && !ctx && !preparedCoverage) {
@@ -406,7 +824,8 @@ export async function inspectBackupCompleteness({
             if (p.clientId !== activeScope.clientId || p.accountId !== activeScope.accountId) continue;
             if (!p.projectId || p.retired || p.missingRemote || !inScopeProject(p.projectId)) continue;
             linkedSourceAccounts.add(JSON.stringify([activeScope.clientId, activeScope.accountId]));
-            if (!localIds.projectIds.has(p.projectId)) {
+            activeCloudProjects.add(p.projectId);
+            if (!localState.projectIds.has(p.projectId)) {
               missingProjects.push({ projectId: p.projectId, name: p.name || p.projectId, project: p });
             }
           }
@@ -422,7 +841,7 @@ export async function inspectBackupCompleteness({
             if (!r.head || r.deleted || r.missingRemote || !inScopeProject(r.projectId)) continue;
             linkedSourceAccounts.add(JSON.stringify([activeScope.clientId, activeScope.accountId]));
             const k = keyFor(r.projectId, r.docId);
-            if (!localIds.docKeys.has(k) && !draftDocKeys.has(k) && !missingDocs.some(d => d.projectId === r.projectId && d.docId === r.docId)) {
+            if (!localState.docKeys.has(k) && !draftDocKeys.has(k) && !missingDocs.some(d => d.projectId === r.projectId && d.docId === r.docId)) {
               missingDocs.push({ projectId: r.projectId, docId: r.docId, title: r.title || r.docId, row: null });
             }
           }
@@ -443,7 +862,6 @@ export async function inspectBackupCompleteness({
 
   // Cross-account transfer check: only triggers when cloud recipients are chosen
   // AND the backup scope actually contains data associated with a different source account.
-  const normalizedRecipients = [...new Set((recipients || []).filter(r => typeof r === 'string' && r))];
   const sources = [...linkedSourceAccounts].map(s => JSON.parse(s));
   const foreignDestinations = [];
   if (normalizedRecipients.length && sources.length) {
@@ -465,11 +883,16 @@ export async function inspectBackupCompleteness({
       label: formatAccountLabel(cid, aid, manager),
     })),
     destinations: foreignDestinations,
+    consentKey: null,
   };
+  const consentKey = buildTransferConsentKey({ activeScope, scopeEpoch, crossAccountTransfer });
+  crossAccountTransfer.consentKey = consentKey;
 
-  // For safety ZIP during replace, any cached cloud data / configured account
-  // means ZIP v1 does NOT include cloud drafts/history.
+  // For safety ZIP during replace, a frozen local snapshot NEVER includes
+  // cloud drafts/data/history (and must not reread IDB per U6).
+  const safetyIncomplete = mode === 'safety' && hasAnyCloud;
   const hasGap =
+    safetyIncomplete ||
     unavailableAccounts.length > 0 ||
     missingProjects.length > 0 ||
     missingDocs.length > 0 ||
@@ -483,13 +906,46 @@ export async function inspectBackupCompleteness({
   const complete = !hasGap;
   const needsPrompt = hasGap || crossAccountTransfer.required;
 
-  const fingerprint = encode({
-    cloud: cloudState.fingerprint,
-    active: activeScope ? [activeScope.clientId, activeScope.accountId, ctx?.connectionEpoch ?? null] : null,
-    selected: selectedIds ? [...selectedIds].sort() : null,
-    localProjects: localIds ? [...localIds.projectIds].sort() : null,
-    localDocs: localIds ? [...localIds.docKeys].sort() : null,
-    localFonts: localIds ? [...localIds.fontIds].sort() : null,
+  const expectedPayload = buildExpectedPayload({
+    localState,
+    targetSet,
+    missingProjects,
+    missingDocs,
+    missingResources,
+    missingFonts,
+    cloudDrafts,
+    conflicts,
+    activeCloudProjects,
+    activeCloudDocs,
+    activeCloudResources,
+    activeCloudFonts,
+  });
+  const exclusions = buildExclusionsFingerprint({
+    unavailableAccounts,
+    missingProjects,
+    missingDocs,
+    cloudDrafts,
+    conflicts,
+    pendingOperations,
+    missingResources,
+    missingFonts,
+    otherAccounts,
+  });
+  const fingerprint = buildReportFingerprint({
+    hasCloudData: hasAnyCloud,
+    complete,
+    excludesDriveHistory: true,
+    mode,
+    cloudFingerprint: cloudState.fingerprint,
+    activeScope,
+    scopeEpoch,
+    selectedIds,
+    normalizedRecipients,
+    consentKey,
+    localState,
+    targetSet,
+    exclusions,
+    expectedPayload,
   });
 
   const report = {
@@ -508,28 +964,61 @@ export async function inspectBackupCompleteness({
     unavailableAccounts,
     otherAccounts,
     crossAccountTransfer,
+    expectedPayload,
     fingerprint,
-    scopeEpoch: ctx?.connectionEpoch ?? null,
+    scopeEpoch,
     activeScope,
     targetProjectIds: selectedIds ? [...selectedIds] : null,
+    _contextBinding: contextBinding,
   };
   report.manifestExtension = buildManifestExtension(report);
   return report;
 }
 
-export async function materializeMissingForBackup({ report, sync, host, signal }) {
-  const ctx = sync?.context;
+export async function materializeMissingForBackup({
+  report,
+  sync,
+  host,
+  signal,
+  expectedBinding = null,
+  storage = globalThis.localStorage,
+}) {
   const failures = [];
   const skippedLocalModified = [];
+  const binding = expectedBinding || report?._contextBinding || null;
+  const expectedScope = binding?.activeScope || report?.activeScope || null;
+  const expectedEpoch = binding ? binding.scopeEpoch : (report?.scopeEpoch !== undefined ? report.scopeEpoch : null);
+  const expectedCtx = binding ? binding.contextRef : null;
+
+  const ctx = sync?.context;
   if (!ctx || !sync?.online) {
     failures.push({ kind: 'offline', title: 'Google Drive', message: 'Нет подключения к Google Drive для скачивания недостающих данных.' });
-    return { failures, skippedLocalModified };
+    return { failures, skippedLocalModified, sessionChanged: false };
   }
-  const initialEpoch = ctx.connectionEpoch;
+
+  // Verify context identity & epoch BEFORE starting any download!
+  if (
+    (expectedCtx && ctx !== expectedCtx) ||
+    (expectedScope && (ctx.clientId !== expectedScope.clientId || ctx.accountId !== expectedScope.accountId)) ||
+    (expectedEpoch !== null && (ctx.connectionEpoch ?? null) !== expectedEpoch) ||
+    (binding && !isContextUnchanged(binding, sync, storage))
+  ) {
+    const err = sessionChangedError('Активный аккаунт или сеанс Google Drive изменился. Повтори проверку перед скачиванием.');
+    failures.push({ kind: 'session', code: err.code, title: 'Google Drive', message: err.message });
+    return { failures, skippedLocalModified, sessionChanged: true };
+  }
+
+  const initialEpoch = ctx.connectionEpoch ?? null;
   const checkActive = () => {
     signal?.throwIfAborted();
-    if (sync.context !== ctx || ctx.connectionEpoch !== initialEpoch || !sync.online) {
-      throw Object.assign(Error('Сеанс Google Drive изменился во время скачивания.'), { code: 'session_changed' });
+    if (
+      sync.context !== ctx ||
+      (ctx.connectionEpoch ?? null) !== initialEpoch ||
+      !sync.online ||
+      (expectedScope && (ctx.clientId !== expectedScope.clientId || ctx.accountId !== expectedScope.accountId)) ||
+      (binding && !isContextUnchanged(binding, sync, storage))
+    ) {
+      throw sessionChangedError('Сеанс Google Drive изменился во время скачивания.');
     }
   };
 
@@ -544,7 +1033,12 @@ export async function materializeMissingForBackup({ report, sync, host, signal }
       }
       if (host.projectList?.().some(p => p.id === entry.projectId)) continue;
       await sync.materializeProject(view);
+      checkActive();
     } catch (error) {
+      if (error?.name === 'AbortError' || error?.code === 'session_changed') {
+        failures.push({ kind: 'project', code: error.code, id: entry.projectId, title: entry.name, message: error.message || 'Операция прервана' });
+        return { failures, skippedLocalModified, sessionChanged: error?.code === 'session_changed' };
+      }
       if (error?.name === 'ConstraintError' || host.projectList?.().some(p => p.id === entry.projectId)) {
         skippedLocalModified.push({ kind: 'project', id: entry.projectId, title: entry.name });
       } else {
@@ -574,13 +1068,14 @@ export async function materializeMissingForBackup({ report, sync, host, signal }
         throw Error('Скачивание облачных документов без локальной копии недоступно в этом режиме.');
       }
       const outcome = await host.materializeForBackup(decoded, project, row.remote, ctx, checkActive);
+      checkActive();
       if (outcome?.skipped) {
         skippedLocalModified.push({ kind: 'doc', id: entry.docId, title: entry.title });
       }
     } catch (error) {
       if (error?.name === 'AbortError' || error?.code === 'session_changed') {
-        failures.push({ kind: 'doc', id: entry.docId, title: entry.title, message: error.message || 'Операция прервана' });
-        break;
+        failures.push({ kind: 'doc', code: error.code, id: entry.docId, title: entry.title, message: error.message || 'Операция прервана' });
+        return { failures, skippedLocalModified, sessionChanged: error?.code === 'session_changed' };
       }
       if (error?.code === 'local_exists') {
         skippedLocalModified.push({ kind: 'doc', id: entry.docId, title: entry.title });
@@ -595,7 +1090,12 @@ export async function materializeMissingForBackup({ report, sync, host, signal }
     try {
       checkActive();
       await sync.resources.ensureResourceData(projectId, resource.id, { materializeLocal: true, signal });
+      checkActive();
     } catch (error) {
+      if (error?.name === 'AbortError' || error?.code === 'session_changed') {
+        failures.push({ kind: 'resource', code: error.code, id: resource.id, title: resource.name || resource.id, message: error.message || 'Операция прервана' });
+        return { failures, skippedLocalModified, sessionChanged: error?.code === 'session_changed' };
+      }
       failures.push({ kind: 'resource', id: resource.id, title: resource.name || resource.id, message: error.message || String(error) });
     }
   }
@@ -607,12 +1107,17 @@ export async function materializeMissingForBackup({ report, sync, host, signal }
       const { record } = await sync.fonts.ensureFontLoaded(font.id);
       checkActive();
       await host.persistCloudFontLocally?.(record);
+      checkActive();
     } catch (error) {
+      if (error?.name === 'AbortError' || error?.code === 'session_changed') {
+        failures.push({ kind: 'font', code: error.code, id: font.id, title: font.family || font.id, message: error.message || 'Операция прервана' });
+        return { failures, skippedLocalModified, sessionChanged: error?.code === 'session_changed' };
+      }
       failures.push({ kind: 'font', id: font.id, title: font.family || font.id, message: error.message || String(error) });
     }
   }
 
-  return { failures, skippedLocalModified };
+  return { failures, skippedLocalModified, sessionChanged: false };
 }
 
 function createPreflightDialog() {
@@ -702,6 +1207,7 @@ function defaultChoose(report, { canDownload, mode, failures = [], skippedLocalM
     failBox.hidden = !failLines.length;
 
     const needsConsent = !!report.crossAccountTransfer?.required;
+    const expectedConsentKey = report.crossAccountTransfer?.consentKey || null;
     crossBox.hidden = !needsConsent;
     crossCheck.checked = false;
     if (needsConsent) {
@@ -752,7 +1258,11 @@ function defaultChoose(report, { canDownload, mode, failures = [], skippedLocalM
       if (returnFocus?.isConnected && returnFocus.getClientRects?.().length) {
         returnFocus.focus({ preventScroll: true });
       }
-      resolve({ action: choice, crossAccountConsent: crossCheck.checked });
+      resolve({
+        action: choice,
+        crossAccountConsent: crossCheck.checked,
+        consentKey: crossCheck.checked ? expectedConsentKey : null,
+      });
     };
     dialog.addEventListener('cancel', onCancel);
     dialog.addEventListener('close', onClose);
@@ -772,6 +1282,15 @@ function defaultChoose(report, { canDownload, mode, failures = [], skippedLocalM
       document.documentElement.classList.add('backup-modal-open');
     }
   });
+}
+
+function isConsentValid(decision, requiredConsentKey) {
+  if (requiredConsentKey === null) return true;
+  if (!decision || decision.crossAccountConsent !== true) return false;
+  if (decision.consentKey !== undefined && decision.consentKey !== null && decision.consentKey !== requiredConsentKey) {
+    return false;
+  }
+  return true;
 }
 
 export function createBackupPreflight({
@@ -804,8 +1323,18 @@ export function createBackupPreflight({
       preparedCoverage,
       projectView,
     });
+    const initialBinding = report._contextBinding;
+    let approvedConsentKey = null;
 
     if (!report.needsPrompt) {
+      if (!preparedCoverage && !isContextUnchanged(initialBinding, sync, storage)) {
+        return {
+          ok: false,
+          code: 'session_changed',
+          reason: 'Активный аккаунт или сеанс Google Drive изменился во время проверки. Повтори проверку перед созданием ZIP.',
+          report,
+        };
+      }
       return {
         ok: true,
         complete: true,
@@ -813,7 +1342,24 @@ export function createBackupPreflight({
         entryPoint,
         report,
         manifestExtension: report.manifestExtension,
-        verifySnapshot: async snapshotData => verifySnapshotMatches(snapshotData, report, { db, sync, host, manager, storage, selectedIds, recipients, mode, preparedCoverage, projectView }),
+        verifySnapshot: async snapshotData => verifySnapshotMatches(
+          snapshotData,
+          report,
+          {
+            db,
+            sync,
+            host,
+            manager,
+            storage,
+            selectedIds,
+            recipients,
+            mode,
+            preparedCoverage,
+            projectView,
+            approvedConsentKey: null,
+            initialBinding,
+          },
+        ),
       };
     }
 
@@ -830,6 +1376,14 @@ export function createBackupPreflight({
     );
 
     const decision = await choose(report, { canDownload, mode, failures: [], skippedLocalModified: [] });
+    if (signal?.aborted) {
+      return {
+        ok: false,
+        cancelled: true,
+        reason: 'Создание резервной копии отменено.',
+        report,
+      };
+    }
     if (!decision || decision.action === 'cancel') {
       return {
         ok: false,
@@ -839,21 +1393,63 @@ export function createBackupPreflight({
       };
     }
 
-    if (report.crossAccountTransfer.required && !decision.crossAccountConsent) {
+    if (!preparedCoverage && !isContextUnchanged(initialBinding, sync, storage)) {
+      return {
+        ok: false,
+        code: 'session_changed',
+        reason: 'Активный аккаунт или сеанс Google Drive изменился во время выбора. Повтори проверку перед созданием ZIP.',
+        report,
+      };
+    }
+
+    const initialConsentKey = buildTransferConsentKey(report);
+    if (!isConsentValid(decision, initialConsentKey)) {
       return {
         ok: false,
         reason: 'Передача данных между разными облачными аккаунтами не подтверждена.',
         report,
       };
     }
+    approvedConsentKey = initialConsentKey;
 
     if (decision.action === 'download') {
-      const { failures, skippedLocalModified } = await materializeMissingForBackup({
+      if (!isContextUnchanged(initialBinding, sync, storage)) {
+        return {
+          ok: false,
+          code: 'session_changed',
+          reason: 'Активный аккаунт или сеанс Google Drive изменился перед скачиванием. Повтори проверку перед созданием ZIP.',
+          report,
+        };
+      }
+      const { failures, skippedLocalModified, sessionChanged } = await materializeMissingForBackup({
         report,
         sync,
         host,
         signal,
+        expectedBinding: initialBinding,
+        storage,
       });
+      if (sessionChanged || !isContextUnchanged(initialBinding, sync, storage)) {
+        return {
+          ok: false,
+          code: 'session_changed',
+          reason: 'Активный аккаунт или сеанс Google Drive изменился во время скачивания. Повтори проверку перед созданием ZIP.',
+          report,
+          failures,
+          skippedLocalModified,
+        };
+      }
+      if (signal?.aborted) {
+        return {
+          ok: false,
+          cancelled: true,
+          reason: 'Скачивание прервано. Резервное копирование отменено.',
+          report,
+          failures,
+          skippedLocalModified,
+        };
+      }
+
       // MANDATORY post-materialization re-verification!
       report = await inspectBackupCompleteness({
         db,
@@ -868,13 +1464,41 @@ export function createBackupPreflight({
         projectView,
       });
 
-      if (failures.length || skippedLocalModified.length || !report.complete) {
+      if (
+        !isContextUnchanged(initialBinding, sync, storage) ||
+        !sameScope(report.activeScope, initialBinding.activeScope) ||
+        (report.scopeEpoch ?? null) !== initialBinding.scopeEpoch
+      ) {
+        return {
+          ok: false,
+          code: 'session_changed',
+          reason: 'Активный аккаунт или сеанс Google Drive изменился во время проверки после скачивания. Повтори проверку перед созданием ZIP.',
+          report,
+          failures,
+          skippedLocalModified,
+        };
+      }
+
+      const postConsentKey = buildTransferConsentKey(report);
+      const needsNewConsent = !!(postConsentKey && postConsentKey !== approvedConsentKey);
+
+      if (failures.length || skippedLocalModified.length || !report.complete || needsNewConsent) {
         const afterDecision = await choose(report, {
           canDownload: false,
           mode,
           failures,
           skippedLocalModified,
         });
+        if (signal?.aborted) {
+          return {
+            ok: false,
+            cancelled: true,
+            reason: 'Создание резервной копии отменено.',
+            report,
+            failures,
+            skippedLocalModified,
+          };
+        }
         if (!afterDecision || afterDecision.action === 'cancel') {
           return {
             ok: false,
@@ -887,14 +1511,46 @@ export function createBackupPreflight({
             skippedLocalModified,
           };
         }
-        if (report.crossAccountTransfer.required && !afterDecision.crossAccountConsent && !decision.crossAccountConsent) {
+        if (!isContextUnchanged(initialBinding, sync, storage)) {
           return {
             ok: false,
-            reason: 'Передача данных между разными облачными аккаунтами не подтверждена.',
+            code: 'session_changed',
+            reason: 'Активный аккаунт или сеанс Google Drive изменился во время повторного подтверждения. Повтори проверку перед созданием ZIP.',
             report,
+            failures,
+            skippedLocalModified,
           };
         }
+        // NEVER inherit decision.crossAccountConsent on a secondary prompt!
+        if (postConsentKey !== null && !isConsentValid(afterDecision, postConsentKey)) {
+          return {
+            ok: false,
+            reason: 'Передача данных между разными облачными аккаунтами не подтверждена для актуального набора получателей.',
+            report,
+            failures,
+            skippedLocalModified,
+          };
+        }
+        approvedConsentKey = postConsentKey;
       }
+    }
+
+    if (!preparedCoverage && !isContextUnchanged(initialBinding, sync, storage)) {
+      return {
+        ok: false,
+        code: 'session_changed',
+        reason: 'Активный аккаунт или сеанс Google Drive изменился перед созданием ZIP. Повтори проверку.',
+        report,
+      };
+    }
+
+    const finalConsentKey = buildTransferConsentKey(report);
+    if (finalConsentKey !== null && finalConsentKey !== approvedConsentKey) {
+      return {
+        ok: false,
+        reason: 'Передача данных между разными облачными аккаунтами не подтверждена для актуального набора получателей.',
+        report,
+      };
     }
 
     const partial = !report.complete;
@@ -916,33 +1572,154 @@ export function createBackupPreflight({
       excludesDriveHistory: report.excludesDriveHistory,
       summary: partial ? formatPartialStatusSummary(report) : '',
       manifestExtension: report.manifestExtension,
-      verifySnapshot: async snapshotData => verifySnapshotMatches(snapshotData, report, { db, sync, host, manager, storage, selectedIds, recipients, mode, preparedCoverage, projectView }),
+      verifySnapshot: async snapshotData => verifySnapshotMatches(
+        snapshotData,
+        report,
+        {
+          db,
+          sync,
+          host,
+          manager,
+          storage,
+          selectedIds,
+          recipients,
+          mode,
+          preparedCoverage,
+          projectView,
+          approvedConsentKey,
+          initialBinding,
+        },
+      ),
     };
   };
 }
 
+function assertSnapshotShape(snapshotData) {
+  if (
+    !snapshotData ||
+    !Array.isArray(snapshotData.projects) ||
+    !Array.isArray(snapshotData.docs) ||
+    !Array.isArray(snapshotData.fonts)
+  ) {
+    throw snapshotIncompleteError('Фактический снимок ZIP неполный или повреждён. Повтори проверку.');
+  }
+}
+
+function verifyExpectedPayload(snapshotData, expectedPayload, selectedIds) {
+  if (!expectedPayload) return;
+  const actual = buildSnapshotInventory(snapshotData, selectedIds ?? null);
+
+  const expectedProjectSet = new Set(expectedPayload.projects);
+  for (const pid of expectedPayload.projects) {
+    if (!actual.projectIds.has(pid)) {
+      throw snapshotIncompleteError('В снимок ZIP не попал ожидаемый проект. Повтори проверку.');
+    }
+  }
+  for (const pid of actual.projectIds) {
+    if (!expectedProjectSet.has(pid)) {
+      throw snapshotDriftError();
+    }
+  }
+
+  const expectedDocSet = new Set(expectedPayload.docs);
+  for (const docKey of expectedPayload.docs) {
+    if (!actual.docKeys.has(docKey)) {
+      throw snapshotIncompleteError('В снимок ZIP не попал ожидаемый документ. Повтори проверку.');
+    }
+  }
+  for (const docKey of actual.docKeys) {
+    if (!expectedDocSet.has(docKey)) {
+      throw snapshotDriftError();
+    }
+  }
+
+  const expectedResourceSet = new Set();
+  for (const res of expectedPayload.resources) {
+    expectedResourceSet.add(`${res.projectId}\0${res.id}`);
+    const actualResMap = actual.projectResources.get(res.projectId);
+    const actualRes = actualResMap?.get(res.id);
+    if (!actualRes) {
+      throw snapshotIncompleteError('В снимок ZIP не попал ожидаемый ресурс проекта. Повтори проверку.');
+    }
+    if ((res.requireSrc || actualRes.srcDefined) && !actualRes.hasSrc) {
+      throw snapshotIncompleteError('В снимок ZIP попал ресурс проекта без данных. Повтори проверку.');
+    }
+  }
+  for (const [pid, resMap] of actual.projectResources) {
+    for (const rid of resMap.keys()) {
+      if (!expectedResourceSet.has(`${pid}\0${rid}`)) {
+        throw snapshotDriftError();
+      }
+    }
+  }
+
+  const matchedActualFonts = new Set();
+  for (const font of expectedPayload.fonts) {
+    const matched = actual.fontsById.get(font.id) || (font.signature ? actual.fontsBySig.get(font.signature) : null);
+    if (!matched) {
+      throw snapshotIncompleteError('В снимок ZIP не попал ожидаемый шрифт. Повтори проверку.');
+    }
+    if ((font.requireData || matched.dataDefined) && !matched.hasData) {
+      throw snapshotIncompleteError('В снимок ZIP попал шрифт без встроенных данных. Повтори проверку.');
+    }
+    matchedActualFonts.add(matched);
+  }
+  for (const font of actual.fonts) {
+    if (!matchedActualFonts.has(font)) {
+      throw snapshotDriftError();
+    }
+  }
+}
+
 async function verifySnapshotMatches(snapshotData, expectedReport, opts) {
-  if (!expectedReport?.hasCloudData) return true;
-  if (opts.preparedCoverage) return true;
-  const fresh = await inspectBackupCompleteness(opts);
-  if (fresh.fingerprint !== expectedReport.fingerprint) {
-    throw Object.assign(
-      Error('Состав данных изменился во время подготовки резервной копии. Повтори проверку перед созданием ZIP.'),
-      { code: 'backup_snapshot_drift' },
-    );
+  if (opts.preparedCoverage) {
+    if (snapshotData) assertSnapshotShape(snapshotData);
+    return true;
   }
-  if (expectedReport.complete && snapshotData) {
-    const snapIds = buildSnapshotLocalIds(snapshotData);
-    for (const p of expectedReport.missingProjects) {
-      if (!snapIds.projectIds.has(p.projectId)) {
-        throw Error('В снимок ZIP не попал ожидаемый облачный проект. Повтори проверку.');
-      }
-    }
-    for (const d of expectedReport.missingDocs) {
-      if (!snapIds.docKeys.has(keyFor(d.projectId, d.docId))) {
-        throw Error('В снимок ZIP не попал ожидаемый облачный документ. Повтори проверку.');
-      }
-    }
+
+  const binding = opts.initialBinding || expectedReport?._contextBinding || null;
+  if (!isContextUnchanged(binding, opts.sync, opts.storage)) {
+    throw sessionChangedError();
   }
+
+  assertSnapshotShape(snapshotData);
+
+  const fresh = await inspectBackupCompleteness({
+    db: opts.db,
+    sync: opts.sync,
+    host: opts.host,
+    manager: opts.manager,
+    storage: opts.storage,
+    selectedIds: opts.selectedIds,
+    recipients: opts.recipients,
+    mode: opts.mode,
+    preparedCoverage: null,
+    projectView: opts.projectView,
+  });
+
+  if (
+    !isContextUnchanged(binding, opts.sync, opts.storage) ||
+    !sameScope(fresh.activeScope, expectedReport?.activeScope) ||
+    (fresh.scopeEpoch ?? null) !== (expectedReport?.scopeEpoch ?? null)
+  ) {
+    throw sessionChangedError();
+  }
+
+  const expectedConsent = opts.approvedConsentKey !== undefined
+    ? opts.approvedConsentKey
+    : buildTransferConsentKey(expectedReport);
+  const freshConsent = buildTransferConsentKey(fresh);
+  if (freshConsent !== expectedConsent) {
+    throw sessionChangedError('Требуется новое подтверждение передачи между аккаунтами. Повтори проверку.');
+  }
+
+  if (
+    !!fresh.hasCloudData !== !!expectedReport?.hasCloudData ||
+    fresh.fingerprint !== expectedReport?.fingerprint
+  ) {
+    throw snapshotDriftError();
+  }
+
+  verifyExpectedPayload(snapshotData, expectedReport.expectedPayload, opts.selectedIds);
   return true;
 }

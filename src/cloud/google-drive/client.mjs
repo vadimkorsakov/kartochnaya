@@ -63,8 +63,8 @@ export function createDriveClient() {
         Object.entries(properties).some(([k, v]) => file.appProperties[k] !== v)) throw uncertain();
     return file;
   }
-  async function create(op, { snapshot, preferences, progress, preparing = () => {} }) {
-    const backup = await prepareDriveBackup({ snapshot, preferences, preparing }); op.check();
+  async function create(op, { snapshot, preferences, extensions, progress, preparing = () => {} }) {
+    const backup = await prepareDriveBackup({ snapshot, preferences, ...(extensions !== undefined ? { extensions } : {}), preparing }); op.check();
     return upload(op, backup, progress);
   }
   async function download(op, id, maxBytes = MAX_CLOUD_BYTES) {

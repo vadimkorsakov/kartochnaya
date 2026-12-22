@@ -2,12 +2,12 @@ import { prepareWorkspaceBackup, preparedDigest } from './prepared.mjs';
 
 export const STATES = Object.freeze({ waiting: 'Ожидание', preparing: 'Подготовка', uploading: 'Загрузка', verifying: 'Проверка подтверждения', confirmed: 'Подтверждено', unconfirmed: 'Не подтверждено', cancelled: 'Отменено', reconnect: 'Требуется повторное подключение' });
 // Provider adapters own authorization and reservation. This module owns one ZIP.
-export function createCloudCoordinator({ snapshot, preferences, providers = [], assertAvailable = () => {}, prepare = prepareWorkspaceBackup, changed = () => {} }) {
+export function createCloudCoordinator({ snapshot, preferences, extensions = () => ({}), providers = [], assertAvailable = () => {}, prepare = prepareWorkspaceBackup, changed = () => {} }) {
   let busy = false, backup = null, controller = null, results = [], message = '';
   const view = () => ({ busy, archive: backup && { filename: backup.filename, size: backup.bytes.byteLength, backupId: backup.manifest.backupId, sha256: preparedDigest(backup) }, results: results.map(r => ({ ...r })), message });
   const emit = () => changed(view());
   const recipients = () => providers.flatMap(p => p.recipients());
-  async function run(ids) {
+  async function run(ids, options = {}) {
     if (busy || backup) throw Error('Сначала заверши текущий сценарий резервного копирования.');
     assertAvailable();
     if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id)) throw Error('Некорректный список получателей.');
@@ -36,7 +36,9 @@ export function createCloudCoordinator({ snapshot, preferences, providers = [], 
         try { lease.check(); }
         catch (error) { failed(row, error, true, 'reconnect'); }
       }
-      backup = await prepare({ snapshot, preferences, preparing: value => { message = value; emit(); } });
+      const ext = options?.extensions !== undefined ? options.extensions : (typeof extensions === 'function' ? extensions() : extensions);
+      const hasExt = ext && Object.keys(ext).length > 0;
+      backup = await prepare({ snapshot, preferences, ...(hasExt ? { extensions: ext } : {}), preparing: value => { message = value; emit(); } });
       controller.signal.throwIfAborted(); assertAvailable(); message = '';
       // The common budget includes failed recipients: partial failure does not
       // silently relax the size contract of the user's selected destinations.

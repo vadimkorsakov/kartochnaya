@@ -7,7 +7,17 @@ import { readWorkspaceSnapshot } from '../src/backup/storage.mjs';
 import { createBackup, readBackup, STORES } from '../src/backup/archive.mjs';
 import { replaceWorkspace, createReplacementSession } from '../src/backup/replace.mjs';
 import { CLOUD_STORES, classifyCloudDocKey, inspectCloudStores, WORKSPACE_PREF_KEY } from '../src/backup/cloud-safety.mjs';
-import { createBackupPreflight, inspectBackupCompleteness } from '../src/cloud/google-drive/backup-preflight.mjs';
+import {
+  buildTransferConsentKey,
+  createBackupPreflight,
+  inspectBackupCompleteness,
+  materializeMissingForBackup,
+} from '../src/cloud/google-drive/backup-preflight.mjs';
+import { createCloudCoordinator } from '../src/backup/cloud-coordinator.mjs';
+import { createDriveAccounts } from '../src/cloud/google-drive/accounts.mjs';
+import { createDriveSession, CLIENT_ID_KEY, DRIVE_SCOPE } from '../src/cloud/google-drive/session.mjs';
+import { createOAuth } from '../src/cloud/yandex-disk/oauth.mjs';
+import { createYandexClient } from '../src/cloud/yandex-disk/client.mjs';
 import {
   assetBlobMetaKey,
   cacheAssetBlobLocally,
@@ -788,4 +798,651 @@ test('C6.3-A2 GAP-4: add, trash, permanent remove without file/appProperties, re
   const diagB = await diagnoseSharedBlobs(db, scopeB);
   assert.equal(diagB.uniqueAssetBlobs, 1);
   assert.equal(drive.calls.filter(c => ['DELETE', 'PATCH'].includes(c.method)).length, 0);
+});
+
+// ---------- C6.3-A-R1 GAP-1 Regression Tests ----------
+
+function makeActiveCloudFixture({
+  clientId = 'cli-1',
+  accountId = 'acc-A',
+  epoch = 1,
+  projects = [{ id: 'p1', name: 'P1', resources: [{ id: 'r1', name: 'img.png', src: 'data:image/png;base64,AA==' }] }],
+  docs = [sampleDoc('d1', 'p1', 'Doc1')],
+  fonts = [{ id: 'f1', family: 'MyFont', signature: 'sig-f1', data: 'data:font/ttf;base64,AA==' }],
+  cloudResources = [],
+  cloudFonts = [],
+  rows = null,
+} = {}) {
+  const storage = makeStorage({
+    [WORKSPACE_PREF_KEY]: JSON.stringify({ clientId, accountId, auto: true }),
+  });
+  const ctx = {
+    clientId,
+    accountId,
+    bootstrapped: true,
+    connectionError: '',
+    connectionEpoch: epoch,
+    account: { session: { view: () => ({ status: 'connected' }) } },
+    projects: new Map(projects.map(p => [p.id, { clientId, accountId, projectId: p.id, name: p.name }])),
+    resMeta: new Map(),
+  };
+  const sync = {
+    context: ctx,
+    online: true,
+    projects: () => projects.map(p => ({ id: p.id, name: p.name, resources: p.resources || [] })),
+    rows: () => rows ?? docs.map(d => ({
+      projectId: d.projectId, docId: d.id, title: d.title, local: d, cloud: true, linked: true, remote: { revisionId: 'r1' },
+    })),
+    fonts: { listUnifiedFonts: () => cloudFonts },
+  };
+  const host = {
+    projectList: () => projects,
+    localDocs: () => docs,
+    fonts: () => fonts,
+  };
+  const projectView = pid => ({
+    resources: cloudResources.filter(r => r.projectId === pid).map(r => r.resource),
+  });
+  return { storage, ctx, sync, host, projectView, projects, docs, fonts };
+}
+
+test('C6.3-A-R1 GAP-1 (P1): verifySnapshot catches missing project/doc/resource/font and empty src/data even when live host is stable', async t => {
+  const db = await freshDb(t);
+  const f = makeActiveCloudFixture();
+  const preflight = createBackupPreflight({
+    getDb: () => db,
+    storage: f.storage,
+    sync: f.sync,
+    host: f.host,
+    manager: { get: () => ({ name: 'Account A' }) },
+    projectView: f.projectView,
+    choose: async () => ({ action: 'proceed' }),
+  });
+  const res = await preflight({ selectedIds: null, recipients: ['google:acc-A'], entryPoint: 'google-drive' });
+  assert.equal(res.ok, true);
+  assert.equal(res.complete, true);
+
+  // Valid snapshot passes
+  await res.verifySnapshot({ projects: f.projects, docs: f.docs, fonts: f.fonts, settings: [] });
+
+  // Missing project in actual snapshotData while live host is unchanged
+  await assert.rejects(
+    res.verifySnapshot({ projects: [], docs: f.docs, fonts: f.fonts, settings: [] }),
+    { code: 'backup_snapshot_incomplete' },
+  );
+
+  // Missing doc in actual snapshotData while live host is unchanged
+  await assert.rejects(
+    res.verifySnapshot({ projects: f.projects, docs: [], fonts: f.fonts, settings: [] }),
+    { code: 'backup_snapshot_incomplete' },
+  );
+
+  // Missing resource in actual snapshotData while project ID p1 is still present
+  await assert.rejects(
+    res.verifySnapshot({ projects: [{ id: 'p1', name: 'P1', resources: [] }], docs: f.docs, fonts: f.fonts, settings: [] }),
+    { code: 'backup_snapshot_incomplete' },
+  );
+
+  // Resource with empty src in actual snapshotData
+  await assert.rejects(
+    res.verifySnapshot({ projects: [{ id: 'p1', name: 'P1', resources: [{ id: 'r1', name: 'img.png', src: '' }] }], docs: f.docs, fonts: f.fonts, settings: [] }),
+    { code: 'backup_snapshot_incomplete' },
+  );
+
+  // Missing font in actual snapshotData
+  await assert.rejects(
+    res.verifySnapshot({ projects: f.projects, docs: f.docs, fonts: [], settings: [] }),
+    { code: 'backup_snapshot_incomplete' },
+  );
+
+  // Font with empty data in actual snapshotData
+  await assert.rejects(
+    res.verifySnapshot({ projects: f.projects, docs: f.docs, fonts: [{ id: 'f1', family: 'MyFont', signature: 'sig-f1', data: '' }], settings: [] }),
+    { code: 'backup_snapshot_incomplete' },
+  );
+
+  // Extra unexpected doc in actual snapshotData
+  await assert.rejects(
+    res.verifySnapshot({ projects: f.projects, docs: [...f.docs, sampleDoc('d-extra', 'p1')], fonts: f.fonts, settings: [] }),
+    { code: 'backup_snapshot_drift' },
+  );
+});
+
+test('C6.3-A-R1 GAP-1 (P1): local-only transition to cloud scope and local resource/font omissions are caught by verifySnapshot', async t => {
+  const db = await freshDb(t);
+  const storage = makeStorage();
+  const projects = [{ id: 'p-local', name: 'Local', resources: [{ id: 'r-local', name: 'a.png', src: 'data:image/png;base64,AA==' }] }];
+  const docs = [sampleDoc('d-local', 'p-local', 'Local Doc')];
+  const fonts = [{ id: 'f-local', family: 'LocalFont', signature: 'sig-l', data: 'data:font/ttf;base64,AA==' }];
+  const sync = { context: null, online: false, rows: () => [], projects: () => [], fonts: { listUnifiedFonts: () => [] } };
+  const host = { projectList: () => projects, localDocs: () => docs, fonts: () => fonts };
+
+  const preflight = createBackupPreflight({
+    getDb: () => db,
+    storage,
+    sync,
+    host,
+    manager: { get: () => null },
+    choose: async () => assert.fail('pure local must not prompt'),
+  });
+  const res = await preflight({ selectedIds: null, recipients: [], entryPoint: 'local-zip' });
+  assert.equal(res.ok, true);
+  assert.equal(res.report.hasCloudData, false);
+  assert.deepEqual(res.manifestExtension, {});
+
+  // Even in pure local mode, missing resource/font in actual snapshotData is rejected!
+  await assert.rejects(
+    res.verifySnapshot({ projects: [{ id: 'p-local', name: 'Local', resources: [] }], docs, fonts, settings: [] }),
+    { code: 'backup_snapshot_incomplete' },
+  );
+  await assert.rejects(
+    res.verifySnapshot({ projects, docs, fonts: [], settings: [] }),
+    { code: 'backup_snapshot_incomplete' },
+  );
+
+  // Transition from local-only to cloud scope BEFORE snapshot creation must be rejected!
+  storage.setItem(WORKSPACE_PREF_KEY, JSON.stringify({ clientId: 'cli-1', accountId: 'acc-1', auto: true }));
+  await assert.rejects(
+    res.verifySnapshot({ projects, docs, fonts, settings: [] }),
+    { code: 'session_changed' },
+  );
+});
+
+test('C6.3-A-R1 GAP-1 (P1): resource composition/exclusion change under same project ID and selectedIds scoping', async t => {
+  const db = await freshDb(t);
+  const f = makeActiveCloudFixture({
+    projects: [
+      { id: 'p1', name: 'P1', resources: [{ id: 'r1', name: 'a.png', src: 'data:image/png;base64,AA==' }] },
+      { id: 'p2', name: 'P2', resources: [{ id: 'r2', name: 'b.png', src: 'data:image/png;base64,BB==' }] },
+    ],
+    docs: [sampleDoc('d1', 'p1'), sampleDoc('d2', 'p2')],
+    cloudResources: [
+      { projectId: 'p1', resource: { id: 'r-cloud-1', name: 'c1.png', cloud: true, local: false } },
+    ],
+  });
+
+  const preflight = createBackupPreflight({
+    getDb: () => db,
+    storage: f.storage,
+    sync: f.sync,
+    host: f.host,
+    manager: { get: () => ({ name: 'Account A' }) },
+    projectView: f.projectView,
+    choose: async () => ({ action: 'partial' }),
+  });
+
+  // Selective archive for p1 ONLY: omits p2 intentionally
+  const sel = await preflight({ selectedIds: ['p1'], recipients: [], entryPoint: 'local-zip' });
+  assert.equal(sel.ok, true);
+  assert.equal(sel.partial, true);
+  // Passing p1-only snapshot passes (p2 omitted)
+  await sel.verifySnapshot({
+    projects: [f.projects[0]],
+    docs: [f.docs[0]],
+    fonts: f.fonts,
+    settings: [],
+  });
+  // Missing p1's local resource still fails
+  await assert.rejects(
+    sel.verifySnapshot({
+      projects: [{ id: 'p1', name: 'P1', resources: [] }],
+      docs: [f.docs[0]],
+      fonts: f.fonts,
+      settings: [],
+    }),
+    { code: 'backup_snapshot_incomplete' },
+  );
+
+  // Changing resource exclusions while keeping project ID p1 unchanged changes fingerprint -> drift!
+  f.projects[0].resources.push({ id: 'r1-new', name: 'new.png', src: 'data:image/png;base64,CC==' });
+  await assert.rejects(
+    sel.verifySnapshot({
+      projects: [f.projects[0]],
+      docs: [f.docs[0]],
+      fonts: f.fonts,
+      settings: [],
+    }),
+    { code: 'backup_snapshot_drift' },
+  );
+});
+
+test('C6.3-A-R1 GAP-1 (P1): context switch or epoch change before/during materialize and before snapshot aborts with session_changed', async t => {
+  const db = await freshDb(t);
+
+  // 1. Account switch A -> B during choose() before materialize -> 0 downloads
+  {
+    const localProjects = [];
+    const storage = makeStorage({ [WORKSPACE_PREF_KEY]: JSON.stringify({ clientId: 'cli-1', accountId: 'acc-A', auto: true }) });
+    const ctxA = {
+      clientId: 'cli-1', accountId: 'acc-A', bootstrapped: true, connectionError: '', connectionEpoch: 1,
+      account: { session: { view: () => ({ status: 'connected' }) } },
+      projects: new Map([['p-cloud', { clientId: 'cli-1', accountId: 'acc-A', projectId: 'p-cloud', name: 'CloudP' }]]),
+      resMeta: new Map(),
+    };
+    const ctxB = {
+      clientId: 'cli-1', accountId: 'acc-B', bootstrapped: true, connectionError: '', connectionEpoch: 2,
+      account: { session: { view: () => ({ status: 'connected' }) } },
+      projects: new Map(),
+      resMeta: new Map(),
+    };
+    let downloads = 0;
+    const sync = {
+      context: ctxA,
+      online: true,
+      projects: () => [{ id: 'p-cloud', name: 'CloudP', resources: [] }],
+      rows: () => [],
+      fonts: { listUnifiedFonts: () => [] },
+      async materializeProject() { downloads++; },
+    };
+    const host = { projectList: () => localProjects, localDocs: () => [], fonts: () => [] };
+    const preflight = createBackupPreflight({
+      getDb: () => db, storage, sync, host, manager: { get: id => ({ name: id }) },
+      choose: async () => {
+        // Switch account while dialog is open!
+        sync.context = ctxB;
+        storage.setItem(WORKSPACE_PREF_KEY, JSON.stringify({ clientId: 'cli-1', accountId: 'acc-B', auto: true }));
+        return { action: 'download' };
+      },
+    });
+    const res = await preflight({ selectedIds: null, recipients: ['google:acc-A'], entryPoint: 'google-drive' });
+    assert.equal(res.ok, false);
+    assert.equal(res.code, 'session_changed');
+    assert.equal(downloads, 0, 'materialize must NOT start after account switch');
+
+    // Direct call to materializeMissingForBackup with stale report also executes 0 downloads
+    const direct = await materializeMissingForBackup({ report: res.report, sync, host, storage });
+    assert.equal(direct.sessionChanged, true);
+    assert.equal(downloads, 0);
+  }
+
+  // 2. Account switch A -> B mid-download (complete on B, recipient is google:acc-A) must abort as session_changed
+  {
+    const storage = makeStorage({ [WORKSPACE_PREF_KEY]: JSON.stringify({ clientId: 'cli-1', accountId: 'acc-A', auto: true }) });
+    const ctxA = {
+      clientId: 'cli-1', accountId: 'acc-A', bootstrapped: true, connectionError: '', connectionEpoch: 1,
+      account: { session: { view: () => ({ status: 'connected' }) } },
+      projects: new Map([['p1', { clientId: 'cli-1', accountId: 'acc-A', projectId: 'p1', name: 'P1' }]]),
+      resMeta: new Map(),
+      library: {
+        async source(pid, did) {
+          // Simulate switching from A to B while downloading doc from A!
+          sync.context = ctxB;
+          storage.setItem(WORKSPACE_PREF_KEY, JSON.stringify({ clientId: 'cli-1', accountId: 'acc-B', auto: true }));
+          return { doc: sampleDoc(did, pid), dependencies: { fonts: [], shapeCatalogEntries: [], listMarkers: [] } };
+        },
+      },
+    };
+    const ctxB = {
+      clientId: 'cli-1', accountId: 'acc-B', bootstrapped: true, connectionError: '', connectionEpoch: 2,
+      account: { session: { view: () => ({ status: 'connected' }) } },
+      projects: new Map(),
+      resMeta: new Map(),
+    };
+    let resourceDownloads = 0;
+    const sync = {
+      context: ctxA,
+      online: true,
+      projects: () => [{ id: 'p1', name: 'P1', resources: [] }],
+      rows: () => [{ projectId: 'p1', docId: 'd1', title: 'D1', cloud: true, local: null, remote: { revisionId: 'r1' } }],
+      lookup: () => sync.rows()[0],
+      resources: { async ensureResourceData() { resourceDownloads++; } },
+      fonts: { listUnifiedFonts: () => [] },
+    };
+    const host = {
+      projectList: () => [{ id: 'p1', name: 'P1', resources: [] }],
+      localDocs: () => [],
+      fonts: () => [],
+      async materializeForBackup() { assert.fail('must not persist downloaded doc after session change'); },
+    };
+    const prompts = [];
+    const preflight = createBackupPreflight({
+      getDb: () => db, storage, sync, host, manager: { get: id => ({ name: id }) },
+      projectView: () => ({ resources: [{ id: 'r-miss', name: 'miss.png', cloud: true, local: false }] }),
+      choose: async report => {
+        prompts.push(report.activeScope?.accountId);
+        return { action: 'download' };
+      },
+    });
+    const res = await preflight({ selectedIds: null, recipients: ['google:acc-A'], entryPoint: 'google-drive' });
+    assert.equal(res.ok, false);
+    assert.equal(res.code, 'session_changed');
+    assert.equal(resourceDownloads, 0, 'subsequent resource download loop must abort immediately');
+    assert.equal(prompts.length, 1);
+  }
+
+  // 3. Epoch change before snapshot/verifySnapshot rejects with session_changed
+  {
+    const f = makeActiveCloudFixture({ epoch: 1 });
+    const preflight = createBackupPreflight({
+      getDb: () => db, storage: f.storage, sync: f.sync, host: f.host,
+      manager: { get: () => ({ name: 'Acc A' }) }, projectView: f.projectView,
+      choose: async () => ({ action: 'proceed' }),
+    });
+    const res = await preflight({ selectedIds: null, recipients: ['google:acc-A'], entryPoint: 'google-drive' });
+    assert.equal(res.ok, true);
+    f.ctx.connectionEpoch = 2;
+    await assert.rejects(
+      res.verifySnapshot({ projects: f.projects, docs: f.docs, fonts: f.fonts, settings: [] }),
+      { code: 'session_changed' },
+    );
+  }
+});
+
+test('C6.3-A-R1 GAP-1 (P1): secondary prompt NEVER inherits old cross-account consent for a new source/destination pair', async t => {
+  const db = await freshDb(t);
+  const storage = makeStorage({ [WORKSPACE_PREF_KEY]: JSON.stringify({ clientId: 'cli-1', accountId: 'acc-A', auto: true }) });
+  const localProjects = [{ id: 'p1', name: 'P1', resources: [] }];
+  const localDocs = [];
+  const ctx = {
+    clientId: 'cli-1', accountId: 'acc-A', bootstrapped: true, connectionError: '', connectionEpoch: 1,
+    account: { session: { view: () => ({ status: 'connected' }) } },
+    projects: new Map([['p1', { clientId: 'cli-1', accountId: 'acc-A', projectId: 'p1', name: 'P1' }]]),
+    resMeta: new Map(),
+    library: {
+      async source(pid, did) {
+        return { doc: sampleDoc(did, pid, 'Cloud Doc'), dependencies: { fonts: [], shapeCatalogEntries: [], listMarkers: [] } };
+      },
+    },
+  };
+  let docRowCloud = false;
+  let downloaded = false;
+  const sync = {
+    context: ctx,
+    online: true,
+    projects: () => localProjects,
+    rows: () => [{ projectId: 'p1', docId: 'd1', title: 'Cloud Doc', cloud: docRowCloud, local: localDocs[0] || null, remote: docRowCloud ? { revisionId: 'r1' } : null }],
+    lookup: () => sync.rows()[0],
+    resources: {
+      async ensureResourceData() {
+        // After downloading the resource, a cloud-linked doc for acc-A appears so transfer A -> B NOW requires consent!
+        docRowCloud = true;
+        downloaded = true;
+      },
+    },
+    fonts: { listUnifiedFonts: () => [] },
+  };
+  const host = { projectList: () => localProjects, localDocs: () => localDocs, fonts: () => [] };
+  const projectView = () => ({
+    resources: downloaded ? [] : [{ id: 'r1', name: 'r1.png', cloud: true, local: false }],
+  });
+
+  // First attempt: prompt 1 gives valid consent for pair A->B, download triggers a partial failure
+  // so prompt 2 opens; prompt 2 does NOT confirm consent -> MUST NOT inherit prompt 1 consent!
+  let promptCalls = 0;
+  let forceFail = true;
+  const resourcesFail = {
+    async ensureResourceData() {
+      downloaded = true;
+      if (forceFail) throw Error('Simulated failure after download');
+      docRowCloud = true;
+    },
+  };
+  sync.resources = resourcesFail;
+  const deniedPreflight = createBackupPreflight({
+    getDb: () => db, storage, sync, host, manager: { get: id => ({ name: id }) }, projectView,
+    choose: async (report) => {
+      promptCalls++;
+      if (promptCalls === 1) {
+        const key1 = buildTransferConsentKey(report);
+        assert.ok(key1);
+        return { action: 'download', crossAccountConsent: true, consentKey: key1 };
+      }
+      assert.equal(report.crossAccountTransfer.required, true);
+      // User does NOT re-confirm consent on the secondary prompt!
+      return { action: 'partial', crossAccountConsent: false, consentKey: null };
+    },
+  });
+  const denied = await deniedPreflight({ selectedIds: null, recipients: ['google:acc-B'], entryPoint: 'google-drive' });
+  assert.equal(promptCalls, 2);
+  assert.equal(denied.ok, false);
+  assert.match(denied.reason, /разными облачными аккаунтами/);
+
+  // Second attempt: stale consentKey from another pair on secondary prompt is rejected!
+  docRowCloud = false;
+  downloaded = false;
+  promptCalls = 0;
+  const staleKeyPreflight = createBackupPreflight({
+    getDb: () => db, storage, sync, host, manager: { get: id => ({ name: id }) }, projectView,
+    choose: async (report) => {
+      promptCalls++;
+      const exactKey = buildTransferConsentKey(report);
+      if (promptCalls === 1) {
+        return { action: 'download', crossAccountConsent: true, consentKey: exactKey };
+      }
+      return { action: 'partial', crossAccountConsent: true, consentKey: 'stale-other-pair-key' };
+    },
+  });
+  const staleDenied = await staleKeyPreflight({ selectedIds: null, recipients: ['google:acc-B'], entryPoint: 'google-drive' });
+  assert.equal(promptCalls, 2);
+  assert.equal(staleDenied.ok, false);
+  assert.match(staleDenied.reason, /разными облачными аккаунтами/);
+
+  // Third attempt: user explicitly confirms exact consentKey on secondary prompt -> succeeds!
+  docRowCloud = false;
+  downloaded = false;
+  forceFail = false;
+  promptCalls = 0;
+  const okPreflight = createBackupPreflight({
+    getDb: () => db, storage, sync, host, manager: { get: id => ({ name: id }) }, projectView,
+    choose: async (report) => {
+      promptCalls++;
+      const exactKey = buildTransferConsentKey(report);
+      if (promptCalls === 1) {
+        return { action: 'download', crossAccountConsent: true, consentKey: exactKey };
+      }
+      assert.ok(exactKey);
+      return { action: 'proceed', crossAccountConsent: true, consentKey: exactKey };
+    },
+  });
+  const allowed = await okPreflight({ selectedIds: null, recipients: ['google:acc-B'], entryPoint: 'google-drive' });
+  assert.equal(promptCalls, 2, 'missing cloud doc after resource download opens secondary prompt which succeeds only with fresh consent');
+  assert.equal(allowed.ok, true);
+});
+
+test('C6.3-A-R1 GAP-1 (P2): c63BackupCoverage is preserved in REAL ZIP bytes across ALL 5 backup paths (and U6 holds)', async t => {
+  const db = await freshDb(t);
+  const clientId = 'cli-1', accountId = 'acc-A';
+  await runStoreTransaction(db, ['projects', 'docs', 'cloud_projects'], 'readwrite', s => {
+    s('projects').put({ id: 'p1', name: 'P1', resources: [] });
+    s('docs').put(sampleDoc('d1', 'p1', 'Doc1'));
+    s('cloud_projects').put({ clientId, accountId, projectId: 'p-cloud', name: 'Cloud Only' });
+  });
+  const snap = await readWorkspaceSnapshot(db);
+  const storage = makeStorage({
+    [WORKSPACE_PREF_KEY]: JSON.stringify({ clientId, accountId, auto: true }),
+  });
+  const preflight = createBackupPreflight({
+    getDb: () => db,
+    storage,
+    sync: { context: null, online: false, rows: () => [], projects: () => [], fonts: { listUnifiedFonts: () => [] } },
+    host: null,
+    manager: { get: () => ({ name: 'Acc A' }) },
+    choose: async () => ({ action: 'partial', crossAccountConsent: false }),
+  });
+
+  const assertCoverage = async (bytes, expectedComplete, expectedExcludesHistory, label) => {
+    const parsed = await readBackup(bytes);
+    assert.equal(parsed.manifest.format, 'kartochnaya-backup-v1', label);
+    const cov = parsed.manifest.extensions?.c63BackupCoverage;
+    assert.ok(cov, `${label} must persist extensions.c63BackupCoverage in real ZIP manifest`);
+    assert.equal(cov.complete, expectedComplete, `${label} complete`);
+    assert.equal(cov.excludesDriveHistory, expectedExcludesHistory, `${label} excludesDriveHistory`);
+    const text = JSON.stringify(parsed.manifest);
+    assert.ok(!text.includes('cli-1') && !text.includes('acc-A'), `${label} must not leak account IDs`);
+  };
+
+  // Path 1: local-zip
+  {
+    const pre = await preflight({ selectedIds: null, recipients: [], entryPoint: 'local-zip' });
+    assert.equal(pre.partial, true);
+    const zip = await createBackup(snap, { extensions: pre.manifestExtension });
+    await assertCoverage(zip.bytes, false, true, 'local-zip');
+
+    // Pure local keeps empty extensions
+    const pureDb = await freshDb(t);
+    const purePreflight = createBackupPreflight({
+      getDb: () => pureDb, storage: makeStorage(),
+      sync: { context: null, online: false, rows: () => [], projects: () => [], fonts: { listUnifiedFonts: () => [] } },
+      host: null, manager: { get: () => null }, choose: async () => assert.fail('must not prompt'),
+    });
+    const purePre = await purePreflight({ selectedIds: null, recipients: [], entryPoint: 'local-zip' });
+    const pureZip = await createBackup({ projects: [], docs: [], fonts: [], settings: [] }, { extensions: purePre.manifestExtension });
+    const parsedPure = await readBackup(pureZip.bytes);
+    assert.deepEqual(parsedPure.manifest.extensions, {});
+  }
+
+  // Path 2: replace-safety (MUST NOT reread IDB — U6 contract!)
+  {
+    let savedBytes = null;
+    const session = createReplacementSession({
+      db: () => db,
+      begin: () => readWorkspaceSnapshot(db),
+      end: () => {},
+      storage,
+      download: async blob => { savedBytes = new Uint8Array(await blob.arrayBuffer()); },
+      stop: () => {},
+      reload: () => {},
+    });
+    await session.prepare();
+    const origTx = db.transaction.bind(db);
+    let txCalls = 0;
+    db.transaction = (...args) => { txCalls++; return origTx(...args); };
+    const pre = await preflight({ mode: 'safety', preparedCoverage: session.cloudCoverage(), entryPoint: 'replace-safety' });
+    assert.equal(pre.partial, true);
+    await session.downloadSafety({ extensions: pre.manifestExtension });
+    db.transaction = origTx;
+    assert.equal(txCalls, 0, 'replace-safety must NEVER reread IndexedDB (U6)');
+    await assertCoverage(savedBytes, false, true, 'replace-safety');
+    await session.cancel();
+  }
+
+  // Path 3: cloud-dialog (coordinator -> prepareWorkspaceBackup)
+  {
+    const pre = await preflight({ selectedIds: null, recipients: [], entryPoint: 'cloud-dialog' });
+    let savedBytes = null;
+    const coordinator = createCloudCoordinator({
+      snapshot: async () => { await pre.verifySnapshot(snap); return snap; },
+      preferences: () => ({}),
+      providers: [],
+    });
+    const view = await coordinator.run([], { extensions: pre.manifestExtension });
+    assert.ok(view.archive);
+    await coordinator.save(blob => blob.arrayBuffer().then(b => { savedBytes = new Uint8Array(b); }));
+    await assertCoverage(savedBytes, false, true, 'cloud-dialog');
+
+    // Drift aborts before creating archive
+    const badCoord = createCloudCoordinator({
+      snapshot: async () => { throw Object.assign(Error('drift'), { code: 'backup_snapshot_drift' }); },
+      preferences: () => ({}),
+      providers: [],
+    });
+    const badView = await badCoord.run([], { extensions: pre.manifestExtension });
+    assert.equal(badView.archive, null);
+  }
+
+  // Path 4: google-drive (manager.createCopies -> prepareDriveBackup)
+  {
+    const pre = await preflight({ selectedIds: null, recipients: ['google:acc-A'], entryPoint: 'google-drive' });
+    const gStorage = makeStorage({ [CLIENT_ID_KEY]: 'cli-1.apps.googleusercontent.com' });
+    let uploadedBytes = null;
+    let uploadedFile = null;
+    let folder = null;
+    const manager = createDriveAccounts({
+      storage: gStorage,
+      sessionFactory: opts => createDriveSession({
+        ...opts, online: () => true, supported: () => true,
+        load: async () => ({ initTokenClient: cfg => ({ requestAccessToken: () => cfg.callback({ access_token: 'tok', expires_in: 3600, scope: DRIVE_SCOPE }) }) }),
+        request: async (url, init) => {
+          const u = new URL(url);
+          if (u.pathname.endsWith('/about')) return Response.json({ user: { permissionId: 'acc-A', displayName: 'Acc A' } });
+          if (u.pathname === '/drive/v3/files') {
+            if (init.method === 'POST') { folder = { ...JSON.parse(init.body), id: 'folder-A' }; return Response.json(folder); }
+            return Response.json({ files: folder ? [folder] : [] });
+          }
+          if (u.pathname === '/upload/drive/v3/files') {
+            if (init.method === 'POST') {
+              const meta = JSON.parse(init.body);
+              manager._lastMeta = meta;
+              return new Response(null, { headers: { Location: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=u1' } });
+            }
+            uploadedBytes = init.body;
+            uploadedFile = { ...manager._lastMeta, id: 'file-1', size: String(init.body.length) };
+            return Response.json(uploadedFile, { status: 201 });
+          }
+          if (u.pathname.endsWith('/file-1')) return Response.json(uploadedFile);
+          return Response.json(folder);
+        },
+      }),
+    });
+    manager.reload();
+    t.after(() => manager.close());
+    await manager.authorize(null); manager.authorize(null);
+    await new Promise(r => setTimeout(r, 0));
+    const results = await manager.createCopies(['acc-A'], {
+      snapshot: async () => { await pre.verifySnapshot(snap); return snap; },
+      preferences: () => ({}),
+      extensions: pre.manifestExtension,
+    });
+    assert.deepEqual(results, [{ id: 'acc-A', saved: true }], `google-drive upload failed: ${manager.get('acc-A')?.result}`);
+    await assertCoverage(uploadedBytes, false, true, 'google-drive');
+  }
+
+  // Path 5: yandex-disk (client.create)
+  {
+    const yPreflight = createBackupPreflight({
+      getDb: () => db,
+      storage,
+      sync: { context: null, online: false, rows: () => [], projects: () => [], fonts: { listUnifiedFonts: () => [] } },
+      host: null,
+      manager: { get: () => ({ name: 'Acc A' }) },
+      choose: async report => ({
+        action: 'partial',
+        crossAccountConsent: !!report.crossAccountTransfer.required,
+        consentKey: report.crossAccountTransfer.consentKey,
+      }),
+    });
+    const pre = await yPreflight({ selectedIds: null, recipients: ['yandex'], entryPoint: 'yandex-disk' });
+    assert.equal(pre.ok, true);
+    let listener, popup, authUrl, putBytes = null, putMeta = null;
+    const win = {
+      location: new URL('https://test.example'),
+      addEventListener(_, fn) { listener = fn; },
+      removeEventListener() {},
+      open() { popup = { closed: false, close() { this.closed = true; }, location: { replace(v) { authUrl = new URL(v); } } }; return popup; },
+    };
+    const oauth = createOAuth({
+      win,
+      request: async (addr, init) => {
+        const u = new URL(addr);
+        if (u.pathname === '/token') return Response.json({ access_token: 'ytok', token_type: 'bearer', expires_in: 3600 });
+        if (u.pathname === '/info') return Response.json({ id: 'y-acc-1' });
+        if (u.pathname.endsWith('/upload')) {
+          const name = u.searchParams.get('path').slice(5);
+          putMeta = { name, path: 'app:/' + name, type: 'file', created: '2026-12-22T10:00:00Z' };
+          return Response.json({ method: 'PUT', href: 'https://uploader1d.dst.yandex.net/u1' });
+        }
+        if (init.method === 'PUT') {
+          putBytes = init.body;
+          putMeta.size = init.body.byteLength;
+          putMeta.sha256 = sha256Hex(init.body);
+          return new Response(null, { status: 201 });
+        }
+        if (u.searchParams.get('path') === 'app:/') return Response.json({ type: 'dir', path: 'app:/' });
+        return Response.json(putMeta);
+      },
+    });
+    t.after(() => oauth.disconnect());
+    oauth.configure('a'.repeat(32));
+    oauth.connect();
+    for (let i = 0; !authUrl && i < 200; i++) await new Promise(r => setTimeout(r, 5));
+    listener({ origin: win.location.origin, source: popup, data: { type: 'kartochnaya-yandex-callback', state: authUrl.searchParams.get('state'), code: 'c1' } });
+    for (let i = 0; !oauth.view().connected && i < 200; i++) await new Promise(r => setTimeout(r, 5));
+    const yClient = createYandexClient(oauth);
+    await yClient.create({
+      snapshot: async () => { await pre.verifySnapshot(snap); return snap; },
+      preferences: () => ({}),
+      extensions: pre.manifestExtension,
+    });
+    await assertCoverage(putBytes, false, true, 'yandex-disk');
+  }
 });

@@ -72,12 +72,13 @@ export function installCloudBackupUI({ snapshot, download, assertAvailable, pref
         return;
       }
       pendingVerifySnapshot = pre?.verifySnapshot || null;
+      let resultView;
       try {
-        await coordinator.run(recipients);
+        resultView = await coordinator.run(recipients, { extensions: pre?.manifestExtension || {} });
       } finally {
         pendingVerifySnapshot = null;
       }
-      if (pre?.partial) {
+      if (pre?.partial && resultView?.archive) {
         saveNotice = pre.summary || `Неполная локальная копия (без нескачанных облачных ресурсов: ${pre.missingResources || 0}, шрифтов: ${pre.missingFonts || 0}).`;
         render();
       }

@@ -111,7 +111,7 @@ export function installYandexUI({ snapshot, download, backupUI, preflightBackup 
           await pre?.verifySnapshot?.(data);
           return data;
         };
-        const result = await client.create({ snapshot: verifiedSnapshot, preferences: () => readPreferences(localStorage), signal: controller.signal, maxBytes: /Android/i.test(navigator.userAgent) ? ANDROID_CLOUD_BYTES : MAX_CLOUD_BYTES, progress: value => { if (active()) { operationStatus = value; render(); } } });
+        const result = await client.create({ snapshot: verifiedSnapshot, preferences: () => readPreferences(localStorage), extensions: pre?.manifestExtension || {}, signal: controller.signal, maxBytes: /Android/i.test(navigator.userAgent) ? ANDROID_CLOUD_BYTES : MAX_CLOUD_BYTES, progress: value => { if (active()) { operationStatus = value; render(); } } });
         if (!active()) return;
         const base = 'Копия создана: ' + result.file.name + '. ' + (result.verification === 'sha256' ? 'Размер и SHA-256 подтверждены сервером.' : 'Размер подтверждён сервером. Побайтовая проверка не выполнялась.');
         operationStatus = pre?.partial ? `${base} ${pre.summary || 'Создана неполная копия.'}` : base;

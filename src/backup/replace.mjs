@@ -158,11 +158,12 @@ export function createReplacementSession({ begin, end, db, storage, download, st
       } catch (error) { await release(); throw error; } })();
       return preparing;
     },
-    async downloadSafety() {
+    async downloadSafety({ extensions = {} } = {}) {
       if (state !== 'ready') throw Error('Сначала подготовь замену');
       state = 'packaging';
       try {
-        const safety = await createBackup(expected, { preferences });
+        const hasExt = extensions && Object.keys(extensions).length > 0;
+        const safety = await createBackup(expected, hasExt ? { preferences, extensions } : { preferences });
         await download(new Blob([safety.bytes], { type: 'application/zip' }), safety.filename);
       } finally { state = 'ready'; }
     },

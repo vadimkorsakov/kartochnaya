@@ -812,6 +812,10 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
     for (const f of localFonts) {
       const cloud = ctx?.fontMeta?.get(f.id) || null;
       const hasCloud = !!(cloud?.meta && !cloud.meta.deleted);
+      const fontErr = ctx?.fontErrors?.get(f.id) || cloud?.error || '';
+      const conflict = cloud?.conflict || null;
+      const pending = Boolean(cloud?.pending);
+      const cloudDeleted = Boolean(cloud?.meta?.deleted);
       seenIds.add(f.id);
       if (f.signature) seenShas.add(f.signature);
       items.push({
@@ -822,10 +826,14 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
         style: f.style || 'normal',
         exchangeStyle: f.exchangeStyle || '',
         signature: f.signature || '',
+        cloudSignature: hasCloud ? (cloud.meta.fontSha || '') : '',
         local: f,
         cloud: hasCloud ? cloud.meta : null,
-        status: cloud?.error ? 'error' : cloud?.pending ? 'pending' : hasCloud ? 'both' : 'local',
-        error: cloud?.error || '',
+        conflict,
+        pending,
+        cloudDeleted,
+        status: fontErr ? 'error' : conflict ? 'conflict' : pending ? 'pending' : hasCloud ? 'both' : 'local',
+        error: fontErr,
       });
     }
 
@@ -839,6 +847,9 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
         seenShas.add(m.fontSha);
         const cached = ctx.cachedFontShas?.has(m.fontSha);
         const pinned = ctx.pinnedFontShas?.has(m.fontSha);
+        const fontErr = ctx.fontErrors?.get(fontId) || st.error || '';
+        const conflict = st.conflict || null;
+        const pending = Boolean(st.pending);
         // Check slot collision against local fonts with DIFFERENT binary SHA
         const slotCollision = localFonts.some(lf =>
           lf.family.toLowerCase() === m.family.toLowerCase() &&
@@ -855,13 +866,17 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
           style: m.style || 'normal',
           exchangeStyle: m.exchangeStyle || '',
           signature: m.fontSha,
+          cloudSignature: m.fontSha || '',
           size: m.size,
           local: null,
           cloud: m,
+          conflict,
+          pending,
+          cloudDeleted: false,
           pinned: !!pinned,
           cached: !!cached,
-          status: st.error ? 'error' : st.pending ? 'pending' : pinned ? 'pinned' : cached ? 'cached' : 'cloud',
-          error: st.error || '',
+          status: fontErr ? 'error' : conflict ? 'conflict' : pending ? 'pending' : pinned ? 'pinned' : cached ? 'cached' : 'cloud',
+          error: fontErr,
         });
       }
     }
@@ -940,38 +955,41 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
     const ctx = current();
     if (!ctx) throw problem('Облачный шрифт недоступен.');
     const st = ctx.fontMeta?.get(unified.id);
-    if (st?.conflict) throw conflictError();
-    if (ctx.fontErrors?.has(unified.id) || unified.status === 'error') {
-      throw problem(st?.error || unified.error || 'Ошибка синхронизации шрифта.');
+    if (st?.conflict || unified.conflict) throw conflictError();
+    if (ctx.fontErrors?.has(unified.id) || unified.status === 'error' || unified.error) {
+      throw problem(ctx.fontErrors?.get(unified.id) || st?.error || unified.error || 'Ошибка синхронизации шрифта.');
+    }
+    if (st?.pending || unified.pending || unified.status === 'pending') {
+      throw problem('Синхронизация шрифта ещё не завершена.');
     }
     if (expectedSignature != null && expectedSignature !== '' && !isSha(expectedSignature)) {
       throw problem('Некорректная подпись шрифта.');
+    }
+    const m = st?.meta || unified.cloud;
+    if (!m || m.deleted) throw problem('Облачный шрифт недоступен.');
+    if (!isSha(m.fontSha)) throw problem('Отсутствует подпись облачного шрифта.');
+    if (expectedSignature && m.fontSha !== expectedSignature) {
+      throw problem('Подпись облачного шрифта не совпадает.');
     }
     if (unified.local) {
       const decoded = decodeDataUrl(unified.local.data);
       const info = inspectFontBytes(decoded.bytes);
       const actualSha = sha256Hex(decoded.bytes);
-      if (expectedSignature && actualSha !== expectedSignature) {
-        throw problem('Подпись локального шрифта не совпадает.');
+      if (actualSha === m.fontSha && (!expectedSignature || actualSha === expectedSignature)) {
+        return {
+          record: {
+            ...unified.local,
+            originalFamily: unified.originalFamily || unified.local.family,
+            signature: actualSha,
+            data: unified.local.data || encodeDataUrl(decoded.bytes, decoded.mime || info.mime),
+          },
+          bytes: decoded.bytes,
+          fromLocal: true,
+          fromCache: true,
+          transient: true,
+        };
       }
-      return {
-        record: {
-          ...unified.local,
-          originalFamily: unified.originalFamily || unified.local.family,
-          signature: actualSha,
-          data: unified.local.data || encodeDataUrl(decoded.bytes, decoded.mime || info.mime),
-        },
-        bytes: decoded.bytes,
-        fromLocal: true,
-        fromCache: true,
-        transient: true,
-      };
-    }
-    const m = unified.cloud;
-    if (!m || m.deleted) throw problem('Облачный шрифт недоступен.');
-    if (!isSha(m.fontSha)) throw problem('Отсутствует подпись облачного шрифта.');
-    if (expectedSignature && m.fontSha !== expectedSignature) {
-      throw problem('Подпись облачного шрифта не совпадает.');
+      // Local binary diverges from authoritative cloud SHA: fall through to fetch verified cloud blob.
     }
     const scope = { clientId: ctx.clientId, accountId: ctx.accountId };
     const runFetch = async () => {
@@ -1002,7 +1020,7 @@ export function fontSync({ host, connected, update, current, locks = globalThis.
       }
       const info = inspectFontBytes(bytes);
       const liveState = ctx.fontMeta.get(unified.id);
-      if (ctx !== current() || liveState?.conflict || ctx.fontErrors?.has(unified.id) ||
+      if (ctx !== current() || liveState?.conflict || liveState?.pending || ctx.fontErrors?.has(unified.id) ||
           liveState?.meta?.fontSha !== m.fontSha || liveState?.meta?.deleted) {
         throw problem('Шрифт или аккаунт изменился.');
       }

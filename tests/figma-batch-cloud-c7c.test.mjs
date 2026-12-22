@@ -1511,3 +1511,310 @@ test('C7c-R1 P1-2 & P1-4: offline cache eviction fails closed and font load erro
     err => err.code === 'source.network-unavailable',
   );
 });
+
+test('C7c-R2 P2-R2-4: real fontSync exposes ctx.fontErrors and st.conflict; cloud-source uses authoritative cloud.fontSha and blocks conflict/error/pending/deleted before local reuse', async t => {
+  const { fontSync } = await import('../src/cloud/google-drive/font-sync.mjs');
+  const { ensureResourceRoots } = await import('../src/cloud/google-drive/asset-blobs.mjs');
+  const db = await freshDb(t);
+  const drive = mockDrive();
+  seedDriveProjectFolders(drive, 'proj-r2-font', 'C7c-R2 Шрифты');
+
+  const sansBytes = await readFile(new URL('./fixtures/fonts/DejaVuSans.ttf', import.meta.url));
+  const serifBytes = await readFile(new URL('./fixtures/fonts/DejaVuSerif.ttf', import.meta.url));
+  const sansSha = sha256Hex(sansBytes);
+  const serifSha = sha256Hex(serifBytes);
+  const sansData = `data:font/ttf;base64,${sansBytes.toString('base64')}`;
+
+  const acc = createMockAccountHarness({ accountId: 'acc-r2-font', drive, online: true });
+  const { sync, ctx } = createSyncHarness({ db, manager: acc.manager, accountId: 'acc-r2-font', online: true });
+  const scope = { clientId: CLIENT_ID, accountId: 'acc-r2-font' };
+  const roots = await ctx.library.titleOperation(op => ensureResourceRoots(op, db, scope));
+
+  ctx.fontMeta = new Map();
+  ctx.fontOptOut = new Set();
+  ctx.cachedFontShas = new Set();
+  ctx.pinnedFontShas = new Set();
+  ctx.loadedCloudFonts = new Map([['editor-keep', { id: 'editor-keep', family: 'EditorKeep', data: 'data:font/ttf;base64,AAAA' }]]);
+  ctx.fontSending = new Set();
+  ctx.fontFlight = new Map();
+  ctx.fontErrors = new Map();
+
+  const seedFontBlob = (id, bytes, sha, mime = 'font/ttf') => {
+    const blobId = `blob-${id}`;
+    drive.files.set(blobId, {
+      id: blobId,
+      name: `${sha}.ttf`,
+      mimeType: mime,
+      size: String(bytes.byteLength),
+      sha256Checksum: sha,
+      ownedByMe: true,
+      trashed: false,
+      parents: [roots.fontsDirId],
+      appProperties: { app: CLOUD_APP, kind: 'font-blob', schema: '1', fontSha: sha },
+    });
+    drive.media.set(blobId, new Uint8Array(bytes));
+    return blobId;
+  };
+
+  const sansBlobId = seedFontBlob('sans', sansBytes, sansSha);
+  const serifBlobId = seedFontBlob('serif', serifBytes, serifSha);
+
+  const localFonts = [
+    {
+      id: 'f-both-conflict', name: 'ConflictFont', family: 'ConflictFont',
+      weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData,
+    },
+    {
+      id: 'f-both-error', name: 'ErrorFont', family: 'ErrorFont',
+      weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData,
+    },
+    {
+      id: 'f-both-pending', name: 'PendingFont', family: 'PendingFont',
+      weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData,
+    },
+    {
+      id: 'f-both-deleted', name: 'DeletedFont', family: 'DeletedFont',
+      weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData,
+    },
+    {
+      id: 'f-both-mismatch', name: 'MismatchFont', family: 'MismatchFont',
+      weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData,
+    },
+    {
+      id: 'f-both-valid', name: 'ValidBothFont', family: 'ValidBothFont',
+      weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData,
+    },
+  ];
+
+  const makeMeta = (fontId, family, sha, blobFileId, extra = {}) => ({
+    fontId,
+    name: family,
+    family,
+    weight: 400,
+    style: 'normal',
+    exchangeStyle: 'Book',
+    fontSha: sha,
+    blobFileId,
+    mime: 'font/ttf',
+    size: sha === sansSha ? sansBytes.byteLength : serifBytes.byteLength,
+    deleted: false,
+    ...extra,
+  });
+
+  // 1. both with concurrent-content conflict (even when local SHA === meta.fontSha)
+  ctx.fontMeta.set('f-both-conflict', {
+    meta: makeMeta('f-both-conflict', 'ConflictFont', sansSha, sansBlobId),
+    conflict: {
+      kind: 'concurrent-content',
+      headIds: ['h1', 'h2'],
+      versions: [
+        makeMeta('f-both-conflict', 'ConflictFont', sansSha, sansBlobId),
+        makeMeta('f-both-conflict', 'ConflictFont', serifSha, serifBlobId),
+      ],
+      fields: ['fontSha'],
+    },
+  });
+
+  // 2. both with ctx.fontErrors entry (st.error is absent!)
+  ctx.fontMeta.set('f-both-error', {
+    meta: makeMeta('f-both-error', 'ErrorFont', sansSha, sansBlobId),
+    conflict: null,
+  });
+  ctx.fontErrors.set('f-both-error', 'Ошибка синхронизации Drive');
+
+  // 3. both with pending upload
+  ctx.fontMeta.set('f-both-pending', {
+    meta: makeMeta('f-both-pending', 'PendingFont', sansSha, sansBlobId),
+    pending: 'pending-op-1',
+    conflict: null,
+  });
+
+  // 4. both with deleted cloud meta
+  ctx.fontMeta.set('f-both-deleted', {
+    meta: makeMeta('f-both-deleted', 'DeletedFont', sansSha, sansBlobId, { deleted: true }),
+    conflict: null,
+  });
+
+  // 5. both with local SHA (sansSha) !== authoritative cloud SHA (serifSha)
+  ctx.fontMeta.set('f-both-mismatch', {
+    meta: makeMeta('f-both-mismatch', 'MismatchFont', serifSha, serifBlobId),
+    conflict: null,
+  });
+
+  // 6. valid both with matching SHA
+  ctx.fontMeta.set('f-both-valid', {
+    meta: makeMeta('f-both-valid', 'ValidBothFont', sansSha, sansBlobId),
+    conflict: null,
+  });
+
+  for (const lf of localFonts) {
+    await seedCloudRevision(drive, {
+      projectId: 'proj-r2-font',
+      doc: makeDoc({
+        id: `d-${lf.id}`,
+        projectId: 'proj-r2-font',
+        title: `Doc ${lf.family}`,
+        elements: [{
+          id: `t-${lf.id}`,
+          type: 'text',
+          text: 'Проверка шрифта',
+          x: 20, y: 20, w: 320, h: 80,
+          fontFamily: lf.family,
+          fontSize: 28, fontWeight: '400', fontStyle: 'normal',
+          textColor: '#111111', fillOpacity: 100,
+        }],
+      }),
+    });
+  }
+
+  let prepareCloudFontCalls = 0;
+  let updateCalls = 0;
+  sync.fonts = fontSync({
+    host: {
+      db: () => db,
+      fonts: () => localFonts,
+      canWrite: () => true,
+      async prepareCloudFont() { prepareCloudFontCalls++; },
+    },
+    connected: c => Boolean(c && sync.online),
+    update: () => { updateCalls++; },
+    current: () => ctx,
+    locks: null,
+  });
+
+  const unified = sync.fonts.listUnifiedFonts();
+  const byId = id => unified.find(f => f.id === id);
+
+  assert.equal(byId('f-both-conflict').status, 'conflict', 'listUnifiedFonts must expose st.conflict');
+  assert.ok(byId('f-both-conflict').conflict, 'listUnifiedFonts must pass through conflict object');
+  assert.equal(byId('f-both-error').status, 'error', 'listUnifiedFonts must expose ctx.fontErrors');
+  assert.equal(byId('f-both-error').error, 'Ошибка синхронизации Drive');
+  assert.equal(byId('f-both-pending').status, 'pending');
+  assert.equal(byId('f-both-deleted').cloudDeleted, true);
+  assert.equal(byId('f-both-mismatch').cloudSignature, serifSha);
+
+  const source = createCloudBatchSource({ getCloudSync: () => sync, getLocalFonts: () => localFonts });
+  await source.listProjects({ refresh: true });
+  const docs = await source.listDocuments('proj-r2-font', { refresh: true });
+  const metaFor = id => docs.find(d => d.documentId === `d-${id}`);
+
+  // diagnoseFonts must detect conflict AND ctx.fontErrors
+  const diag = await source.diagnoseFonts('proj-r2-font', docs.map(d => d.documentId));
+  assert.equal(diag.ready, false);
+  assert.ok(diag.missingFamilies.includes('ConflictFont'), 'diagnoseFonts must report ConflictFont');
+  assert.ok(diag.missingFamilies.includes('ErrorFont'), 'diagnoseFonts must report ErrorFont');
+
+  // 1. Conflict fails closed even though local SHA === meta.fontSha
+  await assert.rejects(
+    () => source.getDocumentSnapshot('proj-r2-font', 'd-f-both-conflict', { expectedMeta: metaFor('f-both-conflict') }),
+    err => err.code === 'source.font-load-failed',
+  );
+  await assert.rejects(
+    () => sync.fonts.readFontForTransientUse('f-both-conflict', { expectedSignature: sansSha }),
+    err => err.conflict === true || err.code === 'resource_conflict',
+  );
+
+  // 2. ctx.fontErrors fails closed even though local SHA === meta.fontSha
+  await assert.rejects(
+    () => source.getDocumentSnapshot('proj-r2-font', 'd-f-both-error', { expectedMeta: metaFor('f-both-error') }),
+    err => err.code === 'source.font-load-failed',
+  );
+  await assert.rejects(
+    () => sync.fonts.readFontForTransientUse('f-both-error', { expectedSignature: sansSha }),
+    /Ошибка синхронизации Drive/,
+  );
+
+  // 3. pending fails closed
+  await assert.rejects(
+    () => source.getDocumentSnapshot('proj-r2-font', 'd-f-both-pending', { expectedMeta: metaFor('f-both-pending') }),
+    err => err.code === 'source.font-load-failed',
+  );
+  await assert.rejects(
+    () => sync.fonts.readFontForTransientUse('f-both-pending', { expectedSignature: sansSha }),
+    /не завершена|синхронизац/i,
+  );
+
+  // 4. deleted cloud meta must not silently substitute local copy
+  await assert.rejects(
+    () => source.getDocumentSnapshot('proj-r2-font', 'd-f-both-deleted', { expectedMeta: metaFor('f-both-deleted') }),
+    err => err.code === 'source.font-missing',
+  );
+
+  // 5. local SHA (sansSha) !== authoritative cloud SHA (serifSha) -> must fetch cloud serifSha transiently
+  const mismatchSnap = await source.getDocumentSnapshot('proj-r2-font', 'd-f-both-mismatch', { expectedMeta: metaFor('f-both-mismatch') });
+  assert.equal(mismatchSnap.dependencies.fonts.length, 1, 'must return authoritative cloud font instead of local mismatch');
+  assert.equal(mismatchSnap.dependencies.fonts[0].signature, serifSha);
+  const mismatchRef = mismatchSnap.dependencies.fonts[0];
+  mismatchSnap.dispose();
+  assert.equal(mismatchRef.data, '', 'dispose must clear transient font data');
+  assert.equal(prepareCloudFontCalls, 0);
+  assert.equal(ctx.loadedCloudFonts.size, 1);
+  assert.equal(ctx.loadedCloudFonts.has('editor-keep'), true);
+  assert.equal(updateCalls, 0);
+
+  // 6. valid both with matching SHA succeeds with ZERO Drive font media downloads
+  const fontMediaBefore = drive.calls.filter(c => c.media && c.id?.startsWith('blob-')).length;
+  const validSnap = await source.getDocumentSnapshot('proj-r2-font', 'd-f-both-valid', { expectedMeta: metaFor('f-both-valid') });
+  const fontMediaAfter = drive.calls.filter(c => c.media && c.id?.startsWith('blob-')).length;
+  assert.equal(fontMediaAfter - fontMediaBefore, 0, 'matching valid both font must not download from Drive');
+  assert.equal(validSnap.dependencies.fonts.length, 0);
+  assert.equal(prepareCloudFontCalls, 0);
+  assert.equal(ctx.loadedCloudFonts.size, 1);
+  validSnap.dispose();
+});
+
+test('C7c-R2 P3-R2-5: listDocuments distinguishes truncated title from structurally incomplete metadata', async t => {
+  const db = await freshDb(t);
+  const drive = mockDrive();
+  const acc = createMockAccountHarness({ accountId: 'acc-meta-r2', drive, online: true });
+  const { sync, ctx, library } = createSyncHarness({ db, manager: acc.manager, accountId: 'acc-meta-r2', online: true });
+
+  ctx.projects.set('proj-meta-r2', { projectId: 'proj-meta-r2', name: 'Метаданные R2', clientId: CLIENT_ID, accountId: 'acc-meta-r2' });
+  ctx.catalog.set('proj-meta-r2', [{ docId: 'd-trunc' }, { docId: 'd-broken' }, { docId: 'd-both' }]);
+  library.readCatalog = async () => [
+    {
+      clientId: CLIENT_ID, accountId: 'acc-meta-r2', projectId: 'proj-meta-r2',
+      docId: 'd-trunc', revisionId: 'rev-1', head: true, docType: 'card',
+      title: 'Длинное сокращённое название', titleTruncated: true,
+      width: 1080, height: 1350, slideCount: 1, createdAt: 1000, updatedAt: 2000,
+      cached: true, deleted: false, missingRemote: false,
+    },
+    {
+      clientId: CLIENT_ID, accountId: 'acc-meta-r2', projectId: 'proj-meta-r2',
+      docId: 'd-broken', revisionId: '', head: true, docType: 'mystery',
+      title: 'Без ревизии', titleTruncated: false,
+      width: null, height: null, slideCount: 0, createdAt: 0, updatedAt: 0,
+      cached: true, deleted: false, missingRemote: false,
+    },
+    {
+      clientId: CLIENT_ID, accountId: 'acc-meta-r2', projectId: 'proj-meta-r2',
+      docId: 'd-both', revisionId: 'rev-1', head: true, docType: 'card',
+      title: 'И усечено, и битое', titleTruncated: true,
+      width: 0, height: 0, slideCount: 1, createdAt: 0, updatedAt: 0,
+      cached: true, deleted: false, missingRemote: false,
+    },
+  ];
+
+  const source = createCloudBatchSource({ getCloudSync: () => sync, getLocalFonts: () => [] });
+  const docs = await source.listDocuments('proj-meta-r2');
+  const trunc = docs.find(d => d.documentId === 'd-trunc');
+  const broken = docs.find(d => d.documentId === 'd-broken');
+  const both = docs.find(d => d.documentId === 'd-both');
+
+  assert.equal(trunc.titleTruncated, true);
+  assert.equal(trunc.metadataStructurallyIncomplete, false);
+  assert.equal(trunc.metadataIncomplete, true);
+  assert.match(trunc.metadataHint, /сокращено/i);
+
+  assert.equal(broken.titleTruncated, false);
+  assert.equal(broken.metadataStructurallyIncomplete, true);
+  assert.equal(broken.metadataIncomplete, true);
+  assert.match(broken.metadataHint, /отсутствует или повреждена/i);
+
+  assert.equal(both.titleTruncated, true);
+  assert.equal(both.metadataStructurallyIncomplete, true);
+  assert.equal(both.metadataIncomplete, true);
+  assert.notEqual(both.metadataHint, trunc.metadataHint);
+  assert.match(both.metadataHint, /сокращено/i);
+  assert.match(both.metadataHint, /отсутствует или повреждена/i);
+});

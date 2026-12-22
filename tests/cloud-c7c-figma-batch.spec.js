@@ -779,3 +779,769 @@ test('C7c-R1 P1-4 browser: delayed partial-confirm blocks archive when ready doc
   expect(errors).toEqual([]);
   await context.close();
 });
+
+function createBarrier() {
+  let arrivedResolve;
+  let releaseResolve;
+  let settledResolve;
+  const arrived = new Promise(resolve => { arrivedResolve = resolve; });
+  const gate = new Promise(resolve => { releaseResolve = resolve; });
+  const settled = new Promise(resolve => { settledResolve = resolve; });
+  let mode = 'fulfill';
+  let armed = false;
+  let hitCount = 0;
+  return {
+    arrived,
+    gate,
+    settled,
+    arm() { armed = true; },
+    disarm() { armed = false; },
+    isArmed() { return armed; },
+    hits() { return hitCount; },
+    arrive() { hitCount++; arrivedResolve(); },
+    release(nextMode = 'fulfill') { mode = nextMode; releaseResolve(nextMode); },
+    getMode() { return mode; },
+    markSettled() { settledResolve(); },
+  };
+}
+
+async function flushUi(page) {
+  await page.evaluate(() => new Promise(resolve => {
+    Promise.resolve()
+      .then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+      .then(resolve);
+  }));
+}
+
+async function connectMockDrive(page) {
+  await page.locator('[data-home-nav="data"]').click();
+  await page.locator('#googleDriveCard').click();
+  await page.locator('#driveAccountsTab').click();
+  await page.locator('#driveAdd').click();
+  await expect(page.locator('#driveConnect')).toBeVisible();
+  await page.locator('#driveConnect').click();
+  await expect(page.locator('#driveAccounts')).toContainText('Подключён');
+  await page.locator('#googleDriveDialog [data-backup-close]').click();
+}
+
+async function seedProjectDocs(drive, projectId, projectName, docs) {
+  const { packDocumentPackage } = await import('../src/cloud/package.mjs');
+  const { CLOUD_APP, encodeDocRevisionProperties } = await import('../src/cloud/google-drive/documents.mjs');
+  const now = new Date().toISOString();
+  const mk = (id, name, kind, parent, extra = {}) => {
+    drive.files.set(id, {
+      id, name, mimeType: 'application/vnd.google-apps.folder',
+      createdTime: now, modifiedTime: now, ownedByMe: true, trashed: false,
+      ...(parent ? { parents: [parent] } : {}),
+      appProperties: { app: CLOUD_APP, kind, ...extra },
+    });
+  };
+  if (!drive.files.has('root-cloud')) mk('root-cloud', 'КАРТОЧНАЯ', 'cloud-root', null);
+  if (!drive.files.has('root-projects')) mk('root-projects', 'Проекты', 'projects-root', 'root-cloud');
+  mk(`proj-root-${projectId}`, projectName, 'project-root', 'root-projects', { projId: projectId });
+  mk(`dir-${projectId}-card`, 'Карточки', 'cards-dir', `proj-root-${projectId}`, { projId: projectId });
+  mk(`dir-${projectId}-template`, 'Шаблоны', 'templates-dir', `proj-root-${projectId}`, { projId: projectId });
+  mk(`dir-${projectId}-thumb`, 'Миниатюры', 'thumbs-dir', `proj-root-${projectId}`, { projId: projectId });
+
+  for (const doc of docs) {
+    const revId = doc._revId || 'rev-1';
+    const packed = await packDocumentPackage({
+      doc,
+      project: { id: projectId, name: projectName },
+      revisionId: revId,
+      parentRevisionId: null,
+    });
+    const fileId = `f-${projectId}-${doc.id}-${revId}`;
+    drive.files.set(fileId, {
+      id: fileId,
+      name: `${doc.id}.kartodoc`,
+      mimeType: 'application/vnd.kartochnaya.document+zip',
+      size: String(packed.bytes.byteLength),
+      sha256Checksum: packed.sha256,
+      createdTime: now, modifiedTime: now, ownedByMe: true, trashed: false,
+      parents: [`dir-${projectId}-${doc.type}`],
+      appProperties: encodeDocRevisionProperties({
+        projectId, docId: doc.id, docType: doc.type, revId,
+        docSha: packed.sha256, width: doc.width, height: doc.height,
+        slideCount: doc.slides?.length || 1,
+        createdAt: doc.createdAt || 0, updatedAt: doc.updatedAt || 0, title: doc.title,
+      }),
+    });
+    drive.media.set(fileId, packed.bytes.slice());
+  }
+}
+
+async function installDriveBarrierRoute(context, drive, getBarrier) {
+  await context.route('https://www.googleapis.com/drive/v3/files*', async route => {
+    const req = route.request();
+    const url = req.url();
+    const parsedUrl = new URL(url);
+    const query = parsedUrl.searchParams.get('q') || '';
+    const isMedia = parsedUrl.searchParams.get('alt') === 'media';
+    const barrier = getBarrier(query, isMedia, req.method(), url);
+    if (barrier) {
+      barrier.disarm();
+      barrier.arrive();
+      const mode = await barrier.gate;
+      if (mode === 'reject') {
+        try {
+          await route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: { code: 500, message: 'Injected barrier error' } }),
+          });
+        } catch {
+          // Request already aborted by client.
+        }
+        barrier.markSettled();
+        return;
+      }
+    }
+    const res = await drive.request(url, { method: req.method(), body: req.postDataBuffer() });
+    const headers = { ...Object.fromEntries(res.headers), 'Access-Control-Expose-Headers': 'Location, Range' };
+    try {
+      await route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) });
+    } catch {
+      // Request already aborted by client.
+    }
+    if (barrier) barrier.markSettled();
+  });
+}
+
+function makeSimpleRectDoc(projectId, id, title, color = '#3366ff') {
+  return {
+    id, projectId, title, type: 'card',
+    width: 1080, height: 1080, background: '#ffffff', backgroundAlpha: 100,
+    palette: [], rulers: [],
+    elements: [{ id: `r-${id}`, type: 'rect', name: 'Фон', x: 10, y: 10, w: 1000, h: 1000, fill: color, opacity: 100 }],
+    groups: [], createdAt: Date.parse('2026-12-10T10:00:00Z'), updatedAt: Date.parse('2026-12-10T10:00:00Z'),
+  };
+}
+
+function makeMissingFontDoc(projectId, id, title) {
+  return {
+    id, projectId, title, type: 'card',
+    width: 1080, height: 1080, background: '#ffffff', backgroundAlpha: 100,
+    palette: [], rulers: [],
+    elements: [{
+      id: `t-${id}`, type: 'text', name: 'Шрифт', text: 'Нет шрифта', x: 10, y: 10, w: 400, h: 100,
+      fontFamily: 'DefinitelyMissingC7cR2Font', fontSize: 32, fontWeight: '400', fontStyle: 'normal',
+      textColor: '#000000', fillOpacity: 100,
+    }],
+    groups: [], createdAt: Date.parse('2026-12-10T10:00:00Z'), updatedAt: Date.parse('2026-12-10T10:00:00Z'),
+  };
+}
+
+test('C7c-R2 P1-R2-1 browser: Cancel and Escape during blocked final scanDocument abort finalization without history or archives (success & reject)', async ({ browser }) => {
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await seedProjectDocs(drive, 'pfin', 'Финализация', [
+    makeSimpleRectDoc('pfin', 'doc-1', 'Карточка 1', '#3366ff'),
+    makeSimpleRectDoc('pfin', 'doc-2', 'Карточка 2', '#22aa66'),
+  ]);
+
+  let activeBarrier = null;
+  const { context, errors, trackPage } = await setupCloudMocks(browser, drive);
+  const page = await context.newPage();
+  trackPage(page);
+
+  await installDriveBarrierRoute(context, drive, (query, isMedia, method) => {
+    if (
+      activeBarrier?.isArmed() &&
+      method === 'GET' &&
+      !isMedia &&
+      query.includes("'doc-rev'") &&
+      query.includes("key='projId' and value='pfin'") &&
+      !query.includes("key='docId'")
+    ) {
+      return activeBarrier;
+    }
+    return null;
+  });
+
+  await openHome(page);
+  await connectMockDrive(page);
+
+  await page.locator('[data-home-nav="export"]').click();
+  await page.locator('#homeFigmaBatchExportBtn').click();
+  await page.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
+  await page.locator('#figmaBatchSource').selectOption('cloud');
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(2);
+
+  // Trigger run #1 with barrier armed right before clicking run:
+  // prepareBatchDocuments uses single-doc scans (key='docId'), so the first
+  // multi-doc scan is finalizeParts' verifyDocumentsUnchanged.
+  const barrier1 = createBarrier();
+  activeBarrier = barrier1;
+  barrier1.arm();
+  await page.locator('#figmaBatchSelectVisible').click();
+  await page.locator('#figmaBatchRunBtn').click();
+
+  await barrier1.arrived;
+  await expect(page.locator('#figmaBatchCancelBtn')).toHaveText('Отмена');
+  await page.locator('#figmaBatchCancelBtn').click();
+  await expect(page.locator('#figmaBatchSelectSection')).toBeVisible();
+  await expect(page.locator('#figmaBatchResultsSection')).toBeHidden();
+
+  barrier1.release('fulfill');
+  await barrier1.settled;
+  await flushUi(page);
+
+  await expect(page.locator('#figmaBatchResultsSection')).toBeHidden();
+  await expect(page.locator('#figmaBatchPartsList li')).toHaveCount(0);
+  await expect(page.locator('#figmaBatchSelectSection')).toBeVisible();
+  const histAfterCancel = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('kartochnaya-figma-batch-history-v1')));
+  expect(histAfterCancel.length).toBe(0);
+
+  // Run #2: hold final multi-doc scanDocument -> press Escape -> release REJECT
+  const barrier2 = createBarrier();
+  activeBarrier = barrier2;
+  barrier2.arm();
+  await page.locator('#figmaBatchRunBtn').click();
+  await barrier2.arrived;
+  await expect(page.locator('#figmaBatchCancelBtn')).toHaveText('Отмена');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#figmaBatchExportDialog')).toBeVisible();
+  await expect(page.locator('#figmaBatchSelectSection')).toBeVisible();
+
+  barrier2.release('reject');
+  await barrier2.settled;
+  await flushUi(page);
+
+  await expect(page.locator('#figmaBatchExportDialog')).toBeVisible();
+  await expect(page.locator('#figmaBatchResultsSection')).toBeHidden();
+  await expect(page.locator('#figmaBatchPartsList li')).toHaveCount(0);
+  const histAfterEsc = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('kartochnaya-figma-batch-history-v1')));
+  expect(histAfterEsc.length).toBe(0);
+
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('C7c-R2 P1-R2-1 & P1-R2-2 browser: partial-confirm finalization Cancel + same-project rerun and stale reject isolation', async ({ browser }) => {
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const { inspectBatchArchive, validateBatchPackages } = await import('../src/editor/figma-batch-container.mjs');
+  const drive = mockDrive();
+  await seedProjectDocs(drive, 'ppart2', 'Частичный R2', [
+    makeSimpleRectDoc('ppart2', 'good-1', 'Готовая карточка', '#3366ff'),
+    makeMissingFontDoc('ppart2', 'bad-1', 'Битая карточка'),
+  ]);
+
+  let activeBarrier = null;
+  const { context, errors, trackPage } = await setupCloudMocks(browser, drive);
+  const page = await context.newPage();
+  trackPage(page);
+
+  await installDriveBarrierRoute(context, drive, (query, isMedia, method) => {
+    if (
+      activeBarrier?.isArmed() &&
+      method === 'GET' &&
+      !isMedia &&
+      query.includes("'doc-rev'") &&
+      query.includes("key='docId' and value='good-1'")
+    ) {
+      return activeBarrier;
+    }
+    return null;
+  });
+
+  await openHome(page);
+  await connectMockDrive(page);
+
+  await page.locator('[data-home-nav="export"]').click();
+  await page.locator('#homeFigmaBatchExportBtn').click();
+  await page.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
+  await page.locator('#figmaBatchSource').selectOption('cloud');
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(2);
+
+  // Pass 1: stale SUCCESS from Run #1 must not overwrite Run #2 results or history
+  await page.locator('#figmaBatchSelectVisible').click();
+  await page.locator('#figmaBatchRunBtn').click();
+  await page.locator('#figmaBatchPartialSection').waitFor({ state: 'visible' });
+
+  const barrier1 = createBarrier();
+  activeBarrier = barrier1;
+  barrier1.arm();
+  await page.locator('#figmaBatchContinueReadyBtn').click();
+  await barrier1.arrived;
+  await expect(page.locator('#figmaBatchPartialSection')).toBeHidden();
+  await expect(page.locator('#figmaBatchCancelBtn')).toHaveText('Отмена');
+  await page.locator('#figmaBatchCancelBtn').click();
+  await expect(page.locator('#figmaBatchSelectSection')).toBeVisible();
+
+  // Start Run #2 in the SAME project for good-1 only (no barrier)
+  await page.locator('#figmaBatchClearSelection').click();
+  await page.locator('#figmaBatchList .fb-item[data-doc-id="good-1"] input[type="checkbox"]').check();
+  await page.locator('#figmaBatchRunBtn').click();
+  await page.locator('#figmaBatchResultsSection').waitFor({ state: 'visible' });
+  const run2Summary = await page.locator('#figmaBatchResultsSummary').textContent();
+  expect(run2Summary).toContain('Документов: 1');
+  expect(run2Summary).not.toContain('Исключено с ошибками');
+
+  const historyJobCountBefore = await page.evaluate(() => {
+    const k = Object.keys(localStorage).find(x => x.startsWith('kartochnaya-figma-batch-history-v1:cloud:'));
+    return k ? JSON.parse(localStorage.getItem(k)).jobs.length : 0;
+  });
+  expect(historyJobCountBefore).toBe(1);
+
+  // Release stale Run #1 SUCCESS after Run #2 finished
+  barrier1.release('fulfill');
+  await barrier1.settled;
+  await flushUi(page);
+
+  await expect(page.locator('#figmaBatchResultsSection')).toBeVisible();
+  await expect(page.locator('#figmaBatchResultsSummary')).toHaveText(run2Summary);
+  const historyJobCountAfter = await page.evaluate(() => {
+    const k = Object.keys(localStorage).find(x => x.startsWith('kartochnaya-figma-batch-history-v1:cloud:'));
+    return k ? JSON.parse(localStorage.getItem(k)).jobs.length : 0;
+  });
+  expect(historyJobCountAfter).toBe(1);
+
+  // Run #2 archive MUST still be downloadable and valid
+  const dl1Promise = page.waitForEvent('download');
+  await page.locator('#figmaBatchPartsList button').first().click();
+  const dl1 = await dl1Promise;
+  const s1 = await dl1.createReadStream();
+  const c1 = [];
+  for await (const chunk of s1) c1.push(chunk);
+  const ins1 = inspectBatchArchive(new Uint8Array(Buffer.concat(c1)));
+  await validateBatchPackages(ins1);
+  expect(ins1.manifest.documents.map(d => d.documentId)).toEqual(['good-1']);
+
+  // Pass 2: stale REJECT from Run A must not clobber Run B's partial-confirm or Run B's continueReadyBtn
+  await page.locator('#figmaBatchNewRunBtn').click();
+  await page.locator('#figmaBatchSelectVisible').click();
+  await page.locator('#figmaBatchRunBtn').click();
+  await page.locator('#figmaBatchPartialSection').waitFor({ state: 'visible' });
+
+  const barrier2 = createBarrier();
+  activeBarrier = barrier2;
+  barrier2.arm();
+  await page.locator('#figmaBatchContinueReadyBtn').click();
+  await barrier2.arrived;
+  await page.locator('#figmaBatchCancelBtn').click();
+  await expect(page.locator('#figmaBatchSelectSection')).toBeVisible();
+
+  // Start Run B -> lands in partial-confirm
+  await page.locator('#figmaBatchRunBtn').click();
+  await page.locator('#figmaBatchPartialSection').waitFor({ state: 'visible' });
+  await expect(page.locator('#figmaBatchContinueReadyBtn')).toBeEnabled();
+
+  // Release Run A with HTTP 500 reject while Run B is in partial-confirm
+  barrier2.release('reject');
+  await barrier2.settled;
+  await flushUi(page);
+
+  await expect(page.locator('#figmaBatchPartialSection')).toBeVisible();
+  await expect(page.locator('#figmaBatchContinueReadyBtn')).toBeEnabled();
+
+  // Run B continues and produces a valid downloadable archive
+  await page.locator('#figmaBatchContinueReadyBtn').click();
+  await page.locator('#figmaBatchResultsSection').waitFor({ state: 'visible' });
+  const dl2Promise = page.waitForEvent('download');
+  await page.locator('#figmaBatchPartsList button').first().click();
+  const dl2 = await dl2Promise;
+  const s2 = await dl2.createReadStream();
+  const c2 = [];
+  for await (const chunk of s2) c2.push(chunk);
+  const ins2 = inspectBatchArchive(new Uint8Array(Buffer.concat(c2)));
+  await validateBatchPackages(ins2);
+  expect(ins2.manifest.documents.map(d => d.documentId)).toEqual(['good-1']);
+
+  // Pass 3: close & reopen dialog while Run X finalization is blocked, build Run Y to done,
+  // then release Run X with HTTP 500 reject -> Run Y archive stays intact and downloadable.
+  await page.locator('#figmaBatchNewRunBtn').click();
+  await page.locator('#figmaBatchSelectVisible').click();
+  await page.locator('#figmaBatchRunBtn').click();
+  await page.locator('#figmaBatchPartialSection').waitFor({ state: 'visible' });
+
+  const barrier3 = createBarrier();
+  activeBarrier = barrier3;
+  barrier3.arm();
+  await page.locator('#figmaBatchContinueReadyBtn').click();
+  await barrier3.arrived;
+  await page.locator('#figmaBatchClose').click();
+  await expect(page.locator('#figmaBatchExportDialog')).toBeHidden();
+
+  await page.locator('#homeFigmaBatchExportBtn').click();
+  await page.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
+  await page.locator('#figmaBatchSource').selectOption('cloud');
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(2);
+  await page.locator('#figmaBatchClearSelection').click();
+  await page.locator('#figmaBatchList .fb-item[data-doc-id="good-1"] input[type="checkbox"]').check();
+  await page.locator('#figmaBatchRunBtn').click();
+  await page.locator('#figmaBatchResultsSection').waitFor({ state: 'visible' });
+
+  barrier3.release('reject');
+  await barrier3.settled;
+  await flushUi(page);
+
+  await expect(page.locator('#figmaBatchResultsSection')).toBeVisible();
+  const dl3Promise = page.waitForEvent('download');
+  await page.locator('#figmaBatchPartsList button').first().click();
+  const dl3 = await dl3Promise;
+  const s3 = await dl3.createReadStream();
+  const c3 = [];
+  for await (const chunk of s3) c3.push(chunk);
+  const ins3 = inspectBatchArchive(new Uint8Array(Buffer.concat(c3)));
+  await validateBatchPackages(ins3);
+  expect(ins3.manifest.documents.map(d => d.documentId)).toEqual(['good-1']);
+
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('C7c-R2 P2-R2-3 browser: project switch + Cancel clears stale catalog in both cloud and local modes (success & reject)', async ({ browser }) => {
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await seedProjectDocs(drive, 'proj-a', 'Проект A', [makeSimpleRectDoc('proj-a', 'doc-a1', 'Документ A1', '#3366ff')]);
+  // Seed proj-b folders empty during initial connect so ctx.catalog for proj-b is empty
+  // (hasCachedCatalog === false), ensuring A -> B hits real Drive HTTP scanCatalog!
+  await seedProjectDocs(drive, 'proj-b', 'Проект B', []);
+
+  let activeBarrier = null;
+  const { context, errors, trackPage } = await setupCloudMocks(browser, drive);
+  const page = await context.newPage();
+  trackPage(page);
+
+  await installDriveBarrierRoute(context, drive, (query, isMedia, method) => {
+    if (
+      activeBarrier?.isArmed() &&
+      method === 'GET' &&
+      !isMedia &&
+      query.includes("'doc-rev'") &&
+      query.includes("key='projId' and value='proj-b'")
+    ) {
+      return activeBarrier;
+    }
+    return null;
+  });
+
+  await openHome(page);
+  // Seed two local projects for the local-mode P2-R2-3 check
+  await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('kartochnaya_local_v1', 4);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['projects', 'docs'], 'readwrite');
+      tx.objectStore('projects').put({ id: 'local-a', name: 'Локальный A', createdAt: 1000, updatedAt: 2000 });
+      tx.objectStore('projects').put({ id: 'local-b', name: 'Локальный B', createdAt: 1000, updatedAt: 2000 });
+      tx.objectStore('docs').put({
+        id: 'doc-la', projectId: 'local-a', title: 'Локальный док A', type: 'card',
+        width: 1080, height: 1080, background: '#ffffff', backgroundAlpha: 100,
+        elements: [{ id: 'la-r', type: 'rect', name: 'R', x: 10, y: 10, w: 100, h: 100, fill: '#3366ff', opacity: 100 }],
+        groups: [], createdAt: Date.parse('2026-12-10T10:00:00Z'), updatedAt: Date.parse('2026-12-10T10:00:00Z'),
+      });
+      tx.objectStore('docs').put({
+        id: 'doc-lb', projectId: 'local-b', title: 'Локальный док B', type: 'card',
+        width: 1080, height: 1080, background: '#ffffff', backgroundAlpha: 100,
+        elements: [{ id: 'lb-r', type: 'rect', name: 'R', x: 10, y: 10, w: 100, h: 100, fill: '#22aa66', opacity: 100 }],
+        groups: [], createdAt: Date.parse('2026-12-10T10:00:00Z'), updatedAt: Date.parse('2026-12-10T10:00:00Z'),
+      });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    });
+  });
+
+  await page.reload();
+  await openHome(page);
+  const initialProjBScan = page.waitForResponse(res => {
+    if (!res.url().includes('/drive/v3/files')) return false;
+    const u = new URL(res.url());
+    return u.searchParams.get('alt') !== 'media' &&
+      (u.searchParams.get('q') || '').includes("'doc-rev'") &&
+      (u.searchParams.get('q') || '').includes("key='projId' and value='proj-b'");
+  });
+  await connectMockDrive(page);
+  await initialProjBScan;
+  await flushUi(page);
+  await seedProjectDocs(drive, 'proj-b', 'Проект B', [makeSimpleRectDoc('proj-b', 'doc-b1', 'Документ B1', '#22aa66')]);
+
+  await page.locator('[data-home-nav="export"]').click();
+  await page.locator('#homeFigmaBatchExportBtn').click();
+  await page.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
+
+  // --- Cloud path ---
+  await page.locator('#figmaBatchSource').selectOption('cloud');
+  await page.locator('#figmaBatchProject').selectOption('proj-a');
+  await expect(page.locator('#figmaBatchList .fb-item[data-doc-id="doc-a1"]')).toHaveCount(1);
+
+  // Switch A -> B (held), verify A cleared during loading, Cancel, release SUCCESS
+  const cloudBarrier1 = createBarrier();
+  activeBarrier = cloudBarrier1;
+  cloudBarrier1.arm();
+  await page.locator('#figmaBatchProject').selectOption('proj-b');
+  await cloudBarrier1.arrived;
+
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(0);
+  await expect(page.locator('#figmaBatchSelectAllProject')).toBeDisabled();
+  await expect(page.locator('#figmaBatchRunBtn')).toBeDisabled();
+  await page.locator('#figmaBatchSearch').fill('A1');
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(0);
+  await page.locator('#figmaBatchSearch').fill('');
+
+  await page.locator('#figmaBatchCancelBtn').click();
+  await expect(page.locator('#figmaBatchStatus')).toContainText('отменена');
+  await expect(page.locator('#figmaBatchProject')).toHaveValue('proj-b');
+  cloudBarrier1.release('fulfill');
+  await cloudBarrier1.settled;
+  await flushUi(page);
+
+  await page.locator('#figmaBatchMode').selectOption('manual');
+  await page.locator('#figmaBatchSearch').fill('');
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(0);
+  await expect(page.locator('#figmaBatchSelectAllProject')).toBeDisabled();
+  await expect(page.locator('#figmaBatchSelectVisible')).toBeDisabled();
+  await expect(page.locator('#figmaBatchCounter')).toContainText('Выбрано: 0 док. · 0 холстов');
+  await expect(page.locator('#figmaBatchRunBtn')).toBeDisabled();
+
+  // Repeat A -> B -> Cancel -> release REJECT
+  await page.locator('#figmaBatchProject').selectOption('proj-a');
+  await expect(page.locator('#figmaBatchList .fb-item[data-doc-id="doc-a1"]')).toHaveCount(1);
+  const cloudBarrier2 = createBarrier();
+  activeBarrier = cloudBarrier2;
+  cloudBarrier2.arm();
+  await page.locator('#figmaBatchProject').selectOption('proj-b');
+  await cloudBarrier2.arrived;
+  await page.locator('#figmaBatchCancelBtn').click();
+  await expect(page.locator('#figmaBatchStatus')).toContainText('отменена');
+  cloudBarrier2.release('reject');
+  await cloudBarrier2.settled;
+  await flushUi(page);
+
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(0);
+  await expect(page.locator('#figmaBatchRunBtn')).toBeDisabled();
+  await expect(page.locator('#figmaBatchStatus')).toContainText('отменена');
+
+  // Unblocked refresh loads proj-b cleanly
+  await page.locator('#figmaBatchRefreshCloudBtn').click();
+  await expect(page.locator('#figmaBatchList .fb-item[data-doc-id="doc-b1"]')).toHaveCount(1);
+  await expect(page.locator('#figmaBatchSelectAllProject')).toBeEnabled();
+
+  // --- Local path ---
+  await page.locator('#figmaBatchSource').selectOption('local');
+  await page.locator('#figmaBatchProject').selectOption('local-a');
+  await expect(page.locator('#figmaBatchList .fb-item[data-doc-id="doc-la"]')).toHaveCount(1);
+
+  await page.evaluate(() => {
+    window.__origIdbTx = IDBDatabase.prototype.transaction;
+    window.__idbGate = null;
+    window.__holdNextDocsTx = false;
+    IDBDatabase.prototype.transaction = function (storeNames, mode, ...rest) {
+      const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+      if (window.__holdNextDocsTx && mode === 'readonly' && names.length === 1 && names[0] === 'docs') {
+        window.__holdNextDocsTx = false;
+        let arrived;
+        let release;
+        const gate = {
+          arrived: new Promise(r => { arrived = r; }),
+          release: (shouldError = false) => release(shouldError),
+          aborted: false,
+        };
+        window.__idbGate = gate;
+        const fakeTx = {
+          error: null,
+          oncomplete: null,
+          onerror: null,
+          onabort: null,
+          abort() {
+            gate.aborted = true;
+            if (typeof fakeTx.onabort === 'function') fakeTx.onabort();
+          },
+          objectStore() {
+            return {
+              openCursor() {
+                const req = { result: null, onsuccess: null, onerror: null };
+                arrived();
+                new Promise(r => { release = r; }).then(shouldError => {
+                  if (gate.aborted) return;
+                  if (shouldError) {
+                    fakeTx.error = new Error('Injected local IDB error');
+                    if (typeof fakeTx.onerror === 'function') fakeTx.onerror();
+                    return;
+                  }
+                  if (typeof req.onsuccess === 'function') req.onsuccess();
+                  if (typeof fakeTx.oncomplete === 'function') fakeTx.oncomplete();
+                });
+                return req;
+              },
+            };
+          },
+        };
+        return fakeTx;
+      }
+      return window.__origIdbTx.call(this, storeNames, mode, ...rest);
+    };
+  });
+
+  await page.evaluate(() => { window.__holdNextDocsTx = true; });
+  await page.locator('#figmaBatchProject').selectOption('local-b');
+  await expect.poll(() => page.evaluate(() => Boolean(window.__idbGate))).toBe(true);
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(0);
+  await expect(page.locator('#figmaBatchRunBtn')).toBeDisabled();
+
+  await page.locator('#figmaBatchCancelBtn').click();
+  await expect(page.locator('#figmaBatchStatus')).toContainText('отменена');
+  await page.evaluate(() => window.__idbGate.release(false));
+  await flushUi(page);
+
+  await page.locator('#figmaBatchSearch').fill('A');
+  await page.locator('#figmaBatchSearch').fill('');
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(0);
+  await expect(page.locator('#figmaBatchSelectAllProject')).toBeDisabled();
+  await expect(page.locator('#figmaBatchRunBtn')).toBeDisabled();
+
+  // Restore IDB prototype and verify local-b loads cleanly
+  await page.evaluate(() => {
+    IDBDatabase.prototype.transaction = window.__origIdbTx;
+  });
+  await page.locator('#figmaBatchProject').selectOption('local-a');
+  await expect(page.locator('#figmaBatchList .fb-item[data-doc-id="doc-la"]')).toHaveCount(1);
+  await page.locator('#figmaBatchProject').selectOption('local-b');
+  await expect(page.locator('#figmaBatchList .fb-item[data-doc-id="doc-lb"]')).toHaveCount(1);
+
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('C7c-R2 P3-R2-5 browser: metadata badge distinguishes broken metadata vs truncated title, and delayed handleReportFile is invalidated by batch start', async ({ browser }) => {
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  await seedProjectDocs(drive, 'proj-rep', 'Отчёты R2', [
+    makeSimpleRectDoc('proj-rep', 'rep-doc-1', 'Карточка для отчёта', '#3366ff'),
+  ]);
+
+  const { context, errors, trackPage } = await setupCloudMocks(browser, drive);
+  const page = await context.newPage();
+  trackPage(page);
+
+  await openHome(page);
+  // Seed offline cloud cache rows: one truncated title only, one structurally broken metadata
+  await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('kartochnaya_local_v1', 4);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['cloud_projects', 'cloud_catalog'], 'readwrite');
+      tx.objectStore('cloud_projects').put({
+        clientId: 'c7c.apps.googleusercontent.com', accountId: 'c7c-user-1',
+        projectId: 'proj-meta-ui', name: 'Метаданные UI', folderId: 'proj-root-meta', dirs: {},
+      });
+      tx.objectStore('cloud_catalog').put({
+        clientId: 'c7c.apps.googleusercontent.com', accountId: 'c7c-user-1', projectId: 'proj-meta-ui',
+        docId: 'doc-trunc-only', revisionId: 'rev-1', parentRevisionId: null, mergedRevisionIds: [],
+        head: true, docType: 'card', title: 'Длинное название', titleTruncated: true, deleted: false,
+        width: 1080, height: 1350, slideCount: 1, createdAt: 1000, updatedAt: 2000,
+        sourceFileId: 'f-trunc', sourceSizeBytes: 100, sourceSha256: '1'.repeat(64), epoch: '', conflict: false,
+      });
+      tx.objectStore('cloud_catalog').put({
+        clientId: 'c7c.apps.googleusercontent.com', accountId: 'c7c-user-1', projectId: 'proj-meta-ui',
+        docId: 'doc-broken-meta', revisionId: '', parentRevisionId: null, mergedRevisionIds: [],
+        head: true, docType: 'mystery', title: 'Битая запись', titleTruncated: false, deleted: false,
+        width: null, height: null, slideCount: 0, createdAt: 0, updatedAt: 0,
+        sourceFileId: 'f-broken', sourceSizeBytes: 100, sourceSha256: '2'.repeat(64), epoch: '', conflict: false,
+      });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    });
+  });
+
+  // Check metadata badges in offline cache view (zero Drive overwrite)
+  await context.setOffline(true);
+  await page.locator('[data-home-nav="export"]').click();
+  await page.locator('#homeFigmaBatchExportBtn').click();
+  await page.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
+  await page.locator('#figmaBatchSource').selectOption('cloud');
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(2);
+
+  const truncRow = page.locator('#figmaBatchList .fb-item[data-doc-id="doc-trunc-only"]');
+  const brokenRow = page.locator('#figmaBatchList .fb-item[data-doc-id="doc-broken-meta"]');
+  await expect(truncRow).toContainText('Название уточнится при загрузке');
+  await expect(brokenRow).toContainText('Неполные метаданные');
+  await expect(brokenRow).not.toContainText('Название уточнится при загрузке');
+
+  // Close offline metadata context cleanly so synthetic docType='mystery' never touches online Home view
+  expect(errors).toEqual([]);
+  await context.close();
+
+  // Separate clean online context for delayed handleReportFile invalidated by startBatchExport in SAME project
+  const onlineCtx = await setupCloudMocks(browser, drive);
+  const onlinePage = await onlineCtx.context.newPage();
+  onlineCtx.trackPage(onlinePage);
+  await openHome(onlinePage);
+  await connectMockDrive(onlinePage);
+  await onlinePage.locator('[data-home-nav="export"]').click();
+  await onlinePage.locator('#homeFigmaBatchExportBtn').click();
+  await onlinePage.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
+  await onlinePage.locator('#figmaBatchSource').selectOption('cloud');
+  await onlinePage.locator('#figmaBatchProject').selectOption('proj-rep');
+  await expect(onlinePage.locator('#figmaBatchList .fb-item[data-doc-id="rep-doc-1"]')).toHaveCount(1);
+
+  await onlinePage.evaluate(() => {
+    window.__repGates = [];
+    window.__origFileText = File.prototype.text;
+    File.prototype.text = function () {
+      return new Promise((resolve, reject) => {
+        window.__repGates.push({
+          resolve: () => resolve(JSON.stringify({
+            schemaVersion: 1,
+            jobId: 'stale-same-proj-job',
+            projectId: 'cloud:0000000000000000:proj-rep',
+            status: 'completed',
+            documents: [{ docIndex: 0, documentId: 'rep-doc-1', revisionId: 'rev-1', outcome: 'imported' }],
+          })),
+          reject: () => reject(new Error('stale report read failure')),
+        });
+      });
+    };
+  });
+
+  await onlinePage.locator('#figmaBatchReportInput').setInputFiles({
+    name: 'stale-same-proj.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{}'),
+  });
+  await expect.poll(() => onlinePage.evaluate(() => window.__repGates.length)).toBe(1);
+
+  // Start batch export in the SAME project BEFORE the report finishes reading
+  await onlinePage.locator('#figmaBatchSelectVisible').click();
+  await onlinePage.locator('#figmaBatchRunBtn').click();
+  await onlinePage.locator('#figmaBatchResultsSection').waitFor({ state: 'visible' });
+  const doneStatus = await onlinePage.locator('#figmaBatchStatus').textContent();
+
+  // Resolve delayed report (must be ignored!)
+  await onlinePage.evaluate(() => window.__repGates[0].resolve());
+  await flushUi(onlinePage);
+
+  await expect(onlinePage.locator('#figmaBatchReportStatus')).toHaveText('');
+  await expect(onlinePage.locator('#figmaBatchStatus')).toHaveText(doneStatus);
+
+  // Return to select and verify rejected delayed report is also ignored on new run
+  await onlinePage.locator('#figmaBatchNewRunBtn').click();
+  await onlinePage.locator('#figmaBatchReportInput').setInputFiles({
+    name: 'stale-reject.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{}'),
+  });
+  await expect.poll(() => onlinePage.evaluate(() => window.__repGates.length)).toBe(2);
+  await onlinePage.locator('#figmaBatchRunBtn').click();
+  await onlinePage.locator('#figmaBatchResultsSection').waitFor({ state: 'visible' });
+  const doneStatus2 = await onlinePage.locator('#figmaBatchStatus').textContent();
+
+  await onlinePage.evaluate(() => {
+    window.__repGates[1].reject();
+    File.prototype.text = window.__origFileText;
+  });
+  await flushUi(onlinePage);
+
+  await expect(onlinePage.locator('#figmaBatchReportStatus')).toHaveText('');
+  await expect(onlinePage.locator('#figmaBatchStatus')).toHaveText(doneStatus2);
+
+  expect(onlineCtx.errors).toEqual([]);
+  await onlineCtx.context.close();
+});

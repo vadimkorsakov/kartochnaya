@@ -423,6 +423,8 @@ export function installFigmaBatchExport({
   let dialogGeneration = 0;
   let sourceGeneration = 0;
   let projectGeneration = 0;
+  let loadGeneration = 0;
+  let runGeneration = 0;
   let reportOpGeneration = 0;
   let activeSourceKind = 'local';
   let activeSource = localSource;
@@ -432,6 +434,8 @@ export function installFigmaBatchExport({
   let projects = [];
   let projectDocs = [];
   let visibleItems = [];
+  let loadedProjectId = null;
+  let catalogState = 'idle';
   let selectedIds = new Set();
   let history = loadBatchHistory(undefined, activeHistoryKey);
   let pendingPartial = null;
@@ -441,12 +445,20 @@ export function installFigmaBatchExport({
 
   const isOpen = () => Boolean(session) && dialog.open;
 
-  function captureUiContext({ projectId = projectSelect.value || '' } = {}) {
+  function captureUiContext({
+    projectId = projectSelect.value || '',
+    loadGen = loadGeneration,
+    runGen = runGeneration,
+    runController = null,
+  } = {}) {
     return Object.freeze({
       session,
       dialogGeneration,
       sourceGeneration,
       projectGeneration,
+      loadGeneration: loadGen,
+      runGeneration: runGen,
+      runController,
       sourceKind: activeSourceKind,
       source: activeSource,
       historyKey: activeHistoryKey,
@@ -469,6 +481,75 @@ export function installFigmaBatchExport({
     return true;
   }
 
+  function isActiveRun(token) {
+    return Boolean(
+      token &&
+      isUiContextCurrent(token, { checkProject: true }) &&
+      token.runGeneration === runGeneration &&
+      token.runController &&
+      !token.runController.signal.aborted &&
+      session?.runController === token.runController,
+    );
+  }
+
+  function isCatalogReadyForCurrentProject() {
+    const selectedProject = projectSelect.value || '';
+    return Boolean(
+      session &&
+      session.phase === 'select' &&
+      catalogState === 'ready' &&
+      loadedProjectId &&
+      loadedProjectId === selectedProject,
+    );
+  }
+
+  function clearCatalogState() {
+    loadedProjectId = null;
+    projectDocs = [];
+    visibleItems = [];
+    selectedIds = new Set();
+    lastRetryIds = [];
+  }
+
+  function detachAndAbortLoadController(opSession = session) {
+    if (!opSession?.loadController) return;
+    const ctrl = opSession.loadController;
+    opSession.loadController = null;
+    ctrl.abort();
+  }
+
+  function detachAndAbortRunController(opSession = session) {
+    if (!opSession?.runController) return;
+    const ctrl = opSession.runController;
+    opSession.runController = null;
+    ctrl.abort();
+  }
+
+  function cancelActiveRun(message = 'Подготовка пакетного экспорта отменена. Архив не сформирован.') {
+    if (!session) return;
+    runGeneration++;
+    reportOpGeneration++;
+    detachAndAbortRunController(session);
+    releaseMemoryBuffers();
+    deferredDocIds = [];
+    setPhase('select');
+    setStatus(message);
+  }
+
+  function cancelLoading() {
+    if (!session) return;
+    loadGeneration++;
+    projectGeneration++;
+    runGeneration++;
+    reportOpGeneration++;
+    detachAndAbortLoadController(session);
+    clearCatalogState();
+    catalogState = 'cancelled';
+    setPhase('select');
+    renderFilteredList();
+    setStatus('Загрузка списка отменена.');
+  }
+
   function resolveCloudSync() {
     return typeof getCloudSync === 'function' ? getCloudSync() : null;
   }
@@ -484,22 +565,22 @@ export function installFigmaBatchExport({
     if (!session || activeSourceKind !== 'cloud') return;
     sourceGeneration++;
     projectGeneration++;
+    loadGeneration++;
+    runGeneration++;
     reportOpGeneration++;
-    session.loadController?.abort();
-    session.runController?.abort();
+    detachAndAbortLoadController(session);
+    detachAndAbortRunController(session);
     releaseMemoryBuffers();
     deferredDocIds = [];
-    selectedIds = new Set();
-    lastRetryIds = [];
-    projectDocs = [];
-    visibleItems = [];
+    clearCatalogState();
+    catalogState = 'error';
     projects = [];
     projectSelect.replaceChildren();
     detachCloudAbortListener();
     cloudBinding = null;
     cloudStatusEl.textContent = reason;
     refreshCloudBtn.disabled = true;
-    continueReadyBtn.disabled = false;
+    continueReadyBtn.disabled = true;
     setPhase('select');
     renderFilteredList();
     setStatus(reason);
@@ -565,7 +646,7 @@ export function installFigmaBatchExport({
   function setPhase(phase) {
     if (!session) return;
     session.phase = phase;
-    const running = phase === 'preparing' || phase === 'loading';
+    const running = phase === 'preparing' || phase === 'finalizing' || phase === 'loading';
     selectSection.hidden = phase !== 'select' && phase !== 'loading';
     partialSection.hidden = phase !== 'partial-confirm';
     resultsSection.hidden = phase !== 'done';
@@ -573,20 +654,29 @@ export function installFigmaBatchExport({
     newRunBtn.hidden = phase !== 'done';
     cancelBtn.textContent = running ? 'Отмена' : 'Закрыть';
     closeBtn.disabled = false;
-    runBtn.disabled = running || selectedIds.size === 0 || !projectSelect.value;
+    runBtn.disabled = running || !isCatalogReadyForCurrentProject() || selectedIds.size === 0;
+    if (phase === 'select' || phase === 'loading') {
+      updateCounterAndButtons();
+    }
   }
 
   function updateCounterAndButtons() {
-    const summary = summarizeSelection(projectDocs, selectedIds);
+    const ready = isCatalogReadyForCurrentProject();
+    const summary = ready
+      ? summarizeSelection(projectDocs, selectedIds)
+      : { documentCount: 0, slideCount: 0 };
     counterEl.textContent = `Выбрано: ${summary.documentCount} док. · ${summary.slideCount} холстов`;
+    selectVisibleBtn.disabled = !ready || visibleItems.length === 0;
+    selectAllProjectBtn.disabled = !ready || projectDocs.length === 0;
+    clearSelectionBtn.disabled = !ready || selectedIds.size === 0;
     if (session?.phase === 'select') {
-      runBtn.disabled = summary.documentCount === 0 || !projectSelect.value;
+      runBtn.disabled = !ready || summary.documentCount === 0;
     }
-    const unconfirmed = lastRetryIds.length
-      ? lastRetryIds
-      : getUnconfirmedDocumentIds(history, projectSelect.value);
+    const unconfirmed = ready
+      ? (lastRetryIds.length ? lastRetryIds : getUnconfirmedDocumentIds(history, projectSelect.value))
+      : [];
     const availableUnconfirmed = unconfirmed.filter(id => projectDocs.some(d => d.documentId === id));
-    retryUnconfirmedBtn.hidden = availableUnconfirmed.length === 0;
+    retryUnconfirmedBtn.hidden = !ready || availableUnconfirmed.length === 0;
   }
 
   function renderFilteredList() {
@@ -596,6 +686,27 @@ export function installFigmaBatchExport({
     const isCustom = presetSelect.value === PERIOD_PRESETS.CUSTOM;
     fromWrap.hidden = !isCustom;
     toWrap.hidden = !isCustom;
+
+    if (session?.phase === 'loading' || catalogState === 'loading') {
+      visibleItems = [];
+      listEl.replaceChildren(el('li', { className: 'fb-empty' }, 'Загрузка списка документов…'));
+      updateCounterAndButtons();
+      return;
+    }
+
+    if (!isCatalogReadyForCurrentProject()) {
+      visibleItems = [];
+      const emptyMsg = catalogState === 'cancelled'
+        ? 'Загрузка списка документов отменена. Обновите каталог или выберите проект повторно.'
+        : catalogState === 'error'
+          ? 'Не удалось загрузить список документов проекта.'
+          : (activeSourceKind === 'cloud'
+            ? 'В выбранном облачном проекте нет доступных документов.'
+            : 'В выбранном проекте нет сохранённых документов.');
+      listEl.replaceChildren(el('li', { className: 'fb-empty' }, emptyMsg));
+      updateCounterAndButtons();
+      return;
+    }
 
     const filtered = filterBatchDocuments(projectDocs, {
       mode,
@@ -662,7 +773,11 @@ export function installFigmaBatchExport({
           metaRow.append(el('span', { className: 'fb-badge fb-badge-warn' }, 'Есть неотправленный локальный черновик'));
         }
         if (doc.metadataIncomplete) {
-          metaRow.append(el('span', { className: 'fb-badge fb-badge-warn', title: doc.metadataHint || '' }, 'Название уточнится при загрузке'));
+          const onlyTitleTruncated = Boolean(doc.titleTruncated) && !doc.metadataStructurallyIncomplete;
+          const badgeText = onlyTitleTruncated
+            ? 'Название уточнится при загрузке'
+            : 'Неполные метаданные';
+          metaRow.append(el('span', { className: 'fb-badge fb-badge-warn', title: doc.metadataHint || '' }, badgeText));
         }
       }
       const badge = describeArchiveBadge(doc.archiveState);
@@ -680,30 +795,44 @@ export function installFigmaBatchExport({
   }
 
   async function loadProjectDocuments(projectId, { refresh = false, sourceToken = null } = {}) {
-    if (!session || !projectId) return;
+    if (!session) return;
     if (sourceToken && !isUiContextCurrent(sourceToken, { checkProject: false })) return;
     const opSession = session;
+    loadGeneration++;
     projectGeneration++;
+    runGeneration++;
     reportOpGeneration++;
-    opSession.loadController?.abort();
+    detachAndAbortLoadController(opSession);
+    detachAndAbortRunController(opSession);
+    releaseMemoryBuffers();
+    deferredDocIds = [];
+    clearCatalogState();
+    if (!projectId) {
+      catalogState = 'idle';
+      setPhase('select');
+      renderFilteredList();
+      return;
+    }
+
     const loadController = new AbortController();
     const onParentAbort = () => loadController.abort();
     opSession.controller.signal.addEventListener('abort', onParentAbort, { once: true });
     opSession.loadController = loadController;
-    const loadToken = captureUiContext({ projectId });
+    catalogState = 'loading';
+    const loadToken = captureUiContext({ projectId, loadGen: loadGeneration });
 
     setPhase('loading');
     setStatus(loadToken.sourceKind === 'cloud'
       ? (refresh ? 'Обновляем каталог облачного проекта…' : 'Читаем облачный каталог проекта…')
       : 'Читаем сохранённые документы проекта…');
-    listEl.replaceChildren(el('li', { className: 'fb-empty' }, 'Загрузка списка документов…'));
-    selectedIds = new Set();
-    lastRetryIds = [];
+    renderFilteredList();
     try {
       const docs = await loadToken.source.listDocuments(projectId, { signal: loadController.signal, refresh });
-      if (!isUiContextCurrent(loadToken, { checkProject: true }) || loadController.signal.aborted) return;
+      if (!isUiContextCurrent(loadToken, { checkProject: true }) || loadGeneration !== loadToken.loadGeneration || loadController.signal.aborted) return;
       assertActiveCloudBinding({ allowOfflineTransition: true });
       projectDocs = docs;
+      loadedProjectId = projectId;
+      catalogState = 'ready';
       history = loadBatchHistory(undefined, loadToken.historyKey);
       setPhase('select');
       renderFilteredList();
@@ -717,13 +846,13 @@ export function installFigmaBatchExport({
         ? `Загружено облачных документов: ${projectDocs.length}.`
         : `Загружено сохранённых документов: ${projectDocs.length}.`);
     } catch (error) {
-      if (!isUiContextCurrent(loadToken, { checkProject: true }) || loadController.signal.aborted) return;
+      if (!isUiContextCurrent(loadToken, { checkProject: true }) || loadGeneration !== loadToken.loadGeneration || loadController.signal.aborted) return;
       if (error?.code === 'source.account-changed' || error?.code === 'source.session-changed') {
         handleCloudContextInvalidated(error.message);
         return;
       }
-      projectDocs = [];
-      visibleItems = [];
+      clearCatalogState();
+      catalogState = 'error';
       setPhase('select');
       renderFilteredList();
       setStatus(error?.message || 'Не удалось прочитать документы проекта.');
@@ -734,20 +863,17 @@ export function installFigmaBatchExport({
   }
 
   async function finalizeParts(opToken, project, readyItems, failedSkippedCount = 0, deferredItems = [], memoryBudgetBytes = resolveBatchMemoryBudget()) {
-    if (!isUiContextCurrent(opToken, { checkProject: true })) {
+    if (!isActiveRun(opToken)) {
       releasePreparedItems(readyItems);
       return;
     }
-    let verifyController = null;
-    let onParentAbort = null;
+    let assembledParts = null;
+    let committed = false;
+    setPhase('finalizing');
     try {
       if (opToken.sourceKind === 'cloud') {
-        assertCloudBinding(resolveCloudSync(), opToken.binding, { allowOfflineTransition: false });
+        assertCloudBinding(resolveCloudSync(), opToken.binding, { signal: opToken.runController.signal, allowOfflineTransition: false });
         if (typeof opToken.source?.verifyDocumentsUnchanged === 'function' && readyItems.length > 0) {
-          verifyController = new AbortController();
-          onParentAbort = () => verifyController.abort();
-          opToken.session.controller.signal.addEventListener('abort', onParentAbort, { once: true });
-          continueReadyBtn.disabled = true;
           setStatus('Проверяем актуальность облачных ревизий…');
           await opToken.source.verifyDocumentsUnchanged(
             project.id,
@@ -757,14 +883,14 @@ export function installFigmaBatchExport({
               sourceSha256: item.sourceSha256,
               epoch: item.sourceEpoch ?? '',
             })),
-            { signal: verifyController.signal },
+            { signal: opToken.runController.signal },
           );
-          if (!isUiContextCurrent(opToken, { checkProject: true })) {
+          if (!isActiveRun(opToken)) {
             releasePreparedItems(readyItems);
             return;
           }
         }
-        assertCloudBinding(resolveCloudSync(), opToken.binding, { allowOfflineTransition: false });
+        assertCloudBinding(resolveCloudSync(), opToken.binding, { signal: opToken.runController.signal, allowOfflineTransition: false });
       }
       const timeZone = detectUserTimeZone();
       const { parts } = assembleBatchParts({
@@ -774,18 +900,21 @@ export function installFigmaBatchExport({
         timeZone,
         releaseInputs: true,
       });
-      if (!isUiContextCurrent(opToken, { checkProject: true })) {
-        releaseAssembledParts(parts);
+      assembledParts = parts;
+      if (!isActiveRun(opToken)) {
+        releaseAssembledParts(assembledParts);
+        assembledParts = null;
         return;
       }
       if (opToken.sourceKind === 'cloud') {
-        assertCloudBinding(resolveCloudSync(), opToken.binding, { allowOfflineTransition: false });
+        assertCloudBinding(resolveCloudSync(), opToken.binding, { signal: opToken.runController.signal, allowOfflineTransition: false });
       }
-      generatedParts = parts;
+      generatedParts = assembledParts;
+      committed = true;
       deferredDocIds = deferredItems.map(d => d.documentId);
 
       let nextHistory = loadBatchHistory(undefined, opToken.historyKey);
-      for (const part of parts) {
+      for (const part of assembledParts) {
         nextHistory = recordBuiltJob(nextHistory, {
           jobId: part.jobId,
           projectId: project.id,
@@ -818,7 +947,7 @@ export function installFigmaBatchExport({
 
       partsListEl.replaceChildren();
       const warningEntries = [];
-      for (const part of parts) {
+      for (const part of assembledParts) {
         const li = el('li', { className: 'fb-part-row' });
         const info = el('div', { className: 'fb-part-info' });
         info.append(
@@ -828,7 +957,7 @@ export function installFigmaBatchExport({
         );
         const dlBtn = el('button', { type: 'button', className: 'btn btn-primary' }, 'Скачать .kartobatch');
         dlBtn.onclick = () => {
-          if (!part.bytes || !isUiContextCurrent(opToken, { checkProject: true })) return;
+          if (!part.bytes || !isUiContextCurrent(opToken, { checkProject: true }) || opToken.runGeneration !== runGeneration) return;
           if (opToken.sourceKind === 'cloud') {
             try {
               assertCloudBinding(resolveCloudSync(), opToken.binding, { allowOfflineTransition: true });
@@ -872,37 +1001,42 @@ export function installFigmaBatchExport({
         warningsList.append(el('li', {}, text));
       }
 
-      const totalDocs = parts.reduce((sum, p) => sum + p.documentCount, 0);
-      const totalSlides = parts.reduce((sum, p) => sum + p.slideCount, 0);
+      const totalDocs = assembledParts.reduce((sum, p) => sum + p.documentCount, 0);
+      const totalSlides = assembledParts.reduce((sum, p) => sum + p.slideCount, 0);
       const skippedText = failedSkippedCount > 0 ? ` Исключено с ошибками: ${failedSkippedCount}.` : '';
       const deferredSummaryText = deferredDocIds.length > 0 ? ` Отложено в следующую группу: ${deferredDocIds.length}.` : '';
-      resultsSummaryEl.textContent = `Сформировано архивов: ${parts.length} · Документов: ${totalDocs} · Холстов: ${totalSlides}.${skippedText}${deferredSummaryText}`;
+      resultsSummaryEl.textContent = `Сформировано архивов: ${assembledParts.length} · Документов: ${totalDocs} · Холстов: ${totalSlides}.${skippedText}${deferredSummaryText}`;
       setPhase('done');
       setStatus(failedSkippedCount > 0
-        ? `Сформировано с исключениями: ${totalDocs} док. в ${parts.length} архив(ах).`
+        ? `Сформировано с исключениями: ${totalDocs} док. в ${assembledParts.length} архив(ах).`
         : deferredDocIds.length > 0
           ? `Готова группа: ${totalDocs} док. Осталось: ${deferredDocIds.length}.`
-          : `Готово: ${parts.length} архив(ов) .kartobatch.`);
+          : `Готово: ${assembledParts.length} архив(ов) .kartobatch.`);
     } catch (error) {
+      // Release ONLY this operation's own buffers before checking ownership.
       releasePreparedItems(readyItems);
-      releaseMemoryBuffers();
-      if (!isUiContextCurrent(opToken, { checkProject: true })) return;
+      if (assembledParts && !committed) {
+        releaseAssembledParts(assembledParts);
+        assembledParts = null;
+      }
+      if (!isActiveRun(opToken)) return;
       if (error?.code === 'source.account-changed' || error?.code === 'source.session-changed') {
         handleCloudContextInvalidated(error.message);
         return;
       }
+      if (opToken.runController.signal.aborted || error?.code === 'operation.cancelled') {
+        setPhase('select');
+        setStatus('Сборка пакетного экспорта отменена. Архив не сформирован.');
+        return;
+      }
+      releaseMemoryBuffers();
       setPhase('select');
       setStatus(error?.detail || error?.message || 'Не удалось собрать архив .kartobatch.');
-    } finally {
-      if (onParentAbort) {
-        opToken.session.controller.signal.removeEventListener('abort', onParentAbort);
-      }
-      continueReadyBtn.disabled = false;
     }
   }
 
   async function startBatchExport() {
-    if (!session || session.phase !== 'select') return;
+    if (!session || session.phase !== 'select' || !isCatalogReadyForCurrentProject()) return;
     const project = projects.find(p => p.id === projectSelect.value);
     if (!project) {
       setStatus('Выберите проект.');
@@ -923,11 +1057,14 @@ export function installFigmaBatchExport({
     }
 
     const opSession = session;
+    runGeneration++;
+    reportOpGeneration++;
+    detachAndAbortRunController(opSession);
     const runController = new AbortController();
     const onParentAbort = () => runController.abort();
     opSession.controller.signal.addEventListener('abort', onParentAbort, { once: true });
     opSession.runController = runController;
-    const runToken = captureUiContext({ projectId: project.id });
+    const runToken = captureUiContext({ projectId: project.id, runGen: runGeneration, runController });
 
     setPhase('preparing');
     releaseMemoryBuffers();
@@ -947,7 +1084,7 @@ export function installFigmaBatchExport({
           : undefined,
         memoryBudgetBytes: resolveBatchMemoryBudget(),
         onProgress({ index, total, title }) {
-          if (!isUiContextCurrent(runToken, { checkProject: true }) || runController.signal.aborted) return;
+          if (!isActiveRun(runToken)) return;
           if (index < total) {
             setStatus(`Подготавливаем ${index + 1} / ${total}: ${title}…`, index, total);
           } else {
@@ -956,7 +1093,7 @@ export function installFigmaBatchExport({
         },
       });
 
-      if (!isUiContextCurrent(runToken, { checkProject: true })) {
+      if (!isActiveRun(runToken)) {
         releasePreparedItems(prep.readyItems);
         return;
       }
@@ -985,6 +1122,7 @@ export function installFigmaBatchExport({
           ? `Ошибок: ${prep.failedItems.length}. Готовы к включению: ${prep.readyItems.length}. Невыгруженные документы не попадут в архив.`
           : `Ни один из выбранных документов (${prep.failedItems.length}) не удалось подготовить для Figma.`;
         continueReadyBtn.hidden = prep.readyItems.length === 0;
+        continueReadyBtn.disabled = false;
         continueReadyBtn.textContent = `Собрать без ошибочных (${prep.readyItems.length})`;
         setPhase('partial-confirm');
         setStatus(`Есть ошибки в ${prep.failedItems.length} документ(ах). Подтвердите продолжение или вернитесь к выбору.`);
@@ -992,6 +1130,15 @@ export function installFigmaBatchExport({
       }
 
       await finalizeParts(runToken, project, prep.readyItems, 0, prep.deferredItems, prep.memoryBudgetBytes);
+    } catch (error) {
+      if (!isActiveRun(runToken)) return;
+      if (error?.code === 'source.account-changed' || error?.code === 'source.session-changed') {
+        handleCloudContextInvalidated(error.message);
+        return;
+      }
+      releaseMemoryBuffers();
+      setPhase('select');
+      setStatus(error?.detail || error?.message || 'Не удалось подготовить документы для пакета.');
     } finally {
       opSession.controller.signal.removeEventListener('abort', onParentAbort);
       if (session === opSession && session.runController === runController) session.runController = null;
@@ -999,10 +1146,17 @@ export function installFigmaBatchExport({
   }
 
   async function handleReportFile(file) {
-    if (!file || !session) return;
-    const token = captureUiContext();
+    if (!file || !session || session.phase !== 'select' || !isCatalogReadyForCurrentProject()) return;
+    const token = captureUiContext({ runGen: runGeneration });
     const opGen = ++reportOpGeneration;
-    const isCurrent = () => isUiContextCurrent(token, { checkProject: true }) && reportOpGeneration === opGen;
+    const isCurrent = () => Boolean(
+      session &&
+      session.phase === 'select' &&
+      isCatalogReadyForCurrentProject() &&
+      isUiContextCurrent(token, { checkProject: true }) &&
+      token.runGeneration === runGeneration &&
+      reportOpGeneration === opGen,
+    );
     try {
       const text = await file.text();
       if (!isCurrent()) return;
@@ -1047,16 +1201,16 @@ export function installFigmaBatchExport({
     const opSession = session;
     sourceGeneration++;
     projectGeneration++;
+    loadGeneration++;
+    runGeneration++;
     reportOpGeneration++;
-    opSession.loadController?.abort();
-    opSession.runController?.abort();
+    detachAndAbortLoadController(opSession);
+    detachAndAbortRunController(opSession);
     releaseMemoryBuffers();
     detachCloudAbortListener();
     deferredDocIds = [];
-    selectedIds = new Set();
-    lastRetryIds = [];
-    projectDocs = [];
-    visibleItems = [];
+    clearCatalogState();
+    catalogState = 'loading';
     projects = [];
     projectSelect.replaceChildren();
     reportStatusEl.textContent = '';
@@ -1070,6 +1224,7 @@ export function installFigmaBatchExport({
       if (!cloudBinding) {
         activeSource = localSource;
         activeHistoryKey = BATCH_HISTORY_STORAGE_KEY;
+        catalogState = 'idle';
         updateSourceChrome();
         setPhase('select');
         renderFilteredList();
@@ -1092,12 +1247,13 @@ export function installFigmaBatchExport({
     history = loadBatchHistory(undefined, activeHistoryKey);
     updateSourceChrome();
 
-    const sourceToken = captureUiContext({ projectId: '' });
+    const sourceToken = captureUiContext({ projectId: '', loadGen: loadGeneration });
     const loadController = new AbortController();
     const onParentAbort = () => loadController.abort();
     opSession.controller.signal.addEventListener('abort', onParentAbort, { once: true });
     opSession.loadController = loadController;
     setPhase('loading');
+    renderFilteredList();
     setStatus(sourceToken.sourceKind === 'cloud'
       ? (refresh ? 'Обновляем список облачных проектов…' : 'Загружаем список облачных проектов…')
       : 'Загружаем список проектов…');
@@ -1107,8 +1263,9 @@ export function installFigmaBatchExport({
     try {
       loadedProjects = await sourceToken.source.listProjects({ signal: loadController.signal, refresh });
     } catch (error) {
-      if (!isUiContextCurrent(sourceToken, { checkProject: false })) return;
+      if (!isUiContextCurrent(sourceToken, { checkProject: false }) || loadGeneration !== sourceToken.loadGeneration) return;
       if (loadController.signal.aborted) {
+        catalogState = 'cancelled';
         setPhase('select');
         renderFilteredList();
         setStatus('Загрузка списка отменена.');
@@ -1124,8 +1281,9 @@ export function installFigmaBatchExport({
       opSession.controller.signal.removeEventListener('abort', onParentAbort);
       if (session === opSession && session.loadController === loadController) session.loadController = null;
     }
-    if (!isUiContextCurrent(sourceToken, { checkProject: false })) return;
+    if (!isUiContextCurrent(sourceToken, { checkProject: false }) || loadGeneration !== sourceToken.loadGeneration) return;
     if (loadController.signal.aborted) {
+      catalogState = 'cancelled';
       setPhase('select');
       renderFilteredList();
       setStatus('Загрузка списка отменена.');
@@ -1133,6 +1291,7 @@ export function installFigmaBatchExport({
     }
     if (listFailed) {
       projects = [];
+      catalogState = 'error';
       setPhase('select');
       renderFilteredList();
       return;
@@ -1154,7 +1313,8 @@ export function installFigmaBatchExport({
     if (projectSelect.value) {
       await loadProjectDocuments(projectSelect.value, { refresh, sourceToken });
     } else {
-      projectDocs = [];
+      clearCatalogState();
+      catalogState = 'idle';
       setPhase('select');
       renderFilteredList();
       setStatus(sourceToken.sourceKind === 'cloud'
@@ -1165,18 +1325,23 @@ export function installFigmaBatchExport({
 
   function dismiss() {
     if (!session) return;
+    const closingSession = session;
     dialogGeneration++;
     sourceGeneration++;
     projectGeneration++;
+    loadGeneration++;
+    runGeneration++;
     reportOpGeneration++;
-    session.loadController?.abort();
-    session.runController?.abort();
-    session.controller.abort();
+    detachAndAbortLoadController(closingSession);
+    detachAndAbortRunController(closingSession);
+    closingSession.controller.abort();
     session = null;
     detachCloudAbortListener();
     cloudBinding = null;
     releaseMemoryBuffers();
     deferredDocIds = [];
+    clearCatalogState();
+    catalogState = 'idle';
     onActiveChange(false);
     if (dialog.open) dialog.close();
   }
@@ -1193,11 +1358,15 @@ export function installFigmaBatchExport({
     dialogGeneration++;
     sourceGeneration++;
     projectGeneration++;
+    loadGeneration++;
+    runGeneration++;
     reportOpGeneration++;
     session = { controller: new AbortController(), loadController: null, runController: null, phase: 'loading' };
     onActiveChange(true);
     releaseMemoryBuffers();
     deferredDocIds = [];
+    clearCatalogState();
+    catalogState = 'idle';
     reportStatusEl.textContent = '';
 
     const hasCloudContext = Boolean(captureCloudBinding(resolveCloudSync()));
@@ -1220,10 +1389,15 @@ export function installFigmaBatchExport({
     }
   };
   projectSelect.onchange = () => {
+    loadGeneration++;
     projectGeneration++;
+    runGeneration++;
     reportOpGeneration++;
+    detachAndAbortLoadController(session);
+    detachAndAbortRunController(session);
     releaseMemoryBuffers();
     deferredDocIds = [];
+    clearCatalogState();
     if (session) void loadProjectDocuments(projectSelect.value);
   };
   for (const ctrl of [modeSelect, dateFieldSelect, presetSelect, fromDateInput, toDateInput, includeCardsCheck, includeTemplatesCheck, includeUndatedCheck]) {
@@ -1232,23 +1406,27 @@ export function installFigmaBatchExport({
   searchInput.oninput = () => renderFilteredList();
 
   selectVisibleBtn.onclick = () => {
+    if (!isCatalogReadyForCurrentProject()) return;
     for (const doc of visibleItems) {
       if (doc.validStructure) selectedIds.add(doc.documentId);
     }
     renderFilteredList();
   };
   selectAllProjectBtn.onclick = () => {
+    if (!isCatalogReadyForCurrentProject()) return;
     for (const doc of projectDocs) {
       if (doc.validStructure) selectedIds.add(doc.documentId);
     }
     renderFilteredList();
   };
   clearSelectionBtn.onclick = () => {
+    if (!isCatalogReadyForCurrentProject()) return;
     selectedIds.clear();
     renderFilteredList();
   };
 
   uploadReportBtn.onclick = () => {
+    if (!isCatalogReadyForCurrentProject()) return;
     reportInput.value = '';
     reportInput.click();
   };
@@ -1258,6 +1436,7 @@ export function installFigmaBatchExport({
     if (file) void handleReportFile(file);
   };
   retryUnconfirmedBtn.onclick = () => {
+    if (!isCatalogReadyForCurrentProject()) return;
     const unconfirmed = lastRetryIds.length
       ? lastRetryIds
       : getUnconfirmedDocumentIds(history, projectSelect.value);
@@ -1271,21 +1450,56 @@ export function installFigmaBatchExport({
 
   runBtn.onclick = () => void startBatchExport();
   backToSelectBtn.onclick = () => {
+    if (!session) return;
+    runGeneration++;
+    reportOpGeneration++;
+    detachAndAbortRunController(session);
     releaseMemoryBuffers();
     setPhase('select');
     setStatus('Измените набор документов или исправьте ошибки перед повторной сборкой.');
   };
   continueReadyBtn.onclick = () => {
-    if (!pendingPartial) return;
+    if (!session || session.phase !== 'partial-confirm' || !pendingPartial) return;
     const { project, prep, token } = pendingPartial;
     pendingPartial = null;
-    if (!isUiContextCurrent(token, { checkProject: true })) {
+    if (!isUiContextCurrent(token, { checkProject: true }) || token.runGeneration !== runGeneration) {
       releasePreparedItems(prep.readyItems);
       return;
     }
-    void finalizeParts(token, project, prep.readyItems, prep.failedItems.length, prep.deferredItems, prep.memoryBudgetBytes);
+    const opSession = session;
+    runGeneration++;
+    reportOpGeneration++;
+    detachAndAbortRunController(opSession);
+    const finalizeController = new AbortController();
+    const onParentAbort = () => finalizeController.abort();
+    opSession.controller.signal.addEventListener('abort', onParentAbort, { once: true });
+    opSession.runController = finalizeController;
+    const finalizeToken = captureUiContext({
+      projectId: project.id,
+      runGen: runGeneration,
+      runController: finalizeController,
+    });
+    void (async () => {
+      try {
+        await finalizeParts(
+          finalizeToken,
+          project,
+          prep.readyItems,
+          prep.failedItems.length,
+          prep.deferredItems,
+          prep.memoryBudgetBytes,
+        );
+      } finally {
+        opSession.controller.signal.removeEventListener('abort', onParentAbort);
+        if (session === opSession && session.runController === finalizeController) session.runController = null;
+      }
+    })();
   };
   continueDeferredBtn.onclick = () => {
+    if (!session) return;
+    runGeneration++;
+    reportOpGeneration++;
+    detachAndAbortRunController(session);
     const nextIds = [...deferredDocIds];
     releaseMemoryBuffers();
     deferredDocIds = [];
@@ -1298,6 +1512,10 @@ export function installFigmaBatchExport({
     setStatus(`Выбрана следующая группа документов (${selectedIds.size}). Нажмите «Сформировать пакет».`);
   };
   newRunBtn.onclick = () => {
+    if (!session) return;
+    runGeneration++;
+    reportOpGeneration++;
+    detachAndAbortRunController(session);
     releaseMemoryBuffers();
     deferredDocIds = [];
     setPhase('select');
@@ -1307,13 +1525,15 @@ export function installFigmaBatchExport({
   closeBtn.onclick = dismiss;
   cancelBtn.onclick = () => {
     if (session?.phase === 'preparing') {
-      session.runController?.abort();
+      cancelActiveRun('Подготовка пакетного экспорта отменена. Архив не сформирован.');
+      return;
+    }
+    if (session?.phase === 'finalizing') {
+      cancelActiveRun('Сборка пакетного экспорта отменена. Архив не сформирован.');
       return;
     }
     if (session?.phase === 'loading') {
-      session.loadController?.abort();
-      setPhase('select');
-      setStatus('Загрузка списка отменена.');
+      cancelLoading();
       return;
     }
     dismiss();
@@ -1321,7 +1541,15 @@ export function installFigmaBatchExport({
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
     if (session?.phase === 'preparing') {
-      session.runController?.abort();
+      cancelActiveRun('Подготовка пакетного экспорта отменена. Архив не сформирован.');
+      return;
+    }
+    if (session?.phase === 'finalizing') {
+      cancelActiveRun('Сборка пакетного экспорта отменена. Архив не сформирован.');
+      return;
+    }
+    if (session?.phase === 'loading') {
+      cancelLoading();
       return;
     }
     dismiss();

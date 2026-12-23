@@ -3127,6 +3127,11 @@ html,body{background:#1e1f27!important;}
 }
 #googleDriveDialog.drive-library-access .backup-content{flex:0 1 auto;padding-bottom:22px}
 #googleDriveDialog.drive-library-access #driveAccounts article{background:#33313f;border:1px solid #50495f;padding:14px;border-radius:12px;margin-top:12px}
+.drive-prewarm-row,.ws-prewarm-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:10px;padding:8px 10px;border:1px solid #50495f;border-radius:10px;background:#2f2c3a;font-size:12px;line-height:1.35;max-width:100%;box-sizing:border-box}
+.drive-prewarm-row[hidden],.ws-prewarm-row[hidden]{display:none}
+.drive-prewarm-row label,.ws-prewarm-row label{display:flex;align-items:flex-start;gap:8px;flex:1 1 200px;min-width:0;cursor:pointer;overflow-wrap:anywhere}
+.drive-prewarm-row span,.ws-prewarm-row span{color:var(--muted,#cdc8dc);flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
+.drive-prewarm-row button,.ws-prewarm-row button{flex:0 0 auto;min-height:36px;padding:4px 10px;font-size:12px}
 #googleDriveDialog.drive-library-access .backup-actions:has(>button[hidden]:first-child+button[hidden]){display:none}
 @media(max-width:760px){
  .unified .ws-name-actions{display:flex;gap:5px;margin:4px 0}

@@ -345,7 +345,7 @@ export function storageSettings({settings,host,sync,multi,editor,operations,upda
   document.addEventListener('karto-screen-change',()=>queueMicrotask(refresh));
   document.addEventListener('karto-workspace-ready',schedule,{once:true});
   window.addEventListener('online',schedule);
-  return {schedule,changed(){
+  return {schedule,isRunning:()=>running,changed(){
     if (context!==sync.context || epoch!==sync.context?.connectionEpoch || synced!==sync.context?.syncedEpoch) {
       epoch = sync.context?.connectionEpoch;
       synced = sync.context?.syncedEpoch;

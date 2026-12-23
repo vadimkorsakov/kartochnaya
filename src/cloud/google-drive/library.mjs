@@ -32,7 +32,17 @@ export function createCloudLibrary({ db, manager, accountId, signal, limits = DE
     return view.status === 'connected' && view.accountId === accountId && view.clientId === clientId;
   }
   function remote(action, cancel) {
-    if (!connected()) throw offline();
+    if (!connected()) {
+      const status = account.session.view().status;
+      const isOffline = globalThis.navigator?.onLine === false || status === 'offline';
+      const code = isOffline ? 'offline' : status === 'expired' ? 'auth_expired' : 'auth_required';
+      const text = isOffline
+        ? 'Нет интернета. Локальные проекты и ZIP доступны.'
+        : status === 'expired'
+          ? 'Срок доступа истёк. Подключи Google Drive повторно.'
+          : 'Нужны интернет и подключение к Google Drive.';
+      throw Object.assign(Error(text), { code, userMessage: true });
+    }
     return account.session.withDriveOperation(action, { signal: cancel && signal ? AbortSignal.any([signal,cancel]) : cancel || signal });
   }
   async function request(store, mode, action) {

@@ -1,4 +1,5 @@
 import { storageSettings } from './storage-settings.mjs';
+import { formatRemainingAccess } from './session.mjs';
 import { installBatchActions } from './batch-actions.mjs';
 import { workspaceSync } from './workspace-sync.mjs';
 import { unpublished, discardableUpload, browse, labels } from './unified-model.mjs';
@@ -119,11 +120,15 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   });
   const settings = node('section',null,'home-tool-card ws-settings');
   settings.innerHTML = '<h2>Хранение документов</h2><p role="status"></p><div class="ws-account"><select id="workspaceAccount" aria-label="Аккаунт для документов"></select></div>'+
+    '<div class="ws-prewarm-row" id="workspaceGisPrewarmRow" hidden><label><input id="workspacePrewarmGis" type="checkbox"> Заранее подготавливать вход Google (один клик без фонового входа)</label><span id="workspaceGisStatus" role="status" aria-live="polite"></span><button type="button" class="btn btn-outline" id="workspaceGisRetry" hidden>Повторить</button></div>'+
     '<label><input id="workspaceAuto" type="checkbox"> Сохранять новые документы в Google Drive</label>'+
     '<label><input id="workspaceAutoResources" type="checkbox"> Сохранять новые ресурсы проектов в Google Drive</label>'+
     '<p>Сначала сохраняем на устройстве. Уже созданные документы и ресурсы можно подключить в библиотеке. Изменения синхронизируются между устройствами; при расхождении версий можно сравнить варианты.</p>';
   $('#homeSettingsContent').before(settings);
   const account = $('#workspaceAccount'), auto = $('#workspaceAuto'), autoResources = $('#workspaceAutoResources');
+  const gisPrewarmRow = $('#workspaceGisPrewarmRow'), gisPrewarm = $('#workspacePrewarmGis'), gisStatus = $('#workspaceGisStatus'), gisRetry = $('#workspaceGisRetry');
+  gisPrewarm.onchange = () => { void manager.setGisPrewarm?.(gisPrewarm.checked); };
+  gisRetry.onclick = () => { void manager.retryGisPrewarm?.(); };
   const access = button('user','Подключить Google Drive',() => {
     const before = new Set(manager.list().filter(a => a.session.view().status === 'connected'));
     manage(access,() => {
@@ -182,19 +187,29 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   const feedbackKey = p => (p?.projectId || '')+':'+(p?.ticket || '');
   function status(rows) {
     const ctx = sync.context;
-    const {authorization,targetId} = manager.view();
+    const {authorization,targetId,authNotice,gis,clientId} = manager.view();
+    const supported = location.protocol === 'https:' || (location.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname));
     const auth = ctx && targetId === ctx.accountId && authorization;
+    const sessionView = ctx?.account.session.view();
     const permission = ctx?.connectionCode === 'insufficient_permissions';
-    const expired = ctx?.account.session.view().status === 'expired';
+    const expired = sessionView?.status === 'expired';
+    const expiringSoon = !!(ctx && navigator.onLine && sync.online && sessionView?.expiringSoon);
+    const remText = formatRemainingAccess(sessionView?.remainingMs);
+    const authActivationLost = !!(auth && auth.activationLost);
+    const blocked = !!(ctx && manager.handoverBlocked?.(ctx.accountId));
     const text = !ctx ? 'Локальный режим' : !navigator.onLine ? 'Нет интернета' :
       auth?.busy ? 'Восстанавливаем подключение…' : expired ? 'Срок доступа истёк' :
-      !sync.online ? 'Нужен вход в Google' : permission ? 'Недостаточно разрешений' : ctx.loading ? 'Синхронизация…' : ctx.connectionError ? 'Drive недоступен' : 'Drive подключён';
+      !sync.online ? 'Нужен вход в Google' : permission ? 'Недостаточно разрешений' : ctx.loading ? 'Синхронизация…' : ctx.connectionError ? 'Drive недоступен' : expiringSoon ? 'Доступ истечёт через '+remText : 'Drive подключён';
     const pending = rows.filter(r => r.pending).length, issues = rows.filter(r => r.attention).length;
     const summary = text+(ctx ? ' · '+ctx.account.name : '')+(pending ? ' · Ждут отправки — '+pending : '')+
       (issues ? ' · Требуют внимания — '+issues : '');
     side.replaceChildren(node('span',null,'home-state-dot'),document.createTextNode(' '+text),
       node('small',ctx ? ctx.account.name : 'Документы остаются на устройстве. Делай резервные копии важных проектов.'));
     settings.querySelector('[role=status]').textContent = summary+(ctx?.warning ? '. '+ctx.warning : '');
+    gisPrewarmRow.hidden = !clientId || !supported;
+    gisPrewarm.checked = !!gis?.enabled;
+    gisStatus.textContent = gis?.enabled ? (gis.message || '') : '';
+    gisRetry.hidden = !(gis?.enabled && gis.status === 'error');
     account.replaceChildren(new Option('Только на устройстве',''));
     for (const a of distinguish(manager.list(),'name'))
       account.add(new Option(a.name+(a.position ? ' · '+a.position : ''),a.id));
@@ -214,10 +229,12 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     shortcut.title = summary+' · Настройки хранения';
     shortcut.setAttribute('aria-label',shortcut.title);
     const needsReconnect = !!(ctx && navigator.onLine && (!sync.online || permission));
-    quickReconnect.hidden = !needsReconnect;
-    quickReconnect.disabled = !!authorization?.busy || !!ctx?.account.operation;
-    quickReconnect.querySelector('span').textContent = auth?.busy ? 'Подключаем…' : 'Переподключить';
-    quickReconnect.title = ctx ? (expired ? 'Срок доступа истёк · ' : 'Подключить · ') + ctx.account.name : 'Переподключить Google Drive';
+    quickReconnect.hidden = !(needsReconnect || expiringSoon);
+    quickReconnect.disabled = !!authorization?.busy || !!ctx?.account.operation || blocked;
+    quickReconnect.querySelector('span').textContent = auth?.busy ? 'Подключаем…' :
+      authActivationLost ? 'Открыть Google' :
+      expiringSoon && !needsReconnect ? 'Обновить доступ' : 'Переподключить';
+    quickReconnect.title = ctx ? (expired ? 'Срок доступа истёк · ' : expiringSoon && !needsReconnect ? 'Доступ истечёт через '+remText+' · ' : 'Подключить · ') + ctx.account.name : 'Переподключить Google Drive';
     quickReconnect.setAttribute('aria-label',quickReconnect.title);
     reload.hidden = !sync.online;
     reload.disabled = !!ctx?.loading;
@@ -228,10 +245,11 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     const lastErr = rawErr && !(sync.online && ['auth_expired','auth_required','offline','network_error'].includes(rawErr.code))
       ? rawErr : null;
     if (unfinished && rawErr && !lastErr) removalFeedback.delete(feedbackKey(unfinished));
-    const authMessage = navigator.onLine && auth && (auth.busy || auth.status === 'error') && auth.message;
+    const authMessage = navigator.onLine && auth && (auth.busy || auth.status === 'error' || auth.activationLost) && auth.message;
+    const expiringMessage = expiringSoon && !needsReconnect ? 'Доступ к Google Drive ('+ctx.account.name+') истечёт через '+remText+'.' : '';
     const message = removing ? 'Проверяем данные и выполняем удаление…' :
       unfinished ? ('Удаление «'+unfinished.title+'» не завершено. '+(lastErr?.detail || 'Локальные данные сохранены.')) :
-      [authMessage,ctx?.warning].filter(Boolean).join(' ') || (!navigator.onLine ? 'Нет сети. Можно работать с документами на устройстве.' :
+      [authMessage,authNotice,ctx?.warning,expiringMessage].filter(Boolean).join(' ') || (!navigator.onLine ? 'Нет сети. Можно работать с документами на устройстве.' :
       ctx && !sync.online ? 'Подключи Google Drive для синхронизации.' : ctx?.loading ? 'Обновляем список…' : '');
     notice.hidden = !message;
     if (message) {
@@ -245,9 +263,11 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
           notice.append(button('refresh','Продолжить удаление',() => remove({...unfinished,resume:unfinished})));
         }
       }
-      if (ctx && navigator.onLine && (!sync.online || permission)) {
-        const retry = button('user','Восстановить подключение',() => reconnect(ctx));
-        retry.disabled = !!authorization?.busy || !!ctx.account.operation;
+      if (ctx && navigator.onLine && (needsReconnect || expiringSoon)) {
+        const retryLabel = authActivationLost ? 'Открыть окно Google' :
+          expiringSoon && !needsReconnect ? 'Обновить доступ' : 'Восстановить подключение';
+        const retry = button('user',retryLabel,() => reconnect(ctx));
+        retry.disabled = !!authorization?.busy || !!ctx.account.operation || blocked;
         notice.append(retry);
       }
     }
@@ -291,6 +311,19 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   host.resourcesUI = resModule.resourcesUI;
   host.fontsUI = resModule.fontsUI;
   host.preflightBackup = resModule.preflightBackup;
+  let workspaceReplaceActive = false;
+  manager.addHandoverGuard?.((accountId, { mode = 'reconnect' } = {}) => {
+    if (workspaceReplaceActive && mode === 'reconnect') return 'Подготовлена замена рабочего пространства.';
+    if (editor.hasActiveTransfer?.(accountId)) return 'Выполняется отправка документа из редактора.';
+    if (sync.context?.accountId === accountId) {
+      const opErr = sync.activeOperationError?.();
+      if (opErr) return opErr;
+      if (removing) return 'Выполняется удаление в Google Drive.';
+      if (operations.size > 0) return 'Выполняется операция с документом Google Drive.';
+      if (storage.isRunning?.()) return 'Выполняется очистка кэша устройства.';
+    }
+    return null;
+  });
   host.prepareWorkspaceReplace = async () => {
     if (editor.has()) throw Error('Закрой вкладки Google Drive перед заменой рабочего пространства.');
     const mgrView = manager.view();
@@ -321,6 +354,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     });
     const initialProof = snapshotProof();
     const resumeSync = sync.freezeForReplace?.() || (() => {});
+    workspaceReplaceActive = true;
     return {
       check() {
         if (editor.has()) throw Error('Открыта вкладка Google Drive. Подготовь замену заново.');
@@ -335,11 +369,13 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
         }
       },
       async release() {
+        workspaceReplaceActive = false;
         try { resumeSync(); } finally { if (releaseCacheLock) await releaseCacheLock(); }
       },
     };
   };
   host.stopCloudForReplace = () => {
+    workspaceReplaceActive = false;
     sync.stopForReplace?.();
     manager.close();
   };

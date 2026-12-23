@@ -419,8 +419,6 @@ test('C3.1: account change clears the catalog, selection, report and thumbnails'
   await page.route('https://www.googleapis.com/drive/v3/about?*',route=>
     route.fulfill({json:{user:{permissionId:'second-user',displayName:'Другой аккаунт'}}}));
   await page.click('#driveAdd');
-  await expect(page.locator('#driveConnect')).toHaveText('Подключить Google Drive');
-  await page.click('#driveConnect');
   await expect(page.locator('#driveAccounts')).toContainText('Другой аккаунт');
   drive.files.clear();
   await page.click('#googleDriveDialog [data-backup-close]');
@@ -1449,8 +1447,6 @@ test('C4.1: switching accounts isolates the catalog and auto setting, explicit d
   a.identity = {permissionId:'b-user',displayName:'Другой аккаунт'};
   await page.click('#workspaceManage');
   await page.click('#driveAdd');
-  await expect(page.locator('#driveConnect')).toHaveText('Подключить Google Drive');
-  await page.click('#driveConnect');
   await expect(page.locator('#driveAccounts')).toContainText('Другой аккаунт');
   await page.click('#googleDriveDialog [data-backup-close]');
   await expect(page.locator('#workspaceAccount')).toHaveValue('c3-user');

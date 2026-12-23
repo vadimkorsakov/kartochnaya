@@ -64,7 +64,7 @@ test('Drive: expiry, explicit reconnect and Client ID change reset', async ({ pa
   await page.clock.install(); const seen = await mock(page, { expires: 5 }); await home(page); await configure(page); await connect(page);
   await expect(page.locator('#driveAccounts')).toContainText('Подключён');
   await page.clock.fastForward(5001); await expect(page.locator('#driveAccounts')).toContainText('Срок доступа истёк'); expect(seen.drive).toBe(1);
-  await page.locator('#driveAccounts button').filter({hasText: /^Подключить$/}).click(); await page.locator('#driveConnect').click(); await expect(page.locator('#driveAccounts')).toContainText('Подключён'); expect(seen.drive).toBe(2);
+  await page.locator('#driveAccounts button').filter({hasText: /^Подключить$/}).click(); await expect(page.locator('#driveAccounts')).toContainText('Подключён'); expect(seen.drive).toBe(2);
   await configure(page, 'other.apps.googleusercontent.com'); await expect(page.locator('#driveAccounts')).toContainText('Требуется подключение');
   await expect(page.locator('#driveAdd')).toBeEnabled();
 });
@@ -252,8 +252,8 @@ test('Drive accounts: three rows, shared ZIP, partial failure, isolated lists/do
   await home(page); await configure(page);
   const rows = page.locator('#driveAccounts article');
   const row = id => rows.filter({ has: page.locator('label', { hasText: 'Google ' + id }) });
-  for (chosen of ['A', 'B', 'C']) { await page.evaluate(id => { window.__pick = id; }, chosen); await connect(page); await expect(row(chosen)).toContainText('Подключён'); }
-  await page.evaluate(() => { window.__pick = 'A'; }); await connect(page); await expect(rows).toHaveCount(3);
+  for (chosen of ['A', 'B', 'C']) { await page.evaluate(id => { window.__pick = id; }, chosen); if (chosen === 'A') await connect(page); else await page.locator('#driveAdd').click(); await expect(row(chosen)).toContainText('Подключён'); }
+  await page.evaluate(() => { window.__pick = 'A'; }); await page.locator('#driveAdd').click(); await expect(rows).toHaveCount(3);
   await page.locator('#driveCreateTab').click();
   for (const id of ['A', 'B', 'C']) {
     if (id === 'C') await page.getByRole('navigation', { name: 'Google-аккаунты', exact: true }).getByRole('button', { name: 'Следующая страница' }).click();

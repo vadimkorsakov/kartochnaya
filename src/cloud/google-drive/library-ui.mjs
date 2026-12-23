@@ -1,4 +1,5 @@
 import { installWorkspace } from './workspace-ui.mjs';
+import { formatRemainingAccess } from './session.mjs';
 import { installDriveEditor } from './editor-session.mjs';
 import { modal } from '../../backup/dialog.mjs';
 import { nativeFilename, PACKAGE_MIME } from '../package.mjs';
@@ -7,7 +8,7 @@ import { gallery } from './library-gallery.mjs';
 import { workspace, node, icon, choice, when, kind, problem, unavailable, label, distinguish, number } from './library-view.mjs';
 import { advice, copyReport, showReport } from './library-feedback.mjs';
 
-export function installLibrary({ manager, host, manage, download }) {
+export function installLibrary({ manager, host, manage, download, refreshUi = () => {} }) {
   const opener = node('button','Перенести документы','btn btn-outline');
   opener.insertAdjacentHTML('afterbegin',icon('cloud'));
   opener.id = 'cloudLibraryOpen';
@@ -24,10 +25,17 @@ export function installLibrary({ manager, host, manage, download }) {
   const panel = ui('Panel').querySelector('div');
   const reports = new Map();
   let context, task, accountId, pickerKey, screen, previous, localProject, fromDevice;
+  manager.addHandoverGuard?.(id => (context?.account.id === id && task) ? 'Выполняется операция переноса документов Google Drive.' : null);
   const docs = gallery({ui,root,host,inspect,upload:() => switchMode(true),clearNotice:() => {
     if (!task) message('');
   }});
   const editor = installDriveEditor({manager,host,manage,
+    onTransferChange: () => {
+      refreshUi();
+      controls();
+      if (host.home?.()) host.render?.();
+      else host.refreshStatus?.();
+    },
     back(id,project) {
       shell.open(opener);
       if (dialog.open) bind(id,project);
@@ -156,19 +164,31 @@ export function installLibrary({ manager, host, manage, download }) {
     ui('From').disabled = busy;
     ui('Upload').disabled = ui('Browse').disabled = writing || (busy && !context.ready);
     if (!context) return;
-    const status = context.account.session.view().status;
+    const sessionView = context.account.session.view();
+    const status = sessionView.status;
+    const expiringSoon = !!(online && sessionView.expiringSoon);
+    const remText = formatRemainingAccess(sessionView.remainingMs);
     const session = ui('Session');
-    session.hidden = online || screen === 'New';
+    session.hidden = (online && !expiringSoon) || screen === 'New';
     ui('Account').classList.toggle('cl-online',online);
+    const {authorization,targetId,authNotice} = manager.view();
+    const blocked = !!manager.handoverBlocked?.(accountId);
+    const authActivationLost = !!(targetId === accountId && authorization?.activationLost);
     if (!online) {
       session.textContent = (!navigator.onLine || status === 'offline' ? 'Нет интернета.' :
         status === 'expired' ? 'Срок доступа истёк.' : 'Требуется вход в Google Drive.')+
         ' Доступны только сохранённые данные. ';
-      const reconnect = node('button','Подключить Google Drive');
-      const {authorization,targetId} = manager.view();
+      const reconnect = node('button', authActivationLost ? 'Открыть окно Google' : 'Подключить Google Drive');
       if (targetId === accountId && authorization) session.textContent = authorization.message+' ';
+      else if (authNotice) session.textContent += authNotice + ' ';
       reconnect.onclick = () => void manager.reconnect(accountId).catch(error => message(error.message,true));
-      reconnect.disabled = writing || !navigator.onLine || !!authorization?.busy || !!context.account.operation;
+      reconnect.disabled = writing || !navigator.onLine || !!authorization?.busy || !!context.account.operation || blocked;
+      session.append(reconnect);
+    } else if (expiringSoon) {
+      session.textContent = (authActivationLost ? authorization.message : authNotice || ('Срок доступа Google Drive истечёт через '+remText+'.'))+' ';
+      const reconnect = node('button', authActivationLost ? 'Открыть окно Google' : 'Обновить доступ');
+      reconnect.onclick = () => void manager.reconnect(accountId).catch(error => message(error.message,true));
+      reconnect.disabled = writing || !navigator.onLine || !!authorization?.busy || !!context.account.operation || blocked;
       session.append(reconnect);
     }
     if (!context.project) return;

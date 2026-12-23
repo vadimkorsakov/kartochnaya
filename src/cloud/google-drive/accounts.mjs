@@ -1,19 +1,43 @@
 import { documentDriveEndpoint } from './transport.mjs';
 import { createDriveSession, CLIENT_ID_KEY, validClientId } from './session.mjs';
 import { createDriveClient, prepareDriveBackup } from './client.mjs';
+import { loadGoogleIdentity, peekGoogleIdentity } from './gis.mjs';
 export const ACCOUNTS_KEY = 'kartochnaya-cloud-accounts-v1';
+export const GIS_PREWARM_KEY = 'kartochnaya-google-drive-gis-prewarm-v1';
 const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id);
 
 // Drive permissionId is not an OpenID subject. Only use the email from a
 // verified about.user response as a hint, never as proof of the identity.
 const emailHint = value => typeof value === 'string' && value.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(value) ? value : undefined;
 
+const defaultSupported = () => typeof location === 'undefined'
+  ? true
+  : location.protocol === 'https:' || (location.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname));
+
 // Durable metadata only. Each runtime record owns its client, session and operation.
-export function createDriveAccounts({ storage, sessionFactory = createDriveSession, clientFactory = createDriveClient, prepareBackup = prepareDriveBackup, changed = () => {} } = {}) {
+export function createDriveAccounts({
+  storage,
+  sessionFactory = createDriveSession,
+  clientFactory = createDriveClient,
+  prepareBackup = prepareDriveBackup,
+  changed = () => {},
+  gisLoader = loadGoogleIdentity,
+  peekGis = gisLoader === loadGoogleIdentity ? peekGoogleIdentity : () => null,
+  hasUserActivation = () => !!globalThis.navigator?.userActivation?.isActive,
+  online = () => globalThis.navigator?.onLine !== false,
+  supported = defaultSupported,
+} = {}) {
   const accounts = new Map();
-  let clientId = '', candidate = null, targetId = null, batch = false, message = '';
+  const handoverGuards = new Set();
+  let clientId = '', candidate = null, targetId = null, candidateMode = 'authorize', batch = false, message = '', authNotice = '', activationLost = false;
   let archive = null, archiveVersion = 0, invalidationMessage = '';
+  let gisPrewarmEnabled = false, cachedOAuth = null, gisGeneration = 0, gisAbort = null, gisPromise = null;
+  let gisState = { status: 'idle', message: '' };
   const staleArchive = () => Error('Сеанс исходного Google-аккаунта или выбранный ZIP изменился. Скачай и проверь архив заново.');
+  const readGisPrewarmPref = () => {
+    try { return storage.getItem(GIS_PREWARM_KEY) === '1'; } catch { return false; }
+  };
+  const readyOAuthForSync = () => cachedOAuth || peekGis() || null;
   function clearArchive(reason = staleArchive()) {
     archiveVersion++;
     const previous = archive; archive = null;
@@ -33,6 +57,118 @@ export function createDriveAccounts({ storage, sessionFactory = createDriveSessi
     if (archive) { try { checkArchive(); } catch (error) { clearArchive(error); } }
     changed();
   };
+  function handoverBlocker(id, { includeArchive = false, mode = 'reconnect' } = {}) {
+    if (batch) return 'Выполняется создание общей облачной копии.';
+    const a = id ? accounts.get(id) : null;
+    if (a?.operation) return 'Выполняется операция аккаунта Google Drive.';
+    if (includeArchive && archive && ((a && archive.account === a) || archive.transferred)) {
+      return 'Заверши или отмени работу с проверенным ZIP-архивом.';
+    }
+    for (const guard of handoverGuards) {
+      const reason = guard(id, { mode });
+      if (reason) return reason;
+    }
+    return null;
+  }
+  function addHandoverGuard(fn) {
+    if (typeof fn !== 'function') return () => {};
+    handoverGuards.add(fn);
+    return () => { handoverGuards.delete(fn); };
+  }
+  function cancelGisPrewarm(resetStatus = true, { clearCache = false } = {}) {
+    gisGeneration++;
+    gisAbort?.abort();
+    gisAbort = null;
+    gisPromise = null;
+    if (clearCache) cachedOAuth = null;
+    if (resetStatus) {
+      const ready = cachedOAuth || (!clearCache ? peekGis() : null);
+      if (ready) {
+        cachedOAuth = ready;
+        gisState = { status: 'ready', message: 'Вход Google готов.' };
+      } else {
+        gisState = { status: 'idle', message: '' };
+      }
+    }
+  }
+  function prewarmGis() {
+    if (!gisPrewarmEnabled || !clientId) {
+      cancelGisPrewarm(true);
+      return Promise.resolve(false);
+    }
+    if (!supported()) {
+      cancelGisPrewarm(false);
+      gisState = { status: 'unsupported', message: 'Подготовка GIS недоступна в file://.' };
+      notify();
+      return Promise.resolve(false);
+    }
+    if (!online()) {
+      cancelGisPrewarm(false);
+      if (!cachedOAuth) gisState = { status: 'offline', message: 'Нет интернета. Подготовка входа выполнится при подключении к сети.' };
+      notify();
+      return Promise.resolve(!!cachedOAuth);
+    }
+    const ready = readyOAuthForSync();
+    if (ready) {
+      cachedOAuth = ready;
+      gisState = { status: 'ready', message: 'Вход Google готов.' };
+      notify();
+      return Promise.resolve(true);
+    }
+    if (gisPromise) return gisPromise;
+    const gen = ++gisGeneration;
+    const controller = new AbortController();
+    gisAbort = controller;
+    gisState = { status: 'preparing', message: 'Подготавливаем вход Google…' };
+    notify();
+    const run = Promise.resolve()
+      .then(() => gisLoader({ signal: controller.signal }))
+      .then(oauth => {
+        if (gen !== gisGeneration || !gisPrewarmEnabled || !clientId || !online() || !supported()) return false;
+        if (!oauth?.initTokenClient) throw new Error('gis_unavailable');
+        cachedOAuth = oauth;
+        gisAbort = null;
+        gisPromise = null;
+        gisState = { status: 'ready', message: 'Вход Google готов.' };
+        notify();
+        return true;
+      })
+      .catch(() => {
+        if (gen !== gisGeneration) return false;
+        gisAbort = null;
+        gisPromise = null;
+        gisState = {
+          status: online() ? 'error' : 'offline',
+          message: online()
+            ? 'Не удалось подготовить вход Google. Проверь интернет и блокировщики.'
+            : 'Нет интернета. Подготовка входа выполнится при подключении к сети.',
+        };
+        notify();
+        return false;
+      });
+    gisPromise = run;
+    return run;
+  }
+  function setGisPrewarm(enabled) {
+    const next = Boolean(enabled);
+    try {
+      if (next) storage.setItem(GIS_PREWARM_KEY, '1');
+      else storage.removeItem(GIS_PREWARM_KEY);
+    } catch {
+      gisState = { status: 'error', message: 'Не удалось сохранить настройку подготовки входа Google.' };
+      notify();
+      return Promise.resolve(false);
+    }
+    gisPrewarmEnabled = next;
+    if (next) return prewarmGis();
+    cancelGisPrewarm(true);
+    notify();
+    return Promise.resolve(false);
+  }
+  function retryGisPrewarm() {
+    cancelGisPrewarm(false);
+    return prewarmGis();
+  }
   // A single memory owner across all accounts. After handoff the lease retains
   // identity only; the local ZIP UI owns and releases the large buffer.
   async function downloadArchive(id, fileId, maxBytes) {
@@ -70,10 +206,18 @@ export function createDriveAccounts({ storage, sessionFactory = createDriveSessi
   function reload() {
     const value = storage.getItem(CLIENT_ID_KEY) || '';
     const nextClientId = validClientId(value) ? value : '';
+    const nextPrewarm = readGisPrewarmPref();
     const rows = JSON.parse(storage.getItem(ACCOUNTS_KEY) || '[]');
     if (!Array.isArray(rows)) throw Error('Некорректный реестр Google-аккаунтов.');
     cancelAuthorization();
-    if (nextClientId !== clientId) { for (const a of accounts.values()) disconnect(a.id); clientId = nextClientId; for (const a of accounts.values()) a.session.configure(clientId); }
+    authNotice = '';
+    const clientChanged = nextClientId !== clientId;
+    if (clientChanged) {
+      cancelGisPrewarm(true, { clearCache: true });
+      for (const a of accounts.values()) disconnect(a.id);
+      clientId = nextClientId;
+      for (const a of accounts.values()) a.session.configure(clientId);
+    }
     const ids = new Set();
     for (const row of rows) {
       if (row?.provider !== 'google-drive' || !validId(row.id) || typeof row.name !== 'string') continue;
@@ -82,68 +226,212 @@ export function createDriveAccounts({ storage, sessionFactory = createDriveSessi
       accounts.get(row.id).loginHint = row.clientId === clientId ? emailHint(row.loginHint) : undefined;
     }
     for (const id of accounts.keys()) if (!ids.has(id)) { disconnect(id); accounts.delete(id); }
+    const prewarmChanged = nextPrewarm !== gisPrewarmEnabled;
+    gisPrewarmEnabled = nextPrewarm;
+    if (gisPrewarmEnabled && clientId && (clientChanged || prewarmChanged || gisState.status === 'idle')) {
+      void prewarmGis();
+    } else if (!gisPrewarmEnabled) {
+      cancelGisPrewarm(true);
+    }
     notify();
   }
   function configure(value) {
     if (value && !validClientId(value)) throw Error('Некорректный Client ID.');
     if (value) storage.setItem(CLIENT_ID_KEY, value); else storage.removeItem(CLIENT_ID_KEY);
     cancelAuthorization();
+    authNotice = '';
+    cancelGisPrewarm(true, { clearCache: true });
     for (const a of accounts.values()) disconnect(a.id);
     clientId = value;
     for (const a of accounts.values()) { a.loginHint = undefined; a.session.configure(clientId); }
-    persist(); notify();
+    persist();
+    if (value && gisPrewarmEnabled) void prewarmGis();
+    notify();
   }
-  function cancelAuthorization() { const old = candidate; candidate = null; targetId = null; old?.disconnect(); }
+  function cancelAuthorization() {
+    const old = candidate;
+    candidate = null;
+    targetId = null;
+    candidateMode = 'authorize';
+    activationLost = false;
+    old?.disconnect();
+  }
+  function makeCandidate(id, { mode = 'authorize' } = {}) {
+    cancelAuthorization();
+    targetId = id;
+    candidateMode = mode;
+    const expectedClientId = clientId;
+    const expectedAccount = id ? accounts.get(id) : null;
+    const expectedSession = expectedAccount?.session || null;
+    let owner = null, pending;
+    pending = makeSession(id, () => {
+      if (owner && owner.session === pending && owner.session.view().status !== 'connected') { owner.client.reset(); owner.verified = null; }
+      if (candidate === pending && pending?.view().status === 'connected') {
+        if (clientId !== expectedClientId) {
+          cancelAuthorization();
+          notify();
+          return;
+        }
+        const session = candidate, view = session.view(), existing = accounts.get(view.accountId);
+        // Never resurrect a deleted account or overwrite a replaced session on targeted reconnect.
+        if (id !== null && (view.accountId !== id || !existing || existing !== expectedAccount || existing.session !== expectedSession)) {
+          cancelAuthorization();
+          notify();
+          return;
+        }
+        // Duplicate additions leave the existing live session and operations intact.
+        if (existing && !id && existing.session.view().status === 'connected') {
+          if (archive?.account === existing) clearArchive();
+          cancelAuthorization();
+          existing.result = 'Этот аккаунт уже подключён.';
+          notify();
+          return;
+        }
+        // Re-check unsafe handover state at completion (not only at click time).
+        const blocker = existing ? handoverBlocker(view.accountId, { includeArchive: mode === 'reconnect', mode }) : null;
+        if (existing && blocker) {
+          cancelAuthorization();
+          authNotice = 'Сеанс не обновлён: ' + blocker + ' Текущий доступ сохранён; повтори после завершения.';
+          notify();
+          return;
+        }
+        const a = existing || record(view.accountId, view.account);
+        const previous = a.session, previousName = a.name, previousHint = a.loginHint;
+        a.loginHint = emailHint(view.email);
+        a.name = view.account; a.session = session; accounts.set(a.id, a);
+        try { persist(); }
+        catch {
+          a.session = previous; a.name = previousName; a.loginHint = previousHint;
+          if (!existing) accounts.delete(a.id);
+          message = 'Не удалось сохранить список аккаунтов. Разреши локальное хранилище и подключи повторно.';
+          cancelAuthorization();
+          notify();
+          return;
+        }
+        owner = a;
+        candidate = null;
+        targetId = null;
+        candidateMode = 'authorize';
+        activationLost = false;
+        authNotice = '';
+        previous.disconnect();
+        a.client.reset();
+        a.verified = null;
+        a.result = '';
+      }
+      notify();
+    });
+    candidate = pending;
+    return pending;
+  }
   // A slow GIS script may outlive the click. Leave the same button ready
   // for another gesture instead of trying to open a background popup.
   async function reconnect(id) {
-    if (!id || candidate?.view().busy || accounts.get(id)?.operation) return;
-    const preparing = authorize(id);
+    if (!id || candidate?.view().busy) return;
+    message = '';
+    authNotice = '';
+    if (!accounts.has(id)) return;
+    const blocker = handoverBlocker(id, { includeArchive: true });
+    if (blocker) {
+      authNotice = 'Нельзя обновить сеанс сейчас: ' + blocker + ' Текущий доступ сохранён.';
+      notify();
+      return;
+    }
+    if (!candidate || targetId !== id || candidateMode !== 'reconnect') {
+      makeCandidate(id, { mode: 'reconnect' });
+    }
+    if (candidate.view().ready) {
+      activationLost = false;
+      candidate.connect();
+      return;
+    }
+    const readyOAuth = readyOAuthForSync();
+    if (readyOAuth && candidate.adoptPrepared?.(readyOAuth)) {
+      activationLost = false;
+      candidate.connect();
+      return;
+    }
     const pending = candidate;
+    const preparing = pending.prepare();
     if (!preparing) return;
     await preparing;
-    if (pending && pending === candidate && pending.view().status === 'disconnected' &&
-        pending.view().ready && globalThis.navigator?.userActivation?.isActive) pending.connect();
+    if (pending && pending === candidate && pending.view().status === 'disconnected' && pending.view().ready) {
+      const loaded = peekGis();
+      if (loaded) cachedOAuth = loaded;
+      if (!accounts.has(id)) {
+        cancelAuthorization();
+        notify();
+        return;
+      }
+      const postBlock = handoverBlocker(id, { includeArchive: true });
+      if (postBlock) {
+        cancelAuthorization();
+        authNotice = 'Нельзя обновить сеанс сейчас: ' + postBlock + ' Текущий доступ сохранён.';
+        notify();
+        return;
+      }
+      if (hasUserActivation()) {
+        activationLost = false;
+        pending.connect();
+      } else {
+        activationLost = true;
+        notify();
+      }
+    }
   }
   function authorize(id = null) {
     if (candidate?.view().busy) return;
     message = '';
+    authNotice = '';
     if (id && accounts.get(id)?.operation) throw Error('Дождись завершения операции аккаунта.');
     if (id && !accounts.has(id)) throw Error('Аккаунт удалён из списка.');
-    if (id && archive?.account === accounts.get(id)) clearArchive();
-    if (!candidate || targetId !== id) {
-      cancelAuthorization(); targetId = id;
-      let owner = null, pending;
-      pending = makeSession(id, () => {
-        if (owner && owner.session === pending && owner.session.view().status !== 'connected') { owner.client.reset(); owner.verified = null; }
-        if (candidate === pending && pending?.view().status === 'connected') {
-          const session = candidate, view = session.view(), existing = accounts.get(view.accountId);
-          // Duplicate additions leave the existing live session and operations intact.
-          if (existing && (existing.operation || !id && existing.session.view().status === 'connected')) {
-            if (archive?.account === existing) clearArchive();
-            cancelAuthorization();
-            if (!existing.operation) existing.result = 'Этот аккаунт уже подключён.';
-            notify();
-            return;
-          }
-          const a = existing || record(view.accountId, view.account);
-          const previous = a.session, previousName = a.name, previousHint = a.loginHint;
-          a.loginHint = emailHint(view.email);
-          a.name = view.account; a.session = session; accounts.set(a.id, a);
-          try { persist(); }
-          catch { a.session = previous; a.name = previousName; a.loginHint = previousHint; if (!existing) accounts.delete(a.id); message = 'Не удалось сохранить список аккаунтов. Разреши локальное хранилище и подключи повторно.'; cancelAuthorization(); notify(); return; }
-          owner = a; candidate = null; targetId = null; previous.disconnect(); a.client.reset(); a.verified = null; a.result = '';
-        }
-        notify();
-      });
-      candidate = pending;
+    if (id) {
+      const wsBlock = handoverBlocker(id, { includeArchive: false, mode: 'authorize' });
+      if (wsBlock) throw Error(wsBlock);
     }
-    if (candidate.view().ready) candidate.connect(); else return candidate.prepare();
+    if (id && archive?.account === accounts.get(id)) clearArchive();
+    if (!candidate || targetId !== id || candidateMode !== 'authorize') {
+      makeCandidate(id, { mode: 'authorize' });
+    }
+    if (candidate.view().ready) {
+      activationLost = false;
+      candidate.connect();
+      return;
+    }
+    if (gisPrewarmEnabled) {
+      const readyOAuth = readyOAuthForSync();
+      if (readyOAuth && candidate.adoptPrepared?.(readyOAuth)) {
+        activationLost = false;
+        candidate.connect();
+        return;
+      }
+      const pending = candidate;
+      const prep = pending.prepare();
+      if (!prep) return;
+      return prep.then(() => {
+        if (pending && pending === candidate && pending.view().status === 'disconnected' && pending.view().ready) {
+          const loaded = peekGis();
+          if (loaded) cachedOAuth = loaded;
+          if (id && !accounts.has(id)) { cancelAuthorization(); notify(); return; }
+          const postBlock = id ? handoverBlocker(id, { includeArchive: false, mode: 'authorize' }) : null;
+          if (postBlock) { cancelAuthorization(); authNotice = postBlock; notify(); return; }
+          if (hasUserActivation()) {
+            activationLost = false;
+            pending.connect();
+          } else {
+            activationLost = true;
+            notify();
+          }
+        }
+      });
+    }
+    return candidate.prepare();
   }
   function disconnect(id) {
     const a = accounts.get(id); if (!a) return;
     if (candidate && targetId === id) cancelAuthorization();
     if (archive?.account === a) clearArchive();
+    authNotice = '';
     a.operation?.abort(); a.session.disconnect(); a.client.reset(); a.verified = null; notify();
   }
   function remove(id) {
@@ -209,11 +497,52 @@ export function createDriveAccounts({ storage, sessionFactory = createDriveSessi
     } catch (error) { for (const { a } of reservations) a.result = 'Общий ZIP не создан: ' + error.message; throw error; }
     finally { backup = null; for (const { a } of reservations) a.operation = null; batch = false; notify(); }
   }
-  return { reserveUpload, clearArchive, checkArchive, downloadArchive, takeArchive, reload, configure, authorize, reconnect, cancelAuthorization, disconnect, remove, task, createCopies,
+  function authView() {
+    if (!candidate) return null;
+    const raw = candidate.view();
+    if (activationLost && raw.ready && raw.status === 'disconnected') {
+      return {
+        ...raw,
+        activationLost: true,
+        message: 'Вход Google готов. Нажми кнопку ещё раз, чтобы открыть окно Google.',
+      };
+    }
+    return raw;
+  }
+  return {
+    reserveUpload, clearArchive, checkArchive, downloadArchive, takeArchive,
+    reload, configure, authorize, reconnect, cancelAuthorization, disconnect, remove, task, createCopies,
+    addHandoverGuard, handoverBlocked: id => Boolean(handoverBlocker(id, { includeArchive: true })),
+    setGisPrewarm, prewarmGis, retryGisPrewarm,
     list: () => [...accounts.values()], get: id => accounts.get(id),
-    view: () => ({ clientId, batch, message: message || invalidationMessage, authorization: candidate?.view() || null, targetId }),
-    networkChanged() { candidate?.networkChanged(); for (const a of accounts.values()) a.session.networkChanged(); notify(); },
+    view: () => ({
+      clientId,
+      batch,
+      message: message || authNotice || invalidationMessage,
+      authNotice,
+      authorization: authView(),
+      targetId,
+      gis: {
+        enabled: gisPrewarmEnabled,
+        status: gisState.status,
+        message: gisState.message,
+        ready: gisState.status === 'ready' || Boolean(readyOAuthForSync()),
+      },
+    }),
+    networkChanged() {
+      candidate?.networkChanged();
+      for (const a of accounts.values()) a.session.networkChanged();
+      if (!online()) {
+        if (!cachedOAuth) {
+          cancelGisPrewarm(false);
+          if (gisPrewarmEnabled && clientId) gisState = { status: 'offline', message: 'Нет интернета. Подготовка входа выполнится при подключении к сети.' };
+        }
+      } else if (gisPrewarmEnabled && clientId && !cachedOAuth && gisState.status !== 'preparing') {
+        void prewarmGis();
+      }
+      notify();
+    },
     checkExpiry() { candidate?.checkExpiry(); for (const a of accounts.values()) a.session.checkExpiry(); },
-    close() { cancelAuthorization(); for (const a of accounts.values()) disconnect(a.id); },
+    close() { authNotice = ''; cancelGisPrewarm(true); cancelAuthorization(); for (const a of accounts.values()) disconnect(a.id); },
   };
 }

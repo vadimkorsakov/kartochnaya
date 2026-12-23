@@ -1,4 +1,5 @@
 import { signature } from './linked-local.mjs';
+import { formatRemainingAccess } from './session.mjs';
 import { keyFor } from './unified-model.mjs';
 import { createCloudLibrary } from './library.mjs';
 import { advice } from './library-feedback.mjs';
@@ -226,11 +227,16 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       const conflict = !!(state?.conflict || ctx?.conflicts.has(key) || row?.conflict);
       const hasUpdate = !!pendingUpdates.get(key) && !conflict;
       const issue = row?.titleError || ctx?.errors.get(key) || state?.error || changed;
-      const expired = ctx?.account.session.view().status === 'expired';
+      const sessionView = ctx?.account.session.view();
+      const expired = sessionView?.status === 'expired';
       const permission = ctx?.connectionCode === 'insufficient_permissions';
       const needsReconnect = !!(ctx && navigator.onLine && (!sync.online || permission));
-      const { authorization, targetId } = manager.view();
+      const expiringSoon = !!(ctx && navigator.onLine && sync.online && sessionView?.expiringSoon);
+      const remText = formatRemainingAccess(sessionView?.remainingMs);
+      const { authorization, targetId, authNotice } = manager.view();
       const authBusy = !!(ctx && targetId === ctx.accountId && authorization?.busy);
+      const authActivationLost = !!(ctx && targetId === ctx.accountId && authorization?.activationLost);
+      const blocked = !!(ctx && manager.handoverBlocked?.(ctx.accountId));
       const label = history ? 'Предпросмотр' : localError ? 'Ошибка записи на устройстве' :
         writing ? 'Сохранение…' : !navigator.onLine ? 'Нет интернета' :
         conflict ? 'Есть другая версия' : sending ? 'Отправка в облако…' :
@@ -247,17 +253,21 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         hasUpdate ? 'В Google Drive появилась более новая версия этого документа.' :
         issue ? 'Правки на устройстве. '+(row?.titleError || ctx.errors.get(key) || 'Проверь подключение к Drive.') :
         needsReconnect ? 'Сеанс Google Drive требует переподключения ('+ctx.account.name+').' :
+        expiringSoon ? 'Доступ к Google Drive ('+ctx.account.name+') истечёт через '+remText+'.' :
         linked && !row?.pending ? 'Сохранено на устройстве и в облаке.' :
         linked ? 'На устройстве сохранено. Ждём подтверждения Google Drive.' : 'Сохранено только на этом устройстве.';
       button.title = label+' · '+detail.textContent;
-      button.dataset.tone = localError ? 'danger' : issue || conflict || hasUpdate || !navigator.onLine || needsReconnect ? 'warn' : '';
+      button.dataset.tone = localError ? 'danger' : issue || conflict || hasUpdate || !navigator.onLine || needsReconnect || expiringSoon ? 'warn' : '';
       button.querySelector('svg').outerHTML = icon(linked ? 'cloud' : 'device');
       explanation.textContent = ctx ? 'Google Drive · '+ctx.account.name : 'Локальный режим';
-      warning.textContent = linked && ctx.warning || '';
+      warning.textContent = [linked && ctx.warning, authActivationLost ? authorization.message : '', authNotice].filter(Boolean).join(' ');
       warning.hidden = !warning.textContent;
-      quickReconnectBtn.hidden = history || !needsReconnect;
-      quickReconnectBtn.disabled = authBusy || !!ctx?.account.operation;
-      quickReconnectBtn.textContent = authBusy ? 'Подключаем…' : 'Переподключить ('+ctx?.account.name+')';
+      quickReconnectBtn.hidden = history || !(needsReconnect || expiringSoon);
+      quickReconnectBtn.disabled = authBusy || !!ctx?.account.operation || blocked;
+      quickReconnectBtn.textContent = authBusy ? 'Подключаем…' :
+        authActivationLost ? 'Открыть окно Google ('+ctx?.account.name+')' :
+        expiringSoon && !needsReconnect ? 'Обновить доступ ('+ctx?.account.name+')' :
+        'Переподключить ('+ctx?.account.name+')';
       resolveBtn.hidden = history || !conflict || !conflictOpener || !ctx;
       resolveBtn.classList.toggle('primary',!resolveBtn.hidden);
       updateBtn.hidden = history || !hasUpdate;
@@ -300,7 +310,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
     const opened = await work.open(row,signal);
     const data = host.storage.decorate(opened,row);
     const id = 'drive-'+crypto.randomUUID();
-    let resources, timer, transfer, error, closed = false, retry = false;
+    let resources, timer, transfer, error, authInterrupted = false, closed = false, retry = false;
     const warnings = new Set(data.warnings);
     let embedded = data.dependencies, updatingFrom;
     const docKey = keyFor(projectId,docId);
@@ -311,6 +321,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       const session = {
         id,key:JSON.stringify([clientId,accountId,projectId,docId]),docKey,projectId,docId,clientId,accountId,
         valid,connected,render,saveNow,close,
+        isTransferring:() => !!transfer,
         async pin(row,pinned,signal) {
           const state = await work.pin(row,pinned,signal);
           host.storage.publish(row,state,transfer);
@@ -330,8 +341,8 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         changed() {
           if (!valid()) { void host.close(id); return; }
           if (connected() && (!session.online || session.grant !== account.session)) {
-            const wasAuthError = error?.code === 'auth_expired' || error?.code === 'auth_required';
-            if (wasAuthError) error = null;
+            const wasAuthError = authInterrupted || error?.code === 'auth_expired' || error?.code === 'auth_required';
+            if (wasAuthError) { authInterrupted = false; error = null; }
             if (wasAuthError && work.state.dirty && !transfer && !work.state.conflict) void send();
             else schedule();
           }
@@ -448,14 +459,20 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         if (pendingUpdates.has(docKey) && syncRow && !syncRow.outdated) pendingUpdates.delete(docKey);
         const effectiveConflict = !!(conflict || syncRow?.conflict);
         const hasUpdate = !!pendingUpdates.get(docKey) && !effectiveConflict;
-        const expired = account.session.view().status === 'expired';
+        const sessionView = account.session.view();
+        const expired = sessionView.status === 'expired';
         const permission = host.storage?.context?.connectionCode === 'insufficient_permissions';
-        const needsReconnect = !!(navigator.onLine && (!connected() || permission));
-        const { authorization, targetId } = manager.view();
+        const isConnected = connected();
+        const needsReconnect = !!(navigator.onLine && (!isConnected || permission));
+        const expiringSoon = !!(navigator.onLine && isConnected && sessionView.expiringSoon);
+        const remText = formatRemainingAccess(sessionView.remainingMs);
+        const { authorization, targetId, authNotice } = manager.view();
         const authBusy = !!(targetId === accountId && authorization?.busy);
+        const authActivationLost = !!(targetId === accountId && authorization?.activationLost);
+        const blocked = !!manager.handoverBlocked?.(accountId);
         const label = session.localError ? 'Ошибка записи на устройстве' : session.writing ? 'Сохранение…' :
           effectiveConflict ? 'Есть другая версия' : !navigator.onLine ? 'Нет интернета' :
-          expired ? 'Переподключить Drive' : !connected() ? 'Войдите в Google' : transfer ? 'Отправка в облако…' :
+          expired ? 'Переподключить Drive' : !isConnected ? 'Войдите в Google' : transfer ? 'Отправка в облако…' :
           syncRow?.titleError ? 'Проверь название' : syncRow?.titleState?.pending ? 'Ожидает синхронизации' :
           error ? 'Не удалось отправить' : host.storage?.context?.connectionError ? 'Drive недоступен' : hasUpdate ? 'Доступна новая версия' :
           dirty || !work.fresh ? 'Сохранено на устройстве' : 'Сохранено в облаке';
@@ -464,22 +481,26 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
           effectiveConflict ? 'Версия в Drive изменилась или недоступна. Правки на устройстве защищены. Сравни версии перед выбором.' :
           hasUpdate ? 'В Google Drive появилась новая версия. Нажми «Обновить до новой версии».' :
           syncRow?.titleError ? syncRow.titleError : syncRow?.titleState?.pending ? 'Название сохранено на устройстве. Ждём Drive.' :
-          error && connected() ? 'Правки сохранены на устройстве. '+advice(error) :
+          error && isConnected ? 'Правки сохранены на устройстве. '+advice(error) :
           needsReconnect ? 'Сеанс Google Drive требует переподключения ('+account.name+').' :
+          expiringSoon ? 'Доступ к Google Drive ('+account.name+') истечёт через '+remText+'.' :
           dirty ? 'Правки сохранены на устройстве. '+(!navigator.onLine ? 'Отправим их после подключения.' : 'Ждём подтверждения Google Drive.') :
-          connected() && work.fresh ? 'Google Drive подтвердил эту версию.' : 'Открыта копия с устройства. Актуальность в Drive не проверена.';
+          isConnected && work.fresh ? 'Google Drive подтвердил эту версию.' : 'Открыта копия с устройства. Актуальность в Drive не проверена.';
         badge.textContent = label;
         button.title = label+' · '+hint;
-        button.dataset.tone = session.localError ? 'danger' : effectiveConflict || hasUpdate || error || !connected() || permission ? 'warn' : '';
+        button.dataset.tone = session.localError ? 'danger' : effectiveConflict || hasUpdate || error || !isConnected || permission || expiringSoon ? 'warn' : '';
         title.textContent = label;
         detail.textContent = hint;
-        warning.textContent = [...warnings,host.storage?.context?.warning].filter(Boolean).join(' ');
+        warning.textContent = [...warnings,host.storage?.context?.warning, authActivationLost ? authorization.message : '', authNotice].filter(Boolean).join(' ');
         warning.hidden = !warning.textContent;
-        explanation.textContent = 'Автоотправка '+(connected() && !effectiveConflict && !error ? 'включена, пока приложение открыто.' : 'приостановлена.')+
+        explanation.textContent = 'Автоотправка '+(isConnected && !effectiveConflict && !error ? 'включена, пока приложение открыто.' : 'приостановлена.')+
           ' '+project.name+' · '+account.name;
-        quickReconnectBtn.hidden = !needsReconnect;
-        quickReconnectBtn.disabled = authBusy || !!account.operation;
-        quickReconnectBtn.textContent = authBusy ? 'Подключаем…' : 'Переподключить ('+account.name+')';
+        quickReconnectBtn.hidden = !(needsReconnect || expiringSoon);
+        quickReconnectBtn.disabled = authBusy || !!account.operation || !!transfer || blocked;
+        quickReconnectBtn.textContent = authBusy ? 'Подключаем…' :
+          authActivationLost ? 'Открыть окно Google ('+account.name+')' :
+          expiringSoon && !needsReconnect ? 'Обновить доступ ('+account.name+')' :
+          'Переподключить ('+account.name+')';
         resolveBtn.hidden = !effectiveConflict || !conflictOpener;
         resolveBtn.classList.toggle('primary',!resolveBtn.hidden);
         updateBtn.hidden = !hasUpdate;
@@ -502,19 +523,24 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         clearTimeout(timer);
         if (transfer || !connected() || !work.state.dirty || work.state.conflict) return transfer;
         error = null;
+        let failed = false;
         const grant = account.session, generation = grant.view().generation;
-        transfer = work.send(pack).catch(reason => {
+        transfer = work.send(pack).then(() => {
+          authInterrupted = false;
+        }, reason => {
+          failed = true;
+          if (reason?.code === 'auth_expired' || reason?.code === 'auth_required' || !connected()) authInterrupted = true;
           if (grant === account.session && generation === grant.view().generation) error = reason;
         }).finally(() => {
           transfer = null;
           if (!connected()) error = null;
           host.storage.publish(row,work.state,false);
-          if (!error && !closed) refresh(accountId,projectId);
+          if (!failed && !error && !closed) refresh(accountId,projectId);
           render();
           if (closed) {
-            if (!error && work.state.dirty && connected()) send();
+            if (!failed && !error && work.state.dirty && connected()) send();
             else dispose();
-          } else if (retry && !error) { retry = false; send(); }
+          } else if (retry && !failed && !error) { retry = false; send(); }
           else schedule();
         });
         host.storage.publish(row,work.state,true);
@@ -705,6 +731,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
     } catch (error) { resources?.dispose?.(); throw error; }
   }
   return {open,packDraft,owns,sessionFor,onExternalChanges,exportCopy,
+    hasActiveTransfer:accountId => [...sessions.values()].some(s => (!accountId || s.accountId === accountId) && s.isTransferring()) || inFlightUpdates.size > 0,
     setConflictOpener(fn) { conflictOpener = fn; },
     setHistoryOpener(fn) { historyOpener = fn; },
     has:() => !!sessions.size,changed() { for (const session of sessions.values()) session.changed(); }};

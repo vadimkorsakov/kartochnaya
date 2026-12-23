@@ -1,8 +1,8 @@
 import { icon } from './library-view.mjs';
 import { installLibrary } from './library-ui.mjs';
 import { storageRow, modal, tabs, pager } from '../../backup/dialog.mjs';
-import { CLIENT_ID_KEY, validClientId } from './session.mjs';
-import { createDriveAccounts, ACCOUNTS_KEY } from './accounts.mjs';
+import { CLIENT_ID_KEY, validClientId, formatRemainingAccess } from './session.mjs';
+import { createDriveAccounts, ACCOUNTS_KEY, GIS_PREWARM_KEY } from './accounts.mjs';
 import { MAX_CLOUD_BYTES } from './client.mjs';
 import { readPreferences } from '../../backup/archive.mjs';
 
@@ -32,6 +32,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
           <path fill="#0066da" d="M0 15H7L3.5 21Z"/><path fill="#ea4335" d="M17 15H24L20.5 21Z"/>
         </svg><span></span></button>
         <div id="driveAccountHost"><div id="driveAccounts"></div></div>
+        <div id="driveGisPrewarmRow" class="drive-prewarm-row" hidden><label><input id="drivePrewarmGis" type="checkbox"> Заранее подготавливать вход Google (подключение в один клик без фонового входа)</label><span id="driveGisState" role="status" aria-live="polite"></span><button type="button" class="btn btn-outline" id="driveGisRetry" hidden>Повторить</button></div>
         <p class="home-data-footnote">После перезагрузки подключи аккаунты повторно. Удаление из списка не удаляет файлы на Drive. Автоматической синхронизации нет.</p>
       </section>
       <section id="driveCreatePanel" data-backup-panel="create" hidden>
@@ -84,6 +85,13 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
     catch (error) { notice = error.message; }
     render();
   }
+  function reconnectAccount(id) {
+    notice = '';
+    // Preserve synchronous user activation when GIS is already prepared.
+    try { const result = manager.reconnect(id); result?.catch(error => { notice = error.message; render(); }); }
+    catch (error) { notice = error.message; }
+    render();
+  }
   async function create(ids) {
     notice = '';
     const pre = libraryHost?.preflightBackup
@@ -133,7 +141,12 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
     find('driveAdd').disabled = !view.clientId || !online || !supported || !!auth?.busy;
     const connect = find('driveConnect'); connect.hidden = !auth;
     connect.disabled = !online || !supported || !!auth?.busy;
-    connect.querySelector('span').textContent = auth?.busy ? 'Подключение…' : auth?.ready ? 'Подключить Google Drive' : 'Подготовить авторизацию';
+    connect.querySelector('span').textContent = auth?.busy ? 'Подключение…' : auth?.activationLost ? 'Открыть окно Google' : auth?.ready ? 'Подключить Google Drive' : 'Подготовить авторизацию';
+    const gis = view.gis;
+    find('driveGisPrewarmRow').hidden = !view.clientId || !supported;
+    find('drivePrewarmGis').checked = !!gis?.enabled;
+    find('driveGisState').textContent = gis?.enabled ? (gis.message || '') : '';
+    find('driveGisRetry').hidden = !(gis?.enabled && gis.status === 'error');
     // Reuse row nodes while progress changes, preserving focus and Android selection.
     const rows = find('driveAccounts');
     for (const row of [...rows.children]) if (!manager.get(row.dataset.accountId)) row.remove();
@@ -145,25 +158,41 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
         const state = document.createElement('p'), result = document.createElement('p'); result.setAttribute('role', 'status');
         const actions = document.createElement('div'); actions.className = 'backup-account-actions';
         row.append(label, state, result, actions);
+        const refreshAccessBtn = button('Обновить доступ', () => reconnectAccount(a.id));
+        refreshAccessBtn.dataset.preexpiryReconnect = '';
         actions.append(
           button('Подключить', () => authorize(a.id)),
           button('Просмотр копий', () => run(() => refresh(a.id))),
           button('Создать копию', () => { showTab('create'); run(() => create([a.id])); }),
           button('Отключить', () => { libraryHost?.storage?.disconnect(a.id); manager.disconnect(a.id); }),
           button('Удалить из списка', () => run(() => { libraryHost?.storage?.disconnect(a.id); manager.remove(a.id); selected.delete(a.id); lists.delete(a.id); if (active === a.id) active = null; render(); })),
-          button('Отменить операцию', () => a.operation?.abort()));
+          button('Отменить операцию', () => a.operation?.abort()),
+          refreshAccessBtn);
         for (const b of [...actions.children].slice(1, 3)) b.dataset.zipAction = '';
         for (const b of [...actions.children].slice(0, 5)) b.dataset.accountManage = '';
+        refreshAccessBtn.dataset.accountManage = '';
         rows.append(row);
       }
-      const connected = a.session.view().status === 'connected', state = a.session.view();
+      const state = a.session.view(), connected = state.status === 'connected';
+      const remText = connected ? formatRemainingAccess(state.remainingMs) : '';
+      const targetActivationLost = !!(auth && view.targetId === a.id && auth.activationLost);
+      const blocked = !!manager.handoverBlocked?.(a.id);
       row.querySelector('span').textContent = a.name || 'Google-аккаунт'; row.querySelector('input').checked = selected.has(a.id);
       row.querySelector('input').disabled = !connected || view.batch;
-      const paragraphs = row.querySelectorAll('p'); paragraphs[0].textContent = connected ? 'Подключён' : state.status === 'error' ? 'Ошибка: ' + state.message : 'Требуется подключение. ' + state.message; paragraphs[1].textContent = a.result;
+      const paragraphs = row.querySelectorAll('p');
+      paragraphs[0].textContent = connected
+        ? ('Подключён' + (state.expiringSoon ? ' · доступ истечёт через ' + remText : remText ? ' · ещё ' + remText : ''))
+        : state.status === 'error' ? 'Ошибка: ' + state.message : 'Требуется подключение. ' + state.message;
+      paragraphs[1].textContent = a.result;
       const buttons = row.querySelectorAll('button'); buttons[0].hidden = connected; buttons[0].disabled = !online || !supported || !!a.operation || !!auth?.busy;
-      buttons[0].textContent = auth && view.targetId === a.id && auth.ready ? 'Подключить Google Drive' : 'Подключить';
+      buttons[0].textContent = targetActivationLost ? 'Открыть окно Google' : auth && view.targetId === a.id && auth.ready ? 'Подключить Google Drive' : 'Подключить';
       buttons[1].disabled = !connected || !!a.operation; buttons[2].disabled = !connected || !!a.operation || view.batch;
       buttons[3].disabled = !connected && !a.operation; buttons[5].hidden = !a.operation;
+      if (buttons[6]) {
+        buttons[6].hidden = !(connected && (state.expiringSoon || targetActivationLost));
+        buttons[6].disabled = !online || !supported || !!a.operation || !!auth?.busy || blocked;
+        buttons[6].textContent = targetActivationLost ? 'Открыть окно Google' : 'Обновить доступ';
+      }
       if (!connected) lists.delete(a.id);
     }
     accountPages.update();
@@ -233,6 +262,8 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
   try { manager.reload(); } catch { notice = 'Не удалось прочитать настройки Google Drive. Локальные проекты и ZIP доступны.'; render(); }
   find('driveAdd').onclick = () => { manager.cancelAuthorization(); authorize(null); };
   find('driveConnect').onclick = () => authorize(manager.view().targetId);
+  find('drivePrewarmGis').onchange = () => { void manager.setGisPrewarm?.(find('drivePrewarmGis').checked); };
+  find('driveGisRetry').onclick = () => { void manager.retryGisPrewarm?.(); };
   find('driveCreateSelected').onclick = () => run(() => create([...selected]));
   find('driveCreate').onclick = () => run(() => create([active]));
   find('driveRefresh').onclick = () => run(() => refresh(active));
@@ -265,7 +296,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
     catch { find('driveSettingsError').textContent = 'Не удалось сохранить настройки браузера.'; }
   };
   find('driveCancel').onclick = () => { showTab('accounts'); find('driveConfigure').focus(); };
-  window.addEventListener('storage', event => { if ([CLIENT_ID_KEY, ACCOUNTS_KEY, null].includes(event.key)) { try { manager.reload(); } catch { notice = 'Не удалось обновить список аккаунтов.'; render(); } } });
+  window.addEventListener('storage', event => { if ([CLIENT_ID_KEY, ACCOUNTS_KEY, GIS_PREWARM_KEY, null].includes(event.key)) { try { manager.reload(); } catch { notice = 'Не удалось обновить список аккаунтов.'; render(); } } });
   let online = navigator.onLine;
   function network() {
     if (online === navigator.onLine) return;

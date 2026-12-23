@@ -1600,6 +1600,9 @@ export function workspaceSync(manager,host,editor,update) {
     if (activeHistory.size > 0) return 'Дождись завершения операции с историей версий.';
     return null;
   }
+  function hasActiveOperation(accountId) {
+    return Boolean(current && (!accountId || current.accountId === accountId) && activeOperationError());
+  }
   function freezeForReplace() {
     const ctx = current;
     if (!ctx) return () => {};
@@ -1633,7 +1636,7 @@ export function workspaceSync(manager,host,editor,update) {
     ctx.timers.clear();
     current = null;
   }
-  return {removeLocalDocument,stageDeletes,remove,cancelQueuedRemoval,discardUnstartedRemoval,inspectIncompleteRemoval,reconfirmRemoval,isPurelyLocalDoc,isPurelyLocalProject,activeOperationError,freezeForReplace,stopForReplace,removalState:plan => removalStatuses.get(planStatusKey(plan)) || null,rows,lookup,projects,rename:titles.rename,decorate:titles.decorate,titleFor:titles.titleFor,
+  return {removeLocalDocument,stageDeletes,remove,cancelQueuedRemoval,discardUnstartedRemoval,inspectIncompleteRemoval,reconfirmRemoval,isPurelyLocalDoc,isPurelyLocalProject,activeOperationError,hasActiveOperation,freezeForReplace,stopForReplace,removalState:plan => removalStatuses.get(planStatusKey(plan)) || null,rows,lookup,projects,rename:titles.rename,decorate:titles.decorate,titleFor:titles.titleFor,
     async editorTitle(doc,session,previous) {
       const ctx = current;
       if (!ctx || !previous || doc.type === 'card' && !doc.hasCustomName) return;

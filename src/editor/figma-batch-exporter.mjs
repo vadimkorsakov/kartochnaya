@@ -177,6 +177,7 @@ export async function prepareBatchDocuments({
   createExport,
   timeZone = detectUserTimeZone(),
   signal,
+  assertSession,
   onProgress,
   packageBytesLimit = BATCH_LIMITS.packageBytes,
   memoryBudgetBytes = resolveBatchMemoryBudget(),
@@ -186,9 +187,17 @@ export async function prepareBatchDocuments({
   const failedItems = [];
   const deferredItems = [];
   const total = selectedDocs.length;
+  const isCloudSource = source?.capabilities?.sourceKind === 'cloud';
   let cancelled = false;
+  let abortedBySessionChange = false;
+  let abortReason = null;
   let memoryLimitReached = false;
   let accumulatedBytes = 0;
+
+  const isSessionLostError = err =>
+    err?.code === 'source.account-changed' ||
+    err?.code === 'source.session-changed' ||
+    err?.code === 'source.account-required';
 
   for (let i = 0; i < total; i++) {
     const docMeta = selectedDocs[i];
@@ -211,8 +220,12 @@ export async function prepareBatchDocuments({
     onProgress?.({ index: i, total, documentId: docMeta.documentId, title: docMeta.title });
 
     try {
-      const { snapshot, meta } = await source.getDocumentSnapshot(project.id, docMeta.documentId, { signal });
+      assertSession?.();
+      const snapshotResult = await source.getDocumentSnapshot(project.id, docMeta.documentId, { signal, expectedMeta: docMeta });
+      assertSession?.();
+      const { snapshot, meta } = snapshotResult;
       if (signal?.aborted) {
+        snapshotResult.dispose?.();
         cancelled = true;
         items.push({
           documentId: docMeta.documentId,
@@ -226,8 +239,21 @@ export async function prepareBatchDocuments({
         continue;
       }
 
-      const changedSinceSelection = Boolean(docMeta.savedSignature && meta.savedSignature !== docMeta.savedSignature);
-      const exportResult = await createExport(signal, true, snapshot);
+      const changedSinceSelection = !isCloudSource && Boolean(docMeta.savedSignature && meta.savedSignature !== docMeta.savedSignature);
+      const extraFonts = snapshotResult.dependencies?.fonts;
+      let exportResult;
+      try {
+        exportResult = extraFonts?.length
+          ? await createExport(signal, true, snapshot, { extraFonts })
+          : await createExport(signal, true, snapshot);
+      } finally {
+        snapshotResult.dispose?.();
+      }
+      assertSession?.();
+      if (typeof source?.verifyDocumentUnchanged === 'function') {
+        await source.verifyDocumentUnchanged(project.id, meta.documentId, meta, { signal });
+      }
+      assertSession?.();
 
       if (signal?.aborted) {
         cancelled = true;
@@ -338,6 +364,9 @@ export async function prepareBatchDocuments({
         calendar,
         revisionId,
         contentFingerprint,
+        ...(meta.cloudRevisionId ? { sourceRevisionId: meta.cloudRevisionId } : {}),
+        ...(meta.sourceSha256 ? { sourceSha256: meta.sourceSha256 } : {}),
+        ...(meta.epoch !== undefined ? { sourceEpoch: meta.epoch } : {}),
         changedSinceSelection,
         kartofxBytes: exportResult.bytes,
         packageBytes: exportResult.bytes.byteLength,
@@ -348,6 +377,21 @@ export async function prepareBatchDocuments({
       items.push(ready);
       readyItems.push(ready);
     } catch (error) {
+      if (isSessionLostError(error)) {
+        abortedBySessionChange = true;
+        abortReason = error.message || 'Сеанс Google Drive изменился. Операция остановлена.';
+        cancelled = true;
+        items.push({
+          documentId: docMeta.documentId,
+          title: docMeta.title,
+          kind: docMeta.kind,
+          slideCount: docMeta.slideCount,
+          status: DOC_PREP_STATUS.CANCELLED,
+          diagnostics: [{ severity: 'error', code: error.code, path: '/document', detail: abortReason }],
+          message: abortReason,
+        });
+        break;
+      }
       if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'operation.cancelled' ||
           error?.diagnostic?.code === 'operation.cancelled') {
         cancelled = true;
@@ -390,6 +434,8 @@ export async function prepareBatchDocuments({
   onProgress?.({ index: total, total, documentId: null, title: '' });
   return {
     cancelled,
+    abortedBySessionChange,
+    abortReason,
     memoryLimitReached,
     memoryBudgetBytes,
     accumulatedBytes,
@@ -413,6 +459,8 @@ export function assembleBatchParts({
 }) {
   const planned = planBatchParts(preparedReadyItems, limits);
   const partCount = planned.length;
+  const archiveProjectId = project.archiveProjectId || project.id;
+  const sourceKind = project.sourceKind === 'cloud' ? 'cloud' : 'local';
   const baseId = jobIdPrefix || `kb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const parts = [];
 
@@ -429,7 +477,7 @@ export function assembleBatchParts({
       jobId,
       createdAt,
       producer,
-      project: { id: project.id, name: project.name },
+      project: { id: archiveProjectId, name: project.name },
       grouping: {
         mode: groupingMode,
         ...(timeZone ? { timeZone } : {}),
@@ -458,6 +506,9 @@ export function assembleBatchParts({
       updatedAt: doc.updatedAt,
       revisionId: doc.revisionId,
       contentFingerprint: doc.contentFingerprint,
+      ...(doc.sourceRevisionId ? { sourceRevisionId: doc.sourceRevisionId } : {}),
+      ...(doc.sourceSha256 ? { sourceSha256: doc.sourceSha256 } : {}),
+      ...(doc.sourceEpoch !== undefined ? { sourceEpoch: doc.sourceEpoch } : {}),
       diagnostics: doc.diagnostics,
     }));
 
@@ -469,6 +520,8 @@ export function assembleBatchParts({
       partIndex,
       partCount,
       jobId,
+      archiveProjectId,
+      sourceKind,
       fileName,
       bytes: built.bytes,
       manifest: built.manifest,

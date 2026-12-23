@@ -40,7 +40,7 @@ function formatDocDiagnosticsSummary(diagnostics) {
     .join(', ');
 }
 
-export function parseAndValidateFigmaReport(rawInput, history) {
+export function parseAndValidateFigmaReport(rawInput, history, options = {}) {
   let raw;
   if (typeof rawInput === 'string') {
     if (rawInput.length === 0 || rawInput.length > MAX_FIGMA_REPORT_BYTES) {
@@ -83,6 +83,31 @@ export function parseAndValidateFigmaReport(rawInput, history) {
     throw new BatchReportError('report.documents', 'В отчёте отсутствует корректный список документов.');
   }
 
+  const expectedSourceKind = options?.expectedSourceKind === 'cloud' || options?.expectedSourceKind === 'local'
+    ? options.expectedSourceKind
+    : null;
+  const expectedProjectPrefix = typeof options?.expectedProjectPrefix === 'string' && options.expectedProjectPrefix
+    ? options.expectedProjectPrefix
+    : null;
+  const expectedProjectIdOpt = typeof options?.expectedProjectId === 'string' && options.expectedProjectId
+    ? options.expectedProjectId
+    : null;
+
+  if (expectedProjectPrefix && !raw.projectId.startsWith(expectedProjectPrefix)) {
+    throw new BatchReportError(
+      'report.scope-mismatch',
+      'Отчёт принадлежит другому облачному аккаунту или источнику.',
+      raw.projectId,
+    );
+  }
+  if (expectedProjectIdOpt && raw.projectId !== expectedProjectIdOpt) {
+    throw new BatchReportError(
+      'report.project-mismatch',
+      'Проект в отчёте не совпадает с выбранным проектом.',
+      `${raw.projectId} !== ${expectedProjectIdOpt}`,
+    );
+  }
+
   const jobs = Array.isArray(history?.jobs) ? history.jobs : [];
   const targetJob = jobs.find(job => job.jobId === raw.jobId);
   if (!targetJob) {
@@ -92,11 +117,20 @@ export function parseAndValidateFigmaReport(rawInput, history) {
       raw.jobId,
     );
   }
-  if (targetJob.projectId !== raw.projectId) {
+  const jobSourceKind = targetJob.sourceKind === 'cloud' ? 'cloud' : 'local';
+  if (expectedSourceKind && jobSourceKind !== expectedSourceKind) {
+    throw new BatchReportError(
+      'report.scope-mismatch',
+      'Отчёт относится к другому источнику выгрузки.',
+      `${jobSourceKind} !== ${expectedSourceKind}`,
+    );
+  }
+  const expectedJobProjectId = targetJob.archiveProjectId || targetJob.projectId;
+  if (expectedJobProjectId !== raw.projectId) {
     throw new BatchReportError(
       'report.project-mismatch',
       'Проект в отчёте не совпадает с проектом исходной выгрузки.',
-      `${raw.projectId} !== ${targetJob.projectId}`,
+      `${raw.projectId} !== ${expectedJobProjectId}`,
     );
   }
 

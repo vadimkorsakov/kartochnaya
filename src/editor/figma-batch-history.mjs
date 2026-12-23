@@ -41,10 +41,18 @@ export function createEmptyBatchHistory() {
   return { version: BATCH_HISTORY_VERSION, jobs: [] };
 }
 
+const HEX_64_RE = /^[a-f0-9]{64}$/;
+
 function sanitizeDocEntry(entry) {
   if (!entry || typeof entry !== 'object') return null;
   if (typeof entry.documentId !== 'string' || !entry.documentId) return null;
   const status = VALID_DOC_STATUSES.has(entry.status) ? entry.status : BATCH_DOC_STATUS.UNKNOWN;
+  const sourceRevisionId = typeof entry.sourceRevisionId === 'string' && entry.sourceRevisionId
+    ? entry.sourceRevisionId.slice(0, 200)
+    : undefined;
+  const sourceSha256 = typeof entry.sourceSha256 === 'string' && HEX_64_RE.test(entry.sourceSha256)
+    ? entry.sourceSha256
+    : undefined;
   return {
     docIndex: Number.isInteger(entry.docIndex) && entry.docIndex >= 0 ? entry.docIndex : 0,
     documentId: entry.documentId,
@@ -54,6 +62,8 @@ function sanitizeDocEntry(entry) {
     slideCount: Number.isInteger(entry.slideCount) && entry.slideCount > 0 ? entry.slideCount : 1,
     revisionId: typeof entry.revisionId === 'string' ? entry.revisionId.slice(0, 200) : '',
     contentFingerprint: typeof entry.contentFingerprint === 'string' ? entry.contentFingerprint.slice(0, 64) : '',
+    ...(sourceRevisionId ? { sourceRevisionId } : {}),
+    ...(sourceSha256 ? { sourceSha256 } : {}),
     updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : null,
     status,
     partIndex: Number.isInteger(entry.partIndex) && entry.partIndex >= 1 ? entry.partIndex : 1,
@@ -71,9 +81,15 @@ function sanitizeJobEntry(job) {
     ? job.documents.map(sanitizeDocEntry).filter(Boolean)
     : [];
   if (!documents.length) return null;
+  const sourceKind = job.sourceKind === 'cloud' || job.sourceKind === 'local' ? job.sourceKind : undefined;
+  const archiveProjectId = typeof job.archiveProjectId === 'string' && job.archiveProjectId
+    ? job.archiveProjectId.slice(0, 200)
+    : undefined;
   return {
     jobId: job.jobId.slice(0, 200),
     projectId: job.projectId.slice(0, 200),
+    ...(archiveProjectId ? { archiveProjectId } : {}),
+    ...(sourceKind ? { sourceKind } : {}),
     projectName: typeof job.projectName === 'string' ? job.projectName.slice(0, 200) : '',
     createdAt: typeof job.createdAt === 'string' ? job.createdAt : new Date().toISOString(),
     downloadedAt: typeof job.downloadedAt === 'string' ? job.downloadedAt : null,
@@ -101,10 +117,10 @@ function trimHistoryBudget(history) {
   return { history: { version: BATCH_HISTORY_VERSION, jobs }, serialized };
 }
 
-export function loadBatchHistory(storage = defaultStorage()) {
+export function loadBatchHistory(storage = defaultStorage(), storageKey = BATCH_HISTORY_STORAGE_KEY) {
   if (!storage || typeof storage.getItem !== 'function') return createEmptyBatchHistory();
   try {
-    const raw = storage.getItem(BATCH_HISTORY_STORAGE_KEY);
+    const raw = storage.getItem(storageKey);
     if (!raw || raw.length > BATCH_HISTORY_MAX_CHARS * 2) return createEmptyBatchHistory();
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || parsed.version !== BATCH_HISTORY_VERSION || !Array.isArray(parsed.jobs)) {
@@ -119,7 +135,7 @@ export function loadBatchHistory(storage = defaultStorage()) {
   }
 }
 
-export function saveBatchHistory(history, storage = defaultStorage()) {
+export function saveBatchHistory(history, storage = defaultStorage(), storageKey = BATCH_HISTORY_STORAGE_KEY) {
   const normalized = {
     version: BATCH_HISTORY_VERSION,
     jobs: Array.isArray(history?.jobs) ? history.jobs.map(sanitizeJobEntry).filter(Boolean) : [],
@@ -127,7 +143,7 @@ export function saveBatchHistory(history, storage = defaultStorage()) {
   const { history: trimmed, serialized } = trimHistoryBudget(normalized);
   if (storage && typeof storage.setItem === 'function') {
     try {
-      storage.setItem(BATCH_HISTORY_STORAGE_KEY, serialized);
+      storage.setItem(storageKey, serialized);
     } catch {
       // If quota is tight, drop older jobs aggressively and retry once.
       const compact = {
@@ -135,7 +151,7 @@ export function saveBatchHistory(history, storage = defaultStorage()) {
         jobs: trimmed.jobs.slice(-10),
       };
       try {
-        storage.setItem(BATCH_HISTORY_STORAGE_KEY, JSON.stringify(compact));
+        storage.setItem(storageKey, JSON.stringify(compact));
         return compact;
       } catch {
         return trimmed;
@@ -192,7 +208,12 @@ export function markJobDownloaded(history, jobId, downloadedAt = new Date().toIS
  * Only `imported` or `skipped` statuses (from a validated C7a JSON report) count as confirmed.
  * `built` and `downloaded` files NEVER count as confirmed archive states.
  */
-export function getDocumentArchiveState(history, projectId, documentId, { updatedAt = null, contentFingerprint = null } = {}) {
+export function getDocumentArchiveState(
+  history,
+  projectId,
+  documentId,
+  { updatedAt = null, contentFingerprint = null, sourceRevisionId = null, sourceSha256 = null } = {},
+) {
   const jobs = Array.isArray(history?.jobs) ? history.jobs : [];
   let lastConfirmed = null;
   let lastAttempt = null;
@@ -227,6 +248,24 @@ export function getDocumentArchiveState(history, projectId, documentId, { update
       return {
         state: 'changed-since-confirmed',
         matchBasis: 'fingerprint',
+        lastConfirmed,
+        lastAttempt,
+      };
+    }
+
+    if (sourceRevisionId && lastConfirmed.sourceRevisionId) {
+      const shaMatches = !sourceSha256 || !lastConfirmed.sourceSha256 || lastConfirmed.sourceSha256 === sourceSha256;
+      if (lastConfirmed.sourceRevisionId === sourceRevisionId && shaMatches) {
+        return {
+          state: 'confirmed-current',
+          matchBasis: 'cloud-revision',
+          lastConfirmed,
+          lastAttempt,
+        };
+      }
+      return {
+        state: 'changed-since-confirmed',
+        matchBasis: 'cloud-revision',
         lastConfirmed,
         lastAttempt,
       };

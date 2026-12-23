@@ -7,7 +7,9 @@ const preloadUrl = pathToFileURL(join(import.meta.dirname, 'register-ts-loader.m
 
 const steps = [
   ['C7b unit tests', [process.execPath, ['--test', 'tests/figma-batch-export.test.mjs'], rootDir]],
+  ['C7c cloud unit tests', [process.execPath, ['--test', 'tests/figma-batch-cloud-c7c.test.mjs'], rootDir]],
   ['C7b -> C7a mockHost test', [process.execPath, ['--import', preloadUrl, '--test', 'tests/figma-batch-export-c7a.test.mjs'], rootDir]],
+  ['C7c -> C7a mockHost test', [process.execPath, ['--import', preloadUrl, '--test', 'tests/figma-batch-cloud-c7a.test.mjs'], rootDir]],
   ['C7a TS test suite', [process.execPath, ['scripts/figma-batch/run-ts-tests.mjs'], rootDir]],
   ['C7b browser export test', [process.execPath, ['scripts/figma-batch/browser-c7b-export.test.mjs'], rootDir]],
 ];

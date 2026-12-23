@@ -20,6 +20,7 @@ const errorText = {
 export function installFigmaExchange({
   getProjects, getFonts, systemFonts, getProjectId, getContext, getReservedIds, generateId,
   canImport, createExport, saveDocuments, publishDocuments, openDocument, download, report,
+  getCloudSync,
 }) {
   const get = id => document.getElementById(id);
   const dialog = get('figmaExchangeDialog');
@@ -45,6 +46,7 @@ export function installFigmaExchange({
     getProjectId,
     getContext,
     getFonts,
+    getCloudSync,
     createExport,
     download,
     report,

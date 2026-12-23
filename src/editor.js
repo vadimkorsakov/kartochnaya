@@ -48,6 +48,7 @@ import { createLayerMasks } from './render/layer-masks.mjs';
 import { createPreviewSurfaces } from './render/preview-surfaces.mjs';
 import { createGradientModel, readGradientStops, readGradientGeometry } from './core/gradient-model.mjs';
 import { installFigmaExchange } from './editor/figma-exchange.mjs';
+import { fontFaceSlotKey, hasValidFontMagic, remapElementForAutoFitAliases } from './editor/figma-batch-font-alias.mjs';
 import { distinctProjectFiles, fileDropPlan, isFontFile, isImageFile } from './editor/file-drop.mjs';
 import { commitExchangeDocuments } from './storage/exchange-import.mjs';
 import { fail as exchangeFail } from './exchange/data.mjs';
@@ -5009,48 +5010,126 @@ const figmaSystemFonts={families:()=>systemFonts.families(),resolveFace:(...args
 const figmaContext=()=>({db:app.db,projectId:app.currentProjectId,doc:app.doc,tab:documentTabSession.activeId,home:homeVisible()});
 const exchangeStyleKey=({family,weight,style})=>JSON.stringify([family,String(weight==='normal'?400:weight==='bold'?700:weight),style]);
 
-async function buildFigmaPackage(signal, allSlides, source){
+async function buildFigmaPackage(signal, allSlides, source, options = {}){
  const snapshot={...source};
  const activeIndex=clamp(snapshot.activeSlideIndex??0,0,(snapshot.slides?.length||1)-1);
  // The active root is authoritative. Avoid cloning its stale saved mirror.
  if(snapshot.slides)snapshot.slides=snapshot.slides.map((slide,index)=>
   allSlides&&index!==activeIndex?slide:{id:slide.id,label:slide.label});
- const doc=mobileTextConfirmedDocument(snapshot),warnings=[],fontRecords=figmaFontRecords(),styles=new Map();
- const canvases=[[doc,'/document']];
- if(allSlides)doc.slides?.forEach((slide,index)=>{
-  if(index!==activeIndex)canvases.push([slide,'/document/slides/'+index]);
- });
- for(const [canvas,path] of canvases){
-  for(const [index,element] of (canvas.elements||[]).entries()){
-   if(element.type!=='text')continue;
-   if(element.autoFontSize&&supportsHorizontalTextLayout(element)&&!element.textPathId){
-    const sample=richTextEngine.displaySample(element);
-    canvas.elements[index]={...sample,autoFontSize:false,exchangeAutoFit:true};
+ const doc=mobileTextConfirmedDocument(snapshot),warnings=[],baseFontRecords=figmaFontRecords(),styles=new Map();
+ const extraRaw=Array.isArray(options?.extraFonts)?options.extraFonts:[];
+ const tempDocumentFaces=[];
+ const autoFitSlotAliases=new Map();
+ let addedTempFaces=false;
+ let fontRecords=baseFontRecords;
+ let effectiveFontSet=document.fonts;
+ try{
+  if(extraRaw.length){
+   const normalizedExtras=[];
+   const overriddenSlots=new Set();
+   const collidedKeys=new Set();
+   const virtualLoaded=[];
+   for(const raw of extraRaw){
+    const font=normaliseFont({...raw});
+    const buf=fontBuffer(font.data);
+    if(!buf||!hasValidFontMagic(buf)||(isSystemFont(font.family)&&!embeddedFontPermitted(buf))){
+     exchangeFail('font.invalid','/fonts',String(font.family||'').slice(0,120));
+    }
+    if(!font.exchangeStyle){
+     try{
+      const names=readFontMetadata(buf);
+      font.exchangeStyle=names.typographicSubfamily||names.subfamily;
+     }catch{
+      exchangeFail('font.invalid','/fonts',String(font.family||'').slice(0,120));
+     }
+    }
+    if(!font.exchangeStyle||typeof font.exchangeStyle!=='string'||!font.exchangeStyle.trim()){
+     exchangeFail('font.invalid','/fonts',String(font.family||'').slice(0,120));
+    }
+    const slotKey=fontFaceSlotKey(font.family,font.weight,font.style);
+    const weightStr=String(font.weight);
+    const styleStr=font.style||'normal';
+    const hasCollision=[...document.fonts].some(face=>
+     face.status==='loaded'&&fontFaceSlotKey(face.family,face.weight,face.style)===slotKey);
+    if(hasCollision){
+     const alias=`${font.family} · C7c ${tempDocumentFaces.length}-${Math.random().toString(36).slice(2,6)}`;
+     const face=new FontFace(alias,buf,{weight:weightStr,style:styleStr});
+     await face.load();
+     document.fonts.add(face);
+     tempDocumentFaces.push(face);
+     addedTempFaces=true;
+     autoFitSlotAliases.set(slotKey,alias);
+     collidedKeys.add(slotKey);
+     virtualLoaded.push({status:'loaded',family:font.family,weight:weightStr,style:styleStr});
+    }else{
+     const face=new FontFace(font.family,buf,{weight:weightStr,style:styleStr});
+     await face.load();
+     document.fonts.add(face);
+     tempDocumentFaces.push(face);
+     addedTempFaces=true;
+    }
+    if(signal.aborted)exchangeFail('operation.cancelled','');
+    overriddenSlots.add(slotKey);
+    normalizedExtras.push(font);
    }
-   for(const style of [resolveRichTextStyle(element),...richTextSpans(element).map(span=>span.style)]){
-    const face={family:style.fontFamily,weight:style.fontWeight,style:style.fontStyle};
-    styles.set(exchangeStyleKey(face),face);
+   if(addedTempFaces)richTextEngine.invalidate();
+   if(normalizedExtras.length){
+    fontRecords=[...normalizedExtras,...baseFontRecords.filter(f=>!overriddenSlots.has(fontFaceSlotKey(f.family,f.weight,f.style)))];
+   }
+   if(collidedKeys.size){
+    const filtered=[...document.fonts].filter(face=>!collidedKeys.has(fontFaceSlotKey(face.family,face.weight,face.style)));
+    effectiveFontSet=[...filtered,...virtualLoaded];
    }
   }
-  if(canvas.rulers?.length)warnings.push({severity:'warning',code:'snapshot.rulers',path:path+'/rulers'});
-  if(canvas.palette?.length)warnings.push({severity:'warning',code:'snapshot.palette',path:path+'/palette'});
+  const canvases=[[doc,'/document']];
+  if(allSlides)doc.slides?.forEach((slide,index)=>{
+   if(index!==activeIndex)canvases.push([slide,'/document/slides/'+index]);
+  });
+  for(const [canvas,path] of canvases){
+   for(const [index,element] of (canvas.elements||[]).entries()){
+    if(element.type!=='text')continue;
+    if(element.autoFontSize&&supportsHorizontalTextLayout(element)&&!element.textPathId){
+     const aliasedInput=autoFitSlotAliases.size?remapElementForAutoFitAliases(element,autoFitSlotAliases):null;
+     const sample=richTextEngine.displaySample(aliasedInput||element);
+     if(aliasedInput){
+      const out=clone(element);
+      if(sample.fontSize!==element.fontSize){
+       retainRichTextSizeBase(out);
+       out.fontSize=sample.fontSize;
+      }
+      canvas.elements[index]={...out,autoFontSize:false,exchangeAutoFit:true};
+     }else{
+      canvas.elements[index]={...sample,autoFontSize:false,exchangeAutoFit:true};
+     }
+    }
+    for(const style of [resolveRichTextStyle(element),...richTextSpans(element).map(span=>span.style)]){
+     const face={family:style.fontFamily,weight:style.fontWeight,style:style.fontStyle};
+     styles.set(exchangeStyleKey(face),face);
+    }
+   }
+   if(canvas.rulers?.length)warnings.push({severity:'warning',code:'snapshot.rulers',path:path+'/rulers'});
+   if(canvas.palette?.length)warnings.push({severity:'warning',code:'snapshot.palette',path:path+'/palette'});
+  }
+  const catalog=createBrowserExchangeFonts(fontRecords,effectiveFontSet,figmaSystemFonts),faces=new Map();
+  await Promise.all([...styles].map(async ([key,style])=>{faces.set(key,await catalog.nativeFace(style))}));
+  if(signal.aborted)exchangeFail('operation.cancelled','');
+  const result=await encodeKartochnayaSnapshotWithImages({format:'kartochnaya-v1',document:doc,fonts:fontRecords},{
+   allSlides,createdAt:new Date().toISOString(),validatePixels:validateBrowserRaster,transcodeWebP:transcodeBrowserWebP,signal,
+   strictFontFaces:true,resolveFontFace:face=>faces.get(exchangeStyleKey(face)),
+  });
+  const diagnostics=[...result.diagnostics,...warnings].map(entry=>{
+   const match=/^\/document(?:\/slides\/(\d+))?\/elements\/(\d+)(?:\/|$)/.exec(entry.path);
+   if(!match)return entry;
+   const [,slide,index]=match,canvas=slide===undefined?doc:doc.slides?.[slide];
+   const name=canvas?.elements?.[index]?.name;
+   return {...entry,layerType:canvas?.elements?.[index]?.type,
+    layerName:typeof name==='string'&&name.trim()?name.slice(0,320):'Слой '+(Number(index)+1)};
+  });
+  return {...result,diagnostics,name:exchangeDownloadName(doc.title,'kartofx')};
+ }finally{
+  for(const face of tempDocumentFaces)document.fonts.delete(face);
+  if(addedTempFaces)richTextEngine.invalidate();
  }
- const catalog=createBrowserExchangeFonts(fontRecords,document.fonts,figmaSystemFonts),faces=new Map();
- await Promise.all([...styles].map(async ([key,style])=>{faces.set(key,await catalog.nativeFace(style))}));
- if(signal.aborted)exchangeFail('operation.cancelled','');
- const result=await encodeKartochnayaSnapshotWithImages({format:'kartochnaya-v1',document:doc,fonts:fontRecords},{
-  allSlides,createdAt:new Date().toISOString(),validatePixels:validateBrowserRaster,transcodeWebP:transcodeBrowserWebP,signal,
-  strictFontFaces:true,resolveFontFace:face=>faces.get(exchangeStyleKey(face)),
- });
- const diagnostics=[...result.diagnostics,...warnings].map(entry=>{
-  const match=/^\/document(?:\/slides\/(\d+))?\/elements\/(\d+)(?:\/|$)/.exec(entry.path);
-  if(!match)return entry;
-  const [,slide,index]=match,canvas=slide===undefined?doc:doc.slides?.[slide];
-  const name=canvas?.elements?.[index]?.name;
-  return {...entry,layerType:canvas?.elements?.[index]?.type,
-   layerName:typeof name==='string'&&name.trim()?name.slice(0,320):'Слой '+(Number(index)+1)};
- });
- return {...result,diagnostics,name:exchangeDownloadName(doc.title,'kartofx')};
 }
 
 async function saveFigmaDocuments(target,documents,initial,signal,begin){
@@ -5101,6 +5180,7 @@ async function saveFigmaDocuments(target,documents,initial,signal,begin){
 
 const figmaExchange=installFigmaExchange({
  getProjects:availableProjects, getFonts:figmaFontRecords, getProjectId:()=>app.currentProjectId,
+ getCloudSync:()=>cloudLibraryHost.storage||null,
  systemFonts:figmaSystemFonts,
  getContext:figmaContext, getReservedIds:()=>[...app.docs,...documentTabSession.tabs.map(tab=>tab.doc)].flatMap(canvasGraphIds),
  canImport:()=>!projectImportBlocked(),

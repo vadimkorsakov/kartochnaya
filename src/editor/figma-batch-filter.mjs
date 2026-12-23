@@ -41,9 +41,14 @@ export function filterBatchDocuments(
   let undatedCount = 0;
 
   for (const doc of docs) {
-    const isCard = doc.kind === 'card';
-    if (isCard && !includeCards) continue;
-    if (!isCard && !includeTemplates) continue;
+    if (doc.kind === 'card') {
+      if (!includeCards) continue;
+    } else if (doc.kind === 'template') {
+      if (!includeTemplates) continue;
+    } else if (!includeCards && !includeTemplates) {
+      // Unknown/incomplete catalog metadata stays visible whenever any type filter is active.
+      continue;
+    }
 
     if (query && !String(doc.title || '').toLocaleLowerCase('ru').includes(query)) {
       continue;
@@ -59,6 +64,8 @@ export function filterBatchDocuments(
 
     const archiveState = getDocumentArchiveState(history, doc.projectId, doc.documentId, {
       updatedAt: doc.updatedAt,
+      sourceRevisionId: doc.cloudRevisionId || null,
+      sourceSha256: doc.sourceSha256 || null,
     });
 
     if (mode === FILTER_MODES.NEW_AND_CHANGED) {
@@ -109,10 +116,10 @@ export function summarizeSelection(docs, selectedIds) {
   for (const doc of docs) {
     if (!selectedSet.has(doc.documentId)) continue;
     documentCount++;
-    slideCount += doc.slideCount || 1;
+    slideCount += Number.isInteger(doc.slideCount) && doc.slideCount > 0 ? doc.slideCount : 0;
     if (doc.isSeries) seriesCount++;
     if (doc.kind === 'card') cardCount++;
-    else templateCount++;
+    else if (doc.kind === 'template') templateCount++;
     if (!doc.createdAt) undatedCount++;
   }
 

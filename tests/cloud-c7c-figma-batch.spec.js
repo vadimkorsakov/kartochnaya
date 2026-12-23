@@ -1545,3 +1545,215 @@ test('C7c-R2 P3-R2-5 browser: metadata badge distinguishes broken metadata vs tr
   expect(onlineCtx.errors).toEqual([]);
   await onlineCtx.context.close();
 });
+
+test('C7c-R3 browser: real workspace-sync resolves different-ID same-SHA without download and uses cloud/byte exchangeStyle on same-ID mismatch', async ({ browser }) => {
+  const { readFile } = await import('node:fs/promises');
+  const { resolve } = await import('node:path');
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const { packDocumentPackage } = await import('../src/cloud/package.mjs');
+  const { CLOUD_APP, encodeDocRevisionProperties } = await import('../src/cloud/google-drive/documents.mjs');
+  const { FONT_META_KIND, META_MIME } = await import('../src/cloud/google-drive/resource-metadata.mjs');
+  const { sha256Hex } = await import('../src/exchange/sha256.mjs');
+  const { inspectBatchArchive, validateBatchPackages } = await import('../src/editor/figma-batch-container.mjs');
+  const { decodeExchange } = await import('../src/exchange/index.mjs');
+  const { FIGMA_EXCHANGE_LIMITS } = await import('../src/exchange/adapters/figma-profile.mjs');
+
+  const fontDir = resolve(__dirname, 'fixtures/fonts');
+  const sansBytes = new Uint8Array(await readFile(resolve(fontDir, 'DejaVuSans.ttf'))); // subfamily: 'Book'
+  const nimbusBytes = new Uint8Array(await readFile(resolve(fontDir, 'NimbusSans-Regular.otf'))); // subfamily: 'Regular'
+  const sansDataUrl = `data:font/ttf;base64,${Buffer.from(sansBytes).toString('base64')}`;
+  const sansSha = sha256Hex(sansBytes);
+  const nimbusSha = sha256Hex(nimbusBytes);
+
+  const drive = mockDrive();
+  const now = new Date().toISOString();
+  const mk = (id, name, kind, parent, extra = {}) => {
+    drive.files.set(id, {
+      id, name, mimeType: 'application/vnd.google-apps.folder',
+      createdTime: now, modifiedTime: now, ownedByMe: true, trashed: false,
+      ...(parent ? { parents: [parent] } : {}),
+      appProperties: { app: CLOUD_APP, kind, ...extra },
+    });
+  };
+  mk('root-cloud', 'КАРТОЧНАЯ', 'cloud-root', null);
+  mk('root-projects', 'Проекты', 'projects-root', 'root-cloud');
+  mk('root-fonts', 'Шрифты', 'fonts-root', 'root-cloud');
+  mk('proj-root-r3', 'C7c-R3 Шрифты', 'project-root', 'root-projects', { projId: 'proj-r3' });
+  mk('dir-proj-r3-card', 'Карточки', 'cards-dir', 'proj-root-r3', { projId: 'proj-r3' });
+  mk('dir-proj-r3-template', 'Шаблоны', 'templates-dir', 'proj-root-r3', { projId: 'proj-r3' });
+  mk('dir-proj-r3-thumb', 'Миниатюры', 'thumbs-dir', 'proj-root-r3', { projId: 'proj-r3' });
+
+  const seedFontBlob = (id, bytes, sha, mime, ext) => {
+    drive.files.set(id, {
+      id, name: `${sha}.${ext}`, mimeType: mime, size: String(bytes.byteLength),
+      sha256Checksum: sha, createdTime: now, modifiedTime: now, ownedByMe: true, trashed: false,
+      parents: ['root-fonts'],
+      appProperties: { app: CLOUD_APP, kind: 'font-blob', schema: '1', fontSha: sha },
+    });
+    drive.media.set(id, bytes.slice());
+  };
+  const seedFontMeta = (metaId, fontId, family, sha, blobFileId, mime, size, exchangeStyle) => {
+    const payload = {
+      schema: 1,
+      fontId,
+      parents: [],
+      name: family,
+      family,
+      weight: 400,
+      style: 'normal',
+      exchangeStyle,
+      fontSha: sha,
+      blobFileId,
+      mime,
+      size,
+      deleted: false,
+      createdAt: Date.parse('2026-12-10T10:00:00Z'),
+      updatedAt: Date.parse('2026-12-10T10:00:00Z'),
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    const metaSha = sha256Hex(bytes);
+    drive.files.set(metaId, {
+      id: metaId, name: `font-meta__${fontId}__${metaId}.json`, mimeType: META_MIME,
+      size: String(bytes.byteLength), sha256Checksum: metaSha, createdTime: now, modifiedTime: now,
+      ownedByMe: true, trashed: false, parents: ['root-fonts'],
+      appProperties: { app: CLOUD_APP, kind: FONT_META_KIND, schema: '1', fontId, metaSha },
+    });
+    drive.media.set(metaId, bytes);
+  };
+
+  seedFontBlob('blob-r3-sans', sansBytes, sansSha, 'font/ttf', 'ttf');
+  seedFontBlob('blob-r3-nimbus', nimbusBytes, nimbusSha, 'font/otf', 'otf');
+  // P2-R3-2: same fontId 'f-r3-same', local DejaVuSans (Book) vs cloud NimbusSans (Regular)
+  seedFontMeta('meta-r3-same', 'f-r3-same', 'MismatchFace', nimbusSha, 'blob-r3-nimbus', 'font/otf', nimbusBytes.byteLength, 'Regular');
+  // P1-R3-1: different fontId ('local-r3-diff' vs 'cloud-r3-diff'), identical SHA A (DejaVuSans, Book)
+  seedFontMeta('meta-r3-diff', 'cloud-r3-diff', 'SameShaFace', sansSha, 'blob-r3-sans', 'font/ttf', sansBytes.byteLength, 'Book');
+
+  const seedDoc = async (docId, title, fontFamily) => {
+    const doc = {
+      id: docId, projectId: 'proj-r3', title, type: 'card',
+      width: 1080, height: 1350, background: '#ffffff', backgroundAlpha: 100,
+      palette: [], rulers: [],
+      elements: [{
+        id: `t-${docId}`, type: 'text', name: 'Текст', text: 'Проверка C7c-R3',
+        x: 40, y: 40, w: 600, h: 120,
+        fontFamily, fontSize: 36, fontWeight: '400', fontStyle: 'normal',
+        textColor: '#111111', fillOpacity: 100, lineHeight: 1.15, letterSpacing: 0,
+      }],
+      groups: [],
+      createdAt: Date.parse('2026-12-10T10:00:00Z'),
+      updatedAt: Date.parse('2026-12-10T10:00:00Z'),
+    };
+    const packed = await packDocumentPackage({ doc, project: { id: 'proj-r3', name: 'C7c-R3 Шрифты' }, revisionId: 'rev-1' });
+    const fileId = `f-proj-r3-${docId}-rev-1`;
+    drive.files.set(fileId, {
+      id: fileId, name: `${docId}.kartodoc`, mimeType: 'application/vnd.kartochnaya.document+zip',
+      size: String(packed.bytes.byteLength), sha256Checksum: packed.sha256,
+      createdTime: now, modifiedTime: now, ownedByMe: true, trashed: false,
+      parents: ['dir-proj-r3-card'],
+      appProperties: encodeDocRevisionProperties({
+        projectId: 'proj-r3', docId, docType: 'card', revId: 'rev-1', docSha: packed.sha256,
+        width: doc.width, height: doc.height, slideCount: 1,
+        createdAt: doc.createdAt, updatedAt: doc.updatedAt, title: doc.title,
+      }),
+    });
+    drive.media.set(fileId, packed.bytes.slice());
+  };
+
+  await seedDoc('doc-r3-mismatch', 'Расхождение exchangeStyle', 'MismatchFace');
+  await seedDoc('doc-r3-samesha', 'Разные ID одинаковый SHA', 'SameShaFace');
+
+  const { context, errors, trackPage } = await setupCloudMocks(browser, drive);
+  const page = await context.newPage();
+  trackPage(page);
+
+  await openHome(page);
+  await page.evaluate(async ({ sData, sSha }) => {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('kartochnaya_local_v1', 4);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('fonts', 'readwrite');
+      tx.objectStore('fonts').put({
+        id: 'f-r3-same', name: 'MismatchFace', family: 'MismatchFace',
+        weight: '400', style: 'normal', exchangeStyle: 'Book', signature: sSha, data: sData,
+      });
+      tx.objectStore('fonts').put({
+        id: 'local-r3-diff', name: 'SameShaFace', family: 'SameShaFace',
+        weight: '400', style: 'normal', exchangeStyle: 'Book', signature: sSha, data: sData,
+      });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    });
+  }, { sData: sansDataUrl, sSha: sansSha });
+
+  await page.reload();
+  await openHome(page);
+  await connectMockDrive(page);
+
+  // Deterministically wait until workspace-sync/fontSync.pull persisted both font-state records in IDB
+  await expect.poll(async () => page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('kartochnaya_local_v1', 4);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const keys = await new Promise((resolve, reject) => {
+      const tx = db.transaction('cloud_docs', 'readonly');
+      const req = tx.objectStore('cloud_docs').getAllKeys();
+      req.onsuccess = () => { db.close(); resolve(req.result || []); };
+      req.onerror = () => { db.close(); reject(req.error); };
+    });
+    const hasSame = keys.some(k => Array.isArray(k) && Array.isArray(k[3]) && k[3][0] === 'font-state' && k[3][1] === 'f-r3-same');
+    const hasDiff = keys.some(k => Array.isArray(k) && Array.isArray(k[3]) && k[3][0] === 'font-state' && k[3][1] === 'cloud-r3-diff');
+    return hasSame && hasDiff;
+  }), { timeout: 20_000 }).toBe(true);
+
+  await page.locator('[data-home-nav="export"]').click();
+  await page.locator('#homeFigmaBatchExportBtn').click();
+  await page.locator('#figmaBatchExportDialog').waitFor({ state: 'visible' });
+  await page.locator('#figmaBatchSource').selectOption('cloud');
+  await expect(page.locator('#figmaBatchList .fb-item')).toHaveCount(2);
+
+  const sansBlobDownloadsBefore = drive.calls.filter(c => c.media && c.id === 'blob-r3-sans').length;
+  const fontCountBefore = await page.evaluate(() => document.fonts.size);
+
+  await page.locator('#figmaBatchSelectVisible').click();
+  await page.locator('#figmaBatchRunBtn').click();
+  await page.locator('#figmaBatchResultsSection').waitFor({ state: 'visible' });
+  await expect(page.locator('#figmaBatchResultsSummary')).toContainText('Документов: 2');
+
+  const sansBlobDownloadsAfter = drive.calls.filter(c => c.media && c.id === 'blob-r3-sans').length;
+  expect(sansBlobDownloadsAfter - sansBlobDownloadsBefore).toBe(0);
+
+  const fontCountAfter = await page.evaluate(() => document.fonts.size);
+  expect(fontCountAfter).toBe(fontCountBefore);
+
+  const dlPromise = page.waitForEvent('download');
+  await page.locator('#figmaBatchPartsList button').first().click();
+  const download = await dlPromise;
+  const stream = await download.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  const inspected = inspectBatchArchive(new Uint8Array(Buffer.concat(chunks)));
+  await validateBatchPackages(inspected);
+
+  const mismatchEntry = inspected.manifest.documents.find(d => d.documentId === 'doc-r3-mismatch');
+  const sameShaEntry = inspected.manifest.documents.find(d => d.documentId === 'doc-r3-samesha');
+  expect(mismatchEntry).toBeTruthy();
+  expect(sameShaEntry).toBeTruthy();
+
+  const decodedMismatch = decodeExchange(inspected.packages.get(mismatchEntry.packagePath), { limits: FIGMA_EXCHANGE_LIMITS });
+  const mismatchNode = decodedMismatch.value.documents[0].slides[0].nodes[0];
+  expect(mismatchNode.text.base.font.family).toBe('MismatchFace');
+  expect(mismatchNode.text.base.font.style).toBe('Regular');
+
+  const decodedSameSha = decodeExchange(inspected.packages.get(sameShaEntry.packagePath), { limits: FIGMA_EXCHANGE_LIMITS });
+  const sameShaNode = decodedSameSha.value.documents[0].slides[0].nodes[0];
+  expect(sameShaNode.text.base.font.family).toBe('SameShaFace');
+  expect(sameShaNode.text.base.font.style).toBe('Book');
+
+  expect(errors).toEqual([]);
+  await context.close();
+});

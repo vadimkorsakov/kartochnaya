@@ -1818,3 +1818,343 @@ test('C7c-R2 P3-R2-5: listDocuments distinguishes truncated title from structura
   assert.match(both.metadataHint, /сокращено/i);
   assert.match(both.metadataHint, /отсутствует или повреждена/i);
 });
+
+test('C7c-R3 P1-R3-1: real fontSync resolves authoritative cloud candidates independent of UI deduplication', async t => {
+  const { fontSync } = await import('../src/cloud/google-drive/font-sync.mjs');
+  const { ensureResourceRoots } = await import('../src/cloud/google-drive/asset-blobs.mjs');
+  const db = await freshDb(t);
+  const drive = mockDrive();
+  seedDriveProjectFolders(drive, 'proj-r3-dedup', 'C7c-R3 Dedup');
+
+  const sansBytes = await readFile(new URL('./fixtures/fonts/DejaVuSans.ttf', import.meta.url));
+  const serifBytes = await readFile(new URL('./fixtures/fonts/DejaVuSerif.ttf', import.meta.url));
+  const sansSha = sha256Hex(sansBytes);
+  const serifSha = sha256Hex(serifBytes);
+  const sansData = `data:font/ttf;base64,${sansBytes.toString('base64')}`;
+  const serifData = `data:font/ttf;base64,${serifBytes.toString('base64')}`;
+
+  const acc = createMockAccountHarness({ accountId: 'acc-r3-dedup', drive, online: true });
+  const { sync, ctx } = createSyncHarness({ db, manager: acc.manager, accountId: 'acc-r3-dedup', online: true });
+  const scope = { clientId: CLIENT_ID, accountId: 'acc-r3-dedup' };
+  const roots = await ctx.library.titleOperation(op => ensureResourceRoots(op, db, scope));
+
+  ctx.fontMeta = new Map();
+  ctx.fontOptOut = new Set();
+  ctx.cachedFontShas = new Set();
+  ctx.pinnedFontShas = new Set();
+  ctx.loadedCloudFonts = new Map([['editor-keep', { id: 'editor-keep', family: 'EditorKeep', data: 'data:font/ttf;base64,AAAA' }]]);
+  ctx.fontSending = new Set();
+  ctx.fontFlight = new Map();
+  ctx.fontErrors = new Map();
+
+  const seedFontBlob = (id, bytes, sha, mime = 'font/ttf') => {
+    const blobId = `blob-${id}`;
+    drive.files.set(blobId, {
+      id: blobId,
+      name: `${sha}.ttf`,
+      mimeType: mime,
+      size: String(bytes.byteLength),
+      sha256Checksum: sha,
+      ownedByMe: true,
+      trashed: false,
+      parents: [roots.fontsDirId],
+      appProperties: { app: CLOUD_APP, kind: 'font-blob', schema: '1', fontSha: sha },
+    });
+    drive.media.set(blobId, new Uint8Array(bytes));
+    return blobId;
+  };
+  const sansBlobId = seedFontBlob('r3-sans', sansBytes, sansSha);
+  const serifBlobId = seedFontBlob('r3-serif', serifBytes, serifSha);
+
+  const makeMeta = (fontId, family, sha, blobFileId, size, exchangeStyle = 'Book') => ({
+    fontId,
+    name: family,
+    family,
+    weight: 400,
+    style: 'normal',
+    exchangeStyle,
+    fontSha: sha,
+    blobFileId,
+    mime: 'font/ttf',
+    size,
+    deleted: false,
+  });
+
+  // Local fonts have independently generated IDs (local-* !== cloud-*)
+  const localFonts = [
+    { id: 'local-solo', name: 'BrandSolo', family: 'BrandSolo', weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData },
+    { id: 'local-ambig', name: 'BrandAmbig', family: 'BrandAmbig', weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData },
+    { id: 'local-corrupt', name: 'BrandHidden', family: 'BrandHidden', weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: serifData },
+  ];
+
+  // (a) Different ID, identical SHA A (BrandSolo)
+  ctx.fontMeta.set('cloud-solo', { meta: makeMeta('cloud-solo', 'BrandSolo', sansSha, sansBlobId, sansBytes.byteLength), conflict: null });
+  // (b) Ambiguous A+B (local SHA A, cloud-ambig-1 SHA A, cloud-ambig-2 SHA B)
+  ctx.fontMeta.set('cloud-ambig-1', { meta: makeMeta('cloud-ambig-1', 'BrandAmbig', sansSha, sansBlobId, sansBytes.byteLength), conflict: null });
+  ctx.fontMeta.set('cloud-ambig-2', { meta: makeMeta('cloud-ambig-2', 'BrandAmbig', serifSha, serifBlobId, serifBytes.byteLength), conflict: null });
+  // (c) Duplicate identical SHA A across two cloud records (no local font)
+  ctx.fontMeta.set('cloud-dup-1', { meta: makeMeta('cloud-dup-1', 'BrandDup', sansSha, sansBlobId, sansBytes.byteLength), conflict: null });
+  ctx.fontMeta.set('cloud-dup-2', { meta: makeMeta('cloud-dup-2', 'BrandDup', sansSha, sansBlobId, sansBytes.byteLength), conflict: null });
+  // (d) Hidden cloud record (cloud-hidden SHA A) where local claims signature A but bytes are actually B
+  ctx.fontMeta.set('cloud-hidden', { meta: makeMeta('cloud-hidden', 'BrandHidden', sansSha, sansBlobId, sansBytes.byteLength), conflict: null });
+
+  const docsSpec = [
+    { id: 'd-solo', family: 'BrandSolo' },
+    { id: 'd-ambig-unqual', family: 'BrandAmbig' },
+    { id: 'd-ambig-b', family: `BrandAmbig · ${serifSha.slice(0, 8)}` },
+    { id: 'd-ambig-a', family: `BrandAmbig · ${sansSha.slice(0, 8)}` },
+    { id: 'd-dup', family: 'BrandDup' },
+    { id: 'd-hidden', family: 'BrandHidden' },
+  ];
+  for (const ds of docsSpec) {
+    await seedCloudRevision(drive, {
+      projectId: 'proj-r3-dedup',
+      doc: makeDoc({
+        id: ds.id,
+        projectId: 'proj-r3-dedup',
+        title: ds.id,
+        elements: [{
+          id: `t-${ds.id}`, type: 'text', text: 'Текст R3', x: 20, y: 20, w: 320, h: 80,
+          fontFamily: ds.family, fontSize: 28, fontWeight: '400', fontStyle: 'normal',
+          textColor: '#111111', fillOpacity: 100,
+        }],
+      }),
+    });
+  }
+
+  let prepareCloudFontCalls = 0;
+  let updateCalls = 0;
+  let activeLocalFonts = localFonts;
+  sync.fonts = fontSync({
+    host: {
+      db: () => db,
+      fonts: () => activeLocalFonts,
+      canWrite: () => true,
+      async prepareCloudFont() { prepareCloudFontCalls++; },
+    },
+    connected: c => Boolean(c && sync.online),
+    update: () => { updateCalls++; },
+    current: () => ctx,
+    locks: null,
+  });
+
+  // UI list UX MUST remain deduplicated as before
+  const unified = sync.fonts.listUnifiedFonts();
+  assert.equal(unified.find(f => f.id === 'cloud-solo'), undefined, 'UI list should still hide same-SHA cloud-solo');
+  assert.equal(unified.find(f => f.id === 'local-solo')?.status, 'local', 'UI list keeps local-solo status local');
+  assert.equal(unified.find(f => f.id === 'cloud-ambig-1'), undefined, 'UI list should still hide same-SHA cloud-ambig-1');
+  assert.equal(unified.find(f => f.id === 'cloud-ambig-2')?.family, `BrandAmbig · ${serifSha.slice(0, 8)}`);
+  assert.equal(unified.find(f => f.id === 'cloud-hidden'), undefined, 'UI list should still hide cloud-hidden');
+
+  const source = createCloudBatchSource({ getCloudSync: () => sync, getLocalFonts: () => activeLocalFonts });
+  await source.listProjects({ refresh: true });
+  const docs = await source.listDocuments('proj-r3-dedup', { refresh: true });
+  const metaFor = id => docs.find(d => d.documentId === id);
+
+  // (a) Different-ID identical SHA A -> reuse local without Drive download
+  const mediaBeforeSolo = drive.calls.filter(c => c.media && c.id?.startsWith('blob-')).length;
+  const soloSnap = await source.getDocumentSnapshot('proj-r3-dedup', 'd-solo', { expectedMeta: metaFor('d-solo') });
+  const mediaAfterSolo = drive.calls.filter(c => c.media && c.id?.startsWith('blob-')).length;
+  assert.equal(mediaAfterSolo - mediaBeforeSolo, 0, 'different-ID identical SHA must not download from Drive');
+  assert.equal(soloSnap.dependencies.fonts.length, 0);
+  soloSnap.dispose();
+
+  // (b1) Unqualified BrandAmbig with A+B -> MUST fail closed (never silently pick B)
+  await assert.rejects(
+    () => source.getDocumentSnapshot('proj-r3-dedup', 'd-ambig-unqual', { expectedMeta: metaFor('d-ambig-unqual') }),
+    err => err.code === 'source.font-load-failed' && /несколько разных/i.test(err.message),
+  );
+
+  // (b2) Exact disambiguated BrandAmbig · <shaB[:8]> -> resolves strictly SHA B
+  const ambigBSnap = await source.getDocumentSnapshot('proj-r3-dedup', 'd-ambig-b', { expectedMeta: metaFor('d-ambig-b') });
+  assert.equal(ambigBSnap.dependencies.fonts.length, 1);
+  assert.equal(ambigBSnap.dependencies.fonts[0].signature, serifSha);
+  assert.equal(ambigBSnap.dependencies.fonts[0].family, `BrandAmbig · ${serifSha.slice(0, 8)}`);
+  ambigBSnap.dispose();
+
+  // (b3) Exact disambiguated BrandAmbig · <shaA[:8]> -> resolves strictly SHA A with ZERO Drive downloads
+  const mediaBeforeAmbigA = drive.calls.filter(c => c.media && c.id?.startsWith('blob-')).length;
+  const ambigASnap = await source.getDocumentSnapshot('proj-r3-dedup', 'd-ambig-a', { expectedMeta: metaFor('d-ambig-a') });
+  const mediaAfterAmbigA = drive.calls.filter(c => c.media && c.id?.startsWith('blob-')).length;
+  assert.equal(mediaAfterAmbigA - mediaBeforeAmbigA, 0, 'disambiguated SHA A must reuse verified local bytes');
+  assert.equal(ambigASnap.dependencies.fonts.length, 1);
+  assert.equal(ambigASnap.dependencies.fonts[0].signature, sansSha);
+  assert.equal(ambigASnap.dependencies.fonts[0].family, `BrandAmbig · ${sansSha.slice(0, 8)}`);
+  ambigASnap.dispose();
+
+  // (c1) Same SHA across two cloud records (no local) -> NOT ambiguous, single instance
+  const dupSnap = await source.getDocumentSnapshot('proj-r3-dedup', 'd-dup', { expectedMeta: metaFor('d-dup') });
+  assert.equal(dupSnap.dependencies.fonts.length, 1, 'duplicate cloud records with same SHA must not double instances');
+  assert.equal(dupSnap.dependencies.fonts[0].signature, sansSha);
+  dupSnap.dispose();
+
+  // (c2) Same SHA across two cloud records WITH verified local copy -> zero downloads
+  activeLocalFonts = [...localFonts, { id: 'local-dup', name: 'BrandDup', family: 'BrandDup', weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData }];
+  const mediaBeforeDupLocal = drive.calls.filter(c => c.media && c.id?.startsWith('blob-')).length;
+  const dupLocalSnap = await source.getDocumentSnapshot('proj-r3-dedup', 'd-dup', { expectedMeta: metaFor('d-dup') });
+  const mediaAfterDupLocal = drive.calls.filter(c => c.media && c.id?.startsWith('blob-')).length;
+  assert.equal(mediaAfterDupLocal - mediaBeforeDupLocal, 0);
+  assert.equal(dupLocalSnap.dependencies.fonts.length, 0);
+  dupLocalSnap.dispose();
+  activeLocalFonts = localFonts;
+
+  // (d) Hidden cloud record (local claims SHA A but actual bytes are B; no other local copy has SHA A) -> must fetch verified cloud blob SHA A transiently
+  activeLocalFonts = [localFonts.find(f => f.id === 'local-corrupt')];
+  assert.equal(sync.fonts.listUnifiedFonts().find(f => f.id === 'cloud-hidden'), undefined, 'UI list must still hide cloud-hidden when local claims signature A');
+  const directHidden = await sync.fonts.readFontForTransientUse('cloud-hidden', { expectedSignature: sansSha });
+  assert.equal(directHidden.fromLocal, false);
+  assert.equal(directHidden.record.fromCloud, true);
+  assert.equal(directHidden.transient, true);
+  assert.equal(directHidden.record.signature, sansSha);
+
+  const hiddenSnap = await source.getDocumentSnapshot('proj-r3-dedup', 'd-hidden', { expectedMeta: metaFor('d-hidden') });
+  assert.equal(hiddenSnap.dependencies.fonts.length, 1);
+  assert.equal(hiddenSnap.dependencies.fonts[0].signature, sansSha);
+  const hiddenRef = hiddenSnap.dependencies.fonts[0];
+  hiddenSnap.dispose();
+  assert.equal(hiddenRef.data, '');
+  activeLocalFonts = localFonts;
+
+  // Verify transient isolation guarantees
+  assert.equal(prepareCloudFontCalls, 0);
+  assert.equal(ctx.loadedCloudFonts.size, 1);
+  assert.equal(ctx.loadedCloudFonts.has('editor-keep'), true);
+  assert.equal(updateCalls, 0);
+});
+
+test('C7c-R3 P2-R3-2: same-ID mismatch cloud blob uses authoritative cloud/byte exchangeStyle and produces matching nativeFace in .kartofx', async t => {
+  const { fontSync } = await import('../src/cloud/google-drive/font-sync.mjs');
+  const { ensureResourceRoots } = await import('../src/cloud/google-drive/asset-blobs.mjs');
+  const { createBrowserExchangeFonts } = await import('../src/exchange/adapters/browser-fonts.mjs');
+  const { decodeExchange } = await import('../src/exchange/index.mjs');
+  const { FIGMA_EXCHANGE_LIMITS } = await import('../src/editor/figma-exchange.mjs');
+  const db = await freshDb(t);
+  const drive = mockDrive();
+  seedDriveProjectFolders(drive, 'proj-r3-style', 'C7c-R3 Style');
+
+  const sansBytes = await readFile(new URL('./fixtures/fonts/DejaVuSans.ttf', import.meta.url)); // SFNT subfamily: 'Book'
+  const nimbusBytes = await readFile(new URL('./fixtures/fonts/NimbusSans-Regular.otf', import.meta.url)); // SFNT subfamily: 'Regular'
+  const sansSha = sha256Hex(sansBytes);
+  const nimbusSha = sha256Hex(nimbusBytes);
+  const sansData = `data:font/ttf;base64,${sansBytes.toString('base64')}`;
+
+  const acc = createMockAccountHarness({ accountId: 'acc-r3-style', drive, online: true });
+  const { sync, ctx } = createSyncHarness({ db, manager: acc.manager, accountId: 'acc-r3-style', online: true });
+  const scope = { clientId: CLIENT_ID, accountId: 'acc-r3-style' };
+  const roots = await ctx.library.titleOperation(op => ensureResourceRoots(op, db, scope));
+
+  ctx.fontMeta = new Map();
+  ctx.fontOptOut = new Set();
+  ctx.cachedFontShas = new Set();
+  ctx.pinnedFontShas = new Set();
+  ctx.loadedCloudFonts = new Map();
+  ctx.fontSending = new Set();
+  ctx.fontFlight = new Map();
+  ctx.fontErrors = new Map();
+
+  const nimbusBlobId = 'blob-r3-nimbus';
+  drive.files.set(nimbusBlobId, {
+    id: nimbusBlobId,
+    name: `${nimbusSha}.otf`,
+    mimeType: 'font/otf',
+    size: String(nimbusBytes.byteLength),
+    sha256Checksum: nimbusSha,
+    ownedByMe: true,
+    trashed: false,
+    parents: [roots.fontsDirId],
+    appProperties: { app: CLOUD_APP, kind: 'font-blob', schema: '1', fontSha: nimbusSha },
+  });
+  drive.media.set(nimbusBlobId, new Uint8Array(nimbusBytes));
+
+  const localFonts = [
+    {
+      id: 'f-same-style', name: 'BrandFace', family: 'BrandFace',
+      weight: 400, style: 'normal', exchangeStyle: 'Book', signature: sansSha, data: sansData,
+    },
+  ];
+
+  // Case 1: authoritative cloud metadata has 'Regular', local has 'Book'
+  ctx.fontMeta.set('f-same-style', {
+    meta: {
+      fontId: 'f-same-style', name: 'BrandFace', family: 'BrandFace',
+      weight: 400, style: 'normal', exchangeStyle: 'Regular',
+      fontSha: nimbusSha, blobFileId: nimbusBlobId, mime: 'font/otf',
+      size: nimbusBytes.byteLength, deleted: false,
+    },
+    conflict: null,
+  });
+
+  await seedCloudRevision(drive, {
+    projectId: 'proj-r3-style',
+    doc: makeDoc({
+      id: 'd-style',
+      projectId: 'proj-r3-style',
+      title: 'Style Mismatch',
+      elements: [{
+        id: 't-style', type: 'text', text: 'Style check', x: 20, y: 20, w: 300, h: 80,
+        fontFamily: 'BrandFace', fontSize: 32, fontWeight: '400', fontStyle: 'normal',
+        textColor: '#111111', fillOpacity: 100,
+      }],
+    }),
+  });
+
+  sync.fonts = fontSync({
+    host: {
+      db: () => db,
+      fonts: () => localFonts,
+      canWrite: () => true,
+      async prepareCloudFont() {},
+    },
+    connected: c => Boolean(c && sync.online),
+    update: () => {},
+    current: () => ctx,
+    locks: null,
+  });
+
+  const direct = await sync.fonts.readFontForTransientUse('f-same-style', { expectedSignature: nimbusSha });
+  assert.equal(direct.fromLocal, false);
+  assert.equal(direct.record.fromCloud, true);
+  assert.equal(direct.transient, true);
+  assert.equal(direct.record.signature, nimbusSha);
+  assert.equal(direct.record.exchangeStyle, 'Regular', 'cloud blob must not inherit local Book exchangeStyle');
+
+  // Case 2: even stale cloud meta exchangeStyle ('Book') must defer to verified cloud bytes ('Regular')
+  ctx.fontMeta.set('f-same-style', {
+    meta: {
+      ...ctx.fontMeta.get('f-same-style').meta,
+      exchangeStyle: 'Book',
+    },
+    conflict: null,
+  });
+  const directStaleMeta = await sync.fonts.readFontForTransientUse('f-same-style', { expectedSignature: nimbusSha });
+  assert.equal(directStaleMeta.record.exchangeStyle, 'Regular', 'verified cloud bytes must override stale exchangeStyle');
+
+  // Full cloud-source -> createBrowserExchangeFonts -> encodeKartochnayaSnapshotWithImages -> decodeExchange
+  const source = createCloudBatchSource({ getCloudSync: () => sync, getLocalFonts: () => localFonts });
+  await source.listProjects({ refresh: true });
+  const docs = await source.listDocuments('proj-r3-style', { refresh: true });
+  const snap = await source.getDocumentSnapshot('proj-r3-style', 'd-style', { expectedMeta: docs[0] });
+  assert.equal(snap.dependencies.fonts.length, 1);
+  assert.equal(snap.dependencies.fonts[0].signature, nimbusSha);
+  assert.equal(snap.dependencies.fonts[0].exchangeStyle, 'Regular');
+
+  const fakeFontSet = [{ status: 'loaded', family: 'BrandFace', weight: '400', style: 'normal' }];
+  const catalog = createBrowserExchangeFonts(snap.dependencies.fonts, fakeFontSet);
+  const nativeFace = await catalog.nativeFace({ family: 'BrandFace', weight: 400, style: 'normal' });
+  assert.equal(nativeFace, 'Regular');
+
+  const encoded = await encodeKartochnayaSnapshotWithImages(
+    { format: 'kartochnaya-v1', document: snap.snapshot, fonts: snap.dependencies.fonts },
+    {
+      allSlides: true,
+      createdAt: new Date().toISOString(),
+      strictFontFaces: true,
+      resolveFontFace: face => face.family === 'BrandFace' ? nativeFace : undefined,
+    },
+  );
+  const decoded = decodeExchange(encoded.bytes, { limits: FIGMA_EXCHANGE_LIMITS });
+  const textNode = decoded.value.documents[0].slides[0].nodes[0];
+  assert.equal(textNode.text.base.font.family, 'BrandFace');
+  assert.equal(textNode.text.base.font.style, 'Regular');
+  snap.dispose();
+});

@@ -217,15 +217,65 @@ function fontMetaMatchesFace(st, fontId, face, localById) {
     if (!c || typeof c !== 'object') continue;
     const cFam = typeof c.family === 'string' ? c.family.toLowerCase() : '';
     const cOrig = typeof c.originalFamily === 'string' ? c.originalFamily.toLowerCase() : '';
-    const shaPrefix = typeof c.fontSha === 'string' && c.fontSha.length >= 8
-      ? `${cFam} · ${c.fontSha.slice(0, 8)}`
-      : '';
+    const cSha = typeof c.fontSha === 'string' && c.fontSha.length >= 8
+      ? c.fontSha
+      : (typeof c.signature === 'string' && c.signature.length >= 8 ? c.signature : '');
+    const shaPrefix = cSha ? `${cFam} · ${cSha.slice(0, 8)}` : '';
     if (cFam !== fam && cOrig !== fam && shaPrefix !== fam) continue;
     if (normalizeWeightNumber(c.weight) === face.weight && normalizeFontStyle(c.style) === face.style) {
       return true;
     }
   }
   return false;
+}
+
+function collectAuthoritativeCloudFontRecords(sync, binding) {
+  if (typeof sync.fonts?.listCloudFontRecords === 'function') {
+    return sync.fonts.listCloudFontRecords() || [];
+  }
+  const ctx = binding?.ctx;
+  if (ctx?.fontMeta instanceof Map) {
+    const items = [];
+    for (const [fontId, st] of ctx.fontMeta) {
+      const m = st?.meta || null;
+      const fontErr = ctx.fontErrors?.get?.(fontId) || st?.error || '';
+      const conflict = st?.conflict || null;
+      const pending = Boolean(st?.pending);
+      const cloudDeleted = Boolean(m?.deleted);
+      const hasCloud = Boolean(m && !m.deleted);
+      const sha = m?.fontSha || '';
+      const originalFamily = m?.family || st?.pendingPayload?.family || '';
+      const disambiguatedFamily = (originalFamily && isSha(sha) &&
+        !originalFamily.toLowerCase().endsWith(' · ' + sha.slice(0, 8)))
+        ? `${originalFamily} · ${sha.slice(0, 8)}`
+        : '';
+      items.push({
+        id: fontId,
+        name: m?.name || originalFamily,
+        family: originalFamily,
+        originalFamily,
+        disambiguatedFamily,
+        weight: normalizeWeightNumber(m?.weight ?? st?.pendingPayload?.weight ?? 400),
+        style: normalizeFontStyle(m?.style || st?.pendingPayload?.style || 'normal'),
+        exchangeStyle: m?.exchangeStyle || '',
+        signature: sha,
+        cloudSignature: hasCloud ? sha : '',
+        size: Number(m?.size || 0),
+        cloud: hasCloud ? m : null,
+        rawMeta: m,
+        pendingPayload: st?.pendingPayload || null,
+        conflict,
+        pending,
+        cloudDeleted,
+        error: fontErr,
+        status: fontErr ? 'error' : conflict ? 'conflict' : pending ? 'pending' : cloudDeleted ? 'deleted' : hasCloud ? 'cloud' : 'unknown',
+      });
+    }
+    return items;
+  }
+  return typeof sync.fonts?.listUnifiedFonts === 'function'
+    ? (sync.fonts.listUnifiedFonts() || [])
+    : [];
 }
 
 function isCloudFontEntry(item) {
@@ -282,11 +332,13 @@ function validateResolvedFontRecord(record, face, { expectedSha, requireSignatur
   } catch {
     throw new BatchSourceError('source.font-load-failed', `Не удалось прочитать метаданные шрифта «${face.family}».`);
   }
-  const exchangeStyle = (typeof record.exchangeStyle === 'string' && record.exchangeStyle.trim())
-    ? record.exchangeStyle.trim()
-    : (typeof names?.typographicSubfamily === 'string' && names.typographicSubfamily.trim()
-      ? names.typographicSubfamily.trim()
-      : (typeof names?.subfamily === 'string' && names.subfamily.trim() ? names.subfamily.trim() : ''));
+  const byteExchangeStyle = (typeof names?.typographicSubfamily === 'string' && names.typographicSubfamily.trim())
+    ? names.typographicSubfamily.trim()
+    : (typeof names?.subfamily === 'string' && names.subfamily.trim() ? names.subfamily.trim() : '');
+  const exchangeStyle = byteExchangeStyle ||
+    ((typeof record.exchangeStyle === 'string' && record.exchangeStyle.trim())
+      ? record.exchangeStyle.trim()
+      : '');
   if (!exchangeStyle) {
     throw new BatchSourceError('source.font-load-failed', `Не удалось определить начертание (exchangeStyle) шрифта «${face.family}».`);
   }
@@ -511,9 +563,7 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
 
     const embeddedList = Array.isArray(embeddedFonts) ? embeddedFonts : [];
     const localList = typeof getLocalFonts === 'function' ? (getLocalFonts() || []) : [];
-    const unifiedFonts = typeof sync.fonts?.listUnifiedFonts === 'function'
-      ? (sync.fonts.listUnifiedFonts() || [])
-      : [];
+    const cloudRecords = collectAuthoritativeCloudFontRecords(sync, binding);
 
     const docFonts = [];
     const seenSlots = new Set();
@@ -589,39 +639,54 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
             }
           }
         }
+        if (ctxFontErrors instanceof Map) {
+          for (const [fontId, err] of ctxFontErrors) {
+            if (ctxFontMeta instanceof Map && ctxFontMeta.has(fontId)) continue;
+            const localRec = localById.get(fontId);
+            if (!localRec || !fontMetaMatchesFace(null, fontId, face, localById)) continue;
+            throw new BatchSourceError('source.font-load-failed', `Облачный шрифт «${face.family}» содержит ошибку синхронизации: ${err || 'ошибка синхронизации'}`);
+          }
+        }
 
-        // Exact disambiguated cloud family match (e.g. "Family · deadbeef").
+        // Resolve full undeduplicated authoritative cloud candidates (independent of UI listUnifiedFonts).
         const famLower = face.family.toLowerCase();
-        const allUnifiedMatches = findMatchingFontRecords(unifiedFonts, face);
-        for (const candidate of allUnifiedMatches) {
+        const exactDisambiguatedCloud = [];
+        const allSlotMatches = [];
+        for (const item of cloudRecords) {
+          if (!item || typeof item !== 'object') continue;
+          if (normalizeWeightNumber(item.weight) !== face.weight || normalizeFontStyle(item.style) !== face.style) continue;
+          const origFam = typeof item.originalFamily === 'string' ? item.originalFamily.toLowerCase() : '';
+          const itemFam = typeof item.family === 'string' ? item.family.toLowerCase() : '';
+          const sha = item.cloud?.fontSha || item.rawMeta?.fontSha || item.cloudSignature || item.signature || '';
+          const disambigFam = (typeof item.disambiguatedFamily === 'string' && item.disambiguatedFamily)
+            ? item.disambiguatedFamily.toLowerCase()
+            : ((origFam && isSha(sha)) ? `${origFam} · ${sha.slice(0, 8)}` : '');
+          const isExactDisambig =
+            (disambigFam && disambigFam === famLower && disambigFam !== origFam) ||
+            (itemFam === famLower && origFam && itemFam !== origFam);
+          if (isExactDisambig) {
+            exactDisambiguatedCloud.push(item);
+          }
+          if (itemFam === famLower || origFam === famLower || (disambigFam && disambigFam === famLower)) {
+            allSlotMatches.push(item);
+          }
+        }
+
+        const scopedCandidates = exactDisambiguatedCloud.length > 0
+          ? exactDisambiguatedCloud
+          : allSlotMatches;
+        for (const candidate of scopedCandidates) {
           if (fontEntryHasBlockingIssue(candidate)) {
             throw new BatchSourceError('source.font-load-failed', `Облачный шрифт «${face.family}» содержит ошибку, конфликт или незавершённую синхронизацию.`);
           }
         }
 
-        const exactDisambiguatedCloud = unifiedFonts.filter(item =>
-          isCloudFontEntry(item) &&
-          typeof item.family === 'string' &&
-          typeof item.originalFamily === 'string' &&
-          item.family.toLowerCase() === famLower &&
-          item.family.toLowerCase() !== item.originalFamily.toLowerCase() &&
-          normalizeWeightNumber(item.weight) === face.weight &&
-          normalizeFontStyle(item.style) === face.style);
-
         const localMatches = findMatchingFontRecords(localList, face);
-        const cloudMatches = exactDisambiguatedCloud.length > 0
-          ? exactDisambiguatedCloud
-          : allUnifiedMatches.filter(isCloudFontEntry);
+        const cloudMatches = scopedCandidates.filter(isCloudFontEntry);
+        const deletedMatches = scopedCandidates.filter(item =>
+          Boolean(item.cloudDeleted || item.rawMeta?.deleted || item.cloud?.deleted));
 
         if (cloudMatches.length > 0) {
-          for (const candidate of cloudMatches) {
-            if (fontEntryHasBlockingIssue(candidate)) {
-              throw new BatchSourceError('source.font-load-failed', `Облачный шрифт «${face.family}» содержит ошибку, конфликт или незавершённую синхронизацию.`);
-            }
-            if (candidate.cloud?.deleted || candidate.cloudDeleted) {
-              throw new BatchSourceError('source.font-missing', `Облачный шрифт «${face.family}» удалён в Google Drive.`);
-            }
-          }
           const cloudShas = new Set();
           for (const candidate of cloudMatches) {
             // Authoritative SHA for cloud-referenced fonts is strictly cloud.fontSha (never local signature).
@@ -640,7 +705,7 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
           const [cloudSha] = cloudShas;
 
           // Reuse a local font ONLY after all conflict/error/pending/deleted checks pass AND
-          // its actual binary SHA-256 matches the authoritative cloud.fontSha.
+          // its actual binary SHA-256 matches the authoritative cloud.fontSha (regardless of local ID).
           let verifiedLocal = null;
           for (const localItem of localMatches) {
             const buf = fontBuffer(localItem?.data);
@@ -661,7 +726,7 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
           continue;
         }
 
-        if (allUnifiedMatches.some(item => item.cloudDeleted)) {
+        if (deletedMatches.length > 0) {
           throw new BatchSourceError(
             'source.font-missing',
             `Шрифт «${face.family}» (${face.weight} ${face.style}) удалён в облачной библиотеке. Локальная копия не подставлена автоматически.`,
@@ -1288,9 +1353,7 @@ export function createCloudBatchSource({ getCloudSync, getLocalFonts, binding: i
     async diagnoseFonts(_projectId, _documentIds, { signal } = {}) {
       const { sync, binding } = checkActive({ signal });
       assertCloudBinding(sync, binding, { signal });
-      const list = typeof sync.fonts?.listUnifiedFonts === 'function'
-        ? (sync.fonts.listUnifiedFonts() || [])
-        : [];
+      const list = collectAuthoritativeCloudFontRecords(sync, binding);
       const brokenById = new Map();
       for (const f of list) {
         if (!f) continue;

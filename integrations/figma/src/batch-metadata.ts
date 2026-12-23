@@ -22,6 +22,8 @@ export type ProjectBinding = {
   lastImportAt?: string;
 };
 
+export type CalendarSectionRole = 'month' | 'week' | 'day' | 'undated';
+
 export type BatchSectionMeta = {
   s: 1;
   t: 'section';
@@ -29,6 +31,9 @@ export type BatchSectionMeta = {
   k: string; // bucketKey or parentKey
   l: string; // label
   n: number; // continuation part >= 1
+  r?: CalendarSectionRole; // C8.1 calendar role
+  o?: string; // C8.1 sort key (e.g. '2026-01', '2026-01:12:2026-W03', '2026-01-12')
+  g?: 1; // 1 if placed on primary chronological column grid
 };
 
 export type BatchSeriesSectionMeta = {
@@ -89,6 +94,8 @@ export type ManagedPageIndex = {
   sectionsByBucket: Map<string, ManagedSectionRecord[]>;
   documents: Map<string, ImportedRevisionRecord[]>;
   allTopLevelNodeIds: Set<string>;
+  truncated: boolean;
+  corruptMetaNodes: number;
 };
 
 export type DocumentIndexResult = {
@@ -98,6 +105,7 @@ export type DocumentIndexResult = {
   totalPages: number;
   truncated: boolean;
   failedPages: number;
+  corruptMetaNodes: number;
 };
 
 export type DocumentActionReason =
@@ -192,6 +200,15 @@ export function parseBatchNodeMeta(raw: string): BatchNodeMeta | null {
       return null;
     }
     if (parsed.t === 'section' && typeof parsed.k === 'string' && typeof parsed.l === 'string' && typeof parsed.n === 'number') {
+      if (parsed.r !== undefined && parsed.r !== 'month' && parsed.r !== 'week' && parsed.r !== 'day' && parsed.r !== 'undated') {
+        return null;
+      }
+      if (parsed.o !== undefined && typeof parsed.o !== 'string') {
+        return null;
+      }
+      if (parsed.g !== undefined && parsed.g !== 1) {
+        return null;
+      }
       return parsed as BatchSectionMeta;
     }
     if (parsed.t === 'series' && typeof parsed.d === 'string' && typeof parsed.r === 'string' && typeof parsed.f === 'string') {
@@ -252,7 +269,7 @@ function scanPageInto(
   collectSections: boolean,
   sectionsByBucket: Map<string, ManagedSectionRecord[]>,
   groupedRevisions: Map<string, Map<string, MutableRevisionBucket>>,
-  state: { visitedNodes: number; maxNodes: number; truncated: boolean },
+  state: { visitedNodes: number; maxNodes: number; truncated: boolean; corruptMetaNodes: number },
 ): void {
   const ensureRev = (docId: string, revId: string, fp: string, slideCount: number): MutableRevisionBucket => {
     let docRevs = groupedRevisions.get(docId);
@@ -288,7 +305,11 @@ function scanPageInto(
       return;
     }
 
-    const meta = parseBatchNodeMeta(node.getPluginData(BATCH_NODE_KEY));
+    const rawMeta = node.getPluginData(BATCH_NODE_KEY);
+    const meta = rawMeta ? parseBatchNodeMeta(rawMeta) : null;
+    if (rawMeta && !meta) {
+      state.corruptMetaNodes++;
+    }
     if (meta && meta.p === projectId) {
       if (meta.t === 'section' && node.type === 'SECTION') {
         if (collectSections) {
@@ -358,7 +379,7 @@ export function indexManagedPage(page: PageNode, projectId: string): ManagedPage
   const sectionsByBucket = new Map<string, ManagedSectionRecord[]>();
   const groupedRevisions = new Map<string, Map<string, MutableRevisionBucket>>();
   const allTopLevelNodeIds = new Set(page.children.map(child => child.id));
-  const state = { visitedNodes: 0, maxNodes: FILE_INDEX_LIMITS.maxNodes, truncated: false };
+  const state = { visitedNodes: 0, maxNodes: FILE_INDEX_LIMITS.maxNodes, truncated: false, corruptMetaNodes: 0 };
 
   scanPageInto(page, projectId, true, sectionsByBucket, groupedRevisions, state);
 
@@ -366,6 +387,8 @@ export function indexManagedPage(page: PageNode, projectId: string): ManagedPage
     sectionsByBucket,
     documents: finalizeGroupedRevisions(groupedRevisions),
     allTopLevelNodeIds,
+    truncated: state.truncated,
+    corruptMetaNodes: state.corruptMetaNodes,
   };
 }
 
@@ -389,7 +412,7 @@ export async function indexManagedDocument(
   const sectionsByBucket = new Map<string, ManagedSectionRecord[]>();
   const groupedRevisions = new Map<string, Map<string, MutableRevisionBucket>>();
   const allTopLevelNodeIds = new Set(currentPage.children.map(child => child.id));
-  const state = { visitedNodes: 0, maxNodes, truncated: false };
+  const state = { visitedNodes: 0, maxNodes, truncated: false, corruptMetaNodes: 0 };
 
   let scannedPages = 0;
   let failedPages = 0;
@@ -417,18 +440,21 @@ export async function indexManagedDocument(
     }
   }
 
-  const completeCoverage = !state.truncated && failedPages === 0 && scannedPages >= totalPages;
+  const completeCoverage = !state.truncated && failedPages === 0 && scannedPages >= totalPages && state.corruptMetaNodes === 0;
   return {
     index: {
       sectionsByBucket,
       documents: finalizeGroupedRevisions(groupedRevisions),
       allTopLevelNodeIds,
+      truncated: state.truncated,
+      corruptMetaNodes: state.corruptMetaNodes,
     },
     scope: completeCoverage ? 'document' : 'partial',
     scannedPages,
     totalPages,
     truncated: state.truncated,
     failedPages,
+    corruptMetaNodes: state.corruptMetaNodes,
   };
 }
 
@@ -446,6 +472,9 @@ export async function scanNonCurrentPages(
   scope: 'document' | 'partial';
   scannedPages: number;
   totalPages: number;
+  failedPages: number;
+  truncated: boolean;
+  corruptMetaNodes: number;
 }> {
   const maxPages = limits.maxPages ?? FILE_INDEX_LIMITS.maxPages;
   const maxNodes = limits.maxNodes ?? FILE_INDEX_LIMITS.maxNodes;
@@ -455,7 +484,7 @@ export async function scanNonCurrentPages(
 
   const dummySections = new Map<string, ManagedSectionRecord[]>();
   const groupedRevisions = new Map<string, Map<string, MutableRevisionBucket>>();
-  const state = { visitedNodes: 0, maxNodes, truncated: false };
+  const state = { visitedNodes: 0, maxNodes, truncated: false, corruptMetaNodes: 0 };
   let scannedPages = 1; // counting currentPage
   let failedPages = 0;
 
@@ -478,12 +507,15 @@ export async function scanNonCurrentPages(
     }
   }
 
-  const completeCoverage = !state.truncated && failedPages === 0 && scannedPages >= totalPages;
+  const completeCoverage = !state.truncated && failedPages === 0 && scannedPages >= totalPages && state.corruptMetaNodes === 0;
   return {
     documents: finalizeGroupedRevisions(groupedRevisions),
     scope: completeCoverage ? 'document' : 'partial',
     scannedPages,
     totalPages,
+    failedPages,
+    truncated: state.truncated,
+    corruptMetaNodes: state.corruptMetaNodes,
   };
 }
 
@@ -539,6 +571,8 @@ export function mergeManagedIndices(
     sectionsByBucket: currentPageIndex.sectionsByBucket,
     documents: mergedDocs,
     allTopLevelNodeIds: currentPageIndex.allTopLevelNodeIds,
+    truncated: currentPageIndex.truncated,
+    corruptMetaNodes: currentPageIndex.corruptMetaNodes,
   };
 }
 

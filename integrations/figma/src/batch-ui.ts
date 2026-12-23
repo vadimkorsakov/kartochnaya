@@ -1,10 +1,14 @@
-import { computeDateRange, resolveCalendarBucket } from './batch-calendar.ts';
+import {
+  computeDateRange,
+  resolveCalendarBucket,
+  resolveCalendarHierarchy,
+  type BatchLayoutMode,
+} from './batch-calendar.ts';
 import {
   BATCH_LIMITS,
   BatchError,
   inspectBatchArchive,
   validateBatchPackages,
-  type GroupingMode,
   type InspectedBatch,
 } from './batch-container.ts';
 import type { ReimportPolicy } from './batch-metadata.ts';
@@ -46,6 +50,14 @@ const batchExplanations: Record<string, string> = {
   'batch.warnings-unconfirmed': 'Импорт требует подтверждения предупреждений совместимости.',
   'batch.partial-series-restored': 'Восстановлены только недостающие холсты серии.',
   'batch.partial-recovery-ambiguous': 'Восстановление серии пропущено во избежание дубликатов.',
+  'batch.canvas-no-space': 'На текущей странице недостаточно безопасного места. Выберите другую страницу или файл вручную либо уменьшите пакет.',
+  'batch.index-incomplete': 'Поиск дубликатов по файлу не завершён (часть страниц не загружена или достигнут лимит). Календарный импорт остановлен для защиты от дубликатов.',
+  'batch.identity-ambiguous': 'Обнаружены повреждённые метаданные управляемых узлов. Импорт остановлен, чтобы не создать дубликаты.',
+  'batch.calendar-missing': 'В команде документа отсутствуют календарные данные.',
+  'batch.calendar-continuation': 'Создана секция продолжения, чтобы не затронуть соседние объекты.',
+  'batch.calendar-out-of-order-placement': 'Более ранний период размещён как дополнение без перемещения существующих секций.',
+  'batch.calendar-chronology-fallback': 'Колонка месяца размещена в ближайшей безопасной свободной области холста.',
+  'batch.index-partial': 'Часть страниц не была проверена при поиске дубликатов.',
   'operation.context': 'Страница Figma изменилась во время операции.',
   'operation.cancelled': 'Пакетный импорт отменён.',
 };
@@ -109,6 +121,12 @@ export function initBatchUi(bridge: BatchUiBridge) {
     acceptWarningsCheck.disabled = running || reading || !loaded;
     bindConfirm.disabled = running || reading;
 
+    const mode = groupingSelect.value as BatchLayoutMode;
+    const indexBlocked = Boolean(
+      mode === 'calendar' &&
+        lastPreview &&
+        (lastPreview.indexScope === 'partial' || (lastPreview.indexDetail?.corruptMetaNodes ?? 0) > 0),
+    );
     const bindingOk = Boolean(
       lastPreview &&
         (lastPreview.binding.status === 'matched' ||
@@ -116,7 +134,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
     );
     const hasWork = Boolean(lastPreview && lastPreview.items.some(item => item.action === 'import'));
 
-    runBtn.disabled = !connected || running || reading || singleBusy || !loaded || !lastPreview || !bindingOk || !hasWork;
+    runBtn.disabled = !connected || running || reading || singleBusy || !loaded || !lastPreview || !bindingOk || !hasWork || indexBlocked;
     cancelBtn.hidden = !running && !reading;
     cancelBtn.disabled = (!running && !reading) || cancelRequested;
   };
@@ -134,7 +152,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
     }
 
     const { manifest } = loaded;
-    const mode = groupingSelect.value as GroupingMode;
+    const mode = groupingSelect.value as BatchLayoutMode;
     const totalSlides = manifest.documents.reduce((acc, d) => acc + d.slideCount, 0);
     const range = computeDateRange(manifest.documents, manifest.grouping.utcOffsetMinutes);
     const rangeText = range.minDate && range.maxDate
@@ -153,8 +171,16 @@ export function initBatchUi(bridge: BatchUiBridge) {
             : 'Ошибка привязки файла';
 
     projectInfo.textContent = `Проект: ${manifest.project.name} (${manifest.project.id}) · ${bindingLabel}`;
-    const scopeText = lastPreview.indexScope === 'partial'
-      ? ' · поиск дубликатов: частичный (часть страниц не загружена)'
+    const detail = lastPreview.indexDetail;
+    const scopeParts: string[] = [];
+    if (lastPreview.indexScope === 'partial') {
+      scopeParts.push('часть страниц не загружена');
+    }
+    if (detail?.failedPages) scopeParts.push(`ошибок загрузки: ${detail.failedPages}`);
+    if (detail?.truncated) scopeParts.push('достигнут лимит сканирования');
+    if (detail?.corruptMetaNodes) scopeParts.push(`повреждённых метаданных: ${detail.corruptMetaNodes}`);
+    const scopeText = scopeParts.length
+      ? ` · поиск дубликатов: ${lastPreview.indexScope === 'partial' ? 'частичный' : 'неоднозначный'} (${scopeParts.join(', ')})`
       : '';
     statsInfo.textContent = `Документов: ${manifest.documents.length} · Холстов: ${totalSlides} · Даты: ${rangeText}${scopeText}`;
 
@@ -168,6 +194,16 @@ export function initBatchUi(bridge: BatchUiBridge) {
       ...(counts.skippedExistingCount ? [`пропуск существующих: ${counts.skippedExistingCount}`] : []),
     ].join(' · ');
 
+    const calendarYearsSet = new Set<number>(lastPreview.existingCalendarYears ?? []);
+    if (mode === 'calendar') {
+      for (const doc of manifest.documents) {
+        const h = resolveCalendarHierarchy(doc, manifest.grouping.utcOffsetMinutes);
+        if (!h.undated && h.year !== null) calendarYearsSet.add(h.year);
+      }
+    }
+    const useYearInMonthLabel = calendarYearsSet.size > 1;
+    const indexBlocked = mode === 'calendar' && (lastPreview.indexScope === 'partial' || (detail?.corruptMetaNodes ?? 0) > 0);
+
     if (bindingStatus === 'mismatch' || bindingStatus === 'corrupt') {
       bindingWarning.hidden = false;
       bindingWarning.setAttribute('data-error', '');
@@ -176,6 +212,13 @@ export function initBatchUi(bridge: BatchUiBridge) {
           ? `Импорт заблокирован: этот Draft привязан к проекту «${lastPreview.binding.boundProjectName}» (${lastPreview.binding.boundProjectId}). Откройте файл проекта «${manifest.project.name}».`
           : 'Импорт заблокирован: повреждены служебные метаданные привязки проекта.';
       bindRow.hidden = true;
+    } else if (indexBlocked) {
+      bindingWarning.hidden = false;
+      bindingWarning.setAttribute('data-error', '');
+      bindingWarning.textContent = (detail?.corruptMetaNodes ?? 0) > 0
+        ? 'Календарный импорт заблокирован: найдены повреждённые метаданные управляемых узлов. Проверьте файл или переключитесь на legacy-режим.'
+        : 'Календарный импорт заблокирован: не все страницы файла удалось проверить на дубликаты. Повторите проверку или переключитесь на legacy-режим.';
+      bindRow.hidden = bindingStatus !== 'unbound';
     } else if (bindingStatus === 'unbound') {
       bindingWarning.hidden = false;
       bindingWarning.removeAttribute('data-error');
@@ -189,7 +232,13 @@ export function initBatchUi(bridge: BatchUiBridge) {
     docList.replaceChildren(
       ...manifest.documents.map((doc, idx) => {
         const plan = lastPreview!.items[idx];
-        const bucket = resolveCalendarBucket(doc, mode, manifest.grouping.utcOffsetMinutes);
+        const bucketLabel = mode === 'calendar'
+          ? (() => {
+              const h = resolveCalendarHierarchy(doc, manifest.grouping.utcOffsetMinutes);
+              if (h.undated) return h.monthLabel;
+              return `${useYearInMonthLabel ? h.monthLabelWithYear : h.monthLabel} · ${h.weekLabel} · ${h.dayLabel}`;
+            })()
+          : resolveCalendarBucket(doc, mode, manifest.grouping.utcOffsetMinutes).bucketLabel;
         const actionLabel =
           plan.action === 'skip'
             ? plan.reason === 'exact-duplicate'
@@ -201,7 +250,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
                 ? 'докачка после сбоя'
                 : 'новый';
         const li = document.createElement('li');
-        li.textContent = `${doc.title || doc.documentId} · ${doc.isSeries ? `серия ${doc.slideCount} х.` : '1 холст'} · ${bucket.bucketLabel} · ${actionLabel}`;
+        li.textContent = `${doc.title || doc.documentId} · ${doc.isSeries ? `серия ${doc.slideCount} х.` : '1 холст'} · ${bucketLabel} · ${actionLabel}`;
         return li;
       }),
     );
@@ -285,7 +334,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
     send({
       kind: 'batch-inspect',
       project: manifest.project,
-      grouping: groupingSelect.value as GroupingMode,
+      grouping: groupingSelect.value as BatchLayoutMode,
       policy: policySelect.value as ReimportPolicy,
       documents: manifest.documents.map(doc => ({
         documentId: doc.documentId,
@@ -348,7 +397,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
       if (cancelRequested) throw new BatchError('operation.cancelled');
 
       loaded = inspected;
-      groupingSelect.value = inspected.manifest.grouping.mode;
+      groupingSelect.value = 'calendar';
       bindConfirm.checked = false;
       bridge.setProgress(null);
       await requestInspect();
@@ -369,15 +418,30 @@ export function initBatchUi(bridge: BatchUiBridge) {
   async function runBatch() {
     if (!loaded || !lastPreview || running || reading || bridge.isSingleOpActive()) return;
     const { manifest, packages } = loaded;
-    const mode = groupingSelect.value as GroupingMode;
+    const mode = groupingSelect.value as BatchLayoutMode;
     const policy = policySelect.value as ReimportPolicy;
     const stopOnError = stopOnErrorCheck.checked;
     const acceptWarnings = acceptWarningsCheck.checked;
     const bindProject = lastPreview.binding.status === 'unbound' && bindConfirm.checked;
 
     const toImport = manifest.documents
-      .map((doc, idx) => ({ doc, idx, item: lastPreview!.items[idx] }))
+      .map((doc, idx) => ({
+        doc,
+        idx,
+        item: lastPreview!.items[idx],
+        calendar: mode === 'calendar' ? resolveCalendarHierarchy(doc, manifest.grouping.utcOffsetMinutes) : undefined,
+      }))
       .filter(entry => entry.item.action === 'import');
+    if (mode === 'calendar') {
+      toImport.sort((a, b) => {
+        const ka = a.calendar?.sortKey ?? '9999-99-99';
+        const kb = b.calendar?.sortKey ?? '9999-99-99';
+        return ka < kb ? -1 : ka > kb ? 1 : a.idx - b.idx;
+      });
+    }
+    const calendarYears = mode === 'calendar'
+      ? [...new Set(toImport.map(e => e.calendar?.year).filter((y): y is number => typeof y === 'number'))].slice(0, 32)
+      : undefined;
     const skippedCount = manifest.documents.length - toImport.length;
     if (!toImport.length) {
       bridge.setStatus('Нет новых или изменённых документов для импорта.');
@@ -416,6 +480,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
         bindProject,
         stopOnError,
         totalDocuments: toImport.length,
+        calendarYears: calendarYears?.length ? calendarYears : undefined,
       });
 
       const readyEvt = await waitEvent();
@@ -426,7 +491,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
       let terminatedByCancel = false;
       for (let i = 0; i < toImport.length; i++) {
         if (cancelRequested) break;
-        const { doc, idx } = toImport[i];
+        const { doc, idx, calendar } = toImport[i];
         const pkgBytes = packages.get(doc.packagePath);
         if (!pkgBytes) throw new BatchError('batch.package-missing', doc.packagePath);
 
@@ -447,6 +512,25 @@ export function initBatchUi(bridge: BatchUiBridge) {
           bucketLabel: bucket.bucketLabel,
           parentKey: bucket.parentKey ?? undefined,
           parentLabel: bucket.parentLabel ?? undefined,
+          calendar: calendar
+            ? {
+                undated: calendar.undated,
+                year: calendar.year ?? undefined,
+                month: calendar.month ?? undefined,
+                day: calendar.day ?? undefined,
+                dateKey: calendar.dateKey ?? undefined,
+                monthKey: calendar.monthKey,
+                monthLabel: calendar.monthLabel,
+                monthLabelWithYear: calendar.monthLabelWithYear,
+                monthSortKey: calendar.monthSortKey,
+                weekKey: calendar.weekKey ?? undefined,
+                weekLabel: calendar.weekLabel ?? undefined,
+                weekSortKey: calendar.weekSortKey ?? undefined,
+                dayKey: calendar.dayKey ?? undefined,
+                dayLabel: calendar.dayLabel ?? undefined,
+                daySortKey: calendar.daySortKey ?? undefined,
+              }
+            : undefined,
           slideCount: doc.slideCount,
           size: pkgBytes.length,
           sha: sha256Hex(pkgBytes),
@@ -482,6 +566,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
         if (doneEvt.kind === 'batch-doc-done') {
           const rec = docReports[idx];
           rec.outcome = doneEvt.status;
+          if (doneEvt.reason) rec.reason = doneEvt.reason;
           rec.frameCount = doneEvt.frameCount;
           rec.bucketLabel = doneEvt.bucketLabel;
           rec.diagnostics = doneEvt.diagnostics;
@@ -518,7 +603,8 @@ export function initBatchUi(bridge: BatchUiBridge) {
 
       const summaryEvt = await waitEvent();
       if (summaryEvt.kind === 'batch-summary') {
-        showSummary(summaryEvt, skippedCount, docReports, Date.now() - startTime);
+        const totalSkipped = docReports.filter(d => d.outcome === 'skipped').length;
+        showSummary(summaryEvt, totalSkipped, docReports, Date.now() - startTime);
         // Refresh preview so counts reflect imported docs immediately
         running = false;
         bridge.setBatchActive(false);

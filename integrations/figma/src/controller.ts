@@ -330,6 +330,8 @@ export function controller(api: PluginAPI, dev: boolean) {
             if (docResult.status === 'imported') {
               batchSession.imported++;
               batchSession.framesCreated += docResult.frameCount;
+            } else if (docResult.status === 'skipped') {
+              batchSession.skipped++;
             } else {
               batchSession.failed++;
             }
@@ -343,6 +345,7 @@ export function controller(api: PluginAPI, dev: boolean) {
               kind: 'batch-doc-done',
               docIndex: docMeta.docIndex,
               status: docResult.status,
+              reason: docResult.reason,
               frameCount: docResult.frameCount,
               bucketLabel: docMeta.bucketLabel,
               diagnostics: wire(docResult.diagnostics.slice(0, 224)),

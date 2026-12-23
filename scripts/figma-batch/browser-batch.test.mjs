@@ -110,6 +110,7 @@ try {
   // 1. Load Scenario A (6 cards same day)
   await ui.locator('#batch-file').setInputFiles(resolve(fixtureDir, 'A-6-cards-same-day.kartobatch'));
   await ui.locator('#batch-preview-box').waitFor({ state: 'visible' });
+  assert.equal(await ui.locator('#batch-grouping').inputValue(), 'calendar');
   assert.match(await ui.locator('#batch-project-info').textContent(), /Новый файл/);
   assert.match(await ui.locator('#batch-plan-info').textContent(), /К импорту: 6 · новых: 6/);
   assert.ok(await ui.locator('#batch-run').isDisabled());
@@ -121,6 +122,24 @@ try {
 
   await ui.locator('#batch-summary-box').waitFor({ state: 'visible' });
   assert.match(await ui.locator('#batch-summary-text').textContent(), /Импортировано: 6 · Пропущено: 0 · Ошибок: 0 · Фреймов: 6/);
+  const calCheck = await page.evaluate(() => {
+    const p = host.api.currentPage;
+    const months = p.children.filter(c => c.type === 'SECTION');
+    const weeks = months.flatMap(m => m.children.filter(c => c.type === 'SECTION'));
+    const days = weeks.flatMap(w => w.children.filter(c => c.type === 'SECTION'));
+    return {
+      pageCount: host.api.root.children.length,
+      monthNames: months.map(m => m.name),
+      monthOrigin: months[0] ? { x: months[0].x, y: months[0].y } : null,
+      weekNames: weeks.map(w => w.name),
+      dayNames: days.map(d => d.name),
+    };
+  });
+  assert.equal(calCheck.pageCount, 1);
+  assert.deepEqual(calCheck.monthNames, ['Март']);
+  assert.ok(calCheck.monthOrigin.x < 0 && calCheck.monthOrigin.y < 0);
+  assert.ok(calCheck.weekNames.length >= 1);
+  assert.ok(calCheck.dayNames.every(n => /^\d{2}\.\d{2}\.\d{2}$/.test(n)));
 
   // 2. Load Scenario F (re-export with newer timestamp, identical design content -> 0 duplicates, zero-import report available)
   const nodesBeforeF = await page.evaluate(() => host.stats.creates);

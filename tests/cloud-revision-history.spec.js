@@ -1,4 +1,4 @@
-const { test, expect, openHome, addShape, importPayload } = require('./helpers');
+const { test, expect, openHome, addShape, importPayload, records } = require('./helpers');
 const { join } = require('node:path');
 const { mkdirSync } = require('node:fs');
 
@@ -7,6 +7,9 @@ const workspace = page => page.click('[data-home-nav=workspace]');
 const home = page => page.click('#documentTabsHome');
 const card = (page, text) => page.locator('#projectGrid .ws-card').filter({ hasText: text });
 const action = (page, text) => page.locator('#workspaceMenu').getByRole('button', { name: text, exact: true }).click();
+const docRevisions = (drive, docId) => [...drive.files.values()].filter(
+  f => !f.trashed && f.appProperties?.kind === 'doc-rev' && f.appProperties?.docId === docId,
+);
 
 function posterPayload({
   projectId = 'proj-c61',
@@ -292,16 +295,71 @@ test('C6.1 • desktop history, compare, named/protected versions, copy, safe re
     await expect(page.locator('#workspaceHistoryConfirm')).toContainText('Летний джаз · Финал');
     await captureC61(page, captureDir, '06-restore-confirm');
 
+    const jazzRevsBefore = [...drive.files.values()].filter(
+      f => !f.trashed && f.appProperties?.kind === 'doc-rev' && f.appProperties?.title?.includes('Летний джаз'),
+    );
+    expect(jazzRevsBefore).toHaveLength(3);
+    const jazzDocId = jazzRevsBefore[0].appProperties.docId;
+    const revIdsBefore = new Set(jazzRevsBefore.map(f => f.appProperties.revId));
+    const r1Rev = jazzRevsBefore.find(f => !f.appProperties.parentRev);
+    const parentSetBefore = new Set(jazzRevsBefore.map(f => f.appProperties.parentRev).filter(Boolean));
+    const r3Rev = jazzRevsBefore.find(f => !parentSetBefore.has(f.appProperties.revId));
+    expect(r1Rev).toBeTruthy();
+    expect(r3Rev).toBeTruthy();
+
     await page.click('#workspaceHistoryConfirm button:has-text("Восстановить версию")');
     await expect(page.locator('#workspaceHistory')).toBeHidden({ timeout: 20_000 });
 
-    // Reopen history: verify 4 versions (R4 restore created, R1..R3 preserved, title preserved!)
-    await card(page, 'Летний джаз · Финал').locator('.ws-more').click();
-    await action(page, 'История версий');
-    await expect(page.locator('.ws-history-item')).toHaveCount(4, { timeout: 15_000 });
-    await expect(page.locator('.ws-history-item').first()).toContainText('Текущая');
-    await expect(page.locator('.ws-history-badge.is-restore')).toHaveText('Восстановление');
-    await page.click('.ws-history-close');
+    // Wait for the background restore to durably commit R4 in Drive and clear busy state locally.
+    let r4Rev = null;
+    await expect.poll(() => {
+      const revs = docRevisions(drive, jazzDocId);
+      const created = revs.filter(f => !revIdsBefore.has(f.appProperties.revId));
+      r4Rev = created.length === 1 ? created[0] : null;
+      return {
+        total: revs.length,
+        created: created.length,
+        parentRev: r4Rev?.appProperties?.parentRev || null,
+        restoredFrom: r4Rev?.appProperties?.restoredFrom || null,
+      };
+    }, { timeout: 20_000 }).toEqual({
+      total: 4,
+      created: 1,
+      parentRev: r3Rev.appProperties.revId,
+      restoredFrom: r1Rev.appProperties.revId,
+    });
+    const r4RevId = r4Rev.appProperties.revId;
+    await expect(card(page, 'Летний джаз · Финал').locator('.ws-busy')).toHaveCount(0, { timeout: 20_000 });
+    await expect(card(page, 'Летний джаз · Финал')).toHaveAttribute('data-storage', 'both', { timeout: 15_000 });
+
+    // Confirm durable local IndexedDB commit (R1 elements, preserved title, updated base, no leftover restore journal).
+    const localDocAfter = (await records(page, 'docs')).find(d => d.id === jazzDocId);
+    expect(localDocAfter).toBeTruthy();
+    expect(localDocAfter.title).toBe('Летний джаз · Финал');
+    expect(localDocAfter.elements).toHaveLength(5);
+    const cloudRecordsAfter = await records(page, 'cloud_docs');
+    const stateAfter = cloudRecordsAfter.find(r => Array.isArray(r.docId) && r.docId[0] === 'state' && r.revisionId === jazzDocId);
+    expect(stateAfter?.value?.base?.revisionId).toBe(r4RevId);
+    expect(cloudRecordsAfter.filter(r => Array.isArray(r.docId) && r.docId[0] === 'restore' && r.docId[1] === jazzDocId)).toHaveLength(0);
+
+    // Reopen history twice: verify 4 unique versions (R4 restore created, R1..R3 preserved, title/label preserved!)
+    const expectedRevIds = [...revIdsBefore, r4RevId].sort();
+    for (let reopen = 0; reopen < 2; reopen++) {
+      await card(page, 'Летний джаз · Финал').locator('.ws-more').click();
+      await action(page, 'История версий');
+      await expect(page.locator('#workspaceHistory')).toBeVisible();
+      await expect(page.locator('.ws-history-item')).toHaveCount(4, { timeout: 15_000 });
+      const actualRevIds = (await page.locator('.ws-history-item').evaluateAll(els => els.map(el => el.dataset.revisionId))).sort();
+      expect(actualRevIds).toEqual(expectedRevIds);
+      await expect(page.locator('.ws-history-item').first()).toHaveAttribute('data-revision-id', r4RevId);
+      await expect(page.locator('.ws-history-item').first()).toContainText('Текущая');
+      await expect(page.locator('.ws-history-badge.is-restore')).toHaveText('Восстановление');
+      await expect(page.locator('.ws-history-item').last()).toHaveAttribute('data-revision-id', r1Rev.appProperties.revId);
+      await expect(page.locator('.ws-history-item').last()).toContainText('До правок заказчика');
+      await expect(page.locator('.ws-history-item').last()).toContainText('Важная');
+      await page.click('.ws-history-close');
+      await expect(page.locator('#workspaceHistory')).toBeHidden();
+    }
 
     // 4. Series history + slide navigation + independent copy
     await card(page, 'Серия баннеров').locator('.project-thumb').click();
@@ -722,4 +780,140 @@ test('C6.2.5 • cancel then discard unpublished edits without a pre-save revisi
     await home(page);
     await expect(card(page,'Локальная история')).toHaveAttribute('data-storage','local');
   } finally { await devA.close(); }
+});
+
+test('C6.1 • desktop restore under delayed Drive upload commits R4, updates lineage/content, and survives reopen', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const drive = mockDrive();
+  const dev = await createDevice(browser, drive);
+
+  try {
+    await dev.connect({ auto: false });
+    const page = dev.page;
+    const payload = posterPayload({
+      docId: 'doc-restore-delay',
+      title: 'Афиша · Задержка',
+      bg: '#1c1836',
+      accent: '#ff6b4a',
+      badge: '#ffd166',
+      headline: 'АФИША R1',
+      subline: 'Проверка задержки PUT',
+    });
+    await importPayload(page, payload, 'c61-restore-delay.json');
+    await page.click('.project-tabs [data-filter="all"]');
+    await card(page, 'Афиша · Задержка').locator('.ws-more').click();
+    page.once('dialog', d => d.accept());
+    await action(page, 'Сохранить в облаке');
+    await expect(card(page, 'Афиша · Задержка')).toHaveAttribute('data-storage', 'both', { timeout: 15_000 });
+
+    await card(page, 'Афиша · Задержка').locator('.project-thumb').click();
+    await expect(status(page)).toHaveText('Сохранено в облаке', { timeout: 15_000 });
+    await addShapeOnDevice(page, 'basic1');
+    await page.keyboard.press('Control+s');
+    await expect(status(page)).toHaveText('Сохранено в облаке', { timeout: 20_000 });
+    await addShapeOnDevice(page, 'basic2');
+    await page.keyboard.press('Control+s');
+    await expect(status(page)).toHaveText('Сохранено в облаке', { timeout: 20_000 });
+    await home(page);
+
+    await card(page, 'Афиша · Задержка').locator('.ws-more').click();
+    await action(page, 'Переименовать');
+    await page.fill('.project-title-edit', 'Афиша · Финал');
+    await page.press('.project-title-edit', 'Enter');
+    await expect(card(page, 'Афиша · Финал')).toHaveAttribute('data-storage', 'both', { timeout: 15_000 });
+
+    const revsBefore = [...drive.files.values()].filter(
+      f => !f.trashed && f.appProperties?.kind === 'doc-rev' && f.appProperties?.title?.includes('Афиша'),
+    );
+    expect(revsBefore).toHaveLength(3);
+    const targetDocId = revsBefore[0].appProperties.docId;
+    const revIdsBefore = new Set(revsBefore.map(f => f.appProperties.revId));
+    const r1Rev = revsBefore.find(f => !f.appProperties.parentRev);
+    const parentSetBefore = new Set(revsBefore.map(f => f.appProperties.parentRev).filter(Boolean));
+    const r3Rev = revsBefore.find(f => !parentSetBefore.has(f.appProperties.revId));
+    expect(r1Rev).toBeTruthy();
+    expect(r3Rev).toBeTruthy();
+
+    await card(page, 'Афиша · Финал').locator('.ws-more').click();
+    await action(page, 'История версий');
+    await expect(page.locator('.ws-history-item')).toHaveCount(3, { timeout: 15_000 });
+    await page.locator('.ws-history-item').last().click();
+    await page.click('.ws-history-actions button:has-text("Восстановить версию")');
+    await expect(page.locator('#workspaceHistoryConfirm')).toBeVisible();
+
+    let releaseRestorePut, markRestoreReached;
+    const restorePutReached = new Promise(resolve => { markRestoreReached = resolve; });
+    const restorePutGate = new Promise(resolve => { releaseRestorePut = resolve; });
+    const origRequest = drive.request.bind(drive);
+    let gated = false;
+    drive.request = async (address, opts) => {
+      if (opts?.method === 'PUT' && String(address).includes('/upload/drive/v3/files') && !gated &&
+          docRevisions(drive, targetDocId).length === 3) {
+        gated = true;
+        markRestoreReached();
+        await restorePutGate;
+      }
+      return origRequest(address, opts);
+    };
+
+    try {
+      await page.click('#workspaceHistoryConfirm button:has-text("Восстановить версию")');
+      await expect(page.locator('#workspaceHistory')).toBeHidden({ timeout: 20_000 });
+      await restorePutReached;
+      // Dialog closes while restore upload is still in flight; card remains busy and Drive still has 3 revisions.
+      await expect(card(page, 'Афиша · Финал').locator('.project-thumb .ws-busy')).toContainText('Восстанавливаем версию…');
+      expect(docRevisions(drive, targetDocId)).toHaveLength(3);
+
+      releaseRestorePut();
+      let r4Rev = null;
+      await expect.poll(() => {
+        const revs = docRevisions(drive, targetDocId);
+        const created = revs.filter(f => !revIdsBefore.has(f.appProperties.revId));
+        r4Rev = created.length === 1 ? created[0] : null;
+        return {
+          total: revs.length,
+          created: created.length,
+          parentRev: r4Rev?.appProperties?.parentRev || null,
+          restoredFrom: r4Rev?.appProperties?.restoredFrom || null,
+        };
+      }, { timeout: 20_000 }).toEqual({
+        total: 4,
+        created: 1,
+        parentRev: r3Rev.appProperties.revId,
+        restoredFrom: r1Rev.appProperties.revId,
+      });
+      const r4RevId = r4Rev.appProperties.revId;
+      await expect(card(page, 'Афиша · Финал').locator('.ws-busy')).toHaveCount(0, { timeout: 20_000 });
+
+      const localDocAfter = (await records(page, 'docs')).find(d => d.id === targetDocId);
+      expect(localDocAfter?.title).toBe('Афиша · Финал');
+      expect(localDocAfter?.elements).toHaveLength(5);
+      const cloudRecordsAfter = await records(page, 'cloud_docs');
+      const stateAfter = cloudRecordsAfter.find(r => Array.isArray(r.docId) && r.docId[0] === 'state' && r.revisionId === targetDocId);
+      expect(stateAfter?.value?.base?.revisionId).toBe(r4RevId);
+      expect(cloudRecordsAfter.filter(r => Array.isArray(r.docId) && r.docId[0] === 'restore' && r.docId[1] === targetDocId)).toHaveLength(0);
+
+      const expectedRevIds = [...revIdsBefore, r4RevId].sort();
+      for (let reopen = 0; reopen < 2; reopen++) {
+        await card(page, 'Афиша · Финал').locator('.ws-more').click();
+        await action(page, 'История версий');
+        await expect(page.locator('#workspaceHistory')).toBeVisible();
+        await expect(page.locator('.ws-history-item')).toHaveCount(4, { timeout: 15_000 });
+        const actualRevIds = (await page.locator('.ws-history-item').evaluateAll(els => els.map(el => el.dataset.revisionId))).sort();
+        expect(actualRevIds).toEqual(expectedRevIds);
+        await expect(page.locator('.ws-history-item').first()).toHaveAttribute('data-revision-id', r4RevId);
+        await expect(page.locator('.ws-history-item').first()).toContainText('Текущая');
+        await expect(page.locator('.ws-history-badge.is-restore')).toHaveText('Восстановление');
+        await expect(page.locator('.ws-history-item').last()).toHaveAttribute('data-revision-id', r1Rev.appProperties.revId);
+        await page.click('.ws-history-close');
+        await expect(page.locator('#workspaceHistory')).toBeHidden();
+      }
+    } finally {
+      releaseRestorePut();
+      drive.request = origRequest;
+    }
+  } finally {
+    await dev.close();
+  }
 });

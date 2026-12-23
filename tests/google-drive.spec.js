@@ -129,7 +129,7 @@ async function driveStorage(page) {
 }
 async function backupDriveMock(page, { hold = false, expires = 3600 } = {}) {
   await mock(page, { expires });
-  const state = { folder: null, files: [], bytes: new Map(), folderCreates: 0, uploads: 0, media: 0, chunks: 0, broken: false };
+  const state = { folder: null, files: [], bytes: new Map(), folderCreates: 0, uploads: 0, completedUploads: 0, verifiedIds: new Set(), media: 0, chunks: 0, broken: false, putGate: null };
   const json = (route, body, status = 200, headers = {}) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body), headers });
   await page.route('https://www.googleapis.com/**/files**', async route => {
     const request = route.request(), url = new URL(request.url()), method = request.method();
@@ -143,10 +143,11 @@ async function backupDriveMock(page, { hold = false, expires = 3600 } = {}) {
       }
       state.chunks++;
       if (hold) return; // Aborted by session disconnect; no fabricated server success.
-      const data = request.postDataBuffer(); expect(data[0]).toBe(80); expect(data[1]).toBe(75);
       const id = 'cloud-' + state.uploads;
+      if (state.putGate) await (typeof state.putGate === 'function' ? state.putGate(id) : state.putGate);
+      const data = request.postDataBuffer(); expect(data[0]).toBe(80); expect(data[1]).toBe(75);
       state.files.push({ ...state.current, id, size: String(data.length), createdTime: '2026-10-22T12:00:00Z' }); state.bytes.set(id, data);
-      await json(route, { id }, 201); return;
+      await json(route, { id }, 201); state.completedUploads++; return;
     }
     if (url.pathname === '/drive/v3/files' && method === 'GET') {
       if (url.searchParams.get('q').includes("mimeType = 'application/vnd.google-apps.folder'")) { await json(route, { files: state.folder ? [state.folder] : [] }); return; }
@@ -163,7 +164,7 @@ async function backupDriveMock(page, { hold = false, expires = 3600 } = {}) {
       state.media++; if (state.mediaGate) await state.mediaGate; const data = Buffer.from(state.bytes.get(id)); if (state.broken) data[0] ^= 255;
       await route.fulfill({ status: 200, contentType: 'application/zip', body: data, headers: { 'Content-Length': String(data.length) } }); return;
     }
-    await json(route, file);
+    await json(route, file); state.verifiedIds.add(id);
   });
   return state;
 }
@@ -171,13 +172,42 @@ test('Drive backups: create separate complete ZIPs, list safe text, download exa
   const state = await backupDriveMock(page); await openHome(page); await createDocument(page, 'Облачный проект'); await addShape(page);
   await page.locator('#documentTabsHome').click(); await page.locator('[data-home-nav=data]').click(); await configure(page); await connect(page);
   expect(state.folderCreates).toBe(0); await page.locator('#driveCopiesTab').click(); await page.locator('#driveRefresh').click(); await expect(page.locator('#driveProgress')).toContainText('пока нет'); expect(state.folderCreates).toBe(0);
-  for (let i = 0; i < 2; i++) { await page.locator('#driveCopiesTab').click(); await page.locator('#driveCreate').click(); await expect(page.locator('#driveProgress')).toContainText('Резервная копия сохранена в Google Drive'); }
-  expect(state.folderCreates).toBe(1); expect(state.uploads).toBe(2); expect(state.files[0].name).not.toBe(state.files[1].name);
+  for (let i = 0; i < 2; i++) {
+    const expectedCount = i + 1, expectedId = 'cloud-' + expectedCount;
+    await page.locator('#driveCopiesTab').click();
+    await expect(page.locator('#driveCreate')).toBeEnabled();
+    await page.locator('#driveCreate').click();
+    await expect.poll(() => ({
+      uploads: state.uploads,
+      chunks: state.chunks,
+      completed: state.completedUploads,
+      files: state.files.length,
+      hasBytes: state.bytes.has(expectedId),
+      verified: state.verifiedIds.has(expectedId),
+    })).toEqual({
+      uploads: expectedCount,
+      chunks: expectedCount,
+      completed: expectedCount,
+      files: expectedCount,
+      hasBytes: true,
+      verified: true,
+    });
+    await expect(page.locator('#driveCreate')).toBeEnabled();
+    await expect(page.locator('#driveProgress')).toContainText('Резервная копия сохранена в Google Drive');
+    await expect(page.locator('#driveStatus')).toContainText('Выбранные загрузки подтверждены.');
+  }
+  expect(state.folderCreates).toBe(1); expect(state.uploads).toBe(2); expect(state.completedUploads).toBe(2);
+  expect(state.files[0].name).not.toBe(state.files[1].name);
+  expect(state.files[0].appProperties.backupId).not.toBe(state.files[1].appProperties.backupId);
   const before = await driveStorage(page); const { readBackup, sha256 } = await import('../src/backup/archive.mjs');
   const uploaded = state.bytes.get('cloud-1'), parsed = await readBackup(uploaded);
   expect(parsed.data.docs).toEqual(before.docs); expect(parsed.data.projects).toEqual(before.projects); expect(parsed.data.fonts).toEqual(before.fonts); expect(parsed.data.settings).toEqual(before.settings);
   expect(state.files[0].appProperties.sha256).toBe(await sha256(uploaded));
   expect(Object.values(unzipSync(uploaded)).map(strFromU8).join('')).not.toContain(TOKEN);
+  const uploaded2 = state.bytes.get('cloud-2'), parsed2 = await readBackup(uploaded2);
+  expect(parsed2.data.docs).toEqual(before.docs); expect(parsed2.data.projects).toEqual(before.projects); expect(parsed2.data.fonts).toEqual(before.fonts); expect(parsed2.data.settings).toEqual(before.settings);
+  expect(state.files[1].appProperties.sha256).toBe(await sha256(uploaded2));
+  expect(Object.values(unzipSync(uploaded2)).map(strFromU8).join('')).not.toContain(TOKEN);
   state.files[0].name = '<img src=x onerror=alert(1)>../опасный.zip';
   await page.locator('#driveCopiesTab').click(); await page.locator('#driveRefresh').click(); await expect(page.locator('#driveList button')).toHaveCount(2); await expect(page.locator('#driveList')).toContainText(state.files[0].name); await expect(page.locator('#driveList img')).toHaveCount(0);
   await page.locator('#driveList button').first().click(); await expect(page.locator('#driveProgress')).toContainText('ZIP проверен');
@@ -199,6 +229,108 @@ test('Drive backups: create separate complete ZIPs, list safe text, download exa
   expect(after.projects).toEqual(expect.arrayContaining(before.projects)); expect(after.docs).toEqual(expect.arrayContaining(before.docs));
   expect(after.settings).toEqual(before.settings);
   await page.locator('#zipCancel').click(); await page.reload(); expect(await driveStorage(page)).toEqual(after);
+});
+test('Drive backups: repeated upload waits through async preflight and upload barrier without losing second ZIP', async ({ page }) => {
+  const state = await backupDriveMock(page); await openHome(page); await createDocument(page, 'Повторный бэкап'); await addShape(page);
+  await page.locator('#documentTabsHome').click(); await page.locator('[data-home-nav=data]').click(); await configure(page); await connect(page);
+  await page.locator('#driveCopiesTab').click();
+  await page.locator('#driveCreate').click();
+  await expect.poll(() => ({
+    uploads: state.uploads,
+    completed: state.completedUploads,
+    verified: state.verifiedIds.has('cloud-1'),
+  })).toEqual({ uploads: 1, completed: 1, verified: true });
+  await expect(page.locator('#driveProgress')).toContainText('Резервная копия сохранена в Google Drive');
+  await expect(page.locator('#driveCreate')).toBeEnabled();
+
+  let releasePut, markPutReached;
+  const putReached = new Promise(resolve => { markPutReached = resolve; });
+  state.putGate = id => id === 'cloud-2'
+    ? new Promise(resolve => { releasePut = resolve; markPutReached(); })
+    : Promise.resolve();
+
+  await page.evaluate(() => {
+    const origTx = IDBDatabase.prototype.transaction;
+    window.__preflightGateHit = false;
+    window.__preflightRelease = new Promise(resolve => { window.__releasePreflightGate = resolve; });
+    IDBDatabase.prototype.transaction = function(stores, mode, options) {
+      const list = Array.isArray(stores) ? stores : [stores];
+      const tx = origTx.call(this, stores, mode, options);
+      if (!window.__preflightGateHit && mode === 'readonly' && list.includes('cloud_projects')) {
+        window.__preflightGateHit = true;
+        IDBDatabase.prototype.transaction = origTx;
+        return new Proxy(tx, {
+          get(target, prop) {
+            const value = target[prop];
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+          set(target, prop, value) {
+            if (prop === 'oncomplete' && typeof value === 'function') {
+              target.oncomplete = ev => { window.__preflightRelease.then(() => value(ev)); };
+              return true;
+            }
+            target[prop] = value;
+            return true;
+          },
+        });
+      }
+      return tx;
+    };
+  });
+
+  try {
+    await page.locator('#driveCreate').click();
+    await expect.poll(() => page.evaluate(() => window.__preflightGateHit)).toBe(true);
+    // While async preflight is paused, UI still shows backup #1 success and upload #2 has not started.
+    await expect(page.locator('#driveProgress')).toContainText('Резервная копия сохранена в Google Drive');
+    expect(state.uploads).toBe(1);
+    expect(state.completedUploads).toBe(1);
+
+    await page.evaluate(() => window.__releasePreflightGate());
+    await putReached;
+    expect(state.uploads).toBe(2);
+    expect(state.completedUploads).toBe(1);
+    await expect(page.locator('#driveCreate')).toBeDisabled();
+
+    releasePut();
+    await expect.poll(() => ({
+      uploads: state.uploads,
+      chunks: state.chunks,
+      completed: state.completedUploads,
+      files: state.files.length,
+      hasBytes: state.bytes.has('cloud-2'),
+      verified: state.verifiedIds.has('cloud-2'),
+    })).toEqual({
+      uploads: 2,
+      chunks: 2,
+      completed: 2,
+      files: 2,
+      hasBytes: true,
+      verified: true,
+    });
+    await expect(page.locator('#driveCreate')).toBeEnabled();
+    await expect(page.locator('#driveProgress')).toContainText('Резервная копия сохранена в Google Drive');
+    await expect(page.locator('#driveStatus')).toContainText('Выбранные загрузки подтверждены.');
+
+    expect(state.folderCreates).toBe(1);
+    expect(state.files[0].name).not.toBe(state.files[1].name);
+    expect(state.files[0].appProperties.backupId).not.toBe(state.files[1].appProperties.backupId);
+    const { readBackup, sha256 } = await import('../src/backup/archive.mjs');
+    const before = await driveStorage(page);
+    for (const [idx, id] of ['cloud-1', 'cloud-2'].entries()) {
+      const bytes = state.bytes.get(id);
+      const parsed = await readBackup(bytes);
+      expect(parsed.data.docs).toEqual(before.docs);
+      expect(parsed.data.projects).toEqual(before.projects);
+      expect(parsed.data.fonts).toEqual(before.fonts);
+      expect(parsed.data.settings).toEqual(before.settings);
+      expect(state.files[idx].appProperties.sha256).toBe(await sha256(bytes));
+      expect(Object.values(unzipSync(bytes)).map(strFromU8).join('')).not.toContain(TOKEN);
+    }
+  } finally {
+    await page.evaluate(() => window.__releasePreflightGate?.()).catch(() => {});
+    releasePut?.();
+  }
 });
 test('Drive backups: corrupted download never enables save and leaves all stores unchanged', async ({ page }) => {
   const state = await backupDriveMock(page); await home(page); await configure(page); await connect(page);

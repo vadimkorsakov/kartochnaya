@@ -314,12 +314,12 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   let workspaceReplaceActive = false;
   manager.addHandoverGuard?.((accountId, { mode = 'reconnect' } = {}) => {
     if (workspaceReplaceActive && mode === 'reconnect') return 'Подготовлена замена рабочего пространства.';
+    if (editor.hasActiveTransfer?.(accountId)) return 'Выполняется отправка документа из редактора.';
     if (sync.context?.accountId === accountId) {
       const opErr = sync.activeOperationError?.();
       if (opErr) return opErr;
       if (removing) return 'Выполняется удаление в Google Drive.';
       if (operations.size > 0) return 'Выполняется операция с документом Google Drive.';
-      if (editor.hasActiveTransfer?.(accountId)) return 'Выполняется отправка документа из редактора.';
       if (storage.isRunning?.()) return 'Выполняется очистка кэша устройства.';
     }
     return null;

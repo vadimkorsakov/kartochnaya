@@ -437,3 +437,253 @@ test('C6.3-B: pre-expiry reconnect during active archive lease preserves lease &
   });
   expect(cachedUrls.some(u => /accounts\.google\.com|googleapis\.com/.test(u))).toBe(false);
 });
+
+test('C6.3-B-R1 (P1-R1-1): account A catalog editor transfer blocks A handover while workspace is B and after tab close; B stays unblocked', async ({ page }) => {
+  await page.clock.install();
+  const driveA = await loadMockDrive();
+  const driveB = await loadMockDrive();
+  let uploadBarrier = null;
+  let uploadHit = null;
+  let revCounter = 0;
+
+  await page.addInitScript(() => {
+    window.__gisCalls = 0;
+    window.__gisTokSeq = 0;
+    window.__gisLastActive = null;
+    window.__gisPendingCallback = null;
+    window.__gisMode = 'auto';
+    window.__gisPick = { id: 'acc-A', name: 'Google A', email: 'a@example.invalid', expires: 3600 };
+  });
+  await page.route('https://accounts.google.com/gsi/client', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `window.google={accounts:{oauth2:{initTokenClient(config){return {requestAccessToken(){window.__gisCalls=(window.__gisCalls||0)+1;window.__gisLastActive=navigator.userActivation.isActive;window.__gisPendingCallback=config.callback;if(window.__gisMode==='hold')return;window.__gisTokSeq=(window.__gisTokSeq||0)+1;const p=window.__gisPick;config.callback({scope:${JSON.stringify(SCOPE)},access_token:'mem-tok-'+p.id+'-'+window.__gisTokSeq,expires_in:p.expires});}};}}}};`,
+  }));
+  await page.route('https://www.googleapis.com/**', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const auth = req.headers().authorization || '';
+    const isB = auth.includes('mem-tok-acc-B');
+    const id = isB ? 'acc-B' : 'acc-A';
+    if (url.pathname.endsWith('/about')) {
+      await route.fulfill({ json: { user: { permissionId: id, displayName: isB ? 'Google B' : 'Google A', emailAddress: isB ? 'b@example.invalid' : 'a@example.invalid' } } });
+      return;
+    }
+    if (!isB && req.method() === 'PUT' && url.pathname === '/upload/drive/v3/files' && uploadBarrier) {
+      const gate = uploadBarrier;
+      uploadBarrier = null;
+      uploadHit?.();
+      await gate.promise;
+    }
+    const drive = isB ? driveB : driveA;
+    const res = await drive.request(req.url(), { method: req.method(), body: req.postDataBuffer() });
+    const headers = { ...Object.fromEntries(res.headers), 'Access-Control-Expose-Headers': 'Location, Range' };
+    await route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) });
+  });
+
+  await openHome(page);
+  await openDriveDialog(page);
+  await configureClientId(page);
+  await page.locator('#drivePrewarmGis').check();
+  await expect(page.locator('#driveGisState')).toContainText('Вход Google готов');
+
+  // Connect A (short TTL 400s -> pre-expiry warning after 120s) and B (short TTL 400s)
+  await page.evaluate(() => { window.__gisPick = { id: 'acc-A', name: 'Google A', email: 'a@example.invalid', expires: 400 }; });
+  await page.locator('#driveAdd').click();
+  await expect(page.locator('#driveAccounts article[data-account-id="acc-A"]')).toContainText('Подключён');
+
+  await page.evaluate(() => { window.__gisPick = { id: 'acc-B', name: 'Google B', email: 'b@example.invalid', expires: 400 }; });
+  await page.locator('#driveAdd').click();
+  await expect(page.locator('#driveAccounts article[data-account-id="acc-B"]')).toContainText('Подключён');
+  await page.locator('#googleDriveDialog [data-backup-close]').click();
+
+  // Select workspace A, create a cloud document in A
+  await page.locator('[data-home-nav=workspace]').click();
+  await page.locator('.ws-shortcut').click();
+  await page.locator('#workspaceAccount').selectOption('acc-A');
+  await page.locator('#workspaceAuto').check();
+  await page.locator('[data-home-nav=workspace]').click();
+  await createDocument(page, 'Isolated A Doc');
+  await addShape(page);
+  await expect(page.locator('#saveStatus')).toContainText(/Сохранено|В облаке/, { timeout: 15_000 });
+  revCounter = [...driveA.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev').length;
+  expect(revCounter).toBe(1);
+  await page.locator('#documentTabsHome').click();
+
+  // Switch workspace to account B (or independent workspace)
+  await page.locator('.ws-shortcut').click();
+  await page.locator('#workspaceAccount').selectOption('acc-B');
+  await page.locator('[data-home-nav=workspace]').click();
+
+  // Create an independent local-to-A cloud doc opened via catalog (#cloudLibraryOpen) while workspace is B
+  await page.locator('.ws-shortcut').click();
+  await page.locator('#cloudLibraryOpen').click();
+  await page.locator('#cloudAccount').click();
+  await page.locator('#cloudAccounts button.cl-choice', { hasText: 'Google A' }).click();
+  await expect(page.locator('#cloudProjects button.cl-choice')).toHaveCount(1, { timeout: 10_000 });
+  await page.locator('#cloudProjects button.cl-choice').first().click();
+  await page.locator('#cloudCreate').waitFor();
+  // Create a fresh unlinked cloud project + copy a local doc OR open existing doc in editor via catalog
+  await page.locator('#cloudBack').click();
+  await page.locator('#cloudCreate').click();
+  await page.locator('#cloudName').fill('Catalog A Only');
+  await page.locator('#cloudNew button.cl-primary').click();
+  await expect(page.locator('#cloudProject')).toContainText('Catalog A Only');
+
+  // Switch to home and create a purely local card to upload into Catalog A Only
+  await page.locator('#cloudLibrary [data-backup-close]').click();
+  await page.locator('[data-home-nav=workspace]').click();
+  await createDocument(page, 'Catalog Source');
+  await addShape(page);
+  await savedDocument(page, 'Catalog Source', 1);
+  await page.locator('#documentTabsHome').click();
+
+  await page.locator('.ws-shortcut').click();
+  await page.locator('#cloudLibraryOpen').click();
+  await page.locator('#cloudAccount').click();
+  await page.locator('#cloudAccounts button.cl-choice', { hasText: 'Google A' }).click();
+  await page.locator('#cloudProjects button.cl-choice', { hasText: 'Catalog A Only' }).click();
+  await page.locator('#cloudUpload').click();
+  await page.locator('#cloudRows button', { hasText: 'Catalog Source' }).click();
+  await page.locator('#cloudSend').click();
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 1', { timeout: 15_000 });
+  await page.locator('#cloudBrowse').click();
+  await page.locator('#cloudRows button', { hasText: 'Catalog Source' }).click();
+  await page.getByRole('button', { name: 'Открыть в редакторе' }).click();
+  await expect(page.locator('#driveDocumentStatus')).toBeVisible({ timeout: 15_000 });
+
+  const revsBeforeEdit = [...driveA.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev').length;
+
+  // Move into pre-expiry window (<5 min) for both A and B
+  await page.clock.fastForward(120_000);
+
+  // Edit doc in A and hold its upload at a controlled network barrier
+  let resolveUpload;
+  let resolveHit;
+  const hitPromise = new Promise(r => { resolveHit = r; });
+  uploadHit = resolveHit;
+  uploadBarrier = { promise: new Promise(r => { resolveUpload = r; }) };
+
+  await addShape(page);
+  await page.locator('#driveDocumentStatus').click();
+  await page.locator('#cloudActions button', { hasText: 'Сохранить сейчас' }).click();
+  await hitPromise;
+
+  // While A upload is paused: close the A editor tab!
+  await page.locator('.document-tab.active .document-tab-close').click();
+  // Catalog-bound tabs return to #cloudLibrary on close; close it to reach account management.
+  await expect(page.locator('#cloudLibrary')).toBeVisible();
+  await page.locator('#cloudLibrary [data-backup-close]').click();
+
+  // Open Google Drive accounts dialog: A's reconnect MUST remain disabled/blocked while B is enabled!
+  await page.locator('[data-home-nav=data]').click();
+  await page.locator('#googleDriveCard').click();
+  await page.locator('#driveAccountsTab').click();
+  const refreshA = page.locator('#driveAccounts article[data-account-id="acc-A"] [data-preexpiry-reconnect]');
+  const refreshB = page.locator('#driveAccounts article[data-account-id="acc-B"] [data-preexpiry-reconnect]');
+  await expect(refreshA).toBeVisible();
+  await expect(refreshA).toBeDisabled();
+  await expect(refreshB).toBeVisible();
+  await expect(refreshB).toBeEnabled();
+
+  // Release upload barrier -> A settles with exactly 1 new revision and A's reconnect becomes enabled
+  resolveUpload();
+  await expect.poll(
+    () => [...driveA.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev').length,
+    { timeout: 15_000 },
+  ).toBe(revsBeforeEdit + 1);
+  await expect(refreshA).toBeEnabled({ timeout: 10_000 });
+});
+
+test('C6.3-B-R1 (P1-R1-2): continuing a reconnect candidate via #driveConnect preserves reconnect mode and archive lease', async ({ page }) => {
+  await page.clock.install();
+  await setupGisAndDriveMock(page);
+  await openHome(page);
+  await createDocument(page, 'Archive Mode Card');
+  await addShape(page);
+  await savedDocument(page, 'Archive Mode Card', 1);
+  await page.locator('#documentTabsHome').click();
+
+  await openDriveDialog(page);
+  await configureClientId(page);
+  await page.locator('#drivePrewarmGis').check();
+  await expect(page.locator('#driveGisState')).toContainText('Вход Google готов');
+
+  await page.evaluate(() => { window.__gisPick = { id: 'acc-A', name: 'Google A', email: 'a@example.invalid', expires: 400 }; });
+  await page.locator('#driveAdd').click();
+  await expect(page.locator('#driveAccounts article[data-account-id="acc-A"]')).toContainText('Подключён');
+
+  // Move into pre-expiry window and trigger reconnect that gets cancelled (popup_closed)
+  await page.clock.fastForward(120_000);
+  await page.evaluate(() => { window.__gisPick = { id: 'acc-A', name: 'Google A', email: 'a@example.invalid', expires: 3600, popupError: 'popup_closed' }; });
+  const rowA = page.locator('#driveAccounts article[data-account-id="acc-A"]');
+  await rowA.locator('[data-preexpiry-reconnect]').click();
+  await expect(page.locator('#driveConnect')).toBeVisible();
+
+  // Create and download a verified ZIP backup (creates active archive lease for acc-A)
+  await page.locator('#driveCopiesTab').click();
+  await page.locator('#driveCreate').click();
+  await expect(page.locator('#driveProgress')).toContainText('Резервная копия сохранена');
+  await page.locator('#driveRefresh').click();
+  await page.locator('#driveList button').first().click();
+  await expect(page.locator('#driveRestore')).toBeEnabled();
+
+  // Return to Accounts tab: #driveConnect MUST be disabled and must NOT clear the archive lease!
+  await page.locator('#driveAccountsTab').click();
+  await expect(page.locator('#driveConnect')).toBeDisabled();
+  await expect(rowA.locator('[data-preexpiry-reconnect]')).toBeDisabled();
+
+  // Verify the archive lease is still intact in Copies tab
+  await page.locator('#driveCopiesTab').click();
+  await expect(page.locator('#driveRestore')).toBeEnabled();
+});
+
+test('C6.3-B-R1 (P2-R1-3): opt-out keeps cold zero GIS and slow activationLost, but reuses already-loaded GIS synchronously on first click', async ({ page }) => {
+  const state = await setupGisAndDriveMock(page, { holdGis: true });
+  await openHome(page);
+  await openDriveDialog(page);
+  await configureClientId(page);
+
+  // Cold opt-out: zero GIS requests before user action
+  expect(state.gisRequests).toBe(0);
+  await expect(page.locator('#drivePrewarmGis')).not.toBeChecked();
+
+  // Slow cold GIS load with lost activation: never opens background popup
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      get: () => ({ isActive: false, hasBeenActive: true }),
+    });
+  });
+  await page.locator('#driveAdd').click();
+  await expect.poll(() => state.gisRequests).toBe(1);
+  state.releaseGis();
+  await expect(page.locator('#driveStatus')).toContainText('Нажми кнопку ещё раз');
+  await expect(page.locator('#driveConnect')).toContainText('Открыть окно Google');
+  expect(await page.evaluate(() => window.__gisCalls)).toBe(0);
+
+  // Restore active gesture and connect account A (GIS is now genuinely loaded in page, opt-in still OFF!)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      get: () => ({ isActive: true, hasBeenActive: true }),
+    });
+  });
+  await page.locator('#driveConnect').click();
+  await expect(page.locator('#driveAccounts article[data-account-id="acc-A"]')).toContainText('Подключён');
+  expect(await page.evaluate(() => window.__gisCalls)).toBe(1);
+
+  // 1) Adding a NEW account B under opt-out with GIS already loaded opens OAuth synchronously on FIRST click!
+  await page.evaluate(() => { window.__gisPick = { id: 'acc-B', name: 'Google B', email: 'b@example.invalid', expires: 3600 }; });
+  await page.locator('#driveAdd').click();
+  await expect(page.locator('#driveAccounts article[data-account-id="acc-B"]')).toContainText('Подключён');
+  expect(await page.evaluate(() => ({ calls: window.__gisCalls, active: window.__gisLastActive }))).toEqual({ calls: 2, active: true });
+
+  // 2) Targeted authorize on disconnected account A under opt-out also opens synchronously on FIRST click!
+  await page.locator('#driveAccounts article[data-account-id="acc-A"] button', { hasText: 'Отключить' }).click();
+  await expect(page.locator('#driveAccounts article[data-account-id="acc-A"]')).toContainText('Требуется подключение');
+  await page.evaluate(() => { window.__gisPick = { id: 'acc-A', name: 'Google A', email: 'a@example.invalid', expires: 3600 }; });
+  await page.locator('#driveAccounts article[data-account-id="acc-A"] button', { hasText: /^Подключить$/ }).click();
+  await expect(page.locator('#driveAccounts article[data-account-id="acc-A"]')).toContainText('Подключён');
+  expect(await page.evaluate(() => ({ calls: window.__gisCalls, active: window.__gisLastActive }))).toEqual({ calls: 3, active: true });
+  expect(state.gisRequests).toBe(1);
+});

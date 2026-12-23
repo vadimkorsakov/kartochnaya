@@ -92,6 +92,17 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
     catch (error) { notice = error.message; }
     render();
   }
+  function continueAuth() {
+    notice = '';
+    try { const result = manager.continueAuthorization(); result?.catch(error => { notice = error.message; render(); }); }
+    catch (error) { notice = error.message; }
+    render();
+  }
+  function continueAccountAuth(id) {
+    const view = manager.view();
+    if (view.authorization?.mode === 'reconnect' && view.targetId === id) reconnectAccount(id);
+    else authorize(id);
+  }
   async function create(ids) {
     notice = '';
     const pre = libraryHost?.preflightBackup
@@ -140,7 +151,8 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
     find('driveStatus').dataset.state = auth?.status || (accounts.some(a => a.session.view().status === 'connected') ? 'connected' : 'disconnected');
     find('driveAdd').disabled = !view.clientId || !online || !supported || !!auth?.busy;
     const connect = find('driveConnect'); connect.hidden = !auth;
-    connect.disabled = !online || !supported || !!auth?.busy;
+    const connectBlocked = !!(auth?.mode === 'reconnect' && view.targetId && (manager.get(view.targetId)?.operation || manager.handoverBlocked?.(view.targetId)));
+    connect.disabled = !online || !supported || !!auth?.busy || connectBlocked;
     connect.querySelector('span').textContent = auth?.busy ? 'Подключение…' : auth?.activationLost ? 'Открыть окно Google' : auth?.ready ? 'Подключить Google Drive' : 'Подготовить авторизацию';
     const gis = view.gis;
     find('driveGisPrewarmRow').hidden = !view.clientId || !supported;
@@ -161,7 +173,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
         const refreshAccessBtn = button('Обновить доступ', () => reconnectAccount(a.id));
         refreshAccessBtn.dataset.preexpiryReconnect = '';
         actions.append(
-          button('Подключить', () => authorize(a.id)),
+          button('Подключить', () => continueAccountAuth(a.id)),
           button('Просмотр копий', () => run(() => refresh(a.id))),
           button('Создать копию', () => { showTab('create'); run(() => create([a.id])); }),
           button('Отключить', () => { libraryHost?.storage?.disconnect(a.id); manager.disconnect(a.id); }),
@@ -176,6 +188,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
       const state = a.session.view(), connected = state.status === 'connected';
       const remText = connected ? formatRemainingAccess(state.remainingMs) : '';
       const targetActivationLost = !!(auth && view.targetId === a.id && auth.activationLost);
+      const isTargetReconnect = !!(auth && view.targetId === a.id && auth.mode === 'reconnect');
       const blocked = !!manager.handoverBlocked?.(a.id);
       row.querySelector('span').textContent = a.name || 'Google-аккаунт'; row.querySelector('input').checked = selected.has(a.id);
       row.querySelector('input').disabled = !connected || view.batch;
@@ -184,12 +197,12 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
         ? ('Подключён' + (state.expiringSoon ? ' · доступ истечёт через ' + remText : remText ? ' · ещё ' + remText : ''))
         : state.status === 'error' ? 'Ошибка: ' + state.message : 'Требуется подключение. ' + state.message;
       paragraphs[1].textContent = a.result;
-      const buttons = row.querySelectorAll('button'); buttons[0].hidden = connected; buttons[0].disabled = !online || !supported || !!a.operation || !!auth?.busy;
+      const buttons = row.querySelectorAll('button'); buttons[0].hidden = connected; buttons[0].disabled = !online || !supported || !!a.operation || !!auth?.busy || (isTargetReconnect && blocked);
       buttons[0].textContent = targetActivationLost ? 'Открыть окно Google' : auth && view.targetId === a.id && auth.ready ? 'Подключить Google Drive' : 'Подключить';
       buttons[1].disabled = !connected || !!a.operation; buttons[2].disabled = !connected || !!a.operation || view.batch;
       buttons[3].disabled = !connected && !a.operation; buttons[5].hidden = !a.operation;
       if (buttons[6]) {
-        buttons[6].hidden = !(connected && (state.expiringSoon || targetActivationLost));
+        buttons[6].hidden = !(connected && (state.expiringSoon || targetActivationLost || isTargetReconnect));
         buttons[6].disabled = !online || !supported || !!a.operation || !!auth?.busy || blocked;
         buttons[6].textContent = targetActivationLost ? 'Открыть окно Google' : 'Обновить доступ';
       }
@@ -235,7 +248,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
   let library;
   manager = createDriveAccounts({ storage: localStorage, changed: () => { render(); library?.changed(); } });
   if (libraryHost) library = installLibrary({
-    manager, host:libraryHost, download,
+    manager, host:libraryHost, download, refreshUi: render,
     manage(opener, closed) {
       // A library sign-in should not expose the separate ZIP backup workflow.
       const close = mainDialog.querySelector('[data-backup-close]');
@@ -261,7 +274,7 @@ export function installGoogleDriveUI({ libraryHost, snapshot, download, backupUI
   });
   try { manager.reload(); } catch { notice = 'Не удалось прочитать настройки Google Drive. Локальные проекты и ZIP доступны.'; render(); }
   find('driveAdd').onclick = () => { manager.cancelAuthorization(); authorize(null); };
-  find('driveConnect').onclick = () => authorize(manager.view().targetId);
+  find('driveConnect').onclick = () => continueAuth();
   find('drivePrewarmGis').onchange = () => { void manager.setGisPrewarm?.(find('drivePrewarmGis').checked); };
   find('driveGisRetry').onclick = () => { void manager.retryGisPrewarm?.(); };
   find('driveCreateSelected').onclick = () => run(() => create([...selected]));

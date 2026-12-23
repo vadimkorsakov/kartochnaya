@@ -48,7 +48,7 @@ async function mock(context, options = {}) {
 async function setup(page, context, options = {}) {
   const seen = await mock(context, options); await openHome(page); await page.locator('#homeEditorBtn').click(); await page.locator('#documentTabsHome').click(); await page.locator('[data-home-nav=data]').click();
   await page.locator('#googleDriveCard').click(); await page.locator('#driveConfigure').click(); await page.locator('#driveClientId').fill('test.apps.googleusercontent.com'); await page.locator('#driveSave').click();
-  for (const id of ['A', 'B']) { await page.evaluate(id => { window.googlePicked = id; }, id); await page.locator('#driveAdd').click(); await expect(page.locator('#driveConnect')).toHaveText('Подключить Google Drive'); await page.locator('#driveConnect').click(); await expect(page.locator('#driveAccounts')).toContainText('Google ' + id); }
+  for (const id of ['A', 'B']) { await page.evaluate(id => { window.googlePicked = id; }, id); await page.locator('#driveAdd').click(); if (id === 'A') { await expect(page.locator('#driveConnect')).toHaveText('Подключить Google Drive'); await page.locator('#driveConnect').click(); } await expect(page.locator('#driveAccounts')).toContainText('Google ' + id); }
   await page.locator('#googleDriveDialog [data-backup-close]').click();
   await page.locator('#yandexCard').click(); await page.locator('#yandexConfigure').click(); await page.locator('#yandexClientId').fill('a'.repeat(32)); await page.locator('#yandexSettings button[type=submit]').click();
   const popupPromise = page.waitForEvent('popup'); await page.locator('#yandexConnect').click(); const popup = await popupPromise; await popup.waitForURL('https://oauth.yandex.ru/authorize?*');

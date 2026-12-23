@@ -75,7 +75,7 @@ function dependencies(doc, embedded, host) {
   };
 }
 
-export function installDriveEditor({manager,host,manage,back,refresh}) {
+export function installDriveEditor({manager,host,manage,back,refresh,onTransferChange = () => {}}) {
   const button = node('button');
   button.id = 'driveDocumentStatus';
   button.hidden = true;
@@ -115,8 +115,9 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
   updateBanner.innerHTML = '<span>Доступна новая версия</span><button type="button" class="ws-update-apply">Обновить</button><button type="button" class="ws-update-dismiss" aria-label="Скрыть">×</button>';
   document.body.append(updateBanner);
   const sessions = new Map();
+  const activeTransfers = new Set();
   const pendingUpdates = new Map();
-  const inFlightUpdates = new Set();
+  const inFlightUpdates = new Map();
   let active, local, conflictOpener, historyOpener;
   function refreshBanner() {
     const id = active ? active.docKey : local ? keyFor(local.projectId,local.id) : null;
@@ -525,6 +526,8 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         error = null;
         let failed = false;
         const grant = account.session, generation = grant.view().generation;
+        const op = { accountId, id };
+        activeTransfers.add(op);
         transfer = work.send(pack).then(() => {
           authInterrupted = false;
         }, reason => {
@@ -536,15 +539,18 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
           if (!connected()) error = null;
           host.storage.publish(row,work.state,false);
           if (!failed && !error && !closed) refresh(accountId,projectId);
-          render();
           if (closed) {
             if (!failed && !error && work.state.dirty && connected()) send();
             else dispose();
           } else if (retry && !failed && !error) { retry = false; send(); }
           else schedule();
+          activeTransfers.delete(op);
+          render();
+          onTransferChange();
         });
         host.storage.publish(row,work.state,true);
         render();
+        onTransferChange();
         return transfer;
       }
       async function saveNow() {
@@ -618,7 +624,9 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       if (row && conflictOpener) conflictOpener(row);
       return;
     }
-    inFlightUpdates.add(key);
+    const updateAccountId = active ? active.accountId : ctx.accountId;
+    inFlightUpdates.set(key, updateAccountId);
+    onTransferChange();
     try {
       if (active) {
         const applied = await active.fastForwardHead(row.remote);
@@ -646,6 +654,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       host.notify(advice(error));
     } finally {
       inFlightUpdates.delete(key);
+      onTransferChange();
     }
   }
   async function onExternalChanges(ctx,changedKeys) {
@@ -681,7 +690,8 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
         continue;
       }
       if (inFlightUpdates.has(row.key)) continue;
-      inFlightUpdates.add(row.key);
+      inFlightUpdates.set(row.key, ctx.accountId);
+      onTransferChange();
       try {
         if (session) {
           const ok = await session.fastForwardHead(row.remote);
@@ -713,6 +723,7 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
       } finally {
         inFlightUpdates.delete(row.key);
         refreshBanner();
+        onTransferChange();
       }
     }
   }
@@ -731,7 +742,9 @@ export function installDriveEditor({manager,host,manage,back,refresh}) {
     } catch (error) { resources?.dispose?.(); throw error; }
   }
   return {open,packDraft,owns,sessionFor,onExternalChanges,exportCopy,
-    hasActiveTransfer:accountId => [...sessions.values()].some(s => (!accountId || s.accountId === accountId) && s.isTransferring()) || inFlightUpdates.size > 0,
+    hasActiveTransfer: accountId =>
+      [...activeTransfers].some(op => !accountId || op.accountId === accountId) ||
+      [...inFlightUpdates.values()].some(id => !accountId || id === accountId),
     setConflictOpener(fn) { conflictOpener = fn; },
     setHistoryOpener(fn) { historyOpener = fn; },
     has:() => !!sessions.size,changed() { for (const session of sessions.values()) session.changed(); }};

@@ -8,7 +8,7 @@ import { gallery } from './library-gallery.mjs';
 import { workspace, node, icon, choice, when, kind, problem, unavailable, label, distinguish, number } from './library-view.mjs';
 import { advice, copyReport, showReport } from './library-feedback.mjs';
 
-export function installLibrary({ manager, host, manage, download }) {
+export function installLibrary({ manager, host, manage, download, refreshUi = () => {} }) {
   const opener = node('button','Перенести документы','btn btn-outline');
   opener.insertAdjacentHTML('afterbegin',icon('cloud'));
   opener.id = 'cloudLibraryOpen';
@@ -30,6 +30,12 @@ export function installLibrary({ manager, host, manage, download }) {
     if (!task) message('');
   }});
   const editor = installDriveEditor({manager,host,manage,
+    onTransferChange: () => {
+      refreshUi();
+      controls();
+      if (host.home?.()) host.render?.();
+      else host.refreshStatus?.();
+    },
     back(id,project) {
       shell.open(opener);
       if (dialog.open) bind(id,project);

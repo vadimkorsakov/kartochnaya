@@ -331,7 +331,7 @@ export function createDriveAccounts({
     message = '';
     authNotice = '';
     if (!accounts.has(id)) return;
-    const blocker = handoverBlocker(id, { includeArchive: true });
+    const blocker = handoverBlocker(id, { includeArchive: true, mode: 'reconnect' });
     if (blocker) {
       authNotice = 'Нельзя обновить сеанс сейчас: ' + blocker + ' Текущий доступ сохранён.';
       notify();
@@ -357,13 +357,16 @@ export function createDriveAccounts({
     await preparing;
     if (pending && pending === candidate && pending.view().status === 'disconnected' && pending.view().ready) {
       const loaded = peekGis();
-      if (loaded) cachedOAuth = loaded;
+      if (loaded) {
+        cachedOAuth = loaded;
+        if (gisState.status === 'error') gisState = { status: 'ready', message: 'Вход Google готов.' };
+      }
       if (!accounts.has(id)) {
         cancelAuthorization();
         notify();
         return;
       }
-      const postBlock = handoverBlocker(id, { includeArchive: true });
+      const postBlock = handoverBlocker(id, { includeArchive: true, mode: 'reconnect' });
       if (postBlock) {
         cancelAuthorization();
         authNotice = 'Нельзя обновить сеанс сейчас: ' + postBlock + ' Текущий доступ сохранён.';
@@ -398,23 +401,26 @@ export function createDriveAccounts({
       candidate.connect();
       return;
     }
-    if (gisPrewarmEnabled) {
-      const readyOAuth = readyOAuthForSync();
-      if (readyOAuth && candidate.adoptPrepared?.(readyOAuth)) {
-        activationLost = false;
-        candidate.connect();
-        return;
-      }
-      const pending = candidate;
-      const prep = pending.prepare();
-      if (!prep) return;
-      return prep.then(() => {
-        if (pending && pending === candidate && pending.view().status === 'disconnected' && pending.view().ready) {
-          const loaded = peekGis();
-          if (loaded) cachedOAuth = loaded;
-          if (id && !accounts.has(id)) { cancelAuthorization(); notify(); return; }
-          const postBlock = id ? handoverBlocker(id, { includeArchive: false, mode: 'authorize' }) : null;
-          if (postBlock) { cancelAuthorization(); authNotice = postBlock; notify(); return; }
+    const readyOAuth = readyOAuthForSync();
+    if (readyOAuth && candidate.adoptPrepared?.(readyOAuth)) {
+      activationLost = false;
+      candidate.connect();
+      return;
+    }
+    const pending = candidate;
+    const prep = pending.prepare();
+    if (!prep) return;
+    return prep.then(() => {
+      if (pending && pending === candidate && pending.view().status === 'disconnected' && pending.view().ready) {
+        const loaded = peekGis();
+        if (loaded) {
+          cachedOAuth = loaded;
+          if (gisState.status === 'error') gisState = { status: 'ready', message: 'Вход Google готов.' };
+        }
+        if (id && !accounts.has(id)) { cancelAuthorization(); notify(); return; }
+        const postBlock = id ? handoverBlocker(id, { includeArchive: false, mode: 'authorize' }) : null;
+        if (postBlock) { cancelAuthorization(); authNotice = postBlock; notify(); return; }
+        if (gisPrewarmEnabled) {
           if (hasUserActivation()) {
             activationLost = false;
             pending.connect();
@@ -422,10 +428,19 @@ export function createDriveAccounts({
             activationLost = true;
             notify();
           }
+        } else if (!hasUserActivation()) {
+          activationLost = true;
+          notify();
+        } else {
+          notify();
         }
-      });
-    }
-    return candidate.prepare();
+      }
+    });
+  }
+  function continueAuthorization() {
+    if (!candidate || candidate.view().busy) return;
+    if (candidateMode === 'reconnect' && targetId) return reconnect(targetId);
+    return authorize(targetId);
   }
   function disconnect(id) {
     const a = accounts.get(id); if (!a) return;
@@ -503,15 +518,16 @@ export function createDriveAccounts({
     if (activationLost && raw.ready && raw.status === 'disconnected') {
       return {
         ...raw,
+        mode: candidateMode,
         activationLost: true,
         message: 'Вход Google готов. Нажми кнопку ещё раз, чтобы открыть окно Google.',
       };
     }
-    return raw;
+    return { ...raw, mode: candidateMode };
   }
   return {
     reserveUpload, clearArchive, checkArchive, downloadArchive, takeArchive,
-    reload, configure, authorize, reconnect, cancelAuthorization, disconnect, remove, task, createCopies,
+    reload, configure, authorize, reconnect, continueAuthorization, cancelAuthorization, disconnect, remove, task, createCopies,
     addHandoverGuard, handoverBlocked: id => Boolean(handoverBlocker(id, { includeArchive: true })),
     setGisPrewarm, prewarmGis, retryGisPrewarm,
     list: () => [...accounts.values()], get: id => accounts.get(id),

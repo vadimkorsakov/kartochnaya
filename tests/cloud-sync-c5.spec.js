@@ -556,6 +556,7 @@ test('C5: 3-way conflict, mobile conflict UI (390x844), offline reload and C4.1 
     await mobileB.page.click('#workspaceManage');
     await mobileB.page.locator('#driveAccounts button').filter({ hasText: /^Подключить$/ }).click();
     await mobileB.page.click('#driveConnect');
+    await expect(mobileB.page.locator('#driveAccounts')).toContainText('Подключён');
     await mobileB.page.click('#googleDriveDialog [data-backup-close]');
     await workspace(mobileB.page);
 
@@ -625,7 +626,6 @@ test('C5: OAuth 401 expiry during sync and mid-sync account switch preserve loca
     await dev.page.click('.ws-shortcut');
     await dev.page.click('#workspaceManage');
     await dev.page.click('#driveAdd');
-    await dev.page.click('#driveConnect');
     await expect(dev.page.locator('#driveAccounts')).toContainText('Аккаунт Б');
     await dev.page.click('#googleDriveDialog [data-backup-close]');
     await dev.page.selectOption('#workspaceAccount', 'acc-2');
@@ -1790,12 +1790,14 @@ test('C51 final • compact Drive layout through authorization, multiple account
     for(const n of [1,2]) {
       drive.identity={displayName:'Студия '+n,permissionId:'studio-'+n};
       await page.click('#driveAdd');
-      await expect(page.locator('#driveConnect')).toHaveText('Подключить Google Drive');
-      await layout();
-      const bounds=await page.locator('#driveConnect').boundingBox();
-      expect(bounds.width).toBe((await page.locator('#driveAccountsPanel .backup-toolbar').boundingBox()).width);
-      if(n===1) await finalShot(page,'03-drive');
-      await page.click('#driveConnect');
+      if (n === 1) {
+        await expect(page.locator('#driveConnect')).toHaveText('Подключить Google Drive');
+        await layout();
+        const bounds=await page.locator('#driveConnect').boundingBox();
+        expect(bounds.width).toBe((await page.locator('#driveAccountsPanel .backup-toolbar').boundingBox()).width);
+        await finalShot(page,'03-drive');
+        await page.click('#driveConnect');
+      }
       await expect(page.locator('#driveAccounts article')).toHaveCount(n);
       await layout();
     }

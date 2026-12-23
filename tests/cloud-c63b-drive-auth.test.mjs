@@ -714,3 +714,563 @@ test('two independent accounts A & B remain isolated; zero tokens in storage or 
   assert.ok(!JSON.stringify(manager.get('A').session.view()).includes('mem-token-'));
   assert.ok(!JSON.stringify(manager.get('B').session.view()).includes('mem-token-'));
 });
+
+function createDeferred() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+function makeEditorDom() {
+  function makeEl(tag) {
+    const attrs = new Map();
+    const classes = new Set();
+    const el = {
+      tagName: String(tag || 'DIV').toUpperCase(),
+      id: '',
+      hidden: false,
+      disabled: false,
+      textContent: '',
+      title: '',
+      dataset: {},
+      children: [],
+      classList: {
+        add(...cs) { cs.forEach(c => classes.add(c)); },
+        remove(...cs) { cs.forEach(c => classes.delete(c)); },
+        toggle(c, force) {
+          const on = force === undefined ? !classes.has(c) : Boolean(force);
+          if (on) classes.add(c); else classes.delete(c);
+          return on;
+        },
+        contains: c => classes.has(c),
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      append(...nodes) { this.children.push(...nodes); },
+      querySelector(sel) {
+        if (sel === 'span') return this._span ||= makeEl('span');
+        if (sel === 'svg') return this._svg ||= makeEl('svg');
+        if (sel === '.ws-update-dismiss') return this._dismiss ||= makeEl('button');
+        if (sel === '.ws-update-apply') return this._apply ||= makeEl('button');
+        return makeEl('div');
+      },
+      matches: () => false,
+      contains: () => false,
+      addEventListener() {},
+      focus() {},
+      click() {},
+      set innerHTML(v) { this._html = v; },
+      get innerHTML() { return this._html || ''; },
+      set className(v) { classes.clear(); String(v).split(/\s+/).filter(Boolean).forEach(c => classes.add(c)); },
+      get className() { return [...classes].join(' '); },
+      set outerHTML(_v) {},
+    };
+    return el;
+  }
+  const bySelector = new Map();
+  const get = sel => {
+    if (!bySelector.has(sel)) bySelector.set(sel, makeEl('div'));
+    return bySelector.get(sel);
+  };
+  return {
+    createElement: makeEl,
+    body: makeEl('body'),
+    querySelector: sel => (sel === 'dialog[open]' ? null : get(sel)),
+    addEventListener() {},
+    removeEventListener() {},
+    fonts: { add() {}, delete() {} },
+  };
+}
+
+function makeInMemoryLocks() {
+  const held = new Set();
+  return {
+    async request(name, opts, cb) {
+      if (opts?.ifAvailable && held.has(name)) return cb(null);
+      held.add(name);
+      try { return await cb({ name }); }
+      finally { held.delete(name); }
+    },
+  };
+}
+
+test('P1-R1-1: editor transfer tracks logical lifecycle per accountId outside workspace and after tab close', async t => {
+  const { installDriveEditor } = await import('../src/cloud/google-drive/editor-session.mjs');
+  const { mockDrive } = await import('./cloud-drive-mock.mjs');
+  const { packDocumentPackage } = await import('../src/cloud/package.mjs');
+
+  const prevDoc = globalThis.document;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevMO = globalThis.MutationObserver;
+  const prevFontFace = globalThis.FontFace;
+  globalThis.document = makeEditorDom();
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { onLine: true, locks: makeInMemoryLocks() },
+  });
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  globalThis.FontFace = class { constructor() {} async load() { return this; } };
+  t.after(() => {
+    globalThis.document = prevDoc;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    globalThis.MutationObserver = prevMO;
+    globalThis.FontFace = prevFontFace;
+  });
+
+  const db = await openDatabase({ indexedDB: new IDBFactory() });
+  t.after(() => db.close());
+
+  const driveA = mockDrive();
+  const storage = makeStorage({ [CLIENT_ID_KEY]: CLIENT_ID });
+  let uploadGate = null;
+  let uploadStarted = null;
+  let uploadSettled = null;
+  let activePopup = null;
+  const reqLog = [];
+  const pubLog = [];
+  const gis = makeFakeGis({
+    onRequest: config => {
+      activePopup = config;
+    },
+  });
+
+  const manager = createDriveAccounts({
+    storage,
+    hasUserActivation: () => true,
+    peekGis: () => gis.oauth2,
+    sessionFactory: opts => createDriveSession({
+      ...opts,
+      online: () => true,
+      supported: () => true,
+      load: async () => gis.oauth2,
+      request: async (url, init = {}) => {
+        const u = new URL(url);
+        reqLog.push(`${init.method || 'GET'} ${u.pathname}`);
+        if (u.pathname.endsWith('/about')) {
+          const auth = new Headers(init.headers).get('Authorization') || '';
+          const id = auth.includes('tok-B') ? 'acc-B' : 'acc-A';
+          return json({ user: { permissionId: id, displayName: 'User ' + id } });
+        }
+        if (init.method === 'PUT' && u.pathname === '/upload/drive/v3/files' && uploadGate) {
+          const gate = uploadGate;
+          uploadGate = null;
+          uploadStarted?.resolve();
+          await gate.promise;
+        }
+        return driveA.request(url, { method: init.method || 'GET', body: init.body });
+      },
+    }),
+  });
+  t.after(() => manager.close());
+  manager.reload();
+
+  // Connect A and seed a cloud project + initial doc revision
+  await manager.authorize();
+  if (!activePopup) {
+    manager.authorize();
+    await flushMicrotasks(5);
+  }
+  activePopup.callback({ access_token: 'tok-A-1', expires_in: 3600, scope: DRIVE_SCOPE });
+  await flushMicrotasks(10);
+  assert.equal(manager.get('acc-A')?.session.view().status, 'connected');
+
+  const libA = createCloudLibrary({ db, manager, accountId: 'acc-A' });
+  const proj = await libA.createProject('Proj A');
+  const initialDoc = {
+    id: 'doc-1',
+    projectId: proj.projectId,
+    type: 'card',
+    title: 'Card 1',
+    width: 100,
+    height: 100,
+    elements: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const tinyPng = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  const tinyPreview = { bytes: tinyPng, ext: 'png' };
+  const packed = await packDocumentPackage({
+    doc: initialDoc,
+    project: { id: proj.projectId, name: proj.name },
+    preview: tinyPreview,
+    fonts: [],
+    shapeCatalog: [],
+  });
+  const docRow = await libA.copy(
+    proj.projectId,
+    [initialDoc],
+    async () => packed,
+    () => {},
+  ).then(async () => (await libA.listDocuments(proj.projectId)).rows[0]);
+
+  let openSession = null;
+  let workspaceContext = { clientId: CLIENT_ID, accountId: 'acc-B' }; // Different workspace account B!
+  const editor = installDriveEditor({
+    manager,
+    manage() {},
+    back() {},
+    refresh() {},
+    host: {
+      db: () => db,
+      limits: () => undefined,
+      verifyImage: async () => true,
+      cover: d => d,
+      preview: async () => tinyPreview,
+      derivatives: async p => p,
+      shapes: () => [],
+      fonts: () => [],
+      localDocs: () => [],
+      open(_doc, session) { openSession = session; },
+      flush: async () => true,
+      tabSyncState: () => ({ open: true, clean: true, hasUndoHistory: false, busyGesture: false }),
+      replaceOpenDoc() {},
+      applyLinkedCloudUpdate: async () => {},
+      export() {},
+      leave() {},
+      notify() {},
+      refreshStatus() {},
+      storage: {
+        get context() { return workspaceContext; },
+        online: true,
+        rows: () => [],
+        decorate: d => d,
+        publish(_r, state, sending) {
+          pubLog.push({ sending: Boolean(sending), dirty: Boolean(state?.dirty), error: Boolean(state?.error), conflict: Boolean(state?.conflict) });
+          if (!sending && uploadSettled) {
+            const done = uploadSettled;
+            uploadSettled = null;
+            done.resolve();
+          }
+        },
+        scheduleCache() {},
+        readProject: async () => {},
+      },
+    },
+  });
+
+  // Wire the exact workspace-ui handover guard contract (account-scoped editor transfer check outside workspace check)
+  const unsub = manager.addHandoverGuard((accountId, { mode = 'reconnect' } = {}) => {
+    if (editor.hasActiveTransfer?.(accountId)) return 'Выполняется отправка документа из редактора.';
+    if (workspaceContext?.accountId === accountId) return null;
+    return null;
+  });
+  t.after(unsub);
+
+  // Open account A doc while workspace is B (fromWorkspace = false)
+  await editor.open(docRow, proj, new AbortController().signal, false);
+  assert.ok(openSession);
+
+  // Pause next PUT at controlled barrier
+  const barrier = createDeferred();
+  uploadGate = barrier;
+  uploadStarted = createDeferred();
+  const edited = { ...initialDoc, title: 'Edited Card 1', updatedAt: 2 };
+  await openSession.write(edited);
+
+  // Start reconnect popup BEFORE upload starts
+  await manager.reconnect('acc-A');
+  const pendingReconnectCfg = activePopup;
+
+  // Start upload while popup is open
+  await openSession.saveNow();
+  assert.equal(openSession.isTransferring(), true, `transfer must start: pubs=${JSON.stringify(pubLog)} reqs=${JSON.stringify(reqLog.slice(-6))}`);
+  await uploadStarted.promise;
+
+  // 1) Active transfer for A must block A and NOT block independent B
+  assert.equal(editor.hasActiveTransfer('acc-A'), true, 'acc-A transfer must be tracked');
+  assert.equal(editor.hasActiveTransfer('acc-B'), false, 'unrelated acc-B must not be blocked');
+  assert.equal(manager.handoverBlocked('acc-A'), true);
+  assert.equal(manager.handoverBlocked('acc-B'), false);
+
+  // 2) Close editor tab while upload is still in flight -> logical transfer MUST stay tracked!
+  openSession.close();
+  assert.equal(editor.has(), false, 'tab session is already removed from open sessions');
+  assert.equal(editor.hasActiveTransfer('acc-A'), true, 'closed tab in-flight transfer must still block acc-A handover');
+  assert.equal(manager.handoverBlocked('acc-A'), true);
+
+  // 3) Reconnect callback arrives while closed-tab upload is still paused -> MUST reject handover and keep original grant
+  const originalSessionA = manager.get('acc-A').session;
+  pendingReconnectCfg.callback({ access_token: 'tok-A-2', expires_in: 3600, scope: DRIVE_SCOPE });
+  await flushMicrotasks(15);
+  assert.equal(manager.get('acc-A').session, originalSessionA, 'live session A must survive while closed-tab write is active');
+  assert.equal(originalSessionA.view().status, 'connected');
+  assert.match(manager.view().authNotice, /Сеанс не обновлён/);
+
+  // 4) Release upload barrier -> write completes cleanly with exactly 1 new revision (2 total)
+  uploadSettled = createDeferred();
+  barrier.resolve();
+  await uploadSettled.promise;
+  await flushMicrotasks(10);
+  assert.equal(editor.hasActiveTransfer('acc-A'), false, 'transfer must clear after settlement');
+  assert.equal(manager.handoverBlocked('acc-A'), false);
+  const revs = [...driveA.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev');
+  assert.equal(revs.length, 2, 'must produce exactly one new revision with zero duplicates');
+});
+
+test('P1-R1-1b: inFlightUpdates are scoped per accountId and do not block unrelated account B', async t => {
+  const { installDriveEditor } = await import('../src/cloud/google-drive/editor-session.mjs');
+  const prevDoc = globalThis.document;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevMO = globalThis.MutationObserver;
+  globalThis.document = makeEditorDom();
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { onLine: true },
+  });
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  t.after(() => {
+    globalThis.document = prevDoc;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    globalThis.MutationObserver = prevMO;
+  });
+
+  const sourceGate = createDeferred();
+  const sourceStarted = createDeferred();
+  const ctxA = {
+    clientId: CLIENT_ID,
+    accountId: 'acc-A',
+    conflicts: new Set(),
+    library: {
+      source: async () => {
+        sourceStarted.resolve();
+        await sourceGate.promise;
+        throw Error('abort_after_check');
+      },
+    },
+  };
+  const editor = installDriveEditor({
+    manager: { get: () => null, view: () => ({ clientId: CLIENT_ID }), handoverBlocked: () => false },
+    manage() {},
+    back() {},
+    refresh() {},
+    host: {
+      db: () => null,
+      limits: () => ({}),
+      verifyImage: async () => true,
+      tabSyncState: () => ({ open: true, clean: true, hasUndoHistory: false, busyGesture: false }),
+      notify() {},
+      refreshStatus() {},
+      storage: {
+        context: ctxA,
+        rows: () => [{
+          key: 'p1:d1',
+          projectId: 'p1',
+          docId: 'd1',
+          local: { id: 'd1' },
+          outdated: true,
+          conflict: false,
+          remote: { revisionId: 'rev-2' },
+        }],
+        readProject: async () => {},
+      },
+    },
+  });
+
+  const extPromise = editor.onExternalChanges(ctxA, new Set(['p1:d1']));
+  await sourceStarted.promise;
+  assert.equal(editor.hasActiveTransfer('acc-A'), true, 'in-flight update for A must block A');
+  assert.equal(editor.hasActiveTransfer('acc-B'), false, 'in-flight update for A must NOT block B');
+  sourceGate.resolve();
+  await extPromise;
+  assert.equal(editor.hasActiveTransfer('acc-A'), false);
+});
+
+test('P1-R1-2: continueAuthorization preserves reconnect mode after activationLost, cancel, and popup-time blockers', async t => {
+  const storage = makeStorage({ [CLIENT_ID_KEY]: CLIENT_ID });
+  let userActive = false;
+  let resolveLoad = null;
+  let holdPopup = false;
+  let activePopup = null;
+  let replaceActive = false;
+  let useDeferredLoad = false;
+  const guardCalls = [];
+  const gis = makeFakeGis({
+    onRequest: config => {
+      activePopup = config;
+      if (holdPopup) return;
+      config.callback({ access_token: 'tok-ok', expires_in: 3600, scope: DRIVE_SCOPE });
+    },
+  });
+
+  // Case 1: fresh manager (cold GIS, no cachedOAuth) -> reconnect() hits slow GIS -> activationLost -> workspace replace appears -> continueAuthorization() MUST stay in reconnect mode
+  storage.setItem(ACCOUNTS_KEY, JSON.stringify([{ provider: 'google-drive', id: 'acc-A', name: 'Google A', clientId: CLIENT_ID }]));
+  const coldManager = createDriveAccounts({
+    storage,
+    hasUserActivation: () => userActive,
+    peekGis: () => null,
+    sessionFactory: opts => createDriveSession({
+      ...opts,
+      online: () => true,
+      supported: () => true,
+      load: () => new Promise(r => { resolveLoad = r; }),
+      request: async () => json({ user: { permissionId: 'acc-A', displayName: 'Google A' } }),
+    }),
+  });
+  t.after(() => coldManager.close());
+  const coldUnsub = coldManager.addHandoverGuard((id, info) => {
+    guardCalls.push({ id, mode: info?.mode });
+    if (replaceActive && info?.mode === 'reconnect') return 'Подготовлена замена рабочего пространства.';
+    return null;
+  });
+  t.after(coldUnsub);
+  coldManager.reload();
+
+  userActive = false;
+  const slowReconnect = coldManager.reconnect('acc-A');
+  await flushMicrotasks(4);
+  resolveLoad(gis.oauth2);
+  await slowReconnect;
+  assert.equal(coldManager.view().authorization?.activationLost, true);
+  assert.equal(coldManager.view().authorization?.mode, 'reconnect');
+
+  replaceActive = true;
+  userActive = true;
+  const callsBefore1 = gis.requestCalls;
+  assert.equal(typeof coldManager.continueAuthorization, 'function', 'manager must expose continueAuthorization');
+  await coldManager.continueAuthorization();
+  assert.equal(gis.requestCalls, callsBefore1, 'must NOT open popup when reconnect candidate is blocked by workspace replace');
+  assert.match(coldManager.view().authNotice, /замена рабочего пространства/);
+  replaceActive = false;
+  coldManager.close();
+
+  const manager = createDriveAccounts({
+    storage,
+    hasUserActivation: () => userActive,
+    peekGis: () => (useDeferredLoad ? null : gis.oauth2),
+    sessionFactory: opts => createDriveSession({
+      ...opts,
+      online: () => true,
+      supported: () => true,
+      load: () => (useDeferredLoad ? new Promise(r => { resolveLoad = r; }) : Promise.resolve(gis.oauth2)),
+      request: async () => json({ user: { permissionId: 'acc-A', displayName: 'Google A' } }),
+    }),
+  });
+  t.after(() => manager.close());
+  const unsub = manager.addHandoverGuard((id, info) => {
+    guardCalls.push({ id, mode: info?.mode });
+    if (replaceActive && info?.mode === 'reconnect') return 'Подготовлена замена рабочего пространства.';
+    return null;
+  });
+  t.after(unsub);
+  manager.reload();
+
+  // Connect A initially (call twice so initial setup works even on pre-fix HEAD)
+  userActive = true;
+  await manager.authorize();
+  if (manager.get('acc-A').session.view().status !== 'connected') {
+    manager.authorize();
+    await flushMicrotasks(10);
+  }
+  const originalSession = manager.get('acc-A').session;
+  assert.equal(originalSession.view().status, 'connected');
+
+  // Case 2: reconnect() popup cancelled -> verified archive lease created -> continueAuthorization() MUST keep archive lease intact
+  holdPopup = true;
+  await manager.reconnect('acc-A');
+  activePopup.error_callback({ type: 'popup_closed' });
+  await flushMicrotasks(5);
+  assert.equal(manager.view().authorization?.mode, 'reconnect');
+
+  // Simulate verified ZIP downloaded for acc-A (archive lease active)
+  const accA = manager.get('acc-A');
+  const origDownload = accA.client.download;
+  accA.client.download = async () => ({ bytes: new Uint8Array([1, 2, 3]), filename: 'a.zip', projects: 1, warnings: [] });
+  await manager.downloadArchive('acc-A', 'file-1', 1024);
+  accA.client.download = origDownload;
+  manager.checkArchive();
+
+  const callsBefore2 = gis.requestCalls;
+  await manager.continueAuthorization();
+  assert.equal(gis.requestCalls, callsBefore2, 'must NOT open popup during active archive lease');
+  manager.checkArchive(); // Must NOT have cleared the verified archive lease!
+  assert.equal(manager.get('acc-A').session, originalSession);
+
+  // Case 3: continueAuthorization() after archive cleared opens popup -> archive appears WHILE popup is open -> callback MUST discard candidate & preserve archive
+  manager.clearArchive();
+  holdPopup = true;
+  await manager.continueAuthorization();
+  const inFlightPopup = activePopup;
+  accA.client.download = async () => ({ bytes: new Uint8Array([4, 5, 6]), filename: 'b.zip', projects: 1, warnings: [] });
+  await manager.downloadArchive('acc-A', 'file-2', 1024);
+  accA.client.download = origDownload;
+  inFlightPopup.callback({ access_token: 'tok-stale-reconnect', expires_in: 3600, scope: DRIVE_SCOPE });
+  await flushMicrotasks(10);
+  manager.checkArchive(); // Verified archive lease MUST survive!
+  assert.equal(manager.get('acc-A').session, originalSession);
+  assert.match(manager.view().authNotice, /Сеанс не обновлён/);
+  manager.clearArchive();
+
+  // Case 4: explicit authorize('acc-A') still preserves existing C6.3-A contract (mode: 'authorize', clears archive)
+  accA.client.download = async () => ({ bytes: new Uint8Array([7, 8, 9]), filename: 'c.zip', projects: 1, warnings: [] });
+  await manager.downloadArchive('acc-A', 'file-3', 1024);
+  accA.client.download = origDownload;
+  holdPopup = false;
+  replaceActive = true; // workspace replace blocks reconnect, NOT explicit authorize
+  manager.authorize('acc-A');
+  await flushMicrotasks(10);
+  assert.throws(() => manager.checkArchive(), /исходного/);
+  assert.notEqual(manager.get('acc-A').session, originalSession);
+});
+
+test('P2-R1-3: opt-out keeps cold zero GIS, but uses already-loaded GIS synchronously on first click for new and targeted authorize', async t => {
+  const storage = makeStorage({ [CLIENT_ID_KEY]: CLIENT_ID });
+  let externalGis = null;
+  let loadCalls = 0;
+  let resolveLoad = null;
+  let userActive = false;
+  const gis = makeFakeGis({
+    onRequest: config => config.callback({ access_token: 'tok-sync', expires_in: 3600, scope: DRIVE_SCOPE }),
+  });
+
+  const manager = createDriveAccounts({
+    storage,
+    hasUserActivation: () => userActive,
+    peekGis: () => externalGis,
+    gisLoader: () => { loadCalls++; return Promise.resolve(gis.oauth2); },
+    sessionFactory: opts => createDriveSession({
+      ...opts,
+      online: () => true,
+      supported: () => true,
+      load: () => { loadCalls++; return new Promise(r => { resolveLoad = r; }); },
+      request: async () => json({ user: { permissionId: 'acc-A', displayName: 'User A' } }),
+    }),
+  });
+  t.after(() => manager.close());
+  manager.reload();
+
+  // Cold opt-out: zero GIS before click
+  assert.equal(manager.view().gis.enabled, false);
+  assert.equal(loadCalls, 0);
+
+  // Slow cold GIS load with lost activation: never opens popup, sets activationLost
+  const coldPrep = manager.authorize();
+  await flushMicrotasks(3);
+  assert.equal(loadCalls, 1);
+  assert.equal(gis.requestCalls, 0);
+  userActive = false;
+  resolveLoad(gis.oauth2);
+  await coldPrep;
+  assert.equal(gis.requestCalls, 0);
+  assert.equal(manager.view().authorization?.activationLost, true);
+
+  // Now GIS is genuinely loaded in the page even though opt-in prewarm is still OFF
+  externalGis = gis.oauth2;
+  manager.cancelAuthorization();
+  userActive = true;
+
+  // 1) New account authorize() MUST open OAuth synchronously on FIRST click without extra load
+  const loadsBeforeAdd = loadCalls;
+  manager.authorize();
+  assert.equal(gis.requestCalls, 1, 'authorize() must open OAuth synchronously on first click when GIS is already loaded even under opt-out');
+  assert.equal(loadCalls, loadsBeforeAdd);
+  await flushMicrotasks(10);
+  assert.equal(manager.get('acc-A')?.session.view().status, 'connected');
+
+  // 2) Targeted authorize('acc-A') after disconnect MUST also open OAuth synchronously on FIRST click
+  manager.disconnect('acc-A');
+  const callsBeforeTarget = gis.requestCalls;
+  manager.authorize('acc-A');
+  assert.equal(gis.requestCalls, callsBeforeTarget + 1, 'targeted authorize(id) must open OAuth synchronously on first click when GIS is already loaded even under opt-out');
+  await flushMicrotasks(10);
+  assert.equal(manager.get('acc-A')?.session.view().status, 'connected');
+});

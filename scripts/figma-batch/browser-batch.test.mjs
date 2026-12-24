@@ -192,8 +192,27 @@ try {
   // Return to single-file workspace
   await ui.locator('#batch-toggle').click();
   await ui.locator('#workspace').waitFor({ state: 'visible' });
+  // Start with a fresh host and exercise the real UI → sandbox lookahead.
+  await page.reload();
+  await ui.locator('#resize-grip:enabled').waitFor();
+  await ui.locator('#batch-toggle').click();
+  for (const [file, count] of [['C-months-and-years', 6], ['B-12-docs-3-weeks', 12], ['A-6-cards-same-day', 6]]) {
+    await ui.locator('#batch-file').setInputFiles(resolve(fixtureDir, file + '.kartobatch'));
+    await ui.locator('#batch-plan-info').filter({ hasText: 'К импорту: ' + count }).waitFor();
+    if (file.startsWith('C-')) await ui.locator('#batch-bind-confirm').check();
+    await ui.locator('#batch-run').click();
+    await ui.locator('#batch-summary-text').filter({
+      hasText: 'Импортировано: ' + count + ' · Пропущено: 0 · Ошибок: 0',
+    }).waitFor();
+  }
+  const marchDays = await page.evaluate(() => host.api.currentPage.children
+    .flatMap(month => month.children)
+    .flatMap(week => week.children)
+    .filter(day => day.name === '10.03.26')
+    .map(day => day.children.map(card => card.name)));
+  assert.deepEqual(marchDays, [['Недельная B6'], Array.from({ length: 6 }, (_, i) => 'Карточка A' + (i + 1))]);
   assert.deepEqual(errors, []);
-  console.log('C7a Chromium batch UI integration: all 5 end-to-end scenarios passed');
+  console.log('C7a Chromium batch UI integration: all 6 end-to-end scenarios passed');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

@@ -11,6 +11,7 @@ import {
   findSafePageRect,
   isRectWithinSafeCanvas,
   planCalendarPlacement,
+  remainingDayGroupSizes,
   type CalendarPageSnapshot,
 } from '../src/batch-calendar-layout.ts';
 import { buildBatchArchive, inspectBatchArchive } from '../src/batch-container.ts';
@@ -169,6 +170,7 @@ function createHarness(existingHost?: ReturnType<typeof mockHost>) {
       switchPageAfterDoc?: number;
       expectBeginError?: boolean;
       sortByDate?: boolean;
+      omitDayGroupSizes?: boolean;
     } = {},
   ) {
     const inspected = inspectBatchArchive(archiveBytes);
@@ -224,6 +226,7 @@ function createHarness(existingHost?: ReturnType<typeof mockHost>) {
 
       send({
         kind: 'batch-doc-start',
+        ...(opts.omitDayGroupSizes ? {} : { dayGroupSizes: remainingDayGroupSizes(toImport, i) }),
         docIndex: idx,
         documentId: doc.documentId,
         title: doc.title,
@@ -268,6 +271,12 @@ function createHarness(existingHost?: ReturnType<typeof mockHost>) {
 
     send({ kind: 'batch-complete', cancelled });
     const summary = await wait('batch-summary');
+    for (const node of collectAllNodes(host.api.currentPage)) {
+      const meta = parseBatchNodeMeta(node.getPluginData(BATCH_NODE_KEY));
+      if (meta?.t === 'section' && ['month', 'week', 'day', 'undated'].includes(meta.r)) {
+        assert.doesNotMatch(node.name, /\((продолжение|дополнение)/);
+      }
+    }
     return { preview, summary, docOutcomes };
   }
 
@@ -443,6 +452,19 @@ test('pure calendar planner: safe bounds, negative top-left origin, adversarial 
     assert.ok(p1.monthRect.x < 0 && p1.monthRect.y < 0);
     assert.ok(isRectWithinSafeCanvas(p1.monthRect));
   }
+
+  // Only a narrow strip to the left of the obstacle is free. One card
+  // fits there, but the two-card day would intersect the obstacle.
+  const dense = {
+    ...empty,
+    bounds: { minX: -50000, maxX: -48000, minY: -54000, maxY: -53000 },
+    allPageRects: [{ x: -49100, y: -54000, width: 1100, height: 1000 }],
+  };
+  const small = { width: 360, height: 260 };
+  const single = planCalendarPlacement(dense, targetJan, small);
+  assert.equal(single.mode, 'new-month');
+  assert.deepEqual(planCalendarPlacement(dense, targetJan, small, [small, small]), single);
+  assert.deepEqual(planCalendarPlacement(dense, targetJan, small, [small]), single);
 
   // Adversarial sizes: 0, negative, NaN, Infinity, oversized canvas
   for (const bad of [
@@ -670,10 +692,10 @@ test('calendar layout: late/early month and week imports preserve chronology wit
   assert.equal(w12.x, w12OrigPos.x);
   assert.equal(w12.y, w12OrigPos.y);
 
-  // Earlier week W10 inside March got explicit "(дополнение)" name and diagnostic
+  // Earlier week W10 keeps its date range and reports the placement diagnostic.
   const w10 = mar.children.find(c => c.name.includes('2–8 марта'))!;
   assert.ok(w10);
-  assert.match(w10.name, /\(дополнение\)/);
+  assertPeriod(w10, '2–8 марта', 'week', 'cal:w:2026-03:2026-W10', 1);
   assert.ok(res2.summary!.diagnostics.some(d => d.code === 'batch.calendar-out-of-order-placement'));
 });
 
@@ -1727,7 +1749,7 @@ test('P2-R1-5: strict semantic validation rejects corrupt valid-JSON pluginData 
   assert.equal(failRes.beginErr?.diagnostics[0].code, 'batch.identity-ambiguous');
 });
 
-test('P2-R1-6: chronological multi-year ordering, labeled fallback months, and bounded vertical slots', async () => {
+test('P2-R1-6: chronological multi-year ordering, natural fallback month names, and bounded vertical slots', async () => {
   // Pure planner: anchorYearHint=2026, sequential 2025-01, 2025-02, 2025-03, 2026-01
   const snapshot: CalendarPageSnapshot = { allPageRects: [], months: [], undatedSections: [], anchorYearHint: 2026 };
   const placedXs = new Map<string, number>();
@@ -1772,7 +1794,7 @@ test('P2-R1-6: chronological multi-year ordering, labeled fallback months, and b
     `Expected strictly ascending X across 2025->2026, got ${JSON.stringify([...placedXs.entries()])}`,
   );
 
-  // Obstacle in primary month column must label fallback month with "(дополнение)"
+  // Obstacle in primary column: keep the month name and report fallback.
   {
     const h = createHarness();
     const page = h.host.api.currentPage;
@@ -1794,7 +1816,7 @@ test('P2-R1-6: chronological multi-year ordering, labeled fallback months, and b
     assert.equal(res.summary?.status, 'completed');
     const month = page.children.find(c => c.type === 'SECTION' && parseBatchNodeMeta(c.getPluginData(BATCH_NODE_KEY))?.r === 'month')!;
     assert.ok(month);
-    assert.match(month.name, /\(дополнение\)/, 'Fallback month must be explicitly labeled (дополнение)');
+    assertPeriod(month, 'Январь', 'month', 'cal:m:2026-01', 1);
     assert.ok(res.summary!.diagnostics.some(d => d.code === 'batch.calendar-chronology-fallback'));
   }
 
@@ -1917,7 +1939,7 @@ test('P2-R1-6: chronological multi-year ordering, labeled fallback months, and b
       c => c.type === 'SECTION' && parseBatchNodeMeta(c.getPluginData(BATCH_NODE_KEY))?.k === 'cal:m:2024-02',
     )!;
     assert.ok(feb24);
-    assert.match(feb24.name, /\(дополнение\)/);
+    assertPeriod(feb24, 'Февраль 2024', 'month', 'cal:m:2024-02', 1);
     assert.ok(r3.summary!.diagnostics.some(d => d.code === 'batch.calendar-chronology-fallback'));
     assertPageGeometryValid(page);
   }
@@ -2216,4 +2238,152 @@ test('P2-R2-3: stale cached cross-page index never yields a false exact-duplicat
     .map(n => parseBatchNodeMeta(n.getPluginData(BATCH_NODE_KEY))!.l)
     .sort();
   assert.deepEqual(all, ['r23-s1', 'r23-s2']);
+});
+
+function assertPeriod(node: any, name: string, role: string, key: string, part: number) {
+  assert.equal(node.name, name);
+  const meta = parseBatchNodeMeta(node.getPluginData(BATCH_NODE_KEY));
+  assert.equal(meta?.t, 'section');
+  assert.equal(meta.r, role);
+  assert.equal(meta.k, key);
+  assert.equal(meta.n, part);
+}
+
+// Mirror generate-fixtures.mjs without requiring generated archives in dist.
+function marchArchive(batch: 'A' | 'B' | 'C', compact = false) {
+  const dates = {
+    C: ['2025-12-29T12:00', '2025-12-31T22:30', '2026-01-01T01:00', '2026-02-28T18:00',
+      '2026-03-01T09:00', '2026-03-15T22:30:00.000Z'],
+    B: ['02T10:00', '03T11:00', '04T12:00', '06T15:00', '09T09:30', '10T14:00',
+      '12T16:00', '13T18:00', '16T08:00', '17T10:00', '19T12:00', '21T17:00'].map(d => '2026-03-' + d),
+    A: ['09', '10', '11', '12', '13', '14'].map(h => '2026-03-10T' + h + ':15'),
+  };
+  return buildBatchArchive({
+    jobId: 'march-' + batch,
+    project: { id: 'proj-c7a-main', name: 'March' },
+    grouping: { mode: batch === 'A' ? 'day' : 'week', timeZone: 'Europe/Moscow', utcOffsetMinutes: 180 },
+    documents: dates[batch].map((date, i) => {
+      const id = batch + (i + 1);
+      const width = batch === 'C' ? 420 : batch === 'B' ? 380 : 360 + (i % 3) * 80;
+      const height = batch === 'C' ? 300 : batch === 'B' || compact ? 280 : 260 + (i % 2) * 100;
+      return {
+        documentId: id, title: id, revisionId: 'r1',
+        createdAt: date.endsWith('Z') ? date : date + ':00+03:00',
+        kartofxBytes: makeCardBytes({ id, name: id, slides: [{ id: id + '-s', name: id, width, height }] }),
+      };
+    }),
+  }).bytes;
+}
+
+async function prepareMarch(multiYear = true) {
+  const h = createHarness();
+  const page = h.host.api.currentPage;
+  if (multiYear) assert.equal((await h.runCalendarBatch(marchArchive('C'))).summary?.status, 'completed');
+  assert.equal((await h.runCalendarBatch(marchArchive('B'))).summary?.status, 'completed');
+  const days = () => collectAllNodes(page).filter(n => n.name === '10.03.26');
+  const original = days()[0];
+  assertPeriod(original, '10.03.26', 'day', 'cal:d:2026-03-10', 1);
+  assert.equal(original.parent.children.find(n => n.name === '12.03.26').y, 1048);
+  return { h, page, days, original };
+}
+
+test('C → B → A keeps A1–A6 together without moving any previous node', async () => {
+  const { h, page, days, original } = await prepareMarch();
+  for (const name of ['Декабрь 2025', 'Январь 2026']) assert.ok(page.children.some(n => n.name === name));
+  const before = collectAllNodes(page).map(n => [n, n.name, n.absoluteBoundingBox.x, n.absoluteBoundingBox.y]);
+  const result = await h.runCalendarBatch(marchArchive('A'));
+  assert.equal(result.summary?.status, 'completed');
+  assert.ok(result.summary.diagnostics.some(d => d.code === 'batch.calendar-continuation'));
+  assert.equal(days().length, 2);
+  assert.deepEqual(original.children.map(c => c.name), ['B6']);
+  const next = days().find(n => n !== original);
+  assertPeriod(next, '10.03.26', 'day', 'cal:d:2026-03-10', 2);
+  assert.deepEqual(next.children.map(c => c.name), ['A1', 'A2', 'A3', 'A4', 'A5', 'A6']);
+  for (const [n, name, x, y] of before) {
+    assert.ok(!n.removed);
+    assert.deepEqual([n.name, n.absoluteBoundingBox.x, n.absoluteBoundingBox.y], [name, x, y]);
+  }
+  assertPageGeometryValid(page);
+});
+
+test('B → A creates a second week when March 16–22 blocks week growth', async () => {
+  const { h, page, days, original } = await prepareMarch(false);
+  assert.ok(original.parent.parent.children.some(n => n.name === '16–22 марта' && n.y > original.parent.y));
+  assert.equal((await h.runCalendarBatch(marchArchive('A'))).summary?.status, 'completed');
+  const next = days().find(n => n !== original);
+  assertPeriod(next.parent, '9–15 марта', 'week', 'cal:w:2026-03:2026-W11', 2);
+  assertPeriod(next, '10.03.26', 'day', 'cal:d:2026-03-10', 2);
+  assert.equal(next.children.length, 6);
+  assertPageGeometryValid(page);
+});
+
+test('short cards share the existing March 10 section', async () => {
+  const { h, page, days, original } = await prepareMarch();
+  assert.equal((await h.runCalendarBatch(marchArchive('A', true))).summary?.status, 'completed');
+  assert.equal(days().length, 1);
+  assert.equal(original.children.length, 7);
+  assert.equal(original.height, 408);
+  assertPageGeometryValid(page);
+});
+
+test('batch-doc-start without dayGroupSizes retains single-document placement', async () => {
+  const { h, page, original } = await prepareMarch();
+  const result = await h.runCalendarBatch(marchArchive('A'), { omitDayGroupSizes: true });
+  assert.equal(result.summary?.status, 'completed');
+  assert.deepEqual(original.children.map(c => c.name), ['B6', 'A1']);
+  assertPageGeometryValid(page);
+});
+
+for (const index of [0, 1]) {
+  test('failure on A' + (index + 1) + ' rolls back only that document', async () => {
+    const { h, page, days, original } = await prepareMarch();
+    const snapshot = () => collectAllNodes(page).map(n => [n.id, n.absoluteBoundingBox]);
+    const before = snapshot();
+    const binding = h.host.api.root.getPluginData(BATCH_BINDING_KEY);
+    const result = await h.runCalendarBatch(marchArchive('A'), {
+      faultOnDoc: new Map([[index, 'append']]), stopOnError: true,
+    });
+    assert.equal(result.docOutcomes[index].status, 'failed');
+    assert.equal(days().length, index + 1);
+    if (!index) {
+      assert.deepEqual(snapshot(), before);
+      assert.equal(h.host.api.root.getPluginData(BATCH_BINDING_KEY), binding);
+    } else {
+      const next = days().find(n => n !== original);
+      assertPeriod(next, '10.03.26', 'day', 'cal:d:2026-03-10', 2);
+      assert.deepEqual(next.children.map(c => c.name), ['A1']);
+      assert.deepEqual([next.width, next.height, next.parent.width, next.parent.height], [456, 388, 584, 540]);
+    }
+    assertPageGeometryValid(page);
+  });
+}
+
+test('batch-doc-start validates optional dayGroupSizes at the protocol boundary', () => {
+  const start = {
+    kind: 'batch-doc-start', v: 1, session, seq: 1, request: 1,
+    docIndex: 0, documentId: 'd', title: 'D', docKind: 'card', isSeries: false,
+    revisionId: 'r', contentFingerprint: 'a'.repeat(64), bucketKey: 'b', bucketLabel: 'B',
+    slideCount: 1, size: 1, sha: 'b'.repeat(64), acceptWarnings: true, fault: '',
+  };
+  const size = { width: 0.5, height: 10 };
+  assert.ok(command(start));
+  assert.ok(command({ ...start, dayGroupSizes: Array(200).fill(size) }));
+  for (const dayGroupSizes of [null, size, [], Array(201).fill(size), [null], [{ width: 3 }],
+    ...[0, -1, Infinity, NaN, '3'].flatMap(v => [[{ ...size, width: v }], [size, { ...size, height: v }]])]) {
+    assert.equal(command({ ...start, dayGroupSizes }), false);
+  }
+});
+
+test('day hints include series padding and gaps, exclude other dates and completed items', () => {
+  const calendar = { undated: false, dayKey: 'cal:d:2026-03-10' };
+  const doc = { isSeries: false, slides: [{ width: 360, height: 260 }] };
+  const series = { isSeries: true, slides: [...doc.slides, { width: 440, height: 360 }] };
+  const entries = [
+    { calendar, doc }, { calendar, doc }, { calendar, doc: series },
+    { calendar: { ...calendar, dayKey: 'cal:d:2026-03-11' }, doc },
+    { calendar: { undated: true, dayKey: null }, doc }, { doc },
+  ];
+  assert.deepEqual(remainingDayGroupSizes(entries, 1), [doc.slides[0], { width: 912, height: 440 }]);
+  assert.equal(remainingDayGroupSizes(entries, 4), undefined);
+  assert.equal(remainingDayGroupSizes(entries, 5), undefined);
 });

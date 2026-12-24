@@ -1,5 +1,6 @@
 import {
   canResizeSectionWithoutCollision,
+  computeSeriesLayout,
   rectsIntersect,
   type Rect,
   type Size,
@@ -261,14 +262,29 @@ export function isRectWithinSafeCanvas(
   );
 }
 
-export function formatCalendarSectionName(
-  label: string,
-  part: number,
-  outOfOrder = false,
-): string {
-  if (part > 1) return `${label} (продолжение ${part})`;
-  if (outOfOrder) return `${label} (дополнение)`;
+export function formatCalendarSectionName(label: string): string {
   return label;
+}
+
+export function remainingDayGroupSizes(
+  entries: readonly {
+    calendar?: { undated: boolean; dayKey: string | null };
+    doc: { isSeries: boolean; slides: readonly Size[] };
+  }[],
+  index: number,
+): Size[] | undefined {
+  const calendar = entries[index].calendar;
+  if (!calendar || calendar.undated) return undefined;
+  return entries.slice(index)
+    .filter(entry => entry.calendar?.dayKey === calendar.dayKey)
+    .map(({ doc }) => {
+      if (doc.isSeries || doc.slides.length > 1) {
+        const layout = computeSeriesLayout(doc.slides);
+        return { width: layout.containerWidth, height: layout.containerHeight };
+      }
+      const { width, height } = doc.slides[0];
+      return { width, height };
+    });
 }
 
 /**
@@ -680,6 +696,44 @@ function findOrderedVerticalSlot(
   };
 }
 
+// Keep the first slot and simulate the remaining items on a private copy.
+// The decoded size takes precedence over the hint (e.g. partial series).
+function planDay(children: readonly Rect[], item: Size, group?: readonly Size[]) {
+  const first = findDayCardSlot(children, item);
+  let last = first;
+  if (group && group.length > 1) {
+    const rects = [...children];
+    for (let i = 1; i < group.length; i++) {
+      const { width, height } = i === 1 ? item : group[i - 1];
+      rects.push({ x: last.localX, y: last.localY, width, height });
+      last = findDayCardSlot(rects, group[i]);
+    }
+  }
+  return {
+    position: { x: first.localX, y: first.localY },
+    current: { width: first.containerWidth, height: first.containerHeight },
+    required: { width: last.containerWidth, height: last.containerHeight },
+  };
+}
+
+function weekSize(current: Size, siblings: readonly Rect[], day: Rect): Size {
+  const c = CALENDAR_LAYOUT_CONSTANTS;
+  return wrapContainerSize(current, siblings, day, c.WEEK_PAD_X, c.WEEK_BOTTOM_PAD, c.WEEK_MIN_W, c.WEEK_MIN_H);
+}
+
+function monthSize(current: Size, siblings: readonly Rect[], week: Rect): Size {
+  const c = CALENDAR_LAYOUT_CONSTANTS;
+  return wrapContainerSize(current, siblings, week, c.MONTH_PAD_X, c.MONTH_BOTTOM_PAD, c.MONTH_MIN_W, c.MONTH_MIN_H);
+}
+
+function newContainers(day: Size) {
+  const c = CALENDAR_LAYOUT_CONSTANTS;
+  const empty = { width: 0, height: 0 };
+  const dayRect = { x: c.WEEK_PAD_X, y: c.WEEK_TOP_PAD, ...day };
+  const weekRect = { x: c.MONTH_PAD_X, y: c.MONTH_TOP_PAD, ...weekSize(empty, [], dayRect) };
+  return { dayRect, weekRect, month: monthSize(empty, [], weekRect) };
+}
+
 /**
  * Pure deterministic planner for C8.1 calendar layout (`Month -> Week -> Day -> item`,
  * or `Без даты` on the same page). Evaluates all ancestor bounds, sibling collisions,
@@ -689,6 +743,20 @@ export function planCalendarPlacement(
   snapshot: CalendarPageSnapshot,
   target: CalendarTargetSpec,
   itemSize: Size,
+  dayGroupSizes?: readonly Size[],
+): CalendarPlacementPlan {
+  if (!target.undated && dayGroupSizes && dayGroupSizes.length > 1) {
+    const plan = tryPlacement(snapshot, target, itemSize, dayGroupSizes);
+    if (plan.mode !== 'no-space') return plan;
+  }
+  return tryPlacement(snapshot, target, itemSize);
+}
+
+function tryPlacement(
+  snapshot: CalendarPageSnapshot,
+  target: CalendarTargetSpec,
+  itemSize: Size,
+  group?: readonly Size[],
 ): CalendarPlacementPlan {
   const C = CALENDAR_LAYOUT_CONSTANTS;
   const bounds = snapshot.bounds ?? DEFAULT_SAFE_CANVAS_BOUNDS;
@@ -795,21 +863,6 @@ export function planCalendarPlacement(
   }
 
   // Dated hierarchy: Month -> Week -> Day -> item
-  const minDayW = Math.max(C.DAY_MIN_W, C.DAY_PAD_X * 2 + itemSize.width);
-  const minDayH = Math.max(C.DAY_MIN_H, C.DAY_TOP_PAD + itemSize.height + C.DAY_BOTTOM_PAD);
-  const minWeekW = Math.max(C.WEEK_MIN_W, C.WEEK_PAD_X * 2 + minDayW);
-  const minWeekH = Math.max(C.WEEK_MIN_H, C.WEEK_TOP_PAD + minDayH + C.WEEK_BOTTOM_PAD);
-  const minMonthW = Math.max(C.MONTH_MIN_W, C.MONTH_PAD_X * 2 + minWeekW);
-  const minMonthH = Math.max(C.MONTH_MIN_H, C.MONTH_TOP_PAD + minWeekH + C.MONTH_BOTTOM_PAD);
-
-  if (minMonthW > bounds.maxX - bounds.minX || minMonthH > bounds.maxY - bounds.minY) {
-    return {
-      mode: 'no-space',
-      reason: 'Размер карточки или серии превышает безопасную область холста Figma.',
-      searchSteps: 0,
-    };
-  }
-
   const matchingMonths = snapshot.months
     .filter(m => m.key === target.monthKey)
     .sort((a, b) => a.part - b.part);
@@ -846,47 +899,46 @@ export function planCalendarPlacement(
       for (const d of matchingDays) {
         if (d.hasUnknownChildBounds) continue;
         const daySiblings = excludeRectById(w.childrenRects, d.id);
-        const slot = findDayCardSlot(d.childrenRects, itemSize);
-        const newDayW = Math.max(d.rect.width, slot.containerWidth);
-        const newDayH = Math.max(d.rect.height, slot.containerHeight);
-        if (!canResizeSectionWithoutCollision(d.rect, newDayW, newDayH, daySiblings, clearance)) continue;
+        const slot = planDay(d.childrenRects, itemSize, group);
+        const growDay = (size: Size) => ({
+          width: Math.max(d.rect.width, size.width),
+          height: Math.max(d.rect.height, size.height),
+        });
+        const fullDay = growDay(slot.required);
+        if (!canResizeSectionWithoutCollision(d.rect, fullDay.width, fullDay.height, daySiblings, clearance)) continue;
+        const fullWeek = weekSize(w.rect, daySiblings, { ...d.rect, ...fullDay });
+        if (!canResizeSectionWithoutCollision(w.rect, fullWeek.width, fullWeek.height, weekSiblings, clearance)) continue;
+        const fullMonth = monthSize(m.rect, weekSiblings, { ...w.rect, ...fullWeek });
+        if (!checkMonthGrowth(m, fullMonth.width, fullMonth.height)) continue;
 
-        const resizedDayRect: Rect = { x: d.rect.x, y: d.rect.y, width: newDayW, height: newDayH };
-        const newWeekSize = wrapContainerSize(
-          { width: w.rect.width, height: w.rect.height },
-          daySiblings,
-          resizedDayRect,
-          C.WEEK_PAD_X,
-          C.WEEK_BOTTOM_PAD,
-          C.WEEK_MIN_W,
-          C.WEEK_MIN_H,
-        );
-        if (!canResizeSectionWithoutCollision(w.rect, newWeekSize.width, newWeekSize.height, weekSiblings, clearance)) continue;
-
-        const resizedWeekRect: Rect = { x: w.rect.x, y: w.rect.y, width: newWeekSize.width, height: newWeekSize.height };
-        const newMonthSize = wrapContainerSize(
-          { width: m.rect.width, height: m.rect.height },
-          weekSiblings,
-          resizedWeekRect,
-          C.MONTH_PAD_X,
-          C.MONTH_BOTTOM_PAD,
-          C.MONTH_MIN_W,
-          C.MONTH_MIN_H,
-        );
-        if (!checkMonthGrowth(m, newMonthSize.width, newMonthSize.height)) continue;
-
+        const daySize = growDay(slot.current);
+        const newWeekSize = weekSize(w.rect, daySiblings, { ...d.rect, ...daySize });
         return {
           mode: 'append-day',
           monthId: m.id,
-          monthSize: newMonthSize,
+          monthSize: monthSize(m.rect, weekSiblings, { ...w.rect, ...newWeekSize }),
           weekId: w.id,
           weekSize: newWeekSize,
           dayId: d.id,
-          daySize: { width: newDayW, height: newDayH },
-          itemLocalPos: { x: slot.localX, y: slot.localY },
+          daySize,
+          itemLocalPos: slot.position,
         };
       }
     }
+  }
+
+  // Only simulate an empty day after exhausting existing days.
+  const day = planDay([], itemSize, group);
+  const current = newContainers(day.current);
+  const required = newContainers(day.required);
+  const { width: minMonthW, height: minMonthH } = required.month;
+
+  if (minMonthW > bounds.maxX - bounds.minX || minMonthH > bounds.maxY - bounds.minY) {
+    return {
+      mode: 'no-space',
+      reason: 'Размер карточки или серии превышает безопасную область холста Figma.',
+      searchSteps: 0,
+    };
   }
 
   // 2. Try creating a new Day section inside an existing matching Week
@@ -902,43 +954,27 @@ export function planCalendarPlacement(
           w.days.map(d => ({ rect: d.rect, sortKey: d.sortKey })),
           w.childrenRects,
           target.daySortKey,
-          { width: minDayW, height: minDayH },
+          day.required,
           C.WEEK_PAD_X,
           C.WEEK_TOP_PAD,
           C.DAY_GAP_Y,
           clearance,
         );
-        const newWeekSize = wrapContainerSize(
-          { width: w.rect.width, height: w.rect.height },
-          w.childrenRects,
-          slot.rect,
-          C.WEEK_PAD_X,
-          C.WEEK_BOTTOM_PAD,
-          C.WEEK_MIN_W,
-          C.WEEK_MIN_H,
-        );
-        if (!canResizeSectionWithoutCollision(w.rect, newWeekSize.width, newWeekSize.height, weekSiblings, clearance)) continue;
+        const fullWeek = weekSize(w.rect, w.childrenRects, slot.rect);
+        if (!canResizeSectionWithoutCollision(w.rect, fullWeek.width, fullWeek.height, weekSiblings, clearance)) continue;
+        const fullMonth = monthSize(m.rect, weekSiblings, { ...w.rect, ...fullWeek });
+        if (!checkMonthGrowth(m, fullMonth.width, fullMonth.height)) continue;
 
-        const resizedWeekRect: Rect = { x: w.rect.x, y: w.rect.y, width: newWeekSize.width, height: newWeekSize.height };
-        const newMonthSize = wrapContainerSize(
-          { width: m.rect.width, height: m.rect.height },
-          weekSiblings,
-          resizedWeekRect,
-          C.MONTH_PAD_X,
-          C.MONTH_BOTTOM_PAD,
-          C.MONTH_MIN_W,
-          C.MONTH_MIN_H,
-        );
-        if (!checkMonthGrowth(m, newMonthSize.width, newMonthSize.height)) continue;
-
+        const dayLocalRect = { ...slot.rect, ...day.current };
+        const newWeekSize = weekSize(w.rect, w.childrenRects, dayLocalRect);
         return {
           mode: 'new-day-in-week',
           monthId: m.id,
-          monthSize: newMonthSize,
+          monthSize: monthSize(m.rect, weekSiblings, { ...w.rect, ...newWeekSize }),
           weekId: w.id,
           weekSize: newWeekSize,
           dayPart: nextDayPart,
-          dayLocalRect: slot.rect,
+          dayLocalRect,
           itemLocalPos: { x: C.DAY_PAD_X, y: C.DAY_TOP_PAD },
           outOfOrder: slot.outOfOrder,
           continuation: nextDayPart > 1,
@@ -956,31 +992,24 @@ export function planCalendarPlacement(
         m.weeks.map(w => ({ rect: w.rect, sortKey: w.sortKey })),
         m.childrenRects,
         target.weekSortKey,
-        { width: minWeekW, height: minWeekH },
+        required.weekRect,
         C.MONTH_PAD_X,
         C.MONTH_TOP_PAD,
         C.WEEK_GAP_Y,
         clearance,
       );
-      const newMonthSize = wrapContainerSize(
-        { width: m.rect.width, height: m.rect.height },
-        m.childrenRects,
-        slot.rect,
-        C.MONTH_PAD_X,
-        C.MONTH_BOTTOM_PAD,
-        C.MONTH_MIN_W,
-        C.MONTH_MIN_H,
-      );
-      if (!checkMonthGrowth(m, newMonthSize.width, newMonthSize.height)) continue;
+      const fullMonth = monthSize(m.rect, m.childrenRects, slot.rect);
+      if (!checkMonthGrowth(m, fullMonth.width, fullMonth.height)) continue;
+      const weekLocalRect = { ...current.weekRect, x: slot.rect.x, y: slot.rect.y };
 
       return {
         mode: 'new-week-in-month',
         monthId: m.id,
-        monthSize: newMonthSize,
+        monthSize: monthSize(m.rect, m.childrenRects, weekLocalRect),
         weekPart: nextWeekPart,
-        weekLocalRect: slot.rect,
+        weekLocalRect,
         dayPart: nextDayPart,
-        dayLocalRect: { x: C.WEEK_PAD_X, y: C.WEEK_TOP_PAD, width: minDayW, height: minDayH },
+        dayLocalRect: current.dayRect,
         itemLocalPos: { x: C.DAY_PAD_X, y: C.DAY_TOP_PAD },
         outOfOrder: slot.outOfOrder,
         continuation: nextWeekPart > 1,
@@ -1008,8 +1037,7 @@ export function planCalendarPlacement(
   const preferredY = anchor.y;
   const canTryPrimary = nextMonthPart === 1 && minMonthW <= C.MONTH_SLOT_WIDTH;
 
-  const weekLocalRect: Rect = { x: C.MONTH_PAD_X, y: C.MONTH_TOP_PAD, width: minWeekW, height: minWeekH };
-  const dayLocalRect: Rect = { x: C.WEEK_PAD_X, y: C.WEEK_TOP_PAD, width: minDayW, height: minDayH };
+  const { weekRect: weekLocalRect, dayRect: dayLocalRect } = current;
   const itemLocalPos = { x: C.DAY_PAD_X, y: C.DAY_TOP_PAD };
 
   if (canTryPrimary) {
@@ -1022,7 +1050,7 @@ export function planCalendarPlacement(
       return {
         mode: 'new-month',
         monthPart: nextMonthPart,
-        monthRect: candidate,
+        monthRect: { ...candidate, ...current.month },
         onPrimaryGrid: true,
         weekPart: nextWeekPart,
         weekLocalRect,
@@ -1056,7 +1084,7 @@ export function planCalendarPlacement(
   return {
     mode: 'new-month',
     monthPart: nextMonthPart,
-    monthRect: search.rect,
+    monthRect: { ...search.rect, ...current.month },
     onPrimaryGrid: false,
     weekPart: nextWeekPart,
     weekLocalRect,

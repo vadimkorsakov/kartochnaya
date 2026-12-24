@@ -495,8 +495,7 @@ function createSectionOnParent(
   rect: Rect,
   createdSections: SectionNode[],
   options?: {
-    name?: string;
-    role?: CalendarSectionRole;
+    role: CalendarSectionRole;
     sortKey?: string;
     onPrimaryGrid?: boolean;
   },
@@ -506,7 +505,9 @@ function createSectionOnParent(
   if (parent !== api.currentPage) {
     parent.appendChild(section);
   }
-  section.name = options?.name ?? (part > 1 ? `${label} (продолжение ${part})` : label);
+  section.name = options?.role
+    ? formatCalendarSectionName(label)
+    : (part > 1 ? `${label} (продолжение ${part})` : label);
   section.x = rect.x;
   section.y = rect.y;
   section.resizeWithoutConstraints(rect.width, rect.height);
@@ -697,7 +698,7 @@ function allocateItemInCalendarHierarchy(
     };
   }
 
-  const plan = planCalendarPlacement(snapshot, target, itemSize);
+  const plan = planCalendarPlacement(snapshot, target, itemSize, docMeta.dayGroupSizes);
   const docPath = '/documents/' + docMeta.docIndex;
   if (plan.mode === 'no-space') {
     throw new GateError('batch.canvas-no-space', docPath, plan.reason);
@@ -732,7 +733,6 @@ function allocateItemInCalendarHierarchy(
       plan.sectionRect,
       createdSections,
       {
-        name: formatCalendarSectionName(cal.monthLabel, plan.sectionPart, plan.outOfOrder || plan.usedFallback),
         role: 'undated',
         sortKey: cal.monthSortKey,
         onPrimaryGrid: plan.onPrimaryGrid,
@@ -786,7 +786,6 @@ function allocateItemInCalendarHierarchy(
       plan.dayLocalRect,
       createdSections,
       {
-        name: formatCalendarSectionName(target.dayLabel, plan.dayPart, plan.outOfOrder),
         role: 'day',
         sortKey: target.daySortKey,
       },
@@ -818,7 +817,6 @@ function allocateItemInCalendarHierarchy(
       plan.weekLocalRect,
       createdSections,
       {
-        name: formatCalendarSectionName(target.weekLabel, plan.weekPart, plan.outOfOrder),
         role: 'week',
         sortKey: target.weekSortKey,
       },
@@ -833,7 +831,6 @@ function allocateItemInCalendarHierarchy(
       plan.dayLocalRect,
       createdSections,
       {
-        name: formatCalendarSectionName(target.dayLabel, plan.dayPart, false),
         role: 'day',
         sortKey: target.daySortKey,
       },
@@ -862,7 +859,6 @@ function allocateItemInCalendarHierarchy(
     plan.monthRect,
     createdSections,
     {
-      name: formatCalendarSectionName(target.monthLabel, plan.monthPart, plan.outOfOrder || plan.usedFallback),
       role: 'month',
       sortKey: target.monthSortKey,
       onPrimaryGrid: plan.onPrimaryGrid,
@@ -878,7 +874,6 @@ function allocateItemInCalendarHierarchy(
     plan.weekLocalRect,
     createdSections,
     {
-      name: formatCalendarSectionName(target.weekLabel, plan.weekPart, false),
       role: 'week',
       sortKey: target.weekSortKey,
     },
@@ -893,7 +888,6 @@ function allocateItemInCalendarHierarchy(
     plan.dayLocalRect,
     createdSections,
     {
-      name: formatCalendarSectionName(target.dayLabel, plan.dayPart, false),
       role: 'day',
       sortKey: target.daySortKey,
     },

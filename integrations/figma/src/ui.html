@@ -142,7 +142,7 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
 <main id="batch-panel" hidden>
 <section class="panel" aria-labelledby="batch-title">
   <h2 id="batch-title">Пакетный архив в Figma (.kartobatch)</h2>
-  <p class="muted">Офлайн-импорт множества карточек и серий с раскладкой по датам и контролем дубликатов.</p>
+  <p class="muted">Офлайн-импорт карточек и серий на вручную выбранную текущую страницу Figma с контролем дубликатов.</p>
   <label id="batch-picker">Перетащите файл .kartobatch<br>
     <input id="batch-file" type="file" accept=".kartobatch" aria-label="Выбрать файл .kartobatch" disabled>
     <span class="picker-button" aria-hidden="true">Выбрать .kartobatch</span><span id="batch-picked-name"></span>
@@ -154,11 +154,12 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
     <p id="batch-binding-warning" hidden></p>
     <p id="batch-bind-row" hidden><label><input id="batch-bind-confirm" type="checkbox"> Привязать открытый файл Figma к этому проекту</label></p>
     <div class="batch-grid">
-      <label>Группировка по дате создания
+      <label>Режим раскладки на текущей странице
         <select id="batch-grouping">
-          <option value="day">День (Месяц → День)</option>
-          <option value="week">Неделя ISO 8601 (Год → Неделя)</option>
-          <option value="month">Месяц</option>
+          <option value="calendar">Календарная (Месяцы → Недели → Дни)</option>
+          <option value="day">День (Месяц → День · legacy)</option>
+          <option value="week">Неделя ISO 8601 (Год → Неделя · legacy)</option>
+          <option value="month">Месяц (legacy)</option>
         </select>
       </label>
       <label>Политика повторного импорта

@@ -8,6 +8,11 @@ const MONTHS_SHORT_RU = Object.freeze([
   'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
 ]);
 
+const MONTHS_GENITIVE_RU = Object.freeze([
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+]);
+
 const pad2 = n => String(n).padStart(2, '0');
 const pad4 = n => String(n).padStart(4, '0');
 
@@ -116,7 +121,110 @@ export function resolveCalendarDate(isoTimestamp, utcOffsetMinutes) {
   return { year, month, day, dateKey: `${pad4(year)}-${pad2(month)}-${pad2(day)}` };
 }
 
+function parseValidCivilDateKey(dateKey) {
+  if (typeof dateKey !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return null;
+  const year = Number(dateKey.slice(0, 4));
+  const month = Number(dateKey.slice(5, 7));
+  const day = Number(dateKey.slice(8, 10));
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return null;
+  return { year, month, day, dateKey };
+}
+
+/**
+ * Resolves the C8.1 nested calendar hierarchy (Month -> Week -> Day) without using Intl
+ * or the Figma host device timezone. Authoritative `doc.calendar` keys take precedence;
+ * otherwise falls back to `doc.createdAt` + `utcOffsetMinutes` / embedded ISO offset.
+ * Missing or invalid dates never fall back to the current date or `updatedAt`.
+ */
+export function resolveCalendarHierarchy(doc, utcOffsetMinutes) {
+  let civil = null;
+  let isoWeekKey = null;
+
+  if (doc && doc.calendar) {
+    civil = parseValidCivilDateKey(doc.calendar.date);
+    if (civil && typeof doc.calendar.week === 'string' && /^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/.test(doc.calendar.week)) {
+      isoWeekKey = doc.calendar.week;
+    } else if (civil) {
+      isoWeekKey = isoWeekFromCivil(civil.year, civil.month, civil.day).weekKey;
+    }
+  } else if (doc) {
+    civil = resolveCalendarDate(doc.createdAt, utcOffsetMinutes);
+    if (civil) {
+      isoWeekKey = isoWeekFromCivil(civil.year, civil.month, civil.day).weekKey;
+    }
+  }
+
+  if (!civil || !isoWeekKey) {
+    return {
+      undated: true,
+      year: null,
+      month: null,
+      day: null,
+      dateKey: null,
+      monthKey: 'cal:undated',
+      monthLabel: 'Без даты',
+      monthLabelWithYear: 'Без даты',
+      monthSortKey: '9999-99',
+      weekKey: null,
+      weekLabel: null,
+      weekSortKey: null,
+      dayKey: null,
+      dayLabel: null,
+      daySortKey: null,
+      sortKey: '9999-99-99',
+    };
+  }
+
+  const { year, month, day, dateKey } = civil;
+  const monthIso = `${pad4(year)}-${pad2(month)}`;
+  const epochDays = civilToEpochDays(year, month, day);
+  const dow = isoWeekdayFromEpochDays(epochDays); // Monday = 1 .. Sunday = 7
+  const mondayDays = epochDays - (dow - 1);
+  const sundayDays = mondayDays + 6;
+  const monthStartDays = civilToEpochDays(year, month, 1);
+  const monthEndDays = civilToEpochDays(year, month, daysInMonth(year, month));
+  const sliceStart = epochDaysToCivil(Math.max(mondayDays, monthStartDays)).day;
+  const sliceEnd = epochDaysToCivil(Math.min(sundayDays, monthEndDays)).day;
+  const monthGenitive = MONTHS_GENITIVE_RU[month - 1];
+  const weekLabel = sliceStart === sliceEnd
+    ? `${sliceStart} ${monthGenitive}`
+    : `${sliceStart}–${sliceEnd} ${monthGenitive}`;
+  const monthLabel = MONTHS_RU[month - 1];
+
+  return {
+    undated: false,
+    year,
+    month,
+    day,
+    dateKey,
+    monthKey: `cal:m:${monthIso}`,
+    monthLabel,
+    monthLabelWithYear: `${monthLabel} ${year}`,
+    monthSortKey: monthIso,
+    weekKey: `cal:w:${monthIso}:${isoWeekKey}`,
+    weekLabel,
+    weekSortKey: `${monthIso}:${pad2(sliceStart)}:${isoWeekKey}`,
+    dayKey: `cal:d:${dateKey}`,
+    dayLabel: `${pad2(day)}.${pad2(month)}.${pad2(year % 100)}`,
+    daySortKey: dateKey,
+    sortKey: dateKey,
+  };
+}
+
 export function resolveCalendarBucket(doc, mode, utcOffsetMinutes) {
+  if (mode === 'calendar') {
+    const h = resolveCalendarHierarchy(doc, utcOffsetMinutes);
+    return {
+      bucketKey: h.dayKey ?? h.monthKey,
+      bucketLabel: h.undated ? h.monthLabel : `${h.monthLabel} · ${h.weekLabel} · ${h.dayLabel}`,
+      parentKey: h.weekKey,
+      parentLabel: h.weekLabel,
+      sortKey: h.sortKey,
+      undated: h.undated,
+    };
+  }
+
   let dateKey = null;
   let monthKey = null;
   let weekKey = null;

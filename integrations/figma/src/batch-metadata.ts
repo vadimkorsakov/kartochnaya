@@ -768,6 +768,36 @@ export function mergeManagedIndices(
   };
 }
 
+/**
+ * Detects contradictory slide identity among ALL records of one documentId + contentFingerprint,
+ * regardless of revisionId or page: conflicting slideCount, the same index mapped to different
+ * slide ids, or the same slide id at different indices. Consistent partial revisions are not a
+ * conflict. Calendar mode treats a conflict as ambiguous identity and fails closed.
+ */
+export function hasFingerprintIdentityConflict(
+  index: ManagedPageIndex,
+  documentId: string,
+  contentFingerprint: string,
+): boolean {
+  const records = (index.documents.get(documentId) ?? []).filter(r => r.contentFingerprint === contentFingerprint);
+  const agg = {
+    slideCount: 0,
+    slideIds: new Set<string>(),
+    slideIndices: new Set<number>(),
+    slideIdByIndex: new Map<number, string>(),
+    slideIndexById: new Map<string, number>(),
+    inconsistent: false,
+  };
+  let conflict = false;
+  for (const r of records) {
+    if (r.inconsistent) conflict = true;
+    for (const [idx, id] of r.slideIdByIndex) {
+      if (recordSlideIdentity(agg, r.slideCount, idx, id)) conflict = true;
+    }
+  }
+  return conflict;
+}
+
 export function classifyBatchDocuments(
   docs: readonly Pick<BatchManifestDocument, 'documentId' | 'revisionId' | 'contentFingerprint'>[],
   index: ManagedPageIndex,

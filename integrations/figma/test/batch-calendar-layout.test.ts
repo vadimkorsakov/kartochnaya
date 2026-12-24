@@ -1922,3 +1922,298 @@ test('P2-R1-6: chronological multi-year ordering, labeled fallback months, and b
     assertPageGeometryValid(page);
   }
 });
+
+
+test('P1-R2-1: restoring a series slide respects external obstacles on the page and ancestor sections', async () => {
+  const setup = async (projectId: string) => {
+    const h = createHarness();
+    const page = h.host.api.currentPage;
+    const project = { id: projectId, name: projectId };
+    const seriesBytes = makeCardBytes({
+      id: `${projectId}-ser`,
+      name: 'Серия с препятствием',
+      slides: [
+        { id: `${projectId}-s1`, name: 'S1', width: 400, height: 400 },
+        { id: `${projectId}-s2`, name: 'S2', width: 500, height: 400 },
+        { id: `${projectId}-s3`, name: 'S3', width: 450, height: 400 },
+      ],
+    });
+    const archive = buildBatchArchive({
+      jobId: `${projectId}-j1`,
+      project,
+      grouping: { mode: 'day', utcOffsetMinutes: 0 },
+      documents: [
+        { documentId: `${projectId}-ser`, title: 'Серия с препятствием', createdAt: '2026-01-14T10:00:00Z', revisionId: 'r1', kartofxBytes: seriesBytes },
+      ],
+    });
+    await h.runCalendarBatch(archive.bytes, { bindProject: true });
+    const seriesSec = collectAllNodes(page).find(
+      n => n.type === 'SECTION' && parseBatchNodeMeta(n.getPluginData(BATCH_NODE_KEY))?.t === 'series',
+    )!;
+    assert.equal(seriesSec.width, 1494);
+    assert.equal(seriesSec.height, 480);
+    const byL = (l: string) => seriesSec.children.find((f: any) => parseBatchNodeMeta(f.getPluginData(BATCH_NODE_KEY))?.l === l)!;
+    const s1 = byL(`${projectId}-s1`);
+    const s3 = byL(`${projectId}-s3`);
+    assert.deepEqual([s1.x, s3.x], [40, 1004]);
+    byL(`${projectId}-s2`).remove();
+    return { h, page, archive, seriesSec, s1, s3 };
+  };
+
+  const verify = async (
+    ctx: Awaited<ReturnType<typeof setup>>,
+    ext: any,
+    projectId: string,
+  ) => {
+    const { h, page, archive, seriesSec, s1, s3 } = ctx;
+    const sAbs = seriesSec.absoluteBoundingBox;
+    const extAbsBefore = { ...ext.absoluteBoundingBox };
+    // Precondition: external object sits inside the original S2 slot (page coords, series origin)
+    assert.equal(extAbsBefore.x - sAbs.x, 500);
+    assert.equal(extAbsBefore.y - sAbs.y, 100);
+    assert.ok(rectsIntersect({ x: sAbs.x + 472, y: sAbs.y + 40, width: 500, height: 400 }, extAbsBefore, 0));
+    const extParent = ext.parent;
+
+    const retry = await h.runCalendarBatch(archive.bytes);
+    assert.equal(retry.summary?.status, 'completed');
+    assert.equal(retry.summary?.framesCreated, 1);
+
+    const restoredS2 = collectAllNodes(page).find(
+      n => n.type === 'FRAME' && parseBatchNodeMeta(n.getPluginData(BATCH_NODE_KEY))?.l === `${projectId}-s2`,
+    )!;
+    assert.ok(restoredS2);
+    assert.equal(
+      rectsIntersect(restoredS2.absoluteBoundingBox, ext.absoluteBoundingBox, 0),
+      false,
+      'Restored S2 must not overlap the external manual object',
+    );
+    assert.notEqual(restoredS2.parent, seriesSec);
+    assert.match(restoredS2.parent.name, /\(дополнение\)/);
+    assert.ok(retry.summary!.diagnostics.some(d => d.code === 'batch.partial-series-complement'));
+    // Manual object, survivors and series section are untouched
+    assert.equal(ext.parent, extParent);
+    assert.deepEqual({ ...ext.absoluteBoundingBox }, extAbsBefore);
+    assert.deepEqual([s1.x, s3.x], [40, 1004]);
+    assert.equal(seriesSec.width, 1494);
+    assert.equal(seriesSec.height, 480);
+  };
+
+  // (a) Manual object owned by the page
+  {
+    const ctx = await setup('proj-r2-1a');
+    const sAbs = ctx.seriesSec.absoluteBoundingBox;
+    const ext = ctx.h.host.api.createRectangle();
+    ext.name = 'Ручной объект страницы';
+    ext.x = sAbs.x + 500;
+    ext.y = sAbs.y + 100;
+    ext.resize(80, 80);
+    assert.equal(ext.parent, ctx.page);
+    await verify(ctx, ext, 'proj-r2-1a');
+  }
+
+  // (b) Manual object owned by an ancestor section (the day section), not by seriesSection
+  {
+    const ctx = await setup('proj-r2-1b');
+    const daySec = ctx.seriesSec.parent;
+    assert.equal(daySec.type, 'SECTION');
+    const ext = ctx.h.host.api.createRectangle();
+    ext.name = 'Ручной объект соседа';
+    daySec.appendChild(ext);
+    ext.resize(80, 80);
+    const dAbs = daySec.absoluteBoundingBox;
+    const sAbs = ctx.seriesSec.absoluteBoundingBox;
+    ext.x = sAbs.x - dAbs.x + 500;
+    ext.y = sAbs.y - dAbs.y + 100;
+    await verify(ctx, ext, 'proj-r2-1b');
+  }
+
+  // (c) Control: no external obstacle -> S2 returns exactly to x=472 inside the series
+  {
+    const ctx = await setup('proj-r2-1c');
+    const retry = await ctx.h.runCalendarBatch(ctx.archive.bytes);
+    assert.equal(retry.summary?.framesCreated, 1);
+    const restoredS2 = ctx.seriesSec.children.find(
+      (f: any) => parseBatchNodeMeta(f.getPluginData(BATCH_NODE_KEY))?.l === 'proj-r2-1c-s2',
+    )!;
+    assert.ok(restoredS2);
+    assert.equal(restoredS2.x, 472);
+  }
+});
+
+test('P1-R2-2: contradictory slide identity across revisionIds with one fingerprint fails closed before mutation', async () => {
+  const run = async (projectId: string, frames: { rev: string; i: number; l: string; page: 1 | 2 }[]) => {
+    const h = createHarness();
+    const page1 = h.host.api.currentPage;
+    const page2 = h.host.addPage('Page 2', false);
+    page2._setLoaded(true);
+    const docId = `${projectId}-doc`;
+    const archive = buildBatchArchive({
+      jobId: `${projectId}-j`,
+      project: { id: projectId, name: projectId },
+      grouping: { mode: 'day', utcOffsetMinutes: 0 },
+      documents: [{
+        documentId: docId,
+        title: 'Конфликт',
+        createdAt: '2026-01-12T10:00:00Z',
+        revisionId: 'rev3',
+        kartofxBytes: makeCardBytes({
+          id: docId,
+          name: 'Конфликт',
+          slides: [
+            { id: 'S1', name: 'S1', width: 400, height: 300 },
+            { id: 'S2', name: 'S2', width: 400, height: 300 },
+            { id: 'S3', name: 'S3', width: 400, height: 300 },
+          ],
+        }),
+      }],
+    });
+    const fp = archive.manifest.documents[0].contentFingerprint;
+    for (const fr of frames) {
+      const f = h.host.api.createFrame();
+      f.setPluginData(BATCH_NODE_KEY, JSON.stringify({ s: 1, t: 'frame', p: projectId, d: docId, l: fr.l, i: fr.i, c: 3, r: fr.rev, f: fp, b: 'cal:d:2026-01-12' }));
+      if (fr.page === 2) h.host.moveToPage(f, page2);
+    }
+    const countFrames = () => [...collectAllNodes(page1), ...collectAllNodes(page2)]
+      .filter(n => n.type === 'FRAME' && parseBatchNodeMeta(n.getPluginData(BATCH_NODE_KEY))?.d === docId).length;
+    const before = countFrames();
+    const res = await h.runCalendarBatch(archive.bytes, { bindProject: true });
+    return { res, before, after: countFrames() };
+  };
+
+  // (a) Same page: rev1 i=0 l=S1 vs rev2 i=0 l=S2
+  {
+    const { res, before, after } = await run('proj-r2-2a', [
+      { rev: 'rev1', i: 0, l: 'S1', page: 1 },
+      { rev: 'rev2', i: 0, l: 'S2', page: 1 },
+    ]);
+    assert.equal(res.docOutcomes[0].status, 'failed');
+    assert.equal(res.docOutcomes[0].frameCount, 0);
+    assert.equal(res.docOutcomes[0].diagnostics[0].code, 'batch.identity-ambiguous');
+    assert.equal(after, before, 'No slides may be added on ambiguous identity');
+  }
+
+  // (b) Across pages and revisionIds: same slide id at different indices
+  {
+    const { res, before, after } = await run('proj-r2-2b', [
+      { rev: 'rev1', i: 0, l: 'S1', page: 1 },
+      { rev: 'rev2', i: 1, l: 'S1', page: 2 },
+    ]);
+    assert.equal(res.docOutcomes[0].status, 'failed');
+    assert.equal(res.docOutcomes[0].diagnostics[0].code, 'batch.identity-ambiguous');
+    assert.equal(after, before);
+  }
+
+  // (c) Control: consistent partial revisions with one fingerprint are merged and only S3 is restored
+  {
+    const { res, before, after } = await run('proj-r2-2c', [
+      { rev: 'rev1', i: 0, l: 'S1', page: 1 },
+      { rev: 'rev2', i: 1, l: 'S2', page: 2 },
+    ]);
+    assert.equal(res.docOutcomes[0].status, 'imported');
+    assert.equal(res.docOutcomes[0].reason, 'incomplete-retry');
+    assert.equal(res.docOutcomes[0].frameCount, 1);
+    assert.equal(after, before + 1);
+  }
+});
+
+test('P2-R2-3: stale cached cross-page index never yields a false exact-duplicate skip', async () => {
+  const h = createHarness();
+  const page1 = h.host.api.currentPage;
+  const page2 = h.host.addPage('Page 2', false);
+  page2._setLoaded(true);
+  const project = { id: 'proj-r2-3', name: 'R2-3' };
+  const docId = 'r23-doc';
+  const archive = buildBatchArchive({
+    jobId: 'r23-j',
+    project,
+    grouping: { mode: 'day', utcOffsetMinutes: 0 },
+    documents: [{
+      documentId: docId,
+      title: 'Устаревший кеш',
+      createdAt: '2026-01-12T10:00:00Z',
+      revisionId: 'r1',
+      kartofxBytes: makeCardBytes({
+        id: docId,
+        name: 'Устаревший кеш',
+        slides: [
+          { id: 'r23-s1', name: 'S1', width: 400, height: 300 },
+          { id: 'r23-s2', name: 'S2', width: 400, height: 300 },
+        ],
+      }),
+    }],
+  });
+  const { manifest, packages } = inspectBatchArchive(archive.bytes);
+  const doc = manifest.documents[0];
+  const docBytes = packages.get(doc.packagePath)!;
+
+  // Preview selects the document for import (nothing exists yet)
+  const preview = await h.inspectCalendar(manifest);
+  assert.equal(preview.items[0].action, 'import');
+
+  // Before batch-ready the full document appears on page2
+  const mkFrame = (l: string, i: number) => {
+    const f = h.host.api.createFrame();
+    f.setPluginData(BATCH_NODE_KEY, JSON.stringify({ s: 1, t: 'frame', p: project.id, d: docId, l, i, c: 2, r: 'r1', f: doc.contentFingerprint, b: 'cal:d:2026-01-12' }));
+    h.host.moveToPage(f, page2);
+    return f;
+  };
+  mkFrame('r23-s1', 0);
+  const s2OnPage2 = mkFrame('r23-s2', 1);
+
+  h.open({
+    kind: 'batch-begin',
+    jobId: manifest.jobId,
+    project,
+    grouping: 'calendar',
+    policy: 'keep-new-revision',
+    bindProject: true,
+    stopOnError: false,
+    totalDocuments: 1,
+    calendarYears: [2026],
+  });
+  await h.wait('batch-ready');
+
+  // After batch-ready S2 is deleted on the non-current page; currentPage, page list and current frames unchanged
+  s2OnPage2.remove();
+
+  const cal = resolveCalendarHierarchy(doc, 0);
+  const bucket = resolveCalendarBucket(doc, 'calendar', 0);
+  h.send({
+    kind: 'batch-doc-start',
+    docIndex: 0,
+    documentId: doc.documentId,
+    title: doc.title,
+    docKind: doc.kind,
+    isSeries: doc.isSeries,
+    revisionId: doc.revisionId,
+    contentFingerprint: doc.contentFingerprint,
+    bucketKey: bucket.bucketKey,
+    bucketLabel: bucket.bucketLabel,
+    parentKey: bucket.parentKey ?? undefined,
+    parentLabel: bucket.parentLabel ?? undefined,
+    calendar: toWireCalendar(cal),
+    slideCount: doc.slideCount,
+    size: docBytes.length,
+    sha: sha256Hex(docBytes),
+    acceptWarnings: true,
+    fault: '',
+  });
+  await h.wait('ack');
+  for (let offset = 0; offset < docBytes.length; offset += CHUNK) {
+    h.send({ kind: 'chunk', offset, bytes: nextChunk(docBytes, offset, CHUNK) });
+    await h.wait('ack');
+  }
+  h.send({ kind: 'batch-doc-finish' });
+  const done = await h.wait('batch-doc-done');
+  h.send({ kind: 'batch-complete', cancelled: false });
+  await h.wait('batch-summary');
+
+  assert.equal(done.status, 'imported', 'Stale cache must not produce exact-duplicate skip');
+  assert.equal(done.reason, 'incomplete-retry');
+  assert.equal(done.frameCount, 1);
+  const all = [...collectAllNodes(page1), ...collectAllNodes(page2)]
+    .filter(n => n.type === 'FRAME' && parseBatchNodeMeta(n.getPluginData(BATCH_NODE_KEY))?.d === docId)
+    .map(n => parseBatchNodeMeta(n.getPluginData(BATCH_NODE_KEY))!.l)
+    .sort();
+  assert.deepEqual(all, ['r23-s1', 'r23-s2']);
+});

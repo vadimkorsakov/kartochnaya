@@ -34,6 +34,7 @@ import {
   BATCH_NODE_KEY,
   checkProjectBinding,
   classifyBatchDocuments,
+  hasFingerprintIdentityConflict,
   indexManagedDocument,
   indexManagedPage,
   mergeManagedIndices,
@@ -1128,6 +1129,43 @@ function connectsToCurrentPage(node: BaseNode | null, currentPage: PageNode): bo
   return false;
 }
 
+/**
+ * Checks series-local probe rects against every visible node outside the target container chain:
+ * siblings of seriesSection and of each ancestor up to currentPage (including their protruding
+ * descendants and render bounds via nodeObstacleRect). Only the chain containers themselves are
+ * excluded. Unknown bounds or a chain not attached to currentPage fail closed.
+ */
+function probesClearOfExternalObstacles(
+  seriesSection: SectionNode,
+  localProbes: readonly Rect[],
+  currentPage: PageNode,
+): boolean {
+  const origin = nodeRect(seriesSection);
+  if (!origin) return false;
+  const absProbes: Rect[] = localProbes.map(p => ({
+    x: origin.x + p.x,
+    y: origin.y + p.y,
+    width: p.width,
+    height: p.height,
+  }));
+  let chainNode: BaseNode = seriesSection;
+  let container: BaseNode | null = seriesSection.parent;
+  while (container) {
+    if (!('children' in container) || !Array.isArray(container.children)) return false;
+    for (const sib of container.children as readonly SceneNode[]) {
+      if (sib.removed || sib.id === chainNode.id || ('visible' in sib && sib.visible === false)) continue;
+      const obs = nodeObstacleRect(sib);
+      if (!obs) return false;
+      if (absProbes.some(p => rectsIntersect(p, obs, 0))) return false;
+    }
+    if (container === currentPage) return true;
+    if (container.type === 'PAGE' || container.type === 'DOCUMENT') return false;
+    chainNode = container;
+    container = container.parent;
+  }
+  return false;
+}
+
 function tryPlanIntoExistingSeriesSection(
   api: PluginAPI,
   projectId: string,
@@ -1228,6 +1266,16 @@ function tryPlanIntoExistingSeriesSection(
   }
 
   const slots = slidesToImport.map(({ originalIndex }) => plannedByIndex.get(originalIndex)!);
+
+  // Verify the actual probe boxes of new slides against obstacles OUTSIDE seriesSection (ancestor
+  // siblings and page-level nodes), even when no resize is needed.
+  const newSlideRects: Rect[] = slidesToImport.map(({ slide }, i) => ({
+    x: slots[i].x,
+    y: slots[i].y,
+    width: slide.width,
+    height: slide.height,
+  }));
+  if (!probesClearOfExternalObstacles(seriesSection, newSlideRects, api.currentPage)) return null;
 
   const newSeriesSize = computeWrappedSectionSize(
     { width: seriesSection.width, height: seriesSection.height },
@@ -1514,29 +1562,45 @@ export async function applyBatchDocument(
   try {
     if (!isCurrent()) throw new GateError('operation.context');
 
-    // Pre-plan freshness check across current & cached/changed non-current pages
-    const preIndex = await refreshBatchIndex(api, session, signal, false);
-    if (session.grouping === 'calendar') {
-      if (preIndex.corruptMetaNodes > 0) {
-        throw new GateError('batch.identity-ambiguous', '/documents/' + docMeta.docIndex, `corrupt=${preIndex.corruptMetaNodes}`);
+    const docPath = '/documents/' + docMeta.docIndex;
+    const assertCalendarIndexTrusted = (idx: Awaited<ReturnType<typeof refreshBatchIndex>>) => {
+      if (session.grouping !== 'calendar') return;
+      if (idx.corruptMetaNodes > 0) {
+        throw new GateError('batch.identity-ambiguous', docPath, `corrupt=${idx.corruptMetaNodes}`);
       }
-      if (preIndex.indexScope === 'partial') {
+      if (idx.indexScope === 'partial') {
         throw new GateError(
           'batch.index-incomplete',
-          '/documents/' + docMeta.docIndex,
-          `failedPages=${preIndex.failedPages}, truncated=${preIndex.truncated}`,
+          docPath,
+          `failedPages=${idx.failedPages}, truncated=${idx.truncated}`,
         );
       }
-    }
-    const [preDecision] = classifyBatchDocuments(
+      if (hasFingerprintIdentityConflict(idx.mergedIndex, docMeta.documentId, docMeta.contentFingerprint)) {
+        throw new GateError('batch.identity-ambiguous', docPath, 'fingerprint-identity-conflict');
+      }
+    };
+    const classifyAgainst = (idx: Awaited<ReturnType<typeof refreshBatchIndex>>) => classifyBatchDocuments(
       [{
         documentId: docMeta.documentId,
         revisionId: docMeta.revisionId,
         contentFingerprint: docMeta.contentFingerprint,
       }],
-      preIndex.mergedIndex,
+      idx.mergedIndex,
       session.policy,
-    );
+    )[0];
+
+    // Pre-plan freshness check across current & cached/changed non-current pages
+    const preIndex = await refreshBatchIndex(api, session, signal, false);
+    assertCalendarIndexTrusted(preIndex);
+    let preDecision = classifyAgainst(preIndex);
+
+    // Never finalize a skip on a possibly stale cache: non-current page edits may not invalidate it.
+    if (preDecision.action === 'skip' && session.grouping === 'calendar') {
+      const verifiedIndex = await refreshBatchIndex(api, session, signal, true);
+      if (!isCurrent()) throw new GateError('operation.context');
+      assertCalendarIndexTrusted(verifiedIndex);
+      preDecision = classifyAgainst(verifiedIndex);
+    }
 
     if (preDecision.action === 'skip') {
       return {
@@ -1559,27 +1623,8 @@ export async function applyBatchDocument(
     // Final cross-page verification immediately after the last async barrier, before any mutation
     const freshIndex = await refreshBatchIndex(api, session, signal, true);
     if (!isCurrent()) throw new GateError('operation.context');
-    if (session.grouping === 'calendar') {
-      if (freshIndex.corruptMetaNodes > 0) {
-        throw new GateError('batch.identity-ambiguous', '/documents/' + docMeta.docIndex, `corrupt=${freshIndex.corruptMetaNodes}`);
-      }
-      if (freshIndex.indexScope === 'partial') {
-        throw new GateError(
-          'batch.index-incomplete',
-          '/documents/' + docMeta.docIndex,
-          `failedPages=${freshIndex.failedPages}, truncated=${freshIndex.truncated}`,
-        );
-      }
-    }
-    const [decision] = classifyBatchDocuments(
-      [{
-        documentId: docMeta.documentId,
-        revisionId: docMeta.revisionId,
-        contentFingerprint: docMeta.contentFingerprint,
-      }],
-      freshIndex.mergedIndex,
-      session.policy,
-    );
+    assertCalendarIndexTrusted(freshIndex);
+    const decision = classifyAgainst(freshIndex);
     if (decision.action === 'skip') {
       return {
         status: 'skipped',

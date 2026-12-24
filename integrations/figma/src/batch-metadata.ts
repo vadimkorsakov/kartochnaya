@@ -72,6 +72,9 @@ export type ImportedRevisionRecord = {
   slideCount: number;
   slideIds: Set<string>;
   slideIndices: Set<number>;
+  slideIdByIndex: Map<number, string>;
+  slideIndexById: Map<string, number>;
+  inconsistent: boolean;
   frameIds: string[];
   seriesSectionIds: string[];
   pageIds: Set<string>;
@@ -192,38 +195,88 @@ export function writeProjectBinding(
   return binding;
 }
 
+const CALENDAR_MONTH_KEY_RE = /^cal:m:\d{4}-(0[1-9]|1[0-2])$/;
+const CALENDAR_WEEK_KEY_RE = /^cal:w:\d{4}-(0[1-9]|1[0-2]):\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/;
+const CALENDAR_DAY_KEY_RE = /^cal:d:\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+const MAX_SECTION_PART = 10_000;
+const MAX_SLIDE_COUNT = 64;
+
+function isNonEmptyText(v: unknown): v is string {
+  return typeof v === 'string' && v.trim().length > 0;
+}
+
+function isSha256Hex(v: unknown): v is string {
+  return typeof v === 'string' && SHA256_HEX_RE.test(v);
+}
+
+function matchesCalendarRoleKey(role: CalendarSectionRole, key: string): boolean {
+  if (role === 'month') return CALENDAR_MONTH_KEY_RE.test(key);
+  if (role === 'week') return CALENDAR_WEEK_KEY_RE.test(key);
+  if (role === 'day') return CALENDAR_DAY_KEY_RE.test(key);
+  return key === 'cal:undated';
+}
+
 export function parseBatchNodeMeta(raw: string): BatchNodeMeta | null {
   if (!raw || raw.length > MAX_PLUGIN_DATA_CHARS) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<BatchNodeMeta>;
-    if (!parsed || typeof parsed !== 'object' || parsed.s !== 1 || typeof parsed.p !== 'string' || !parsed.p) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.s !== 1 || !isNonEmptyText(parsed.p)) {
       return null;
     }
-    if (parsed.t === 'section' && typeof parsed.k === 'string' && typeof parsed.l === 'string' && typeof parsed.n === 'number') {
-      if (parsed.r !== undefined && parsed.r !== 'month' && parsed.r !== 'week' && parsed.r !== 'day' && parsed.r !== 'undated') {
+    if (parsed.t === 'section') {
+      if (
+        !isNonEmptyText(parsed.k) ||
+        !isNonEmptyText(parsed.l) ||
+        typeof parsed.n !== 'number' ||
+        !Number.isSafeInteger(parsed.n) ||
+        parsed.n < 1 ||
+        parsed.n > MAX_SECTION_PART
+      ) {
         return null;
       }
-      if (parsed.o !== undefined && typeof parsed.o !== 'string') {
+      if (parsed.r !== undefined) {
+        if (parsed.r !== 'month' && parsed.r !== 'week' && parsed.r !== 'day' && parsed.r !== 'undated') {
+          return null;
+        }
+        if (!matchesCalendarRoleKey(parsed.r, parsed.k)) {
+          return null;
+        }
+      } else if (parsed.k.startsWith('cal:')) {
         return null;
       }
-      if (parsed.g !== undefined && parsed.g !== 1) {
+      if (parsed.o !== undefined && !isNonEmptyText(parsed.o)) {
+        return null;
+      }
+      if (parsed.g !== undefined && (parsed.g !== 1 || (parsed.r !== 'month' && parsed.r !== 'undated'))) {
         return null;
       }
       return parsed as BatchSectionMeta;
     }
-    if (parsed.t === 'series' && typeof parsed.d === 'string' && typeof parsed.r === 'string' && typeof parsed.f === 'string') {
+    if (parsed.t === 'series') {
+      if (!isNonEmptyText(parsed.d) || !isNonEmptyText(parsed.r) || !isSha256Hex(parsed.f)) {
+        return null;
+      }
       return parsed as BatchSeriesSectionMeta;
     }
-    if (
-      parsed.t === 'frame' &&
-      typeof parsed.d === 'string' &&
-      typeof parsed.l === 'string' &&
-      typeof parsed.i === 'number' &&
-      typeof parsed.c === 'number' &&
-      typeof parsed.r === 'string' &&
-      typeof parsed.f === 'string' &&
-      typeof parsed.b === 'string'
-    ) {
+    if (parsed.t === 'frame') {
+      if (
+        !isNonEmptyText(parsed.d) ||
+        !isNonEmptyText(parsed.l) ||
+        !isNonEmptyText(parsed.r) ||
+        !isNonEmptyText(parsed.b) ||
+        !isSha256Hex(parsed.f) ||
+        typeof parsed.c !== 'number' ||
+        !Number.isSafeInteger(parsed.c) ||
+        parsed.c < 1 ||
+        parsed.c > MAX_SLIDE_COUNT ||
+        typeof parsed.i !== 'number' ||
+        !Number.isSafeInteger(parsed.i) ||
+        parsed.i < 0 ||
+        parsed.i >= parsed.c
+      ) {
+        return null;
+      }
       return parsed as BatchFrameMeta;
     }
     return null;
@@ -257,11 +310,69 @@ type MutableRevisionBucket = {
   slideCount: number;
   slideIds: Set<string>;
   slideIndices: Set<number>;
+  slideIdByIndex: Map<number, string>;
+  slideIndexById: Map<string, number>;
+  inconsistent: boolean;
   frameIds: string[];
   seriesSectionIds: string[];
   pageIds: Set<string>;
   seriesPluginKey?: string;
 };
+
+function isRevisionComplete(rev: {
+  inconsistent: boolean;
+  slideCount: number;
+  slideIds: ReadonlySet<string>;
+  slideIndices: ReadonlySet<number>;
+}): boolean {
+  if (rev.inconsistent || rev.slideCount < 1) return false;
+  if (rev.slideIds.size !== rev.slideCount || rev.slideIndices.size !== rev.slideCount) return false;
+  for (let idx = 0; idx < rev.slideCount; idx++) {
+    if (!rev.slideIndices.has(idx)) return false;
+  }
+  return true;
+}
+
+function recordSlideIdentity(
+  target: {
+    slideCount: number;
+    slideIds: Set<string>;
+    slideIndices: Set<number>;
+    slideIdByIndex: Map<number, string>;
+    slideIndexById: Map<string, number>;
+    inconsistent: boolean;
+  },
+  slideCount: number,
+  slideIndex: number,
+  slideId: string,
+): boolean {
+  let conflict = false;
+  if (slideCount > 0) {
+    if (target.slideCount === 0) {
+      target.slideCount = slideCount;
+    } else if (target.slideCount !== slideCount) {
+      target.inconsistent = true;
+      conflict = true;
+    }
+  }
+  const existingId = target.slideIdByIndex.get(slideIndex);
+  if (existingId !== undefined && existingId !== slideId) {
+    target.inconsistent = true;
+    conflict = true;
+  } else {
+    target.slideIdByIndex.set(slideIndex, slideId);
+  }
+  const existingIndex = target.slideIndexById.get(slideId);
+  if (existingIndex !== undefined && existingIndex !== slideIndex) {
+    target.inconsistent = true;
+    conflict = true;
+  } else {
+    target.slideIndexById.set(slideId, slideIndex);
+  }
+  target.slideIds.add(slideId);
+  target.slideIndices.add(slideIndex);
+  return conflict;
+}
 
 function scanPageInto(
   page: PageNode,
@@ -286,6 +397,9 @@ function scanPageInto(
         slideCount,
         slideIds: new Set(),
         slideIndices: new Set(),
+        slideIdByIndex: new Map(),
+        slideIndexById: new Map(),
+        inconsistent: false,
         frameIds: [],
         seriesSectionIds: [],
         pageIds: new Set(),
@@ -311,8 +425,10 @@ function scanPageInto(
       state.corruptMetaNodes++;
     }
     if (meta && meta.p === projectId) {
-      if (meta.t === 'section' && node.type === 'SECTION') {
-        if (collectSections) {
+      if (meta.t === 'section') {
+        if (node.type !== 'SECTION') {
+          state.corruptMetaNodes++;
+        } else if (collectSections) {
           const list = sectionsByBucket.get(meta.k) ?? [];
           list.push({
             nodeId: node.id,
@@ -327,21 +443,27 @@ function scanPageInto(
           list.sort((a, b) => a.part - b.part);
           sectionsByBucket.set(meta.k, list);
         }
-      } else if (meta.t === 'series' && node.type === 'SECTION') {
-        if (collectSections) {
-          const rev = ensureRev(meta.d, meta.r, meta.f, 1);
+      } else if (meta.t === 'series') {
+        if (node.type !== 'SECTION') {
+          state.corruptMetaNodes++;
+        } else if (collectSections) {
+          const rev = ensureRev(meta.d, meta.r, meta.f, 0);
           rev.seriesSectionIds.push(node.id);
         }
-      } else if (meta.t === 'frame' && node.type === 'FRAME') {
-        const rev = ensureRev(meta.d, meta.r, meta.f, meta.c);
-        rev.slideCount = Math.max(rev.slideCount, meta.c);
-        rev.slideIds.add(meta.l);
-        rev.slideIndices.add(meta.i);
-        rev.frameIds.push(node.id);
-        rev.pageIds.add(page.id);
-        if (!rev.seriesPluginKey) {
-          const key = readSeriesPluginKey(node);
-          if (key) rev.seriesPluginKey = key;
+      } else if (meta.t === 'frame') {
+        if (node.type !== 'FRAME') {
+          state.corruptMetaNodes++;
+        } else {
+          const rev = ensureRev(meta.d, meta.r, meta.f, 0);
+          if (recordSlideIdentity(rev, meta.c, meta.i, meta.l)) {
+            state.corruptMetaNodes++;
+          }
+          rev.frameIds.push(node.id);
+          rev.pageIds.add(page.id);
+          if (!rev.seriesPluginKey) {
+            const key = readSeriesPluginKey(node);
+            if (key) rev.seriesPluginKey = key;
+          }
         }
       }
     }
@@ -363,7 +485,7 @@ function finalizeGroupedRevisions(
     for (const rev of revMap.values()) {
       records.push({
         ...rev,
-        complete: rev.slideIds.size >= rev.slideCount,
+        complete: isRevisionComplete(rev),
       });
     }
     documents.set(docId, records);
@@ -519,12 +641,68 @@ export async function scanNonCurrentPages(
   };
 }
 
+/**
+ * Synchronously scans already-loaded non-current pages and reports any unloaded pages
+ * so callers can load only what is missing and re-scan synchronously right before mutation.
+ */
+export function scanNonCurrentPagesSync(
+  api: Pick<PluginAPI, 'root' | 'currentPage'>,
+  projectId: string,
+  limits: { maxPages?: number; maxNodes?: number } = {},
+): {
+  documents: Map<string, ImportedRevisionRecord[]>;
+  unloadedPages: PageNode[];
+  scannedPages: number;
+  totalPages: number;
+  truncated: boolean;
+  corruptMetaNodes: number;
+} {
+  const maxPages = limits.maxPages ?? FILE_INDEX_LIMITS.maxPages;
+  const maxNodes = limits.maxNodes ?? FILE_INDEX_LIMITS.maxNodes;
+  const currentPage = api.currentPage;
+  const pages = api.root && Array.isArray(api.root.children) ? [...api.root.children] : [currentPage];
+  const totalPages = pages.length;
+
+  const dummySections = new Map<string, ManagedSectionRecord[]>();
+  const groupedRevisions = new Map<string, Map<string, MutableRevisionBucket>>();
+  const unloadedPages: PageNode[] = [];
+  const state = { visitedNodes: 0, maxNodes, truncated: false, corruptMetaNodes: 0 };
+  let scannedPages = 1; // counting currentPage
+
+  for (const page of pages) {
+    if (page === currentPage || page.id === currentPage.id) continue;
+    if (scannedPages >= maxPages || state.truncated) {
+      state.truncated = true;
+      break;
+    }
+    try {
+      // Touch children getter synchronously; throws under dynamic-page if unloaded
+      void page.children;
+    } catch {
+      unloadedPages.push(page);
+      continue;
+    }
+    scanPageInto(page, projectId, false, dummySections, groupedRevisions, state);
+    scannedPages++;
+  }
+
+  return {
+    documents: finalizeGroupedRevisions(groupedRevisions),
+    unloadedPages,
+    scannedPages,
+    totalPages,
+    truncated: state.truncated,
+    corruptMetaNodes: state.corruptMetaNodes,
+  };
+}
+
 export function mergeManagedIndices(
   currentPageIndex: ManagedPageIndex,
   otherPagesDocuments: ReadonlyMap<string, ImportedRevisionRecord[]>,
 ): ManagedPageIndex {
   if (!otherPagesDocuments.size) return currentPageIndex;
   const mergedDocs = new Map<string, ImportedRevisionRecord[]>();
+  let crossPageConflicts = 0;
 
   const cloneRev = (r: ImportedRevisionRecord): ImportedRevisionRecord => ({
     revisionId: r.revisionId,
@@ -532,6 +710,9 @@ export function mergeManagedIndices(
     slideCount: r.slideCount,
     slideIds: new Set(r.slideIds),
     slideIndices: new Set(r.slideIndices),
+    slideIdByIndex: new Map(r.slideIdByIndex),
+    slideIndexById: new Map(r.slideIndexById),
+    inconsistent: r.inconsistent,
     frameIds: [...r.frameIds],
     seriesSectionIds: [...r.seriesSectionIds],
     pageIds: new Set(r.pageIds),
@@ -556,13 +737,24 @@ export function mergeManagedIndices(
       if (!target) {
         existingList.push(cloneRev(other));
       } else {
-        target.slideCount = Math.max(target.slideCount, other.slideCount);
+        if (other.inconsistent) target.inconsistent = true;
+        if (target.slideCount > 0 && other.slideCount > 0 && target.slideCount !== other.slideCount) {
+          target.inconsistent = true;
+          crossPageConflicts++;
+        } else if (target.slideCount === 0 && other.slideCount > 0) {
+          target.slideCount = other.slideCount;
+        }
+        for (const [idx, id] of other.slideIdByIndex) {
+          if (recordSlideIdentity(target, other.slideCount, idx, id)) {
+            crossPageConflicts++;
+          }
+        }
         for (const id of other.slideIds) target.slideIds.add(id);
         for (const idx of other.slideIndices) target.slideIndices.add(idx);
         for (const fid of other.frameIds) target.frameIds.push(fid);
         for (const pid of other.pageIds) target.pageIds.add(pid);
         if (!target.seriesPluginKey && other.seriesPluginKey) target.seriesPluginKey = other.seriesPluginKey;
-        target.complete = target.slideIds.size >= target.slideCount;
+        target.complete = isRevisionComplete(target);
       }
     }
   }
@@ -572,7 +764,7 @@ export function mergeManagedIndices(
     documents: mergedDocs,
     allTopLevelNodeIds: currentPageIndex.allTopLevelNodeIds,
     truncated: currentPageIndex.truncated,
-    corruptMetaNodes: currentPageIndex.corruptMetaNodes,
+    corruptMetaNodes: currentPageIndex.corruptMetaNodes + crossPageConflicts,
   };
 }
 
@@ -585,17 +777,42 @@ export function classifyBatchDocuments(
   return docs.map(doc => {
     const prior = index.documents.get(doc.documentId) ?? [];
     // Also merge across revisionIds if the same contentFingerprint was split across partial saves/pages
-    const byFingerprint = new Map<string, { slideIds: Set<string>; slideCount: number; complete: boolean }>();
+    const byFingerprint = new Map<string, {
+      slideIds: Set<string>;
+      slideIndices: Set<number>;
+      slideIdByIndex: Map<number, string>;
+      slideIndexById: Map<string, number>;
+      slideCount: number;
+      inconsistent: boolean;
+      complete: boolean;
+    }>();
     for (const r of prior) {
       let agg = byFingerprint.get(r.contentFingerprint);
       if (!agg) {
-        agg = { slideIds: new Set(r.slideIds), slideCount: r.slideCount, complete: r.complete };
+        agg = {
+          slideIds: new Set(),
+          slideIndices: new Set(),
+          slideIdByIndex: new Map(),
+          slideIndexById: new Map(),
+          slideCount: r.slideCount,
+          inconsistent: r.inconsistent,
+          complete: false,
+        };
         byFingerprint.set(r.contentFingerprint, agg);
       } else {
-        agg.slideCount = Math.max(agg.slideCount, r.slideCount);
-        for (const s of r.slideIds) agg.slideIds.add(s);
-        agg.complete = agg.slideIds.size >= agg.slideCount;
+        if (r.inconsistent) agg.inconsistent = true;
+        if (agg.slideCount > 0 && r.slideCount > 0 && agg.slideCount !== r.slideCount) {
+          agg.inconsistent = true;
+        } else if (agg.slideCount === 0 && r.slideCount > 0) {
+          agg.slideCount = r.slideCount;
+        }
       }
+      for (const [idx, id] of r.slideIdByIndex) {
+        recordSlideIdentity(agg, r.slideCount, idx, id);
+      }
+      for (const s of r.slideIds) agg.slideIds.add(s);
+      for (const i of r.slideIndices) agg.slideIndices.add(i);
+      agg.complete = isRevisionComplete(agg);
     }
 
     const completePriorCount = prior.filter(r => r.complete).length;

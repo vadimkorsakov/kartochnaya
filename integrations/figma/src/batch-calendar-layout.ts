@@ -80,6 +80,7 @@ export type CalendarDayCandidate = {
   part: number;
   rect: Rect;
   childrenRects: Rect[];
+  hasUnknownChildBounds?: boolean;
 };
 
 export type CalendarWeekCandidate = {
@@ -89,6 +90,7 @@ export type CalendarWeekCandidate = {
   part: number;
   rect: Rect;
   childrenRects: Rect[];
+  hasUnknownChildBounds?: boolean;
   days: CalendarDayCandidate[];
 };
 
@@ -102,6 +104,7 @@ export type CalendarMonthCandidate = {
   onPrimaryGrid: boolean;
   rect: Rect;
   childrenRects: Rect[];
+  hasUnknownChildBounds?: boolean;
   weeks: CalendarWeekCandidate[];
 };
 
@@ -111,10 +114,12 @@ export type CalendarUndatedCandidate = {
   onPrimaryGrid: boolean;
   rect: Rect;
   childrenRects: Rect[];
+  hasUnknownChildBounds?: boolean;
 };
 
 export type CalendarPageSnapshot = {
   allPageRects: Rect[];
+  hasUnknownPageObstacles?: boolean;
   months: CalendarMonthCandidate[];
   undatedSections: CalendarUndatedCandidate[];
   anchorYearHint?: number;
@@ -188,6 +193,7 @@ export type CalendarPlacementPlan =
       dayLocalRect: Rect;
       itemLocalPos: { x: number; y: number };
       usedFallback: boolean;
+      outOfOrder: boolean;
       continuation: boolean;
     }
   | {
@@ -203,6 +209,7 @@ export type CalendarPlacementPlan =
       onPrimaryGrid: boolean;
       itemLocalPos: { x: number; y: number };
       usedFallback: boolean;
+      outOfOrder: boolean;
       continuation: boolean;
     }
   | {
@@ -223,6 +230,21 @@ export function isFiniteRect(rect: Rect): boolean {
     Number.isFinite(rect.height) &&
     rect.width > 0 &&
     rect.height > 0
+  );
+}
+
+/**
+ * Obstacle rects allow zero width or zero height (e.g. vertical/horizontal LINE nodes)
+ * while still requiring finite coordinates and non-negative dimensions.
+ */
+export function isFiniteObstacleRect(rect: Rect): boolean {
+  return (
+    Number.isFinite(rect.x) &&
+    Number.isFinite(rect.y) &&
+    Number.isFinite(rect.width) &&
+    Number.isFinite(rect.height) &&
+    rect.width >= 0 &&
+    rect.height >= 0
   );
 }
 
@@ -362,6 +384,7 @@ export function resolveCalendarAnchor(
   months: readonly CalendarMonthCandidate[],
   anchorYearHint: number | undefined,
   fallbackYear: number,
+  bounds: CanvasBounds = DEFAULT_SAFE_CANVAS_BOUNDS,
 ): { year: number; month: number; x: number; y: number } {
   const primaries = months.filter(
     m => m.part === 1 && m.onPrimaryGrid && m.year !== null && m.month !== null && isFiniteRect(m.rect),
@@ -371,12 +394,59 @@ export function resolveCalendarAnchor(
     const first = primaries[0];
     return { year: first.year!, month: first.month!, x: first.rect.x, y: first.rect.y };
   }
+  const C = CALENDAR_LAYOUT_CONSTANTS;
+  let chosenYear = anchorYearHint ?? fallbackYear;
+  if (anchorYearHint !== undefined && fallbackYear < anchorYearHint) {
+    const projectedX = C.ORIGIN_X + (fallbackYear - anchorYearHint) * 12 * C.MONTH_STRIDE_X;
+    if (projectedX < bounds.minX) {
+      chosenYear = fallbackYear;
+    }
+  }
   return {
-    year: anchorYearHint ?? fallbackYear,
+    year: chosenYear,
     month: 1,
-    x: CALENDAR_LAYOUT_CONSTANTS.ORIGIN_X,
-    y: CALENDAR_LAYOUT_CONSTANTS.ORIGIN_Y,
+    x: C.ORIGIN_X,
+    y: C.ORIGIN_Y,
   };
+}
+
+function bandOverlapsY(a: Rect, y: number, height: number): boolean {
+  return a.y < y + height && a.y + a.height > y;
+}
+
+function monthBandBounds(
+  months: readonly CalendarMonthCandidate[],
+  targetSortKey: string,
+  bandY: number,
+  bandHeight: number,
+  gapX: number,
+): { minX: number; maxX: number } {
+  let minX = Number.NEGATIVE_INFINITY;
+  let maxX = Number.POSITIVE_INFINITY;
+  for (const m of months) {
+    if (!isFiniteObstacleRect(m.rect) || !bandOverlapsY(m.rect, bandY, bandHeight)) continue;
+    if (m.sortKey < targetSortKey) {
+      const rightEdge = Math.ceil(m.rect.x + m.rect.width + gapX);
+      if (rightEdge > minX) minX = rightEdge;
+    } else if (m.sortKey > targetSortKey) {
+      const leftEdge = Math.floor(m.rect.x - gapX);
+      if (leftEdge < maxX) maxX = leftEdge;
+    }
+  }
+  return { minX, maxX };
+}
+
+function respectsMonthBandOrder(
+  candidate: Rect,
+  months: readonly CalendarMonthCandidate[],
+  targetSortKey: string,
+): boolean {
+  for (const m of months) {
+    if (!isFiniteObstacleRect(m.rect) || !bandOverlapsY(m.rect, candidate.y, candidate.height)) continue;
+    if (m.sortKey < targetSortKey && m.rect.x + m.rect.width > candidate.x) return false;
+    if (m.sortKey > targetSortKey && candidate.x + candidate.width > m.rect.x) return false;
+  }
+  return true;
 }
 
 /**
@@ -392,12 +462,17 @@ export function findSafePageRect(
     bounds?: CanvasBounds;
     clearance?: number;
     maxSteps?: number;
+    chronologyMonths?: readonly CalendarMonthCandidate[];
+    targetSortKey?: string;
+    preferSameBandChronology?: boolean;
   },
 ): { rect: Rect | null; steps: number } {
   const C = CALENDAR_LAYOUT_CONSTANTS;
   const bounds = options.bounds ?? DEFAULT_SAFE_CANVAS_BOUNDS;
   const clearance = options.clearance ?? C.COLLISION_CLEARANCE;
   const maxSteps = options.maxSteps ?? C.MAX_SEARCH_STEPS;
+  const chronoMonths = options.chronologyMonths;
+  const targetSortKey = options.targetSortKey;
 
   if (!isFinitePositiveSize(desiredSize)) {
     return { rect: null, steps: 0 };
@@ -411,7 +486,7 @@ export function findSafePageRect(
 
   let steps = 0;
   const seen = new Set<string>();
-  const tryCandidate = (rawX: number, rawY: number): Rect | null => {
+  const tryCandidate = (rawX: number, rawY: number, enforceOrder: boolean): Rect | null => {
     if (steps >= maxSteps) return null;
     const x = Math.round(rawX);
     const y = Math.round(rawY);
@@ -421,8 +496,11 @@ export function findSafePageRect(
     steps++;
     const candidate: Rect = { x, y, width: desiredSize.width, height: desiredSize.height };
     if (!isRectWithinSafeCanvas(candidate, bounds)) return null;
+    if (enforceOrder && chronoMonths && targetSortKey && !respectsMonthBandOrder(candidate, chronoMonths, targetSortKey)) {
+      return null;
+    }
     for (const obstacle of allPageRects) {
-      if (isFiniteRect(obstacle) && rectsIntersect(candidate, obstacle, clearance)) {
+      if (isFiniteObstacleRect(obstacle) && rectsIntersect(candidate, obstacle, clearance)) {
         return null;
       }
     }
@@ -431,7 +509,7 @@ export function findSafePageRect(
 
   // Compute deterministic Y bands
   const maxBottom = allPageRects.reduce(
-    (m, r) => (isFiniteRect(r) ? Math.max(m, r.y + r.height) : m),
+    (m, r) => (isFiniteObstacleRect(r) ? Math.max(m, r.y + r.height) : m),
     bounds.minY,
   );
   const bandStepY = Math.max(C.MONTH_BAND_GAP_Y, Math.ceil(desiredSize.height + C.MONTH_BAND_GAP_Y));
@@ -448,7 +526,7 @@ export function findSafePageRect(
 
   // Add Y bands immediately below each existing obstacle (sorted top-to-bottom)
   const obstacleBottoms = allPageRects
-    .filter(isFiniteRect)
+    .filter(isFiniteObstacleRect)
     .map(r => Math.ceil(r.y + r.height + C.MONTH_BAND_GAP_Y))
     .sort((a, b) => a - b);
   for (const by of obstacleBottoms) {
@@ -472,28 +550,47 @@ export function findSafePageRect(
   const uniqueYs = [...new Set(candidateYs)];
   const stepX = Math.max(C.MONTH_STRIDE_X, Math.ceil(desiredSize.width + C.MONTH_GAP_X));
 
-  for (const y of uniqueYs) {
-    if (steps >= maxSteps) break;
-    // Try preferred X first, then stride right & left
-    const primaryXs: number[] = [options.preferredX, C.ORIGIN_X];
-    for (let k = 1; k <= 12; k++) {
-      primaryXs.push(options.preferredX + k * stepX);
-      primaryXs.push(options.preferredX - k * stepX);
-      primaryXs.push(C.ORIGIN_X + k * C.MONTH_STRIDE_X);
-    }
-    for (const r of allPageRects) {
-      if (isFiniteRect(r)) {
-        primaryXs.push(Math.ceil(r.x + r.width + C.COLLISION_CLEARANCE + 1));
+  const searchPass = (enforceOrder: boolean): Rect | null => {
+    for (const y of uniqueYs) {
+      if (steps >= maxSteps) break;
+      const bandLimits = enforceOrder && chronoMonths && targetSortKey
+        ? monthBandBounds(chronoMonths, targetSortKey, y, desiredSize.height, C.MONTH_GAP_X)
+        : null;
+      const primaryXs: number[] = [];
+      if (bandLimits && Number.isFinite(bandLimits.minX)) {
+        primaryXs.push(bandLimits.minX);
+      }
+      primaryXs.push(options.preferredX, C.ORIGIN_X);
+      for (let k = 1; k <= 12; k++) {
+        primaryXs.push(options.preferredX + k * stepX);
+        if (!bandLimits || !Number.isFinite(bandLimits.minX)) {
+          primaryXs.push(options.preferredX - k * stepX);
+        }
+        primaryXs.push(C.ORIGIN_X + k * C.MONTH_STRIDE_X);
+      }
+      for (const r of allPageRects) {
+        if (isFiniteObstacleRect(r)) {
+          primaryXs.push(Math.ceil(r.x + r.width + C.COLLISION_CLEARANCE + 1));
+        }
+      }
+      for (const x of primaryXs) {
+        if (steps >= maxSteps) break;
+        if (bandLimits) {
+          if (x < bandLimits.minX || x + desiredSize.width > bandLimits.maxX) continue;
+        }
+        const found = tryCandidate(x, y, enforceOrder);
+        if (found) return found;
       }
     }
-    for (const x of primaryXs) {
-      if (steps >= maxSteps) break;
-      const found = tryCandidate(x, y);
-      if (found) return { rect: found, steps };
-    }
-  }
+    return null;
+  };
 
-  return { rect: null, steps };
+  if (chronoMonths && targetSortKey) {
+    const ordered = searchPass(true);
+    if (ordered) return { rect: ordered, steps };
+  }
+  const anySafe = searchPass(false);
+  return { rect: anySafe, steps };
 }
 
 function excludeRectById(rects: readonly Rect[], id: string): Rect[] {
@@ -515,30 +612,37 @@ function findOrderedVerticalSlot(
   gapY: number,
   clearance: number,
 ): { rect: Rect; outOfOrder: boolean } {
+  const earlierSiblings = existingSiblings.filter(s => s.sortKey < targetSortKey);
   const laterSiblings = existingSiblings
     .filter(s => s.sortKey > targetSortKey)
     .sort((a, b) => a.rect.y - b.rect.y);
 
   const collides = (probe: Rect) =>
-    allChildrenRects.some(child => isFiniteRect(child) && rectsIntersect(probe, child, clearance));
+    allChildrenRects.some(child => isFiniteObstacleRect(child) && rectsIntersect(probe, child, clearance));
+
+  const minOrderedY = earlierSiblings.length > 0
+    ? Math.max(topPad, Math.ceil(Math.max(...earlierSiblings.map(s => s.rect.y + s.rect.height)) + gapY))
+    : topPad;
 
   if (laterSiblings.length > 0) {
     const earliestLaterY = laterSiblings[0].rect.y;
-    const candidateYs: number[] = [topPad];
-    for (const child of allChildrenRects) {
-      if (isFiniteRect(child)) {
-        const yBelow = Math.ceil(child.y + child.height + gapY);
-        if (yBelow + desiredSize.height + gapY <= earliestLaterY) {
-          candidateYs.push(yBelow);
+    if (minOrderedY + desiredSize.height + gapY <= earliestLaterY) {
+      const candidateYs: number[] = [minOrderedY];
+      for (const child of allChildrenRects) {
+        if (isFiniteObstacleRect(child)) {
+          const yBelow = Math.ceil(child.y + child.height + gapY);
+          if (yBelow >= minOrderedY && yBelow + desiredSize.height + gapY <= earliestLaterY) {
+            candidateYs.push(yBelow);
+          }
         }
       }
-    }
-    candidateYs.sort((a, b) => a - b);
-    for (const y of candidateYs) {
-      if (y + desiredSize.height + gapY > earliestLaterY) continue;
-      const probe: Rect = { x: padX, y, width: desiredSize.width, height: desiredSize.height };
-      if (!collides(probe)) {
-        return { rect: probe, outOfOrder: false };
+      candidateYs.sort((a, b) => a - b);
+      for (const y of candidateYs) {
+        if (y < minOrderedY || y + desiredSize.height + gapY > earliestLaterY) continue;
+        const probe: Rect = { x: padX, y, width: desiredSize.width, height: desiredSize.height };
+        if (!collides(probe)) {
+          return { rect: probe, outOfOrder: false };
+        }
       }
     }
   }
@@ -546,7 +650,7 @@ function findOrderedVerticalSlot(
   // Place cleanly below all existing children
   let maxBottom = 0;
   for (const child of allChildrenRects) {
-    if (isFiniteRect(child) && child.y + child.height > maxBottom) {
+    if (isFiniteObstacleRect(child) && child.y + child.height > maxBottom) {
       maxBottom = child.y + child.height;
     }
   }
@@ -562,7 +666,7 @@ function findOrderedVerticalSlot(
     let nextBottom: number | null = null;
     const p: Rect = { x: padX, y: safeY, width: desiredSize.width, height: desiredSize.height };
     for (const child of allChildrenRects) {
-      if (isFiniteRect(child) && rectsIntersect(p, child, clearance)) {
+      if (isFiniteObstacleRect(child) && rectsIntersect(p, child, clearance)) {
         const b = Math.ceil(child.y + child.height + Math.max(gapY, clearance + 1));
         if (nextBottom === null || b > nextBottom) nextBottom = b;
       }
@@ -594,12 +698,21 @@ export function planCalendarPlacement(
     return { mode: 'no-space', reason: 'Некорректные размеры элемента (NaN/Infinity/<=0).', searchSteps: 0 };
   }
 
+  if (snapshot.hasUnknownPageObstacles) {
+    return {
+      mode: 'no-space',
+      reason: 'На текущей странице обнаружен объект с неизвестными границами; размещение остановлено для защиты от наложений.',
+      searchSteps: 0,
+    };
+  }
+
   // Undated section directly on the manually selected page
   if (target.undated) {
     const existing = [...snapshot.undatedSections].sort((a, b) => a.part - b.part);
     const maxPart = existing.reduce((m, s) => Math.max(m, s.part), 0);
 
     for (const sec of [...existing].reverse()) {
+      if (sec.hasUnknownChildBounds) continue;
       const slot = findDayCardSlot(sec.childrenRects, itemSize, {
         padX: C.MONTH_PAD_X,
         topPad: C.MONTH_TOP_PAD,
@@ -631,7 +744,7 @@ export function planCalendarPlacement(
       width: Math.max(C.MONTH_MIN_W, C.MONTH_PAD_X * 2 + itemSize.width),
       height: Math.max(C.MONTH_MIN_H, C.MONTH_TOP_PAD + itemSize.height + C.MONTH_BOTTOM_PAD),
     };
-    const anchor = resolveCalendarAnchor(snapshot.months, snapshot.anchorYearHint, new Date().getUTCFullYear());
+    const anchor = resolveCalendarAnchor(snapshot.months, snapshot.anchorYearHint, new Date().getUTCFullYear(), bounds);
     const preferredX = anchor.x + (13 - anchor.month) * C.MONTH_STRIDE_X;
     const preferredY = anchor.y;
     const canTryPrimary = nextPart === 1 && desiredSize.width <= C.MONTH_SLOT_WIDTH;
@@ -640,7 +753,7 @@ export function planCalendarPlacement(
       const candidate: Rect = { x: preferredX, y: preferredY, width: desiredSize.width, height: desiredSize.height };
       if (
         isRectWithinSafeCanvas(candidate, bounds) &&
-        !snapshot.allPageRects.some(obs => isFiniteRect(obs) && rectsIntersect(candidate, obs, clearance))
+        !snapshot.allPageRects.some(obs => isFiniteObstacleRect(obs) && rectsIntersect(candidate, obs, clearance))
       ) {
         return {
           mode: 'new-undated',
@@ -649,6 +762,7 @@ export function planCalendarPlacement(
           onPrimaryGrid: true,
           itemLocalPos: { x: C.MONTH_PAD_X, y: C.MONTH_TOP_PAD },
           usedFallback: false,
+          outOfOrder: false,
           continuation: false,
         };
       }
@@ -675,6 +789,7 @@ export function planCalendarPlacement(
       onPrimaryGrid: false,
       itemLocalPos: { x: C.MONTH_PAD_X, y: C.MONTH_TOP_PAD },
       usedFallback: true,
+      outOfOrder: nextPart === 1,
       continuation: nextPart > 1,
     };
   }
@@ -722,11 +837,14 @@ export function planCalendarPlacement(
 
   // 1. Try appending into an existing matching Day section
   for (const m of [...matchingMonths].reverse()) {
+    if (m.hasUnknownChildBounds) continue;
     const matchingWeeks = m.weeks.filter(w => w.key === target.weekKey).sort((a, b) => b.part - a.part);
     for (const w of matchingWeeks) {
+      if (w.hasUnknownChildBounds) continue;
       const weekSiblings = excludeRectById(m.childrenRects, w.id);
       const matchingDays = w.days.filter(d => d.key === target.dayKey).sort((a, b) => b.part - a.part);
       for (const d of matchingDays) {
+        if (d.hasUnknownChildBounds) continue;
         const daySiblings = excludeRectById(w.childrenRects, d.id);
         const slot = findDayCardSlot(d.childrenRects, itemSize);
         const newDayW = Math.max(d.rect.width, slot.containerWidth);
@@ -775,8 +893,10 @@ export function planCalendarPlacement(
   const nextDayPart = maxDayPart + 1;
   if (nextDayPart <= C.MAX_CONTINUATION_PARTS) {
     for (const m of [...matchingMonths].reverse()) {
+      if (m.hasUnknownChildBounds) continue;
       const matchingWeeks = m.weeks.filter(w => w.key === target.weekKey).sort((a, b) => b.part - a.part);
       for (const w of matchingWeeks) {
+        if (w.hasUnknownChildBounds) continue;
         const weekSiblings = excludeRectById(m.childrenRects, w.id);
         const slot = findOrderedVerticalSlot(
           w.days.map(d => ({ rect: d.rect, sortKey: d.sortKey })),
@@ -831,6 +951,7 @@ export function planCalendarPlacement(
   const nextWeekPart = maxWeekPart + 1;
   if (nextWeekPart <= C.MAX_CONTINUATION_PARTS && nextDayPart <= C.MAX_CONTINUATION_PARTS) {
     for (const m of [...matchingMonths].reverse()) {
+      if (m.hasUnknownChildBounds) continue;
       const slot = findOrderedVerticalSlot(
         m.weeks.map(w => ({ rect: w.rect, sortKey: w.sortKey })),
         m.childrenRects,
@@ -881,7 +1002,7 @@ export function planCalendarPlacement(
     };
   }
 
-  const anchor = resolveCalendarAnchor(snapshot.months, snapshot.anchorYearHint, target.year);
+  const anchor = resolveCalendarAnchor(snapshot.months, snapshot.anchorYearHint, target.year, bounds);
   const monthDelta = (target.year - anchor.year) * 12 + (target.month - anchor.month);
   const preferredX = anchor.x + monthDelta * C.MONTH_STRIDE_X;
   const preferredY = anchor.y;
@@ -895,7 +1016,8 @@ export function planCalendarPlacement(
     const candidate: Rect = { x: preferredX, y: preferredY, width: minMonthW, height: minMonthH };
     if (
       isRectWithinSafeCanvas(candidate, bounds) &&
-      !snapshot.allPageRects.some(obs => isFiniteRect(obs) && rectsIntersect(candidate, obs, clearance))
+      respectsMonthBandOrder(candidate, snapshot.months, target.monthSortKey) &&
+      !snapshot.allPageRects.some(obs => isFiniteObstacleRect(obs) && rectsIntersect(candidate, obs, clearance))
     ) {
       return {
         mode: 'new-month',
@@ -908,6 +1030,7 @@ export function planCalendarPlacement(
         dayLocalRect,
         itemLocalPos,
         usedFallback: false,
+        outOfOrder: false,
         continuation: false,
       };
     }
@@ -919,6 +1042,8 @@ export function planCalendarPlacement(
     preferBelowExisting: !canTryPrimary,
     bounds,
     clearance,
+    chronologyMonths: nextMonthPart === 1 ? snapshot.months : undefined,
+    targetSortKey: nextMonthPart === 1 ? target.monthSortKey : undefined,
   });
   if (!search.rect) {
     return {
@@ -939,6 +1064,7 @@ export function planCalendarPlacement(
     dayLocalRect,
     itemLocalPos,
     usedFallback: true,
+    outOfOrder: nextMonthPart === 1,
     continuation: nextMonthPart > 1,
   };
 }

@@ -1,3 +1,4 @@
+import { remainingDayGroupSizes } from './batch-calendar-layout.ts';
 import {
   computeDateRange,
   resolveCalendarBucket,
@@ -493,6 +494,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
       for (let i = 0; i < toImport.length; i++) {
         if (cancelRequested) break;
         const { doc, idx, calendar } = toImport[i];
+        const dayGroupSizes = remainingDayGroupSizes(toImport, i);
         const pkgBytes = packages.get(doc.packagePath);
         if (!pkgBytes) throw new BatchError('batch.package-missing', doc.packagePath);
 
@@ -502,6 +504,7 @@ export function initBatchUi(bridge: BatchUiBridge) {
 
         send({
           kind: 'batch-doc-start',
+          dayGroupSizes,
           docIndex: idx,
           documentId: doc.documentId,
           title: doc.title,

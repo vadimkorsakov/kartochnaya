@@ -29,8 +29,8 @@ const equal = <const T extends string | number | boolean>(...values: T[]) => (v:
 type Guard<T> = (v: unknown) => v is T;
 type Type<G> = G extends Guard<infer T> ? T : never;
 const optional = <T>(guard: Guard<T>): Guard<T | undefined> => (v): v is T | undefined => v === undefined || guard(v);
-const array = <T>(guard: Guard<T>, max: number): Guard<T[]> => (v): v is T[] =>
-  Array.isArray(v) && v.length <= max && Array.from(v).every(guard);
+const array = <T>(guard: Guard<T>, max: number, min = 0): Guard<T[]> => (v): v is T[] =>
+  Array.isArray(v) && v.length >= min && v.length <= max && Array.from(v).every(guard);
 const object = <S extends Record<string, Guard<unknown>>>(schema: S): Guard<{ [K in keyof S]: Type<S[K]> }> =>
   (v): v is { [K in keyof S]: Type<S[K]> } => {
     if (!v || typeof v !== 'object' || Object.getPrototypeOf(v) !== Object.prototype) return false;
@@ -48,6 +48,7 @@ const build = object({
 
 const position = integer(0, MAX_BYTES);
 const counter = integer(0, 1_000_000_000);
+const dimension = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const positive = integer(1, MAX_BYTES);
 const hash = pattern(/^[a-f0-9]{64}$/);
 export const sessionId = pattern(/^[a-f0-9]{32}$/);
@@ -137,6 +138,7 @@ const commands = [
     calendarYears: optional(array(integer(1970, 9999), 32)),
   }),
   message('batch-doc-start', {
+    dayGroupSizes: optional(array(object({ width: dimension, height: dimension }), 200, 1)),
     docIndex: integer(0, 199),
     documentId: length(200, 1),
     title: length(200),

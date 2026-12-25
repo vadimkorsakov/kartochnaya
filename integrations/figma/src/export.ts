@@ -4,7 +4,8 @@ import { recoveryWriter } from '../../../src/exchange/recovery.mjs';
 import { recoverNative } from './recovery.ts';
 import { activeEffects, hasVisibleEffects, readEffects, supportsEffects } from './effects.ts';
 import { projectKartochnayaImport } from '../../../src/exchange/adapters/kartochnaya-projection.mjs';
-import { cropFields, cropTransform } from '../../../src/exchange/image-crop.mjs';
+import { cropFields } from '../../../src/exchange/image-crop.mjs';
+import { utf8Encode } from '../../../src/exchange/data.mjs';
 import { readStroke } from './stroke.ts';
 import { colorHex, gradientInBox, isGradientPaint, readGradient } from './gradient.ts';
 import {
@@ -27,13 +28,14 @@ import { CLIP_TEXT_BOX, clipChild } from './text-box.ts';
 import { readLists } from './lists.ts';
 import { decodeRaster } from './raster.ts';
 import type { Sha256Stats } from '../../../src/exchange/sha256.mjs';
-import { LIMITS, PNG_BYTES } from './protocol.ts';
+import { LIMITS, PNG_BYTES, sha256Hex } from './protocol.ts';
 import { tick } from './preflight.ts';
 import { readQuadraticRectangle } from './quadratic-rectangle.ts';
 
 const reject = (path: string, detail?: string): never => { throw new GateError('export.unsupported', path, detail); };
 
 export type RasterFallbackCandidate = {
+  nodeId: string;
   path: string;
   layerName: string;
   layerType: string;
@@ -42,11 +44,19 @@ export type RasterFallbackCandidate = {
   losesTextEditability: boolean;
 };
 
+export function fallbackConsentFingerprint(candidates: readonly RasterFallbackCandidate[]): string {
+  const canonical = candidates.map(c => [
+    c.nodeId, c.layerType, c.code, c.detail ?? '', c.losesTextEditability,
+  ]);
+  return sha256Hex(utf8Encode(JSON.stringify(canonical)));
+}
+
 export class ExportBlocked extends GateError {
   constructor(
     readonly diagnostics: Diagnostic[],
     readonly fallbackCandidates: RasterFallbackCandidate[] = [],
     readonly hasHardBlockers = true,
+    readonly consentToken?: string,
   ) {
     const { code, path, detail, layerName } = diagnostics[0];
     super(code, path, detail, layerName);
@@ -58,6 +68,7 @@ const HARD_BLOCKER_CODES = new Set([
   'export.empty-group', 'export.text-clip-structure', 'export.image-missing', 'export.image-dimensions',
   'export.canvas-size', 'export.selection', 'export.series-template', 'export.font-descriptor',
   'export.png-selection', 'export.png-budget', 'export.png-format', 'operation.cancelled',
+  'export.fallback-budget', 'export.hidden-layer', 'export.stale-state',
 ]);
 
 const DEFAULT_OT_FEATURES = new Set(['KERN', 'LIGA', 'CLIG', 'CALT']);
@@ -167,6 +178,132 @@ function canIsolateForRaster(scene: SceneNode, isRoot: boolean, errors: Diagnost
   return Boolean(validRenderBounds(scene));
 }
 
+const clampedCorner = (r: number, w: number, h: number) =>
+  Math.min(Math.max(0, Number.isFinite(r) ? r : 0), w / 2, h / 2);
+
+function isOpaqueMaskFill(maskNode: SceneNode): boolean {
+  if (!('fills' in maskNode)) return false;
+  const fills = visiblePaints(maskNode.fills);
+  if (!fills || !fills.length) return false;
+  if (fills.some(p => p.blendMode && p.blendMode !== 'NORMAL')) return false;
+  return fills.some(p => {
+    if ((p.opacity ?? 1) !== 1) return false;
+    if (p.type === 'SOLID') return true;
+    if (p.type === 'GRADIENT_LINEAR' || p.type === 'GRADIENT_RADIAL') {
+      return p.gradientStops.every(s => s.color.a === 1);
+    }
+    return false;
+  });
+}
+
+function isClosedVectorNetwork(node: VectorNode): boolean {
+  const { vertices, segments } = node.vectorNetwork;
+  if (!segments.length) return false;
+  const degree = new Int32Array(vertices.length);
+  for (const edge of segments) {
+    if (!Number.isInteger(edge.start) || !Number.isInteger(edge.end) ||
+        edge.start < 0 || edge.start >= vertices.length ||
+        edge.end < 0 || edge.end >= vertices.length) return false;
+    degree[edge.start]++;
+    degree[edge.end]++;
+  }
+  let hasAny = false;
+  for (let i = 0; i < degree.length; i++) {
+    if (degree[i] === 0) continue;
+    hasAny = true;
+    if (degree[i] < 2) return false;
+  }
+  return hasAny;
+}
+
+function maySplitIntoOverlappingLayers(node: SceneNode): boolean {
+  if (!node.visible) return false;
+  if (node.type === 'GROUP' || isContainer(node)) {
+    if (node.children.length > 0) return true;
+    if ('fills' in node) {
+      const f = visiblePaints(node.fills);
+      if (!f || f.length > 1) return true;
+      if (f.length === 1 && 'strokes' in node && hasVisibleStroke(node)) return true;
+    }
+    return false;
+  }
+  if ('fills' in node) {
+    const f = visiblePaints(node.fills);
+    if (!f || f.length > 1) return true;
+    if (f.length === 1 && 'strokes' in node && hasVisibleStroke(node) &&
+        (node.type === 'RECTANGLE' || node.type === 'ELLIPSE') &&
+        (node.strokeAlign === 'INSIDE' || node.strokeAlign === 'OUTSIDE')) return true;
+  }
+  if (node.type === 'VECTOR') {
+    const regions = node.vectorNetwork.regions ?? [];
+    if (regions.length > 1) return true;
+    if (regions.length > 0 && hasVisibleStroke(node)) return true;
+  }
+  return false;
+}
+
+function auditSubtreeForIsolation(
+  root: SceneNode,
+  api: PluginAPI,
+  registerValidateOnlyHash: (hash: string, path: string, layerName: string) => void,
+  path: string,
+): Diagnostic[] {
+  const issues: Diagnostic[] = [];
+  let visited = 0;
+  const walk = (node: SceneNode, at: string, depth: number) => {
+    if (++visited > LIMITS.nodes || depth > EXCHANGE_LIMITS.groupDepth) {
+      issues.push({ code: 'export.node-budget', path: at, layerName: node.name });
+      return;
+    }
+    if (node !== root && !node.visible) {
+      issues.push({ code: 'export.hidden-layer', path: at + '/visible', detail: 'hidden descendant', layerName: node.name });
+      return;
+    }
+    if (node !== root && 'blendMode' in node && node.blendMode !== 'NORMAL' && node.blendMode !== 'PASS_THROUGH') {
+      issues.push({ code: 'export.blend', path: at + '/blendMode', detail: node.blendMode, layerName: node.name });
+    }
+    if ('effects' in node && node.effects.some(e => e.visible && e.type === 'BACKGROUND_BLUR')) {
+      issues.push({ code: 'export.effect-type', path: at + '/effects', detail: 'BACKGROUND_BLUR', layerName: node.name });
+    }
+    if (node.type === 'GROUP' && node.children.length === 0) {
+      issues.push({ code: 'export.empty-group', path: at, layerName: node.name });
+    }
+    if (node.type === 'FRAME' && node.getPluginData(CLIP_TEXT_BOX) === '1') {
+      try {
+        clipChild(node, at);
+      } catch (e) {
+        issues.push({ ...asDiagnostic(e), path: at, layerName: node.name });
+      }
+    }
+    const auditImagePaints = (paints: readonly Paint[], paintAt: string) => {
+      for (let i = 0; i < paints.length; i++) {
+        const p = paints[i];
+        if (!p || p.visible === false || p.type !== 'IMAGE' || (p.opacity ?? 1) === 0) continue;
+        if (!p.imageHash || !api.getImageByHash(p.imageHash)) {
+          issues.push({ code: 'export.image-missing', path: paintAt + '/' + i, layerName: node.name });
+        } else {
+          registerValidateOnlyHash(p.imageHash, paintAt + '/' + i, node.name);
+        }
+      }
+    };
+    if ('fills' in node && Array.isArray(node.fills)) auditImagePaints(node.fills, at + '/fills');
+    if (node.type === 'VECTOR') {
+      const regions = node.vectorNetwork.regions ?? [];
+      for (let ri = 0; ri < regions.length; ri++) {
+        const rf = regions[ri].fills;
+        if (Array.isArray(rf)) auditImagePaints(rf, at + '/regions/' + ri + '/fills');
+      }
+    }
+    if ('children' in node) {
+      for (let i = 0; i < node.children.length; i++) {
+        walk(node.children[i], at + '/children/' + i, depth + 1);
+      }
+    }
+  };
+  walk(root, path, 0);
+  return issues;
+}
+
 function areBoundingBoxesDisjoint(children: readonly SceneNode[]): boolean {
   const boxes: { x: number; y: number; width: number; height: number }[] = [];
   for (const child of children) {
@@ -194,7 +331,7 @@ function readText(api: PluginAPI, node: TextNode, path: string, readFont: Export
   warnings: ExportWarning[], record: ReportBlocker, gradient?: GradientPaint): Text {
   const value = node.characters;
   const paragraphs = readLists(api, node, path);
-  const hasMultipleParagraphs = /[\n\r]/.test(value);
+  const hasMultipleParagraphs = /[\n\r\u2029]/.test(value);
   const hasPunctuation = /\p{P}/u.test(value);
   const activeTextStroke = hasVisibleStroke(node);
 
@@ -364,7 +501,19 @@ type RasterPlaceholder = {
   code: string;
   detail?: string;
   losesTextEditability: boolean;
+  inheritedOpacity: number;
   replaceAt: (replacement: Node) => void;
+};
+
+type SlotTarget = {
+  scene: SceneNode;
+  isRoot: boolean;
+  toCanvas: Matrix;
+  path: string;
+  inheritedOpacity: number;
+  parentList: Node[];
+  slotIndex: number;
+  failed?: boolean;
 };
 
 function reprojectImageMatrix(
@@ -380,16 +529,21 @@ function reprojectImageMatrix(
     const normRot = ((meta.paintRotation % 360) + 360) % 360;
     if (normRot !== 90 && normRot !== 180 && normRot !== 270) return undefined;
     const swapped = normRot === 90 || normRot === 270;
-    const effAsset = swapped ? { width: asset.height, height: asset.width } : asset;
-    const coverScale = Math.max(meta.origW / effAsset.width, meta.origH / effAsset.height);
-    const fitScale = Math.min(meta.origW / effAsset.width, meta.origH / effAsset.height);
-    const zoom = meta.paintMode === 'FIT' ? fitScale / coverScale : 1;
+    const effW = swapped ? asset.height : asset.width;
+    const effH = swapped ? asset.width : asset.height;
+    const targetScale = meta.paintMode === 'FIT'
+      ? Math.min(meta.origW / effW, meta.origH / effH)
+      : Math.max(meta.origW / effW, meta.origH / effH);
+    const dw = asset.width * targetScale;
+    const dh = asset.height * targetScale;
     const cropRotation = normRot === 90 ? -90 : normRot === 270 ? 90 : 180;
-    baseMatrix = cropTransform(
-      { mode: 'crop', w: meta.origW, h: meta.origH, x: 0, y: 0, zoom, rotation: cropRotation, flipX: false, flipY: false },
-      { w: meta.origW, h: meta.origH },
-      asset,
-    ) as Matrix;
+    const rad = cropRotation * Math.PI / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const a = cos * dw, b = -sin * dh, c = sin * dw, d = cos * dh;
+    baseMatrix = [
+      [a / meta.origW, b / meta.origW, (meta.origW - a - b) / 2 / meta.origW],
+      [c / meta.origH, d / meta.origH, (meta.origH - c - d) / 2 / meta.origH],
+    ];
   } else {
     const scale = meta.paintMode === 'FIT'
       ? Math.min(meta.origW / asset.width, meta.origH / asset.height)
@@ -436,9 +590,10 @@ export async function exportPackage(
     series?: boolean;
     name?: string;
     normalizeRaster?: NormalizeRaster;
-    rasterFallback?: 'off' | 'apply';
+    rasterFallback?: 'off' | 'apply' | { approvedFingerprint: string };
   } = {},
 ) {
+  const collectPlaceholders = rasterFallback !== 'off';
   const started = Date.now();
   if (!selection.length || selection.length > (series ? EXCHANGE_LIMITS.slides : EXCHANGE_LIMITS.documents)) {
     throw new GateError('export.selection');
@@ -447,9 +602,16 @@ export async function exportPackage(
     throw new GateError('export.series-template');
   }
   const fonts = exportFontChecks(api);
-  const hashes = new Map<string, { references: number; path: string; layerName: string }>();
+  const hashes = new Map<string, { references: number; path: string; layerName: string; validateOnly?: boolean }>();
   const pendingImageMeta = new WeakMap<Shape, PendingImageMeta>();
-  const nodeOrigins = new WeakMap<Node, { scene: SceneNode; toCanvas: Matrix; path: string }>();
+  const slotTargets = new WeakMap<Node, SlotTarget>();
+  const bindSlotTarget = (node: Node, target: SlotTarget) => {
+    if (slotTargets.has(node)) return;
+    slotTargets.set(node, target);
+    if (node.kind === 'group') {
+      for (const child of node.children) bindSlotTarget(child, target);
+    }
+  };
   const rasterPlaceholders: RasterPlaceholder[] = [];
   const diagnostics: ExportWarning[] = [];
   const blockers: Diagnostic[] = [];
@@ -474,6 +636,7 @@ export async function exportPackage(
     const first = localErrors[0];
     const losesTextEditability = containsVisibleText(scene);
     fallbackCandidates.push({
+      nodeId: scene.id,
       path: first.path || path,
       layerName: scene.name,
       layerType: scene.type,
@@ -490,7 +653,8 @@ export async function exportPackage(
     if (blockers.length) {
       const hard = hasHardBlockers || fallbackCandidates.length === 0 ||
         blockers.some(b => isHardBlockerCode(b.code));
-      throw new ExportBlocked(blockers, fallbackCandidates, hard);
+      const token = hard ? undefined : fallbackConsentFingerprint(fallbackCandidates);
+      throw new ExportBlocked(blockers, fallbackCandidates, hard, token);
     }
   };
   const attempt = <T>(read: () => T, path: string, layerName: string) => {
@@ -499,6 +663,32 @@ export async function exportPackage(
       if (!(error instanceof GateError) || ['export.node-budget', 'export.asset-budget', 'export.text-size'].includes(error.code)) throw error;
       record(error, path, layerName);
     }
+  };
+  const makePlaceholderNode = (
+    scene: SceneNode, toCanvas: Matrix, at: string, localErrors: Diagnostic[],
+    parentList: Node[], slotIndex: number, inheritedOpacity: number,
+  ): Node => {
+    const first = localErrors[0];
+    const losesTextEditability = containsVisibleText(scene);
+    const placeholder: Node = {
+      id: scene.id, name: packetName(scene.name), kind: 'rect', visible: true, locked: scene.locked,
+      opacity: inheritedOpacity, w: Math.max(0.01, scene.width), h: Math.max(0.01, scene.height),
+      transform: [[1, 0, 0], [0, 1, 0]],
+    };
+    rasterPlaceholders.push({
+      id: scene.id,
+      scene,
+      toCanvas,
+      path: first.path || at,
+      code: first.code,
+      detail: first.detail,
+      losesTextEditability,
+      inheritedOpacity,
+      replaceAt(replacement: Node) {
+        parentList[slotIndex] = replacement;
+      },
+    });
+    return placeholder;
   };
   const writeRecovery = recoveryWriter();
   let count = 0, textUnits = 0, runs = 0, imageReferences = 0, vectorEdges = 0;
@@ -531,13 +721,21 @@ export async function exportPackage(
 
     const registerImageHash = (main: ImagePaint, at: string, layerName: string) => {
       if (!main.imageHash) return reject(at, 'missing image hash');
-      const entry = hashes.get(main.imageHash) ?? { references: 0, path: at, layerName };
+      const entry = hashes.get(main.imageHash) ?? { references: 0, path: at, layerName, validateOnly: false };
+      entry.validateOnly = false;
       entry.references++;
       hashes.set(main.imageHash, entry);
       if (hashes.size > EXCHANGE_LIMITS.assets || ++imageReferences > EXCHANGE_LIMITS.imageReferences) {
         throw new GateError('export.asset-budget', at);
       }
       return main.imageHash;
+    };
+
+    const registerValidateOnlyHash = (imageHash: string, at: string, layerName: string) => {
+      if (!hashes.has(imageHash)) {
+        hashes.set(imageHash, { references: 0, path: at, layerName, validateOnly: true });
+        if (hashes.size > EXCHANGE_LIMITS.assets) throw new GateError('export.asset-budget', at);
+      }
     };
 
     const readImage = (main: ImagePaint, at: string, layerName: string, origW: number, origH: number, box?: VectorBox, maskRelTransform?: Matrix): { image: ImageRef; pending?: PendingImageMeta } => {
@@ -606,7 +804,7 @@ export async function exportPackage(
         pending = res.pending;
       } else if (isGradientPaint(paint)) {
         gradient = readGradient(paint, origW, origH, at);
-        if (box) gradient = gradientInBox(gradient, origW, origH, box.w, box.h);
+        if (box) gradient = gradientInBox(gradient, origW, origH, box.w, box.h, box.x, box.y, at);
       } else {
         fill = solid(paint, at);
       }
@@ -618,17 +816,21 @@ export async function exportPackage(
       return out;
     };
 
-    const decorate = (scene: Container, at: string, transform: Shape['transform'], w: number, h: number, root = false) => {
+    const decorate = (scene: Container, at: string, transform: Shape['transform'], w: number, h: number, root = false, inheritedOpacity = 1) => {
       try {
         const fillList = visiblePaints(scene.fills);
         if (!fillList) return reject(at + '/fills', 'mixed paints');
         const outline = isSimpleSolidStroke(scene, at + '/strokes');
+        const effectiveOpacity = root ? 1 : scene.opacity * inheritedOpacity;
+        const hasChildren = !root && scene.children.length > 0;
+        if (!root && effectiveOpacity < 1 && (fillList.length > 1 || (fillList.length > 0 && (outline || hasChildren)) || (outline && hasChildren))) {
+          throw new GateError('export.group-opacity', at + '/opacity', String(scene.opacity));
+        }
         const before: Shape[] = [], after: Shape[] = [];
-        const base = { kind: 'rect' as const, visible: true, locked: scene.locked, opacity: 1, w, h, transform };
+        const base = { kind: 'rect' as const, visible: true, locked: scene.locked, opacity: root ? 1 : effectiveOpacity, w, h, transform };
         const { corner, mixedVector } = buildContainerCorner(scene, w, h, at);
         if ((fillList.length || outline) && (mixedVector || scene.cornerSmoothing)) {
           if (mixedVector && !root) {
-            // Exact mixed corners vector — no loss warning needed unless smoothed
             if (scene.cornerSmoothing) warning(scene, 'export.frame-corners', at + '/cornerRadius');
           } else if (typeof scene.cornerRadius === 'symbol' || scene.cornerSmoothing) {
             warning(scene, 'export.frame-corners', at + '/cornerRadius');
@@ -666,10 +868,12 @@ export async function exportPackage(
             scene.strokeBottomWeight, scene.strokeLeftWeight].some(value => value !== undefined && value !== scene.strokeWeight))
             throw new GateError('export.stroke', at + '/strokes', 'nonuniform width');
           const offset = scene.strokeWeight * (scene.strokeAlign === 'INSIDE' ? .5 : scene.strokeAlign === 'OUTSIDE' ? -.5 : 0);
-          if (w - 2 * offset < .01 || h - 2 * offset < .01) throw new GateError('export.stroke', at + '/strokes', 'width exceeds frame');
+          const sw = w - 2 * offset, sh = h - 2 * offset;
+          if (sw < .01 || sh < .01) throw new GateError('export.stroke', at + '/strokes', 'width exceeds frame');
           const stroke = readStroke(scene, outline, at + '/strokes', true, true);
-          after.push({ ...base, id: scene.id + ':stroke', name: packetName(scene.name + ' · обводка'), w: w - 2 * offset, h: h - 2 * offset,
-            transform: multiply(transform, [[1, 0, offset], [0, 1, offset]]), corner: Math.max(0, corner - offset), stroke });
+          const strokeCorner = corner === 0 ? 0 : clampedCorner(corner - offset, sw, sh);
+          after.push({ ...base, id: scene.id + ':stroke', name: packetName(scene.name + ' · обводка'), w: sw, h: sh,
+            transform: multiply(transform, [[1, 0, offset], [0, 1, offset]]), corner: strokeCorner, stroke });
         }
         return { before, after, background };
       } catch (error) {
@@ -684,12 +888,14 @@ export async function exportPackage(
       return normalized;
     };
 
-    const tryNativeMaskPair = (children: readonly SceneNode[], at: string, inheritedOpacity: number, parentArray: Node[]): Node | undefined => {
-      const visible = children.filter(c => c.visible);
-      if (visible.length !== 2) return undefined;
-      const [maskNode, photoNode] = visible;
+    const tryNativeMaskPair = (children: readonly SceneNode[], at: string, inheritedOpacity: number): Node | undefined => {
+      if (children.length !== 2) return undefined;
+      const [maskNode, photoNode] = children;
+      if (!maskNode.visible || !photoNode.visible) return undefined;
       if (!('isMask' in maskNode) || !maskNode.isMask) return undefined;
-      if ('maskType' in maskNode && maskNode.maskType === 'LUMINANCE') return undefined;
+      const maskType = 'maskType' in maskNode ? maskNode.maskType : 'ALPHA';
+      if (maskType === 'LUMINANCE') return undefined;
+      if (maskType !== 'VECTOR' && !isOpaqueMaskFill(maskNode)) return undefined;
       if (photoNode.type !== 'RECTANGLE' || photoNode.isMask) return undefined;
       if (photoNode.cornerRadius !== 0 || photoNode.cornerSmoothing) return undefined;
       if (hasVisibleStroke(photoNode) || hasVisibleEffects(photoNode) || ('strokes' in maskNode && hasVisibleStroke(maskNode)) || hasVisibleEffects(maskNode)) return undefined;
@@ -728,18 +934,21 @@ export async function exportPackage(
           } else if (Math.min(maskNode.width, maskNode.height) < 2) {
             const vec = readTinyEllipse(maskNode.width, maskNode.height, at + '/mask', maskNode.name);
             targetBox = vec.box;
-            shapeBase = { ...common, kind: 'vector', w: vec.box.w, h: vec.box.h, vector: vec.vector, transform: maskTransform };
+            shapeBase = { ...common, kind: 'vector', w: vec.box.w, h: vec.box.h, vector: vec.vector,
+              transform: multiply(maskTransform, [[1, 0, vec.box.x], [0, 1, vec.box.y]]) };
           } else {
             shapeBase = { ...common, kind: 'ellipse', w: maskNode.width, h: maskNode.height, transform: maskTransform };
           }
         } else if (maskNode.type === 'RECTANGLE') {
           if (typeof maskNode.cornerRadius === 'number' && !maskNode.cornerSmoothing) {
-            shapeBase = { ...common, kind: 'rect', w: maskNode.width, h: maskNode.height, corner: maskNode.cornerRadius, transform: maskTransform };
+            shapeBase = { ...common, kind: 'rect', w: maskNode.width, h: maskNode.height,
+              corner: clampedCorner(maskNode.cornerRadius, maskNode.width, maskNode.height), transform: maskTransform };
           } else {
             const radii: [number, number, number, number] = [maskNode.topLeftRadius, maskNode.topRightRadius, maskNode.bottomRightRadius, maskNode.bottomLeftRadius];
             const vec = readMixedCornersRect(maskNode.width, maskNode.height, radii, maskNode, at + '/mask');
             targetBox = vec.box;
-            shapeBase = { ...common, kind: 'vector', w: vec.box.w, h: vec.box.h, vector: vec.vector, transform: maskTransform };
+            shapeBase = { ...common, kind: 'vector', w: vec.box.w, h: vec.box.h, vector: vec.vector,
+              transform: multiply(maskTransform, [[1, 0, vec.box.x], [0, 1, vec.box.y]]) };
           }
         } else if (maskNode.type === 'POLYGON' || maskNode.type === 'STAR') {
           const p = readParametricVector(maskNode, at + '/mask');
@@ -765,9 +974,7 @@ export async function exportPackage(
       const relToMask = targetBox
         ? multiply([[1, 0, -targetBox.x], [0, 1, -targetBox.y]], maskRelTransform)
         : maskRelTransform;
-      const res = buildShapeFromPaint(shapeBase, imgPaint, at + '/image', photoNode.name, photoNode.width, photoNode.height, undefined, relToMask, photoNode);
-      void parentArray;
-      return res;
+      return buildShapeFromPaint(shapeBase, imgPaint, at + '/image', photoNode.name, photoNode.width, photoNode.height, undefined, relToMask, photoNode);
     };
 
     const tryNestedClipFramePhoto = (scene: Container, at: string, inheritedOpacity: number): Shape | undefined => {
@@ -804,31 +1011,31 @@ export async function exportPackage(
       return buildShapeFromPaint(shapeBase, imgPaint, at + '/image', child.name, child.width, child.height, undefined, relFinal, child);
     };
 
-    const makePlaceholderNode = (scene: SceneNode, at: string, localErrors: Diagnostic[], parentList: Node[], slotIndex: number): Node => {
-      const first = localErrors[0];
-      const losesTextEditability = containsVisibleText(scene);
-      const placeholder: Node = {
-        id: scene.id, name: packetName(scene.name), kind: 'rect', visible: true, locked: scene.locked,
-        opacity: 1, w: Math.max(0.01, scene.width), h: Math.max(0.01, scene.height),
-        transform: [[1, 0, 0], [0, 1, 0]],
-      };
-      rasterPlaceholders.push({
-        id: scene.id,
-        scene,
-        toCanvas,
-        path: first.path || at,
-        code: first.code,
-        detail: first.detail,
-        losesTextEditability,
-        replaceAt(replacement: Node) {
-          parentList[slotIndex] = replacement;
-        },
-      });
-      return placeholder;
+    const handleSceneFallback = (
+      scene: SceneNode, at: string, inheritedOpacity: number, parentList: Node[], localErrors: Diagnostic[], diagStart: number,
+    ) => {
+      // Discard warnings from abandoned native attempt
+      diagnostics.length = diagStart;
+      if (localErrors.some(e => isHardBlockerCode(e.code)) || !canIsolateForRaster(scene, false, localErrors)) {
+        for (const err of localErrors) record(err, err.path, err.layerName);
+        return;
+      }
+      const auditIssues = auditSubtreeForIsolation(scene, api, registerValidateOnlyHash, at);
+      if (auditIssues.length) {
+        for (const err of auditIssues) record(err, err.path, err.layerName, true);
+        return;
+      }
+      if (collectPlaceholders) {
+        const idx = parentList.length;
+        parentList.push(makePlaceholderNode(scene, toCanvas, at, localErrors, parentList, idx, inheritedOpacity));
+      } else {
+        recordFallbackCandidate(scene, at, localErrors);
+      }
     };
 
     const visit = (scene: SceneNode, at: string, depth: number, inheritedOpacity: number, parentList: Node[]): void => {
       const localErrors: Diagnostic[] = [];
+      const diagStart = diagnostics.length;
       const localRecord: ReportBlocker = (error, errPath, errName) => {
         const d = asDiagnostic(error);
         localErrors.push({ ...d, path: d.path || errPath, layerName: d.layerName ?? errName ?? scene.name });
@@ -838,33 +1045,20 @@ export async function exportPackage(
       try {
         const result = readLayer(scene, at, depth, inheritedOpacity, localRecord, shouldStopForContainerFallback);
         if (localErrors.length) {
-          if (localErrors.some(e => isHardBlockerCode(e.code)) || !canIsolateForRaster(scene, false, localErrors)) {
-            for (const err of localErrors) record(err, err.path, err.layerName);
-          } else if (rasterFallback === 'apply') {
-            const idx = parentList.length;
-            parentList.push(makePlaceholderNode(scene, at, localErrors, parentList, idx));
-          } else {
-            recordFallbackCandidate(scene, at, localErrors);
-          }
+          handleSceneFallback(scene, at, inheritedOpacity, parentList, localErrors, diagStart);
           return;
         }
         if (result) {
-          nodeOrigins.set(result, { scene, toCanvas, path: at });
+          const slotIndex = parentList.length;
           parentList.push(result);
+          bindSlotTarget(result, { scene, isRoot: false, toCanvas, path: at, inheritedOpacity, parentList, slotIndex });
         }
       } catch (error) {
         if (!(error instanceof GateError) || ['export.node-budget', 'export.asset-budget', 'export.text-size'].includes(error.code)) {
           throw error;
         }
         localRecord(error, error.path || at, error.layerName ?? scene.name);
-        if (localErrors.some(e => isHardBlockerCode(e.code)) || !canIsolateForRaster(scene, false, localErrors)) {
-          for (const err of localErrors) record(err, err.path, err.layerName);
-        } else if (rasterFallback === 'apply') {
-          const idx = parentList.length;
-          parentList.push(makePlaceholderNode(scene, at, localErrors, parentList, idx));
-        } else {
-          recordFallbackCandidate(scene, at, localErrors);
-        }
+        handleSceneFallback(scene, at, inheritedOpacity, parentList, localErrors, diagStart);
       }
     };
 
@@ -898,9 +1092,11 @@ export async function exportPackage(
         }
         if (!scene.children.length) throw new GateError('export.empty-group', at);
 
-        // Priority 2: 1-to-1 photo mask group
-        const maskPair = tryNativeMaskPair(scene.children, at, inheritedOpacity, []);
-        if (maskPair && scene.opacity === 1) return maskPair;
+        // Priority 2: 1-to-1 photo mask group (check scene.opacity === 1 BEFORE registering assets)
+        if (scene.opacity === 1) {
+          const maskPair = tryNativeMaskPair(scene.children, at, inheritedOpacity);
+          if (maskPair) return maskPair;
+        }
 
         // Priority 3: dedicated mask group (first visible child is a mask) -> isolate entire group
         const firstVisible = scene.children.find(child => child.visible);
@@ -911,7 +1107,7 @@ export async function exportPackage(
 
         let childOpacity = inheritedOpacity;
         if (scene.opacity !== 1) {
-          if (areBoundingBoxesDisjoint(scene.children)) {
+          if (areBoundingBoxesDisjoint(scene.children) && scene.children.every(c => !maySplitIntoOverlappingLayers(c))) {
             childOpacity = inheritedOpacity * scene.opacity;
           } else {
             localRecord(new GateError('export.group-opacity', at + '/opacity', String(scene.opacity)), at, scene.name);
@@ -943,7 +1139,7 @@ export async function exportPackage(
         if (scene.opacity !== 1) {
           const fillList = visiblePaints(scene.fills);
           const hasDecor = (fillList?.length ?? 1) > 0 || hasVisibleStroke(scene);
-          if (!hasDecor && areBoundingBoxesDisjoint(scene.children)) {
+          if (!hasDecor && areBoundingBoxesDisjoint(scene.children) && scene.children.every(c => !maySplitIntoOverlappingLayers(c))) {
             childOpacity = inheritedOpacity * scene.opacity;
           } else {
             localRecord(new GateError('export.group-opacity', at + '/opacity', String(scene.opacity)), at, scene.name);
@@ -951,8 +1147,7 @@ export async function exportPackage(
         }
         if (shouldStopForContainerFallback()) return { ...common, kind: 'group', children: [] };
         const transform = projectRigidTransform(multiply(toCanvas, scene.absoluteTransform), scene.width, scene.height, at);
-        const { before, after } = attempt(() => decorate(scene, at, transform, scene.width, scene.height), at, scene.name)
-          ?? { before: [], after: [] };
+        const { before, after } = decorate(scene, at, transform, scene.width, scene.height, false, childOpacity);
         const children: Node[] = [...before];
         for (let i = 0; i < scene.children.length; i++) {
           visit(scene.children[i], at + '/children/' + i, depth + 1, childOpacity, children);
@@ -979,7 +1174,7 @@ export async function exportPackage(
         const gradient = isGradientPaint(fill) ? fill : undefined;
         const text = readText(api, body, at, fonts.read, diagnostics, localRecord, gradient);
         const projected = gradient && gradientInBox(readGradient(gradient, body.width, body.height, at + '/gradient'),
-          body.width, body.height, leaf.w, leaf.h);
+          body.width, body.height, leaf.w, leaf.h, 0, 0, at + '/gradient');
         if (clipped) text.clip = true;
         textUnits += text.value.length;
         runs += text.runs.length + (text.paragraphs?.length ?? 0);
@@ -997,7 +1192,8 @@ export async function exportPackage(
 
       if (scene.type === 'FRAME') return reject(at, 'frame without supported text clipping');
 
-      const fillList = scene.type === 'LINE' ? [] : visiblePaints(scene.fills);
+      const isMixedVectorFills = scene.type === 'VECTOR' && typeof scene.fills === 'symbol';
+      const fillList = scene.type === 'LINE' ? [] : isMixedVectorFills ? [] : visiblePaints(scene.fills);
       if (!fillList) return reject(at + '/fill', 'mixed paints');
       if (fillList.some(p => p.blendMode && p.blendMode !== 'NORMAL')) return reject(at + '/fill', 'paint stack or blend');
       const hasMultiFill = fillList.length > 1;
@@ -1012,6 +1208,7 @@ export async function exportPackage(
       );
       if (isOffsetStroke && outline) {
         if (typeof scene.strokeWeight !== 'number' || hasEff || scene.opacity !== 1 ||
+            (fillList.length > 0 && inheritedOpacity !== 1) ||
             (scene.type === 'RECTANGLE' && (typeof scene.cornerRadius !== 'number' || scene.cornerSmoothing)) ||
             (scene.type === 'ELLIPSE' && (scene.arcData.innerRadius || scene.arcData.endingAngle - scene.arcData.startingAngle < 2 * Math.PI - 1e-5))) {
           throw new GateError('export.stroke', at + '/stroke', 'offset stroke requires uniform opaque shape without effects');
@@ -1019,55 +1216,93 @@ export async function exportPackage(
         const offset = scene.strokeWeight * (scene.strokeAlign === 'INSIDE' ? .5 : -.5);
         const sw = leaf.w - 2 * offset, sh = leaf.h - 2 * offset;
         if (sw < 0.01 || sh < 0.01) throw new GateError('export.stroke', at + '/stroke', 'width exceeds shape');
-        const corner = scene.type === 'RECTANGLE' ? Math.max(0, (scene.cornerRadius as number) - offset) : undefined;
+        const baseCorner = scene.type === 'RECTANGLE' ? clampedCorner(scene.cornerRadius as number, leaf.w, leaf.h) : undefined;
+        const strokeCorner = baseCorner === undefined ? undefined : (baseCorner === 0 ? 0 : clampedCorner(baseCorner - offset, sw, sh));
         const strokeSpec = readStroke(scene, outline, at + '/stroke', true, true);
-        const strokeShape: Shape = {
-          ...leaf, id: scene.id + ':stroke', name: packetName(scene.name + ' · обводка'),
-          kind: scene.type === 'ELLIPSE' ? 'ellipse' : 'rect', opacity: inheritedOpacity,
-          w: sw, h: sh, transform: multiply(transform, [[1, 0, offset], [0, 1, offset]]),
-          ...(corner !== undefined && { corner }), stroke: strokeSpec,
-        };
+        let strokeShape: Shape;
+        if (scene.type === 'ELLIPSE' && Math.min(sw, sh) < 2) {
+          const tiny = readTinyEllipse(sw, sh, at + '/stroke', scene.name);
+          strokeShape = {
+            ...leaf, id: scene.id + ':stroke', name: packetName(scene.name + ' · обводка'),
+            kind: 'vector', opacity: inheritedOpacity, w: tiny.box.w, h: tiny.box.h, vector: tiny.vector,
+            transform: multiply(transform, [[1, 0, offset + tiny.box.x], [0, 1, offset + tiny.box.y]]),
+            stroke: strokeSpec,
+          };
+        } else {
+          strokeShape = {
+            ...leaf, id: scene.id + ':stroke', name: packetName(scene.name + ' · обводка'),
+            kind: scene.type === 'ELLIPSE' ? 'ellipse' : 'rect', opacity: inheritedOpacity,
+            w: sw, h: sh, transform: multiply(transform, [[1, 0, offset], [0, 1, offset]]),
+            ...(strokeCorner !== undefined && { corner: strokeCorner }), stroke: strokeSpec,
+          };
+        }
         if (!fillList.length) return strokeShape;
+        const tinyFill = scene.type === 'ELLIPSE' && Math.min(leaf.w, leaf.h) < 2
+          ? readTinyEllipse(leaf.w, leaf.h, at + '/fill', scene.name) : undefined;
         const fillChildren = fillList.map((p, fi) => buildShapeFromPaint(
-          { ...leaf, id: fillList.length === 1 ? scene.id + ':fill' : scene.id + ':fill:' + fi,
-            name: packetName(scene.name), kind: scene.type === 'ELLIPSE' ? 'ellipse' : 'rect',
-            opacity: inheritedOpacity, ...(scene.type === 'RECTANGLE' && { corner: scene.cornerRadius as number }) },
-          p, at + '/fill', scene.name, leaf.w, leaf.h, undefined, undefined, scene,
+          tinyFill
+            ? { ...leaf, id: fillList.length === 1 ? scene.id + ':fill' : scene.id + ':fill:' + fi,
+                name: packetName(scene.name), kind: 'vector', opacity: inheritedOpacity,
+                w: tinyFill.box.w, h: tinyFill.box.h, vector: tinyFill.vector,
+                transform: multiply(transform, [[1, 0, tinyFill.box.x], [0, 1, tinyFill.box.y]]) }
+            : { ...leaf, id: fillList.length === 1 ? scene.id + ':fill' : scene.id + ':fill:' + fi,
+                name: packetName(scene.name), kind: scene.type === 'ELLIPSE' ? 'ellipse' : 'rect',
+                opacity: inheritedOpacity, ...(baseCorner !== undefined && { corner: baseCorner }) },
+          p, at + '/fill', scene.name, leaf.w, leaf.h, tinyFill?.box, undefined, scene,
         ));
         count += fillChildren.length + 1;
+        if (count > LIMITS.nodes) throw new GateError('export.node-budget', at);
         return { ...common, kind: 'group', children: [...fillChildren, strokeShape] };
       }
 
       // Multi-fill NORMAL paint stack on supported opaque shape without effects
       if (hasMultiFill) {
-        if (scene.opacity !== 1 || hasEff) return reject(at + '/fill', 'paint stack or blend');
+        if (scene.opacity !== 1 || inheritedOpacity !== 1 || hasEff) return reject(at + '/fill', 'paint stack or blend');
         if (scene.type !== 'RECTANGLE' && scene.type !== 'ELLIPSE') {
           return reject(at + '/fill', 'paint stack on complex shape');
         }
-        if (scene.type === 'RECTANGLE' && (typeof scene.cornerRadius !== 'number' || scene.cornerSmoothing)) {
-          return reject(at + '/fill', 'paint stack on non-uniform rect');
+        let stackKind: 'rect' | 'ellipse' | 'vector' = scene.type === 'ELLIPSE' ? 'ellipse' : 'rect';
+        let stackCorner: number | undefined;
+        let stackVec: { vector: NonNullable<Shape['vector']>; box: VectorBox } | undefined;
+        if (scene.type === 'RECTANGLE') {
+          if (typeof scene.cornerRadius === 'number' && !scene.cornerSmoothing) {
+            stackCorner = clampedCorner(scene.cornerRadius, leaf.w, leaf.h);
+          } else {
+            const radii: [number, number, number, number] = [scene.topLeftRadius, scene.topRightRadius, scene.bottomRightRadius, scene.bottomLeftRadius];
+            stackVec = readMixedCornersRect(leaf.w, leaf.h, radii, scene, at + '/corners');
+            stackKind = 'vector';
+          }
+        } else if (scene.type === 'ELLIPSE') {
+          const isArc = Boolean(scene.arcData.innerRadius || scene.arcData.endingAngle - scene.arcData.startingAngle < 2 * Math.PI - 1e-5);
+          if (isArc) {
+            stackVec = readArcEllipse(scene, at + '/arc');
+            stackKind = 'vector';
+          } else if (Math.min(leaf.w, leaf.h) < 2) {
+            stackVec = readTinyEllipse(leaf.w, leaf.h, at + '/ellipse', scene.name);
+            stackKind = 'vector';
+          }
         }
+        const stackBase = (id: string, name: string): Omit<Shape, 'fill' | 'gradient' | 'image'> => stackVec
+          ? { ...leaf, id, name, kind: 'vector', opacity: 1, w: stackVec.box.w, h: stackVec.box.h, vector: stackVec.vector,
+              transform: multiply(transform, [[1, 0, stackVec.box.x], [0, 1, stackVec.box.y]]) }
+          : { ...leaf, id, name, kind: stackKind, opacity: 1, ...(stackCorner !== undefined && { corner: stackCorner }) };
         const stackChildren: Node[] = fillList.map((p, fi) => buildShapeFromPaint(
-          { ...leaf, id: scene.id + ':fill:' + fi, name: packetName(scene.name + ' · ' + (fi + 1)),
-            kind: scene.type === 'ELLIPSE' ? 'ellipse' : 'rect', opacity: inheritedOpacity,
-            ...(scene.type === 'RECTANGLE' && { corner: scene.cornerRadius as number }) },
-          p, at + '/fill/' + fi, scene.name, leaf.w, leaf.h, undefined, undefined, scene,
+          stackBase(scene.id + ':fill:' + fi, packetName(scene.name + ' · ' + (fi + 1))),
+          p, at + '/fill/' + fi, scene.name, leaf.w, leaf.h, stackVec?.box, undefined, scene,
         ));
         if (outline) {
           const strokeSpec = readStroke(scene, outline, at + '/stroke', false, true);
-          stackChildren.push({
-            ...leaf, id: scene.id + ':stroke', name: packetName(scene.name + ' · обводка'),
-            kind: scene.type === 'ELLIPSE' ? 'ellipse' : 'rect', opacity: inheritedOpacity,
-            ...(scene.type === 'RECTANGLE' && { corner: scene.cornerRadius as number }), stroke: strokeSpec,
-          });
+          stackChildren.push({ ...stackBase(scene.id + ':stroke', packetName(scene.name + ' · обводка')), stroke: strokeSpec });
         }
         count += stackChildren.length;
+        if (count > LIMITS.nodes) throw new GateError('export.node-budget', at);
         return { ...common, kind: 'group', children: stackChildren };
       }
 
       // Shape-specific geometry conversion
       const isClosedShape = scene.type === 'RECTANGLE' || scene.type === 'ELLIPSE' || scene.type === 'POLYGON' ||
-        scene.type === 'STAR' || scene.type === 'BOOLEAN_OPERATION';
+        scene.type === 'STAR' || scene.type === 'BOOLEAN_OPERATION' ||
+        (scene.type === 'VECTOR' && isClosedVectorNetwork(scene));
       const stroke = outline && readStroke(scene, outline, at + '/stroke', false, isClosedShape);
 
       let kind: Shape['kind'] = scene.type === 'ELLIPSE' ? 'ellipse' : scene.type === 'LINE' ? 'line' : 'rect';
@@ -1081,7 +1316,7 @@ export async function exportPackage(
 
       if (scene.type === 'RECTANGLE') {
         if (typeof scene.cornerRadius === 'number' && !scene.cornerSmoothing) {
-          corner = scene.cornerRadius;
+          corner = clampedCorner(scene.cornerRadius, leaf.w, leaf.h);
         } else {
           const radii: [number, number, number, number] = [scene.topLeftRadius, scene.topRightRadius, scene.bottomRightRadius, scene.bottomLeftRadius];
           const res = readMixedCornersRect(leaf.w, leaf.h, radii, scene, at + '/corners');
@@ -1130,26 +1365,33 @@ export async function exportPackage(
         if ((vectorEdges += scene.vectorNetwork.segments.length) > VECTOR_LIMITS.totalCommands) {
           throw new GateError('export.vector', at + '/vector', 'document vector budget');
         }
-        curved = readQuadraticRectangle(scene, Boolean(main));
+        const canSplit = scene.opacity * inheritedOpacity === 1 && !hasEff;
+        if (isMixedVectorFills) {
+          const regions = scene.vectorNetwork.regions ?? [];
+          const mixedMultiRegionOk = canSplit && !stroke && regions.length > 0 &&
+            regions.every(r => Array.isArray(r.fills) && (visiblePaints(r.fills)?.length ?? 0) === 1);
+          if (!mixedMultiRegionOk) return reject(at + '/fill', 'mixed paints');
+        }
+        curved = isMixedVectorFills ? undefined : readQuadraticRectangle(scene, Boolean(main));
         if (!curved) {
-          const canSplit = scene.opacity === 1 && !hasEff;
           const vRes = readVectorShape(
-            scene, Boolean(main), Boolean(stroke),
-            stroke ? (scene.strokeCap ?? 'NONE') : 'NONE',
+            scene, isMixedVectorFills || Boolean(main), Boolean(stroke),
+            stroke ? (typeof scene.strokeCap === 'symbol' ? 'NONE' : (scene.strokeCap ?? 'NONE')) : 'NONE',
             stroke ? (scene.strokeJoin ?? 'MITER') : 'MITER',
-            canSplit, at + '/vector',
+            canSplit, at + '/vector', !hasEff, Boolean(stroke?.dash),
           );
           if (vRes.kind === 'line') {
             kind = 'line';
             w = vRes.w;
             h = 0;
             shapeTransform = multiply(transform, vRes.transform);
+            if (vRes.dropFill) effectiveMain = undefined;
           } else if (vRes.kind === 'group') {
             const parts: Node[] = vRes.parts.map((part, pi) => {
               const pTransform = multiply(transform, [[1, 0, part.box.x], [0, 1, part.box.y]]);
               const pBase: Omit<Shape, 'fill' | 'gradient' | 'image'> = {
                 ...common, id: scene.id + ':part:' + pi, name: packetName(scene.name + ' · ' + (pi + 1)),
-                kind: 'vector', w: part.box.w, h: part.box.h, opacity: inheritedOpacity,
+                kind: 'vector', w: part.box.w, h: part.box.h, opacity: 1,
                 transform: pTransform, vector: part.vector,
               };
               const pPaint = part.fills ? onePaint(part.fills, at + '/part/' + pi) : (part.hasFill ? main : undefined);
@@ -1160,6 +1402,7 @@ export async function exportPackage(
               return outShape;
             });
             count += parts.length;
+            if (count > LIMITS.nodes) throw new GateError('export.node-budget', at);
             return { ...common, kind: 'group', children: parts };
           } else {
             kind = 'vector';
@@ -1182,7 +1425,7 @@ export async function exportPackage(
         pending = res.pending;
       } else if (isGradientPaint(effectiveMain)) {
         gradient = readGradient(effectiveMain, leaf.w, leaf.h, at + '/gradient');
-        if (box) gradient = gradientInBox(gradient, leaf.w, leaf.h, w, h);
+        if (box) gradient = gradientInBox(gradient, leaf.w, leaf.h, w, h, box.x, box.y, at + '/gradient');
       } else {
         fill = solid(effectiveMain, at + '/fill');
       }
@@ -1221,13 +1464,19 @@ export async function exportPackage(
       return shape;
     };
 
-    const { before, after, background } = attempt(() => decorate(frame, path, [[1, 0, 0], [0, 1, 0]], width, height, true), path, frame.name)
+    const { before, after, background } = attempt(() => decorate(frame, path, [[1, 0, 0], [0, 1, 0]], width, height, true, 1), path, frame.name)
       ?? { before: [], after: [], background: undefined };
     let nodes: Node[] = [...before];
+    for (let bi = 0; bi < nodes.length; bi++) {
+      bindSlotTarget(nodes[bi], { scene: frame, isRoot: true, toCanvas, path, inheritedOpacity: 1, parentList: nodes, slotIndex: bi });
+    }
     for (let i = 0; i < frame.children.length; i++) {
       visit(frame.children[i], path + '/nodes/' + i, 0, 1, nodes);
     }
     nodes.push(...after);
+    for (let ai = nodes.length - after.length; ai < nodes.length; ai++) {
+      bindSlotTarget(nodes[ai], { scene: frame, isRoot: true, toCanvas, path, inheritedOpacity: 1, parentList: nodes, slotIndex: ai });
+    }
     if (!frame.visible && nodes.length) {
       warning(frame, 'export.canvas-hidden', path + '/visible');
       nodes = [{ id: frame.id + ':hidden', name: packetName(frame.name), kind: 'group', visible: false, locked: frame.locked, children: nodes }];
@@ -1338,6 +1587,8 @@ export async function exportPackage(
       if (node.kind === 'text' || !node.image) continue;
       const pending = pendingImageMeta.get(node);
       if (!pending) continue;
+      const slot = slotTargets.get(node);
+      if (slot?.failed) continue;
       const asset = fetchedImages.get(node.image.id);
       if (!asset) continue;
       const mat = reprojectImageMatrix(pending, asset, node.w, node.h);
@@ -1345,22 +1596,14 @@ export async function exportPackage(
         node.image = { ...node.image, mode: 'CROP', transform: mat };
       } else {
         const err: Diagnostic = { code: 'export.crop', path: at + '/image/transform', detail: 'skew, aspect ratio or zoom', layerName: node.name };
-        const origin = nodeOrigins.get(node);
-        const scene = origin?.scene ?? pending.scene;
-        const canIsolate = scene && scene.type !== 'FRAME' && canIsolateForRaster(scene, false, [err]);
-        if (rasterFallback === 'apply' && canIsolate && origin) {
-          rasterPlaceholders.push({
-            id: node.id,
-            scene: origin.scene,
-            toCanvas: origin.toCanvas,
-            path: err.path,
-            code: err.code,
-            detail: err.detail,
-            losesTextEditability: containsVisibleText(origin.scene),
-            replaceAt(replacement: Node) { list[i] = replacement; },
-          });
-        } else if (canIsolate) {
-          recordFallbackCandidate(scene, err.path, [err]);
+        const owner = slot && !slot.isRoot ? slot : undefined;
+        const canIsolate = owner && canIsolateForRaster(owner.scene, false, [err]);
+        if (collectPlaceholders && owner && canIsolate) {
+          owner.failed = true;
+          owner.parentList[owner.slotIndex] = makePlaceholderNode(owner.scene, owner.toCanvas, owner.path, [err], owner.parentList, owner.slotIndex, owner.inheritedOpacity);
+        } else if (owner && canIsolate) {
+          owner.failed = true;
+          recordFallbackCandidate(owner.scene, err.path, [err]);
         } else {
           record(err, err.path, node.name);
         }
@@ -1370,21 +1613,53 @@ export async function exportPackage(
   documentList.forEach((doc, d) => doc.slides.forEach((slide, s) =>
     resolveImageTransforms(slide.nodes, '/documents/' + d + '/slides/' + s + '/nodes')));
 
-  // Phase 3: If rasterFallback === 'apply' and no hard blockers, rasterize isolated placeholders
+  // Phase 2.5: Enforce fallback candidate budget & exact consent fingerprint BEFORE any exportAsync
+  const activeCount = collectPlaceholders ? rasterPlaceholders.length : fallbackCandidates.length;
+  if (activeCount > EXCHANGE_LIMITS.assets) {
+    hasHardBlockers = true;
+    blockers.unshift({ code: 'export.fallback-budget', path: '/frames', detail: `${activeCount} > ${EXCHANGE_LIMITS.assets}` });
+    if (blockers.length >= LIMITS.diagnostics) {
+      omittedBlockers += blockers.length - (LIMITS.diagnostics - 1);
+      blockers.length = LIMITS.diagnostics - 1;
+    }
+  }
+  if (typeof rasterFallback === 'object' && !hasHardBlockers && !blockers.length && rasterPlaceholders.length) {
+    const currentCandidates: RasterFallbackCandidate[] = rasterPlaceholders.map(ph => ({
+      nodeId: ph.scene.id,
+      path: ph.path,
+      layerName: ph.scene.name,
+      layerType: ph.scene.type,
+      code: ph.code,
+      ...(ph.detail && { detail: ph.detail }),
+      losesTextEditability: ph.losesTextEditability,
+    }));
+    const currentToken = fallbackConsentFingerprint(currentCandidates);
+    if (currentToken !== rasterFallback.approvedFingerprint) {
+      const staleDiagnostics: Diagnostic[] = currentCandidates.map(c => ({
+        code: c.code, path: c.path, detail: c.detail, layerName: c.layerName,
+      }));
+      throw new ExportBlocked(staleDiagnostics, currentCandidates, false, currentToken);
+    }
+  }
+
+  // Phase 3: If consent verified (or internal 'apply') and no hard blockers, rasterize isolated placeholders
   const rasterAssets = new Map<string, { bytes: Uint8Array; width: number; height: number }>();
-  if (rasterFallback === 'apply' && !hasHardBlockers && !blockers.length && rasterPlaceholders.length) {
+  if (collectPlaceholders && !hasHardBlockers && !blockers.length && rasterPlaceholders.length) {
     for (let pi = 0; pi < rasterPlaceholders.length; pi++) {
       const ph = rasterPlaceholders[pi];
       await tick();
       checkpoint(signal);
       try {
+        if (ph.scene.removed || !ph.scene.visible || containsVisibleText(ph.scene) !== ph.losesTextEditability) {
+          throw new GateError('export.stale-state', ph.path, 'layer changed during export');
+        }
         const bounds = validRenderBounds(ph.scene);
         if (!bounds) throw new GateError('export.asset-budget', ph.path, 'invalid render bounds');
         const bytes = await ph.scene.exportAsync({ format: 'PNG', contentsOnly: true, constraint: { type: 'SCALE', value: 1 } });
         checkpoint(signal);
         if (bytes.length > EXCHANGE_LIMITS.assetBytes) throw new GateError('export.asset-budget', ph.path);
         const info = inspectImage(bytes, rasterLimits, ph.path);
-        if (!info || info.codec !== 'png') throw new GateError('image.transcode-result', ph.path);
+        if (!info || info.codec !== 'png' || info.orientation) throw new GateError('image.transcode-result', ph.path);
         decodeRaster({ width: info.width, height: info.height, mime: 'image/png', id: ph.id, bytes }, true);
         const rKey = 'fallback:' + pi + ':' + ph.id;
         rasterAssets.set(rKey, { bytes, width: info.width, height: info.height });
@@ -1396,7 +1671,7 @@ export async function exportPackage(
           kind: 'rect',
           visible: true,
           locked: ph.scene.locked,
-          opacity: 1,
+          opacity: ph.inheritedOpacity,
           w: bounds.width,
           h: bounds.height,
           transform,

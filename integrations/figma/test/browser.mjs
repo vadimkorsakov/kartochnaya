@@ -649,25 +649,41 @@ async function verifyRasterFallbackConsent(page, ui, wait) {
   assert.ok(await ui.locator('#download').isHidden());
   assert.equal(await page.evaluate(() => window.fallbackExportCalls), 0);
 
-  // 4) Re-export and explicitly confirm -> downloads .kartofx with export.raster-fallback warning and native text
+  // 4) Stale-edit consent check: mutate text layer in same frame after offer -> old consent rejected, 0 PNG exports, updated list shows text-loss warning
   await ui.locator('#export').click();
   await wait('Требуется подтверждение локальной растеризации');
+  assert.equal(await page.evaluate(() => window.fallbackExportCalls), 0);
+  await page.evaluate(pngBytes => {
+    const text = host.api.currentPage.selection[0].children.find(n => n.name === 'Заголовок');
+    if (!text) throw new Error('missing Заголовок in selected frame');
+    text.strokes = [{ type: 'SOLID', color: { r: 1, g: 1, b: 0 }, opacity: 1 }];
+    text.strokeWeight = 2;
+    text.exportAsync = async () => { window.fallbackExportCalls++; return Uint8Array.from(pngBytes); };
+  }, samplePng);
+  await ui.locator('#export-fallback-confirm').click();
+  await ui.locator('#export-fallback-list').filter({ hasText: 'Заголовок' }).waitFor();
+  await wait('Требуется подтверждение локальной растеризации');
+  assert.equal(await page.evaluate(() => window.fallbackExportCalls), 0, 'stale consent must not call exportAsync');
+  const updatedList = await ui.locator('#export-fallback-list').textContent();
+  assert.match(updatedList, /Пикча/);
+  assert.match(updatedList, /Заголовок/);
+  assert.match(updatedList, /утратит редактируемость текста/);
+
+  // 5) Confirm updated full offer -> downloads .kartofx with both fallback layers and export.raster-fallback warnings
   await ui.locator('#export-fallback-confirm').click();
   await wait('Файл готов');
-  assert.equal(await page.evaluate(() => window.fallbackExportCalls), 1);
+  assert.equal(await page.evaluate(() => window.fallbackExportCalls), 2);
   assert.ok(await ui.locator('#export-fallback').isHidden());
   const dlPromise = page.waitForEvent('download');
   await ui.locator('#download').click();
   const dlBytes = await readFile(await (await dlPromise).path());
   const decoded = decodeExchange(new Uint8Array(dlBytes)).value;
   assert.equal(decoded.documents[0].slides[0].nodes.length, 2);
-  assert.equal(decoded.documents[0].slides[0].nodes[0].kind, 'text');
-  assert.equal(decoded.documents[0].slides[0].nodes[0].text.value, 'LIVE 2026');
-  assert.equal(decoded.documents[0].slides[0].nodes[1].kind, 'rect');
+  assert.equal(decoded.documents[0].slides[0].nodes[0].name, 'Заголовок');
   assert.equal(decoded.documents[0].slides[0].nodes[1].name, 'Пикча');
-  assert.ok(decoded.diagnostics.some(d => d.code === 'export.raster-fallback'));
+  assert.equal(decoded.diagnostics.filter(d => d.code === 'export.raster-fallback').length, 2);
 
-  // 5) Hard blocker (blendMode MULTIPLY) must NOT show fallback UI
+  // 6) Hard blocker (blendMode MULTIPLY) must NOT show fallback UI
   await page.evaluate(() => {
     const frame = host.api.createFrame();
     frame.name = 'Блокер';

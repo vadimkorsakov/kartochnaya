@@ -273,6 +273,7 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
   const fonts = (fontNames ?? ['Regular', 'Bold', 'Italic'].map(style => ({ family: 'Inter', style })))
     .map(fontName => ({ fontName }));
   const api = {
+    mixed,
     editorType: 'figma', mode: 'default', root, ui: { postMessage: send }, viewport: { center: { x: 90, y: 120 } },
     showUI() {}, get currentPage() { return page; },
     on(type, callback) { handlers.set(type, callback); },

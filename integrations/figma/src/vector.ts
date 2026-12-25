@@ -15,7 +15,7 @@ export type VectorPart = {
 };
 export type VectorReadResult =
   | { kind: 'vector'; vector: Vector; box: VectorBox; closed: boolean; dropFill?: boolean }
-  | { kind: 'line'; w: number; transform: Matrix }
+  | { kind: 'line'; w: number; transform: Matrix; dropFill?: boolean }
   | { kind: 'group'; parts: VectorPart[] };
 
 const zero = { x: 0, y: 0 };
@@ -306,6 +306,8 @@ export function readVectorShape(
   strokeJoin: unknown,
   canSplit: boolean,
   path: string,
+  allowLine = true,
+  hasDashPattern = false,
 ): VectorReadResult {
   const { vertices, segments, regions = [] } = node.vectorNetwork;
   const reject = (detail: string): never => { throw new GateError('export.vector', path, detail, node.name); };
@@ -322,8 +324,38 @@ export function readVectorShape(
     adjacency[edge.end].push(i);
   }
 
-  // 1-segment straight line without fill -> native line (handles exact h=0 or w=0 pen lines)
-  if (!hasPaint && hasStroke && segments.length === 1) {
+  // Open stroked vector with unused node.fills -> drop fill before line shortcut
+  let dropFill = false;
+  if (hasPaint && regions.length === 0) {
+    if (hasStroke) {
+      hasPaint = false;
+      dropFill = true;
+    } else {
+      reject('paint without a single region');
+    }
+  }
+
+  // Check vertex stroke overrides BEFORE 1-segment line conversion
+  if (hasStroke) {
+    for (let v = 0; v < vertices.length; v++) {
+      const deg = adjacency[v].length;
+      if (deg === 0) continue;
+      const vertex = vertices[v];
+      if (deg === 1 && vertex.strokeCap) {
+        if (vertex.strokeCap !== 'NONE' && vertex.strokeCap !== 'ROUND' && vertex.strokeCap !== 'SQUARE') {
+          reject('vertex strokeCap');
+        }
+        if (vertex.strokeCap !== strokeCap) reject('vertex strokeCap');
+      }
+      if (deg >= 2 && vertex.strokeJoin && vertex.strokeJoin !== strokeJoin) reject('vertex strokeJoin');
+    }
+  }
+
+  const hasRoundedCorners = typeof node.cornerRadius !== 'number' || node.cornerRadius !== 0 ||
+    Boolean(node.cornerSmoothing) || vertices.some(v => Boolean(v.cornerRadius));
+
+  // 1-segment straight line without fill or effects -> native line (handles exact h=0 or w=0 pen lines)
+  if (allowLine && !hasPaint && hasStroke && segments.length === 1 && !hasRoundedCorners) {
     const seg = segments[0];
     const tStart = seg.tangentStart ?? zero;
     const tEnd = seg.tangentEnd ?? zero;
@@ -336,43 +368,43 @@ export function readVectorShape(
           kind: 'line',
           w: len,
           transform: [[dx / len, -dy / len, from.x], [dy / len, dx / len, from.y]],
+          ...(dropFill && { dropFill: true }),
         };
       }
     }
   }
 
-  // Check vertex stroke overrides ONLY where they actually apply
-  if (hasStroke) {
-    for (let v = 0; v < vertices.length; v++) {
-      const deg = adjacency[v].length;
-      if (deg === 0) continue;
-      const vertex = vertices[v];
-      if (deg === 1 && vertex.strokeCap && vertex.strokeCap !== strokeCap) reject('vertex strokeCap');
-      if (deg >= 2 && vertex.strokeJoin && vertex.strokeJoin !== strokeJoin) reject('vertex strokeJoin');
-    }
-  }
-
-  // Rounded vector / cornerSmoothing -> try fillGeometry when safe
-  const hasRoundedCorners = typeof node.cornerRadius !== 'number' || node.cornerRadius !== 0 ||
-    Boolean(node.cornerSmoothing) || vertices.some(v => Boolean(v.cornerRadius));
+  // Rounded vector / cornerSmoothing -> try fillGeometry ONLY when lossless
   if (hasRoundedCorners) {
-    const fg = (!hasStroke || (hasPaint && regions.length > 0)) ? readFillGeometryPaths(node, path) : undefined;
-    if (fg) return { kind: 'vector', vector: fg.vector, box: fg.box, closed: true };
+    let safeFillGeom = regions.length >= 1 && regions.every(r => regionMatchesNodeFill(r, node));
+    if (safeFillGeom && hasStroke) {
+      if (!hasPaint) {
+        safeFillGeom = false;
+      } else {
+        const counts = new Int32Array(segments.length);
+        for (const region of regions) {
+          for (const loop of region.loops) {
+            for (const segIdx of loop) {
+              if (segIdx < 0 || segIdx >= segments.length) { safeFillGeom = false; break; }
+              counts[segIdx]++;
+            }
+            if (!safeFillGeom) break;
+          }
+          if (!safeFillGeom) break;
+        }
+        if (safeFillGeom) {
+          for (let i = 0; i < counts.length; i++) {
+            if (counts[i] !== 1) { safeFillGeom = false; break; }
+          }
+        }
+      }
+    }
+    const fg = safeFillGeom ? readFillGeometryPaths(node, path) : undefined;
+    if (fg) return { kind: 'vector', vector: fg.vector, box: fg.box, closed: true, dropFill };
     reject('local corners or corner smoothing');
   }
 
-  // Open stroked vector with unused node.fills -> drop fill and export stroke cleanly
-  let dropFill = false;
-  if (hasPaint && regions.length === 0) {
-    if (hasStroke) {
-      hasPaint = false;
-      dropFill = true;
-    } else {
-      reject('paint without a single region');
-    }
-  }
-
-  const branchAllowed = strokeCap === 'NONE' || (strokeCap === 'ROUND' && strokeJoin === 'ROUND');
+  const branchAllowed = !hasDashPattern && strokeJoin === 'ROUND' && (strokeCap === 'NONE' || strokeCap === 'ROUND');
 
   if (regions.length >= 1 && hasPaint) {
     const allMatchNodeFill = regions.every(r => regionMatchesNodeFill(r, node));
@@ -477,6 +509,7 @@ export function readMixedCornersRect(
   if (node?.cornerSmoothing && node.cornerSmoothing > 0) {
     const fg = readFillGeometryPaths(node, path);
     if (fg) return fg;
+    throw new GateError('export.vector', path, 'corner smoothing without fillGeometry', node.name);
   }
   if (!radii.every(r => typeof r === 'number' && Number.isFinite(r) && r >= 0)) {
     throw new GateError('export.unsupported', path, 'invalid corner radii', node?.name);
@@ -595,8 +628,9 @@ function roundedPolygonCommands(points: [number, number][], radius: number): Com
     const dist = Math.min(radius / Math.tan(angle / 2), maxDist);
     const p1x = curr[0] + u1x * dist, p1y = curr[1] + u1y * dist;
     const p2x = curr[0] + u2x * dist, p2y = curr[1] + u2y * dist;
-    const cHandle = dist * (4 / 3) * (1 - Math.cos((Math.PI - angle) / 2)) / Math.sin((Math.PI - angle) / 2);
-    const k = Math.min(dist, Math.max(0, cHandle || dist * CIRCLE_K));
+    const effR = dist * Math.tan(angle / 2);
+    const cHandle = (4 / 3) * effR * Math.tan((Math.PI - angle) / 4);
+    const k = Math.min(dist, Math.max(0, cHandle));
     commands.push([commands.length === 0 ? 'M' : 'L', p1x, p1y]);
     commands.push(['C', p1x - u1x * k, p1y - u1y * k, p2x - u2x * k, p2y - u2y * k, p2x, p2y]);
   }
@@ -617,6 +651,9 @@ export function readParametricVector(node: PolygonNode | StarNode, path: string)
   if (cornerRadius > 0 || node.cornerSmoothing) {
     const fg = readFillGeometryPaths(node, path);
     if (fg) return { w: fg.box.w, h: fg.box.h, dx: fg.box.x, dy: fg.box.y, vector: fg.vector };
+    if (node.cornerSmoothing) {
+      throw new GateError('export.vector', path, 'corner smoothing without fillGeometry', node.name);
+    }
   }
   const points: [number, number][] = Array.from({ length: node.type === 'STAR' ? 2 * count : count }, (_, i) => {
     const theta = -Math.PI / 2 + i * Math.PI * (node.type === 'STAR' ? 1 : 2) / count;

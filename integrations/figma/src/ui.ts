@@ -223,6 +223,9 @@ const explanations: Record<string, string> = {
   'text.fixed-box': 'Файл сохранит текущие размеры текстового блока.',
   'text.decoration-skip-ink': 'В КАРТОЧНОЙ линия декорации может проходить поверх глифов.',
   'export.raster-fallback': 'Неподдерживаемый слой экспортирован как локальный растр (PNG) для сохранения внешнего вида.',
+  'export.fallback-budget': 'Слишком много слоёв требуют локальной растеризации (лимит 128). Разделите экспорт на меньшие части или упростите макет.',
+  'export.hidden-layer': 'Внутри контейнера есть скрытый слой. Удалите его или покажите перед экспортом.',
+  'export.stale-state': 'Содержимое слоя изменилось во время экспорта. Повторите экспорт.',
   'export.crop': 'Кадрирование использует скос, неравномерный или недопустимый масштаб.',
   'export.stroke': 'Используйте обводку по центру, базовый стык и поддерживаемый ритм штрихов.',
   'export.vector': 'Сеть контура использует неподдерживаемые области, узлы или обводку.',
@@ -331,6 +334,7 @@ const exportMode = element<HTMLSelectElement>('exportMode');
 const exportFrame = element<HTMLSelectElement>('exportFrame');
 const exportSeriesName = element<HTMLInputElement>('exportSeriesName');
 let selectedFrames: { id: string; name: string; width: number; height: number }[] | undefined;
+let pendingConsentToken: string | undefined;
 
 function exportFrames() {
   const frames = selectedFrames ?? [];
@@ -383,6 +387,7 @@ function setSelection(frames: typeof selectedFrames) {
     selectedFrames = currentOrder.map(id => frames.find(frame => frame.id === id)!);
   else {
     selectedFrames = frames;
+    pendingConsentToken = undefined;
     element('export-fallback').hidden = true;
     element('export-fallback-list').replaceChildren();
     element('export-fallback-summary').textContent = '';
@@ -554,6 +559,7 @@ const layerTypeNames: Record<string, string> = {
 
 function clearDownload() {
   readyFile = undefined;
+  pendingConsentToken = undefined;
   download.hidden = true;
   element('export-consent').hidden = true;
   element('export-consent').replaceChildren();
@@ -778,6 +784,7 @@ function receive(message: Event) {
   if (message.kind === 'export-fallback' && op.state === 'exporting' && op.scope === 'kartofx') {
     exchangeResult(op, message.metrics, message.hashes, 'FALLBACK_OFFERED');
     terminal(op, 'Требуется подтверждение локальной растеризации отдельных слоёв.', message.diagnostics, false);
+    pendingConsentToken = message.consentToken;
     showFallbackPrompt(message.candidates);
     return;
   } else if (message.kind === 'error') {
@@ -1001,21 +1008,25 @@ apply.addEventListener('click', () => {
   controls();
 });
 cancel.addEventListener('click', () => { if (current) requestCancel(current); });
-function startExport(format: 'kartofx' | 'png', allowRasterFallback = false) {
+function startExport(format: 'kartofx' | 'png', fallbackConsent?: string) {
   if (current || !connected) return;
   const op = begin(format, 'exporting');
+  setStatus('Подготовка экспорта…');
   const series = format === 'kartofx' && (selectedFrames?.length ?? 0) > 1 && exportMode.value === 'series';
   send(op, { kind: 'export', format,
     frameIds: format === 'kartofx' && selectedFrames ? exportFrames().map(frame => frame.id) : undefined,
     series: format === 'kartofx' ? series : undefined,
     name: series ? exportSeriesName.value.trim() || undefined : undefined,
-    allowRasterFallback: format === 'kartofx' && allowRasterFallback ? true : undefined,
+    fallbackConsent: format === 'kartofx' ? fallbackConsent : undefined,
   });
   watchdog(op, PREFLIGHT_MS);
 }
 exportButton.addEventListener('click', () => startExport('kartofx'));
 png.addEventListener('click', () => startExport('png'));
-element('export-fallback-confirm').addEventListener('click', () => startExport('kartofx', true));
+element('export-fallback-confirm').addEventListener('click', () => {
+  const token = pendingConsentToken;
+  if (token) startExport('kartofx', token);
+});
 element('export-fallback-decline').addEventListener('click', () => {
   clearDownload();
   setStatus('Экспорт отменён. Измените указанные слои в Figma или повторите попытку.');

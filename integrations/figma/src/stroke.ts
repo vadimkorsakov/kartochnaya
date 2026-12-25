@@ -8,7 +8,7 @@ export function readStroke(node: GeometryMixin, outline: Solid, path: string, of
   const reject = (part: string): never => { throw new GateError('export.stroke', path, part); };
   if ((!offsetContainer && strokeAlign !== 'CENTER') || typeof strokeWeight !== 'number') return reject('placement or nonuniform width');
   if (strokeJoin !== 'MITER' && strokeJoin !== 'ROUND' && strokeJoin !== 'BEVEL') return reject('join');
-  const cap = (closedShape && !dashPattern.length && strokeCap !== 'NONE' && strokeCap !== 'ROUND' && strokeCap !== 'SQUARE')
+  const cap = (closedShape && !dashPattern.length && (typeof strokeCap === 'symbol' || (strokeCap !== 'NONE' && strokeCap !== 'ROUND' && strokeCap !== 'SQUARE')))
     ? 'NONE' : strokeCap;
   if (cap !== 'NONE' && cap !== 'ROUND' && cap !== 'SQUARE') return reject('cap or arrowhead');
   const spec = {

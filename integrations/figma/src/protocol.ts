@@ -66,6 +66,7 @@ const diagnostic = object({
   code, path: length(512), detail: optional(length(320)), layerName: optional(length(320)),
 });
 const fallbackCandidate = object({
+  nodeId: length(200, 1),
   path: length(512), layerName: length(320), layerType: length(40, 1),
   code, detail: optional(length(320)), losesTextEditability: equal(true, false),
 });
@@ -115,7 +116,7 @@ const commands = [
     message('sha-benchmark', { size: equal(...SHA_BENCHMARK_SIZES) }),
   ] : []),
   message('export', { format: equal('kartofx', 'png'), frameIds: optional(array(length(200, 1), 64)),
-    series: optional(equal(true, false)), name: optional(length(200)), allowRasterFallback: optional(equal(true, false)) }),
+    series: optional(equal(true, false)), name: optional(length(200)), fallbackConsent: optional(hash) }),
   message('raster-pull', { offset: position }),
   message('raster-result', { size: assetSize, sha: hash }),
   message('raster-chunk', { offset: position, bytes }),
@@ -205,6 +206,7 @@ const events = [
   message('probe-data', { offset: position, bytes: probeBytes }),
   message('done', { count: counter, diagnostics: array(diagnostic, 224), metrics: array(metric, 16), hashes }),
   message('export-fallback', {
+    consentToken: hash,
     candidates: array(fallbackCandidate, 128),
     diagnostics: array(diagnostic, 224),
     metrics: array(metric, 16),

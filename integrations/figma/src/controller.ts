@@ -34,7 +34,8 @@ const wireText = (value: string | undefined, limit: number) =>
 const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detail, layerName }) => ({
   code, path: wireText(path, 512) ?? '', detail: wireText(detail, 320), layerName: wireText(layerName, 320),
 }));
-const wireCandidates = (candidates: RasterFallbackCandidate[]) => candidates.slice(0, 128).map(c => ({
+const wireCandidates = (candidates: RasterFallbackCandidate[]) => candidates.map(c => ({
+  nodeId: wireText(c.nodeId, 200) ?? '',
   path: wireText(c.path, 512) ?? '',
   layerName: wireText(c.layerName, 320) ?? '',
   layerType: wireText(c.layerType, 40) ?? 'LAYER',
@@ -68,6 +69,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     post({ kind: 'window-size', ...size }, 0, seq);
   };
   let session = '', lastRequest = 0, active: Operation | undefined, closed = false;
+  let pendingFallback: { context: string; frameIdsKey: string; series: boolean; consentToken: string } | undefined;
   const post = (body: EventBody, request: number, seq: number) => {
     if (!closed) api.ui.postMessage({ ...body, v: VERSION, session, request, seq });
   };
@@ -96,16 +98,20 @@ export function controller(api: PluginAPI, dev: boolean) {
     Omit<Extract<EventBody, { kind: 'done' }>, 'metrics' | 'hashes'> |
     Omit<Extract<EventBody, { kind: 'batch-summary' }>, 'metrics' | 'hashes'>;
   const finish = (op: Operation, body: Completion) => terminate(op, { ...body, ...measurements(op) } as EventBody);
-  const fail = (op: Operation, error: unknown, allowRasterFallback = false) => {
-    if (!op.cancelReason && !allowRasterFallback && error instanceof ExportBlocked &&
-        !error.hasHardBlockers && error.fallbackCandidates.length > 0) {
+  const fail = (op: Operation, error: unknown, offerMeta?: { context: string; frameIdsKey: string; series: boolean }) => {
+    if (!op.cancelReason && offerMeta && error instanceof ExportBlocked &&
+        !error.hasHardBlockers && error.fallbackCandidates.length > 0 &&
+        error.fallbackCandidates.length <= 128 && error.consentToken) {
+      pendingFallback = { ...offerMeta, consentToken: error.consentToken };
       finish(op, {
         kind: 'export-fallback',
+        consentToken: error.consentToken,
         candidates: wireCandidates(error.fallbackCandidates),
         diagnostics: wire(error.diagnostics),
       });
       return;
     }
+    pendingFallback = undefined;
     finish(op, {
       kind: 'error', diagnostics: wire(op.cancelReason ? [asDiagnostic(new GateError(op.cancelReason))] :
         error instanceof ExportBlocked ? error.diagnostics : [asDiagnostic(error)]),
@@ -128,11 +134,11 @@ export function controller(api: PluginAPI, dev: boolean) {
     checkpoint(op.signal);
     if (!current(op)) throw new GateError('operation.context');
   };
-  const process = async (op: Operation, run: () => Promise<void>, timeout = PREFLIGHT_MS, allowRasterFallback = false) => {
+  const process = async (op: Operation, run: () => Promise<void>, timeout = PREFLIGHT_MS, offerMeta?: { context: string; frameIdsKey: string; series: boolean }) => {
     op.running = true;
     timer(op, timeout);
     try { await run(); }
-    catch (error) { fail(op, error, allowRasterFallback); }
+    catch (error) { fail(op, error, offerMeta); }
     finally { op.running = false; }
   };
   const review = async (op: Operation, plan: Plan, mappings: Mapping[]) => {
@@ -196,7 +202,18 @@ export function controller(api: PluginAPI, dev: boolean) {
       throw new GateError('dev.disabled');
     }
     const selection = [...api.currentPage.selection];
-    const allowFallback = message.kind === 'export' && Boolean(message.allowRasterFallback);
+    let offerMeta: { context: string; frameIdsKey: string; series: boolean } | undefined;
+    if (message.kind === 'export' && message.format === 'kartofx') {
+      const frameIdsKey = (message.frameIds ?? selection.map(f => f.id)).join(',');
+      offerMeta = { context: op.context, frameIdsKey, series: Boolean(message.series) };
+    }
+    const matchedConsent = (offerMeta && message.kind === 'export' && message.fallbackConsent && pendingFallback &&
+      pendingFallback.context === offerMeta.context &&
+      pendingFallback.frameIdsKey === offerMeta.frameIdsKey &&
+      pendingFallback.series === offerMeta.series &&
+      pendingFallback.consentToken === message.fallbackConsent)
+      ? pendingFallback.consentToken : undefined;
+    pendingFallback = undefined;
     void process(op, async () => {
       progress(op, 'exporting', 0, 1);
       if (message.kind === 'inspect') {
@@ -219,7 +236,7 @@ export function controller(api: PluginAPI, dev: boolean) {
         const frames = chooseFrames(api.currentPage, selection, message.frameIds);
         const result = await exportPackage(api, frames, op.signal, op.hashStats, {
           series: message.series, name: message.name,
-          rasterFallback: allowFallback ? 'apply' : 'off',
+          rasterFallback: matchedConsent ? { approvedFingerprint: matchedConsent } : 'off',
           normalizeRaster: async (source, maximum) => {
             demandContext(op);
             const transfer = new RasterTransfer(source, maximum, body => emit(op, body));
@@ -238,7 +255,7 @@ export function controller(api: PluginAPI, dev: boolean) {
         ];
         sending(op, result.bytes, 'kartofx', undefined, result.fileName);
       }
-    }, PREFLIGHT_MS, allowFallback);
+    }, PREFLIGHT_MS, offerMeta);
   }
 
   function handle(raw: unknown) {
@@ -475,6 +492,7 @@ export function controller(api: PluginAPI, dev: boolean) {
   }
 
   function changed() {
+    pendingFallback = undefined;
     if (active && !current(active)) cancel(active, 'operation.context');
     if (session) post({ kind: 'context', frames: previewFrames(api.currentPage) }, 0, 0);
   }
@@ -483,6 +501,7 @@ export function controller(api: PluginAPI, dev: boolean) {
   api.on('close', () => {
     storeSize();
     closed = true;
+    pendingFallback = undefined;
     if (!active) return;
     active.signal.aborted = true;
     active.raster?.abort('operation.cancelled');

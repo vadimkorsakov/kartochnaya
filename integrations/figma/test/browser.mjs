@@ -409,6 +409,9 @@ async function verifyExchange(page, errors) {
   await verifyNativePhotos(page, ui, wait);
   scenarios.push('native photo posters preserve original codecs, normalize independent resources and preserve editable hierarchy');
 
+  await verifyRasterFallbackConsent(page, ui, wait);
+  scenarios.push('explicit local raster fallback consent: offer, decline, confirm, warning in archive, and hard blocker refusal');
+
   await page.evaluate(() => {
     const text = host.nodes.find(node => node.type === 'TEXT' && !node.removed);
     text.characters += '\nЛиния\u2028👩‍🚀';
@@ -581,4 +584,104 @@ async function verifyNativePhotos(page, ui, wait) {
   const output = new URL('../../../test-results/figma-round-trip-evidence/', import.meta.url);
   await mkdir(output, { recursive: true });
   await writeFile(new URL('native-photo-posters.kartofx', output), packet);
+}
+
+async function verifyRasterFallbackConsent(page, ui, wait) {
+  const samplePng = [...contents.get('/sample.png')];
+  await page.evaluate(pngBytes => {
+    const frame = host.api.createFrame();
+    frame.name = 'Концерт C8.2';
+    frame.resize(400, 300);
+    frame.fills = [{ type: 'SOLID', color: { r: 0.1, g: 0.1, b: 0.15 }, opacity: 1 }];
+    const text = host.api.createText();
+    text.name = 'Заголовок';
+    text.fontName = { family: 'Inter', style: 'Regular' };
+    text.characters = 'LIVE 2026';
+    text.textAutoResize = 'NONE';
+    text.resize(260, 48);
+    text.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 }, opacity: 1 }];
+    frame.appendChild(text);
+
+    const angular = host.api.createRectangle();
+    angular.name = 'Пикча';
+    angular.resize(160, 120);
+    angular.x = 20;
+    angular.y = 80;
+    angular.fills = [{
+      type: 'GRADIENT_ANGULAR', opacity: 1,
+      gradientTransform: [[1, 0, 0], [0, 1, 0]],
+      gradientStops: [
+        { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+        { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+      ],
+    }];
+    window.fallbackExportCalls = 0;
+    angular.exportAsync = async () => { window.fallbackExportCalls++; return Uint8Array.from(pngBytes); };
+    frame.appendChild(angular);
+    host.select([frame]);
+  }, samplePng);
+
+  // 1) Initial export MUST offer fallback without rasterizing
+  await ui.locator('#exportFrames').filter({ hasText: 'Концерт C8.2' }).waitFor();
+  await ui.locator('#export').click();
+  await wait('Требуется подтверждение локальной растеризации');
+  assert.ok(await ui.locator('#export-fallback').isVisible());
+  assert.match(await ui.locator('#export-fallback-list').textContent(), /Пикча/);
+  assert.ok(await ui.locator('#download').isHidden());
+  assert.equal(await page.evaluate(() => window.fallbackExportCalls), 0);
+
+  // 2) Switching selection clears stale fallback prompt
+  await page.evaluate(() => {
+    window.savedC82Frame = host.api.currentPage.selection[0];
+    host.select([]);
+  });
+  await ui.locator('#exportSelectionHelp').waitFor({ state: 'visible' });
+  assert.ok(await ui.locator('#export-fallback').isHidden());
+  await page.evaluate(() => host.select([window.savedC82Frame]));
+  await ui.locator('#exportFrames').filter({ hasText: 'Концерт C8.2' }).waitFor();
+
+  // 3) Declining cancels cleanly with zero rasterization
+  await ui.locator('#export').click();
+  await wait('Требуется подтверждение локальной растеризации');
+  await ui.locator('#export-fallback-decline').click();
+  await wait('Экспорт отменён');
+  assert.ok(await ui.locator('#export-fallback').isHidden());
+  assert.ok(await ui.locator('#download').isHidden());
+  assert.equal(await page.evaluate(() => window.fallbackExportCalls), 0);
+
+  // 4) Re-export and explicitly confirm -> downloads .kartofx with export.raster-fallback warning and native text
+  await ui.locator('#export').click();
+  await wait('Требуется подтверждение локальной растеризации');
+  await ui.locator('#export-fallback-confirm').click();
+  await wait('Файл готов');
+  assert.equal(await page.evaluate(() => window.fallbackExportCalls), 1);
+  assert.ok(await ui.locator('#export-fallback').isHidden());
+  const dlPromise = page.waitForEvent('download');
+  await ui.locator('#download').click();
+  const dlBytes = await readFile(await (await dlPromise).path());
+  const decoded = decodeExchange(new Uint8Array(dlBytes)).value;
+  assert.equal(decoded.documents[0].slides[0].nodes.length, 2);
+  assert.equal(decoded.documents[0].slides[0].nodes[0].kind, 'text');
+  assert.equal(decoded.documents[0].slides[0].nodes[0].text.value, 'LIVE 2026');
+  assert.equal(decoded.documents[0].slides[0].nodes[1].kind, 'rect');
+  assert.equal(decoded.documents[0].slides[0].nodes[1].name, 'Пикча');
+  assert.ok(decoded.diagnostics.some(d => d.code === 'export.raster-fallback'));
+
+  // 5) Hard blocker (blendMode MULTIPLY) must NOT show fallback UI
+  await page.evaluate(() => {
+    const frame = host.api.createFrame();
+    frame.name = 'Блокер';
+    frame.resize(200, 200);
+    const bad = host.api.createRectangle();
+    bad.name = 'Умножение';
+    bad.blendMode = 'MULTIPLY';
+    bad.fills = [{ type: 'SOLID', color: { r: 1, g: 0, b: 0 }, opacity: 1 }];
+    frame.appendChild(bad);
+    host.select([frame]);
+  });
+  await ui.locator('#exportFrames').filter({ hasText: 'Блокер' }).waitFor();
+  await ui.locator('#export').click();
+  await ui.locator('#status[data-error]').waitFor();
+  assert.ok(await ui.locator('#export-fallback').isHidden());
+  assert.ok(await ui.locator('#download').isHidden());
 }

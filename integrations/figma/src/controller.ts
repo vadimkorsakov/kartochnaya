@@ -10,7 +10,7 @@ import { applyImport } from './import.ts';
 import { inspectText } from './qa-text.ts';
 import { runShaBenchmark } from './qa-sha.ts';
 import { RasterTransfer } from './raster-transport.ts';
-import { ExportBlocked, exportPackage, exportPng } from './export.ts';
+import { ExportBlocked, exportPackage, exportPng, type RasterFallbackCandidate } from './export.ts';
 import { contextKey, planImport, type Plan } from './preflight.ts';
 import {
   CHUNK, command, IDLE_MS, nextChunk, PREFLIGHT_MS, PROBE_SIZES, SHA_BENCHMARK_TIMEOUT_MS, sha256Hex, Transfer, VERSION,
@@ -33,6 +33,14 @@ const wireText = (value: string | undefined, limit: number) =>
   value?.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, '');
 const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detail, layerName }) => ({
   code, path: wireText(path, 512) ?? '', detail: wireText(detail, 320), layerName: wireText(layerName, 320),
+}));
+const wireCandidates = (candidates: RasterFallbackCandidate[]) => candidates.slice(0, 128).map(c => ({
+  path: wireText(c.path, 512) ?? '',
+  layerName: wireText(c.layerName, 320) ?? '',
+  layerType: wireText(c.layerType, 40) ?? 'LAYER',
+  code: c.code,
+  detail: wireText(c.detail, 320),
+  losesTextEditability: c.losesTextEditability,
 }));
 
 export function controller(api: PluginAPI, dev: boolean) {
@@ -84,13 +92,25 @@ export function controller(api: PluginAPI, dev: boolean) {
     emit(op, body);
   };
   type Completion = Omit<Extract<EventBody, { kind: 'error' }>, 'metrics' | 'hashes'> |
+    Omit<Extract<EventBody, { kind: 'export-fallback' }>, 'metrics' | 'hashes'> |
     Omit<Extract<EventBody, { kind: 'done' }>, 'metrics' | 'hashes'> |
     Omit<Extract<EventBody, { kind: 'batch-summary' }>, 'metrics' | 'hashes'>;
   const finish = (op: Operation, body: Completion) => terminate(op, { ...body, ...measurements(op) } as EventBody);
-  const fail = (op: Operation, error: unknown) => finish(op, {
-    kind: 'error', diagnostics: wire(op.cancelReason ? [asDiagnostic(new GateError(op.cancelReason))] :
-      error instanceof ExportBlocked ? error.diagnostics : [asDiagnostic(error)]),
-  });
+  const fail = (op: Operation, error: unknown, allowRasterFallback = false) => {
+    if (!op.cancelReason && !allowRasterFallback && error instanceof ExportBlocked &&
+        !error.hasHardBlockers && error.fallbackCandidates.length > 0) {
+      finish(op, {
+        kind: 'export-fallback',
+        candidates: wireCandidates(error.fallbackCandidates),
+        diagnostics: wire(error.diagnostics),
+      });
+      return;
+    }
+    finish(op, {
+      kind: 'error', diagnostics: wire(op.cancelReason ? [asDiagnostic(new GateError(op.cancelReason))] :
+        error instanceof ExportBlocked ? error.diagnostics : [asDiagnostic(error)]),
+    });
+  };
   const cancel = (op: Operation, reason: string) => {
     if (op.state === 'applying') return;
     op.cancelReason = reason;
@@ -108,11 +128,11 @@ export function controller(api: PluginAPI, dev: boolean) {
     checkpoint(op.signal);
     if (!current(op)) throw new GateError('operation.context');
   };
-  const process = async (op: Operation, run: () => Promise<void>, timeout = PREFLIGHT_MS) => {
+  const process = async (op: Operation, run: () => Promise<void>, timeout = PREFLIGHT_MS, allowRasterFallback = false) => {
     op.running = true;
     timer(op, timeout);
     try { await run(); }
-    catch (error) { fail(op, error); }
+    catch (error) { fail(op, error, allowRasterFallback); }
     finally { op.running = false; }
   };
   const review = async (op: Operation, plan: Plan, mappings: Mapping[]) => {
@@ -176,6 +196,7 @@ export function controller(api: PluginAPI, dev: boolean) {
       throw new GateError('dev.disabled');
     }
     const selection = [...api.currentPage.selection];
+    const allowFallback = message.kind === 'export' && Boolean(message.allowRasterFallback);
     void process(op, async () => {
       progress(op, 'exporting', 0, 1);
       if (message.kind === 'inspect') {
@@ -198,6 +219,7 @@ export function controller(api: PluginAPI, dev: boolean) {
         const frames = chooseFrames(api.currentPage, selection, message.frameIds);
         const result = await exportPackage(api, frames, op.signal, op.hashStats, {
           series: message.series, name: message.name,
+          rasterFallback: allowFallback ? 'apply' : 'off',
           normalizeRaster: async (source, maximum) => {
             demandContext(op);
             const transfer = new RasterTransfer(source, maximum, body => emit(op, body));
@@ -216,7 +238,7 @@ export function controller(api: PluginAPI, dev: boolean) {
         ];
         sending(op, result.bytes, 'kartofx', undefined, result.fileName);
       }
-    });
+    }, PREFLIGHT_MS, allowFallback);
   }
 
   function handle(raw: unknown) {

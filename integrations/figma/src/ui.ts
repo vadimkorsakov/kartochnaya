@@ -222,6 +222,7 @@ const explanations: Record<string, string> = {
   'text.recovery-budget': 'Часть настроек текста превышает лимит восстановления. Нативный текст доступен.',
   'text.fixed-box': 'Файл сохранит текущие размеры текстового блока.',
   'text.decoration-skip-ink': 'В КАРТОЧНОЙ линия декорации может проходить поверх глифов.',
+  'export.raster-fallback': 'Неподдерживаемый слой экспортирован как локальный растр (PNG) для сохранения внешнего вида.',
   'export.crop': 'Кадрирование использует скос, неравномерный или недопустимый масштаб.',
   'export.stroke': 'Используйте обводку по центру, базовый стык и поддерживаемый ритм штрихов.',
   'export.vector': 'Сеть контура использует неподдерживаемые области, узлы или обводку.',
@@ -377,9 +378,15 @@ function showSelection() {
 function setSelection(frames: typeof selectedFrames) {
   const last = exportFrame.value;
   const currentOrder = selectedFrames?.map(frame => frame.id);
-  if (frames && currentOrder?.length === frames.length && currentOrder.every(id => frames.some(frame => frame.id === id)))
+  const sameSelection = Boolean(frames && currentOrder?.length === frames.length && currentOrder.every(id => frames.some(frame => frame.id === id)));
+  if (sameSelection && frames && currentOrder)
     selectedFrames = currentOrder.map(id => frames.find(frame => frame.id === id)!);
-  else selectedFrames = frames;
+  else {
+    selectedFrames = frames;
+    element('export-fallback').hidden = true;
+    element('export-fallback-list').replaceChildren();
+    element('export-fallback-summary').textContent = '';
+  }
   exportFrame.replaceChildren(...(frames ?? []).map(({ id, name }) => {
     const option = node('option', name || 'Без названия');
     option.value = id;
@@ -539,11 +546,44 @@ function exchangeResult(op: Operation, metrics: Metric[], hashes: HashSample[] |
   renderPerformanceReport();
 }
 
+const layerTypeNames: Record<string, string> = {
+  RECTANGLE: 'прямоугольник', ELLIPSE: 'эллипс', VECTOR: 'вектор', LINE: 'линия',
+  POLYGON: 'многоугольник', STAR: 'звезда', BOOLEAN_OPERATION: 'булева форма',
+  TEXT: 'текст', GROUP: 'группа', FRAME: 'фрейм', COMPONENT: 'компонент', INSTANCE: 'инстанс',
+};
+
 function clearDownload() {
   readyFile = undefined;
   download.hidden = true;
   element('export-consent').hidden = true;
   element('export-consent').replaceChildren();
+  element('export-fallback').hidden = true;
+  element('export-fallback-list').replaceChildren();
+  element('export-fallback-summary').textContent = '';
+}
+
+function showFallbackPrompt(candidates: Extract<Event, { kind: 'export-fallback' }>['candidates']) {
+  const box = element('export-fallback');
+  const summary = element('export-fallback-summary');
+  const list = element('export-fallback-list');
+  summary.textContent = candidates.length === 1
+    ? '1 слой нельзя точно перенести как редактируемый объект. Его можно временно заменить растровой копией (PNG) только на месте этого слоя:'
+    : `${candidates.length} сл. нельзя точно перенести как редактируемые объекты. Их можно заменить локальными растровыми копиями (PNG):`;
+  list.replaceChildren(...candidates.map(c => {
+    const li = node('li');
+    const typeLabel = layerTypeNames[c.layerType] ?? c.layerType.toLowerCase();
+    const reason = c.code === 'export.unsupported' ? unsupportedReason(c.path, c.detail) : (explanations[c.code] ?? c.code);
+    li.append(node('strong', `«${c.layerName}» (${typeLabel})`));
+    li.append(' — ' + reason);
+    if (c.losesTextEditability) {
+      const warn = node('span', ' · утратит редактируемость текста');
+      warn.className = 'fallback-loss';
+      li.append(warn);
+    }
+    return li;
+  }));
+  box.hidden = false;
+  element<HTMLButtonElement>('export-fallback-confirm').focus();
 }
 
 function terminal(op: Operation, message: string, diagnostics: Diagnostic[] = [], error = false) {
@@ -735,7 +775,12 @@ function receive(message: Event) {
     return;
   }
   op.inSeq++;
-  if (message.kind === 'error') {
+  if (message.kind === 'export-fallback' && op.state === 'exporting' && op.scope === 'kartofx') {
+    exchangeResult(op, message.metrics, message.hashes, 'FALLBACK_OFFERED');
+    terminal(op, 'Требуется подтверждение локальной растеризации отдельных слоёв.', message.diagnostics, false);
+    showFallbackPrompt(message.candidates);
+    return;
+  } else if (message.kind === 'error') {
     const code = message.diagnostics[0]?.code;
     exchangeResult(op, message.metrics, message.hashes, code ?? 'Ошибка');
     const cancelled = code === 'operation.cancelled';
@@ -744,7 +789,7 @@ function receive(message: Event) {
   }
   if (op.state === 'cancel-pending') {
     // A terminal success can already be in flight when the UI sends cancel.
-    if (message.kind === 'done' || message.kind === 'inspection' || message.kind === 'sha-benchmark-result') {
+    if (message.kind === 'done' || message.kind === 'export-fallback' || message.kind === 'inspection' || message.kind === 'sha-benchmark-result') {
       terminal(op, 'Операция отменена.');
     }
     return;
@@ -956,7 +1001,7 @@ apply.addEventListener('click', () => {
   controls();
 });
 cancel.addEventListener('click', () => { if (current) requestCancel(current); });
-function startExport(format: 'kartofx' | 'png') {
+function startExport(format: 'kartofx' | 'png', allowRasterFallback = false) {
   if (current || !connected) return;
   const op = begin(format, 'exporting');
   const series = format === 'kartofx' && (selectedFrames?.length ?? 0) > 1 && exportMode.value === 'series';
@@ -964,11 +1009,18 @@ function startExport(format: 'kartofx' | 'png') {
     frameIds: format === 'kartofx' && selectedFrames ? exportFrames().map(frame => frame.id) : undefined,
     series: format === 'kartofx' ? series : undefined,
     name: series ? exportSeriesName.value.trim() || undefined : undefined,
+    allowRasterFallback: format === 'kartofx' && allowRasterFallback ? true : undefined,
   });
   watchdog(op, PREFLIGHT_MS);
 }
 exportButton.addEventListener('click', () => startExport('kartofx'));
 png.addEventListener('click', () => startExport('png'));
+element('export-fallback-confirm').addEventListener('click', () => startExport('kartofx', true));
+element('export-fallback-decline').addEventListener('click', () => {
+  clearDownload();
+  setStatus('Экспорт отменён. Измените указанные слои в Figma или повторите попытку.');
+  controls();
+});
 download.addEventListener('click', () => {
   if (!readyFile || download.disabled) return;
   const url = URL.createObjectURL(readyFile.blob);

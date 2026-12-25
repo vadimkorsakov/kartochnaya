@@ -22,11 +22,12 @@ export function cropFields(matrix, w, h, asset) {
   // Normalize into screenshot pixels per source pixel before comparing axes.
   const u = a * w / asset.width, v = c * h / asset.width;
   const p = b * w / asset.height, q = d * h / asset.height;
-  const scale = Math.hypot(u, v), vertical = Math.hypot(p, q);
+  const horizontal = Math.hypot(u, v), vertical = Math.hypot(p, q);
+  const scale = (horizontal + vertical) / 2;
   const zoom = scale / coverScale(w, h, asset);
-  const tolerance = 2e-6;
-  if (!Number.isFinite(zoom) || zoom < minimumZoom * (1 - tolerance) || zoom > maximumZoom * (1 + tolerance) ||
-      Math.abs(scale - vertical) > tolerance * scale || Math.abs(u * p + v * q) > tolerance * scale ** 2) return;
+  const tolerance = 1e-3;
+  if (!Number.isFinite(zoom) || scale <= 0 || zoom < minimumZoom * (1 - tolerance) || zoom > maximumZoom * (1 + tolerance) ||
+      Math.abs(horizontal - vertical) > tolerance * scale || Math.abs(u * p + v * q) > tolerance * scale ** 2) return;
   return {
     cropX: (x + (a + b) / 2 - .5) * 100,
     cropY: (y + (c + d) / 2 - .5) * 100,

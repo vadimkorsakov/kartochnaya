@@ -65,6 +65,11 @@ const missing = object({ face: font, reason: equal('family', 'style', 'load') })
 const diagnostic = object({
   code, path: length(512), detail: optional(length(320)), layerName: optional(length(320)),
 });
+const fallbackCandidate = object({
+  path: length(512), layerName: length(320), layerType: length(40, 1),
+  code, detail: optional(length(320)), losesTextEditability: equal(true, false),
+});
+export type FallbackCandidate = Type<typeof fallbackCandidate>;
 const summary = object({
   documents: array(object({ name: length(400), slides: array(object({
     name: length(400), width: integer(1, 8192), height: integer(1, 8192),
@@ -110,7 +115,7 @@ const commands = [
     message('sha-benchmark', { size: equal(...SHA_BENCHMARK_SIZES) }),
   ] : []),
   message('export', { format: equal('kartofx', 'png'), frameIds: optional(array(length(200, 1), 64)),
-    series: optional(equal(true, false)), name: optional(length(200)) }),
+    series: optional(equal(true, false)), name: optional(length(200)), allowRasterFallback: optional(equal(true, false)) }),
   message('raster-pull', { offset: position }),
   message('raster-result', { size: assetSize, sha: hash }),
   message('raster-chunk', { offset: position, bytes }),
@@ -199,6 +204,12 @@ const events = [
   message('data', { offset: position, bytes }),
   message('probe-data', { offset: position, bytes: probeBytes }),
   message('done', { count: counter, diagnostics: array(diagnostic, 224), metrics: array(metric, 16), hashes }),
+  message('export-fallback', {
+    candidates: array(fallbackCandidate, 128),
+    diagnostics: array(diagnostic, 224),
+    metrics: array(metric, 16),
+    hashes,
+  }),
   message('error', { diagnostics: array(diagnostic, 224), metrics: array(metric, 16), hashes }),
   message('batch-preview', {
     binding: object({

@@ -58,6 +58,7 @@ export const CALENDAR_LAYOUT_CONSTANTS = Object.freeze({
   COLLISION_CLEARANCE: 64,
   MAX_CONTINUATION_PARTS: 64,
   MAX_SEARCH_STEPS: 512,
+  MAX_GROUP_WORK: 20_000,
 });
 
 export type CanvasBounds = {
@@ -268,15 +269,16 @@ export function formatCalendarSectionName(label: string): string {
 
 export function remainingDayGroupSizes(
   entries: readonly {
+    item?: { reason: string };
     calendar?: { undated: boolean; dayKey: string | null };
     doc: { isSeries: boolean; slides: readonly Size[] };
   }[],
   index: number,
 ): Size[] | undefined {
   const calendar = entries[index].calendar;
-  if (!calendar || calendar.undated) return undefined;
+  if (!calendar || calendar.undated || entries[index].item?.reason === 'incomplete-retry') return undefined;
   return entries.slice(index)
-    .filter(entry => entry.calendar?.dayKey === calendar.dayKey)
+    .filter(entry => entry.calendar?.dayKey === calendar.dayKey && entry.item?.reason !== 'incomplete-retry')
     .map(({ doc }) => {
       if (doc.isSeries || doc.slides.length > 1) {
         const layout = computeSeriesLayout(doc.slides);
@@ -330,9 +332,11 @@ export function findDayCardSlot(
     minW?: number;
     minH?: number;
     maxRowWidth?: number;
+    charge?: Charge;
   } = {},
 ): { localX: number; localY: number; containerWidth: number; containerHeight: number } {
   const C = CALENDAR_LAYOUT_CONSTANTS;
+  const charge = options.charge;
   const padX = options.padX ?? C.DAY_PAD_X;
   const topPad = options.topPad ?? C.DAY_TOP_PAD;
   const bottomPad = options.bottomPad ?? C.DAY_BOTTOM_PAD;
@@ -343,6 +347,7 @@ export function findDayCardSlot(
   const maxRowWidth = Math.max(itemSize.width, options.maxRowWidth ?? C.DAY_MAX_ROW_WIDTH);
 
   if (!existingLocalChildren.length) {
+    charge?.();
     return {
       localX: padX,
       localY: topPad,
@@ -355,6 +360,7 @@ export function findDayCardSlot(
   let maxBottom = 0;
   let maxRight = 0;
   for (const r of existingLocalChildren) {
+    charge?.();
     candidateYs.add(Math.max(topPad, Math.round(r.y)));
     candidateYs.add(Math.round(r.y + r.height + gapY));
     if (r.y + r.height > maxBottom) maxBottom = r.y + r.height;
@@ -367,15 +373,20 @@ export function findDayCardSlot(
   for (const y of sortedYs) {
     const candidateXs = new Set<number>([padX]);
     for (const r of existingLocalChildren) {
+      charge?.();
       if (r.y < y + itemSize.height + gapY && r.y + r.height + gapY > y) {
         candidateXs.add(Math.round(r.x + r.width + gapX));
       }
     }
     const sortedXs = [...candidateXs].sort((a, b) => a - b);
     for (const x of sortedXs) {
+      charge?.();
       if (x > padX && x + itemSize.width > rowRightLimit) continue;
       const probe: Rect = { x, y, width: itemSize.width, height: itemSize.height };
-      if (!existingLocalChildren.some(child => rectsIntersect(probe, child, clearance))) {
+      if (!existingLocalChildren.some(child => {
+        charge?.();
+        return rectsIntersect(probe, child, clearance);
+      })) {
         return {
           localX: x,
           localY: y,
@@ -481,12 +492,14 @@ export function findSafePageRect(
     chronologyMonths?: readonly CalendarMonthCandidate[];
     targetSortKey?: string;
     preferSameBandChronology?: boolean;
+    charge?: Charge;
   },
 ): { rect: Rect | null; steps: number } {
   const C = CALENDAR_LAYOUT_CONSTANTS;
   const bounds = options.bounds ?? DEFAULT_SAFE_CANVAS_BOUNDS;
   const clearance = options.clearance ?? C.COLLISION_CLEARANCE;
   const maxSteps = options.maxSteps ?? C.MAX_SEARCH_STEPS;
+  const charge = options.charge;
   const chronoMonths = options.chronologyMonths;
   const targetSortKey = options.targetSortKey;
 
@@ -512,10 +525,12 @@ export function findSafePageRect(
     steps++;
     const candidate: Rect = { x, y, width: desiredSize.width, height: desiredSize.height };
     if (!isRectWithinSafeCanvas(candidate, bounds)) return null;
+    if (enforceOrder) charge?.(chronoMonths?.length ?? 0);
     if (enforceOrder && chronoMonths && targetSortKey && !respectsMonthBandOrder(candidate, chronoMonths, targetSortKey)) {
       return null;
     }
     for (const obstacle of allPageRects) {
+      charge?.();
       if (isFiniteObstacleRect(obstacle) && rectsIntersect(candidate, obstacle, clearance)) {
         return null;
       }
@@ -523,6 +538,7 @@ export function findSafePageRect(
     return candidate;
   };
 
+  charge?.(3 * allPageRects.length);
   // Compute deterministic Y bands
   const maxBottom = allPageRects.reduce(
     (m, r) => (isFiniteObstacleRect(r) ? Math.max(m, r.y + r.height) : m),
@@ -569,6 +585,7 @@ export function findSafePageRect(
   const searchPass = (enforceOrder: boolean): Rect | null => {
     for (const y of uniqueYs) {
       if (steps >= maxSteps) break;
+      charge?.(1 + allPageRects.length + (enforceOrder ? chronoMonths?.length ?? 0 : 0));
       const bandLimits = enforceOrder && chronoMonths && targetSortKey
         ? monthBandBounds(chronoMonths, targetSortKey, y, desiredSize.height, C.MONTH_GAP_X)
         : null;
@@ -590,6 +607,7 @@ export function findSafePageRect(
         }
       }
       for (const x of primaryXs) {
+        charge?.();
         if (steps >= maxSteps) break;
         if (bandLimits) {
           if (x < bandLimits.minX || x + desiredSize.width > bandLimits.maxX) continue;
@@ -627,14 +645,21 @@ function findOrderedVerticalSlot(
   topPad: number,
   gapY: number,
   clearance: number,
+  charge?: Charge,
 ): { rect: Rect; outOfOrder: boolean } {
+  charge?.(3 * existingSiblings.length);
   const earlierSiblings = existingSiblings.filter(s => s.sortKey < targetSortKey);
   const laterSiblings = existingSiblings
     .filter(s => s.sortKey > targetSortKey)
     .sort((a, b) => a.rect.y - b.rect.y);
 
-  const collides = (probe: Rect) =>
-    allChildrenRects.some(child => isFiniteObstacleRect(child) && rectsIntersect(probe, child, clearance));
+  const collides = (probe: Rect) => {
+    charge?.();
+    return allChildrenRects.some(child => {
+      charge?.();
+      return isFiniteObstacleRect(child) && rectsIntersect(probe, child, clearance);
+    });
+  };
 
   const minOrderedY = earlierSiblings.length > 0
     ? Math.max(topPad, Math.ceil(Math.max(...earlierSiblings.map(s => s.rect.y + s.rect.height)) + gapY))
@@ -645,6 +670,7 @@ function findOrderedVerticalSlot(
     if (minOrderedY + desiredSize.height + gapY <= earliestLaterY) {
       const candidateYs: number[] = [minOrderedY];
       for (const child of allChildrenRects) {
+        charge?.();
         if (isFiniteObstacleRect(child)) {
           const yBelow = Math.ceil(child.y + child.height + gapY);
           if (yBelow >= minOrderedY && yBelow + desiredSize.height + gapY <= earliestLaterY) {
@@ -666,6 +692,7 @@ function findOrderedVerticalSlot(
   // Place cleanly below all existing children
   let maxBottom = 0;
   for (const child of allChildrenRects) {
+    charge?.();
     if (isFiniteObstacleRect(child) && child.y + child.height > maxBottom) {
       maxBottom = child.y + child.height;
     }
@@ -682,6 +709,7 @@ function findOrderedVerticalSlot(
     let nextBottom: number | null = null;
     const p: Rect = { x: padX, y: safeY, width: desiredSize.width, height: desiredSize.height };
     for (const child of allChildrenRects) {
+      charge?.();
       if (isFiniteObstacleRect(child) && rectsIntersect(p, child, clearance)) {
         const b = Math.ceil(child.y + child.height + Math.max(gapY, clearance + 1));
         if (nextBottom === null || b > nextBottom) nextBottom = b;
@@ -696,22 +724,50 @@ function findOrderedVerticalSlot(
   };
 }
 
-// Keep the first slot and simulate the remaining items on a private copy.
-// The decoded size takes precedence over the hint (e.g. partial series).
-function planDay(children: readonly Rect[], item: Size, group?: readonly Size[]) {
-  const first = findDayCardSlot(children, item);
+type Charge = (units?: number) => void;
+
+export type CalendarLookaheadStats = { work: number; exhausted: boolean };
+
+function validGroup(group: readonly Size[], item: Size, bounds: CanvasBounds): boolean {
+  if (!Array.isArray(group) || group.length < 2 || group.length > 200) return false;
+  const maxWidth = bounds.maxX - bounds.minX;
+  const maxHeight = bounds.maxY - bounds.minY;
+  const fits = (size: Size) => {
+    if (!size || !isFinitePositiveSize(size)) return false;
+    const { month } = newContainers({
+      width: size.width + 2 * CALENDAR_LAYOUT_CONSTANTS.DAY_PAD_X,
+      height: size.height + CALENDAR_LAYOUT_CONSTANTS.DAY_TOP_PAD + CALENDAR_LAYOUT_CONSTANTS.DAY_BOTTOM_PAD,
+    });
+    return month.width <= maxWidth && month.height <= maxHeight;
+  };
+  if (!fits(item)) return false;
+  for (const size of group) if (!fits(size)) return false;
+  return true;
+}
+
+// Growth is monotone. Reject an impossible prefix before copying children or
+// searching any more slots. Only the decoded first item is actually committed.
+function planDay(
+  children: readonly Rect[], item: Size, group: readonly Size[] | undefined,
+  charge: Charge | undefined, fits: (size: Size) => boolean,
+) {
+  const first = findDayCardSlot(children, item, { charge });
+  const current = { width: first.containerWidth, height: first.containerHeight };
+  if (!fits(current)) return null;
   let last = first;
-  if (group && group.length > 1) {
+  if (group) {
+    charge?.(children.length);
     const rects = [...children];
     for (let i = 1; i < group.length; i++) {
       const { width, height } = i === 1 ? item : group[i - 1];
       rects.push({ x: last.localX, y: last.localY, width, height });
-      last = findDayCardSlot(rects, group[i]);
+      last = findDayCardSlot(rects, group[i], { charge });
+      if (!fits({ width: last.containerWidth, height: last.containerHeight })) return null;
     }
   }
   return {
     position: { x: first.localX, y: first.localY },
-    current: { width: first.containerWidth, height: first.containerHeight },
+    current,
     required: { width: last.containerWidth, height: last.containerHeight },
   };
 }
@@ -744,10 +800,31 @@ export function planCalendarPlacement(
   target: CalendarTargetSpec,
   itemSize: Size,
   dayGroupSizes?: readonly Size[],
+  stats?: CalendarLookaheadStats,
 ): CalendarPlacementPlan {
-  if (!target.undated && dayGroupSizes && dayGroupSizes.length > 1) {
-    const plan = tryPlacement(snapshot, target, itemSize, dayGroupSizes);
-    if (plan.mode !== 'no-space') return plan;
+  const meter = stats ?? { work: 0, exhausted: false };
+  meter.work = 0;
+  meter.exhausted = false;
+  if (!target.undated && dayGroupSizes &&
+      validGroup(dayGroupSizes, itemSize, snapshot.bounds ?? DEFAULT_SAFE_CANVAS_BOUNDS)) {
+    // One shared budget for all candidates. Reserve whole scans up front,
+    // charge slot probes and intersection tests individually. Unwind only
+    // this speculative pass on exhaustion, never mask planner errors.
+    const limit = CALENDAR_LAYOUT_CONSTANTS.MAX_GROUP_WORK;
+    const exhausted = new Error('Calendar lookahead budget exhausted');
+    const charge: Charge = (units = 1) => {
+      if (meter.work + units > limit) {
+        meter.exhausted = true;
+        throw exhausted;
+      }
+      meter.work += units;
+    };
+    try {
+      const plan = tryPlacement(snapshot, target, itemSize, dayGroupSizes, charge);
+      if (plan.mode !== 'no-space') return plan;
+    } catch (error) {
+      if (error !== exhausted) throw error;
+    }
   }
   return tryPlacement(snapshot, target, itemSize);
 }
@@ -757,6 +834,7 @@ function tryPlacement(
   target: CalendarTargetSpec,
   itemSize: Size,
   group?: readonly Size[],
+  charge?: Charge,
 ): CalendarPlacementPlan {
   const C = CALENDAR_LAYOUT_CONSTANTS;
   const bounds = snapshot.bounds ?? DEFAULT_SAFE_CANVAS_BOUNDS;
@@ -863,6 +941,7 @@ function tryPlacement(
   }
 
   // Dated hierarchy: Month -> Week -> Day -> item
+  charge?.(snapshot.months.length);
   const matchingMonths = snapshot.months
     .filter(m => m.key === target.monthKey)
     .sort((a, b) => a.part - b.part);
@@ -872,7 +951,9 @@ function tryPlacement(
   let maxDayPart = 0;
   for (const m of matchingMonths) {
     if (m.part > maxMonthPart) maxMonthPart = m.part;
+    charge?.(m.weeks.length);
     for (const w of m.weeks) {
+      charge?.(w.days.length);
       if (w.key === target.weekKey && w.part > maxWeekPart) maxWeekPart = w.part;
       for (const d of w.days) {
         if (d.key === target.dayKey && d.part > maxDayPart) maxDayPart = d.part;
@@ -880,43 +961,51 @@ function tryPlacement(
     }
   }
 
+  // Reserve a full traversal even if the collision helper short-circuits.
+  const scan = (rects: readonly Rect[]) => {
+    charge?.(rects.length);
+    return rects;
+  };
   const checkMonthGrowth = (m: CalendarMonthCandidate, newW: number, newH: number): boolean => {
     if (m.onPrimaryGrid && newW > Math.max(C.MONTH_SLOT_WIDTH, m.rect.width)) return false;
     const expanded: Rect = { x: m.rect.x, y: m.rect.y, width: newW, height: newH };
     if (!isRectWithinSafeCanvas(expanded, bounds)) return false;
-    const siblings = excludeRectById(snapshot.allPageRects, m.id);
-    return canResizeSectionWithoutCollision(m.rect, newW, newH, siblings, clearance);
+    const siblings = excludeRectById(scan(snapshot.allPageRects), m.id);
+    return canResizeSectionWithoutCollision(m.rect, newW, newH, scan(siblings), clearance);
   };
 
   // 1. Try appending into an existing matching Day section
   for (const m of [...matchingMonths].reverse()) {
     if (m.hasUnknownChildBounds) continue;
+    charge?.(m.weeks.length);
     const matchingWeeks = m.weeks.filter(w => w.key === target.weekKey).sort((a, b) => b.part - a.part);
     for (const w of matchingWeeks) {
       if (w.hasUnknownChildBounds) continue;
-      const weekSiblings = excludeRectById(m.childrenRects, w.id);
+      const weekSiblings = excludeRectById(scan(m.childrenRects), w.id);
+      charge?.(w.days.length);
       const matchingDays = w.days.filter(d => d.key === target.dayKey).sort((a, b) => b.part - a.part);
       for (const d of matchingDays) {
         if (d.hasUnknownChildBounds) continue;
-        const daySiblings = excludeRectById(w.childrenRects, d.id);
-        const slot = planDay(d.childrenRects, itemSize, group);
+        const daySiblings = excludeRectById(scan(w.childrenRects), d.id);
         const growDay = (size: Size) => ({
           width: Math.max(d.rect.width, size.width),
           height: Math.max(d.rect.height, size.height),
         });
-        const fullDay = growDay(slot.required);
-        if (!canResizeSectionWithoutCollision(d.rect, fullDay.width, fullDay.height, daySiblings, clearance)) continue;
-        const fullWeek = weekSize(w.rect, daySiblings, { ...d.rect, ...fullDay });
-        if (!canResizeSectionWithoutCollision(w.rect, fullWeek.width, fullWeek.height, weekSiblings, clearance)) continue;
-        const fullMonth = monthSize(m.rect, weekSiblings, { ...w.rect, ...fullWeek });
-        if (!checkMonthGrowth(m, fullMonth.width, fullMonth.height)) continue;
-
+        const slot = planDay(d.childrenRects, itemSize, group, charge, size => {
+          const fullDay = growDay(size);
+          if (!canResizeSectionWithoutCollision(d.rect, fullDay.width, fullDay.height, scan(daySiblings), clearance)) return false;
+          const fullWeek = weekSize(w.rect, scan(daySiblings), { ...d.rect, ...fullDay });
+          if (!canResizeSectionWithoutCollision(w.rect, fullWeek.width, fullWeek.height, scan(weekSiblings), clearance)) return false;
+          const fullMonth = monthSize(m.rect, scan(weekSiblings), { ...w.rect, ...fullWeek });
+          return checkMonthGrowth(m, fullMonth.width, fullMonth.height);
+        });
+        if (!slot) continue;
         const daySize = growDay(slot.current);
-        const newWeekSize = weekSize(w.rect, daySiblings, { ...d.rect, ...daySize });
+        const newWeekSize = weekSize(w.rect, scan(daySiblings), { ...d.rect, ...daySize });
         return {
           mode: 'append-day',
           monthId: m.id,
-          monthSize: monthSize(m.rect, weekSiblings, { ...w.rect, ...newWeekSize }),
+          monthSize: monthSize(m.rect, scan(weekSiblings), { ...w.rect, ...newWeekSize }),
           weekId: w.id,
           weekSize: newWeekSize,
           dayId: d.id,
@@ -928,12 +1017,11 @@ function tryPlacement(
   }
 
   // Only simulate an empty day after exhausting existing days.
-  const day = planDay([], itemSize, group);
-  const current = newContainers(day.current);
-  const required = newContainers(day.required);
-  const { width: minMonthW, height: minMonthH } = required.month;
-
-  if (minMonthW > bounds.maxX - bounds.minX || minMonthH > bounds.maxY - bounds.minY) {
+  const day = planDay([], itemSize, group, charge, size => {
+    const { month } = newContainers(size);
+    return month.width <= bounds.maxX - bounds.minX && month.height <= bounds.maxY - bounds.minY;
+  });
+  if (!day) {
     return {
       mode: 'no-space',
       reason: 'Размер карточки или серии превышает безопасную область холста Figma.',
@@ -941,15 +1029,21 @@ function tryPlacement(
     };
   }
 
+  const current = newContainers(day.current);
+  const required = newContainers(day.required);
+  const { width: minMonthW, height: minMonthH } = required.month;
+
   // 2. Try creating a new Day section inside an existing matching Week
   const nextDayPart = maxDayPart + 1;
   if (nextDayPart <= C.MAX_CONTINUATION_PARTS) {
     for (const m of [...matchingMonths].reverse()) {
       if (m.hasUnknownChildBounds) continue;
+      charge?.(m.weeks.length);
       const matchingWeeks = m.weeks.filter(w => w.key === target.weekKey).sort((a, b) => b.part - a.part);
       for (const w of matchingWeeks) {
         if (w.hasUnknownChildBounds) continue;
-        const weekSiblings = excludeRectById(m.childrenRects, w.id);
+        const weekSiblings = excludeRectById(scan(m.childrenRects), w.id);
+        charge?.(w.days.length);
         const slot = findOrderedVerticalSlot(
           w.days.map(d => ({ rect: d.rect, sortKey: d.sortKey })),
           w.childrenRects,
@@ -959,18 +1053,19 @@ function tryPlacement(
           C.WEEK_TOP_PAD,
           C.DAY_GAP_Y,
           clearance,
+          charge,
         );
-        const fullWeek = weekSize(w.rect, w.childrenRects, slot.rect);
-        if (!canResizeSectionWithoutCollision(w.rect, fullWeek.width, fullWeek.height, weekSiblings, clearance)) continue;
-        const fullMonth = monthSize(m.rect, weekSiblings, { ...w.rect, ...fullWeek });
+        const fullWeek = weekSize(w.rect, scan(w.childrenRects), slot.rect);
+        if (!canResizeSectionWithoutCollision(w.rect, fullWeek.width, fullWeek.height, scan(weekSiblings), clearance)) continue;
+        const fullMonth = monthSize(m.rect, scan(weekSiblings), { ...w.rect, ...fullWeek });
         if (!checkMonthGrowth(m, fullMonth.width, fullMonth.height)) continue;
 
         const dayLocalRect = { ...slot.rect, ...day.current };
-        const newWeekSize = weekSize(w.rect, w.childrenRects, dayLocalRect);
+        const newWeekSize = weekSize(w.rect, scan(w.childrenRects), dayLocalRect);
         return {
           mode: 'new-day-in-week',
           monthId: m.id,
-          monthSize: monthSize(m.rect, weekSiblings, { ...w.rect, ...newWeekSize }),
+          monthSize: monthSize(m.rect, scan(weekSiblings), { ...w.rect, ...newWeekSize }),
           weekId: w.id,
           weekSize: newWeekSize,
           dayPart: nextDayPart,
@@ -988,6 +1083,7 @@ function tryPlacement(
   if (nextWeekPart <= C.MAX_CONTINUATION_PARTS && nextDayPart <= C.MAX_CONTINUATION_PARTS) {
     for (const m of [...matchingMonths].reverse()) {
       if (m.hasUnknownChildBounds) continue;
+      charge?.(m.weeks.length);
       const slot = findOrderedVerticalSlot(
         m.weeks.map(w => ({ rect: w.rect, sortKey: w.sortKey })),
         m.childrenRects,
@@ -997,15 +1093,16 @@ function tryPlacement(
         C.MONTH_TOP_PAD,
         C.WEEK_GAP_Y,
         clearance,
+        charge,
       );
-      const fullMonth = monthSize(m.rect, m.childrenRects, slot.rect);
+      const fullMonth = monthSize(m.rect, scan(m.childrenRects), slot.rect);
       if (!checkMonthGrowth(m, fullMonth.width, fullMonth.height)) continue;
       const weekLocalRect = { ...current.weekRect, x: slot.rect.x, y: slot.rect.y };
 
       return {
         mode: 'new-week-in-month',
         monthId: m.id,
-        monthSize: monthSize(m.rect, m.childrenRects, weekLocalRect),
+        monthSize: monthSize(m.rect, scan(m.childrenRects), weekLocalRect),
         weekPart: nextWeekPart,
         weekLocalRect,
         dayPart: nextDayPart,
@@ -1031,6 +1128,7 @@ function tryPlacement(
     };
   }
 
+  charge?.(snapshot.months.length);
   const anchor = resolveCalendarAnchor(snapshot.months, snapshot.anchorYearHint, target.year, bounds);
   const monthDelta = (target.year - anchor.year) * 12 + (target.month - anchor.month);
   const preferredX = anchor.x + monthDelta * C.MONTH_STRIDE_X;
@@ -1041,6 +1139,7 @@ function tryPlacement(
   const itemLocalPos = { x: C.DAY_PAD_X, y: C.DAY_TOP_PAD };
 
   if (canTryPrimary) {
+    charge?.(1 + snapshot.months.length + snapshot.allPageRects.length);
     const candidate: Rect = { x: preferredX, y: preferredY, width: minMonthW, height: minMonthH };
     if (
       isRectWithinSafeCanvas(candidate, bounds) &&
@@ -1070,6 +1169,7 @@ function tryPlacement(
     preferBelowExisting: !canTryPrimary,
     bounds,
     clearance,
+    charge,
     chronologyMonths: nextMonthPart === 1 ? snapshot.months : undefined,
     targetSortKey: nextMonthPart === 1 ? target.monthSortKey : undefined,
   });

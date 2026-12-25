@@ -171,12 +171,14 @@ function createHarness(existingHost?: ReturnType<typeof mockHost>) {
       expectBeginError?: boolean;
       sortByDate?: boolean;
       omitDayGroupSizes?: boolean;
+      afterPreview?: (fingerprint: string) => void;
     } = {},
   ) {
     const inspected = inspectBatchArchive(archiveBytes);
     const { manifest, packages } = inspected;
     const policy = opts.policy ?? 'keep-new-revision';
     const preview = await inspectCalendar(manifest, policy);
+    opts.afterPreview?.(manifest.documents[0].contentFingerprint);
 
     const toImport = manifest.documents
       .map((doc, idx) => ({
@@ -2384,6 +2386,152 @@ test('day hints include series padding and gaps, exclude other dates and complet
     { calendar: { undated: true, dayKey: null }, doc }, { doc },
   ];
   assert.deepEqual(remainingDayGroupSizes(entries, 1), [doc.slides[0], { width: 912, height: 440 }]);
+  const retry = { ...entries[2], item: { reason: 'incomplete-retry' } };
+  assert.equal(remainingDayGroupSizes([retry, entries[1]], 0), undefined);
+  assert.deepEqual(remainingDayGroupSizes([entries[1], retry, entries[2]], 0), remainingDayGroupSizes(entries, 1));
   assert.equal(remainingDayGroupSizes(entries, 4), undefined);
   assert.equal(remainingDayGroupSizes(entries, 5), undefined);
+});
+
+const marchTarget = {
+  undated: false as const, year: 2026, month: 3,
+  monthKey: 'm', monthLabel: 'Март', monthSortKey: '03',
+  weekKey: 'w', weekLabel: '9–15 марта', weekSortKey: '11',
+  dayKey: 'd', dayLabel: '10.03.26', daySortKey: '10',
+};
+const card = { width: 360, height: 260 };
+
+function occupiedMarch(count: number, parts = 1): CalendarPageSnapshot {
+  const rows = Math.ceil(count / 14);
+  const height = 128 + rows * 324 - 64;
+  const days = Array.from({ length: parts }, (_, i) => ({
+    id: 'd' + i, part: i + 1, key: 'd', sortKey: '10',
+    rect: { id: 'd' + i, x: 64, y: 88 + i * (height + 72), width: 6000, height },
+    childrenRects: Array.from({ length: count }, (_, j) => ({
+      x: 48 + j % 14 * 424, y: 80 + Math.floor(j / 14) * 324, ...card,
+    })),
+  }));
+  const barrier = { x: 64, y: 88 + parts * (height + 72), width: 6000, height: 100 };
+  const week = { id: 'w', key: 'w', sortKey: '11', part: 1, days,
+    rect: { id: 'w', x: 80, y: 96, width: 6128, height: barrier.y + 164 },
+    childrenRects: [...days.map(d => d.rect), barrier] };
+  const rect = { id: 'm', x: 0, y: 0, width: 6288, height: week.rect.height + 176 };
+  return { allPageRects: [rect], undatedSections: [], months: [{
+    id: 'm', key: 'm', sortKey: '03', part: 1, year: 2026, month: 3,
+    onPrimaryGrid: true, rect, weeks: [week], childrenRects: [week.rect],
+  }] };
+}
+
+for (const [label, count, parts, length] of [
+  ['uniform', 0, 0, 200], ['mixed', 0, 0, 200], ['dense', 600, 1, 200], ['many', 40, 16, 3],
+] as const) {
+  test('shared lookahead budget: ' + label, () => {
+    const snap: CalendarPageSnapshot = count ? occupiedMarch(count, parts)
+      : { months: [], allPageRects: [], undatedSections: [] };
+    const group = Array.from({ length }, (_, i) => ({
+      ...card, height: label === 'mixed' ? 260 + i : card.height,
+    }));
+    const stats = { work: 0, exhausted: false };
+    const plan = planCalendarPlacement(snap, marchTarget, card, group, stats);
+    assert.deepEqual(stats, { work: CALENDAR_LAYOUT_CONSTANTS.MAX_GROUP_WORK, exhausted: true });
+    assert.deepEqual(plan, planCalendarPlacement(snap, marchTarget, card));
+    if (count) {
+      assert.equal(plan.mode, 'append-day');
+      const day = snap.months[0].weeks[0].days.at(-1)!;
+      const placed = { ...plan.itemLocalPos, ...card };
+      assert.ok(day.childrenRects.every(r => !rectsIntersect(placed, r, 63)));
+      assert.ok(placed.y + placed.height <= plan.daySize.height);
+    } else {
+      assert.equal(plan.mode, 'new-month');
+      assert.ok(isRectWithinSafeCanvas(plan.monthRect));
+    }
+  });
+}
+
+test('invalid lookahead tail disables the whole hint before simulation', () => {
+  const snap = occupiedMarch(1);
+  const single = planCalendarPlacement(snap, marchTarget, card);
+  const tall = { ...card, height: 800 };
+  assert.equal(single.mode, 'append-day');
+  assert.equal(planCalendarPlacement(snap, marchTarget, card, [tall, card]).mode, 'append-day');
+  assert.notEqual(planCalendarPlacement(snap, marchTarget, card, [card, tall]).mode, 'append-day');
+  for (const tail of [0, -1, NaN, Infinity, 120_000, Number.MAX_VALUE]) {
+    const stats = { work: 0, exhausted: false };
+    assert.deepEqual(planCalendarPlacement(snap, marchTarget, card,
+      [card, tall, { ...card, width: tail }], stats), single);
+    assert.equal(stats.work, 0);
+  }
+  assert.deepEqual(planCalendarPlacement(snap, marchTarget, card, Array(201).fill(tall)), single);
+});
+
+function recoveryArchive(ids: string[]) {
+  return buildBatchArchive({
+    jobId: 'march-recovery', project: { id: 'proj-c7a-main', name: 'March' },
+    grouping: { mode: 'day', utcOffsetMinutes: 180 },
+    documents: ids.map(id => ({
+      documentId: id, title: id, revisionId: 'r1', createdAt: '2026-03-10T10:00:00+03:00',
+      kartofxBytes: makeCardBytes({ id, name: id, slides: id === 'S'
+        ? ['S1', 'S2'].map(name => ({ id: name, name, width: 1550, height: 160 }))
+        : [{ id, name: id, width: 360, height: id === 'A1' ? 260 : 800 }] }),
+    })),
+  }).bytes;
+}
+
+test('A1 stays beside B6 while retry restores only S2 in S', async () => {
+  const { h, original, page } = await prepareMarch();
+  await h.runCalendarBatch(recoveryArchive(['S']));
+  const series = original.children[1];
+  const survivor = series.children[0];
+  series.children[1].remove();
+  const result = await h.runCalendarBatch(recoveryArchive(['A1', 'S']));
+  assert.equal(result.preview.items[1].reason, 'incomplete-retry');
+  assert.equal(result.summary?.framesCreated, 2);
+  assert.equal(original.children[2]?.name, 'A1');
+  assert.equal(series.children[0], survivor);
+  assert.deepEqual(series.children.map(n => n.name), ['S1', 'S2']);
+  assertPageGeometryValid(page);
+});
+
+test('async drift to incomplete-retry ignores stale tail for complement', async () => {
+  const { h, original, page } = await prepareMarch();
+  const other = h.host.addPage('Other', false);
+  other._setLoaded(true);
+  const result = await h.runCalendarBatch(recoveryArchive(['S', 'Tall']), {
+    afterPreview(fingerprint) {
+      const survivor = h.host.api.createFrame();
+      survivor.setPluginData(BATCH_NODE_KEY, JSON.stringify({
+        s: 1, t: 'frame', p: 'proj-c7a-main', d: 'S', l: 'S1', i: 0, c: 2,
+        r: 'r1', f: fingerprint, b: 'cal:d:2026-03-10',
+      }));
+      h.host.moveToPage(survivor, other);
+    },
+  });
+  assert.equal(result.preview.items[0].reason, 'new');
+  assert.equal(result.docOutcomes[0].reason, 'incomplete-retry');
+  assert.equal(result.docOutcomes[0].frameCount, 1);
+  assert.match(original.children[1]?.name ?? '', /дополнение/);
+  assert.deepEqual(original.children[1].children.map(n => n.name), ['S2']);
+  assertPageGeometryValid(page);
+});
+
+test('blocked first item rejects each day before simulating the tail', () => {
+  const snap = occupiedMarch(14, 16);
+  const stats = { work: 0, exhausted: false };
+  const plan = planCalendarPlacement(snap, marchTarget, card, Array(20).fill(card), stats);
+  assert.equal(plan.mode, 'new-day-in-week');
+  assert.equal(stats.exhausted, false);
+  assert.ok(stats.work > 0 && stats.work < CALENDAR_LAYOUT_CONSTANTS.MAX_GROUP_WORK);
+});
+
+test('a wide 64-slide series can still use a safe off-grid month', () => {
+  const series = { isSeries: true, slides: Array(64).fill(card) };
+  const entry = { calendar: marchTarget, doc: series };
+  const hint = remainingDayGroupSizes([entry, entry], 0)!;
+  const stats = { work: 0, exhausted: false };
+  const plan = planCalendarPlacement({ months: [], allPageRects: [], undatedSections: [] },
+    marchTarget, hint[0], hint, stats);
+  assert.equal(plan.mode, 'new-month');
+  assert.equal(plan.onPrimaryGrid, false);
+  assert.ok(isRectWithinSafeCanvas(plan.monthRect));
+  assert.ok(stats.work > 0 && !stats.exhausted);
 });

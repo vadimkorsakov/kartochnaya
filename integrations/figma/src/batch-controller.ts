@@ -1785,7 +1785,7 @@ export async function applyBatchDocument(
         ? allocateItemInCalendarHierarchy(
             api,
             session,
-            docMeta,
+            decision.reason === 'incomplete-retry' ? { ...docMeta, dayGroupSizes: undefined } : docMeta,
             itemSize,
             createdSections,
             previousParentSizes,

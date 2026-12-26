@@ -1068,7 +1068,7 @@ export async function exportPackage(
 
   try {
   const fonts = exportFontChecks(api);
-  const hashes = new Map<string, { guaranteedRefs: number; tentativeRefs: number; path: string; layerName: string }>();
+  const hashMeta = new Map<string, { path: string; layerName: string }>();
   const pendingImageMeta = new WeakMap<Shape, PendingImageMeta>();
   const slotTargets = new WeakMap<Node, SlotTarget>();
   const placeholderNodes = new WeakSet<Node>();
@@ -1178,12 +1178,9 @@ export async function exportPackage(
     if (!frame.clipsContent && overflows(frame)) warning(frame, 'export.canvas-overflow', path + '/clipsContent');
     const toCanvas = inverse(frame.absoluteTransform);
 
-    const registerImageHash = (main: ImagePaint, at: string, layerName: string, tentative: boolean, paintKeys: readonly string[]) => {
+    const registerImageHash = (main: ImagePaint, at: string, layerName: string, paintKeys: readonly string[]) => {
       if (!main.imageHash) return reject(at, 'missing image hash');
-      const entry = hashes.get(main.imageHash) ?? { guaranteedRefs: 0, tentativeRefs: 0, path: at, layerName };
-      if (tentative) entry.tentativeRefs++;
-      else entry.guaranteedRefs++;
-      hashes.set(main.imageHash, entry);
+      if (!hashMeta.has(main.imageHash)) hashMeta.set(main.imageHash, { path: at, layerName });
       if (paintKeys.length > 0) {
         let addedAny = false;
         for (const k of paintKeys) {
@@ -1220,7 +1217,7 @@ export async function exportPackage(
         return reject(at, 'image rotation');
       }
       const needsCropMatrix = main.scaleMode === 'CROP' || normRot !== 0 || Boolean(box) || Boolean(maskRelTransform);
-      const hash = registerImageHash(main, at, layerName, needsCropMatrix || insideTentativeContainer, paintKeys);
+      const hash = registerImageHash(main, at, layerName, paintKeys);
       let rawTransform: Matrix | undefined;
       if (main.scaleMode === 'CROP') {
         if (!main.imageTransform) throw new GateError('export.crop', at, 'missing matrix');
@@ -2267,9 +2264,61 @@ export async function exportPackage(
     }
   };
 
+  // Compute exact guaranteed vs tentative image hash references over the surviving
+  // Phase 0 documentList so discarded Phase 0 attempts and sibling paints inside
+  // composite/container slots with pending Phase 2 image transforms cannot inflate
+  // Phase 1 guaranteed output budgets.
+  const phase1Hashes = new Map<string, { guaranteedRefs: number; tentativeRefs: number; path: string; layerName: string }>();
+  const tentativeSlots = new Set<SlotTarget>();
+  const collectTentativeSlots = (list: Node[]) => {
+    for (let i = 0; i < list.length; i++) {
+      const node = list[i];
+      if (placeholderNodes.has(node)) continue;
+      if (node.kind === 'group') {
+        collectTentativeSlots(node.children);
+        continue;
+      }
+      if (node.kind === 'text') continue;
+      if (pendingImageMeta.has(node)) {
+        const slot = slotTargets.get(node);
+        if (slot && !slot.isRoot) tentativeSlots.add(slot);
+      }
+    }
+  };
+  const collectPhase1Hashes = (list: Node[], parentAt: string, inTentativeSubtree: boolean) => {
+    for (let i = 0; i < list.length; i++) {
+      const node = list[i];
+      if (placeholderNodes.has(node)) continue;
+      const at = parentAt + '/' + i;
+      const slot = slotTargets.get(node);
+      const nodeTentative = inTentativeSubtree || Boolean(slot && tentativeSlots.has(slot));
+      if (node.kind === 'group') {
+        collectPhase1Hashes(node.children, at + '/children', nodeTentative);
+        continue;
+      }
+      if (node.kind === 'text' || !node.image) continue;
+      const hash = node.image.id;
+      const meta = hashMeta.get(hash);
+      const entry = phase1Hashes.get(hash) ?? {
+        guaranteedRefs: 0,
+        tentativeRefs: 0,
+        path: meta?.path ?? slot?.path ?? at,
+        layerName: meta?.layerName ?? node.name,
+      };
+      if (nodeTentative || pendingImageMeta.has(node)) entry.tentativeRefs++;
+      else entry.guaranteedRefs++;
+      phase1Hashes.set(hash, entry);
+    }
+  };
+  for (const doc of documentList) {
+    for (const slide of doc.slides) collectTentativeSlots(slide.nodes);
+  }
+  documentList.forEach((doc, d) => doc.slides.forEach((slide, s) =>
+    collectPhase1Hashes(slide.nodes, '/documents/' + d + '/slides/' + s + '/nodes', false)));
+
   let phase1Done = 0;
-  const phase1Total = hashes.size;
-  for (const [hash, meta] of hashes) {
+  const phase1Total = phase1Hashes.size;
+  for (const [hash, meta] of phase1Hashes) {
     await validateImageHash(hash, meta, true);
     onProgress?.(++phase1Done, phase1Total);
     if (phase1BudgetExceeded) break;

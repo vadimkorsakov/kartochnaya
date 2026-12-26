@@ -69,7 +69,43 @@ export function controller(api: PluginAPI, dev: boolean) {
     post({ kind: 'window-size', ...size }, 0, seq);
   };
   let session = '', lastRequest = 0, active: Operation | undefined, closed = false;
-  let pendingFallback: { context: string; frameIdsKey: string; series: boolean; name: string; consentToken: string } | undefined;
+  let docGeneration = 0;
+  let pendingFallback: { context: string; frameIdsKey: string; series: boolean; name: string; consentToken: string; docGeneration: number } | undefined;
+  let watchedPage: PageNode | undefined;
+  const onDocMutate = () => {
+    pendingFallback = undefined;
+    if (!active || active.action === 'export') {
+      docGeneration++;
+    }
+  };
+  const detachPageWatcher = () => {
+    const p = watchedPage as unknown as { off?: (type: string, cb: () => void) => void } | undefined;
+    try { p?.off?.('nodechange', onDocMutate); } catch { /* ignore */ }
+    watchedPage = undefined;
+  };
+  const attachPageWatcher = () => {
+    detachPageWatcher();
+    const page = api.currentPage;
+    const p = page as unknown as { on?: (type: string, cb: () => void) => void } | undefined;
+    if (typeof p?.on === 'function') {
+      try {
+        p.on('nodechange', onDocMutate);
+        watchedPage = page;
+      } catch { /* ignore */ }
+    }
+  };
+  const attachStyleWatcher = () => {
+    const a = api as unknown as { on?: (type: string, cb: () => void) => void };
+    if (typeof a.on === 'function') {
+      try { a.on('stylechange', onDocMutate); } catch { /* ignore */ }
+    }
+  };
+  const detachStyleWatcher = () => {
+    const a = api as unknown as { off?: (type: string, cb: () => void) => void };
+    try { a.off?.('stylechange', onDocMutate); } catch { /* ignore */ }
+  };
+  attachPageWatcher();
+  attachStyleWatcher();
   const post = (body: EventBody, request: number, seq: number) => {
     if (!closed) api.ui.postMessage({ ...body, v: VERSION, session, request, seq });
   };
@@ -102,7 +138,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     if (!op.cancelReason && offerMeta && error instanceof ExportBlocked &&
         !error.hasHardBlockers && error.fallbackCandidates.length > 0 &&
         error.fallbackCandidates.length <= 128 && error.consentToken) {
-      pendingFallback = { ...offerMeta, consentToken: error.consentToken };
+      pendingFallback = { ...offerMeta, consentToken: error.consentToken, docGeneration };
       finish(op, {
         kind: 'export-fallback',
         consentToken: error.consentToken,
@@ -208,6 +244,7 @@ export function controller(api: PluginAPI, dev: boolean) {
       offerMeta = { context: op.context, frameIdsKey, series: Boolean(message.series), name: message.name ?? '' };
     }
     const matchedConsent = (offerMeta && message.kind === 'export' && message.fallbackConsent && pendingFallback &&
+      pendingFallback.docGeneration === docGeneration &&
       pendingFallback.context === offerMeta.context &&
       pendingFallback.frameIdsKey === offerMeta.frameIdsKey &&
       pendingFallback.series === offerMeta.series &&
@@ -238,6 +275,12 @@ export function controller(api: PluginAPI, dev: boolean) {
         const result = await exportPackage(api, frames, op.signal, op.hashStats, {
           series: message.series, name: message.name,
           rasterFallback: matchedConsent ? { approvedFingerprint: matchedConsent } : 'off',
+          onProgress: (done, total) => {
+            if (active === op) {
+              timer(op, PREFLIGHT_MS);
+              progress(op, 'exporting', done, total);
+            }
+          },
           normalizeRaster: async (source, maximum) => {
             demandContext(op);
             const transfer = new RasterTransfer(source, maximum, body => emit(op, body));
@@ -310,6 +353,7 @@ export function controller(api: PluginAPI, dev: boolean) {
       }
       if (message.kind === 'batch-begin') {
         if (active || message.seq !== 0 || message.request <= lastRequest) return;
+        pendingFallback = undefined;
         lastRequest = message.request;
         const op: Operation = {
           request: message.request, inputSeq: 1, outputSeq: 0, action: 'batch',
@@ -494,6 +538,7 @@ export function controller(api: PluginAPI, dev: boolean) {
 
   function changed() {
     pendingFallback = undefined;
+    if (watchedPage !== api.currentPage) attachPageWatcher();
     if (active && !current(active)) cancel(active, 'operation.context');
     if (session) post({ kind: 'context', frames: previewFrames(api.currentPage) }, 0, 0);
   }
@@ -503,6 +548,8 @@ export function controller(api: PluginAPI, dev: boolean) {
     storeSize();
     closed = true;
     pendingFallback = undefined;
+    detachPageWatcher();
+    detachStyleWatcher();
     if (!active) return;
     active.signal.aborted = true;
     active.raster?.abort('operation.cancelled');

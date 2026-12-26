@@ -749,4 +749,98 @@ async function verifyRasterFallbackConsent(page, ui, wait) {
   await ui.locator('#status[data-error]').waitFor();
   assert.ok(await ui.locator('#export-fallback').isHidden());
   assert.ok(await ui.locator('#download').isHidden());
+
+  // 8) C8.2-R3: Nested [outerFrame, innerFrame] fallback consent, ABA nodechange stale-consent rejection,
+  //    same-ID context clearing, single exportAsync reuse, and exportSeriesName input clearing download
+  await page.evaluate(pngBytes => {
+    const outer = host.api.createFrame();
+    outer.name = 'Внешний R3';
+    outer.resize(600, 500);
+    outer.fills = [{ type: 'SOLID', color: { r: 0.1, g: 0.1, b: 0.14 }, opacity: 1 }];
+
+    const inner = host.api.createFrame();
+    inner.name = 'Внутренний R3';
+    inner.resize(300, 260);
+    inner.x = 120;
+    inner.y = 80;
+    inner.fills = [{ type: 'SOLID', color: { r: 0.16, g: 0.18, b: 0.24 }, opacity: 1 }];
+    outer.appendChild(inner);
+
+    const ang = host.api.createRectangle();
+    ang.name = 'Угловой R3';
+    ang.resize(120, 90);
+    ang.x = 30;
+    ang.y = 40;
+    ang.fills = [{
+      type: 'GRADIENT_ANGULAR', opacity: 1,
+      gradientTransform: [[1, 0, 0], [0, 1, 0]],
+      gradientStops: [
+        { position: 0, color: { r: 1, g: 0.2, b: 0, a: 1 } },
+        { position: 1, color: { r: 0, g: 0.4, b: 1, a: 1 } },
+      ],
+    }];
+    window.nestedR3ExportCalls = 0;
+    window.nestedR3Ang = ang;
+    ang.exportAsync = async () => { window.nestedR3ExportCalls++; return Uint8Array.from(pngBytes); };
+    inner.appendChild(ang);
+    host.select([outer, inner]);
+  }, samplePng);
+  await ui.locator('#exportFrames').filter({ hasText: 'Внешний R3' }).waitFor();
+  await ui.locator('#exportMode').selectOption('documents');
+
+  // 8a) Offer -> ABA nodechange (mutate + revert) -> confirm MUST reject stale consent with 0 exportAsync and re-offer
+  await ui.locator('#export').click();
+  await wait('Требуется подтверждение локальной растеризации');
+  assert.ok(await ui.locator('#export-fallback-confirm').isEnabled());
+  assert.equal(await page.evaluate(() => window.nestedR3ExportCalls), 0);
+  await page.evaluate(() => {
+    const ang = window.nestedR3Ang;
+    ang.x = 90;
+    host.emitNodeChange([{ type: 'PROPERTY_CHANGE', id: ang.id, node: ang }]);
+    ang.x = 30;
+    host.emitNodeChange([{ type: 'PROPERTY_CHANGE', id: ang.id, node: ang }]);
+  });
+  await ui.locator('#export-fallback-confirm').click();
+  await wait('Требуется подтверждение локальной растеризации');
+  assert.equal(await page.evaluate(() => window.nestedR3ExportCalls), 0, 'ABA nodechange must invalidate consent with 0 exportAsync calls');
+
+  // 8b) Same-ID context event MUST clear #export-fallback and disable confirm
+  await page.evaluate(() => host.select([...host.api.currentPage.selection]));
+  await ui.locator('#export-fallback').waitFor({ state: 'hidden' });
+  assert.ok(await ui.locator('#export-fallback-confirm').isDisabled());
+
+  // 8c) Fresh offer -> confirm -> downloads BOTH cards with fallback image and exportAsync called ONLY ONCE
+  await ui.locator('#export').click();
+  await wait('Требуется подтверждение локальной растеризации');
+  await ui.locator('#export-fallback-confirm').click();
+  await wait('Файл готов');
+  assert.equal(await page.evaluate(() => window.nestedR3ExportCalls), 1, 'shared nested fallback scene must call exportAsync only once');
+  const nestedDlPromise = page.waitForEvent('download');
+  await ui.locator('#download').click();
+  const nestedBytes = await readFile(await (await nestedDlPromise).path());
+  const nestedDecoded = decodeExchange(new Uint8Array(nestedBytes)).value;
+  assert.equal(nestedDecoded.documents.length, 2, 'must export both outer and inner cards');
+  const outerInnerGrp = nestedDecoded.documents[0].slides[0].nodes.find(n => n.name === 'Внутренний R3');
+  assert.ok(outerInnerGrp && outerInnerGrp.kind === 'group');
+  const outerFb = outerInnerGrp.children.find(n => n.name === 'Угловой R3');
+  assert.ok(outerFb && outerFb.kind === 'rect' && outerFb.image, 'outer card must have raster image on fallback layer');
+  const innerFb = nestedDecoded.documents[1].slides[0].nodes.find(n => n.name === 'Угловой R3');
+  assert.ok(innerFb && innerFb.kind === 'rect' && innerFb.image, 'inner card must have raster image on fallback layer');
+  assert.equal(nestedDecoded.diagnostics.filter(d => d.code === 'export.raster-fallback').length, 2);
+
+  // 8d) Typing into #exportSeriesName (input event without blur/change) clears download state
+  await page.evaluate(() => {
+    const f1 = host.api.createFrame(), f2 = host.api.createFrame();
+    f1.name = 'Серия A';
+    f2.name = 'Серия B';
+    host.select([f1, f2]);
+  });
+  await ui.locator('#exportFrames').filter({ hasText: 'Серия A' }).waitFor();
+  await ui.locator('#exportMode').selectOption('series');
+  await ui.locator('#export').click();
+  await wait('Файл готов');
+  assert.ok(await ui.locator('#download').isVisible());
+  await ui.locator('#exportSeriesName').focus();
+  await ui.locator('#exportSeriesName').pressSequentially('Новая');
+  assert.ok(await ui.locator('#download').isHidden(), 'input event on exportSeriesName must immediately clear download state');
 }

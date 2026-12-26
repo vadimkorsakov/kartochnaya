@@ -226,6 +226,8 @@ const explanations: Record<string, string> = {
   'export.fallback-budget': 'Слишком много слоёв требуют локальной растеризации (лимит 128). Разделите экспорт на меньшие части или упростите макет.',
   'export.hidden-layer': 'Внутри контейнера есть скрытый слой. Удалите его или покажите перед экспортом.',
   'export.stale-state': 'Содержимое слоя изменилось во время экспорта. Повторите экспорт.',
+  'export.internal-placeholder': 'Внутренняя ошибка сборки локального растра при экспорте. Повторите экспорт.',
+  'limit.exceeded': 'Пакет превышает один из лимитов обмена.',
   'export.crop': 'Кадрирование использует скос, неравномерный или недопустимый масштаб.',
   'export.stroke': 'Используйте обводку по центру, базовый стык и поддерживаемый ритм штрихов.',
   'export.vector': 'Сеть контура использует неподдерживаемые области, узлы или обводку.',
@@ -405,6 +407,10 @@ for (const control of [exportMode, exportFrame, exportSeriesName]) control.addEv
   clearDownload();
   showSelection();
 });
+exportSeriesName.addEventListener('input', () => {
+  clearDownload();
+  showSelection();
+});
 
 function controls() {
   const op = current;
@@ -415,6 +421,8 @@ function controls() {
     (exportMode.value === 'documents' && (selectedFrames?.length ?? 0) > 16);
   png.disabled = !connected || batchActive || !!op || (selectedFrames !== undefined && selectedFrames.length !== 1);
   exportMode.disabled = exportFrame.disabled = exportSeriesName.disabled = batchActive || !!op;
+  element<HTMLButtonElement>('export-fallback-confirm').disabled = !connected || batchActive || !!op || !pendingConsentToken;
+  element<HTMLButtonElement>('export-fallback-decline').disabled = batchActive || !!op;
   if (op || batchActive) element('exportFrames').querySelectorAll('button').forEach(button => { button.disabled = true; });
   if (probe) probe.disabled = !connected || batchActive || !!op;
   if (inspect) inspect.disabled = !connected || batchActive || !!op;
@@ -770,6 +778,12 @@ function receive(message: Event) {
     return;
   }
   if (message.kind === 'context' && message.request === 0 && message.seq === 0) {
+    if (pendingConsentToken) {
+      pendingConsentToken = undefined;
+      element('export-fallback').hidden = true;
+      element('export-fallback-list').replaceChildren();
+      element('export-fallback-summary').textContent = '';
+    }
     setSelection(message.frames);
     return;
   }
@@ -785,6 +799,7 @@ function receive(message: Event) {
     exchangeResult(op, message.metrics, message.hashes, 'FALLBACK_OFFERED');
     terminal(op, 'Требуется подтверждение локальной растеризации отдельных слоёв.', message.diagnostics, false);
     pendingConsentToken = message.consentToken;
+    controls();
     showFallbackPrompt(message.candidates);
     return;
   } else if (message.kind === 'error') {
@@ -841,6 +856,7 @@ function receive(message: Event) {
       progress.max = message.total;
       progress.value = message.done;
     }
+    if (op.state === 'exporting' && message.phase === 'exporting') watchdog(op, PREFLIGHT_MS);
     setStatus(phaseText[message.phase] + '…');
   } else if (message.kind === 'review' && op.state === 'preflight' && op.scope === 'import' &&
     message.revision === (op.review?.revision ?? 0) + 1) {
@@ -855,6 +871,7 @@ function receive(message: Event) {
     op.raster = { offer: message, input: new Transfer(message.size, message.sha), sent: 0 };
     setStatus('Преобразование растрового ресурса…');
     send(op, { kind: 'raster-pull', offset: 0 });
+    watchdog(op, PREFLIGHT_MS);
   } else if (op.state === 'exporting' && message.kind === 'raster-data' && op.raster?.input) {
     const raster = op.raster;
     const input = raster.input!;
@@ -863,12 +880,14 @@ function receive(message: Event) {
       raster.input = undefined;
       void normalizeRaster(op, raster, input);
     } else send(op, { kind: 'raster-pull', offset: input.offset });
+    watchdog(op, PREFLIGHT_MS);
   } else if (op.state === 'exporting' && message.kind === 'raster-ack' && op.raster?.output &&
       message.offset === op.raster.sent) {
     const bytes = nextChunk(op.raster.output, message.offset);
     op.raster.sent += bytes.length;
     if (op.raster.sent === op.raster.output.length) op.raster = undefined;
     send(op, { kind: 'raster-chunk', offset: message.offset, bytes });
+    watchdog(op, PREFLIGHT_MS);
   } else if (message.kind === 'download' && op.state === 'exporting' && op.scope === message.format &&
     (message.format !== 'png' || message.size <= PNG_BYTES)) {
     op.received = new Transfer(message.size, message.sha, op.probe?.chunk);
@@ -1009,7 +1028,7 @@ apply.addEventListener('click', () => {
 });
 cancel.addEventListener('click', () => { if (current) requestCancel(current); });
 function startExport(format: 'kartofx' | 'png', fallbackConsent?: string) {
-  if (current || !connected) return;
+  if (current || batchActive || !connected) return;
   const op = begin(format, 'exporting');
   setStatus('Подготовка экспорта…');
   const series = format === 'kartofx' && (selectedFrames?.length ?? 0) > 1 && exportMode.value === 'series';
@@ -1048,7 +1067,7 @@ download.addEventListener('click', () => {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 inspect?.addEventListener('click', () => {
-  if (current || !connected || !dev) return;
+  if (current || batchActive || !connected || !dev) return;
   const op = begin('inspect', 'exporting');
   send(op, { kind: 'inspect' });
   watchdog(op, PREFLIGHT_MS);

@@ -67,6 +67,35 @@
 - **P2-2 (переякорение `LINEAR`-градиента в `gradientInBox`):** переякорение выполняется в физических пиксельных координатах относительно центра целевой области с проверкой эквивалентности скалярного поля в 5 контрольных точках (углы + центр).
 - **P2-3 (ранние и пошаговые ресурсные лимиты):** предварительная консервативная оценка по непересекающимся диапазонам размеров и нижним границам `referencedImagePixels`/`imageReferences` отсекает заведомо невыполнимые наборы с 0 вызовами `exportAsync` (не ломая дедупликацию одинаковых растров). В Phase 3 каждый PNG добавляется напрямую в единый `encoder` сразу после экспорта с немедленной остановкой при превышении лимитов (`export.asset-budget`), без накопления непригодных буферов.
 
+## Исправления по итогам стабилизации и ревью (C8.2-R3)
+
+- **P1 (потеря слоя при экспорте вложенных фреймов `[outerFrame, innerFrame]`):** разделена идентичность исходного `SceneNode` и конкретного появления в экспортируемой композиции (`frameIndex + '\0' + scene.id`). `mergedByOccurrence` и `scenesByFrame` устраняют перекрывающиеся кандидаты строго внутри одного `frameIndex` за `O(F × D)`; в Phase 4 `rasterizedByScene` переиспользует один `exportAsync` PNG между карточками/слайдами, подставляя индивидуальные `toCanvas` и `inheritedOpacity` в каждое появление. Перед кодированием добавлен жёсткий инвариант `assertNoUnresolvedPlaceholders` (`export.internal-placeholder`), исключающий попадание неразрешённого placeholder в успешный пакет. Повторные корневые фреймы в `exportPackage` отклоняются с `export.selection`.
+- **P2 (ложное `export.asset-budget` после нормализации изображений):** уникальность выходных ресурсов определяется по SHA-256 фактически нормализованного содержимого (`contentSha`), а не по исходному Figma `imageHash`. Разделены: пер-файловая проверка входов, отложенная проверка `validateOnly`-изображений внутри выживших fallback-контейнеров, гарантированные выходные бюджеты в Phase 1 (`guaranteedRefs` с распространением `insideTentativeContainer` для контейнеров с pending `CROP`), точная предпроверка выжившего дерева в Phase 2.5 (включая `projectedNodes`, `projectedTextUnits`, `projectedRuns`, `projectedVectorCommands`, `projectedEffects`, `contentSha`, `lowerStoredBytes`/`lowerWorkingBytes`) и пошаговое добавление PNG в `encoder`. `ExchangeError('limit.exceeded')` преобразуется в адресные коды `export.asset-budget`, `export.text-size`, `export.vector`, `export.font-descriptor` или `export.node-budget`.
+- **Дополнительные архитектурные исправления (аудит + 3 независимых цикла ревью Gemini Helium High):**
+  - Дедупликация ссылок на изображения переведена с `WeakSet<Paint>` на детерминированные семантические ключи (`node.id`, слот, `rawIndex`), устойчивые к клонированным `Paint`-объектам реального Figma Plugin API (включая `VECTOR` `regionSources` с унаследованными `node.fills` и разными смещениями скрытых красок, а также совпадение фильтрации одиночной краски `opacity: 0`).
+  - `clippedUnboundedBox` обходит всех предков с `clipsContent` выше и внутри `ph.rootFrame`, предотвращая сжатие переполняющих fallback-слоёв в Phase 4 и ложный отказ `hasMatchingDim` / Phase 2.5 `maxW`/`maxH`.
+  - Подсчёт `countedSceneNodes`, `countedTextNodes` и `countedImagePaintKeys` переведён в область видимости конкретного `frameIndex` (устраняет недоучёт при `[outerFrame, innerFrame]` и ложный двойной счёт в Phase 2 fallback).
+  - Двойная защита от устаревшего согласия и ABA-мутаций: подписка на `PageNode.on('nodechange')` и `api.on('stylechange')` (без `loadAllPagesAsync()`) + `docGeneration` в `controller.ts` + мемоизированный `snapshotNode` (`WeakSet`, `{ $ref: node.id }`, `fillGeometry`/`overrides`/`componentProperties`/`listSpacing`) + финальный `await tick()` после последнего `exportAsync`.
+  - Композитинг и геометрия: усилены `maySplitIntoOverlappingLayers` (`fill` + любая обводка и тени) и `areBoundingBoxesDisjoint` (`tol = 1e-3`, сортировка по `x`, консервативный отказ при отсутствии `absoluteRenderBounds` для `TEXT` и `MITER`/векторов), разрешён нативный экспорт пустых полупрозрачных фреймов с одной декорацией без квадратичного умножения opacity, отклонён острый `OUTSIDE`-стык `ROUND`/`BEVEL` на `RECTANGLE`/`FRAME`, `ancestorAxesMatch` проверяет всех предков до `frame`, исправлен физический минимум `RADIAL` в `gradientInBox`, добавлены проверки нулевой дуги в `readArcEllipse` и первого `M` в `roundedPolygonCommands`, `tryNativeMaskPair` учитывает `maskNode.locked` и `targetBox`.
+  - Диагностика и UI: `flushBlockers` сохраняет ровно `128` элементов без лишнего `export.more-errors`, `export.raster-fallback` detail ограничивается 500 кодовыми точками; в `ui.ts` добавлены защита `batchActive`, сброс `pendingConsentToken` при same-ID `context`, реакция на `input` в `exportSeriesName` и обновление `watchdog`/`timer` на `progress` и `raster-*`.
+  - **Сохранение контрактов:** подтверждено соответствие `projectedRuns` (`runs + paragraphs`) контракту [src/exchange/model.mjs](../../src/exchange/model.mjs) (строка 122) и сохранение кумулятивного лимита текста `R2 P1-4`. Wire-формат v1.3 (`src/exchange/contract.mjs`, `src/exchange/model.mjs`) не изменялся.
+
+### Измерения производительности (Node, синтетические макеты C8.2-R3)
+
+| Сценарий | `readMs` | `rasterMs` | `encodeMs` | `readbackMs` | `wallMs` | `heapDeltaMB` | `exportAsync` | Уникальных assets |
+|---|---|---|---|---|---|---|---|---|
+| 1200 нативных слоёв + 64 fallback + GIF/WebP/PNG | 28 | 1135 | 28 | 27 | 1217 | +11.14 | 64 | 3 |
+| Вложенные `[outerFrame, innerFrame]` (600 нативных + 20 fallback) | 18 | 640 | 24 | 24 | 706 | −5.10 | 20 (переиспользованы, 40 предупреждений) | — |
+
+### Остаточные объективные ограничения Figma Plugin API
+
+- В режиме `documentAccess: "dynamic-page"` событие `figma.on('documentchange')` требует `loadAllPagesAsync()` и намеренно не используется; вместо него применяются `page.on('nodechange')`, `figma.on('stylechange')` и канонические SHA-256 снимки до/после асинхронных фаз.
+- События `nodechange`/`stylechange` доставляются асинхронно и пакетами; правки `MainComponent` на других страницах или переключения Variable mode могут не генерировать `nodechange` на `currentPage`.
+- Для хостов без событий `nodechange`/`stylechange` чистая ABA-мутация между точками проверки ненаблюдаема (обычные изменения по-прежнему отсекаются снимками поддерева и полным снимком выделения после `await tick()`).
+- Для переполняющего fallback-слоя внутри обрезающего предка, чьи тени/внешняя обводка выходят за `absoluteBoundingBox` более чем на 2 px, точное восстановление смещения невозможно из-за отсутствия необрезанного `absoluteRenderBounds`.
+- `node.exportAsync` запекает `node.opacity` непосредственно в PNG на fallback-слоях (ограничение API).
+- Анти-DoS лимиты фазы 1 (`rawInputPixels <= 134 217 728`, `rawInputBytes <= 128 MiB`) ограничивают число одновременных огромных входных растров (например, >16 разных `4096×2048` GIF), даже если все они сводятся к одному PNG.
+
 ## Чеклист живой приёмки в Figma Desktop
 
 1. **Концертный макет 2000×2000 (оригинальный «Пикча» с `export.vector` / `export.crop`):**

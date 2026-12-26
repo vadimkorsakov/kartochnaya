@@ -772,3 +772,88 @@ test('C8.2-R1 production exportPackage -> editor -> asymmetric 4-quadrant pixel 
   const rtNodes = decodeExchange(back.bytes).value.documents[0].slides[0].nodes;
   expect(rtNodes.some(n => n.kind === 'text' && n.text.value === 'CONCERT 2026')).toBe(true);
 });
+
+test('C8.2-R3 nested frames + normalized asset dedup import into editor -> pixel checks on BOTH cards -> round-trip', async ({ page }) => {
+  const { execFileSync } = require('node:child_process');
+  const { pathToFileURL } = require('node:url');
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { encodeKartochnayaSnapshotWithImages } = await import('../../src/exchange/adapters/kartochnaya-export.mjs');
+
+  const bytes = execFileSync(process.execPath, [
+    '--import', pathToFileURL(path.join(root, 'scripts/figma-batch/register-ts-loader.mjs')).href,
+    path.join(root, 'scripts/figma-round-trip/export-c82-fixture.mjs'),
+    '--nested-r3',
+  ], { maxBuffer: 32 * 1024 * 1024 });
+
+  // Verify source .kartofx packet structure before importing
+  const sourceDecoded = decodeExchange(new Uint8Array(bytes)).value;
+  expect(sourceDecoded.documents).toHaveLength(2);
+  expect(sourceDecoded.assets).toHaveLength(2);
+  expect(sourceDecoded.diagnostics.filter(d => d.code === 'export.raster-fallback')).toHaveLength(2);
+
+  await openHome(page);
+  await chooseFile(page, bytes);
+  await expect(page.locator('#figmaExchangeIssues')).toContainText('локальный растр');
+  await save(page);
+  await page.locator('#figmaExchangeCancel').click();
+
+  const allDocs = await records(page, 'docs');
+  const outerDoc = allDocs.find(doc => doc.title === 'Outer R3 E2E');
+  const innerDoc = allDocs.find(doc => doc.title === 'Inner R3 E2E');
+  expect(outerDoc).toBeTruthy();
+  expect(innerDoc).toBeTruthy();
+  expect(outerDoc.width).toBe(1000);
+  expect(outerDoc.height).toBe(800);
+  expect(innerDoc.width).toBe(600);
+  expect(innerDoc.height).toBe(500);
+
+  // Render Canvas PNG for BOTH cards and verify normalized blue pixels + fallback orange pixels
+  await page.locator('[data-home-nav=workspace]').click();
+  await page.locator('[data-filter=card]').click();
+
+  // 1) Outer card (innerFrame positioned at x=200, y=150)
+  await openLibraryDocument(page, outerDoc.id);
+  const outerPng = await exportPNG(page, 1000, 800);
+  const pxOf = (img, x, y) => {
+    const i = (y * img.width + x) * 4;
+    return [img.data[i], img.data[i + 1], img.data[i + 2], img.data[i + 3]];
+  };
+  const outerBlue = pxOf(outerPng.image, 300, 250); // inner (100,100) shifted by (200,150)
+  const outerOrange = pxOf(outerPng.image, 500, 570); // inner (300,420) shifted by (200,150)
+  expect(outerBlue[2]).toBeGreaterThan(200);
+  expect(outerBlue[0]).toBeLessThan(70);
+  expect(outerOrange[0]).toBeGreaterThan(210);
+  expect(outerOrange[1]).toBeGreaterThan(80);
+  expect(outerOrange[1]).toBeLessThan(150);
+  expect(outerOrange[2]).toBeLessThan(70);
+
+  // 2) Inner card (direct coordinates)
+  await page.locator('#documentTabsHome').click();
+  await openLibraryDocument(page, innerDoc.id);
+  const innerPng = await exportPNG(page, 600, 500);
+  const innerBlue = pxOf(innerPng.image, 100, 100);
+  const innerOrange = pxOf(innerPng.image, 300, 420);
+  expect(innerBlue[2]).toBeGreaterThan(200);
+  expect(innerBlue[0]).toBeLessThan(70);
+  expect(innerOrange[0]).toBeGreaterThan(210);
+  expect(innerOrange[1]).toBeGreaterThan(80);
+  expect(innerOrange[1]).toBeLessThan(150);
+  expect(innerOrange[2]).toBeLessThan(70);
+
+  // 3) Reverse round-trip on BOTH cards verifies layer counts and deduplicated 2 assets survive
+  for (const [label, doc, expectedElements] of [
+    ['Outer R3 E2E', outerDoc, 6], // inner fill + 4 gifs + 1 angular fallback
+    ['Inner R3 E2E', innerDoc, 5], // 4 gifs + 1 angular fallback
+  ]) {
+    expect(doc.elements).toHaveLength(expectedElements);
+    const back = await encodeKartochnayaSnapshotWithImages(doc, {
+      createdAt: '2026-12-26T00:00:00.000Z',
+      validatePixels: () => {},
+    });
+    expect(back.ok, `${label}: ${JSON.stringify(back.diagnostics)}`).toBe(true);
+    const rt = decodeExchange(back.bytes).value;
+    expect(rt.assets).toHaveLength(2);
+    const countLeafNodes = list => list.reduce((sum, n) => sum + (n.kind === 'group' ? countLeafNodes(n.children) : 1), 0);
+    expect(countLeafNodes(rt.documents[0].slides[0].nodes)).toBe(expectedElements);
+  }
+});

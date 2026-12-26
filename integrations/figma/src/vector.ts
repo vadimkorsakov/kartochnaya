@@ -9,6 +9,7 @@ export type VectorPart = {
   vector: Vector;
   box: VectorBox;
   fills?: readonly Paint[];
+  regionSources?: { regionIndex: number; fills?: readonly Paint[] }[];
   hasFill: boolean;
   hasStroke: boolean;
   closed: boolean;
@@ -414,20 +415,22 @@ export function readVectorShape(
     // Distinct fills across regions -> split into native group of vectors (if eligible)
     if (!allMatchNodeFill) {
       if (!canSplit || hasStroke) reject('multi-paint vector regions');
-      const groups = new Map<string, { fills: readonly Paint[]; winding: WindingRule; loops: ReadonlyArray<ReadonlyArray<number>>[] }>();
-      for (const region of regions) {
+      const groups = new Map<string, { fills: readonly Paint[]; regionSources: { regionIndex: number; fills?: readonly Paint[] }[]; winding: WindingRule; loops: ReadonlyArray<ReadonlyArray<number>>[] }>();
+      for (let ri = 0; ri < regions.length; ri++) {
+        const region = regions[ri];
         const fills = region.fills ?? (typeof node.fills !== 'symbol' ? node.fills : undefined);
         if (!fills || !fills.length) continue;
         if (region.fillStyleId && !region.fills && region.fillStyleId !== node.fillStyleId) reject('region fillStyleId');
         const wRule = region.windingRule ?? 'NONZERO';
         const key = paintSignature(fills) + '|' + wRule;
-        const entry = groups.get(key) ?? { fills, winding: wRule, loops: [] };
+        const entry = groups.get(key) ?? { fills, regionSources: [], winding: wRule, loops: [] };
+        entry.regionSources.push({ regionIndex: ri, ...(region.fills && { fills: region.fills }) });
         entry.loops.push(region.loops);
         groups.set(key, entry);
       }
       if (!groups.size) reject('region paint');
       const parts: VectorPart[] = [];
-      for (const { fills, winding: wRule, loops } of groups.values()) {
+      for (const { fills, regionSources, winding: wRule, loops } of groups.values()) {
         const edgeAvail = new Set(segments.map((_, i) => i));
         const cmds: Command[] = [];
         for (const regionLoops of loops) {
@@ -436,7 +439,11 @@ export function readVectorShape(
           cmds.push(...traced!);
         }
         const { data, box } = normalizeVectorCommands(cmds, path, node.name);
-        parts.push({ vector: { data, winding: wRule }, box, fills, hasFill: true, hasStroke: false, closed: true });
+        parts.push({
+          vector: { data, winding: wRule }, box, fills,
+          ...(regionSources.length > 0 && { regionSources }),
+          hasFill: true, hasStroke: false, closed: true,
+        });
       }
       return { kind: 'group', parts };
     }
@@ -565,6 +572,9 @@ export function readArcEllipse(node: EllipseNode, path: string): { vector: Vecto
   const cx = w / 2, cy = h / 2;
   const rx = w / 2, ry = h / 2;
   const sweep = endingAngle - startingAngle;
+  if (Math.abs(sweep) < 1e-5) {
+    throw new GateError('export.vector', path, 'degenerate arc sweep', node.name);
+  }
   const full = Math.abs(sweep) >= 2 * Math.PI - 1e-5;
   const commands: Command[] = [];
   if (full && innerRadius > 0) {
@@ -621,7 +631,7 @@ function roundedPolygonCommands(points: [number, number][], radius: number): Com
     const dot = Math.max(-1, Math.min(1, u1x * u2x + u1y * u2y));
     const angle = Math.acos(dot);
     if (angle < 1e-4 || Math.abs(Math.PI - angle) < 1e-4) {
-      commands.push([i === 0 ? 'M' : 'L', curr[0], curr[1]]);
+      commands.push([commands.length === 0 ? 'M' : 'L', curr[0], curr[1]]);
       continue;
     }
     const maxDist = Math.min(l1, l2) / 2;
@@ -634,6 +644,7 @@ function roundedPolygonCommands(points: [number, number][], radius: number): Com
     commands.push([commands.length === 0 ? 'M' : 'L', p1x, p1y]);
     commands.push(['C', p1x - u1x * k, p1y - u1y * k, p2x - u2x * k, p2y - u2y * k, p2x, p2y]);
   }
+  if (commands.length < 3) return [];
   commands.push(['Z']);
   return commands;
 }

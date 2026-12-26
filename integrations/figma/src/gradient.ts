@@ -53,7 +53,7 @@ export function gradientInBox(
   if (
     !Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(ex) || !Number.isFinite(ey) ||
     Math.max(Math.abs(sx), Math.abs(sy), Math.abs(ex), Math.abs(ey)) > 1000 ||
-    Math.hypot(ex - sx, ey - sy) < GRADIENT_MIN_LENGTH || len < GRADIENT_MIN_LENGTH
+    len < GRADIENT_MIN_LENGTH || Math.hypot(ex - sx, ey - sy) <= 1e-9
   ) {
     reject();
   }
@@ -69,6 +69,15 @@ export function gradientInBox(
           Math.abs(tNew - tOrig) > 1e-4 * Math.max(1, Math.abs(tOrig))) {
         reject('gradient precision out of range');
       }
+    }
+  } else {
+    const nSx = sx * newW, nSy = sy * newH;
+    const origR = Math.hypot(ux, uy);
+    if (!Number.isFinite(origR) || !Number.isFinite(len) ||
+        Math.abs(nSx - origSx) > 1e-4 * Math.max(1, Math.abs(origSx)) ||
+        Math.abs(nSy - origSy) > 1e-4 * Math.max(1, Math.abs(origSy)) ||
+        Math.abs(len - origR) > 1e-4 * Math.max(1, origR)) {
+      reject('gradient precision out of range');
     }
   }
   return { ...gradient, start: [sx, sy], end: [ex, ey] };

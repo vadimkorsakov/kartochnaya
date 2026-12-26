@@ -1,0 +1,599 @@
+[
+  {
+    "id": "UX-001",
+    "area": "Область команд",
+    "platform": "ПК",
+    "severity": "P0",
+    "evidence": "baseline.json и firefox.json · mouse.before, afterDelete, undo. editor.js 5649, 7072–7105, 1167",
+    "reproduction": "Создать шаблон, вставить квадрат, нажать «Главная», Delete, вернуться и нажать Ctrl+Z",
+    "currentBehavior": "В скрытом документе 1 → 0 слоёв в IndexedDB. В этой последовательности возврат и отмена не восстановили слой",
+    "impact": "Глобальный обработчик проверяет поле ввода, но не активную поверхность. Можно изменить макет, просматривая проекты",
+    "recommendation": "Ограничить мутации активным редактором, проверить модальность и владельца фокуса до dispatch",
+    "affectedFiles": [
+      "src/editor.js"
+    ],
+    "dependencies": "маршрутизация, сохранение",
+    "effort": "M",
+    "acceptanceCriteria": "Дома Delete, стрелки, Ctrl+D, вставка и Undo не меняют снимок, историю и число записей. В редакторе работают",
+    "basis": "браузер",
+    "regressionRisk": "между поверхностями",
+    "exposure": "выход в библиотеку"
+  },
+  {
+    "id": "UX-002",
+    "area": "Локальная запись",
+    "platform": "ПК",
+    "severity": "P0",
+    "evidence": "probes.json · guard=false, visible=1, persisted=0. editor.js 1127 и 7110–7122",
+    "reproduction": "Сохранить пустой шаблон, прервать транзакцию docs.put после success, добавить фигуру, дождаться ошибки, проверить отменяемое beforeunload и перезагрузить",
+    "currentBehavior": "Есть предупреждение и аварийная копия, событие не отменено, после reload вернулась последняя успешная версия без фигуры",
+    "impact": "Финальная проверка охватывает облачные вкладки и отдельный черновик. Уход после отказа оставляет локальные изменения только в памяти",
+    "recommendation": "Показывать несохранённые вкладки, защитить выход при локальном error или pending, дать повтор и копию. Сохранять заранее при скрытии",
+    "affectedFiles": [
+      "src/editor.js",
+      "src/storage/indexeddb.mjs"
+    ],
+    "dependencies": "автосохранение, IDB, lifecycle",
+    "effort": "L",
+    "acceptanceCriteria": "На abort нет успешного статуса, тестовое событие отменено, повтор после снятия отказа проходит, копия содержит слой, чистый выход без вопроса",
+    "basis": "браузер",
+    "regressionRisk": "высокий",
+    "exposure": "отказ записи"
+  },
+  {
+    "id": "UX-003",
+    "area": "Клавиатура",
+    "platform": "Телефон с клавиатурой",
+    "severity": "P1",
+    "evidence": "baseline.json и firefox.json · touch.before и afterArrow. editor.js 8204 и 7105",
+    "reproduction": "На 390×844 выбрать слой, закрыть слои, сфокусировать переключатель вкладок, нажать ↓",
+    "currentBehavior": "Меню открыто и Y меняется с 180 на 181 в базе",
+    "impact": "Клавиша доходит до двух слушателей, обработчик сдвига не уважает defaultPrevented",
+    "recommendation": "Сначала обработать владельца клавиши, после consumption остановить редактор",
+    "affectedFiles": [
+      "src/editor.js"
+    ],
+    "dependencies": "фокус и меню",
+    "effort": "S",
+    "acceptanceCriteria": "Меню открыто, координаты и длина истории неизменны, стрелки холста работают",
+    "basis": "браузер",
+    "regressionRisk": "локальный",
+    "exposure": "навигация клавишами"
+  },
+  {
+    "id": "UX-004",
+    "area": "Блокировка",
+    "platform": "Телефон",
+    "severity": "P1",
+    "evidence": "baseline.json и firefox.json · touch.lock, options, deleted. editor.js 874–897,1167",
+    "reproduction": "Слои → замок → ⋯ → Удалить",
+    "currentBehavior": "У слоя locked=true, затем объектов 0. В этой ветке передан force=true",
+    "impact": "Команда обходит ограничение другой точки входа. Защита воспринимается неоднозначно",
+    "recommendation": "Единая проверка блокировки в том числе у предка. Если блокировка касается только геометрии, явно согласовать и подписать исключение",
+    "affectedFiles": [
+      "src/editor.js"
+    ],
+    "dependencies": "политика блокировки",
+    "effort": "M",
+    "acceptanceCriteria": "Для заблокированного слоя и родителя Delete, меню, пузырь и пакет следуют одному правилу, отмена сохраняет lock",
+    "basis": "браузер",
+    "regressionRisk": "между поверхностями",
+    "exposure": "управление блокировкой"
+  },
+  {
+    "id": "UX-005",
+    "area": "Инструменты",
+    "platform": "Телефон",
+    "severity": "P1",
+    "evidence": "baseline.json · touch.actions, legacy-01.css 1089, editor.js 6979–6983",
+    "reproduction": "Открыть пустой документ при 390×844 и просмотреть все видимые кнопки основной ленты",
+    "currentBehavior": "В DOM есть кисть и перо, CSS скрывает оба. В основной ленте семь видимых команд",
+    "impact": "Добавление инструментов через общий обработчик не создаёт доступного сенсорного входа",
+    "recommendation": "Показать в «Вставка → Рисование» после проверки жестов, до этого объяснить ограничение",
+    "affectedFiles": [
+      "src/styles/legacy-01.css",
+      "src/editor.js"
+    ],
+    "dependencies": "проверка ввода и производительности",
+    "effort": "L",
+    "acceptanceCriteria": "На Android без мыши можно открыть, завершить и отменить пробный штрих и путь либо явно обозначено ограничение",
+    "basis": "браузер",
+    "regressionRisk": "высокий",
+    "exposure": "рисование на телефоне"
+  },
+  {
+    "id": "UX-006",
+    "area": "Маски",
+    "platform": "Телефон",
+    "severity": "P1",
+    "evidence": "editor.js 879–888,1395–1397,8464. layer-mask-menu-ui.spec.js",
+    "reproduction": "У слоя с маской открыть ⋯ на узкой ширине, сравнить с ПКМ по миниатюре на ПК",
+    "currentBehavior": "В меню есть редактирование, удаление привязано к отдельному меню миниатюры, contextmenu подавлен",
+    "impact": "Возврат к исходному изображению через стандартное меню недоступен",
+    "recommendation": "Добавить явное «Удалить маску» с Undo, не менять повторный вход в правку",
+    "affectedFiles": [
+      "src/editor.js",
+      "src/render/layer-masks.mjs"
+    ],
+    "dependencies": "команда маски",
+    "effort": "S",
+    "acceptanceCriteria": "Снять маску касанием и вернуть с прежней альфой, пиксели слоя целы",
+    "basis": "код",
+    "regressionRisk": "локальный",
+    "exposure": "операции с масками"
+  },
+  {
+    "id": "UX-007",
+    "area": "Контекстное меню",
+    "platform": "ПК",
+    "severity": "P1",
+    "evidence": "index.template.html 199–204, editor.js 7017–7024",
+    "reproduction": "Открыть ПКМ → Слой или Выровнять, попробовать пройти Tab и стрелками",
+    "currentBehavior": "Контейнер role=menu смешивает button и div с data-menu, пункты порядка и выравнивания не имеют обычного Tab-входа",
+    "impact": "Меню зависит от указателя, нет единой модели стрелок",
+    "recommendation": "Реальный список кнопок либо полная модель menu с roving tabindex, Shift+F10 и возвратом",
+    "affectedFiles": [
+      "src/index.template.html",
+      "src/editor.js"
+    ],
+    "dependencies": "библиотека меню",
+    "effort": "M",
+    "acceptanceCriteria": "С клавиатуры пройти оба подменю, активировать пункт и выйти к объекту",
+    "basis": "код",
+    "regressionRisk": "между поверхностями",
+    "exposure": "контекстные команды"
+  },
+  {
+    "id": "UX-008",
+    "area": "Модальность",
+    "platform": "Обе",
+    "severity": "P1",
+    "evidence": "probes.json · dialog и shiftTab, baseline.json · focus. editor.js 5671",
+    "reproduction": "Открыть создание документа, не щёлкать внутри, нажать Shift+Tab",
+    "currentBehavior": "Активна createTemplateBtn под диалогом. В проверке Shift+Tab остаётся вне окна",
+    "impact": "Показ класса и aria-modal не переводят фокус. Возможна работа с фоном",
+    "recommendation": "При показе фокус на название, фон inert, явная отмена и восстановление инициатора",
+    "affectedFiles": [
+      "src/editor.js",
+      "src/index.template.html"
+    ],
+    "dependencies": "общий диалог",
+    "effort": "M",
+    "acceptanceCriteria": "Tab и Shift+Tab цикличны внутри, Esc возвращает на создание без побочного действия",
+    "basis": "браузер",
+    "regressionRisk": "между поверхностями",
+    "exposure": "каждое открытие формы"
+  },
+  {
+    "id": "UX-009",
+    "area": "Масштаб страницы",
+    "platform": "Обе",
+    "severity": "P1",
+    "evidence": "index.template.html 5. editor.js 4909–4919 и 4953–4967, editor-keyboard-zoom.spec.js",
+    "reproduction": "На главной или в поле вызвать Ctrl+плюс, проверить preventDefault до проверки контекста",
+    "currentBehavior": "Обработка подавляет браузерную команду и вне холста, viewport задаёт maximum-scale=1",
+    "impact": "Увеличение интерфейса для слабовидящего ограничено. Реакция зависит от браузера",
+    "recommendation": "Вернуть браузерный масштаб вне сцены, убрать ограничение viewport, предоставить явный режим масштаба документа",
+    "affectedFiles": [
+      "src/index.template.html",
+      "src/editor.js"
+    ],
+    "dependencies": "согласование действующего контракта",
+    "effort": "M",
+    "acceptanceCriteria": "Страница доступна при 200%, текстовые поля сохраняют клавиши, масштаб документа управляется отдельно",
+    "basis": "код",
+    "regressionRisk": "между поверхностями",
+    "exposure": "масштабирование"
+  },
+  {
+    "id": "UX-010",
+    "area": "Рабочее поле",
+    "platform": "Планшет",
+    "severity": "P1",
+    "evidence": "comparison.json · fit 768×1024, screens/fit-768.webp, editor.js 62 и 4485",
+    "reproduction": "Открыть 1080×1350, выставить 768×1024 с касанием и вписать холст",
+    "currentBehavior": "Бумага 104×130, сцена занимает около 16% окна",
+    "impact": "Включаются постоянные боковые области по ширине, даже если на центр остаётся узкая полоса",
+    "recommendation": "Считать минимальную ширину сцены до закрепления колонок, переводить их в листы",
+    "affectedFiles": [
+      "src/styles/legacy-01.css",
+      "src/editor.js"
+    ],
+    "dependencies": "адаптивная сетка",
+    "effort": "M",
+    "acceptanceCriteria": "При том же размере и вписывании ширина бумаги не менее 500 CSS px, обе панели достижимы",
+    "basis": "браузер",
+    "regressionRisk": "между поверхностями",
+    "exposure": "планшетный режим"
+  },
+  {
+    "id": "UX-011",
+    "area": "Сохранение",
+    "platform": "Телефон",
+    "severity": "P1",
+    "evidence": "baseline.json · touch.initial.status=false, legacy-01.css 1222, legacy-02.css 3–6",
+    "reproduction": "Создать локальный документ в автономном HTML на 390×844 и дождаться записи",
+    "currentBehavior": "Стандартная строка состояния скрыта. Для аварии предусмотрена отдельная видимость, в Netlify другой статус",
+    "impact": "Нет постоянного подтверждения, можно спутать запись с облаком",
+    "recommendation": "Оставить компактный статус с подписью по нажатию, ошибку развернуть",
+    "affectedFiles": [
+      "src/styles/legacy-01.css",
+      "src/styles/legacy-02.css",
+      "src/cloud/google-drive/editor-session.mjs"
+    ],
+    "dependencies": "проекция статуса",
+    "effort": "M",
+    "acceptanceCriteria": "Во всех сборках различимы запись, успех и сбой, с доступным текстом и временем",
+    "basis": "браузер",
+    "regressionRisk": "между поверхностями",
+    "exposure": "локальная запись"
+  },
+  {
+    "id": "UX-012",
+    "area": "Кнопка «Главная»",
+    "platform": "ПК",
+    "severity": "P2",
+    "evidence": "baseline.json и firefox.json · mouse.spaceHome=false, editor.js 7080",
+    "reproduction": "В редакторе перевести фокус на Главную, нажать пробел",
+    "currentBehavior": "Главная не открывается. Глобальный пробел включает руку",
+    "impact": "Нативное действие кнопки перехвачено",
+    "recommendation": "Отдавать Space кнопке и ограничить временную руку областью сцены",
+    "affectedFiles": [
+      "src/editor.js"
+    ],
+    "dependencies": "маршрутизация",
+    "effort": "S",
+    "acceptanceCriteria": "Space и Enter активируют кнопку, на холсте удержание по-прежнему панорамирует",
+    "basis": "браузер",
+    "regressionRisk": "локальный",
+    "exposure": "переход домой"
+  },
+  {
+    "id": "UX-013",
+    "area": "Смена ориентации",
+    "platform": "Обе",
+    "severity": "P2",
+    "evidence": "baseline.json · matrix 2560 → 360 и 768 → 844. editor.js 7109",
+    "reproduction": "Вписать на широком экране и сузить до 360×800, сравнить с явным вписыванием",
+    "currentBehavior": "Бумага остаётся 968×1210 вместо вписанных 344×430. На мобильной ветке resize не вызывает fitCanvas",
+    "impact": "При переходе непонятно, почему не видны края или холст крошечный",
+    "recommendation": "Хранить намерение «вписать» отдельно от ручного масштаба, сохранять центр ручного вида",
+    "affectedFiles": [
+      "src/editor.js"
+    ],
+    "dependencies": "камера, IME",
+    "effort": "M",
+    "acceptanceCriteria": "Автовид вписан после поворота, пользовательский масштаб не сброшен, клавиатура не вызывает скачка",
+    "basis": "браузер",
+    "regressionRisk": "между поверхностями",
+    "exposure": "изменение окна"
+  },
+  {
+    "id": "UX-014",
+    "area": "Названия",
+    "platform": "Обе",
+    "severity": "P2",
+    "evidence": "baseline.json · kind, probes.json · dialog. editor.js 6925–6945",
+    "reproduction": "С чистого запуска нажать плюс на вкладке шаблонов",
+    "currentBehavior": "Заголовок «Новый холст», подтверждение «Создать шаблон». Для карточки действие меняется с фильтром",
+    "impact": "Тип результата приходится выводить из окружения",
+    "recommendation": "«Создать» с явным выбором типа, запомнить фильтр как начальный выбор",
+    "affectedFiles": [
+      "src/editor.js",
+      "src/index.template.html"
+    ],
+    "dependencies": "модель библиотеки",
+    "effort": "S",
+    "acceptanceCriteria": "Заголовок, доступное имя и кнопка называют один тип, проект виден до подтверждения",
+    "basis": "браузер",
+    "regressionRisk": "локальный",
+    "exposure": "создание"
+  },
+  {
+    "id": "UX-015",
+    "area": "Экспорт",
+    "platform": "Телефон",
+    "severity": "P2",
+    "evidence": "screens/base-390.webp, tests/helpers.js 52–62. index.template.html 22,59",
+    "reproduction": "Из редактора найти выгрузку PNG при 390×844",
+    "currentBehavior": "Путь проходит через заголовок документов и действие экспорта до PNG",
+    "impact": "Название отвечает за навигацию и выпуск результата",
+    "recommendation": "Выделить отдельное действие в верхней строке, сохранить старый вход как ссылку",
+    "affectedFiles": [
+      "src/index.template.html",
+      "src/editor.js"
+    ],
+    "dependencies": "единый мастер",
+    "effort": "M",
+    "acceptanceCriteria": "Экспорт доступен без переключателя вкладок, активная серия и охват видны",
+    "basis": "браузер",
+    "regressionRisk": "между поверхностями",
+    "exposure": "выпуск на телефоне"
+  },
+  {
+    "id": "UX-016",
+    "area": "Форматы",
+    "platform": "Обе",
+    "severity": "P2",
+    "evidence": "screens/base-export.webp, index.template.html 59–62, homeExportPane",
+    "reproduction": "Искать импорт файла, затем сравнить форматы в редакторе",
+    "currentBehavior": "Импорт находится в разделе «Экспорт», рядом PNG, .kartofx, JSON, ZIP и отдельный .kartodoc",
+    "impact": "По расширению нужно угадать адресата и состав",
+    "recommendation": "Домой «Импорт и экспорт», внутри сначала цель и состав, затем формат",
+    "affectedFiles": [
+      "src/index.template.html"
+    ],
+    "dependencies": "совместимость пакетов",
+    "effort": "S",
+    "acceptanceCriteria": "У каждого формата видны назначение, область и способ повторного открытия",
+    "basis": "браузер",
+    "regressionRisk": "локальный",
+    "exposure": "обмен файлами"
+  },
+  {
+    "id": "UX-017",
+    "area": "Слои",
+    "platform": "ПК и планшет",
+    "severity": "P2",
+    "evidence": "tests/layer-mask-menu-ui.spec.js 25–45, editor.js 822–841",
+    "reproduction": "Найти скрытие соседнего слоя без hover, сравнить с касанием на планшете",
+    "currentBehavior": "Кнопки обычных строк проявляются при наведении или фокусе по контракту",
+    "impact": "У сенсорного ввода на широком экране нет постоянной подсказки",
+    "recommendation": "Оставить глаз и меню видимыми при coarse или focus-within, различить родительский замок",
+    "affectedFiles": [
+      "src/editor.js",
+      "src/styles/legacy-01.css"
+    ],
+    "dependencies": "новая строка дерева",
+    "effort": "S",
+    "acceptanceCriteria": "На планшете первая команда видна до касания и доступна без hover",
+    "basis": "код",
+    "regressionRisk": "локальный",
+    "exposure": "действия в дереве"
+  },
+  {
+    "id": "UX-018",
+    "area": "Растеризация",
+    "platform": "Обе",
+    "severity": "P2",
+    "evidence": "editor.js 1152–1164",
+    "reproduction": "Выбрать загруженное фото, проследить ветку начала рисования по изображению",
+    "currentBehavior": "Функция сводит видимое фото в растр на том же слое и очищает параметры изображения",
+    "impact": "После мазка меняются доступные способы правки фотографии",
+    "recommendation": "Предложить новый слой по умолчанию или явно «Рисовать на копии», сохранить осознанное сведение",
+    "affectedFiles": [
+      "src/editor.js"
+    ],
+    "dependencies": "память и история",
+    "effort": "L",
+    "acceptanceCriteria": "После штриха исходное кадрирование доступно или явно согласовано сведение, Undo возвращает параметры",
+    "basis": "код",
+    "regressionRisk": "высокий",
+    "exposure": "рисование на фото"
+  },
+  {
+    "id": "UX-019",
+    "area": "Дублирование",
+    "platform": "ПК",
+    "severity": "P2",
+    "evidence": "editor.js 4878, 7100",
+    "reproduction": "Сравнить Alt+нажатие по слою, Ctrl+D при области и без неё",
+    "currentBehavior": "Копия создаётся при нажатии Alt до явного движения, Ctrl+D может снять область",
+    "impact": "Один модификатор участвует в измерении и создании данных",
+    "recommendation": "Отложить копирование до порога движения, подписывать активную команду Ctrl+D",
+    "affectedFiles": [
+      "src/editor.js"
+    ],
+    "dependencies": "распознавание жеста",
+    "effort": "M",
+    "acceptanceCriteria": "Alt без перемещения не создаёт объект, области и слои различимы в подсказке",
+    "basis": "код",
+    "regressionRisk": "между поверхностями",
+    "exposure": "копирование"
+  },
+  {
+    "id": "UX-020",
+    "area": "Навигация браузера",
+    "platform": "ПК",
+    "severity": "P2",
+    "evidence": "editor.js 8400–8424,7055",
+    "reproduction": "Отследить боковые кнопки, popstate и Ctrl+W",
+    "currentBehavior": "Боковые кнопки запускают историю изменений. Перехват Ctrl+W зависит от браузера",
+    "impact": "Ожидание навигации может обернуться правкой или закрытием страницы",
+    "recommendation": "Явная кнопка закрытия, боковые кнопки оставить настраиваемыми, согласовать смену поведения",
+    "affectedFiles": [
+      "src/editor.js"
+    ],
+    "dependencies": "привычки и браузер",
+    "effort": "M",
+    "acceptanceCriteria": "Действие указано в настройках, закрытие доступно без сочетания и защищает черновик",
+    "basis": "код",
+    "regressionRisk": "между поверхностями",
+    "exposure": "браузерная навигация"
+  },
+  {
+    "id": "UX-021",
+    "area": "Статус",
+    "platform": "Обе",
+    "severity": "P2",
+    "evidence": "index.template.html 396 и editor.js 225,6935–6936",
+    "reproduction": "Задать ширину 99 и проследить место сообщения",
+    "currentBehavior": "Валидация выводит краткий toast без live-роли",
+    "impact": "Человек может не узнать причину и нужное поле",
+    "recommendation": "Привязать постоянную ошибку к полю через aria-describedby, перевести фокус на первый сбой",
+    "affectedFiles": [
+      "src/index.template.html",
+      "src/editor.js"
+    ],
+    "dependencies": "форма создания",
+    "effort": "S",
+    "acceptanceCriteria": "Ошибка видна и озвучена до исправления, остальные поля сохранены",
+    "basis": "код",
+    "regressionRisk": "локальный",
+    "exposure": "ошибка ввода"
+  },
+  {
+    "id": "UX-022",
+    "area": "Доступное имя",
+    "platform": "Обе",
+    "severity": "P2",
+    "evidence": "index.template.html 39",
+    "reproduction": "Проверить #canvas и путь к эквивалентной операции без мыши",
+    "currentBehavior": "Фокусируемый canvas не имеет явного доступного имени и описания выделения",
+    "impact": "Фокус даёт мало сведений об активном документе",
+    "recommendation": "Назвать сцену, объявлять состав выбора и предоставлять управление через дерево и числа",
+    "affectedFiles": [
+      "src/index.template.html"
+    ],
+    "dependencies": "семантика сцены",
+    "effort": "M",
+    "acceptanceCriteria": "По дереву доступности известны документ, номер холста и выбранный слой, можно изменить размер без DnD",
+    "basis": "код",
+    "regressionRisk": "между поверхностями",
+    "exposure": "работа без мыши"
+  },
+  {
+    "id": "UX-023",
+    "area": "Предупреждения Figma",
+    "platform": "Плагин",
+    "severity": "P2",
+    "evidence": "integrations/figma/src/ui.html 118, ui.ts 411,577",
+    "reproduction": "Проверить состояние согласия до подтверждения импорта с предупреждениями",
+    "currentBehavior": "Флажок принятия изначально отмечен и сбрасывается в true",
+    "impact": "Можно продолжить без осознанного решения о существенной замене",
+    "recommendation": "Разделить справку и потери. Отдельное решение только для риска изменения результата",
+    "affectedFiles": [
+      "integrations/figma/src/ui.html",
+      "integrations/figma/src/ui.ts"
+    ],
+    "dependencies": "классы диагностики",
+    "effort": "M",
+    "acceptanceCriteria": "Справка не блокирует, существенная потеря требует осознанного выбора, смена файла сбрасывает согласие",
+    "basis": "код",
+    "regressionRisk": "между поверхностями",
+    "exposure": "импорт с предупреждением"
+  },
+  {
+    "id": "UX-024",
+    "area": "История",
+    "platform": "Обе",
+    "severity": "P2",
+    "evidence": "editor.js 1001, cloud/google-drive/history-ui.mjs, backup/ui.mjs",
+    "reproduction": "Сопоставить возврат локальной операции, прежней версии и архива",
+    "currentBehavior": "Три механизма возврата находятся в разных контекстах и имеют разные последствия",
+    "impact": "Сходные цели требуют знания границ сессии, документа и всей базы",
+    "recommendation": "Подписать «История правок», «Версии Drive», «Резервные копии» с явным охватом и ссылками",
+    "affectedFiles": [
+      "src/editor.js",
+      "src/cloud/google-drive/history-ui.mjs",
+      "src/backup/ui.mjs"
+    ],
+    "dependencies": "история и защита данных",
+    "effort": "S",
+    "acceptanceCriteria": "У каждой команды видны охват, срок доступности и изменение текущих данных",
+    "basis": "код",
+    "regressionRisk": "локальный",
+    "exposure": "возврат состояния"
+  },
+  {
+    "id": "UX-025",
+    "area": "Ввод чисел",
+    "platform": "ПК",
+    "severity": "P2",
+    "evidence": "editor.js 7057–7070,7030",
+    "reproduction": "Внести число в инспектор и проверить приоритет Ctrl+Z до подтверждения",
+    "currentBehavior": "Для части полей Undo перехвачен на capture и меняет историю документа, есть специальные исключения",
+    "impact": "Нельзя по фокусу предсказать уровень отмены",
+    "recommendation": "Грязное поле владеет отменой до применения, Esc возвращает исходное, подсказка на кнопке истории",
+    "affectedFiles": [
+      "src/editor.js"
+    ],
+    "dependencies": "согласование истории и превью",
+    "effort": "M",
+    "acceptanceCriteria": "Отмена незавершённого поля не затрагивает предыдущий слой. После Enter ровно один шаг",
+    "basis": "код",
+    "regressionRisk": "между поверхностями",
+    "exposure": "числовая правка"
+  },
+  {
+    "id": "UX-026",
+    "area": "Размер кнопок",
+    "platform": "ПК",
+    "severity": "P3",
+    "evidence": "probes.json · contrast, baseline.json · mouse.initial",
+    "reproduction": "Измерить обводящие прямоугольники кнопок в 1440×900",
+    "currentBehavior": "«Вписать» 28×23, добавление рисуемого слоя около 100×23 CSS px",
+    "impact": "Узкая вертикальная область уменьшает запас при наведении, проверка исключений WCAG нужна отдельно",
+    "recommendation": "Расширить зону до 28–32 по высоте без изменения размера значка",
+    "affectedFiles": [
+      "src/styles/legacy-01.css"
+    ],
+    "dependencies": "плотность",
+    "effort": "S",
+    "acceptanceCriteria": "Кликабельная область измерена, соседние зоны не перекрываются",
+    "basis": "браузер",
+    "regressionRisk": "локальный",
+    "exposure": "точное нажатие"
+  },
+  {
+    "id": "UX-027",
+    "area": "Шрифты",
+    "platform": "ПК",
+    "severity": "P3",
+    "evidence": "editor.js 6889, index.template.html 244–250",
+    "reproduction": "Сравнить обычное нажатие и Shift+клик загрузки",
+    "currentBehavior": "Отдельная команда папки зависит от модификатора",
+    "impact": "Второй путь трудно узнать по одной зоне",
+    "recommendation": "Разделить «Файлы» и «Папка», сохранить Shift",
+    "affectedFiles": [
+      "src/editor.js",
+      "src/index.template.html"
+    ],
+    "dependencies": "поддержка каталога браузером",
+    "effort": "S",
+    "acceptanceCriteria": "В поддерживаемом браузере обе команды видны без модификатора",
+    "basis": "код",
+    "regressionRisk": "локальный",
+    "exposure": "установка шрифтов"
+  },
+  {
+    "id": "UX-028",
+    "area": "Быстрые действия",
+    "platform": "Телефон",
+    "severity": "P1",
+    "evidence": "paired.json · touch=true, proto=false, geometry. screens/bubble.webp. editor.js 2660–2703, 7141",
+    "reproduction": "390×844 → пустой шаблон 1080×1350 → Фигуры → basic0 → найти дублирование",
+    "currentBehavior": "Кнопка 30×30 начинается в (6,845) за нижним краем. После повторного выбора в слоях доступна",
+    "impact": "Сразу после вставки нет обещанного короткого пути. Позиционирование зависит от закрытия перекрывающей панели",
+    "recommendation": "Пересчитывать положение после закрытия каталога и держать дублирование в нижней строке",
+    "affectedFiles": [
+      "src/editor.js"
+    ],
+    "dependencies": "компоновка, выбор и лента",
+    "effort": "M",
+    "acceptanceCriteria": "Первое касание после вставки дублирует без перевыбора на 360, 390, 412 и после поворота",
+    "basis": "браузер",
+    "regressionRisk": "между поверхностями",
+    "exposure": "вставка фигуры"
+  },
+  {
+    "id": "UX-029",
+    "area": "Синхронизация выбора",
+    "platform": "Обе",
+    "severity": "P2",
+    "evidence": "layers.json, tree-1440.webp и tree-390.webp. src/editor.js 1165, 1170, 6956",
+    "reproduction": "Импортировать 120 прямоугольников, выбрать красный Сектор 1 на бумаге, на телефоне открыть Слои",
+    "currentBehavior": "В DOM выбрана верная строка. На ПК её верх на y=5126, на телефоне на y=6488. В обоих случаях scrollTop=0, центр строки недоступен",
+    "impact": "При правке нижнего слоя до глазка или замка требуется искать конец списка. Дерево и рамка указывают на один ID, но строка не раскрыта в видимой области",
+    "recommendation": "После выбора на сцене и открытия дерева доводить строку до ближайшего края прокрутки. При ручном скролле и множественном выборе оставить позицию, предложить команду перехода",
+    "affectedFiles": [
+      "src/editor.js"
+    ],
+    "dependencies": "источник выбора, раскрытие предков и момент завершения разметки листа",
+    "effort": "M",
+    "acceptanceCriteria": "После выбора на сцене при 120 строках центр активной строки достижим на 1440 и 390. Ввод значения и пролистывание не вызывают скачков",
+    "basis": "браузер",
+    "regressionRisk": "потеря ручной прокрутки",
+    "exposure": "выбор объекта вне текущего участка дерева"
+  }
+]

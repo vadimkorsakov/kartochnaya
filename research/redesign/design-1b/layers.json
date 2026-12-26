@@ -1,0 +1,20 @@
+[
+  {
+    "touch": false,
+    "total": 120,
+    "selected": "Сектор 1",
+    "y": 5126,
+    "visible": false,
+    "scroll": 0,
+    "height": 773
+  },
+  {
+    "touch": true,
+    "total": 120,
+    "selected": "Сектор 1",
+    "y": 6488,
+    "visible": false,
+    "scroll": 0,
+    "height": 383
+  }
+]

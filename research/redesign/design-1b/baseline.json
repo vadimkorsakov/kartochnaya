@@ -1,0 +1,1740 @@
+{
+  "engine": "154.0.8037.57",
+  "mouse": {
+    "fonts": 9,
+    "export": 17,
+    "data": 9,
+    "settings": 7,
+    "workspace": 21,
+    "focus": [
+      "createTemplateBtn",
+      "iconbtn dialog-close",
+      "newDocTitle",
+      "newDocW",
+      "k-num-step",
+      "k-num-step",
+      "newDocH",
+      "k-num-step",
+      "k-num-step"
+    ],
+    "escape": false,
+    "kind": "Создать шаблон",
+    "initial": {
+      "viewport": [1440,900],
+      "mobile": false,
+      "stage": [844,784],
+      "paper": [536,670],
+      "free": 45.5,
+      "controls": 40,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    "before": [
+      {
+        "name": "Север",
+        "items": [
+          [
+            "vector",
+            471.25,
+            false,
+            true
+          ]
+        ]
+      }
+    ],
+    "homeFocus": "documentTabsHome",
+    "afterDelete": [
+      {
+        "name": "Север",
+        "items": []
+      }
+    ],
+    "layersAfter": 0,
+    "undo": [
+      {
+        "name": "Север",
+        "items": []
+      }
+    ],
+    "duplicate": [
+      {
+        "name": "Север",
+        "items": [
+          [
+            "vector",
+            471.25,
+            false,
+            true
+          ],
+          [
+            "vector",
+            498.25,
+            false,
+            true
+          ]
+        ]
+      }
+    ],
+    "hide": [
+      {
+        "name": "Север",
+        "items": [
+          [
+            "vector",
+            471.25,
+            false,
+            true
+          ],
+          [
+            "vector",
+            498.25,
+            false,
+            false
+          ]
+        ]
+      }
+    ],
+    "lock": [
+      {
+        "name": "Север",
+        "items": [
+          [
+            "vector",
+            471.25,
+            false,
+            true
+          ],
+          [
+            "vector",
+            498.25,
+            true,
+            false
+          ]
+        ]
+      }
+    ],
+    "zoom": "50%",
+    "spaceHome": false,
+    "text": [
+      {
+        "name": "Север",
+        "items": [
+          [
+            "vector",
+            471.25,
+            false,
+            true
+          ],
+          [
+            "vector",
+            498.25,
+            true,
+            false
+          ],
+          [
+            "text",
+            203,
+            false,
+            true
+          ]
+        ]
+      }
+    ]
+  },
+  "touch": {
+    "fonts": 9,
+    "export": 17,
+    "data": 9,
+    "settings": 7,
+    "workspace": 21,
+    "focus": [
+      "createTemplateBtn",
+      "iconbtn dialog-close",
+      "newDocTitle",
+      "newDocW",
+      "k-num-step",
+      "k-num-step",
+      "newDocH",
+      "k-num-step",
+      "k-num-step"
+    ],
+    "escape": false,
+    "kind": "Создать шаблон",
+    "initial": {
+      "viewport": [390,844],
+      "mobile": true,
+      "stage": [390,706],
+      "paper": [374,468],
+      "free": 83.3,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    "actions": [
+      "text",
+      "shapes",
+      "marquee",
+      "layers",
+      "assets",
+      "settings",
+      "image"
+    ],
+    "before": [
+      {
+        "name": "Север",
+        "items": []
+      },
+      {
+        "name": "Graph template",
+        "items": [
+          [
+            "rect",
+            180,
+            false,
+            true
+          ]
+        ]
+      }
+    ],
+    "menu": true,
+    "afterArrow": [
+      {
+        "name": "Север",
+        "items": []
+      },
+      {
+        "name": "Graph template",
+        "items": [
+          [
+            "rect",
+            181,
+            false,
+            true
+          ]
+        ]
+      }
+    ],
+    "lock": [
+      {
+        "name": "Север",
+        "items": []
+      },
+      {
+        "name": "Graph template",
+        "items": [
+          [
+            "rect",
+            181,
+            true,
+            true
+          ]
+        ]
+      }
+    ],
+    "options": "Создать маску\nПереименовать\nУдалить",
+    "deleted": [
+      {
+        "name": "Север",
+        "items": []
+      },
+      {
+        "name": "Graph template",
+        "items": []
+      }
+    ]
+  },
+  "matrix": [
+    {
+      "viewport": [1280,720],
+      "mobile": false,
+      "stage": [684,604],
+      "paper": [392,490],
+      "free": 37.9,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1366,768],
+      "mobile": false,
+      "stage": [770,652],
+      "paper": [430,538],
+      "free": 42.1,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1440,900],
+      "mobile": false,
+      "stage": [844,784],
+      "paper": [536,670],
+      "free": 45.5,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1920,1080],
+      "mobile": false,
+      "stage": [1324,964],
+      "paper": [680,850],
+      "free": 57.3,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [2560,1440],
+      "mobile": false,
+      "stage": [1964,1324],
+      "paper": [968,1210],
+      "free": 67.5,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [360,800],
+      "mobile": true,
+      "stage": [360,662],
+      "paper": [968,1210],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [390,844],
+      "mobile": true,
+      "stage": [390,706],
+      "paper": [968,1210],
+      "free": 83.3,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [412,915],
+      "mobile": true,
+      "stage": [412,777],
+      "paper": [968,1210],
+      "free": 84.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [768,1024],
+      "mobile": false,
+      "stage": [172,908],
+      "paper": [104,130],
+      "free": 16,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [844,390],
+      "mobile": true,
+      "stage": [844,252],
+      "paper": [104,130],
+      "free": 64.1,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [324,800],
+      "mobile": true,
+      "stage": [324,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [325,800],
+      "mobile": true,
+      "stage": [325,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [326,800],
+      "mobile": true,
+      "stage": [326,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [359,800],
+      "mobile": true,
+      "stage": [359,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [360,800],
+      "mobile": true,
+      "stage": [360,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [361,800],
+      "mobile": true,
+      "stage": [361,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [369,800],
+      "mobile": true,
+      "stage": [369,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [370,800],
+      "mobile": true,
+      "stage": [370,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [371,800],
+      "mobile": true,
+      "stage": [371,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [379,800],
+      "mobile": true,
+      "stage": [379,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [380,800],
+      "mobile": true,
+      "stage": [380,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 18,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [381,800],
+      "mobile": true,
+      "stage": [381,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [389,800],
+      "mobile": true,
+      "stage": [389,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [390,800],
+      "mobile": true,
+      "stage": [390,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [391,800],
+      "mobile": true,
+      "stage": [391,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [499,800],
+      "mobile": true,
+      "stage": [499,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [500,800],
+      "mobile": true,
+      "stage": [500,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [501,800],
+      "mobile": true,
+      "stage": [501,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [539,800],
+      "mobile": true,
+      "stage": [539,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [540,800],
+      "mobile": true,
+      "stage": [540,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [541,800],
+      "mobile": true,
+      "stage": [541,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [759,800],
+      "mobile": true,
+      "stage": [759,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [760,800],
+      "mobile": true,
+      "stage": [760,662],
+      "paper": [104,130],
+      "free": 82.5,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [761,800],
+      "mobile": false,
+      "stage": [165,684],
+      "paper": [97,121],
+      "free": 14,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [939,800],
+      "mobile": false,
+      "stage": [343,684],
+      "paper": [275,344],
+      "free": 26,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [940,800],
+      "mobile": false,
+      "stage": [344,684],
+      "paper": [276,345],
+      "free": 26,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [941,800],
+      "mobile": false,
+      "stage": [345,684],
+      "paper": [277,346],
+      "free": 26,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [979,800],
+      "mobile": false,
+      "stage": [383,684],
+      "paper": [315,394],
+      "free": 28,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [980,800],
+      "mobile": false,
+      "stage": [384,684],
+      "paper": [316,395],
+      "free": 28,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [981,800],
+      "mobile": false,
+      "stage": [385,684],
+      "paper": [317,396],
+      "free": 28,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [999,800],
+      "mobile": false,
+      "stage": [403,684],
+      "paper": [335,419],
+      "free": 29,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1000,800],
+      "mobile": false,
+      "stage": [404,684],
+      "paper": [336,420],
+      "free": 29,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1001,800],
+      "mobile": false,
+      "stage": [405,684],
+      "paper": [337,421],
+      "free": 29,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1019,800],
+      "mobile": false,
+      "stage": [423,684],
+      "paper": [355,444],
+      "free": 29.9,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1020,800],
+      "mobile": false,
+      "stage": [424,684],
+      "paper": [356,445],
+      "free": 29.9,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1021,800],
+      "mobile": false,
+      "stage": [425,684],
+      "paper": [357,446],
+      "free": 29.9,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1049,800],
+      "mobile": false,
+      "stage": [453,684],
+      "paper": [385,481],
+      "free": 31.3,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1050,800],
+      "mobile": false,
+      "stage": [454,684],
+      "paper": [386,483],
+      "free": 31.3,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1051,800],
+      "mobile": false,
+      "stage": [455,684],
+      "paper": [387,484],
+      "free": 31.3,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1099,800],
+      "mobile": false,
+      "stage": [503,684],
+      "paper": [435,544],
+      "free": 33.6,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1100,800],
+      "mobile": false,
+      "stage": [504,684],
+      "paper": [436,545],
+      "free": 33.6,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1101,800],
+      "mobile": false,
+      "stage": [505,684],
+      "paper": [437,546],
+      "free": 33.6,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1149,800],
+      "mobile": false,
+      "stage": [553,684],
+      "paper": [467,584],
+      "free": 35.7,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1150,800],
+      "mobile": false,
+      "stage": [554,684],
+      "paper": [467,584],
+      "free": 35.7,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [1151,800],
+      "mobile": false,
+      "stage": [555,684],
+      "paper": [456,570],
+      "free": 34.6,
+      "controls": 37,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [599,399],
+      "mobile": true,
+      "stage": [599,261],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [599,400],
+      "mobile": true,
+      "stage": [599,262],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [599,401],
+      "mobile": true,
+      "stage": [599,263],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [599,459],
+      "mobile": true,
+      "stage": [599,321],
+      "paper": [456,570],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [599,460],
+      "mobile": true,
+      "stage": [599,322],
+      "paper": [456,570],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [599,461],
+      "mobile": true,
+      "stage": [599,323],
+      "paper": [456,570],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [600,399],
+      "mobile": true,
+      "stage": [600,261],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [600,400],
+      "mobile": true,
+      "stage": [600,262],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [600,401],
+      "mobile": true,
+      "stage": [600,263],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [600,459],
+      "mobile": true,
+      "stage": [600,321],
+      "paper": [456,570],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [600,460],
+      "mobile": true,
+      "stage": [600,322],
+      "paper": [456,570],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [600,461],
+      "mobile": true,
+      "stage": [600,323],
+      "paper": [456,570],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [601,399],
+      "mobile": true,
+      "stage": [601,261],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [601,400],
+      "mobile": true,
+      "stage": [601,262],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [601,401],
+      "mobile": true,
+      "stage": [601,263],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [601,459],
+      "mobile": true,
+      "stage": [601,321],
+      "paper": [456,570],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [601,460],
+      "mobile": true,
+      "stage": [601,322],
+      "paper": [456,570],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [601,461],
+      "mobile": true,
+      "stage": [601,323],
+      "paper": [456,570],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [899,399],
+      "mobile": true,
+      "stage": [899,261],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [899,400],
+      "mobile": true,
+      "stage": [899,262],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [899,401],
+      "mobile": true,
+      "stage": [899,263],
+      "paper": [456,570],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [899,459],
+      "mobile": true,
+      "stage": [899,321],
+      "paper": [456,570],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [899,460],
+      "mobile": true,
+      "stage": [899,322],
+      "paper": [456,570],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [899,461],
+      "mobile": false,
+      "stage": [303,345],
+      "paper": [196,245],
+      "free": 19,
+      "controls": 35,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [900,399],
+      "mobile": true,
+      "stage": [900,261],
+      "paper": [196,245],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [900,400],
+      "mobile": true,
+      "stage": [900,262],
+      "paper": [196,245],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [900,401],
+      "mobile": true,
+      "stage": [900,263],
+      "paper": [196,245],
+      "free": 65,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [900,459],
+      "mobile": true,
+      "stage": [900,321],
+      "paper": [196,245],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [900,460],
+      "mobile": true,
+      "stage": [900,322],
+      "paper": [196,245],
+      "free": 69.6,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    {
+      "viewport": [900,461],
+      "mobile": false,
+      "stage": [304,345],
+      "paper": [196,245],
+      "free": 19,
+      "controls": 35,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [901,399],
+      "mobile": false,
+      "stage": [305,283],
+      "paper": [146,183],
+      "free": 17.1,
+      "controls": 29,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn"
+      ],
+      "nSmall": 3,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [901,400],
+      "mobile": false,
+      "stage": [305,284],
+      "paper": [147,184],
+      "free": 16.4,
+      "controls": 29,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn"
+      ],
+      "nSmall": 3,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [901,401],
+      "mobile": false,
+      "stage": [305,285],
+      "paper": [148,185],
+      "free": 17.1,
+      "controls": 29,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn"
+      ],
+      "nSmall": 3,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [901,459],
+      "mobile": false,
+      "stage": [305,343],
+      "paper": [194,243],
+      "free": 19,
+      "controls": 35,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [901,460],
+      "mobile": false,
+      "stage": [305,344],
+      "paper": [195,244],
+      "free": 18.3,
+      "controls": 35,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    {
+      "viewport": [901,461],
+      "mobile": false,
+      "stage": [305,345],
+      "paper": [196,245],
+      "free": 19,
+      "controls": 35,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    }
+  ]
+}

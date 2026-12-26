@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>КАРТОЧНАЯ · Сравнение экранов</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;width:min(1560px,94%);font:16px/1.5 system-ui;background:#f4f4f8;color:#161731}
+h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.05em;line-height:1.04;margin-bottom:12px}
+a{color:#4436c5}header{padding:26px 0 12px}nav{display:flex;gap:12px;flex-wrap:wrap;padding:16px 0}
+select{font:inherit;padding:9px;border:1px solid #bdbecc;border-radius:10px;color:inherit;background:white;max-width:100%}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(520px,100%),1fr));gap:20px;margin-bottom:42px}
+figure{margin:0;background:white;overflow:hidden;border-radius:14px;box-shadow:0 2px 6px #1516370d}
+figcaption{padding:14px 18px;font-weight:600}figure a{display:grid;place-items:center;background:#e6e7ef}
+img{max-width:100%;max-height:74vh;display:block}figure a:focus-visible{outline:4px solid #5036dc;outline-offset:-4px}
+</style>
+<header><a href="index.html">Открыть демо ↗</a><h1>Как меняется рабочее место</h1>
+Выберите размер или этап работы. Нажмите на снимок, чтобы рассмотреть его отдельно.
+<nav><select id="group" aria-label="Набор снимков"></select><select id="models" aria-label="С чем сравнить"><option value="">Все модели</option><option>A</option><option>B</option><option>C</option></select></nav>
+<p id="note"></p></header><main></main>
+<script>
+const sets=[
+ ...['1440×900','768×1024','390×844','844×390'].map(size=>{
+ const w=size.split('×')[0]
+ return [size,'В исходной сборке пустой шаблон после «Вписать». В моделях A, B и C тот же формат с демонстрационной афишей. На телефоне лента единая.',[
+ ['fit-'+w,'Исходный редактор'],['A-'+w,'A · Постоянные панели'],['B-'+w,'B · Свободный холст'],['C-'+w,'C · Адаптивный вариант']]]}),
+ ['Переход между размерами','Последовательный resize в исходной версии. Масштаб при переходе может сохраниться.',[1440,390,768,844].map(w=>['base-'+w,'Ширина '+w])],
+ ['Библиотека','Автономная сборка',[
+ ['base-workspace','Проекты'],['base-workspace-m','Проекты на телефоне'],['home-fonts','Шрифты'],['home-settings','Настройки'],['base-export','Экспорт'],['base-export-m','Экспорт на телефоне'],['home-data','Резервные копии'],['zip','Проверка состава ZIP']]],
+ ['Редактирование','На снимке UX-028 команда за пределами кадра. Координаты сохранены в paired.json.',[
+ ['base-new','Новый документ'],['base-new-m','Создание на телефоне'],['base-shape','Фигура'],['base-text','Текст'],['base-layers','Слои'],['photo','Изображение'],['bubble','UX-028 · После вставки'],['save-error','UX-002 · Прерванная запись']]],
+ ['Дерево из 120 слоёв','Выбран красный «Сектор 1» в начале холста. Активная строка находится за видимой частью списка.',[['tree-1440','Слои на ПК'],['tree-390','Слои на телефоне']]],
+ ['История Drive','Искусственные данные штатных тестов без подключения к Drive.',[
+ ['drive-02-desktop-history','Список и просмотр'],['drive-03-compare','Сравнение'],['drive-06-restore-confirm','Подтверждение замены'],['drive-09-mobile-360','Просмотр на 360 px']]],
+ ['Обмен с Figma','Редактор и отдельный интерфейс плагина без подключения к приложению Figma.',[
+ ['exchange','Пакет .kartofx'],['plugin','Плагин'],['plugin-batch-toggle','Пакетная обработка'],['plugin-tools-toggle','Инструменты']]],
+ ...[['library','Библиотека'],['selected','Свойства'],['conflict','Конфликт'],['dark','Тёмная тема']].map(([file,label])=>['Демо · '+label,'Синтетическая сцена и имитация операций.',[1440,390].map(w=>[file+'-'+w,label+' · '+w])])
+]
+const filter=document.querySelector('#group'),choice=document.querySelector('#models')
+sets.forEach(([title],i)=>filter.add(new Option(title,i)))
+function render(){
+ const [,note,items]=sets[filter.value]
+ choice.hidden=+filter.value>=4
+ document.querySelector('#note').textContent=note
+ document.querySelector('main').innerHTML=items.filter(([id])=>choice.hidden||!choice.value||id.startsWith('fit-')||id.startsWith(choice.value+'-')).map(([id,t])=>'<figure><figcaption>'+t+'</figcaption><a href="screens/'+id+'.webp"><img src="screens/'+id+'.webp" alt="'+t+'"></a></figure>').join('')
+}
+filter.onchange=choice.onchange=render
+render()
+</script></html>

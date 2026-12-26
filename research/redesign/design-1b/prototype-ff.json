@@ -1,0 +1,110 @@
+{
+  "engine": "157.0",
+  "mouse": {
+    "copy": [
+      "выбор",
+      "copy"
+    ],
+    "homeGuard": [
+      "undo",
+      "redo",
+      "undo",
+      "home",
+      "open:0"
+    ],
+    "lock": [
+      "lock:5"
+    ],
+    "hideShow": [
+      "lock:5",
+      "hide:5",
+      "hide:5"
+    ],
+    "edit": [
+      "слово",
+      "слово",
+      "apply"
+    ],
+    "series": [
+      "slides",
+      "slide:1",
+      "export",
+      "all",
+      "simulate"
+    ],
+    "conflict": [
+      "sync",
+      "conflict",
+      "both",
+      "home"
+    ],
+    "new": [
+      "new",
+      "create"
+    ],
+    "shape": [
+      "tool:shape",
+      "холст"
+    ],
+    "history": [
+      "undo",
+      "redo"
+    ]
+  },
+  "touch": {
+    "copy": [
+      "выбор",
+      "props",
+      "copy"
+    ],
+    "homeGuard": [
+      "undo",
+      "redo",
+      "undo",
+      "home",
+      "open:0"
+    ],
+    "lock": [
+      "layers",
+      "lock:5",
+      "закрыть"
+    ],
+    "hideShow": [
+      "layers",
+      "lock:5",
+      "hide:5",
+      "hide:5",
+      "закрыть"
+    ],
+    "edit": [
+      "слово",
+      "слово",
+      "apply"
+    ],
+    "series": [
+      "slides",
+      "slide:1",
+      "export",
+      "all",
+      "simulate"
+    ],
+    "conflict": [
+      "sync",
+      "conflict",
+      "both",
+      "home"
+    ],
+    "new": [
+      "new",
+      "create"
+    ],
+    "shape": [
+      "tool:shape",
+      "холст"
+    ],
+    "history": [
+      "undo",
+      "redo"
+    ]
+  }
+}

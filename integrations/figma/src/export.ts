@@ -9,7 +9,7 @@ import { utf8Encode } from '../../../src/exchange/data.mjs';
 import { readStroke } from './stroke.ts';
 import { colorHex, gradientInBox, isGradientPaint, readGradient } from './gradient.ts';
 import {
-  readArcEllipse, readBooleanOperation, readMixedCornersRect, readParametricVector, readTinyEllipse,
+  readArcEllipse, readBooleanOperation, readFillGeometryPaths, readMixedCornersRect, readParametricVector, readTinyEllipse,
   readVectorShape, samePaints, type VectorBox,
 } from './vector.ts';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
@@ -25,6 +25,7 @@ import {
 } from './model.ts';
 import { exportFontChecks } from './fonts.ts';
 import { CLIP_TEXT_BOX, clipChild } from './text-box.ts';
+import { textParagraphs } from '../../../src/model/text-paragraphs.mjs';
 import { readLists } from './lists.ts';
 import { decodeRaster } from './raster.ts';
 import type { Sha256Stats } from '../../../src/exchange/sha256.mjs';
@@ -42,12 +43,19 @@ export type RasterFallbackCandidate = {
   code: string;
   detail?: string;
   losesTextEditability: boolean;
+  subtreeDigest?: string;
 };
 
-export function fallbackConsentFingerprint(candidates: readonly RasterFallbackCandidate[]): string {
-  const canonical = candidates.map(c => [
-    c.nodeId, c.layerType, c.code, c.detail ?? '', c.losesTextEditability,
-  ]);
+export function fallbackConsentFingerprint(
+  candidates: readonly RasterFallbackCandidate[],
+  documentDigest = '',
+): string {
+  const canonical = [
+    documentDigest,
+    candidates.map(c => [
+      c.nodeId, c.path, c.layerName, c.layerType, c.code, c.detail ?? '', c.losesTextEditability, c.subtreeDigest ?? '',
+    ]),
+  ];
   return sha256Hex(utf8Encode(JSON.stringify(canonical)));
 }
 
@@ -164,6 +172,8 @@ function isHardBlockerCode(code: string): boolean {
 
 function canIsolateForRaster(scene: SceneNode, isRoot: boolean, errors: Diagnostic[]): boolean {
   if (isRoot || !scene.visible || typeof scene.exportAsync !== 'function') return false;
+  if ('isMask' in scene && scene.isMask) return false;
+  if ('blendMode' in scene && scene.blendMode !== 'NORMAL' && scene.blendMode !== 'PASS_THROUGH') return false;
   if (!errors.length) return false;
   if (errors.some(e => isHardBlockerCode(e.code))) return false;
   if (containsBackgroundBlur(scene)) return false;
@@ -180,6 +190,213 @@ function canIsolateForRaster(scene: SceneNode, isRoot: boolean, errors: Diagnost
 
 const clampedCorner = (r: number, w: number, h: number) =>
   Math.min(Math.max(0, Number.isFinite(r) ? r : 0), w / 2, h / 2);
+
+function clampMixedRadii(w: number, h: number, radii: [number, number, number, number]): [number, number, number, number] {
+  const [tl, tr, br, bl] = radii;
+  const f = Math.min(
+    1,
+    tl + tr > 0 ? w / (tl + tr) : 1,
+    bl + br > 0 ? w / (bl + br) : 1,
+    tl + bl > 0 ? h / (tl + bl) : 1,
+    tr + br > 0 ? h / (tr + br) : 1,
+  );
+  return [tl * f, tr * f, br * f, bl * f];
+}
+
+function buildMixedOffsetStrokeVector(
+  w: number,
+  h: number,
+  sw: number,
+  sh: number,
+  offset: number,
+  align: 'INSIDE' | 'OUTSIDE',
+  strokeJoin: StrokeJoin | PluginAPI['mixed'] | undefined,
+  radii: [number, number, number, number],
+  hasCornerSmoothing: boolean,
+  at: string,
+): { vector: NonNullable<Shape['vector']>; box: VectorBox } {
+  if (hasCornerSmoothing) {
+    throw new GateError('export.stroke', at + '/strokes', 'offset stroke with corner smoothing');
+  }
+  if (sw < 0.01 || sh < 0.01) {
+    throw new GateError('export.stroke', at + '/strokes', 'width exceeds shape');
+  }
+  const baseRadii = clampMixedRadii(w, h, radii);
+  if (align === 'INSIDE') {
+    if (baseRadii.some(r => r > 0 && r < offset - 1e-4)) {
+      throw new GateError('export.stroke', at + '/strokes', 'mixed corner inside stroke exceeds radius');
+    }
+    if (baseRadii.some(r => r === 0) && strokeJoin !== 'MITER') {
+      throw new GateError('export.stroke', at + '/strokes', 'mixed corner inside stroke join');
+    }
+    if (baseRadii.some(r => r > 0 && Math.abs(r - offset) <= 1e-4) && strokeJoin !== 'ROUND') {
+      throw new GateError('export.stroke', at + '/strokes', 'mixed corner inside stroke tangent join');
+    }
+  }
+  if (align === 'OUTSIDE' && baseRadii.some(r => r === 0) && strokeJoin !== 'MITER') {
+    throw new GateError('export.stroke', at + '/strokes', 'mixed corner outside stroke join');
+  }
+  const [otl, otr, obr, obl] = baseRadii.map(r => (r === 0 ? 0 : Math.max(0, r - offset))) as [number, number, number, number];
+  if (otl + otr > sw + 1e-4 || obl + obr > sw + 1e-4 || otl + obl > sh + 1e-4 || otr + obr > sh + 1e-4) {
+    throw new GateError('export.stroke', at + '/strokes', 'mixed corner offset stroke collision');
+  }
+  return readMixedCornersRect(sw, sh, [otl, otr, obr, obl], undefined, at + '/strokes');
+}
+
+function hashTextUtf16(value: string): string {
+  const bytes = new Uint8Array(value.length * 2);
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    bytes[i * 2] = code & 0xff;
+    bytes[i * 2 + 1] = code >>> 8;
+  }
+  return sha256Hex(bytes);
+}
+
+function canonicalValue(value: unknown, depth = 0): unknown {
+  if (depth > 48) return { $depthExceeded: true };
+  if (value === undefined) return undefined;
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
+  if (typeof value === 'symbol') return { $mixed: true };
+  if (typeof value === 'number') return Object.is(value, -0) ? 0 : Number.isFinite(value) ? value : String(value);
+  if (Array.isArray(value)) return value.map(item => canonicalValue(item, depth + 1));
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const next = canonicalValue((value as Record<string, unknown>)[key], depth + 1);
+      if (next !== undefined) out[key] = next;
+    }
+    return out;
+  }
+  return String(value);
+}
+
+function safeRead<T>(fn: () => T, fallback: T): T {
+  try { return fn(); }
+  catch { return fallback; }
+}
+
+function snapshotNode(node: SceneNode, budget: { remaining: number }): unknown {
+  if (--budget.remaining < 0) return { $truncated: true };
+  const base: Record<string, unknown> = {
+    id: node.id,
+    parentId: node.parent?.id ?? null,
+    type: node.type,
+    name: node.name,
+    visible: node.visible,
+    locked: node.locked,
+    removed: Boolean(node.removed),
+    width: canonicalValue(node.width),
+    height: canonicalValue(node.height),
+    relativeTransform: canonicalValue(node.relativeTransform),
+    absoluteTransform: safeRead(() => canonicalValue(node.absoluteTransform), null),
+    absoluteRenderBounds: safeRead(() => canonicalValue('absoluteRenderBounds' in node ? node.absoluteRenderBounds : null), null),
+    absoluteBoundingBox: safeRead(() => canonicalValue('absoluteBoundingBox' in node ? node.absoluteBoundingBox : null), null),
+  };
+  if ('opacity' in node) base.opacity = canonicalValue(node.opacity);
+  if ('blendMode' in node) base.blendMode = canonicalValue(node.blendMode);
+  if ('isMask' in node) base.isMask = canonicalValue(node.isMask);
+  if ('maskType' in node) base.maskType = canonicalValue(node.maskType);
+  if ('clipsContent' in node) base.clipsContent = canonicalValue(node.clipsContent);
+  if ('layoutMode' in node) base.layoutMode = canonicalValue(node.layoutMode);
+  if ('cornerRadius' in node) base.cornerRadius = canonicalValue(node.cornerRadius);
+  if ('topLeftRadius' in node) base.topLeftRadius = canonicalValue(node.topLeftRadius);
+  if ('topRightRadius' in node) base.topRightRadius = canonicalValue(node.topRightRadius);
+  if ('bottomRightRadius' in node) base.bottomRightRadius = canonicalValue(node.bottomRightRadius);
+  if ('bottomLeftRadius' in node) base.bottomLeftRadius = canonicalValue(node.bottomLeftRadius);
+  if ('cornerSmoothing' in node) base.cornerSmoothing = canonicalValue(node.cornerSmoothing);
+  if ('fills' in node) base.fills = canonicalValue(node.fills);
+  if ('strokes' in node) base.strokes = canonicalValue(node.strokes);
+  if ('strokeWeight' in node) base.strokeWeight = canonicalValue(node.strokeWeight);
+  if ('strokeTopWeight' in node) base.strokeTopWeight = canonicalValue(node.strokeTopWeight);
+  if ('strokeRightWeight' in node) base.strokeRightWeight = canonicalValue(node.strokeRightWeight);
+  if ('strokeBottomWeight' in node) base.strokeBottomWeight = canonicalValue(node.strokeBottomWeight);
+  if ('strokeLeftWeight' in node) base.strokeLeftWeight = canonicalValue(node.strokeLeftWeight);
+  if ('strokeAlign' in node) base.strokeAlign = canonicalValue(node.strokeAlign);
+  if ('strokeJoin' in node) base.strokeJoin = canonicalValue(node.strokeJoin);
+  if ('strokeCap' in node) base.strokeCap = canonicalValue(node.strokeCap);
+  if ('strokeMiterLimit' in node) base.strokeMiterLimit = canonicalValue(node.strokeMiterLimit);
+  if ('dashPattern' in node) base.dashPattern = canonicalValue(node.dashPattern);
+  if ('fillStyleId' in node) base.fillStyleId = canonicalValue(node.fillStyleId);
+  if ('strokeStyleId' in node) base.strokeStyleId = canonicalValue(node.strokeStyleId);
+  if ('effectStyleId' in node) base.effectStyleId = canonicalValue(node.effectStyleId);
+  if ('effects' in node) base.effects = canonicalValue(node.effects);
+  if (typeof node.getPluginData === 'function') {
+    base.pluginData = [
+      node.getPluginData(CLIP_TEXT_BOX),
+      node.getPluginData(TEMPLATE_FRAME),
+      node.getPluginData(SERIES_FRAME),
+    ];
+  }
+  if (node.type === 'TEXT') {
+    base.charactersLength = node.characters.length;
+    base.charactersHash = hashTextUtf16(node.characters);
+    base.fontName = canonicalValue(node.fontName);
+    base.fontSize = canonicalValue(node.fontSize);
+    base.lineHeight = canonicalValue(node.lineHeight);
+    base.letterSpacing = canonicalValue(node.letterSpacing);
+    base.textDecoration = canonicalValue(node.textDecoration);
+    base.textDecorationStyle = canonicalValue(node.textDecorationStyle);
+    base.textDecorationColor = canonicalValue(node.textDecorationColor);
+    base.textDecorationThickness = canonicalValue(node.textDecorationThickness);
+    base.textDecorationOffset = canonicalValue(node.textDecorationOffset);
+    base.textDecorationSkipInk = canonicalValue(node.textDecorationSkipInk);
+    base.textCase = canonicalValue(node.textCase);
+    base.textAutoResize = canonicalValue(node.textAutoResize);
+    base.textAlignHorizontal = canonicalValue(node.textAlignHorizontal);
+    base.textAlignVertical = canonicalValue(node.textAlignVertical);
+    base.textTruncation = canonicalValue(node.textTruncation);
+    if ('maxLines' in node) base.maxLines = canonicalValue(node.maxLines);
+    if ('textStyleId' in node) base.textStyleId = canonicalValue(node.textStyleId);
+    base.paragraphSpacing = canonicalValue(node.paragraphSpacing);
+    base.paragraphIndent = canonicalValue(node.paragraphIndent);
+    base.hangingPunctuation = canonicalValue(node.hangingPunctuation);
+    base.hangingList = canonicalValue(node.hangingList);
+    base.leadingTrim = canonicalValue(node.leadingTrim);
+    if (node.characters.length <= EXCHANGE_LIMITS.textUnitsPerLayer && typeof node.getStyledTextSegments === 'function') {
+      base.segments = safeRead(
+        () => canonicalValue(node.getStyledTextSegments([...TEXT_FIELDS, 'listOptions', 'indentation'])),
+        safeRead(() => canonicalValue(node.getStyledTextSegments([...TEXT_FIELDS])), { $segmentsError: true }),
+      );
+    }
+  } else if (node.type === 'VECTOR') {
+    base.vectorNetwork = canonicalValue(node.vectorNetwork);
+    if ('fillGeometry' in node) base.fillGeometry = canonicalValue(node.fillGeometry);
+  } else if (node.type === 'ELLIPSE') {
+    base.arcData = canonicalValue(node.arcData);
+  } else if (node.type === 'POLYGON' || node.type === 'STAR') {
+    base.pointCount = canonicalValue(node.pointCount);
+    if ('innerRadius' in node) base.innerRadius = canonicalValue(node.innerRadius);
+  } else if (node.type === 'BOOLEAN_OPERATION') {
+    base.booleanOperation = canonicalValue(node.booleanOperation);
+    if ('fillGeometry' in node) base.fillGeometry = canonicalValue(node.fillGeometry);
+  }
+  if ('children' in node) {
+    base.children = node.children.map(child => snapshotNode(child, budget));
+  }
+  return base;
+}
+
+function snapshotSceneSubtree(scene: SceneNode, inheritedOpacity: number, toCanvas: Matrix): string {
+  const budget = { remaining: LIMITS.nodes * 2 };
+  const payload = JSON.stringify([canonicalValue(inheritedOpacity), canonicalValue(toCanvas), snapshotNode(scene, budget)]);
+  return sha256Hex(utf8Encode(payload));
+}
+
+function snapshotSelectionState(selection: readonly SceneNode[], series: boolean, name?: string): string {
+  const budget = { remaining: LIMITS.nodes * 2 };
+  const payload = JSON.stringify([series, name ?? '', selection.map(scene => snapshotNode(scene, budget))]);
+  return sha256Hex(utf8Encode(payload));
+}
+
+function isAncestorOrSame(ancestor: SceneNode, candidate: SceneNode): boolean {
+  let cursor: BaseNode | null = candidate;
+  for (let steps = 0; cursor && steps < 1024; steps++) {
+    if (cursor === ancestor) return true;
+    cursor = cursor.parent;
+  }
+  return false;
+}
 
 function isOpaqueMaskFill(maskNode: SceneNode): boolean {
   if (!('fills' in maskNode)) return false;
@@ -242,16 +459,146 @@ function maySplitIntoOverlappingLayers(node: SceneNode): boolean {
   return false;
 }
 
-function auditSubtreeForIsolation(
+function inspectNodeImagePaints(
+  node: SceneNode,
+  at: string,
+  visit: (paint: ImagePaint, paintAt: string) => void,
+) {
+  const walkPaints = (paints: unknown, paintAt: string) => {
+    if (!Array.isArray(paints)) return;
+    for (let i = 0; i < paints.length; i++) {
+      const p = paints[i] as Paint | undefined;
+      if (!p || p.visible === false || p.type !== 'IMAGE' || (p.opacity ?? 1) === 0) continue;
+      visit(p, paintAt + '/' + i);
+    }
+  };
+  if ('fills' in node && Array.isArray(node.fills)) walkPaints(node.fills, at + '/fills');
+  if ('strokes' in node && Array.isArray(node.strokes) &&
+      !(typeof (node as MinimalStrokesMixin).strokeWeight === 'number' && (node as MinimalStrokesMixin).strokeWeight === 0)) {
+    walkPaints(node.strokes, at + '/strokes');
+  }
+  if (node.type === 'VECTOR') {
+    const regions = node.vectorNetwork.regions ?? [];
+    for (let ri = 0; ri < regions.length; ri++) {
+      walkPaints(regions[ri].fills, at + '/regions/' + ri + '/fills');
+    }
+  }
+  if (node.type === 'TEXT' && node.characters.length <= EXCHANGE_LIMITS.textUnitsPerLayer && typeof node.getStyledTextSegments === 'function') {
+    const segs = safeRead(() => node.getStyledTextSegments(['fills']), []);
+    for (let si = 0; si < segs.length; si++) {
+      walkPaints(segs[si].fills, at + '/segments/' + si + '/fills');
+    }
+  }
+}
+
+function collectSubtreeImageHashes(
   root: SceneNode,
-  api: PluginAPI,
-  registerValidateOnlyHash: (hash: string, path: string, layerName: string) => void,
   path: string,
-): Diagnostic[] {
-  const issues: Diagnostic[] = [];
+  registerValidateOnlyHash: (hash: string, paintAt: string, layerName: string) => void,
+) {
   let visited = 0;
   const walk = (node: SceneNode, at: string, depth: number) => {
+    if (++visited > LIMITS.nodes || depth > EXCHANGE_LIMITS.groupDepth) return;
+    if (node !== root && !node.visible) return;
+    inspectNodeImagePaints(node, at, (p, paintAt) => {
+      if (p.imageHash) registerValidateOnlyHash(p.imageHash, paintAt, node.name);
+    });
+    if ('children' in node) {
+      for (let i = 0; i < node.children.length; i++) {
+        walk(node.children[i], at + '/children/' + i, depth + 1);
+      }
+    }
+  };
+  walk(root, path, 0);
+}
+
+async function auditSubtreeForIsolation(
+  root: SceneNode,
+  api: PluginAPI,
+  path: string,
+  baseDepth: number,
+  state: {
+    countedSceneNodes: Set<SceneNode>;
+    countedTextNodes: Set<TextNode>;
+    countedImagePaintRefs: Set<string>;
+    getCount: () => number;
+    addCount: (n: number) => void;
+    getTextUnits: () => number;
+    addTextUnits: (n: number) => void;
+    getRuns: () => number;
+    addRuns: (n: number) => void;
+    getImageRefs: () => number;
+    addImageRefs: (n: number) => void;
+    ensureHashValidated: (imageHash: string, paintAt: string, layerName: string) => Promise<Diagnostic[]>;
+  },
+): Promise<Diagnostic[]> {
+  const issues: Diagnostic[] = [];
+  let visited = 0;
+  const auditTextNode = (textNode: TextNode, textAt: string) => {
+    const alreadyCounted = state.countedTextNodes.has(textNode);
+    const len = textNode.characters.length;
+    if (len > EXCHANGE_LIMITS.textUnitsPerLayer) {
+      issues.push({ code: 'export.text-size', path: textAt, detail: 'textUnitsPerLayer', layerName: textNode.name });
+    }
+    let segCount = 0;
+    let paraCount = 0;
+    if (len <= EXCHANGE_LIMITS.textUnitsPerLayer && typeof textNode.getStyledTextSegments === 'function') {
+      try {
+        const segs = textNode.getStyledTextSegments([...TEXT_FIELDS]);
+        segCount = segs.length;
+        if (segCount > EXCHANGE_LIMITS.runsPerLayer) {
+          issues.push({ code: 'export.text-size', path: textAt, detail: 'runsPerLayer', layerName: textNode.name });
+        }
+      } catch (e) {
+        issues.push({ ...asDiagnostic(e), path: textAt, layerName: textNode.name });
+      }
+      try {
+        const paras = readLists(api, textNode, textAt);
+        paraCount = paras.length;
+      } catch (e) {
+        const d = asDiagnostic(e);
+        if (d.code === 'export.text-size') {
+          issues.push({ ...d, path: textAt, layerName: textNode.name });
+        } else {
+          // Conservative paragraph count when readLists throws export.unsupported or export.list-ranges
+          const allParas = textParagraphs(textNode.characters).filter(p => p.start !== p.nextStart);
+          const listSegs = safeRead(
+            () => textNode.getStyledTextSegments(['listOptions']).filter(s => s.listOptions?.type !== 'NONE'),
+            undefined,
+          );
+          if (listSegs === undefined) {
+            paraCount = allParas.length;
+          } else {
+            paraCount = allParas.filter(p => {
+              const pEnd = p.start === p.end ? p.nextStart : p.end;
+              return listSegs.some(s => s.start < pEnd && s.end > p.start);
+            }).length;
+          }
+        }
+      }
+      if (segCount + paraCount > EXCHANGE_LIMITS.runsPerLayer) {
+        issues.push({ code: 'export.text-size', path: textAt, detail: 'runsPerLayer', layerName: textNode.name });
+      }
+    }
+    if (!alreadyCounted) {
+      state.countedTextNodes.add(textNode);
+      state.addTextUnits(len);
+      state.addRuns(segCount + paraCount);
+      if (state.getTextUnits() > EXCHANGE_LIMITS.textUnits || state.getRuns() > EXCHANGE_LIMITS.runs) {
+        issues.push({ code: 'export.text-size', path: textAt, detail: 'document text budget', layerName: textNode.name });
+      }
+    }
+  };
+  const walk = async (node: SceneNode, at: string, depth: number) => {
     if (++visited > LIMITS.nodes || depth > EXCHANGE_LIMITS.groupDepth) {
+      issues.push({ code: 'export.node-budget', path: at, layerName: node.name });
+      return;
+    }
+    if (!state.countedSceneNodes.has(node)) {
+      state.countedSceneNodes.add(node);
+      state.addCount(1);
+    }
+    if (state.getCount() > LIMITS.nodes) {
       issues.push({ code: 'export.node-budget', path: at, layerName: node.name });
       return;
     }
@@ -259,7 +606,7 @@ function auditSubtreeForIsolation(
       issues.push({ code: 'export.hidden-layer', path: at + '/visible', detail: 'hidden descendant', layerName: node.name });
       return;
     }
-    if (node !== root && 'blendMode' in node && node.blendMode !== 'NORMAL' && node.blendMode !== 'PASS_THROUGH') {
+    if ('blendMode' in node && node.blendMode !== 'NORMAL' && node.blendMode !== 'PASS_THROUGH') {
       issues.push({ code: 'export.blend', path: at + '/blendMode', detail: node.blendMode, layerName: node.name });
     }
     if ('effects' in node && node.effects.some(e => e.visible && e.type === 'BACKGROUND_BLUR')) {
@@ -270,37 +617,40 @@ function auditSubtreeForIsolation(
     }
     if (node.type === 'FRAME' && node.getPluginData(CLIP_TEXT_BOX) === '1') {
       try {
-        clipChild(node, at);
+        const body = clipChild(node, at);
+        auditTextNode(body, at);
       } catch (e) {
         issues.push({ ...asDiagnostic(e), path: at, layerName: node.name });
       }
     }
-    const auditImagePaints = (paints: readonly Paint[], paintAt: string) => {
-      for (let i = 0; i < paints.length; i++) {
-        const p = paints[i];
-        if (!p || p.visible === false || p.type !== 'IMAGE' || (p.opacity ?? 1) === 0) continue;
-        if (!p.imageHash || !api.getImageByHash(p.imageHash)) {
-          issues.push({ code: 'export.image-missing', path: paintAt + '/' + i, layerName: node.name });
-        } else {
-          registerValidateOnlyHash(p.imageHash, paintAt + '/' + i, node.name);
+    if (node.type === 'TEXT') {
+      auditTextNode(node, at);
+    }
+    const imagePaints: { paint: ImagePaint; paintAt: string }[] = [];
+    inspectNodeImagePaints(node, at, (paint, paintAt) => imagePaints.push({ paint, paintAt }));
+    for (const { paint, paintAt } of imagePaints) {
+      if (!paint.imageHash || !api.getImageByHash(paint.imageHash)) {
+        issues.push({ code: 'export.image-missing', path: paintAt, layerName: node.name });
+      } else {
+        const refKey = node.id + ':' + paintAt;
+        if (!state.countedImagePaintRefs.has(refKey)) {
+          state.countedImagePaintRefs.add(refKey);
+          state.addImageRefs(1);
+          if (state.getImageRefs() > EXCHANGE_LIMITS.imageReferences) {
+            issues.push({ code: 'export.asset-budget', path: paintAt, layerName: node.name });
+          }
         }
-      }
-    };
-    if ('fills' in node && Array.isArray(node.fills)) auditImagePaints(node.fills, at + '/fills');
-    if (node.type === 'VECTOR') {
-      const regions = node.vectorNetwork.regions ?? [];
-      for (let ri = 0; ri < regions.length; ri++) {
-        const rf = regions[ri].fills;
-        if (Array.isArray(rf)) auditImagePaints(rf, at + '/regions/' + ri + '/fills');
+        const hashIssues = await state.ensureHashValidated(paint.imageHash, paintAt, node.name);
+        if (hashIssues.length) issues.push(...hashIssues);
       }
     }
     if ('children' in node) {
       for (let i = 0; i < node.children.length; i++) {
-        walk(node.children[i], at + '/children/' + i, depth + 1);
+        await walk(node.children[i], at + '/children/' + i, depth + 1);
       }
     }
   };
-  walk(root, path, 0);
+  await walk(root, path, baseDepth);
   return issues;
 }
 
@@ -493,16 +843,25 @@ type PendingImageMeta = {
   path: string;
 };
 
-type RasterPlaceholder = {
-  id: string;
+type PlannedFallback = {
   scene: SceneNode;
   toCanvas: Matrix;
   path: string;
-  code: string;
-  detail?: string;
-  losesTextEditability: boolean;
+  depth: number;
   inheritedOpacity: number;
-  replaceAt: (replacement: Node) => void;
+  parentList: Node[];
+  slotIndex: number;
+  visitOrder: number;
+  diagOrder: number;
+  errors: Diagnostic[];
+  phase: 0 | 2;
+  losesTextEditability?: boolean;
+  subtreeDigest?: string;
+  minW?: number;
+  minH?: number;
+  maxW?: number;
+  maxH?: number;
+  minPx?: number;
 };
 
 type SlotTarget = {
@@ -510,6 +869,8 @@ type SlotTarget = {
   isRoot: boolean;
   toCanvas: Matrix;
   path: string;
+  depth: number;
+  visitOrder: number;
   inheritedOpacity: number;
   parentList: Node[];
   slotIndex: number;
@@ -605,6 +966,10 @@ export async function exportPackage(
   const hashes = new Map<string, { references: number; path: string; layerName: string; validateOnly?: boolean }>();
   const pendingImageMeta = new WeakMap<Shape, PendingImageMeta>();
   const slotTargets = new WeakMap<Node, SlotTarget>();
+  const placeholderNodes = new WeakSet<Node>();
+  const countedSceneNodes = new Set<SceneNode>();
+  const countedTextNodes = new Set<TextNode>();
+  const countedImagePaintRefs = new Set<string>();
   const bindSlotTarget = (node: Node, target: SlotTarget) => {
     if (slotTargets.has(node)) return;
     slotTargets.set(node, target);
@@ -612,48 +977,47 @@ export async function exportPackage(
       for (const child of node.children) bindSlotTarget(child, target);
     }
   };
-  const rasterPlaceholders: RasterPlaceholder[] = [];
+  const plannedFallbacks: PlannedFallback[] = [];
   const diagnostics: ExportWarning[] = [];
+  const orderedBlockers: { order: number; hard: boolean; diagnostic: Diagnostic }[] = [];
   const blockers: Diagnostic[] = [];
   const fallbackCandidates: RasterFallbackCandidate[] = [];
   let hasHardBlockers = false;
   let omittedBlockers = 0;
+  let visitSeq = 0;
+  let diagSeq = 0;
 
-  const record = (error: unknown, path: string, layerName?: string, markHard = true) => {
+  const record = (error: unknown, path: string, layerName?: string, markHard = true, order = diagSeq++) => {
     const diagnostic: Diagnostic = (error && typeof error === 'object' && !(error instanceof Error) && 'code' in error && typeof (error as Diagnostic).code === 'string')
       ? (error as Diagnostic)
       : asDiagnostic(error);
     if (markHard) hasHardBlockers = true;
-    if (blockers.length < LIMITS.diagnostics - 1) {
-      blockers.push({ ...diagnostic, path: diagnostic.path || path, layerName: diagnostic.layerName ?? layerName });
-    } else omittedBlockers++;
-  };
-  const recordFallbackCandidate = (
-    scene: SceneNode,
-    path: string,
-    localErrors: Diagnostic[],
-  ) => {
-    const first = localErrors[0];
-    const losesTextEditability = containsVisibleText(scene);
-    fallbackCandidates.push({
-      nodeId: scene.id,
-      path: first.path || path,
-      layerName: scene.name,
-      layerType: scene.type,
-      code: first.code,
-      ...(first.detail && { detail: first.detail }),
-      losesTextEditability,
+    orderedBlockers.push({
+      order,
+      hard: markHard || isHardBlockerCode(diagnostic.code),
+      diagnostic: { ...diagnostic, path: diagnostic.path || path, layerName: diagnostic.layerName ?? layerName },
     });
-    for (const err of localErrors) {
-      record(err, err.path || path, err.layerName ?? scene.name, false);
+  };
+  const flushBlockers = () => {
+    blockers.length = 0;
+    omittedBlockers = 0;
+    const sorted = [...orderedBlockers].sort((a, b) => {
+      if (orderedBlockers.length >= LIMITS.diagnostics && a.hard !== b.hard) return a.hard ? -1 : 1;
+      return a.order - b.order;
+    });
+    for (const item of sorted) {
+      if (blockers.length < LIMITS.diagnostics - 1) blockers.push(item.diagnostic);
+      else omittedBlockers++;
     }
   };
+  let initialSelectionDigest = '';
   const requireCompatible = () => {
+    flushBlockers();
     if (omittedBlockers) blockers.push({ code: 'export.more-errors', path: '', detail: String(omittedBlockers) });
     if (blockers.length) {
       const hard = hasHardBlockers || fallbackCandidates.length === 0 ||
         blockers.some(b => isHardBlockerCode(b.code));
-      const token = hard ? undefined : fallbackConsentFingerprint(fallbackCandidates);
+      const token = hard ? undefined : fallbackConsentFingerprint(fallbackCandidates, initialSelectionDigest);
       throw new ExportBlocked(blockers, fallbackCandidates, hard, token);
     }
   };
@@ -664,30 +1028,13 @@ export async function exportPackage(
       record(error, path, layerName);
     }
   };
-  const makePlaceholderNode = (
-    scene: SceneNode, toCanvas: Matrix, at: string, localErrors: Diagnostic[],
-    parentList: Node[], slotIndex: number, inheritedOpacity: number,
-  ): Node => {
-    const first = localErrors[0];
-    const losesTextEditability = containsVisibleText(scene);
+  const createPlaceholderNode = (scene: SceneNode, inheritedOpacity: number): Node => {
     const placeholder: Node = {
       id: scene.id, name: packetName(scene.name), kind: 'rect', visible: true, locked: scene.locked,
       opacity: inheritedOpacity, w: Math.max(0.01, scene.width), h: Math.max(0.01, scene.height),
       transform: [[1, 0, 0], [0, 1, 0]],
     };
-    rasterPlaceholders.push({
-      id: scene.id,
-      scene,
-      toCanvas,
-      path: first.path || at,
-      code: first.code,
-      detail: first.detail,
-      losesTextEditability,
-      inheritedOpacity,
-      replaceAt(replacement: Node) {
-        parentList[slotIndex] = replacement;
-      },
-    });
+    placeholderNodes.add(placeholder);
     return placeholder;
   };
   const writeRecovery = recoveryWriter();
@@ -719,12 +1066,13 @@ export async function exportPackage(
     if (!frame.clipsContent && overflows(frame)) warning(frame, 'export.canvas-overflow', path + '/clipsContent');
     const toCanvas = inverse(frame.absoluteTransform);
 
-    const registerImageHash = (main: ImagePaint, at: string, layerName: string) => {
+    const registerImageHash = (main: ImagePaint, at: string, layerName: string, ownerId?: string) => {
       if (!main.imageHash) return reject(at, 'missing image hash');
       const entry = hashes.get(main.imageHash) ?? { references: 0, path: at, layerName, validateOnly: false };
       entry.validateOnly = false;
       entry.references++;
       hashes.set(main.imageHash, entry);
+      if (ownerId) countedImagePaintRefs.add(ownerId + ':' + at);
       if (hashes.size > EXCHANGE_LIMITS.assets || ++imageReferences > EXCHANGE_LIMITS.imageReferences) {
         throw new GateError('export.asset-budget', at);
       }
@@ -738,7 +1086,7 @@ export async function exportPackage(
       }
     };
 
-    const readImage = (main: ImagePaint, at: string, layerName: string, origW: number, origH: number, box?: VectorBox, maskRelTransform?: Matrix): { image: ImageRef; pending?: PendingImageMeta } => {
+    const readImage = (main: ImagePaint, at: string, layerName: string, origW: number, origH: number, box?: VectorBox, maskRelTransform?: Matrix, ownerId?: string): { image: ImageRef; pending?: PendingImageMeta } => {
       if (!main.imageHash || main.scaleMode === 'TILE' || !zeroNoiseFilters(main.filters)) {
         return reject(at, 'image paint parameters');
       }
@@ -746,7 +1094,7 @@ export async function exportPackage(
       if (normRot !== 0 && normRot !== 90 && normRot !== 180 && normRot !== 270) {
         return reject(at, 'image rotation');
       }
-      const hash = registerImageHash(main, at, layerName);
+      const hash = registerImageHash(main, at, layerName, ownerId);
       let rawTransform: Matrix | undefined;
       if (main.scaleMode === 'CROP') {
         if (!main.imageTransform) throw new GateError('export.crop', at, 'missing matrix');
@@ -771,19 +1119,28 @@ export async function exportPackage(
       return { image, pending };
     };
 
-    const buildContainerCorner = (scene: Container, w: number, h: number, at: string) => {
-      const radii: [number, number, number, number] = [scene.topLeftRadius, scene.topRightRadius, scene.bottomRightRadius, scene.bottomLeftRadius];
-      const allUniform = typeof scene.cornerRadius === 'number';
-      if (allUniform) {
-        const corner = Math.min(Math.max(0, scene.cornerRadius as number), w / 2, h / 2);
-        return { corner, mixedVector: undefined };
+    const buildContainerCorner = (scene: Container, w: number, h: number, at: string): {
+      corner: number;
+      mixedVector: { vector: NonNullable<Shape['vector']>; box: VectorBox } | undefined;
+      radii: [number, number, number, number] | undefined;
+    } => {
+      if (typeof scene.cornerRadius === 'number' && !scene.cornerSmoothing) {
+        const corner = Math.min(Math.max(0, scene.cornerRadius), w / 2, h / 2);
+        return { corner, mixedVector: undefined, radii: undefined };
       }
-      if (radii.every(r => typeof r === 'number' && Number.isFinite(r) && r >= 0)) {
-        return { corner: 0, mixedVector: readMixedCornersRect(w, h, radii, scene, at + '/cornerRadius') };
+      let radii: [number, number, number, number];
+      if (typeof scene.cornerRadius === 'number') {
+        if (!Number.isFinite(scene.cornerRadius) || scene.cornerRadius < 0) {
+          throw new GateError('export.unsupported', at + '/cornerRadius', 'invalid corner radii', scene.name);
+        }
+        radii = [scene.cornerRadius, scene.cornerRadius, scene.cornerRadius, scene.cornerRadius];
+      } else {
+        radii = [scene.topLeftRadius, scene.topRightRadius, scene.bottomRightRadius, scene.bottomLeftRadius];
+        if (!radii.every(r => typeof r === 'number' && Number.isFinite(r) && r >= 0)) {
+          throw new GateError('export.unsupported', at + '/cornerRadius', 'invalid corner radii', scene.name);
+        }
       }
-      const numericRadii = radii.filter((r): r is number => typeof r === 'number' && Number.isFinite(r));
-      const fallback = numericRadii.length ? Math.min(...numericRadii) : 0;
-      return { corner: Math.min(Math.max(0, fallback), w / 2, h / 2), mixedVector: undefined };
+      return { corner: 0, mixedVector: readMixedCornersRect(w, h, radii, scene, at + '/cornerRadius'), radii };
     };
 
     const buildShapeFromPaint = (
@@ -799,7 +1156,7 @@ export async function exportPackage(
     ): Shape => {
       let gradient, fill, image: ImageRef | undefined, pending: PendingImageMeta | undefined;
       if (paint.type === 'IMAGE') {
-        const res = readImage(paint, at, layerName, origW, origH, box, maskRelTransform);
+        const res = readImage(paint, at, layerName, origW, origH, box, maskRelTransform, ownerScene?.id);
         image = res.image;
         pending = res.pending;
       } else if (isGradientPaint(paint)) {
@@ -828,14 +1185,9 @@ export async function exportPackage(
         }
         const before: Shape[] = [], after: Shape[] = [];
         const base = { kind: 'rect' as const, visible: true, locked: scene.locked, opacity: root ? 1 : effectiveOpacity, w, h, transform };
-        const { corner, mixedVector } = buildContainerCorner(scene, w, h, at);
-        if ((fillList.length || outline) && (mixedVector || scene.cornerSmoothing)) {
-          if (mixedVector && !root) {
-            if (scene.cornerSmoothing) warning(scene, 'export.frame-corners', at + '/cornerRadius');
-          } else if (typeof scene.cornerRadius === 'symbol' || scene.cornerSmoothing) {
-            warning(scene, 'export.frame-corners', at + '/cornerRadius');
-          }
-        }
+        const { corner, mixedVector, radii } = (fillList.length || outline)
+          ? buildContainerCorner(scene, w, h, at)
+          : { corner: 0, mixedVector: undefined, radii: undefined };
         let background: Solid | undefined;
         if (fillList.length === 1) {
           const main = fillList[0];
@@ -844,23 +1196,23 @@ export async function exportPackage(
             background = solid(main, at + '/fills');
           } else {
             const id = scene.id + ':fill', name = packetName(scene.name + ' · фон');
-            const shapeBase: Omit<Shape, 'fill' | 'gradient' | 'image'> = mixedVector && !root
+            const shapeBase: Omit<Shape, 'fill' | 'gradient' | 'image'> = mixedVector
               ? { ...base, id, name, kind: 'vector', vector: mixedVector.vector, w: mixedVector.box.w, h: mixedVector.box.h,
                   transform: multiply(transform, [[1, 0, mixedVector.box.x], [0, 1, mixedVector.box.y]]) }
               : { ...base, id, name, corner };
             before.push(buildShapeFromPaint(shapeBase,
-              main, at + '/fills', scene.name, w, h, mixedVector && !root ? mixedVector.box : undefined, undefined, scene));
+              main, at + '/fills', scene.name, w, h, mixedVector ? mixedVector.box : undefined, undefined, scene));
           }
         } else if (fillList.length > 1) {
           if (fillList.some(p => p.blendMode && p.blendMode !== 'NORMAL')) return reject(at + '/fills', 'paint stack or blend');
           fillList.forEach((main, fi) => {
             const id = scene.id + ':fill:' + fi, name = packetName(scene.name + ' · фон ' + (fi + 1));
-            const shapeBase: Omit<Shape, 'fill' | 'gradient' | 'image'> = mixedVector && !root
+            const shapeBase: Omit<Shape, 'fill' | 'gradient' | 'image'> = mixedVector
               ? { ...base, id, name, kind: 'vector', vector: mixedVector.vector, w: mixedVector.box.w, h: mixedVector.box.h,
                   transform: multiply(transform, [[1, 0, mixedVector.box.x], [0, 1, mixedVector.box.y]]) }
               : { ...base, id, name, corner };
             before.push(buildShapeFromPaint(shapeBase,
-              main, at + '/fills/' + fi, scene.name, w, h, mixedVector && !root ? mixedVector.box : undefined, undefined, scene));
+              main, at + '/fills/' + fi, scene.name, w, h, mixedVector ? mixedVector.box : undefined, undefined, scene));
           });
         }
         if (outline) {
@@ -871,9 +1223,39 @@ export async function exportPackage(
           const sw = w - 2 * offset, sh = h - 2 * offset;
           if (sw < .01 || sh < .01) throw new GateError('export.stroke', at + '/strokes', 'width exceeds frame');
           const stroke = readStroke(scene, outline, at + '/strokes', true, true);
-          const strokeCorner = corner === 0 ? 0 : clampedCorner(corner - offset, sw, sh);
-          after.push({ ...base, id: scene.id + ':stroke', name: packetName(scene.name + ' · обводка'), w: sw, h: sh,
-            transform: multiply(transform, [[1, 0, offset], [0, 1, offset]]), corner: strokeCorner, stroke });
+          const strokeId = scene.id + ':stroke', strokeName = packetName(scene.name + ' · обводка');
+          if (!mixedVector) {
+            if (scene.strokeAlign === 'INSIDE') {
+              if (corner > 0 && corner < offset - 1e-4) {
+                throw new GateError('export.stroke', at + '/strokes', 'inside stroke radius exceeds corner');
+              }
+              if (corner === 0 && scene.strokeJoin !== 'MITER') {
+                throw new GateError('export.stroke', at + '/strokes', 'sharp inside stroke join');
+              }
+              if (corner > 0 && Math.abs(corner - offset) <= 1e-4 && scene.strokeJoin !== 'ROUND') {
+                throw new GateError('export.stroke', at + '/strokes', 'inside stroke tangent join');
+              }
+            }
+            const strokeCorner = corner === 0 ? 0 : clampedCorner(corner - offset, sw, sh);
+            after.push({ ...base, id: strokeId, name: strokeName, w: sw, h: sh,
+              transform: multiply(transform, [[1, 0, offset], [0, 1, offset]]), corner: strokeCorner, stroke });
+          } else if (scene.strokeAlign === 'CENTER') {
+            after.push({
+              ...base, id: strokeId, name: strokeName, kind: 'vector',
+              vector: mixedVector.vector, w: mixedVector.box.w, h: mixedVector.box.h,
+              transform: multiply(transform, [[1, 0, mixedVector.box.x], [0, 1, mixedVector.box.y]]), stroke,
+            });
+          } else {
+            const align = scene.strokeAlign === 'INSIDE' ? 'INSIDE' : 'OUTSIDE';
+            const strokeVec = buildMixedOffsetStrokeVector(
+              w, h, sw, sh, offset, align, scene.strokeJoin, radii!, Boolean(scene.cornerSmoothing), at,
+            );
+            after.push({
+              ...base, id: strokeId, name: strokeName, kind: 'vector',
+              vector: strokeVec.vector, w: strokeVec.box.w, h: strokeVec.box.h,
+              transform: multiply(transform, [[1, 0, offset + strokeVec.box.x], [0, 1, offset + strokeVec.box.y]]), stroke,
+            });
+          }
         }
         return { before, after, background };
       } catch (error) {
@@ -1002,6 +1384,11 @@ export async function exportPackage(
         id: child.id, name: packetName(child.name), locked: child.locked, visible: true,
         opacity: child.opacity * inheritedOpacity,
       };
+      if (scene.cornerSmoothing && !readFillGeometryPaths(scene, at)) return undefined;
+      if (typeof scene.cornerRadius !== 'number') {
+        const radii = [scene.topLeftRadius, scene.topRightRadius, scene.bottomRightRadius, scene.bottomLeftRadius];
+        if (!radii.every(r => typeof r === 'number' && Number.isFinite(r) && r >= 0)) return undefined;
+      }
       const { corner, mixedVector } = buildContainerCorner(scene, scene.width, scene.height, at);
       const shapeBase: Omit<Shape, 'fill' | 'gradient' | 'image'> = mixedVector
         ? { ...common, kind: 'vector', w: mixedVector.box.w, h: mixedVector.box.h, vector: mixedVector.vector,
@@ -1012,7 +1399,14 @@ export async function exportPackage(
     };
 
     const handleSceneFallback = (
-      scene: SceneNode, at: string, inheritedOpacity: number, parentList: Node[], localErrors: Diagnostic[], diagStart: number,
+      scene: SceneNode,
+      at: string,
+      depth: number,
+      visitOrder: number,
+      inheritedOpacity: number,
+      parentList: Node[],
+      localErrors: Diagnostic[],
+      diagStart: number,
     ) => {
       // Discard warnings from abandoned native attempt
       diagnostics.length = diagStart;
@@ -1020,20 +1414,26 @@ export async function exportPackage(
         for (const err of localErrors) record(err, err.path, err.layerName);
         return;
       }
-      const auditIssues = auditSubtreeForIsolation(scene, api, registerValidateOnlyHash, at);
-      if (auditIssues.length) {
-        for (const err of auditIssues) record(err, err.path, err.layerName, true);
-        return;
-      }
-      if (collectPlaceholders) {
-        const idx = parentList.length;
-        parentList.push(makePlaceholderNode(scene, toCanvas, at, localErrors, parentList, idx, inheritedOpacity));
-      } else {
-        recordFallbackCandidate(scene, at, localErrors);
-      }
+      collectSubtreeImageHashes(scene, at, registerValidateOnlyHash);
+      const slotIndex = parentList.length;
+      parentList.push(createPlaceholderNode(scene, inheritedOpacity));
+      plannedFallbacks.push({
+        scene,
+        toCanvas,
+        path: at,
+        depth,
+        inheritedOpacity,
+        parentList,
+        slotIndex,
+        visitOrder,
+        diagOrder: diagSeq++,
+        errors: localErrors,
+        phase: 0,
+      });
     };
 
     const visit = (scene: SceneNode, at: string, depth: number, inheritedOpacity: number, parentList: Node[]): void => {
+      const visitOrder = visitSeq++;
       const localErrors: Diagnostic[] = [];
       const diagStart = diagnostics.length;
       const localRecord: ReportBlocker = (error, errPath, errName) => {
@@ -1045,20 +1445,20 @@ export async function exportPackage(
       try {
         const result = readLayer(scene, at, depth, inheritedOpacity, localRecord, shouldStopForContainerFallback);
         if (localErrors.length) {
-          handleSceneFallback(scene, at, inheritedOpacity, parentList, localErrors, diagStart);
+          handleSceneFallback(scene, at, depth, visitOrder, inheritedOpacity, parentList, localErrors, diagStart);
           return;
         }
         if (result) {
           const slotIndex = parentList.length;
           parentList.push(result);
-          bindSlotTarget(result, { scene, isRoot: false, toCanvas, path: at, inheritedOpacity, parentList, slotIndex });
+          bindSlotTarget(result, { scene, isRoot: false, toCanvas, path: at, depth, visitOrder, inheritedOpacity, parentList, slotIndex });
         }
       } catch (error) {
         if (!(error instanceof GateError) || ['export.node-budget', 'export.asset-budget', 'export.text-size'].includes(error.code)) {
           throw error;
         }
         localRecord(error, error.path || at, error.layerName ?? scene.name);
-        handleSceneFallback(scene, at, inheritedOpacity, parentList, localErrors, diagStart);
+        handleSceneFallback(scene, at, depth, visitOrder, inheritedOpacity, parentList, localErrors, diagStart);
       }
     };
 
@@ -1070,7 +1470,11 @@ export async function exportPackage(
       localRecord: ReportBlocker,
       shouldStopForContainerFallback: () => boolean,
     ): Node => {
-      if (++count > LIMITS.nodes || depth > EXCHANGE_LIMITS.groupDepth) throw new GateError('export.node-budget', at);
+      if (!countedSceneNodes.has(scene)) {
+        countedSceneNodes.add(scene);
+        count++;
+      }
+      if (count > LIMITS.nodes || depth > EXCHANGE_LIMITS.groupDepth) throw new GateError('export.node-budget', at);
       checkAppearance(scene, at, localRecord, supportsEffects(scene));
       const common = { id: scene.id, name: packetName(scene.name), locked: scene.locked, visible: scene.visible };
 
@@ -1176,8 +1580,11 @@ export async function exportPackage(
         const projected = gradient && gradientInBox(readGradient(gradient, body.width, body.height, at + '/gradient'),
           body.width, body.height, leaf.w, leaf.h, 0, 0, at + '/gradient');
         if (clipped) text.clip = true;
-        textUnits += text.value.length;
-        runs += text.runs.length + (text.paragraphs?.length ?? 0);
+        if (!countedTextNodes.has(body)) {
+          countedTextNodes.add(body);
+          textUnits += text.value.length;
+          runs += text.runs.length + (text.paragraphs?.length ?? 0);
+        }
         if (textUnits > EXCHANGE_LIMITS.textUnits || runs > EXCHANGE_LIMITS.runs) throw new GateError('export.text-size', at);
         const item = { ...leaf, kind: 'text' as const, text, ...(projected && { gradient: projected }) };
         const { legacyLineHeight, ...recovery } = recoverNative(api, scene);
@@ -1209,18 +1616,49 @@ export async function exportPackage(
       if (isOffsetStroke && outline) {
         if (typeof scene.strokeWeight !== 'number' || hasEff || scene.opacity !== 1 ||
             (fillList.length > 0 && inheritedOpacity !== 1) ||
-            (scene.type === 'RECTANGLE' && (typeof scene.cornerRadius !== 'number' || scene.cornerSmoothing)) ||
             (scene.type === 'ELLIPSE' && (scene.arcData.innerRadius || scene.arcData.endingAngle - scene.arcData.startingAngle < 2 * Math.PI - 1e-5))) {
           throw new GateError('export.stroke', at + '/stroke', 'offset stroke requires uniform opaque shape without effects');
         }
         const offset = scene.strokeWeight * (scene.strokeAlign === 'INSIDE' ? .5 : -.5);
         const sw = leaf.w - 2 * offset, sh = leaf.h - 2 * offset;
         if (sw < 0.01 || sh < 0.01) throw new GateError('export.stroke', at + '/stroke', 'width exceeds shape');
-        const baseCorner = scene.type === 'RECTANGLE' ? clampedCorner(scene.cornerRadius as number, leaf.w, leaf.h) : undefined;
+        const align = scene.strokeAlign === 'INSIDE' ? 'INSIDE' : 'OUTSIDE';
+        const isMixedRect = scene.type === 'RECTANGLE' && (typeof scene.cornerRadius !== 'number' || Boolean(scene.cornerSmoothing));
+        const rectRadii: [number, number, number, number] | undefined = isMixedRect && scene.type === 'RECTANGLE'
+          ? (typeof scene.cornerRadius === 'number'
+              ? [scene.cornerRadius, scene.cornerRadius, scene.cornerRadius, scene.cornerRadius]
+              : [scene.topLeftRadius, scene.topRightRadius, scene.bottomRightRadius, scene.bottomLeftRadius])
+          : undefined;
+        if (rectRadii && !rectRadii.every(r => typeof r === 'number' && Number.isFinite(r) && r >= 0)) {
+          throw new GateError('export.unsupported', at + '/cornerRadius', 'invalid corner radii');
+        }
+        const baseCorner = scene.type === 'RECTANGLE' && !isMixedRect
+          ? clampedCorner(scene.cornerRadius as number, leaf.w, leaf.h) : undefined;
+        if (scene.type === 'RECTANGLE' && !isMixedRect && align === 'INSIDE') {
+          if (baseCorner! > 0 && baseCorner! < offset - 1e-4) {
+            throw new GateError('export.stroke', at + '/stroke', 'inside stroke radius exceeds corner');
+          }
+          if (baseCorner === 0 && scene.strokeJoin !== 'MITER') {
+            throw new GateError('export.stroke', at + '/stroke', 'sharp inside stroke join');
+          }
+          if (baseCorner! > 0 && Math.abs(baseCorner! - offset) <= 1e-4 && scene.strokeJoin !== 'ROUND') {
+            throw new GateError('export.stroke', at + '/stroke', 'inside stroke tangent join');
+          }
+        }
         const strokeCorner = baseCorner === undefined ? undefined : (baseCorner === 0 ? 0 : clampedCorner(baseCorner - offset, sw, sh));
         const strokeSpec = readStroke(scene, outline, at + '/stroke', true, true);
         let strokeShape: Shape;
-        if (scene.type === 'ELLIPSE' && Math.min(sw, sh) < 2) {
+        if (isMixedRect && scene.type === 'RECTANGLE') {
+          const strokeVec = buildMixedOffsetStrokeVector(
+            leaf.w, leaf.h, sw, sh, offset, align, scene.strokeJoin, rectRadii!, Boolean(scene.cornerSmoothing), at,
+          );
+          strokeShape = {
+            ...leaf, id: scene.id + ':stroke', name: packetName(scene.name + ' · обводка'),
+            kind: 'vector', opacity: inheritedOpacity, w: strokeVec.box.w, h: strokeVec.box.h, vector: strokeVec.vector,
+            transform: multiply(transform, [[1, 0, offset + strokeVec.box.x], [0, 1, offset + strokeVec.box.y]]),
+            stroke: strokeSpec,
+          };
+        } else if (scene.type === 'ELLIPSE' && Math.min(sw, sh) < 2) {
           const tiny = readTinyEllipse(sw, sh, at + '/stroke', scene.name);
           strokeShape = {
             ...leaf, id: scene.id + ':stroke', name: packetName(scene.name + ' · обводка'),
@@ -1237,18 +1675,20 @@ export async function exportPackage(
           };
         }
         if (!fillList.length) return strokeShape;
-        const tinyFill = scene.type === 'ELLIPSE' && Math.min(leaf.w, leaf.h) < 2
-          ? readTinyEllipse(leaf.w, leaf.h, at + '/fill', scene.name) : undefined;
+        const fillVec = isMixedRect && scene.type === 'RECTANGLE'
+          ? readMixedCornersRect(leaf.w, leaf.h, rectRadii!, scene, at + '/cornerRadius')
+          : scene.type === 'ELLIPSE' && Math.min(leaf.w, leaf.h) < 2
+            ? readTinyEllipse(leaf.w, leaf.h, at + '/fill', scene.name) : undefined;
         const fillChildren = fillList.map((p, fi) => buildShapeFromPaint(
-          tinyFill
+          fillVec
             ? { ...leaf, id: fillList.length === 1 ? scene.id + ':fill' : scene.id + ':fill:' + fi,
                 name: packetName(scene.name), kind: 'vector', opacity: inheritedOpacity,
-                w: tinyFill.box.w, h: tinyFill.box.h, vector: tinyFill.vector,
-                transform: multiply(transform, [[1, 0, tinyFill.box.x], [0, 1, tinyFill.box.y]]) }
+                w: fillVec.box.w, h: fillVec.box.h, vector: fillVec.vector,
+                transform: multiply(transform, [[1, 0, fillVec.box.x], [0, 1, fillVec.box.y]]) }
             : { ...leaf, id: fillList.length === 1 ? scene.id + ':fill' : scene.id + ':fill:' + fi,
                 name: packetName(scene.name), kind: scene.type === 'ELLIPSE' ? 'ellipse' : 'rect',
                 opacity: inheritedOpacity, ...(baseCorner !== undefined && { corner: baseCorner }) },
-          p, at + '/fill', scene.name, leaf.w, leaf.h, tinyFill?.box, undefined, scene,
+          p, at + '/fill', scene.name, leaf.w, leaf.h, fillVec?.box, undefined, scene,
         ));
         count += fillChildren.length + 1;
         if (count > LIMITS.nodes) throw new GateError('export.node-budget', at);
@@ -1420,7 +1860,7 @@ export async function exportPackage(
       let pending: PendingImageMeta | undefined;
       let fill, gradient;
       if (effectiveMain?.type === 'IMAGE') {
-        const res = readImage(effectiveMain, at + '/image', scene.name, leaf.w, leaf.h, box);
+        const res = readImage(effectiveMain, at + '/image', scene.name, leaf.w, leaf.h, box, undefined, scene.id);
         image = res.image;
         pending = res.pending;
       } else if (isGradientPaint(effectiveMain)) {
@@ -1468,14 +1908,14 @@ export async function exportPackage(
       ?? { before: [], after: [], background: undefined };
     let nodes: Node[] = [...before];
     for (let bi = 0; bi < nodes.length; bi++) {
-      bindSlotTarget(nodes[bi], { scene: frame, isRoot: true, toCanvas, path, inheritedOpacity: 1, parentList: nodes, slotIndex: bi });
+      bindSlotTarget(nodes[bi], { scene: frame, isRoot: true, toCanvas, path, depth: 0, visitOrder: -1, inheritedOpacity: 1, parentList: nodes, slotIndex: bi });
     }
     for (let i = 0; i < frame.children.length; i++) {
       visit(frame.children[i], path + '/nodes/' + i, 0, 1, nodes);
     }
     nodes.push(...after);
     for (let ai = nodes.length - after.length; ai < nodes.length; ai++) {
-      bindSlotTarget(nodes[ai], { scene: frame, isRoot: true, toCanvas, path, inheritedOpacity: 1, parentList: nodes, slotIndex: ai });
+      bindSlotTarget(nodes[ai], { scene: frame, isRoot: true, toCanvas, path, depth: 0, visitOrder: -1, inheritedOpacity: 1, parentList: nodes, slotIndex: ai });
     }
     if (!frame.visible && nodes.length) {
       warning(frame, 'export.canvas-hidden', path + '/visible');
@@ -1504,6 +1944,9 @@ export async function exportPackage(
     documentList = [{ ...first, name: packetName(name?.trim() || title), slides: documentList.flatMap(doc => doc.slides) }];
   }
 
+  // Capture synchronous document snapshot right after Phase 0 read (before any async awaits)
+  initialSelectionDigest = snapshotSelectionState(selection, series, name);
+
   diagnostics.push(...await fonts.verify());
   checkpoint(signal);
   const readMs = Date.now() - started;
@@ -1511,8 +1954,24 @@ export async function exportPackage(
 
   // Phase 1: Fetch, inspect, decode, and normalize referenced Figma image hashes
   const fetchedImages = new Map<string, { bytes: Uint8Array; width: number; height: number }>();
+  const normalizedImageWarnings = new Map<string, ExportWarning>();
+  const hashValidationErrors = new Map<string, Diagnostic[]>();
+  const validatedHashes = new Set<string>();
   let inputBytes = 0, inputPixels = 0, inputReferenced = 0;
-  for (const [hash, { references, path, layerName }] of hashes) {
+  let phase1BudgetExceeded = false;
+
+  const validateImageHash = async (
+    hash: string,
+    meta: { references: number; path: string; layerName: string },
+    emitGlobal = true,
+  ): Promise<Diagnostic[]> => {
+    if (validatedHashes.has(hash)) return hashValidationErrors.get(hash) ?? [];
+    validatedHashes.add(hash);
+    if (phase1BudgetExceeded) {
+      const err: Diagnostic = { code: 'export.asset-budget', path: meta.path, layerName: meta.layerName };
+      hashValidationErrors.set(hash, [err]);
+      return [err];
+    }
     await tick();
     checkpoint(signal);
     try {
@@ -1528,23 +1987,23 @@ export async function exportPackage(
       }
       inputPixels += imagePixels;
       if (inputPixels > EXCHANGE_LIMITS.totalImagePixels) {
-        record(new GateError('export.asset-budget'), path, layerName);
-        break;
+        phase1BudgetExceeded = true;
+        throw new GateError('export.asset-budget');
       }
       let bytes = await source.getBytesAsync();
       checkpoint(signal);
       if (bytes.length > EXCHANGE_LIMITS.assetBytes) throw new GateError('export.asset-budget');
       inputBytes += bytes.length;
-      inputReferenced += bytes.length * references;
+      inputReferenced += bytes.length * meta.references;
       if (inputBytes > EXCHANGE_LIMITS.totalAssetBytes || inputReferenced > EXCHANGE_LIMITS.referencedAssetBytes) {
-        record(new GateError('export.asset-budget'), path, layerName);
-        break;
+        phase1BudgetExceeded = true;
+        throw new GateError('export.asset-budget');
       }
       const webp = bytes[0] === 82 && bytes[1] === 73 && bytes[2] === 70 && bytes[3] === 70;
       const gif = bytes[0] === 71 && bytes[1] === 73 && bytes[2] === 70;
-      const info = webp ? { ...inspectWebP(bytes, rasterLimits, path), mime: 'image/webp' }
-        : gif ? { ...inspectStaticGif(bytes, rasterLimits, path), mime: 'image/gif', orientation: undefined }
-          : inspectImage(bytes, rasterLimits, path);
+      const info = webp ? { ...inspectWebP(bytes, rasterLimits, meta.path), mime: 'image/webp' }
+        : gif ? { ...inspectStaticGif(bytes, rasterLimits, meta.path), mime: 'image/gif', orientation: undefined }
+          : inspectImage(bytes, rasterLimits, meta.path);
       if (!info || (info.mime !== 'image/png' && info.mime !== 'image/jpeg' && info.mime !== 'image/webp' && info.mime !== 'image/gif')) {
         throw new GateError('image.codec-unsupported');
       }
@@ -1561,18 +2020,36 @@ export async function exportPackage(
         bytes = await normalizeRaster({ ...size, mime, bytes }, maximum);
         checkpoint(signal);
         if (bytes.length > maximum) throw new GateError('export.asset-budget');
-        const normalized = inspectImage(bytes, rasterLimits, path);
+        const normalized = inspectImage(bytes, rasterLimits, meta.path);
         if (!normalized || normalized.codec !== 'png' || normalized.width !== size.width || normalized.height !== size.height || normalized.orientation) {
           throw new GateError('image.transcode-result');
         }
         decodeRaster({ ...size, mime: 'image/png', id: hash, bytes });
-        diagnostics.push({ severity: 'warning', code: 'export.image-normalized', path, layerName, detail: info.mime + ' → PNG' });
+        normalizedImageWarnings.set(hash, {
+          severity: 'warning', code: 'export.image-normalized', path: meta.path, layerName: meta.layerName, detail: info.mime + ' → PNG',
+        });
       }
       fetchedImages.set(hash, { bytes, width: size.width, height: size.height });
+      return [];
     } catch (error) {
       checkpoint(signal);
-      record(error, path, layerName);
+      const d = asDiagnostic(error);
+      const diag: Diagnostic = { ...d, path: d.path || meta.path, layerName: d.layerName ?? meta.layerName };
+      hashValidationErrors.set(hash, [diag]);
+      if (emitGlobal) record(diag, meta.path, meta.layerName, true);
+      return [diag];
     }
+  };
+
+  for (const [hash, meta] of hashes) {
+    await validateImageHash(hash, meta, true);
+    if (phase1BudgetExceeded) break;
+  }
+
+  // Abort early if document changed asynchronously during fonts.verify() or Phase 1
+  if (snapshotSelectionState(selection, series, name) !== initialSelectionDigest) {
+    record(new GateError('export.stale-state', '/frames', 'document changed during export'), '/frames', undefined, true, -1);
+    requireCompatible();
   }
 
   // Phase 2: Resolve pending image transforms (CROP, rotated FILL/FIT, mask, inset vector box)
@@ -1580,6 +2057,7 @@ export async function exportPackage(
     for (let i = 0; i < list.length; i++) {
       const node = list[i];
       const at = parentAt + '/' + i;
+      if (placeholderNodes.has(node)) continue;
       if (node.kind === 'group') {
         resolveImageTransforms(node.children, at + '/children');
         continue;
@@ -1598,14 +2076,23 @@ export async function exportPackage(
         const err: Diagnostic = { code: 'export.crop', path: at + '/image/transform', detail: 'skew, aspect ratio or zoom', layerName: node.name };
         const owner = slot && !slot.isRoot ? slot : undefined;
         const canIsolate = owner && canIsolateForRaster(owner.scene, false, [err]);
-        if (collectPlaceholders && owner && canIsolate) {
+        if (owner && canIsolate) {
           owner.failed = true;
-          owner.parentList[owner.slotIndex] = makePlaceholderNode(owner.scene, owner.toCanvas, owner.path, [err], owner.parentList, owner.slotIndex, owner.inheritedOpacity);
-        } else if (owner && canIsolate) {
-          owner.failed = true;
-          recordFallbackCandidate(owner.scene, err.path, [err]);
+          plannedFallbacks.push({
+            scene: owner.scene,
+            toCanvas: owner.toCanvas,
+            path: owner.path,
+            depth: owner.depth,
+            inheritedOpacity: owner.inheritedOpacity,
+            parentList: owner.parentList,
+            slotIndex: owner.slotIndex,
+            visitOrder: owner.visitOrder,
+            diagOrder: diagSeq++,
+            errors: [err],
+            phase: 2,
+          });
         } else {
-          record(err, err.path, node.name);
+          record(err, err.path, node.name, true);
         }
       }
     }
@@ -1613,27 +2100,189 @@ export async function exportPackage(
   documentList.forEach((doc, d) => doc.slides.forEach((slide, s) =>
     resolveImageTransforms(slide.nodes, '/documents/' + d + '/slides/' + s + '/nodes')));
 
-  // Phase 2.5: Enforce fallback candidate budget & exact consent fingerprint BEFORE any exportAsync
-  const activeCount = collectPlaceholders ? rasterPlaceholders.length : fallbackCandidates.length;
-  if (activeCount > EXCHANGE_LIMITS.assets) {
-    hasHardBlockers = true;
-    blockers.unshift({ code: 'export.fallback-budget', path: '/frames', detail: `${activeCount} > ${EXCHANGE_LIMITS.assets}` });
-    if (blockers.length >= LIMITS.diagnostics) {
-      omittedBlockers += blockers.length - (LIMITS.diagnostics - 1);
-      blockers.length = LIMITS.diagnostics - 1;
+  // Phase 2.5: Normalize fallback plan, run unified safety & limit audit, pre-estimate resources, and verify consent
+  const mergedByScene = new Map<SceneNode, PlannedFallback>();
+  for (const entry of plannedFallbacks) {
+    const existing = mergedByScene.get(entry.scene);
+    if (!existing) {
+      mergedByScene.set(entry.scene, { ...entry, errors: [...entry.errors] });
+    } else {
+      for (const err of entry.errors) {
+        if (!existing.errors.some(e => e.code === err.code && e.path === err.path)) {
+          existing.errors.push(err);
+        }
+      }
+      if (entry.visitOrder < existing.visitOrder) {
+        existing.visitOrder = entry.visitOrder;
+        existing.diagOrder = Math.min(existing.diagOrder, entry.diagOrder);
+      }
+      if (entry.phase === 2) {
+        existing.phase = 2;
+        existing.parentList = entry.parentList;
+        existing.slotIndex = entry.slotIndex;
+      }
     }
   }
-  if (typeof rasterFallback === 'object' && !hasHardBlockers && !blockers.length && rasterPlaceholders.length) {
-    const currentCandidates: RasterFallbackCandidate[] = rasterPlaceholders.map(ph => ({
+  const uniqueFallbacks = [...mergedByScene.values()];
+  const survivingPlan = uniqueFallbacks
+    .filter(fb => !uniqueFallbacks.some(other => other.scene !== fb.scene && isAncestorOrSame(other.scene, fb.scene)))
+    .sort((a, b) => a.visitOrder - b.visitOrder);
+
+  const normalizedFallbacks: PlannedFallback[] = [];
+  const auditState = {
+    countedSceneNodes,
+    countedTextNodes,
+    countedImagePaintRefs,
+    getCount: () => count,
+    addCount: (n: number) => { count += n; },
+    getTextUnits: () => textUnits,
+    addTextUnits: (n: number) => { textUnits += n; },
+    getRuns: () => runs,
+    addRuns: (n: number) => { runs += n; },
+    getImageRefs: () => imageReferences,
+    addImageRefs: (n: number) => { imageReferences += n; },
+    ensureHashValidated: async (imageHash: string, paintAt: string, layerName: string) => {
+      if (!hashes.has(imageHash)) {
+        hashes.set(imageHash, { references: 0, path: paintAt, layerName, validateOnly: true });
+        if (hashes.size > EXCHANGE_LIMITS.assets) {
+          return [{ code: 'export.asset-budget', path: paintAt, layerName }];
+        }
+      }
+      return validateImageHash(imageHash, { references: 0, path: paintAt, layerName }, false);
+    },
+  };
+
+  for (const fb of survivingPlan) {
+    checkpoint(signal);
+    if (!canIsolateForRaster(fb.scene, false, fb.errors)) {
+      for (const err of fb.errors) record(err, err.path || fb.path, err.layerName ?? fb.scene.name, true, fb.diagOrder);
+      continue;
+    }
+    const auditIssues = await auditSubtreeForIsolation(fb.scene, api, fb.path, fb.depth, auditState);
+    if (auditIssues.length) {
+      for (const err of auditIssues) record(err, err.path || fb.path, err.layerName ?? fb.scene.name, true, fb.diagOrder);
+      continue;
+    }
+    if (fb.phase === 2) {
+      const placeholder = createPlaceholderNode(fb.scene, fb.inheritedOpacity);
+      fb.parentList[fb.slotIndex] = placeholder;
+      // Prune stale Phase 0 warnings belonging to the replaced native subtree
+      const prefix = fb.path + '/';
+      for (let di = diagnostics.length - 1; di >= 0; di--) {
+        if (diagnostics[di].path === fb.path || diagnostics[di].path.startsWith(prefix)) {
+          diagnostics.splice(di, 1);
+        }
+      }
+    }
+    const bounds = validRenderBounds(fb.scene);
+    if (!bounds) {
+      record(new GateError('export.asset-budget', fb.path, 'invalid render bounds'), fb.path, fb.scene.name, true, fb.diagOrder);
+      continue;
+    }
+    fb.minW = Math.max(1, Math.floor(bounds.width));
+    fb.minH = Math.max(1, Math.floor(bounds.height));
+    fb.maxW = Math.max(fb.minW, Math.ceil(bounds.x + bounds.width) - Math.floor(bounds.x));
+    fb.maxH = Math.max(fb.minH, Math.ceil(bounds.y + bounds.height) - Math.floor(bounds.y));
+    fb.minPx = fb.minW * fb.minH;
+    fb.losesTextEditability = containsVisibleText(fb.scene);
+    fb.subtreeDigest = snapshotSceneSubtree(fb.scene, fb.inheritedOpacity, fb.toCanvas);
+    normalizedFallbacks.push(fb);
+    if (!collectPlaceholders) {
+      const first = fb.errors[0];
+      fallbackCandidates.push({
+        nodeId: fb.scene.id,
+        path: first.path || fb.path,
+        layerName: fb.scene.name,
+        layerType: fb.scene.type,
+        code: first.code,
+        ...(first.detail && { detail: first.detail }),
+        losesTextEditability: fb.losesTextEditability,
+        subtreeDigest: fb.subtreeDigest,
+      });
+      for (const err of fb.errors) {
+        record(err, err.path || fb.path, err.layerName ?? fb.scene.name, false, fb.diagOrder);
+      }
+    }
+  }
+
+  // Re-verify document did not mutate during async Phase 2.5 validation
+  if (snapshotSelectionState(selection, series, name) !== initialSelectionDigest) {
+    record(new GateError('export.stale-state', '/frames', 'document changed during export'), '/frames', undefined, true, -1);
+    requireCompatible();
+  }
+
+  // Enforce fallback candidate count budget
+  if (normalizedFallbacks.length > EXCHANGE_LIMITS.assets) {
+    record(new GateError('export.fallback-budget', '/frames', `${normalizedFallbacks.length} > ${EXCHANGE_LIMITS.assets}`), '/frames', undefined, true, -1);
+  }
+
+  // Pre-rasterization conservative resource budget estimation (proven lower bounds only, zero false blockers on dedup)
+  const nativeUniqueHashes = new Set<string>();
+  const nativePngDims: { w: number; h: number }[] = [];
+  let nativeUniquePixels = 0, nativeRefCount = 0, nativeRefPixels = 0;
+  const countNativeAssets = (list: Node[]) => {
+    for (const node of list) {
+      if (placeholderNodes.has(node)) continue;
+      if (node.kind === 'group') {
+        countNativeAssets(node.children);
+        continue;
+      }
+      if (node.kind === 'text' || !node.image) continue;
+      const src = fetchedImages.get(node.image.id);
+      if (!src) continue;
+      nativeRefCount++;
+      nativeRefPixels += src.width * src.height;
+      if (!nativeUniqueHashes.has(node.image.id)) {
+        nativeUniqueHashes.add(node.image.id);
+        nativeUniquePixels += src.width * src.height;
+        nativePngDims.push({ w: src.width, h: src.height });
+      }
+    }
+  };
+  if (normalizedFallbacks.length > 0 && !hasHardBlockers) {
+    documentList.forEach(doc => doc.slides.forEach(slide => countNativeAssets(slide.nodes)));
+    const totalMinRefPx = normalizedFallbacks.reduce((sum, fb) => sum + (fb.minPx ?? 0), 0);
+    if (nativeRefCount + normalizedFallbacks.length > EXCHANGE_LIMITS.imageReferences ||
+        nativeRefPixels + totalMinRefPx > EXCHANGE_LIMITS.referencedImagePixels) {
+      record(new GateError('export.asset-budget', '/frames', 'referenced raster budget exceeded'), '/frames', undefined, true, -1);
+    } else {
+      const buckets: { minW: number; maxW: number; minH: number; maxH: number; minPx: number }[] = [];
+      for (const fb of normalizedFallbacks) {
+        const minW = fb.minW!, maxW = fb.maxW!, minH = fb.minH!, maxH = fb.maxH!, minPx = fb.minPx!;
+        if (nativePngDims.some(d => d.w >= minW && d.w <= maxW && d.h >= minH && d.h <= maxH)) continue;
+        const overlap = buckets.find(b => b.maxW >= minW && b.minW <= maxW && b.maxH >= minH && b.minH <= maxH);
+        if (overlap) {
+          overlap.minW = Math.min(overlap.minW, minW);
+          overlap.maxW = Math.max(overlap.maxW, maxW);
+          overlap.minH = Math.min(overlap.minH, minH);
+          overlap.maxH = Math.max(overlap.maxH, maxH);
+          overlap.minPx = Math.min(overlap.minPx, minPx);
+        } else {
+          buckets.push({ minW, maxW, minH, maxH, minPx });
+        }
+      }
+      const lowerUniqueAssets = nativeUniqueHashes.size + buckets.length;
+      const lowerUniquePixels = nativeUniquePixels + buckets.reduce((sum, b) => sum + b.minPx, 0);
+      if (lowerUniqueAssets > EXCHANGE_LIMITS.assets || lowerUniquePixels > EXCHANGE_LIMITS.totalImagePixels) {
+        record(new GateError('export.asset-budget', '/frames', 'estimated raster budget exceeded'), '/frames', undefined, true, -1);
+      }
+    }
+  }
+
+  // Exact consent fingerprint verification BEFORE any exportAsync
+  flushBlockers();
+  if (typeof rasterFallback === 'object' && !hasHardBlockers && !blockers.length && normalizedFallbacks.length) {
+    const currentCandidates: RasterFallbackCandidate[] = normalizedFallbacks.map(ph => ({
       nodeId: ph.scene.id,
-      path: ph.path,
+      path: ph.errors[0].path || ph.path,
       layerName: ph.scene.name,
       layerType: ph.scene.type,
-      code: ph.code,
-      ...(ph.detail && { detail: ph.detail }),
-      losesTextEditability: ph.losesTextEditability,
+      code: ph.errors[0].code,
+      ...(ph.errors[0].detail && { detail: ph.errors[0].detail }),
+      losesTextEditability: Boolean(ph.losesTextEditability),
+      subtreeDigest: ph.subtreeDigest,
     }));
-    const currentToken = fallbackConsentFingerprint(currentCandidates);
+    const currentToken = fallbackConsentFingerprint(currentCandidates, initialSelectionDigest);
     if (currentToken !== rasterFallback.approvedFingerprint) {
       const staleDiagnostics: Diagnostic[] = currentCandidates.map(c => ({
         code: c.code, path: c.path, detail: c.detail, layerName: c.layerName,
@@ -1642,31 +2291,145 @@ export async function exportPackage(
     }
   }
 
-  // Phase 3: If consent verified (or internal 'apply') and no hard blockers, rasterize isolated placeholders
-  const rasterAssets = new Map<string, { bytes: Uint8Array; width: number; height: number }>();
-  if (collectPlaceholders && !hasHardBlockers && !blockers.length && rasterPlaceholders.length) {
-    for (let pi = 0; pi < rasterPlaceholders.length; pi++) {
-      const ph = rasterPlaceholders[pi];
+  requireCompatible();
+
+  // Phase 3 & 4: Finalize surviving native assets + incrementally rasterize & add fallback PNGs into a single encoder
+  const encoder = createExchangeEncoder({ limits: LIMITS, hashStats });
+  const capabilities = new Set<string>();
+  const addedAssets = new Map<string, { id: string; width: number; height: number }>();
+  const seenPngDims = new Set<string>();
+  let uniqueAssets = 0, pixels = 0, outputBytes = 0, outputReferenced = 0, referencedPixels = 0;
+  let assetBudgetFailed = false;
+
+  const addEncoderAsset = (bytes: Uint8Array, at: string) => {
+    try {
+      return encoder.addAsset(bytes, at);
+    } catch (error) {
+      const d = asDiagnostic(error);
+      if (d.code === 'limit.exceeded') throw new GateError('export.asset-budget', at, d.detail);
+      throw error;
+    }
+  };
+
+  const finalizeNodeList = (list: Node[], parentAt: string) => {
+    for (let i = 0; i < list.length; i++) {
+      if (assetBudgetFailed) return;
+      const node = list[i];
+      if (placeholderNodes.has(node)) continue;
+      const at = parentAt + '/' + i;
+      if (node.kind === 'group') {
+        finalizeNodeList(node.children, at + '/children');
+        continue;
+      }
+      if (node.kind === 'text' || !node.image) continue;
+      const key = node.image.id;
+      let info = addedAssets.get(key);
+      const source = fetchedImages.get(key);
+      if (!source) continue;
+      const imagePixels = source.width * source.height;
+      referencedPixels += imagePixels;
+      outputReferenced += source.bytes.length;
+      if (referencedPixels > EXCHANGE_LIMITS.referencedImagePixels || outputReferenced > EXCHANGE_LIMITS.referencedAssetBytes) {
+        assetBudgetFailed = true;
+        record(new GateError('export.asset-budget'), at, node.name);
+        return;
+      }
+      if (!info) {
+        try {
+          const { id, codec, width, height, added } = addEncoderAsset(source.bytes, at);
+          if (added) {
+            uniqueAssets++;
+            outputBytes += source.bytes.length;
+            pixels += imagePixels;
+            seenPngDims.add(width + 'x' + height);
+          }
+          if (outputBytes > EXCHANGE_LIMITS.totalAssetBytes || pixels > EXCHANGE_LIMITS.totalImagePixels) {
+            assetBudgetFailed = true;
+            record(new GateError('export.asset-budget'), at, node.name);
+            return;
+          }
+          const normWarn = normalizedImageWarnings.get(key);
+          if (normWarn) diagnostics.push(normWarn);
+          capabilities.add('raster.' + codec);
+          info = { id, width, height };
+          addedAssets.set(key, info);
+        } catch (error) {
+          assetBudgetFailed = true;
+          record(error, at, node.name);
+          return;
+        }
+      }
+      list[i] = { ...node, image: { ...node.image, id: info.id } };
+    }
+  };
+  documentList.forEach((doc, d) => doc.slides.forEach((slide, s) =>
+    finalizeNodeList(slide.nodes, '/documents/' + d + '/slides/' + s + '/nodes')));
+  requireCompatible();
+
+  if (collectPlaceholders && normalizedFallbacks.length) {
+    let remainingMinRefPixels = normalizedFallbacks.reduce((sum, fb) => sum + (fb.minPx ?? 0), 0);
+    const hasMatchingDim = (minW: number, maxW: number, minH: number, maxH: number) => {
+      for (const dim of seenPngDims) {
+        const [dw, dh] = dim.split('x').map(Number);
+        if (dw >= minW && dw <= maxW && dh >= minH && dh <= maxH) return true;
+      }
+      return false;
+    };
+    for (const ph of normalizedFallbacks) {
       await tick();
       checkpoint(signal);
       try {
-        if (ph.scene.removed || !ph.scene.visible || containsVisibleText(ph.scene) !== ph.losesTextEditability) {
+        if (ph.scene.removed || !ph.scene.visible ||
+            snapshotSceneSubtree(ph.scene, ph.inheritedOpacity, ph.toCanvas) !== ph.subtreeDigest) {
           throw new GateError('export.stale-state', ph.path, 'layer changed during export');
         }
         const bounds = validRenderBounds(ph.scene);
         if (!bounds) throw new GateError('export.asset-budget', ph.path, 'invalid render bounds');
+        const minW = Math.max(1, Math.floor(bounds.width));
+        const maxW = Math.max(minW, Math.ceil(bounds.x + bounds.width) - Math.floor(bounds.x));
+        const minH = Math.max(1, Math.floor(bounds.height));
+        const maxH = Math.max(minH, Math.ceil(bounds.y + bounds.height) - Math.floor(bounds.y));
+        const minPx = minW * minH;
+        // Stop before calling exportAsync if this candidate cannot possibly fit even before decoding
+        if ((uniqueAssets + 1 > EXCHANGE_LIMITS.assets || pixels + minPx > EXCHANGE_LIMITS.totalImagePixels) &&
+            !hasMatchingDim(minW, maxW, minH, maxH)) {
+          throw new GateError('export.asset-budget', ph.path);
+        }
         const bytes = await ph.scene.exportAsync({ format: 'PNG', contentsOnly: true, constraint: { type: 'SCALE', value: 1 } });
         checkpoint(signal);
+        if (snapshotSelectionState(selection, series, name) !== initialSelectionDigest) {
+          throw new GateError('export.stale-state', ph.path, 'document changed during export');
+        }
         if (bytes.length > EXCHANGE_LIMITS.assetBytes) throw new GateError('export.asset-budget', ph.path);
         const info = inspectImage(bytes, rasterLimits, ph.path);
         if (!info || info.codec !== 'png' || info.orientation) throw new GateError('image.transcode-result', ph.path);
-        decodeRaster({ width: info.width, height: info.height, mime: 'image/png', id: ph.id, bytes }, true);
-        const rKey = 'fallback:' + pi + ':' + ph.id;
-        rasterAssets.set(rKey, { bytes, width: info.width, height: info.height });
+        decodeRaster({ width: info.width, height: info.height, mime: 'image/png', id: ph.scene.id, bytes }, true);
+        const imagePixels = info.width * info.height;
+        referencedPixels += imagePixels;
+        outputReferenced += bytes.length;
+        remainingMinRefPixels -= ph.minPx ?? 0;
+        if (referencedPixels > EXCHANGE_LIMITS.referencedImagePixels ||
+            referencedPixels + remainingMinRefPixels > EXCHANGE_LIMITS.referencedImagePixels ||
+            outputReferenced > EXCHANGE_LIMITS.referencedAssetBytes) {
+          throw new GateError('export.asset-budget', ph.path);
+        }
+        const { id, codec, width, height, added } = addEncoderAsset(bytes, ph.path);
+        if (added) {
+          uniqueAssets++;
+          outputBytes += bytes.length;
+          pixels += imagePixels;
+          seenPngDims.add(width + 'x' + height);
+        }
+        if (uniqueAssets > EXCHANGE_LIMITS.assets ||
+            outputBytes > EXCHANGE_LIMITS.totalAssetBytes ||
+            pixels > EXCHANGE_LIMITS.totalImagePixels) {
+          throw new GateError('export.asset-budget', ph.path);
+        }
+        capabilities.add('raster.' + codec);
         const transform = normalizeRigid(multiply(ph.toCanvas, [[1, 0, bounds.x], [0, 1, bounds.y]]), bounds.width, bounds.height);
         if (!transform) throw new GateError('export.affine', ph.path);
         const replacement: Shape = {
-          id: ph.id,
+          id: ph.scene.id,
           name: packetName(ph.scene.name),
           kind: 'rect',
           visible: true,
@@ -1675,70 +2438,24 @@ export async function exportPackage(
           w: bounds.width,
           h: bounds.height,
           transform,
-          image: { id: rKey, mode: 'FILL' },
+          image: { id, mode: 'FILL' },
         };
-        ph.replaceAt(replacement);
+        ph.parentList[ph.slotIndex] = replacement;
+        const first = ph.errors[0];
         diagnostics.push({
           severity: 'warning',
           code: 'export.raster-fallback',
-          path: ph.path,
+          path: first.path || ph.path,
           layerName: ph.scene.name,
-          detail: [ph.code, ph.detail, ph.losesTextEditability ? 'text-rasterized' : undefined].filter(Boolean).join(' · '),
+          detail: [first.code, first.detail, ph.losesTextEditability ? 'text-rasterized' : undefined].filter(Boolean).join(' · '),
         });
       } catch (error) {
         checkpoint(signal);
-        record(error, ph.path, ph.scene.name);
+        record(error, ph.path, ph.scene.name, true);
+        break;
       }
     }
   }
-
-  requireCompatible();
-
-  // Phase 4: Add ONLY actually referenced assets into encoder & rekey IDs
-  const encoder = createExchangeEncoder({ limits: LIMITS, hashStats });
-  const capabilities = new Set<string>();
-  const addedAssets = new Map<string, { id: string; width: number; height: number }>();
-  let pixels = 0, outputBytes = 0, outputReferenced = 0, referencedPixels = 0;
-
-  const finalizeNodeAssets = (node: Node, at: string): Node => {
-    if (node.kind === 'group') {
-      return { ...node, children: node.children.map((child, index) => finalizeNodeAssets(child, at + '/children/' + index)) };
-    }
-    if (node.kind === 'text' || !node.image) return node;
-    const key = node.image.id;
-    let info = addedAssets.get(key);
-    const source = rasterAssets.get(key) ?? fetchedImages.get(key);
-    if (!source) return node;
-    const imagePixels = source.width * source.height;
-    referencedPixels += imagePixels;
-    outputReferenced += source.bytes.length;
-    if (referencedPixels > EXCHANGE_LIMITS.referencedImagePixels || outputReferenced > EXCHANGE_LIMITS.referencedAssetBytes) {
-      record(new GateError('export.asset-budget'), at, node.name);
-      return node;
-    }
-    if (!info) {
-      const { id, codec, width, height, added } = encoder.addAsset(source.bytes, at);
-      if (added) {
-        outputBytes += source.bytes.length;
-        pixels += imagePixels;
-      }
-      if (outputBytes > EXCHANGE_LIMITS.totalAssetBytes || pixels > EXCHANGE_LIMITS.totalImagePixels) {
-        record(new GateError('export.asset-budget'), at, node.name);
-        return node;
-      }
-      capabilities.add('raster.' + codec);
-      info = { id, width, height };
-      addedAssets.set(key, info);
-    }
-    return { ...node, image: { ...node.image, id: info.id } };
-  };
-  documentList = documentList.map((doc, d) => ({
-    ...doc,
-    slides: doc.slides.map((slide, s) => ({
-      ...slide,
-      nodes: slide.nodes.map((node, n) => finalizeNodeAssets(node, '/documents/' + d + '/slides/' + s + '/nodes/' + n)),
-    })),
-  }));
   requireCompatible();
 
   const time = Date.now();

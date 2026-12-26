@@ -69,7 +69,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     post({ kind: 'window-size', ...size }, 0, seq);
   };
   let session = '', lastRequest = 0, active: Operation | undefined, closed = false;
-  let pendingFallback: { context: string; frameIdsKey: string; series: boolean; consentToken: string } | undefined;
+  let pendingFallback: { context: string; frameIdsKey: string; series: boolean; name: string; consentToken: string } | undefined;
   const post = (body: EventBody, request: number, seq: number) => {
     if (!closed) api.ui.postMessage({ ...body, v: VERSION, session, request, seq });
   };
@@ -98,7 +98,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     Omit<Extract<EventBody, { kind: 'done' }>, 'metrics' | 'hashes'> |
     Omit<Extract<EventBody, { kind: 'batch-summary' }>, 'metrics' | 'hashes'>;
   const finish = (op: Operation, body: Completion) => terminate(op, { ...body, ...measurements(op) } as EventBody);
-  const fail = (op: Operation, error: unknown, offerMeta?: { context: string; frameIdsKey: string; series: boolean }) => {
+  const fail = (op: Operation, error: unknown, offerMeta?: { context: string; frameIdsKey: string; series: boolean; name: string }) => {
     if (!op.cancelReason && offerMeta && error instanceof ExportBlocked &&
         !error.hasHardBlockers && error.fallbackCandidates.length > 0 &&
         error.fallbackCandidates.length <= 128 && error.consentToken) {
@@ -134,7 +134,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     checkpoint(op.signal);
     if (!current(op)) throw new GateError('operation.context');
   };
-  const process = async (op: Operation, run: () => Promise<void>, timeout = PREFLIGHT_MS, offerMeta?: { context: string; frameIdsKey: string; series: boolean }) => {
+  const process = async (op: Operation, run: () => Promise<void>, timeout = PREFLIGHT_MS, offerMeta?: { context: string; frameIdsKey: string; series: boolean; name: string }) => {
     op.running = true;
     timer(op, timeout);
     try { await run(); }
@@ -202,15 +202,16 @@ export function controller(api: PluginAPI, dev: boolean) {
       throw new GateError('dev.disabled');
     }
     const selection = [...api.currentPage.selection];
-    let offerMeta: { context: string; frameIdsKey: string; series: boolean } | undefined;
+    let offerMeta: { context: string; frameIdsKey: string; series: boolean; name: string } | undefined;
     if (message.kind === 'export' && message.format === 'kartofx') {
-      const frameIdsKey = (message.frameIds ?? selection.map(f => f.id)).join(',');
-      offerMeta = { context: op.context, frameIdsKey, series: Boolean(message.series) };
+      const frameIdsKey = JSON.stringify(message.frameIds ?? selection.map(f => f.id));
+      offerMeta = { context: op.context, frameIdsKey, series: Boolean(message.series), name: message.name ?? '' };
     }
     const matchedConsent = (offerMeta && message.kind === 'export' && message.fallbackConsent && pendingFallback &&
       pendingFallback.context === offerMeta.context &&
       pendingFallback.frameIdsKey === offerMeta.frameIdsKey &&
       pendingFallback.series === offerMeta.series &&
+      pendingFallback.name === offerMeta.name &&
       pendingFallback.consentToken === message.fallbackConsent)
       ? pendingFallback.consentToken : undefined;
     pendingFallback = undefined;

@@ -12,19 +12,42 @@ export function gradientInBox(
   gradient: Gradient, w: number, h: number, newW: number, newH: number,
   dx = 0, dy = 0, path = '',
 ): Gradient {
-  let sx = (gradient.start[0] * w - dx) / newW;
-  let sy = (gradient.start[1] * h - dy) / newH;
-  let ex = (gradient.end[0] * w - dx) / newW;
-  let ey = (gradient.end[1] * h - dy) / newH;
-  if (gradient.mode === 'LINEAR') {
-    const ux = ex - sx, uy = ey - sy;
-    const lenSq = ux * ux + uy * uy;
-    if (lenSq > 0 && Math.max(Math.abs(sx), Math.abs(sy), Math.abs(ex), Math.abs(ey)) > 1000) {
-      const mx = (sx + ex) / 2, my = (sy + ey) / 2;
-      const px = -uy, py = ux;
-      const t = ((0.5 - mx) * px + (0.5 - my) * py) / lenSq;
-      sx += t * px; sy += t * py; ex += t * px; ey += t * py;
-    }
+  const reject = (detail = 'gradient out of box range'): never => {
+    throw new GateError('export.gradient-transform', path || '/gradient', detail);
+  };
+  if (
+    !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0 ||
+    !Number.isFinite(newW) || !Number.isFinite(newH) || newW <= 0 || newH <= 0 ||
+    !Number.isFinite(dx) || !Number.isFinite(dy)
+  ) {
+    reject();
+  }
+  const origSx = gradient.start[0] * w - dx;
+  const origSy = gradient.start[1] * h - dy;
+  const origEx = gradient.end[0] * w - dx;
+  const origEy = gradient.end[1] * h - dy;
+  const ux = origEx - origSx, uy = origEy - origSy;
+  const lenSq = ux * ux + uy * uy;
+  if (!Number.isFinite(origSx) || !Number.isFinite(origSy) || !Number.isFinite(origEx) || !Number.isFinite(origEy) ||
+      !Number.isFinite(lenSq) || lenSq <= 0) {
+    reject();
+  }
+  let sx = origSx / newW;
+  let sy = origSy / newH;
+  let ex = origEx / newW;
+  let ey = origEy / newH;
+  if (gradient.mode === 'LINEAR' && Math.max(Math.abs(sx), Math.abs(sy), Math.abs(ex), Math.abs(ey)) > 1000) {
+    // Re-anchor in physical pixel coordinates around the target box center so non-square aspect ratios preserve the scalar field.
+    const cx = newW / 2, cy = newH / 2;
+    const tCenter = ((cx - origSx) * ux + (cy - origSy) * uy) / lenSq;
+    const newSxPx = cx - tCenter * ux;
+    const newSyPx = cy - tCenter * uy;
+    const newExPx = newSxPx + ux;
+    const newEyPx = newSyPx + uy;
+    sx = newSxPx / newW;
+    sy = newSyPx / newH;
+    ex = newExPx / newW;
+    ey = newEyPx / newH;
   }
   const len = Math.hypot((ex - sx) * newW, (ey - sy) * newH);
   if (
@@ -32,7 +55,21 @@ export function gradientInBox(
     Math.max(Math.abs(sx), Math.abs(sy), Math.abs(ex), Math.abs(ey)) > 1000 ||
     Math.hypot(ex - sx, ey - sy) < GRADIENT_MIN_LENGTH || len < GRADIENT_MIN_LENGTH
   ) {
-    throw new GateError('export.gradient-transform', path || '/gradient', 'gradient out of box range');
+    reject();
+  }
+  if (gradient.mode === 'LINEAR') {
+    const nSx = sx * newW, nSy = sy * newH;
+    const nUx = (ex - sx) * newW, nUy = (ey - sy) * newH;
+    const nLenSq = nUx * nUx + nUy * nUy;
+    if (!Number.isFinite(nLenSq) || nLenSq <= 0) reject('gradient precision out of range');
+    for (const [px, py] of [[0, 0], [newW, 0], [0, newH], [newW, newH], [newW / 2, newH / 2]]) {
+      const tOrig = ((px - origSx) * ux + (py - origSy) * uy) / lenSq;
+      const tNew = ((px - nSx) * nUx + (py - nSy) * nUy) / nLenSq;
+      if (!Number.isFinite(tOrig) || !Number.isFinite(tNew) ||
+          Math.abs(tNew - tOrig) > 1e-4 * Math.max(1, Math.abs(tOrig))) {
+        reject('gradient precision out of range');
+      }
+    }
   }
   return { ...gradient, start: [sx, sy], end: [ex, ey] };
 }

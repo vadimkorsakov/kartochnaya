@@ -683,7 +683,56 @@ async function verifyRasterFallbackConsent(page, ui, wait) {
   assert.equal(decoded.documents[0].slides[0].nodes[1].name, 'Пикча');
   assert.equal(decoded.diagnostics.filter(d => d.code === 'export.raster-fallback').length, 2);
 
-  // 6) Hard blocker (blendMode MULTIPLY) must NOT show fallback UI
+  // 6) Subtree mutation inside candidate group already containing text (P1-1) -> old consent rejected, 0 PNG exports, fresh offer
+  await page.evaluate(pngBytes => {
+    const frame = host.api.createFrame();
+    frame.name = 'Группа C8.2-R2';
+    frame.resize(400, 300);
+    frame.fills = [{ type: 'SOLID', color: { r: 0.1, g: 0.1, b: 0.15 }, opacity: 1 }];
+    const bg = host.api.createRectangle();
+    bg.name = 'Фон';
+    bg.resize(200, 120);
+    bg.x = 20; bg.y = 20;
+    bg.fills = [{ type: 'SOLID', color: { r: 0.2, g: 0.4, b: 0.9 }, opacity: 1 }];
+    const t1 = host.api.createText();
+    t1.name = 'Текст 1';
+    t1.fontName = { family: 'Inter', style: 'Regular' };
+    t1.characters = 'Первый';
+    t1.textAutoResize = 'NONE';
+    t1.resize(160, 40);
+    t1.x = 30; t1.y = 40;
+    t1.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 }, opacity: 1 }];
+    const group = host.api.group([bg, t1], frame);
+    group.name = 'Полупрозрачная группа';
+    group.opacity = 0.5;
+    window.subtreeExportCalls = 0;
+    group.exportAsync = async () => { window.subtreeExportCalls++; return Uint8Array.from(pngBytes); };
+    host.select([frame]);
+  }, samplePng);
+  await ui.locator('#exportFrames').filter({ hasText: 'Группа C8.2-R2' }).waitFor();
+  await ui.locator('#export').click();
+  await wait('Требуется подтверждение локальной растеризации');
+  assert.match(await ui.locator('#export-fallback-list').textContent(), /Полупрозрачная группа/);
+  assert.match(await ui.locator('#export-fallback-list').textContent(), /утратит редактируемость текста/);
+  assert.equal(await page.evaluate(() => window.subtreeExportCalls), 0);
+  await page.evaluate(() => {
+    const group = host.api.currentPage.selection[0].children[0];
+    const t2 = host.api.createText();
+    t2.name = 'Текст 2';
+    t2.fontName = { family: 'Inter', style: 'Regular' };
+    t2.characters = 'Добавлен после предложения';
+    t2.textAutoResize = 'NONE';
+    t2.resize(160, 40);
+    t2.x = 40; t2.y = 60;
+    t2.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 0 }, opacity: 1 }];
+    group.appendChild(t2);
+  });
+  await ui.locator('#export-fallback-confirm').click();
+  await wait('Требуется подтверждение локальной растеризации');
+  assert.equal(await page.evaluate(() => window.subtreeExportCalls), 0, 'adding text inside candidate group must reject stale consent');
+  assert.ok(await ui.locator('#download').isHidden());
+
+  // 7) Hard blocker (blendMode MULTIPLY) must NOT show fallback UI
   await page.evaluate(() => {
     const frame = host.api.createFrame();
     frame.name = 'Блокер';

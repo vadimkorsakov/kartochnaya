@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PNG } from 'pngjs';
 import { cropFields, cropTransform } from '../../../src/exchange/image-crop.mjs';
-import { decodeExchange } from '../../../src/exchange/index.mjs';
+import { decodeExchange, EXCHANGE_LIMITS } from '../../../src/exchange/index.mjs';
 import { planKartochnayaImport, stageKartochnayaDocuments } from '../../../src/exchange/adapters/kartochnaya-import.mjs';
 import { encodeKartochnayaSnapshotWithImages } from '../../../src/exchange/adapters/kartochnaya-export.mjs';
 import { decodeRaster } from '../src/raster.ts';
@@ -10,6 +10,7 @@ import { controller } from '../src/controller.ts';
 import { pluginBuildInfo } from '../src/build-info.ts';
 import { VERSION } from '../src/protocol.ts';
 import { exportPackage, ExportBlocked } from '../src/export.ts';
+import { gradientInBox } from '../src/gradient.ts';
 import { applyImport } from '../src/import.ts';
 import { planImport } from '../src/preflight.ts';
 import { mockHost } from './host.mjs';
@@ -1513,4 +1514,859 @@ test('R1 P2-11..P2-15: nested decorate fallback, cornerSmoothing without fillGeo
   assert.equal(n15.kind, 'vector');
   assert.equal(n15.transform[0][2], 35, 'mask transform x must include vec.box.x=15 (20+15=35)');
   assert.equal(n15.transform[1][2], 40, 'mask transform y must include vec.box.y=10 (30+10=40)');
+});
+
+// ===========================================================================
+// C8.2-R2 REGRESSION TESTS (ChatGPT independent review: P1-1..P1-4, P2-1..P2-3)
+// ===========================================================================
+
+function linearParam(
+  grad: { start: [number, number]; end: [number, number] },
+  w: number, h: number, px: number, py: number,
+) {
+  const sx = grad.start[0] * w, sy = grad.start[1] * h;
+  const ux = (grad.end[0] - grad.start[0]) * w, uy = (grad.end[1] - grad.start[1]) * h;
+  return ((px - sx) * ux + (py - sy) * uy) / (ux * ux + uy * uy);
+}
+
+test('R2 P1-1 stale consent: adding text inside candidate group, mutating content/sibling, and async drift during export', async () => {
+  // 1) Semi-transparent overlapping group already containing T1 -> add T2 -> old consentToken rejected
+  const sent: Record<string, unknown>[] = [];
+  const host = makeHost(makePng(160, 120));
+  const rawSend = host.api.ui.postMessage;
+  host.api.ui.postMessage = msg => { sent.push(msg as Record<string, unknown>); rawSend(msg); };
+  const session = 'abcdef0123456789abcdef0123456789';
+  const handle = controller(host.api, false);
+
+  const frame = make2000Frame(host, 'R2 Consent');
+  let calls = 0;
+
+  const bg = makeRect(host, frame, 'BG', 200, 120, 40, 40);
+  bg.fills = [solidPaint(0.2, 0.3, 0.8)];
+  const t1 = host.api.createText();
+  t1.name = 'T1';
+  t1.fontName = { family: 'Inter', style: 'Regular' };
+  t1.characters = 'First';
+  t1.textAutoResize = 'NONE';
+  t1.resize(160, 40);
+  t1.x = 50;
+  t1.y = 60;
+  t1.fills = [solidPaint(1, 1, 1)];
+  frame.appendChild(t1);
+  const group = host.api.group([bg, t1], frame);
+  group.name = 'FadedGroupWithText';
+  group.opacity = 0.5;
+  group.exportAsync = async () => { calls++; return makePng(200, 120); };
+
+  const sibling = makeRect(host, frame, 'Sibling', 80, 80, 400, 40);
+  sibling.fills = [solidPaint(0, 1, 0)];
+
+  host.select([frame]);
+  handle({ v: VERSION, session, request: 0, seq: 0, kind: 'hello', build: pluginBuildInfo(false) });
+
+  // Initial export -> offer1
+  sent.length = 0;
+  handle({ v: VERSION, session, request: 1, seq: 0, kind: 'export', format: 'kartofx', frameIds: [frame.id], series: false });
+  for (let i = 0; i < 40 && !sent.some(m => m.kind === 'export-fallback' || m.kind === 'error'); i++) await waitEvents();
+  const offer1 = sent.find(m => m.kind === 'export-fallback') as { consentToken: string; candidates: { losesTextEditability: boolean }[] } | undefined;
+  assert.ok(offer1, 'expected initial offer');
+  assert.equal(offer1.candidates.length, 1);
+  assert.equal(offer1.candidates[0].losesTextEditability, true);
+
+  // Add second text layer T2 inside the SAME group without changing selection
+  const t2 = host.api.createText();
+  t2.name = 'T2';
+  t2.fontName = { family: 'Inter', style: 'Regular' };
+  t2.characters = 'Second secret';
+  t2.textAutoResize = 'NONE';
+  t2.resize(160, 40);
+  t2.x = 60;
+  t2.y = 80;
+  t2.fills = [solidPaint(1, 1, 0)];
+  group.appendChild(t2);
+
+  sent.length = 0;
+  handle({ v: VERSION, session, request: 2, seq: 0, kind: 'export', format: 'kartofx', frameIds: [frame.id], series: false, fallbackConsent: offer1.consentToken });
+  for (let i = 0; i < 40 && !sent.some(m => m.kind === 'export-fallback' || m.kind === 'error' || m.kind === 'download'); i++) await waitEvents();
+  assert.equal(calls, 0, 'adding T2 inside candidate group must invalidate old consentToken');
+  const offer2 = sent.find(m => m.kind === 'export-fallback') as { consentToken: string } | undefined;
+  assert.ok(offer2, 'must re-offer after adding T2');
+  assert.notEqual(offer2.consentToken, offer1.consentToken);
+
+  // 2) Mutating text characters inside candidate group invalidates consentToken
+  t2.characters = 'Modified!';
+  sent.length = 0;
+  handle({ v: VERSION, session, request: 3, seq: 0, kind: 'export', format: 'kartofx', frameIds: [frame.id], series: false, fallbackConsent: offer2.consentToken });
+  for (let i = 0; i < 40 && !sent.some(m => m.kind === 'export-fallback' || m.kind === 'error' || m.kind === 'download'); i++) await waitEvents();
+  assert.equal(calls, 0, 'mutating T2 characters must invalidate consentToken');
+  const offer3 = sent.find(m => m.kind === 'export-fallback') as { consentToken: string } | undefined;
+  assert.ok(offer3);
+  assert.notEqual(offer3.consentToken, offer2.consentToken);
+
+  // 3) Mutating native sibling in same frame invalidates consentToken
+  sibling.fills = [solidPaint(1, 0, 1)];
+  sent.length = 0;
+  handle({ v: VERSION, session, request: 4, seq: 0, kind: 'export', format: 'kartofx', frameIds: [frame.id], series: false, fallbackConsent: offer3.consentToken });
+  for (let i = 0; i < 40 && !sent.some(m => m.kind === 'export-fallback' || m.kind === 'error' || m.kind === 'download'); i++) await waitEvents();
+  assert.equal(calls, 0, 'mutating sibling in same frame must invalidate consentToken');
+  assert.ok(sent.some(m => m.kind === 'export-fallback'));
+
+  // 4) Async mutation during getBytesAsync (Phase 1) -> export.stale-state, 0 exportAsync
+  const hAsync1 = makeHost(makePng(100, 100));
+  const fAsync1 = make2000Frame(hAsync1);
+  const imgHash = hAsync1.api.createImage(makePng(100, 100)).hash;
+  const imgObj = hAsync1.api.getImageByHash(imgHash)!;
+  const origBytes = imgObj.getBytesAsync.bind(imgObj);
+  const pRect = makeRect(hAsync1, fAsync1, 'Photo', 100, 100, 0, 0);
+  pRect.fills = [{ type: 'IMAGE', scaleMode: 'FILL', imageHash: imgHash }];
+  let asyncCalls1 = 0;
+  const ang1 = makeRect(hAsync1, fAsync1, 'Ang1', 100, 100, 200, 0);
+  ang1.fills = [{
+    type: 'GRADIENT_ANGULAR', opacity: 1, gradientTransform: [[1, 0, 0], [0, 1, 0]],
+    gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }],
+  }];
+  ang1.exportAsync = async () => { asyncCalls1++; return makePng(100, 100); };
+  imgObj.getBytesAsync = async () => {
+    const b = await origBytes();
+    pRect.x = 42;
+    return b;
+  };
+  await assert.rejects(
+    exportPackage(hAsync1.api, [fAsync1], signal, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof ExportBlocked && err.diagnostics.some(d => d.code === 'export.stale-state'),
+  );
+  assert.equal(asyncCalls1, 0, 'mutation during Phase 1 must abort before exportAsync');
+
+  // 5) Async mutation of candidate #2 during candidate #1 exportAsync -> export.stale-state, #2 not called
+  const hAsync2 = makeHost(makePng(100, 100));
+  const fAsync2 = make2000Frame(hAsync2);
+  let callsA = 0, callsB = 0;
+  const a2 = makeRect(hAsync2, fAsync2, 'A2', 100, 100, 0, 0);
+  a2.fills = [{
+    type: 'GRADIENT_ANGULAR', opacity: 1, gradientTransform: [[1, 0, 0], [0, 1, 0]],
+    gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }],
+  }];
+  const b2 = makeRect(hAsync2, fAsync2, 'B2', 100, 100, 200, 0);
+  b2.fills = [{
+    type: 'GRADIENT_ANGULAR', opacity: 1, gradientTransform: [[1, 0, 0], [0, 1, 0]],
+    gradientStops: [{ position: 0, color: { r: 0, g: 1, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }],
+  }];
+  a2.exportAsync = async () => {
+    callsA++;
+    b2.x = 250; // mutate sibling candidate during async rasterization
+    return makePng(100, 100);
+  };
+  b2.exportAsync = async () => { callsB++; return makePng(100, 100); };
+  await assert.rejects(
+    exportPackage(hAsync2.api, [fAsync2], signal, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof ExportBlocked && err.diagnostics.some(d => d.code === 'export.stale-state'),
+  );
+  assert.equal(callsA, 1);
+  assert.equal(callsB, 0, 'candidate #2 must not be exported after stale state');
+
+  // 6) Async mutation of candidate #1 during its own exportAsync -> export.stale-state
+  const hAsync3 = makeHost(makePng(100, 100));
+  const fAsync3 = make2000Frame(hAsync3);
+  const c3 = makeRect(hAsync3, fAsync3, 'C3', 100, 100, 0, 0);
+  c3.fills = [{
+    type: 'GRADIENT_ANGULAR', opacity: 1, gradientTransform: [[1, 0, 0], [0, 1, 0]],
+    gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }],
+  }];
+  c3.exportAsync = async () => {
+    c3.name = 'RenamedMidFlight';
+    return makePng(100, 100);
+  };
+  await assert.rejects(
+    exportPackage(hAsync3.api, [fAsync3], signal, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof ExportBlocked && err.diagnostics.some(d => d.code === 'export.stale-state'),
+  );
+});
+
+test('R2 P1-2 Phase 2 CROP fallback runs unified safety audit (hidden child, blendMode, BACKGROUND_BLUR)', async () => {
+  const photo = makePng(200, 200);
+  const anisoMat: [[number, number, number], [number, number, number]] = [[1, 0, 0], [0, 1.5, 0]];
+
+  // 1) Nested FRAME with incompatible CROP + hidden normal RECTANGLE
+  const h1 = makeHost(photo);
+  const f1 = make2000Frame(h1);
+  const hash1 = h1.api.createImage(photo).hash;
+  const nf1 = h1.api.createFrame();
+  nf1.name = 'CropFrameWithHidden';
+  nf1.resize(200, 200);
+  nf1.fills = [{ type: 'IMAGE', scaleMode: 'CROP', imageHash: hash1, imageTransform: anisoMat }];
+  const hidden = makeRect(h1, nf1, 'HiddenRect', 80, 80, 10, 10);
+  hidden.visible = false;
+  hidden.fills = [solidPaint(0, 1, 0)];
+  let calls1 = 0;
+  nf1.exportAsync = async () => { calls1++; return photo; };
+  f1.appendChild(nf1);
+
+  for (const mode of ['off', 'apply'] as const) {
+    await assert.rejects(
+      exportPackage(h1.api, [f1], signal, undefined, { rasterFallback: mode }),
+      (err: unknown) => {
+        assert.ok(err instanceof ExportBlocked);
+        assert.equal(err.hasHardBlockers, true, `mode=${mode} must be hard blocker`);
+        assert.ok(err.diagnostics.some(d => d.code === 'export.hidden-layer'), `expected export.hidden-layer, got ${err.diagnostics.map(d => d.code)}`);
+        return true;
+      },
+    );
+  }
+  assert.equal(calls1, 0);
+
+  // 2) Nested FRAME with incompatible CROP + MULTIPLY descendant
+  const h2 = makeHost(photo);
+  const f2 = make2000Frame(h2);
+  const hash2 = h2.api.createImage(photo).hash;
+  const nf2 = h2.api.createFrame();
+  nf2.name = 'CropFrameWithBlend';
+  nf2.resize(200, 200);
+  nf2.fills = [{ type: 'IMAGE', scaleMode: 'CROP', imageHash: hash2, imageTransform: anisoMat }];
+  const mult = makeRect(h2, nf2, 'MultChild', 60, 60, 10, 10);
+  mult.blendMode = 'MULTIPLY';
+  mult.fills = [solidPaint(1, 0, 0)];
+  let calls2 = 0;
+  nf2.exportAsync = async () => { calls2++; return photo; };
+  f2.appendChild(nf2);
+  await assert.rejects(
+    exportPackage(h2.api, [f2], signal, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof ExportBlocked && err.hasHardBlockers && err.diagnostics.some(d => d.code === 'export.blend'),
+  );
+  assert.equal(calls2, 0);
+
+  // 3) Control: nested FRAME with incompatible CROP + only visible compatible child succeeds via fallback
+  const h3 = makeHost(photo);
+  const f3 = make2000Frame(h3);
+  const hash3 = h3.api.createImage(photo).hash;
+  const nf3 = h3.api.createFrame();
+  nf3.name = 'CropFrameClean';
+  nf3.resize(200, 200);
+  nf3.fills = [{ type: 'IMAGE', scaleMode: 'CROP', imageHash: hash3, imageTransform: anisoMat }];
+  const vis = makeRect(h3, nf3, 'VisibleChild', 60, 60, 10, 10);
+  vis.fills = [solidPaint(0, 1, 0)];
+  let calls3 = 0;
+  nf3.exportAsync = async () => { calls3++; return photo; };
+  f3.appendChild(nf3);
+  const res3 = await exportPackage(h3.api, [f3], signal, undefined, { rasterFallback: 'apply' });
+  assert.equal(calls3, 1);
+  assert.ok(res3.diagnostics.some(d => d.code === 'export.raster-fallback'));
+});
+
+test('R2 P1-3 FRAME stroke with mixed corner radii and cornerSmoothing matches fill geometry or falls back safely', async () => {
+  // 1) Exact repro: nested FRAME 200x100, radii 0/20/30/40, solid fill, CENTER stroke 8px, clipsContent=false
+  const h1 = makeHost();
+  const root1 = make2000Frame(h1);
+  const nf = h1.api.createFrame();
+  nf.name = 'MixedCornerStrokeFrame';
+  nf.resize(200, 100);
+  nf.x = 50;
+  nf.y = 60;
+  nf.clipsContent = false;
+  (nf as { cornerRadius: number | symbol }).cornerRadius = h1.api.mixed;
+  Object.assign(nf, { topLeftRadius: 0, topRightRadius: 20, bottomRightRadius: 30, bottomLeftRadius: 40 });
+  nf.fills = [solidPaint(0.1, 0.5, 0.9)];
+  nf.strokes = [solidPaint(1, 0.2, 0.1)];
+  nf.strokeWeight = 8;
+  nf.strokeAlign = 'CENTER';
+  root1.appendChild(nf);
+
+  const res1 = await exportPackage(h1.api, [root1], signal);
+  const group1 = decodeExchange(res1.bytes).value.documents[0].slides[0].nodes[0];
+  assert.equal(group1.kind, 'group');
+  const fill1 = group1.children[0];
+  const stroke1 = group1.children[1];
+  assert.equal(fill1.kind, 'vector');
+  assert.equal(stroke1.kind, 'vector', 'mixed-corner FRAME stroke must be vector matching fill geometry');
+  assert.equal(stroke1.vector.data, fill1.vector.data);
+  assert.equal(stroke1.w, fill1.w);
+  assert.equal(stroke1.h, fill1.h);
+  assert.deepEqual(stroke1.transform, fill1.transform);
+
+  // 2) Mixed-corner FRAME with exact INSIDE (8px, offset 4 <= 20) and OUTSIDE (8px, MITER)
+  const h2 = makeHost();
+  const root2 = make2000Frame(h2);
+  for (const [align, x] of [['INSIDE', 0], ['OUTSIDE', 300]] as const) {
+    const f = h2.api.createFrame();
+    f.name = 'Mixed' + align;
+    f.resize(200, 100);
+    f.x = x;
+    f.clipsContent = false;
+    (f as { cornerRadius: number | symbol }).cornerRadius = h2.api.mixed;
+    Object.assign(f, { topLeftRadius: 0, topRightRadius: 20, bottomRightRadius: 30, bottomLeftRadius: 40 });
+    f.fills = [solidPaint(0.2, 0.6, 0.3)];
+    f.strokes = [solidPaint(0, 0, 0)];
+    f.strokeWeight = 8;
+    f.strokeAlign = align;
+    f.strokeJoin = 'MITER';
+    root2.appendChild(f);
+  }
+  const res2 = await exportPackage(h2.api, [root2], signal);
+  const nodes2 = decodeExchange(res2.bytes).value.documents[0].slides[0].nodes;
+  assert.equal(nodes2[0].children[1].kind, 'vector');
+  assert.equal(nodes2[0].children[1].w, 192);
+  assert.equal(nodes2[0].children[1].h, 92);
+  assert.equal(nodes2[1].children[1].kind, 'vector');
+  assert.equal(nodes2[1].children[1].w, 208);
+  assert.equal(nodes2[1].children[1].h, 108);
+
+  // 3) Inexact cases MUST NOT silently approximate -> fallback candidate export.stroke / export.vector
+  const h3 = makeHost();
+  const root3 = make2000Frame(h3);
+  const inexactInside = h3.api.createFrame();
+  inexactInside.name = 'InexactInside';
+  inexactInside.resize(200, 100);
+  (inexactInside as { cornerRadius: number | symbol }).cornerRadius = h3.api.mixed;
+  Object.assign(inexactInside, { topLeftRadius: 4, topRightRadius: 20, bottomRightRadius: 30, bottomLeftRadius: 40 });
+  inexactInside.fills = [solidPaint(0, 0, 1)];
+  inexactInside.strokes = [solidPaint(1, 0, 0)];
+  inexactInside.strokeWeight = 16; // offset 8 > topLeftRadius 4
+  inexactInside.strokeAlign = 'INSIDE';
+  root3.appendChild(inexactInside);
+  await assert.rejects(exportPackage(h3.api, [root3], signal), (err: unknown) => {
+    assert.ok(err instanceof ExportBlocked);
+    assert.equal(err.hasHardBlockers, false);
+    assert.equal(err.fallbackCandidates[0].code, 'export.stroke');
+    return true;
+  });
+
+  const h4 = makeHost();
+  const root4 = make2000Frame(h4);
+  const inexactOutside = h4.api.createFrame();
+  inexactOutside.name = 'InexactOutsideRound';
+  inexactOutside.resize(200, 100);
+  (inexactOutside as { cornerRadius: number | symbol }).cornerRadius = h4.api.mixed;
+  Object.assign(inexactOutside, { topLeftRadius: 0, topRightRadius: 20, bottomRightRadius: 30, bottomLeftRadius: 40 });
+  inexactOutside.fills = [solidPaint(0, 0, 1)];
+  inexactOutside.strokes = [solidPaint(1, 0, 0)];
+  inexactOutside.strokeWeight = 8;
+  inexactOutside.strokeAlign = 'OUTSIDE';
+  inexactOutside.strokeJoin = 'ROUND';
+  root4.appendChild(inexactOutside);
+  await assert.rejects(exportPackage(h4.api, [root4], signal), (err: unknown) => {
+    assert.ok(err instanceof ExportBlocked);
+    assert.equal(err.hasHardBlockers, false);
+    assert.equal(err.fallbackCandidates[0].code, 'export.stroke');
+    return true;
+  });
+
+  // 4) cornerSmoothing with fillGeometry + CENTER stroke -> both exact vector; without fillGeometry -> fallback
+  const h5 = makeHost();
+  const root5 = make2000Frame(h5);
+  const smoothFrame = h5.api.createFrame();
+  smoothFrame.name = 'SmoothFrameCenter';
+  smoothFrame.resize(100, 100);
+  smoothFrame.cornerRadius = 20;
+  smoothFrame.cornerSmoothing = 0.6;
+  smoothFrame.fills = [solidPaint(0.5, 0.5, 0.9)];
+  smoothFrame.strokes = [solidPaint(0, 0, 0)];
+  smoothFrame.strokeWeight = 4;
+  smoothFrame.strokeAlign = 'CENTER';
+  (smoothFrame as { fillGeometry?: VectorPaths }).fillGeometry = [
+    { windingRule: 'NONZERO', data: 'M 20 0 L 80 0 C 92 0 100 8 100 20 L 100 80 C 100 92 92 100 80 100 L 20 100 C 8 100 0 92 0 80 L 0 20 C 0 8 8 0 20 0 Z' },
+  ];
+  root5.appendChild(smoothFrame);
+  const res5 = await exportPackage(h5.api, [root5], signal);
+  const g5 = decodeExchange(res5.bytes).value.documents[0].slides[0].nodes[0];
+  assert.equal(g5.children[0].kind, 'vector');
+  assert.equal(g5.children[1].kind, 'vector');
+  assert.equal(g5.children[1].vector.data, g5.children[0].vector.data);
+
+  // Root FRAME with mixed corners + fill + CENTER stroke
+  const h6 = makeHost();
+  const root6 = make2000Frame(h6);
+  (root6 as { cornerRadius: number | symbol }).cornerRadius = h6.api.mixed;
+  Object.assign(root6, { topLeftRadius: 0, topRightRadius: 20, bottomRightRadius: 30, bottomLeftRadius: 40 });
+  root6.strokes = [solidPaint(1, 0, 0)];
+  root6.strokeWeight = 8;
+  root6.strokeAlign = 'CENTER';
+  const res6 = await exportPackage(h6.api, [root6], signal);
+  const n6 = decodeExchange(res6.bytes).value.documents[0].slides[0].nodes;
+  assert.equal(n6[0].kind, 'vector');
+  assert.equal(n6[1].kind, 'vector');
+  assert.equal(n6[1].vector.data, n6[0].vector.data);
+});
+
+test('R2 P1-4 document limits enforced inside rasterized containers (text length, runs, cumulative text, depth, image)', async () => {
+  const png = makePng(100, 100);
+
+  // 1) Exact repro: nested TEXT 64,001 UTF-16 units inside opacity 0.5 overlapping group
+  const h1 = makeHost(png);
+  const f1 = make2000Frame(h1);
+  const r1 = makeRect(h1, f1, 'BG', 200, 100, 0, 0);
+  r1.fills = [solidPaint(0.2, 0.2, 0.2)];
+  const t1 = h1.api.createText();
+  t1.name = 'HugeText';
+  t1.fontName = { family: 'Inter', style: 'Regular' };
+  t1.characters = 'A'.repeat(EXCHANGE_LIMITS.textUnitsPerLayer + 1);
+  t1.resize(180, 80);
+  t1.fills = [solidPaint(1, 1, 1)];
+  const g1 = h1.api.group([r1, t1], f1);
+  g1.name = 'FadedHugeTextGroup';
+  g1.opacity = 0.5;
+  let calls1 = 0;
+  g1.exportAsync = async () => { calls1++; return png; };
+
+  for (const mode of ['off', 'apply'] as const) {
+    await assert.rejects(
+      exportPackage(h1.api, [f1], signal, undefined, { rasterFallback: mode }),
+      (err: unknown) => {
+        assert.ok(err instanceof ExportBlocked);
+        assert.equal(err.hasHardBlockers, true);
+        assert.ok(err.diagnostics.some(d => d.code === 'export.text-size'), `expected export.text-size, got ${err.diagnostics.map(d => d.code)}`);
+        return true;
+      },
+    );
+  }
+  assert.equal(calls1, 0);
+
+  // 2) Nested TEXT with 4001 runs inside faded group
+  const h2 = makeHost(png);
+  const f2 = make2000Frame(h2);
+  const r2 = makeRect(h2, f2, 'BG2', 200, 100, 0, 0);
+  r2.fills = [solidPaint(0.2, 0.2, 0.2)];
+  const t2 = h2.api.createText();
+  t2.name = 'ManyRunsText';
+  t2.fontName = { family: 'Inter', style: 'Regular' };
+  t2.characters = 'a'.repeat(EXCHANGE_LIMITS.runsPerLayer + 1);
+  t2.resize(180, 80);
+  t2.fills = [solidPaint(1, 1, 1)];
+  t2.getStyledTextSegments = () => Array.from({ length: EXCHANGE_LIMITS.runsPerLayer + 1 }, (_, i) => ({
+    start: i, end: i + 1, fontName: { family: 'Inter', style: 'Regular' }, fontSize: 12,
+    fills: [solidPaint(1, 1, 1)], lineHeight: { unit: 'AUTO' }, letterSpacing: { unit: 'PIXELS', value: 0 },
+    textDecoration: 'NONE', textCase: 'ORIGINAL',
+  })) as StyledTextSegment[];
+  const g2 = h2.api.group([r2, t2], f2);
+  g2.opacity = 0.5;
+  let calls2 = 0;
+  g2.exportAsync = async () => { calls2++; return png; };
+  await assert.rejects(
+    exportPackage(h2.api, [f2], signal, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof ExportBlocked && err.hasHardBlockers && err.diagnostics.some(d => d.code === 'export.text-size'),
+  );
+  assert.equal(calls2, 0);
+
+  // 3) Cumulative document textUnits > 512,000 across native texts + text inside faded group
+  const h3 = makeHost(png);
+  const f3 = make2000Frame(h3);
+  for (let i = 0; i < 8; i++) {
+    const nt = h3.api.createText();
+    nt.name = 'Native' + i;
+    nt.fontName = { family: 'Inter', style: 'Regular' };
+    nt.characters = 'x'.repeat(EXCHANGE_LIMITS.textUnitsPerLayer);
+    nt.resize(100, 40);
+    nt.x = i * 10;
+    nt.fills = [solidPaint(1, 1, 1)];
+    f3.appendChild(nt);
+  }
+  const r3 = makeRect(h3, f3, 'BG3', 200, 100, 0, 100);
+  r3.fills = [solidPaint(0.2, 0.2, 0.2)];
+  const extraT = h3.api.createText();
+  extraT.name = 'Extra1';
+  extraT.fontName = { family: 'Inter', style: 'Regular' };
+  extraT.characters = 'Z';
+  extraT.resize(100, 40);
+  extraT.y = 100;
+  extraT.fills = [solidPaint(1, 1, 1)];
+  const g3 = h3.api.group([r3, extraT], f3);
+  g3.opacity = 0.5;
+  let calls3 = 0;
+  g3.exportAsync = async () => { calls3++; return png; };
+  await assert.rejects(
+    exportPackage(h3.api, [f3], signal, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof ExportBlocked && err.hasHardBlockers && err.diagnostics.some(d => d.code === 'export.text-size'),
+  );
+  assert.equal(calls3, 0);
+
+  // 4) Missing image on stroke inside faded group -> hard blocker export.image-missing
+  const h4 = makeHost(png);
+  const f4 = make2000Frame(h4);
+  const r4a = makeRect(h4, f4, 'BadStrokeImg', 100, 100, 0, 0);
+  r4a.fills = [solidPaint(0.2, 0.2, 0.2)];
+  r4a.strokes = [{ type: 'IMAGE', scaleMode: 'FILL', imageHash: 'missing-hash' } as unknown as Paint];
+  r4a.strokeWeight = 4;
+  const r4b = makeRect(h4, f4, 'Overlap4', 100, 100, 20, 20);
+  r4b.fills = [solidPaint(1, 0, 0)];
+  const g4 = h4.api.group([r4a, r4b], f4);
+  g4.opacity = 0.5;
+  let calls4 = 0;
+  g4.exportAsync = async () => { calls4++; return png; };
+  await assert.rejects(
+    exportPackage(h4.api, [f4], signal, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof ExportBlocked && err.hasHardBlockers && err.diagnostics.some(d => d.code === 'export.image-missing'),
+  );
+  assert.equal(calls4, 0);
+
+  // 5) Group depth > EXCHANGE_LIMITS.groupDepth (24) inside faded group respects ancestor depth
+  const h5 = makeHost(png);
+  const f5 = make2000Frame(h5);
+  let parent: FrameNode | GroupNode = f5;
+  for (let d = 0; d < 20; d++) {
+    const inner = h5.api.createFrame();
+    inner.name = 'D' + d;
+    inner.resize(100, 100);
+    parent.appendChild(inner);
+    parent = inner;
+  }
+  const fA = makeRect(h5, parent, 'FA', 80, 80, 0, 0);
+  fA.fills = [solidPaint(1, 0, 0)];
+  const fB = makeRect(h5, parent, 'FB', 80, 80, 10, 10);
+  fB.fills = [solidPaint(0, 1, 0)];
+  const fadedDeep = h5.api.group([fA, fB], parent);
+  fadedDeep.opacity = 0.5;
+  let nested: GroupNode = fadedDeep;
+  for (let d = 0; d < 6; d++) {
+    const dummy = makeRect(h5, nested, 'Deep' + d, 20, 20, 0, 0);
+    dummy.fills = [solidPaint(0, 0, 1)];
+    nested = h5.api.group([dummy], nested);
+  }
+  let calls5 = 0;
+  fadedDeep.exportAsync = async () => { calls5++; return png; };
+  await assert.rejects(
+    exportPackage(h5.api, [f5], signal, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof ExportBlocked && err.hasHardBlockers && err.diagnostics.some(d => d.code === 'export.node-budget'),
+  );
+  assert.equal(calls5, 0);
+});
+
+test('R2 P2-1 overlapping raster fallback candidates deduplicate to ancestor with single exportAsync and pruned diagnostics', async () => {
+  const photo = makePng(200, 200);
+  const anisoMat: [[number, number, number], [number, number, number]] = [[1, 0, 0], [0, 1.5, 0]];
+  const host = makeHost(photo);
+  const frame = make2000Frame(host);
+  const hash = host.api.createImage(photo).hash;
+
+  const headline = host.api.createText();
+  headline.name = 'NativeHeadline';
+  headline.fontName = { family: 'Inter', style: 'Regular' };
+  headline.characters = 'Keep editable';
+  headline.textAutoResize = 'NONE';
+  headline.resize(300, 50);
+  headline.x = 500;
+  headline.fills = [solidPaint(1, 1, 1)];
+  frame.appendChild(headline);
+
+  const parentFrame = host.api.createFrame();
+  parentFrame.name = 'CropParent';
+  parentFrame.resize(200, 200);
+  parentFrame.fills = [{ type: 'IMAGE', scaleMode: 'CROP', imageHash: hash, imageTransform: anisoMat }];
+  let parentCalls = 0, childCalls = 0;
+  parentFrame.exportAsync = async () => { parentCalls++; return photo; };
+
+  const childAng = makeRect(host, parentFrame, 'AngularChild', 100, 100, 10, 10);
+  childAng.fills = [{
+    type: 'GRADIENT_ANGULAR', opacity: 1, gradientTransform: [[1, 0, 0], [0, 1, 0]],
+    gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }],
+  }];
+  childAng.exportAsync = async () => { childCalls++; return makePng(100, 100); };
+
+  const warnText = host.api.createText();
+  warnText.name = 'ChildWarnText';
+  warnText.fontName = { family: 'Inter', style: 'Regular' };
+  warnText.characters = 'Inside raster';
+  warnText.textAutoResize = 'HEIGHT';
+  warnText.resize(120, 40);
+  warnText.y = 120;
+  warnText.fills = [solidPaint(1, 1, 1)];
+  parentFrame.appendChild(warnText);
+
+  frame.appendChild(parentFrame);
+
+  // off mode: exactly 1 candidate (CropParent) and 1 diagnostic (export.crop)
+  await assert.rejects(exportPackage(host.api, [frame], signal), (err: unknown) => {
+    assert.ok(err instanceof ExportBlocked);
+    assert.equal(err.hasHardBlockers, false);
+    assert.equal(err.fallbackCandidates.length, 1, 'must deduplicate overlapping parent & child candidates');
+    assert.equal(err.fallbackCandidates[0].nodeId, parentFrame.id);
+    assert.equal(err.fallbackCandidates[0].losesTextEditability, true);
+    assert.equal(err.diagnostics.length, 1, 'must prune child fallback diagnostics');
+    assert.equal(err.diagnostics[0].code, 'export.crop');
+    return true;
+  });
+  assert.equal(parentCalls, 0);
+  assert.equal(childCalls, 0);
+
+  // apply mode: ONLY parentFrame exportAsync called once, stale child text.fixed-box warning pruned
+  const res = await exportPackage(host.api, [frame], signal, undefined, { rasterFallback: 'apply' });
+  assert.equal(parentCalls, 1);
+  assert.equal(childCalls, 0, 'subsumed child must never be rasterized');
+  assert.equal(res.diagnostics.some(d => d.code === 'text.fixed-box'), false, 'stale child warning must be pruned');
+  const nodes = decodeExchange(res.bytes).value.documents[0].slides[0].nodes;
+  assert.equal(nodes.length, 2);
+  assert.equal(nodes[0].kind, 'text');
+  assert.equal(nodes[0].text.value, 'Keep editable');
+  assert.equal(nodes[1].name, 'CropParent');
+  assert.equal(res.diagnostics.filter(d => d.code === 'export.raster-fallback').length, 1);
+});
+
+test('R2 P2-2 gradientInBox LINEAR re-anchoring preserves scalar field in physical pixels', async () => {
+  // Exact reproduction from review
+  const input = {
+    mode: 'LINEAR' as const,
+    opacity: 1,
+    start: [15, -1.5] as [number, number],
+    end: [15.01, -1.4] as [number, number],
+    stops: [
+      { position: 0, color: '#ff0000', opacity: 1 },
+      { position: 1, color: '#0000ff', opacity: 1 },
+    ],
+  };
+  const out = gradientInBox(input, 100, 100, 1, 10, 0, 0, '/test');
+  const origPx = { start: [input.start[0] * 100, input.start[1] * 100] as [number, number], end: [input.end[0] * 100, input.end[1] * 100] as [number, number] };
+  for (const [px, py] of [[0, 0], [1, 0], [0, 10], [1, 10], [0.5, 5]]) {
+    const tBefore = linearParam(origPx, 1, 1, px, py);
+    const tAfter = linearParam(out, 1, 10, px, py);
+    assert.ok(Math.abs(tAfter - tBefore) < 1e-6, `at (${px}, ${py}): before=${tBefore}, after=${tAfter}`);
+  }
+
+  // Truly unrecoverable gradient still throws export.gradient-transform
+  assert.throws(
+    () => gradientInBox(
+      { ...input, start: [100, 0], end: [100.00001, 0] },
+      100, 100, 1, 10, 0, 0, '/bad',
+    ),
+    (err: unknown) => err instanceof Error && 'code' in err && (err as { code: string }).code === 'export.gradient-transform',
+  );
+
+  // Full exportPackage on narrow shifted off-center non-square VECTOR
+  const host = makeHost();
+  const frame = make2000Frame(host);
+  const vec = host.api.createVector();
+  vec.name = 'NarrowShiftLinear';
+  vec.resize(100, 100);
+  const dx = 1, dy = 10;
+  const invLenSq = 1 / (dx * dx + dy * dy);
+  const a = dx * invLenSq, b = dy * invLenSq;
+  const sx = 1500, sy = -150;
+  vec.fills = [{
+    type: 'GRADIENT_LINEAR', opacity: 1,
+    gradientTransform: [[a * 100, b * 100, -(a * sx + b * sy)], [-b * 100, a * 100, 0.5 + (b * sx - a * sy)]],
+    gradientStops: [
+      { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+      { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+    ],
+  }];
+  // Narrow 1x10 shifted box inside 100x100
+  vec.vectorNetwork = {
+    vertices: [{ x: 20, y: 30 }, { x: 21, y: 30 }, { x: 21, y: 40 }, { x: 20, y: 40 }],
+    segments: [{ start: 0, end: 1 }, { start: 1, end: 2 }, { start: 2, end: 3 }, { start: 3, end: 0 }],
+    regions: [{ windingRule: 'NONZERO', loops: [[0, 1, 2, 3]] }],
+  };
+  frame.appendChild(vec);
+  const res = await exportPackage(host.api, [frame], signal);
+  const n = decodeExchange(res.bytes).value.documents[0].slides[0].nodes[0];
+  assert.equal(n.kind, 'vector');
+  assert.equal(n.w, 1);
+  assert.equal(n.h, 10);
+  // Check gradient field matches original (shifted by dx=20, dy=30)
+  for (const [lx, ly] of [[0, 0], [1, 0], [0, 10], [1, 10], [0.5, 5]]) {
+    const tActual = linearParam(n.gradient, 1, 10, lx, ly);
+    const tExpected = linearParam({ start: [15 - 0.2, -1.5 - 0.3], end: [15.01 - 0.2, -1.4 - 0.3] }, 100, 100, lx, ly);
+    assert.ok(Math.abs(tActual - tExpected) < 1e-3, `vector at (${lx}, ${ly}): expected=${tExpected}, actual=${tActual}`);
+  }
+});
+
+test('R2 P2-3 early & incremental cumulative resource limits (6x 4096x2048 distinct vs dedup, pre-estimate, cancel)', async () => {
+  const makeBigPng = (w: number, h: number, seed: number) => {
+    const raw = new PNG({ width: w, height: h });
+    raw.data[0] = seed & 255;
+    raw.data[1] = (seed >> 8) & 255;
+    raw.data[2] = 42;
+    raw.data[3] = 255;
+    return new Uint8Array(PNG.sync.write(raw, { deflateLevel: 1 }));
+  };
+  const sharedBig = makeBigPng(4096, 2048, 1);
+
+  // 1) Exact repro: 6 independent 4096x2048 candidates returning DISTINCT PNGs -> stops BEFORE 6th exportAsync
+  const h1 = makeHost(sharedBig);
+  const f1 = make2000Frame(h1);
+  let calls1 = 0;
+  for (let i = 0; i < 6; i++) {
+    const r = makeRect(h1, f1, 'Big' + i, 4096, 2048, i * 10, 0);
+    r.fills = [{
+      type: 'GRADIENT_ANGULAR', opacity: 1, gradientTransform: [[1, 0, 0], [0, 1, 0]],
+      gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }],
+    }];
+    r.exportAsync = async () => { calls1++; return makeBigPng(4096, 2048, i + 10); };
+  }
+  await assert.rejects(
+    exportPackage(h1.api, [f1], signal, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof ExportBlocked && err.diagnostics.some(d => d.code === 'export.asset-budget'),
+  );
+  assert.ok(calls1 < 6, `must abort before 6th exportAsync, got ${calls1}`);
+  assert.equal(calls1, 5, '5th distinct 4096x2048 crosses totalImagePixels (41.9M > 33.5M); 6th must not run');
+
+  // 2) Distinct-size pre-estimate overflow (5 candidates with distinct dims) -> 0 exportAsync in BOTH off and apply
+  const h2 = makeHost(sharedBig);
+  const f2 = make2000Frame(h2);
+  let calls2 = 0;
+  for (let i = 0; i < 5; i++) {
+    const r = makeRect(h2, f2, 'Distinct' + i, 4096 - i, 2048, 0, 0);
+    r.fills = [{
+      type: 'GRADIENT_ANGULAR', opacity: 1, gradientTransform: [[1, 0, 0], [0, 1, 0]],
+      gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }],
+    }];
+    r.exportAsync = async () => { calls2++; return sharedBig; };
+  }
+  for (const mode of ['off', 'apply'] as const) {
+    await assert.rejects(
+      exportPackage(h2.api, [f2], signal, undefined, { rasterFallback: mode }),
+      (err: unknown) => err instanceof ExportBlocked && err.hasHardBlockers && err.diagnostics.some(d => d.code === 'export.asset-budget'),
+    );
+  }
+  assert.equal(calls2, 0, 'proven distinct-size overflow must fail with 0 exportAsync calls');
+
+  // 3) Referenced pixel pre-estimate overflow (9 identical 4096x2048 -> 75.5M > 67.1M) -> 0 exportAsync
+  const h3 = makeHost(sharedBig);
+  const f3 = make2000Frame(h3);
+  let calls3 = 0;
+  for (let i = 0; i < 9; i++) {
+    const r = makeRect(h3, f3, 'RefOver' + i, 4096, 2048, 0, 0);
+    r.fills = [{
+      type: 'GRADIENT_ANGULAR', opacity: 1, gradientTransform: [[1, 0, 0], [0, 1, 0]],
+      gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }],
+    }];
+    r.exportAsync = async () => { calls3++; return sharedBig; };
+  }
+  await assert.rejects(
+    exportPackage(h3.api, [f3], signal, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof ExportBlocked && err.hasHardBlockers && err.diagnostics.some(d => d.code === 'export.asset-budget'),
+  );
+  assert.equal(calls3, 0, 'referenced pixel pre-estimate overflow must fail with 0 exportAsync calls');
+
+  // 4) Deduplication non-regression: 6 identical 4096x2048 returning identical bytes -> SUCCEEDS (1 unique asset, 6 refs)
+  const h4 = makeHost(sharedBig);
+  const f4 = make2000Frame(h4);
+  let calls4 = 0;
+  for (let i = 0; i < 6; i++) {
+    const r = makeRect(h4, f4, 'Dedup' + i, 4096, 2048, 0, 0);
+    r.fills = [{
+      type: 'GRADIENT_ANGULAR', opacity: 1, gradientTransform: [[1, 0, 0], [0, 1, 0]],
+      gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }],
+    }];
+    r.exportAsync = async () => { calls4++; return sharedBig; };
+  }
+  const res4 = await exportPackage(h4.api, [f4], signal, undefined, { rasterFallback: 'apply' });
+  assert.equal(calls4, 6);
+  const dec4 = decodeExchange(res4.bytes);
+  assert.equal(dec4.value.assets.length, 1, 'identical PNGs must deduplicate to 1 asset');
+  assert.equal(dec4.value.documents[0].slides[0].nodes.length, 6);
+
+  // 5) Cancellation mid-Phase-3 stops remaining exportAsync calls
+  const h5 = makeHost(sharedBig);
+  const f5 = make2000Frame(h5);
+  const cancelSig = { aborted: false };
+  let calls5 = 0;
+  for (let i = 0; i < 3; i++) {
+    const r = makeRect(h5, f5, 'Cancel' + i, 100, 100, i * 10, 0);
+    r.fills = [{
+      type: 'GRADIENT_ANGULAR', opacity: 1, gradientTransform: [[1, 0, 0], [0, 1, 0]],
+      gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }],
+    }];
+    r.exportAsync = async () => {
+      calls5++;
+      if (calls5 === 1) cancelSig.aborted = true;
+      return makePng(100, 100);
+    };
+  }
+  await assert.rejects(
+    exportPackage(h5.api, [f5], cancelSig, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof Error && 'code' in err && (err as { code: string }).code === 'operation.cancelled',
+  );
+  assert.equal(calls5, 1, 'cancelled export must stop immediately');
+});
+
+test('R2 Helium review fixes: readLists failure runsPerLayer, INSIDE mixed-corner joins, subpixel-origin dedup', async () => {
+  const png = makePng(100, 100);
+
+  // Finding #1 (P1): TEXT inside faded group with 2500 styled runs + 2000 list paragraphs where readLists throws export.unsupported (listSpacing != 0)
+  const h1 = makeHost(png);
+  const f1 = make2000Frame(h1);
+  const bg1 = makeRect(h1, f1, 'BG', 200, 100, 0, 0);
+  bg1.fills = [solidPaint(0.1, 0.1, 0.1)];
+  const t1 = h1.api.createText();
+  t1.name = 'ListRunsBypass';
+  t1.fontName = { family: 'Inter', style: 'Regular' };
+  t1.characters = Array.from({ length: 2000 }, (_, i) => 'a' + (i % 10)).join('\n');
+  t1.resize(180, 80);
+  t1.fills = [solidPaint(1, 1, 1)];
+  t1.listRanges = [{ start: 0, end: t1.characters.length, listOptions: { type: 'UNORDERED' }, listSpacing: 4, indentation: 1 }];
+  const origSegs = t1.getStyledTextSegments.bind(t1);
+  t1.getStyledTextSegments = (fields: readonly string[]) => {
+    if (fields.length === 1 && fields[0] === 'listOptions') return origSegs(fields);
+    return Array.from({ length: 2500 }, (_, i) => ({
+      start: i, end: i + 1, fontName: { family: 'Inter', style: 'Regular' }, fontSize: 12,
+      fills: [solidPaint(1, 1, 1)], lineHeight: { unit: 'AUTO' }, letterSpacing: { unit: 'PIXELS', value: 0 },
+      textDecoration: 'NONE', textCase: 'ORIGINAL', listOptions: { type: 'UNORDERED' }, indentation: 1,
+    })) as StyledTextSegment[];
+  };
+  const g1 = h1.api.group([bg1, t1], f1);
+  g1.opacity = 0.5;
+  let calls1 = 0;
+  g1.exportAsync = async () => { calls1++; return png; };
+  await assert.rejects(
+    exportPackage(h1.api, [f1], signal, undefined, { rasterFallback: 'apply' }),
+    (err: unknown) => err instanceof ExportBlocked && err.hasHardBlockers && err.diagnostics.some(d => d.code === 'export.text-size'),
+  );
+  assert.equal(calls1, 0, 'runsPerLayer bypass via readLists failure must be blocked before exportAsync');
+
+  // Finding #2 (P2): INSIDE stroke on mixed-corner FRAME with r=0 & ROUND join, and r=offset & MITER join
+  for (const [label, tl, join] of [
+    ['InsideSharpRound', 0, 'ROUND'],
+    ['InsideTangentMiter', 4, 'MITER'],
+  ] as const) {
+    const h2 = makeHost(png);
+    const f2 = make2000Frame(h2);
+    const nf = h2.api.createFrame();
+    nf.name = label;
+    nf.resize(200, 100);
+    (nf as { cornerRadius: number | symbol }).cornerRadius = h2.api.mixed;
+    Object.assign(nf, { topLeftRadius: tl, topRightRadius: 20, bottomRightRadius: 30, bottomLeftRadius: 40 });
+    nf.fills = [solidPaint(0.2, 0.4, 0.8)];
+    nf.strokes = [solidPaint(1, 0, 0)];
+    nf.strokeWeight = 8; // offset = 4
+    nf.strokeAlign = 'INSIDE';
+    nf.strokeJoin = join;
+    f2.appendChild(nf);
+    await assert.rejects(exportPackage(h2.api, [f2], signal), (err: unknown) => {
+      assert.ok(err instanceof ExportBlocked, `${label} must fall back`);
+      assert.equal(err.hasHardBlockers, false);
+      assert.equal(err.fallbackCandidates[0].code, 'export.stroke');
+      return true;
+    });
+  }
+
+  // Finding #3 (P2): subpixel origin (x=0.4, width=100.7) spans 102px; must dedup against 102x100 PNG at budget edge (128 assets)
+  const makeBigPng = (w: number, h: number, seed: number) => {
+    const raw = new PNG({ width: w, height: h });
+    raw.data[0] = seed & 255;
+    raw.data[1] = 20;
+    raw.data[2] = 40;
+    raw.data[3] = 255;
+    return new Uint8Array(PNG.sync.write(raw, { deflateLevel: 1 }));
+  };
+  const shared102 = makeBigPng(102, 100, 7);
+  const h3b = makeHost(shared102);
+  const f3b = make2000Frame(h3b);
+  // 127 distinct 10x10 native assets
+  for (let i = 0; i < 127; i++) {
+    const b = makeBigPng(10, 10, i + 1);
+    const hash = h3b.api.createImage(b).hash;
+    const p = makeRect(h3b, f3b, 'Small_' + i, 10, 10, (i % 20) * 12, Math.floor(i / 20) * 12);
+    p.fills = [{ type: 'IMAGE', scaleMode: 'FILL', imageHash: hash }];
+  }
+  // 128th native asset is 102x100
+  const hash102 = h3b.api.createImage(shared102).hash;
+  const n102 = makeRect(h3b, f3b, 'Native102', 102, 100, 0, 200);
+  n102.fills = [{ type: 'IMAGE', scaleMode: 'FILL', imageHash: hash102 }];
+  // Subpixel fallback node: x=0.4, w=100.7 -> spans [0..102) => 102x100, matching shared102!
+  const sub = makeRect(h3b, f3b, 'SubpixelDedup', 100.7, 100, 0.4, 400);
+  sub.fills = [{
+    type: 'GRADIENT_ANGULAR', opacity: 1, gradientTransform: [[1, 0, 0], [0, 1, 0]],
+    gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }],
+  }];
+  let subCalls = 0;
+  sub.exportAsync = async () => { subCalls++; return shared102; };
+  const res3b = await exportPackage(h3b.api, [f3b], signal, undefined, { rasterFallback: 'apply' });
+  assert.equal(subCalls, 1, 'subpixel-origin fallback matching existing 102x100 asset must not be falsely blocked');
+  assert.equal(decodeExchange(res3b.bytes).value.assets.length, 128);
 });

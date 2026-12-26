@@ -1,0 +1,452 @@
+[
+  {
+    "id": "VIS-001",
+    "area": "Планшет · выделен текст",
+    "platform": "768×1024",
+    "severity": "P1",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old768.jpg"
+    ],
+    "currentBehavior": "Порог 760 px оставляет обе боковые панели. Карточка 320×240 вписана в 104×78, инструменты заходят на инспектор.",
+    "impact": "Трудно прочитать заголовок и выбрать объект.",
+    "recommendation": "Сворачивать панели по остаточной ширине стола, на планшете показывать одну за раз.",
+    "affectedFiles": [
+      "src/editor.js:61"
+    ],
+    "dependencies": "Камера, media query, pointer. Риск скачка масштаба.",
+    "effort": "L",
+    "acceptanceCriteria": "На 768 px ширина вписанной тестовой карточки ≥400 px, кнопки не заходят на соседей."
+  },
+  {
+    "id": "VIS-002",
+    "area": "Импорт · уведомление",
+    "platform": "844×390",
+    "severity": "P1",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old844.jpg"
+    ],
+    "currentBehavior": "Фиксированный отступ снизу помещает уведомление поверх выделенного заголовка.",
+    "impact": "На время сообщения теряется обратная связь о выборе.",
+    "recommendation": "Резервировать строку статуса, привязать к свободному краю.",
+    "affectedFiles": [
+      "src/styles/legacy-01.css:1130"
+    ],
+    "dependencies": "toast и safe-area. Риск скрыть ошибку под клавиатурой.",
+    "effort": "M",
+    "acceptanceCriteria": "Прямоугольники сообщения и выделенного заголовка не пересекаются на тестовой сцене."
+  },
+  {
+    "id": "VIS-003",
+    "area": "Инструменты текста · подтверждение",
+    "platform": "390×844",
+    "severity": "P1",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/format390.jpg"
+    ],
+    "currentBehavior": "Поверх горизонтального ряда наложена галочка, у правой границы виден фрагмент «Интерва…».",
+    "impact": "Подпись и действие конкурируют за точку касания.",
+    "recommendation": "Выделить подтверждению собственную колонку вне scrollport.",
+    "affectedFiles": [
+      "src/styles/legacy-01.css:1146"
+    ],
+    "dependencies": "mobileV36RefreshTools, IME. Риск потери подтверждения.",
+    "effort": "M",
+    "acceptanceCriteria": "На 360–412 кнопка завершения не закрывает соседние цели при любом scrollLeft."
+  },
+  {
+    "id": "VIS-004",
+    "area": "Слои · открытый лист",
+    "platform": "390×844",
+    "severity": "P1",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/layers390.jpg"
+    ],
+    "currentBehavior": "При открытии списка текущий заголовок остаётся под листом слоёв.",
+    "impact": "Не видно результата выбора и блокировки.",
+    "recommendation": "Рассчитывать безопасную область до открытия и возвращать камеру при закрытии.",
+    "affectedFiles": [
+      "src/editor.js:6956"
+    ],
+    "dependencies": "Камера и DESIGN-1B. Риск движения под пальцем.",
+    "effort": "L",
+    "acceptanceCriteria": "Для тестовой сцены выбранный заголовок над листом, после закрытия масштаб восстановлен."
+  },
+  {
+    "id": "VIS-005",
+    "area": "Серия · правая ручка",
+    "platform": "390×844",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old390.jpg"
+    ],
+    "currentBehavior": "За пределами карточки часть круглого бокового манипулятора обрезана краем области вывода.",
+    "impact": "Неясно, где начинать жест.",
+    "recommendation": "Зарезервировать поля под крайние ручки, разделить hit area и графику.",
+    "affectedFiles": [
+      "src/editor.js:1742"
+    ],
+    "dependencies": "Canvas, hit testing. Риск изменить преобразование координат.",
+    "effort": "L",
+    "acceptanceCriteria": "Обе боковые ручки видны целиком при Fit, экспорт прежний."
+  },
+  {
+    "id": "VIS-006",
+    "area": "Зум · кнопки",
+    "platform": "360×800",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old360.jpg"
+    ],
+    "currentBehavior": "При плотном горизонтальном размещении высота zoomLabel 19 px, соседние кнопки около 30 px.",
+    "impact": "Снижается точность касания.",
+    "recommendation": "Убрать редкие режимы в меню, обеспечить цель 48 px.",
+    "affectedFiles": [
+      "src/index.template.html:36"
+    ],
+    "dependencies": "Поворот, масштаб. Риск потерять быстрый Fit.",
+    "effort": "M",
+    "acceptanceCriteria": "При touch основные кнопки доступны в пределах 48×48, значение масштаба видно."
+  },
+  {
+    "id": "VIS-007",
+    "area": "Текст · выбор свойства",
+    "platform": "1280×720",
+    "severity": "P1",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old1280.jpg"
+    ],
+    "currentBehavior": "Открытый блок экспорта расположен выше свойств выбранного объекта. Настройки шрифта уходят ниже сгиба.",
+    "impact": "Требуется прокрутка для основной операции.",
+    "recommendation": "Перенести форматы в одно меню, первым раскрывать профиль объекта.",
+    "affectedFiles": [
+      "src/index.template.html:55"
+    ],
+    "dependencies": "Экспорт серии, Figma и ZIP. Риск потери доступности формата.",
+    "effort": "M",
+    "acceptanceCriteria": "На 1280×720 видны гарнитура и кегль. Все пять форматов достижимы."
+  },
+  {
+    "id": "VIS-008",
+    "area": "Документ · переключение",
+    "platform": "1440×900",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old1440.jpg"
+    ],
+    "currentBehavior": "Короткая вкладка обрезает различающую часть названия при свободной полосе справа.",
+    "impact": "Похожие серии сложнее различать.",
+    "recommendation": "Ограничивать по числу вкладок, показывать полное имя по фокусу.",
+    "affectedFiles": [
+      "src/styles/legacy-01.css:1022"
+    ],
+    "dependencies": "renderDocumentTabs. Риск смещения кнопки закрытия.",
+    "effort": "S",
+    "acceptanceCriteria": "Одна длинная вкладка использует свободное место, полное имя доступно с клавиатуры."
+  },
+  {
+    "id": "VIS-009",
+    "area": "Документы · закрытие",
+    "platform": "ПК",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old1366.jpg"
+    ],
+    "currentBehavior": "У document-tab-close меньшая сторона 19 px в текущей раскладке.",
+    "impact": "Мелкая цель рядом с переключением.",
+    "recommendation": "Увеличить область нажатия до 28 px, видимый крест оставить 16 px.",
+    "affectedFiles": [
+      "src/index.template.html:20"
+    ],
+    "dependencies": "Overflow вкладок. Риск случайного закрытия.",
+    "effort": "S",
+    "acceptanceCriteria": "Область ≥28 px и не пересекается с соседней."
+  },
+  {
+    "id": "VIS-010",
+    "area": "Проекты · первый вход",
+    "platform": "390×844",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/home390.jpg"
+    ],
+    "currentBehavior": "Заголовок, вводный текст, плитка и повтор имени проекта вытесняют первую миниатюру к нижней границе.",
+    "impact": "Документ сложно опознать без прокрутки.",
+    "recommendation": "Заменить повтор компактным переключателем проекта, оставить действия рядом с ним.",
+    "affectedFiles": [
+      "src/index.template.html:227"
+    ],
+    "dependencies": "Локальные и облачные карточки. Риск потерять контекст проекта.",
+    "effort": "M",
+    "acceptanceCriteria": "Видна хотя бы одна целая обложка и её название без прокрутки."
+  },
+  {
+    "id": "VIS-011",
+    "area": "Проекты · создание",
+    "platform": "ПК и телефон",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/home390.jpg"
+    ],
+    "currentBehavior": "Одновременно показаны «+ Проект», «В редактор» и отдельный плавающий плюс без видимого объекта действия.",
+    "impact": "Неочевидно, что будет создано.",
+    "recommendation": "Подписать создание документа, управление проектом отделить по уровню.",
+    "affectedFiles": [
+      "src/index.template.html:228"
+    ],
+    "dependencies": "Логика home. Риск перепутать шаблоны и карточки.",
+    "effort": "S",
+    "acceptanceCriteria": "До нажатия можно различить создание проекта и шаблона."
+  },
+  {
+    "id": "VIS-012",
+    "area": "Слои · действия",
+    "platform": "ПК",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old1440.jpg"
+    ],
+    "currentBehavior": "Действия строки скрыты opacity до hover или focus-within. Выбранная строка не показывает доступные операции в покое.",
+    "impact": "Ниже обнаруживаемость видимости и блокировки.",
+    "recommendation": "Оставить индикатор видимости и постоянное меню на активной строке.",
+    "affectedFiles": [
+      "src/styles/legacy-01.css:1657"
+    ],
+    "dependencies": "Hit testing и drag. Риск перехвата перетаскивания.",
+    "effort": "M",
+    "acceptanceCriteria": "Видимость активного слоя читается без hover, Tab раскрывает действия."
+  },
+  {
+    "id": "VIS-013",
+    "area": "Текст · пиктограммы",
+    "platform": "Телефон",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/font390.jpg"
+    ],
+    "currentBehavior": "Рядом стоят буквы Ff, aA, B≡ и символы разной оптической высоты из системного шрифта.",
+    "impact": "Похожи гарнитура и кегль, меняется вид при fallback.",
+    "recommendation": "Развести font и size стрелкой размера, оставить короткие подписи.",
+    "affectedFiles": [
+      "src/editor.js:8659"
+    ],
+    "dependencies": "Локали, mobileV36Icons. Риск двусмысленности.",
+    "effort": "S",
+    "acceptanceCriteria": "Обе команды имеют разные силуэты и доступные имена."
+  },
+  {
+    "id": "VIS-014",
+    "area": "Палитра · цвет слоя",
+    "platform": "Телефон",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/color390.jpg"
+    ],
+    "currentBehavior": "Текущий цвет показан кольцом среди маленьких похожих кругов на тёмной подложке.",
+    "impact": "Сложно отличить текущий образец от фокуса.",
+    "recommendation": "Добавить галочку с контрастной подложкой и значение HEX при раскрытии.",
+    "affectedFiles": [
+      "src/editor.js:8849"
+    ],
+    "dependencies": "Градиенты и альфа. Риск изменить цвет документа.",
+    "effort": "M",
+    "acceptanceCriteria": "На белом, чёрном и прозрачном образце есть независимый от оттенка признак выбора."
+  },
+  {
+    "id": "VIS-015",
+    "area": "Верхний и нижний ряд · история",
+    "platform": "ПК и телефон",
+    "severity": "P3",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old390.jpg"
+    ],
+    "currentBehavior": "Навигационные шевроны используются для Undo и Redo, рядом часы истории.",
+    "impact": "Похожи на переходы между страницами.",
+    "recommendation": "Использовать загнутые undo и redo, часы оставить истории.",
+    "affectedFiles": [
+      "src/editor.js:8467"
+    ],
+    "dependencies": "Перемещение панели. Риск потерять disabled.",
+    "effort": "S",
+    "acceptanceCriteria": "Во всех ориентациях названия, порядок и недоступность согласованы."
+  },
+  {
+    "id": "VIS-016",
+    "area": "Рабочая область · подтверждение импорта",
+    "platform": "ПК",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old1440.jpg"
+    ],
+    "currentBehavior": "Toast перекрывает нижний край дока и держится 2900 мс.",
+    "impact": "Уведомление визуально сливается с инструментами.",
+    "recommendation": "Выделить место для некритичной обратной связи в строке сохранения.",
+    "affectedFiles": [
+      "src/editor.js:225"
+    ],
+    "dependencies": "ARIA status, история. Риск смешать импорт с записью.",
+    "effort": "S",
+    "acceptanceCriteria": "Импорт не закрывает док и не сообщает об успешной записи до завершения транзакции."
+  },
+  {
+    "id": "VIS-017",
+    "area": "Цвет · каскад",
+    "platform": "Все",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old1440.jpg"
+    ],
+    "currentBehavior": "Несколько :root и локальные фиолетовые литералы закрепляют разные оттенки активных состояний.",
+    "impact": "Частичная замена акцента оставит старые островки цвета.",
+    "recommendation": "Ввести роли и мигрировать по компонентам с перечнем исключений.",
+    "affectedFiles": [
+      "src/styles/legacy-01.css:1072"
+    ],
+    "dependencies": "Текст, превью и палитра. Риск перекрасить документ.",
+    "effort": "L",
+    "acceptanceCriteria": "При зелёном акценте старый фиолетовый отсутствует в UI выбранных компонентов, контрольные PNG прежние."
+  },
+  {
+    "id": "VIS-018",
+    "area": "Направляющие · выделение",
+    "platform": "Все",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/old1440.jpg"
+    ],
+    "currentBehavior": "Цвет #7358ed задан в рисовании ручек отдельно от CSS. Направляющие имеют свои литералы.",
+    "impact": "Тема не синхронизируется с рамкой, возможна потеря границы на близком фоне.",
+    "recommendation": "Передавать отдельную палитру overlay с двойным контуром.",
+    "affectedFiles": [
+      "src/editor.js:1742"
+    ],
+    "dependencies": "drawGuides, paintDocument. Риск попадания UI в PNG.",
+    "effort": "L",
+    "acceptanceCriteria": "В каждой теме рамка различима на совпадающем фоне, без withSelection вывод идентичен."
+  },
+  {
+    "id": "VIS-019",
+    "area": "Шрифт · компактный выбор",
+    "platform": "Телефон",
+    "severity": "P3",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/font390.jpg"
+    ],
+    "currentBehavior": "Названия выводятся собственной гарнитурой в узкой горизонтальной ленте.",
+    "impact": "Ширина и читаемость навигации зависят от ресурса.",
+    "recommendation": "Подпись системным шрифтом, отдельная строка образца в полном списке.",
+    "affectedFiles": [
+      "src/editor.js:8841"
+    ],
+    "dependencies": "Подгрузка шрифтов. Риск сдвига при загрузке.",
+    "effort": "M",
+    "acceptanceCriteria": "Длинное имя доступно целиком при раскрытии, ширина ленты стабильна при fallback."
+  },
+  {
+    "id": "VIS-020",
+    "area": "Диалоги · перекрытия",
+    "platform": "Все",
+    "severity": "P2",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/layers390.jpg"
+    ],
+    "currentBehavior": "Видимое сообщение об импорте оказывается внутри визуальной области списка слоёв. Часть листов скрывает toast принудительно.",
+    "impact": "Разный приоритет одного сообщения в соседних режимах.",
+    "recommendation": "Ввести владельца сообщений на уровень активной панели и очередь ошибок.",
+    "affectedFiles": [
+      "src/styles/legacy-01.css:629"
+    ],
+    "dependencies": "Нативный dialog и #shade. Риск объявления неактивного окна.",
+    "effort": "M",
+    "acceptanceCriteria": "Сообщение относится к текущему окну, ошибки остаются доступны после смены листа."
+  },
+  {
+    "id": "VIS-021",
+    "area": "Figma · запуск",
+    "platform": "Окно плагина",
+    "severity": "P3",
+    "evidence": [
+      "../../../research/redesign/design-1a/shots/figma-light.jpg"
+    ],
+    "currentBehavior": "Статус подключения находится в конце шаблона, действия загрузки в начале недоступны до связи с хостом.",
+    "impact": "Связь между блокировкой и причиной слабая в низком окне.",
+    "recommendation": "Повторить краткий статус около заголовка, сохранить role=status в одном месте.",
+    "affectedFiles": [
+      "integrations/figma/src/ui.html:239"
+    ],
+    "dependencies": "Мост host и изменение размера. Риск двойного объявления.",
+    "effort": "M",
+    "acceptanceCriteria": "При задержке ответа состояние видно без прокрутки, после ready снимается блокировка."
+  },
+  {
+    "id": "VIS-022",
+    "area": "Резервные копии · окна",
+    "platform": "Все",
+    "severity": "P3",
+    "evidence": [
+      "Статический анализ"
+    ],
+    "currentBehavior": "Отдельная динамическая разметка локального ZIP соседствует с другим создателем облачного окна.",
+    "impact": "Риск разъезда заголовков, закрытия и статусов при редизайне.",
+    "recommendation": "Общий каркас modal, явно назвать источник и объект восстановления.",
+    "affectedFiles": [
+      "src/backup/ui.mjs:10"
+    ],
+    "dependencies": "cloud-ui и проверки архива. Риск скрыть предупреждение.",
+    "effort": "M",
+    "acceptanceCriteria": "Кнопка восстановления содержит цель, виден источник, cancel возвращает фокус."
+  },
+  {
+    "id": "VIS-023",
+    "area": "Drive · конфликт и версии",
+    "platform": "Онлайн",
+    "severity": "P2",
+    "evidence": [
+      "Статический анализ"
+    ],
+    "currentBehavior": "История и дополнительное подтверждение созданы отдельными dialog, конфликт имеет третий каркас.",
+    "impact": "Риск потери контекста версии при переходе между окнами.",
+    "recommendation": "Единый блок источника, даты и целевого документа над действиями.",
+    "affectedFiles": [
+      "src/cloud/google-drive/history-ui.mjs:21"
+    ],
+    "dependencies": "conflict-ui и session. Риск применить устаревший выбор.",
+    "effort": "L",
+    "acceptanceCriteria": "В каждой фазе виден документ и источник, смена сессии отменяет действия."
+  },
+  {
+    "id": "VIS-024",
+    "area": "PWA · ожидание",
+    "platform": "Онлайн",
+    "severity": "P3",
+    "evidence": [
+      "Статический анализ"
+    ],
+    "currentBehavior": "Индикатор подготовки использует отдельную пару силуэтов 512 и текст состояния в aria-label.",
+    "impact": "Очередной визуальный словарь для статуса.",
+    "recommendation": "Назвать состояние текстом рядом с offline или sync.",
+    "affectedFiles": [
+      "src/pwa/runtime.mjs:66"
+    ],
+    "dependencies": "Worker, retry. Риск обещать офлайн до готовности.",
+    "effort": "S",
+    "acceptanceCriteria": "Подготовка, готовность и ошибка различимы без цвета и без hover."
+  },
+  {
+    "id": "VIS-025",
+    "area": "OAuth · нет исходного окна",
+    "platform": "Телефон",
+    "severity": "P3",
+    "evidence": [
+      "Статический анализ"
+    ],
+    "currentBehavior": "Инструкция для COOP содержит техническую аббревиатуру и длинное пояснение в одном статусе.",
+    "impact": "Сложно выделить следующее действие.",
+    "recommendation": "Первой строкой указать «Вернитесь в Карточную и повторите подключение», детали ниже.",
+    "affectedFiles": [
+      "src/oauth/yandex-callback.html:12"
+    ],
+    "dependencies": "Не менять обработку параметров. Риск раскрыть данные.",
+    "effort": "S",
+    "acceptanceCriteria": "На 360 px видна инструкция, URL и код отсутствуют в тексте."
+  }
+]

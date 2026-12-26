@@ -1,0 +1,1 @@
+{"manifest_version":3,"name":"DESIGN-1A local zoom test","version":"1.0","background":{"service_worker":"worker.js"}}

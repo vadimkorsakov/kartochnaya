@@ -1,0 +1,506 @@
+[
+  {
+    "width": 1440,
+    "height": 900,
+    "concept": "A",
+    "poster": [
+      542,
+      677
+    ],
+    "desk": [
+      978,
+      806
+    ],
+    "outside": []
+  },
+  {
+    "width": 1440,
+    "height": 900,
+    "concept": "B",
+    "poster": [
+      471,
+      589
+    ],
+    "desk": [
+      1078,
+      753
+    ],
+    "outside": []
+  },
+  {
+    "width": 1440,
+    "height": 900,
+    "concept": "C",
+    "poster": [
+      488,
+      610
+    ],
+    "desk": [
+      924,
+      795
+    ],
+    "outside": []
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "concept": "A",
+    "poster": [
+      297,
+      372
+    ],
+    "desk": [
+      390,
+      510
+    ],
+    "outside": []
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "concept": "B",
+    "poster": [
+      343,
+      429
+    ],
+    "desk": [
+      390,
+      531
+    ],
+    "outside": []
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "concept": "C",
+    "poster": [
+      343,
+      429
+    ],
+    "desk": [
+      390,
+      518
+    ],
+    "outside": []
+  },
+  {
+    "width": 1280,
+    "height": 720,
+    "concept": "A",
+    "poster": [
+      416,
+      520
+    ],
+    "desk": [
+      818,
+      626
+    ],
+    "outside": []
+  },
+  {
+    "width": 1280,
+    "height": 720,
+    "concept": "B",
+    "poster": [
+      344,
+      430
+    ],
+    "desk": [
+      918,
+      573
+    ],
+    "outside": []
+  },
+  {
+    "width": 1280,
+    "height": 720,
+    "concept": "C",
+    "poster": [
+      362,
+      452
+    ],
+    "desk": [
+      764,
+      615
+    ],
+    "outside": []
+  },
+  {
+    "width": 1366,
+    "height": 768,
+    "concept": "A",
+    "poster": [
+      451,
+      564
+    ],
+    "desk": [
+      904,
+      674
+    ],
+    "outside": []
+  },
+  {
+    "width": 1366,
+    "height": 768,
+    "concept": "B",
+    "poster": [
+      374,
+      468
+    ],
+    "desk": [
+      1004,
+      621
+    ],
+    "outside": []
+  },
+  {
+    "width": 1366,
+    "height": 768,
+    "concept": "C",
+    "poster": [
+      397,
+      497
+    ],
+    "desk": [
+      850,
+      663
+    ],
+    "outside": []
+  },
+  {
+    "width": 1920,
+    "height": 1080,
+    "concept": "A",
+    "poster": [
+      673,
+      841
+    ],
+    "desk": [
+      1458,
+      986
+    ],
+    "outside": []
+  },
+  {
+    "width": 1920,
+    "height": 1080,
+    "concept": "B",
+    "poster": [
+      602,
+      753
+    ],
+    "desk": [
+      1558,
+      933
+    ],
+    "outside": []
+  },
+  {
+    "width": 1920,
+    "height": 1080,
+    "concept": "C",
+    "poster": [
+      620,
+      775
+    ],
+    "desk": [
+      1404,
+      975
+    ],
+    "outside": []
+  },
+  {
+    "width": 2560,
+    "height": 1440,
+    "concept": "A",
+    "poster": [
+      800,
+      1000
+    ],
+    "desk": [
+      2098,
+      1346
+    ],
+    "outside": []
+  },
+  {
+    "width": 2560,
+    "height": 1440,
+    "concept": "B",
+    "poster": [
+      800,
+      1000
+    ],
+    "desk": [
+      2198,
+      1293
+    ],
+    "outside": []
+  },
+  {
+    "width": 2560,
+    "height": 1440,
+    "concept": "C",
+    "poster": [
+      800,
+      1000
+    ],
+    "desk": [
+      2044,
+      1335
+    ],
+    "outside": []
+  },
+  {
+    "width": 360,
+    "height": 800,
+    "concept": "A",
+    "poster": [
+      271,
+      339
+    ],
+    "desk": [
+      360,
+      466
+    ],
+    "outside": []
+  },
+  {
+    "width": 360,
+    "height": 800,
+    "concept": "B",
+    "poster": [
+      317,
+      396
+    ],
+    "desk": [
+      360,
+      487
+    ],
+    "outside": []
+  },
+  {
+    "width": 360,
+    "height": 800,
+    "concept": "C",
+    "poster": [
+      311,
+      388
+    ],
+    "desk": [
+      360,
+      474
+    ],
+    "outside": []
+  },
+  {
+    "width": 412,
+    "height": 915,
+    "concept": "A",
+    "poster": [
+      317,
+      396
+    ],
+    "desk": [
+      412,
+      581
+    ],
+    "outside": []
+  },
+  {
+    "width": 412,
+    "height": 915,
+    "concept": "B",
+    "poster": [
+      363,
+      453
+    ],
+    "desk": [
+      412,
+      602
+    ],
+    "outside": []
+  },
+  {
+    "width": 412,
+    "height": 915,
+    "concept": "C",
+    "poster": [
+      363,
+      453
+    ],
+    "desk": [
+      412,
+      589
+    ],
+    "outside": []
+  },
+  {
+    "width": 768,
+    "height": 1024,
+    "concept": "A",
+    "poster": [
+      511,
+      638
+    ],
+    "desk": [
+      768,
+      690
+    ],
+    "outside": []
+  },
+  {
+    "width": 768,
+    "height": 1024,
+    "concept": "B",
+    "poster": [
+      486,
+      608
+    ],
+    "desk": [
+      768,
+      711
+    ],
+    "outside": []
+  },
+  {
+    "width": 768,
+    "height": 1024,
+    "concept": "C",
+    "poster": [
+      477,
+      596
+    ],
+    "desk": [
+      768,
+      698
+    ],
+    "outside": []
+  },
+  {
+    "width": 844,
+    "height": 390,
+    "concept": "A",
+    "poster": [
+      209,
+      261
+    ],
+    "desk": [
+      602,
+      282
+    ],
+    "outside": []
+  },
+  {
+    "width": 844,
+    "height": 390,
+    "concept": "B",
+    "poster": [
+      175,
+      218
+    ],
+    "desk": [
+      602,
+      290
+    ],
+    "outside": []
+  },
+  {
+    "width": 844,
+    "height": 390,
+    "concept": "C",
+    "poster": [
+      175,
+      218
+    ],
+    "desk": [
+      602,
+      290
+    ],
+    "outside": []
+  },
+  {
+    "width": 320,
+    "height": 640,
+    "concept": "A",
+    "poster": [
+      226,
+      283
+    ],
+    "desk": [
+      320,
+      306
+    ],
+    "outside": []
+  },
+  {
+    "width": 320,
+    "height": 640,
+    "concept": "B",
+    "poster": [
+      202,
+      253
+    ],
+    "desk": [
+      320,
+      327
+    ],
+    "outside": []
+  },
+  {
+    "width": 320,
+    "height": 640,
+    "concept": "C",
+    "poster": [
+      192,
+      240
+    ],
+    "desk": [
+      320,
+      314
+    ],
+    "outside": []
+  },
+  {
+    "width": 640,
+    "height": 360,
+    "concept": "A",
+    "poster": [
+      189,
+      237
+    ],
+    "desk": [
+      398,
+      256
+    ],
+    "outside": []
+  },
+  {
+    "width": 640,
+    "height": 360,
+    "concept": "B",
+    "poster": [
+      155,
+      194
+    ],
+    "desk": [
+      398,
+      264
+    ],
+    "outside": []
+  },
+  {
+    "width": 640,
+    "height": 360,
+    "concept": "C",
+    "poster": [
+      155,
+      194
+    ],
+    "desk": [
+      398,
+      264
+    ],
+    "outside": []
+  }
+]

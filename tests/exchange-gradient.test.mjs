@@ -32,6 +32,37 @@ test('affine gradient matrices match Canvas sample coordinates over different as
   assert.equal(gradientPoints('LINEAR', [[1, 0, 0], [2, 0, 0]], 300, 200), undefined);
 });
 
+test('gradientPoints tolerates float32-quantized circular RADIAL on 2000x2000 and re-anchors near-collinear LINEAR', () => {
+  const w = 2000, h = 2000;
+  // Circular radial gradient quantized to float32
+  const rawRadial = gradientMatrix({ mode: 'RADIAL', start: [.25, .4], end: [.75, .65] }, w, h);
+  const f32Radial = rawRadial.map(row => row.map(v => Math.fround(v)));
+  // Perturb by typical float32 rounding on non-square aspect ratio
+  const wRect = 2000, hRect = 350;
+  const rawRectRadial = gradientMatrix({ mode: 'RADIAL', start: [.15, .5], end: [.4, .5] }, wRect, hRect);
+  const f32RectRadial = rawRectRadial.map((row, r) => row.map((v, c) =>
+    r === 1 && c === 1 ? Math.fround(v * (1 + 2e-5)) : Math.fround(v)));
+  assert.ok(gradientPoints('RADIAL', f32Radial, w, h), 'circular 2000x2000 radial should succeed');
+  assert.ok(gradientPoints('RADIAL', f32RectRadial, wRect, hRect), 'float32 circular radial should succeed');
+  // Genuinely elliptical radial MUST still fail
+  assert.equal(gradientPoints('RADIAL', [[1, 0, 0], [0, 1.05, 0]], w, h), undefined);
+
+  // Near-collinear second row in LINEAR gradient whose raw inverse start exceeds +-1000
+  const nearCollinear = [[1, 0, 0], [1, 1e-6, 0.5]];
+  const pts = gradientPoints('LINEAR', nearCollinear, 2000, 2000);
+  assert.ok(pts, 'near-collinear linear gradient should re-anchor cleanly');
+  for (const v of [...pts.start, ...pts.end]) {
+    assert.ok(Number.isFinite(v) && Math.abs(v) <= 1000, `handle out of range: ${v}`);
+  }
+  const re = gradientMatrix({ mode: 'LINEAR', ...pts }, 2000, 2000);
+  for (const [x, y] of [[0, 0], [0.5, 0.5], [1, 0.25], [0.2, 0.9]]) {
+    const tExpected = nearCollinear[0][0] * x + nearCollinear[0][1] * y + nearCollinear[0][2];
+    const tActual = re[0][0] * x + re[0][1] * y + re[0][2];
+    assert.ok(Math.abs(tActual - tExpected) < 1e-6, `linear field mismatch at (${x},${y}): ${tActual} ≈ ${tExpected}`);
+  }
+  assert.equal(gradientPoints('LINEAR', [[1, 0, 0], [2, 0, 0]], 2000, 2000), undefined);
+});
+
 test('rejects gradient paint stacks, out-of-order stops and unusable axes', () => {
   const packet = minimalFixture();
   const leaf = {

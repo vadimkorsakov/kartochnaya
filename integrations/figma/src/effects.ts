@@ -3,11 +3,25 @@ import { colorHex } from './gradient.ts';
 import { GateError, type Shape } from './model.ts';
 
 type EffectSpec = NonNullable<Shape['effect']>;
-export const supportsEffects = (scene: SceneNode): scene is RectangleNode | EllipseNode | VectorNode =>
-  scene.type === 'RECTANGLE' || scene.type === 'ELLIPSE' || scene.type === 'VECTOR';
+export const supportsEffects = (scene: SceneNode): scene is RectangleNode | EllipseNode | VectorNode | PolygonNode | StarNode | BooleanOperationNode =>
+  scene.type === 'RECTANGLE' || scene.type === 'ELLIPSE' || scene.type === 'VECTOR' ||
+  scene.type === 'POLYGON' || scene.type === 'STAR' || scene.type === 'BOOLEAN_OPERATION';
+
+export function activeEffects(effects: readonly Effect[]): Effect[] {
+  return effects.filter(effect => {
+    if (!effect.visible) return false;
+    if (effect.type === 'LAYER_BLUR' && effect.radius === 0) return false;
+    if ((effect.type === 'DROP_SHADOW' || effect.type === 'INNER_SHADOW') && effect.color.a === 0) return false;
+    return true;
+  });
+}
+
+export function hasVisibleEffects(node: SceneNode): boolean {
+  return 'effects' in node && activeEffects(node.effects).length > 0;
+}
 
 export function readEffects(effects: readonly Effect[], item: Shape, path: string, ancestorAxesMatch: boolean): EffectSpec[] {
-  const visible = effects.filter(effect => effect.visible);
+  const visible = activeEffects(effects);
   if (visible.length > 4 || visible.filter(effect => effect.type === 'LAYER_BLUR').length > 1) {
     throw new GateError('export.effect-stack', path, 'active = ' + visible.length + ' · max 4, max one layer blur');
   }

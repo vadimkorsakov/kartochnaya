@@ -581,3 +581,194 @@ test('drop packages from Projects and the editor then close inactive history and
   expect(saved.find(doc=>doc.id===first.id).elements.map(element=>element.type)).toEqual(['text','vector']);
   expect(saved.find(doc=>doc.id===second.id).elements[0].text).toBe('Inter 20\nInter 32');
 });
+
+test('C8.2 synthetic 2000x2000 concert poster imports native and explicit fallback layers, renders pixels, and round-trips', async ({ page }) => {
+  const { PNG } = require('pngjs');
+  const { encodeExchange, decodeExchange, EXCHANGE_FORMAT, typographyEnvelope } = await import('../../src/exchange/index.mjs');
+  const { sha256Hex } = await import('../../src/exchange/zip.mjs');
+  const { cropTransform } = await import('../../src/exchange/image-crop.mjs');
+  const { encodeKartochnayaSnapshotWithImages } = await import('../../src/exchange/adapters/kartochnaya-export.mjs');
+
+  const makeSolidPng = (w, h, r, g, b, a = 255) => {
+    const png = new PNG({ width: w, height: h });
+    for (let i = 0; i < png.data.length; i += 4) {
+      png.data[i] = r; png.data[i + 1] = g; png.data[i + 2] = b; png.data[i + 3] = a;
+    }
+    return new Uint8Array(PNG.sync.write(png));
+  };
+
+  const photoBytes = makeSolidPng(400, 300, 20, 120, 240);
+  const fallbackBytes = makeSolidPng(240, 240, 235, 90, 45);
+  const photoId = sha256Hex(photoBytes);
+  const fallbackId = sha256Hex(fallbackBytes);
+
+  const cropMat = cropTransform(
+    { mode: 'crop', w: 1800, h: 900, x: 0, y: 0, zoom: 1.15, rotation: 0, flipX: false, flipY: false },
+    { w: 1800, h: 900 },
+    { width: 400, height: 300 },
+  );
+  const baseText = {
+    font: { family: 'Roboto', style: 'Regular' }, size: 88, letterSpacing: 1, lineHeight: 1.1,
+    fill: { color: '#ffffff', opacity: 1 }, decoration: 'NONE',
+  };
+  const nodes = [
+    // Native photo «Пикча» with CROP
+    {
+      kind: 'rect', id: 'photo-main', name: 'Пикча', visible: true, locked: false, opacity: 1,
+      w: 1800, h: 900, transform: [[1, 0, 100], [0, 1, 100]],
+      image: { id: photoId, mode: 'CROP', transform: cropMat },
+    },
+    // Multi-region vector decoration
+    {
+      kind: 'vector', id: 'deco-vec', name: 'Вектор декор', visible: true, locked: false, opacity: 1,
+      w: 400, h: 200, transform: [[1, 0, 100], [0, 1, 1100]],
+      fill: { color: '#33cc66', opacity: 1 },
+      vector: {
+        winding: 'NONZERO',
+        data: 'M 0 0 L 180 0 L 180 200 L 0 200 Z M 220 0 L 400 0 L 400 200 L 220 200 Z',
+      },
+    },
+    // Explicit local raster fallback layer
+    {
+      kind: 'rect', id: 'fallback-layer', name: 'Angular gradient', visible: true, locked: false, opacity: 1,
+      w: 240, h: 240, transform: [[1, 0, 1500], [0, 1, 1100]],
+      image: { id: fallbackId, mode: 'FILL' },
+    },
+    // Editable mixed-style text
+    {
+      kind: 'text', id: 'headline', name: 'Заголовок', visible: true, locked: false, opacity: 1,
+      w: 1600, h: 260, transform: [[1, 0, 100], [0, 1, 1500]],
+      text: {
+        value: 'CONCERT 2026', base: baseText, align: 'LEFT', vertical: 'TOP',
+        runs: [{ ...baseText, start: 0, end: 7, font: { family: 'Roboto', style: 'Bold' }, fill: { color: '#ffdd00', opacity: 1 } }],
+      },
+    },
+  ];
+  const documents = [{
+    id: 'c82-poster', name: 'Концерт 2000 (синтетика)', kind: 'card',
+    slides: [{
+      id: 'c82-slide', name: 'Концерт 2000 (синтетика)', width: 2000, height: 2000,
+      background: { color: '#111118', opacity: 1 }, nodes,
+    }],
+  }];
+  const encoded = encodeExchange({
+    format: EXCHANGE_FORMAT,
+    ...typographyEnvelope(documents, ['raster.png']),
+    producer: { id: 'figma', version: 'f2.1' },
+    createdAt: '2026-12-25T10:00:00.000Z',
+    diagnostics: [{ severity: 'warning', code: 'export.raster-fallback', path: '/frames/0/nodes/2', detail: 'export.gradient-mode' }],
+    documents,
+    assets: [{ bytes: photoBytes }, { bytes: fallbackBytes }],
+  });
+
+  await openHome(page);
+  await chooseFile(page, Buffer.from(encoded.bytes));
+  await expect(page.locator('#figmaExchangeIssues')).toContainText('локальный растр');
+  await save(page);
+  await page.getByRole('button', { name: 'Открыть документ' }).click();
+
+  const [imported] = (await records(page, 'docs')).filter(doc => doc.title === 'Концерт 2000 (синтетика)');
+  expect(imported).toBeTruthy();
+  expect(imported.width).toBe(2000);
+  expect(imported.height).toBe(2000);
+  expect(imported.elements).toHaveLength(4);
+  expect(imported.elements.map(e => e.name)).toEqual(['Пикча', 'Вектор декор', 'Angular gradient', 'Заголовок']);
+  expect(imported.elements[3].type).toBe('text');
+  expect(imported.elements[3].text).toBe('CONCERT 2026');
+  expect(imported.elements[3].textRuns.some(r => r.start === 0 && r.end === 7)).toBe(true);
+
+  // Verify real rendered pixels on canvas at deterministic layer coordinates
+  const { image } = await exportPNG(page, 2000, 2000);
+  const pixelAt = (x, y) => {
+    const i = (y * image.width + x) * 4;
+    return [image.data[i], image.data[i + 1], image.data[i + 2], image.data[i + 3]];
+  };
+  const bg = pixelAt(20, 20);
+  const photo = pixelAt(500, 500);
+  const vec = pixelAt(150, 1200);
+  const fallback = pixelAt(1600, 1200);
+  expect(bg[0]).toBeLessThan(30);
+  expect(photo[2]).toBeGreaterThan(200); // blue photo «Пикча»
+  expect(vec[1]).toBeGreaterThan(180);   // green multi-region vector
+  expect(fallback[0]).toBeGreaterThan(200); // orange fallback PNG
+
+  // Reverse export КАРТОЧНАЯ -> .kartofx round-trip
+  const back = await encodeKartochnayaSnapshotWithImages(imported, {
+    createdAt: '2026-12-25T10:05:00.000Z',
+    validatePixels: () => {},
+  });
+  expect(back.ok, JSON.stringify(back.diagnostics)).toBe(true);
+  const roundTripped = decodeExchange(back.bytes).value;
+  expect(roundTripped.documents[0].slides[0].nodes).toHaveLength(4);
+  expect(roundTripped.documents[0].slides[0].nodes[3].text.value).toBe('CONCERT 2026');
+});
+
+test('C8.2-R1 production exportPackage -> editor -> asymmetric 4-quadrant pixel checks -> round-trip', async ({ page }) => {
+  const { execFileSync } = require('node:child_process');
+  const { pathToFileURL } = require('node:url');
+  const bytes = execFileSync(process.execPath, [
+    '--import', pathToFileURL(path.join(root, 'scripts/figma-batch/register-ts-loader.mjs')).href,
+    path.join(root, 'scripts/figma-round-trip/export-c82-fixture.mjs'),
+  ], { maxBuffer: 32 * 1024 * 1024 });
+
+  await openHome(page);
+  await chooseFile(page, bytes);
+  await expect(page.locator('#figmaExchangeIssues')).toContainText('локальный растр');
+  await save(page);
+  await page.getByRole('button', { name: 'Открыть документ' }).click();
+
+  const [imported] = (await records(page, 'docs')).filter(doc => doc.title === 'C8.2-R1 E2E');
+  expect(imported).toBeTruthy();
+  expect(imported.width).toBe(2000);
+  expect(imported.height).toBe(2000);
+
+  const { image } = await exportPNG(page, 2000, 2000);
+  const px = (x, y) => {
+    const i = (y * image.width + x) * 4;
+    return [image.data[i], image.data[i + 1], image.data[i + 2], image.data[i + 3]];
+  };
+
+  // 1) Rotated 90 (-90 deg CCW) asymmetric 1000x500 PNG in 500x1000 rect at (50,50) at exact 1x scale:
+  // Original TL (red) -> BL, TR (green) -> TL, BL (blue) -> BR, BR (yellow) -> TR
+  const tl = px(150, 250); // green
+  const tr = px(450, 250); // yellow
+  const bl = px(150, 850); // red
+  const br = px(450, 850); // blue
+  expect(tl[1]).toBeGreaterThan(200); expect(tl[0]).toBeLessThan(60);
+  expect(tr[0]).toBeGreaterThan(200); expect(tr[1]).toBeGreaterThan(200); expect(tr[2]).toBeLessThan(60);
+  expect(bl[0]).toBeGreaterThan(200); expect(bl[1]).toBeLessThan(60);
+  expect(br[2]).toBeGreaterThan(200); expect(br[0]).toBeLessThan(60);
+
+  // 2) Off-center gradient vector (x=750..850, y=100..300): gradient 0->1 was over full [0..200],
+  // so x=750 (100px = 50% of original node) MUST be mid purple (~128, 0, 128), NOT pure red!
+  const midGrad = px(755, 200);
+  expect(midGrad[0]).toBeGreaterThan(70);
+  expect(midGrad[2]).toBeGreaterThan(70);
+  // Right edge x=845 must be strongly blue
+  const endGrad = px(845, 200);
+  expect(endGrad[2]).toBeGreaterThan(180);
+  expect(endGrad[0]).toBeLessThan(80);
+
+  // 3) Sharp rect OUTSIDE stroke (rect 1000..1200, 100..300; stroke extends to 980..1220, 80..320)
+  // Outer sharp corner pixel (984, 84) MUST be yellow stroke (corner stayed 0, not rounded!)
+  const sharpCorner = px(984, 84);
+  expect(sharpCorner[0]).toBeGreaterThan(200);
+  expect(sharpCorner[1]).toBeGreaterThan(180);
+  expect(sharpCorner[2]).toBeLessThan(60);
+
+  // 4) Explicit fallback layer pixel (orange 240,100,40 at 1000..1240, 450..690)
+  const fbPx = px(1120, 570);
+  expect(fbPx[0]).toBeGreaterThan(200);
+  expect(fbPx[1]).toBeLessThan(140);
+
+  // 5) Reverse round-trip preserves editable headline text & layer count
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { encodeKartochnayaSnapshotWithImages } = await import('../../src/exchange/adapters/kartochnaya-export.mjs');
+  const back = await encodeKartochnayaSnapshotWithImages(imported, {
+    createdAt: '2026-12-25T10:10:00.000Z',
+    validatePixels: () => {},
+  });
+  expect(back.ok, JSON.stringify(back.diagnostics)).toBe(true);
+  const rtNodes = decodeExchange(back.bytes).value.documents[0].slides[0].nodes;
+  expect(rtNodes.some(n => n.kind === 'text' && n.text.value === 'CONCERT 2026')).toBe(true);
+});

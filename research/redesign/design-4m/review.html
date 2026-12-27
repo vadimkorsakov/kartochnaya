@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>КАРТОЧНАЯ · DESIGN-4M — Сравнение</title>
+<style>
+  :root{--bg:#121318;--surf:#1c1e26;--surf2:#252833;--edge:#2e3240;--ink:#f2f3f8;--muted:#b7bcd0;--acc:#8d8bf6;--accfg:#10111a}
+  *{box-sizing:border-box}
+  body{margin:0 auto;padding:20px clamp(12px,3vw,48px) 48px;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,system-ui,sans-serif;max-width:1700px}
+  header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--edge)}
+  header h1{font-size:19px;margin:0 auto 0 0;letter-spacing:-.02em}
+  header a{background:var(--surf2);color:var(--ink);border:1px solid var(--edge);border-radius:999px;padding:8px 14px;text-decoration:none;font-weight:600;font-size:13px}
+  header a.primary{background:var(--acc);color:var(--accfg);border-color:transparent}
+  .controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0 12px}
+  select,button{background:var(--surf2);color:var(--ink);border:1px solid var(--edge);border-radius:10px;padding:9px 13px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+  .note{color:var(--muted);font-size:13px;margin:0 0 16px}
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+  .grid.single{grid-template-columns:repeat(2,minmax(0,1fr))}
+  figure{margin:0;background:var(--surf);border:1px solid var(--edge);border-radius:14px;padding:10px;text-align:center}
+  figure.d4m{border-color:var(--acc)}
+  figcaption{font-size:12px;font-weight:700;margin-bottom:8px;color:var(--muted);letter-spacing:.02em;text-transform:uppercase}
+  figure.d4m figcaption{color:var(--acc)}
+  img{max-width:100%;max-height:74vh;border-radius:10px;cursor:zoom-in;display:block;margin:0 auto;border:1px solid rgba(255,255,255,.06)}
+  .metrics{margin-top:28px;background:var(--surf);border:1px solid var(--edge);border-radius:14px;padding:16px;overflow-x:auto}
+  .metrics h2{margin:0 0 12px;font-size:15px}
+  table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--edge);text-align:left;white-space:nowrap}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  td.good{color:#5ce096;font-weight:700}
+  @media(max-width:900px){.grid,.grid.single{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>КАРТОЧНАЯ · DESIGN-4M</h1>
+  <a href="mobile.html" class="primary">Открыть mobile.html ↗</a>
+  <a href="README.md">README</a>
+</header>
+<div class="controls">
+  <label for="scenario" hidden>Сценарий</label>
+  <select id="scenario" aria-label="Сценарий сравнения"></select>
+  <button id="prev" type="button">← Пред.</button>
+  <button id="next" type="button">След. →</button>
+</div>
+<p class="note" id="note"></p>
+<section class="grid" id="gallery"></section>
+<section class="metrics">
+  <h2>Измеримое сравнение (390 × 844 CSS px · одинаковый документ на 105 слоёв, 4 уровня вложенности)</h2>
+  <table id="metricsTable">
+    <thead><tr><th>Параметр</th><th>main (a45e694)</th><th>DESIGN-3 (aa611fb)</th><th>DESIGN-4M</th></tr></thead>
+    <tbody id="metricsBody"><tr><td colspan="4">Загрузите metrics.json рядом с review.html или откройте README.md</td></tr></tbody>
+  </table>
+</section>
+<script>
+const SCENARIOS = [
+  { label:'Главный экран · светлая тема', note:'Убрана двойная шапка, навигация перенесена вниз (56px), проект с авто-обложкой.', items:[['main','main-home-light'],['DESIGN-3','d3-home-light'],['DESIGN-4M','d4m-home-light']] },
+  { label:'Главный экран · тёмная тема', note:'Единые поверхности dark/surface/surface-2, спокойный акцент.', items:[['main','main-home-dark'],['DESIGN-3','d3-home-dark'],['DESIGN-4M','d4m-home-dark']] },
+  { label:'Все проекты и экспорт (главный экран)', note:'Режим 2-колоночной сетки проектов с честным статусом локального хранилища и экран Экспорт/Импорт.', items:[['Все проекты','d4m-projects-grid'],['Экспорт и импорт','d4m-home-export'],['Лаборатория в Настройках','d4m-settings-lab']] },
+  { label:'Редактор без выделения · светлая', note:'Верхняя панель 42 + 38 = 80px, единая нижняя лента 50px с подписями и ровной базовой линией иконок.', items:[['main','main-canvas-light'],['DESIGN-3','d3-canvas-light'],['DESIGN-4M','d4m-canvas-light']] },
+  { label:'Редактор без выделения · тёмная', note:'Спокойная тёмная сцена с деликатной точечной сеткой и акцентом Индиго.', items:[['main','main-canvas-dark'],['DESIGN-3','d3-canvas-dark'],['DESIGN-4M','d4m-canvas-dark']] },
+  { label:'Выделенный текст · светлая', note:'Одинаковый ритм иконка+подпись в основной и контекстной ленте, тематизированный quickBubble.', items:[['main','main-text-light'],['DESIGN-3','d3-text-light'],['DESIGN-4M','d4m-text-light']] },
+  { label:'Выделенный текст · тёмная', note:'Кнопка подтверждения 44×44px, компактный nudge 38px.', items:[['main','main-text-dark'],['DESIGN-3','d3-text-dark'],['DESIGN-4M','d4m-text-dark']] },
+  { label:'Панель слоёв · светлая', note:'Фиксированные правые колонки (0.0px сдвиг на любой глубине), плотные строки 38px, 10 видимых строк.', items:[['main','main-layers-light'],['DESIGN-3','d3-layers-light'],['DESIGN-4M','d4m-layers-light']] },
+  { label:'Панель слоёв · тёмная', note:'Нет громоздких серых коробок вокруг каждой иконки, чёткие направляющие слева.', items:[['main','main-layers-dark'],['DESIGN-3','d3-layers-dark'],['DESIGN-4M','d4m-layers-dark']] },
+  { label:'Стресс-тест 105 слоёв (4 уровня)', note:'Проверка глубокой вложенности групп: колонки видимости, блокировки и действий стоят ровно.', items:[['DESIGN-4M · 105 слоёв','d4m-layers-105'],['DESIGN-4M · Контекстное меню','d4m-menu']] },
+  { label:'Экспорт и настройки холста · светлая', note:'2 смысловых ряда (PNG/.kartofx и .kartodoc/JSON/ZIP), Ширина и Высота холста в одной строке.', items:[['main','main-export-light'],['DESIGN-3','d3-export-light'],['DESIGN-4M','d4m-export-light']] },
+  { label:'Экспорт и настройки холста · тёмная', note:'Полное покрытие тёмной темой без нетемизированных элементов.', items:[['main','main-export-dark'],['DESIGN-3','d3-export-dark'],['DESIGN-4M','d4m-export-dark']] },
+  { label:'Шрифт', note:'Единые скругления, чистые строки семейств и компактная шапка поиска/категорий.', items:[['main','main-font'],['DESIGN-3','d3-font'],['DESIGN-4M','d4m-font']] },
+  { label:'Формат', note:'Сегментированное выравнивание, ровные кнопки стилей и списков.', items:[['main','main-format'],['DESIGN-3','d3-format'],['DESIGN-4M','d4m-format']] },
+  { label:'Интервалы', note:'Компактные ползунки, числовые поля и вертикальное выравнивание.', items:[['main','main-spacing'],['DESIGN-3','d3-spacing'],['DESIGN-4M','d4m-spacing']] },
+  { label:'Цвет и заливка', note:'Светлые поверхности, контрастная обводка активного образца, живые палитры дизайна и фото.', items:[['main','main-color'],['DESIGN-3','d3-color'],['DESIGN-4M','d4m-color']] },
+  { label:'Расположение и геометрия', note:'Сегментированные вкладки и компактная 3-колоночная сетка координат.', items:[['main','main-position'],['DESIGN-3','d3-position'],['DESIGN-4M','d4m-geometry']] },
+  { label:'Фигура и кадрирование', note:'Компактная плавающая панель кадрирования без наложения на верхнюю шапку.', items:[['main · Фигура','main-shape'],['DESIGN-3 · Кадрирование','d3-crop'],['DESIGN-4M · Кадрирование','d4m-crop']] },
+  { label:'C8.2-LIVE-1 · Вектор с фото + кадрирование', note:'Проверка сценария из main (PR #260): замкнутый векторный контур с фотографией и оверлеем кадрирования.', items:[['DESIGN-4M · Фото','d4m-shape'],['DESIGN-4M · Вектор с фото','d4m-vector-crop']] },
+  { label:'Контекстное меню слоя', note:'Сенсорные строки 40px, единые иконки, контрастный цвет опасности для удаления.', items:[['main','main-menu'],['DESIGN-3','d3-menu'],['DESIGN-4M','d4m-menu']] },
+  { label:'Rich text (Android UA)', note:'Оформление модального форматированного редактора в светлой и тёмной темах без правок ядра.', items:[['Светлая тема','d4m-rich-light'],['Тёмная тема','d4m-rich-dark']] },
+  { label:'Адаптивность портретных viewport', note:'Проверка 320×640, 360×800, 412×915 и 430×932 без горизонтальной прокрутки.', items:[['320×640 · светлая','d4m-320x640-light'],['360×800 · тёмная','d4m-360x800-dark'],['412×915 · светлая','d4m-412x915-light']] },
+];
+const sel = document.getElementById('scenario');
+SCENARIOS.forEach((s, i) => sel.add(new Option(s.label, i)));
+function render() {
+  const s = SCENARIOS[+sel.value];
+  document.getElementById('note').textContent = s.note;
+  const g = document.getElementById('gallery');
+  g.className = 'grid' + (s.items.length === 2 ? ' single' : '');
+  g.innerHTML = s.items.map(([cap, file]) =>
+    `<figure class="${cap.includes('DESIGN-4M') || file.startsWith('d4m-') ? 'd4m' : ''}"><figcaption>${cap}</figcaption><img loading="lazy" alt="${s.label} — ${cap}" src="shots/${file}.jpg"></figure>`
+  ).join('');
+}
+sel.onchange = render;
+document.getElementById('prev').onclick = () => { sel.selectedIndex = (sel.selectedIndex - 1 + SCENARIOS.length) % SCENARIOS.length; render(); };
+document.getElementById('next').onclick = () => { sel.selectedIndex = (sel.selectedIndex + 1) % SCENARIOS.length; render(); };
+document.getElementById('gallery').onclick = e => { if (e.target.tagName === 'IMG') location.href = e.target.src; };
+render();
+
+fetch('metrics.json').then(r => r.json()).then(data => {
+  const m = data['390x844'];
+  if (!m) return;
+  const rows = [
+    ['Верхние панели редактора (px)', m.main.shell.topTotalH, m.design3.shell.topTotalH, m.design4m.shell.topTotalH],
+    ['Нижняя лента редактора (px)', m.main.shell.bottomBarH, m.design3.shell.bottomBarH, m.design4m.shell.bottomBarH],
+    ['Полоса сдвига nudge (px)', m.main.selected.nudgeH, m.design3.selected.nudgeH, m.design4m.selected.nudgeH],
+    ['Высота области холста (px)', m.main.shell.stageH, m.design3.shell.stageH, m.design4m.shell.stageH],
+    ['Площадь области холста (px²)', m.main.shell.stageAreaPx, m.design3.shell.stageAreaPx, m.design4m.shell.stageAreaPx],
+    ['Высота строки слоя (px)', m.main.layers.avgRowH, m.design3.layers.avgRowH, m.design4m.layers.avgRowH],
+    ['Видимых полных строк слоёв', m.main.layers.fullVisibleRows, m.design3.layers.fullVisibleRows, m.design4m.layers.fullVisibleRows],
+    ['Сдвиг кнопки «Видимость» (px)', m.main.layers.visibilityDriftPx, m.design3.layers.visibilityDriftPx, m.design4m.layers.visibilityDriftPx],
+    ['Сдвиг кнопки «Блокировка» (px)', m.main.layers.lockDriftPx, m.design3.layers.lockDriftPx, m.design4m.layers.lockDriftPx],
+    ['Сдвиг кнопки «Ещё» (px)', m.main.layers.moreDriftPx, m.design3.layers.moreDriftPx, m.design4m.layers.moreDriftPx],
+    ['Верхний хром Главного экрана (px)', m.main.home.homeTopChromeH, m.design3.home.homeTopChromeH, m.design4m.home.homeTopChromeH],
+    ['Кнопка подтверждения (px)', `${m.main.selected.confirmW}×${m.main.selected.confirmH}`, `${m.design3.selected.confirmW}×${m.design3.selected.confirmH}`, `${m.design4m.selected.confirmW}×${m.design4m.selected.confirmH}`],
+  ];
+  document.getElementById('metricsBody').innerHTML = rows.map(([k, a, b, c]) =>
+    `<tr><td>${k}</td><td>${a}</td><td>${b}</td><td class="good">${c}</td></tr>`
+  ).join('');
+}).catch(() => {});
+</script>
+</body>
+</html>

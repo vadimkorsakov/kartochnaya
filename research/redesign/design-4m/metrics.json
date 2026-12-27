@@ -1,0 +1,300 @@
+{
+  "390x844": {
+    "main": {
+      "label": "main",
+      "viewport": "390x844",
+      "shell": {
+        "topTabsH": 42,
+        "stageBarH": 46,
+        "topTotalH": 88,
+        "bottomBarH": 50,
+        "stageH": 706,
+        "stageAreaPx": 275340,
+        "primaryBtnMinW": 54,
+        "primaryBtnMinH": 48,
+        "overflow": false
+      },
+      "layers": {
+        "sheetH": 430,
+        "totalRows": 109,
+        "fullVisibleRows": 7,
+        "avgRowH": 46,
+        "visibilityDriftPx": 0,
+        "lockDriftPx": 0,
+        "moreDriftPx": 0,
+        "actionHitW": 36,
+        "actionHitH": 36
+      },
+      "selected": {
+        "nudgeH": 50,
+        "confirmW": 44,
+        "confirmH": 44,
+        "ctxRightOk": true,
+        "order": [
+          "edit",
+          "font",
+          "size",
+          "color",
+          "format",
+          "spacing",
+          "paint",
+          "effects",
+          "position",
+          "layers",
+          "more"
+        ]
+      },
+      "home": {
+        "homeTopChromeH": 181,
+        "homeBottomNavH": 0
+      }
+    },
+    "design3": {
+      "label": "design3",
+      "viewport": "390x844",
+      "shell": {
+        "topTabsH": 42,
+        "stageBarH": 46,
+        "topTotalH": 88,
+        "bottomBarH": 50,
+        "stageH": 706,
+        "stageAreaPx": 275340,
+        "primaryBtnMinW": 53,
+        "primaryBtnMinH": 48,
+        "overflow": false
+      },
+      "layers": {
+        "sheetH": 430,
+        "totalRows": 109,
+        "fullVisibleRows": 7,
+        "avgRowH": 46,
+        "visibilityDriftPx": 0,
+        "lockDriftPx": 0,
+        "moreDriftPx": 0,
+        "actionHitW": 36,
+        "actionHitH": 36
+      },
+      "selected": {
+        "nudgeH": 50,
+        "confirmW": 44,
+        "confirmH": 44,
+        "ctxRightOk": true,
+        "order": [
+          "edit",
+          "font",
+          "size",
+          "color",
+          "format",
+          "spacing",
+          "paint",
+          "effects",
+          "position",
+          "layers",
+          "more"
+        ]
+      },
+      "home": {
+        "homeTopChromeH": 184,
+        "homeBottomNavH": 0
+      }
+    },
+    "design4m": {
+      "label": "design4m",
+      "viewport": "390x844",
+      "shell": {
+        "topTabsH": 42,
+        "stageBarH": 38,
+        "topTotalH": 80,
+        "bottomBarH": 50,
+        "stageH": 714,
+        "stageAreaPx": 278460,
+        "primaryBtnMinW": 54,
+        "primaryBtnMinH": 45,
+        "overflow": false
+      },
+      "layers": {
+        "sheetH": 430,
+        "totalRows": 109,
+        "fullVisibleRows": 10,
+        "avgRowH": 38,
+        "visibilityDriftPx": 0,
+        "lockDriftPx": 0,
+        "moreDriftPx": 0,
+        "actionHitW": 34,
+        "actionHitH": 38
+      },
+      "selected": {
+        "nudgeH": 38,
+        "confirmW": 44,
+        "confirmH": 44,
+        "ctxRightOk": true,
+        "order": [
+          "edit",
+          "font",
+          "size",
+          "color",
+          "format",
+          "spacing",
+          "paint",
+          "effects",
+          "position",
+          "layers",
+          "more"
+        ]
+      },
+      "home": {
+        "homeTopChromeH": 48,
+        "homeBottomNavH": 56
+      }
+    }
+  },
+  "360x800": {
+    "main": {
+      "label": "main",
+      "viewport": "360x800",
+      "shell": {
+        "topTabsH": 42,
+        "stageBarH": 46,
+        "topTotalH": 88,
+        "bottomBarH": 50,
+        "stageH": 662,
+        "stageAreaPx": 238320,
+        "primaryBtnMinW": 54,
+        "primaryBtnMinH": 48,
+        "overflow": false
+      },
+      "layers": {
+        "sheetH": 416,
+        "totalRows": 109,
+        "fullVisibleRows": 7,
+        "avgRowH": 46,
+        "visibilityDriftPx": 0,
+        "lockDriftPx": 0,
+        "moreDriftPx": 0,
+        "actionHitW": 36,
+        "actionHitH": 36
+      },
+      "selected": {
+        "nudgeH": 50,
+        "confirmW": 44,
+        "confirmH": 44,
+        "ctxRightOk": true,
+        "order": [
+          "edit",
+          "font",
+          "size",
+          "color",
+          "format",
+          "spacing",
+          "paint",
+          "effects",
+          "position",
+          "layers",
+          "more"
+        ]
+      },
+      "home": {
+        "homeTopChromeH": 181,
+        "homeBottomNavH": 0
+      }
+    },
+    "design3": {
+      "label": "design3",
+      "viewport": "360x800",
+      "shell": {
+        "topTabsH": 42,
+        "stageBarH": 46,
+        "topTotalH": 88,
+        "bottomBarH": 50,
+        "stageH": 662,
+        "stageAreaPx": 238320,
+        "primaryBtnMinW": 48,
+        "primaryBtnMinH": 48,
+        "overflow": false
+      },
+      "layers": {
+        "sheetH": 416,
+        "totalRows": 109,
+        "fullVisibleRows": 7,
+        "avgRowH": 46,
+        "visibilityDriftPx": 0,
+        "lockDriftPx": 0,
+        "moreDriftPx": 0,
+        "actionHitW": 36,
+        "actionHitH": 36
+      },
+      "selected": {
+        "nudgeH": 50,
+        "confirmW": 44,
+        "confirmH": 44,
+        "ctxRightOk": true,
+        "order": [
+          "edit",
+          "font",
+          "size",
+          "color",
+          "format",
+          "spacing",
+          "paint",
+          "effects",
+          "position",
+          "layers",
+          "more"
+        ]
+      },
+      "home": {
+        "homeTopChromeH": 184,
+        "homeBottomNavH": 0
+      }
+    },
+    "design4m": {
+      "label": "design4m",
+      "viewport": "360x800",
+      "shell": {
+        "topTabsH": 42,
+        "stageBarH": 38,
+        "topTotalH": 80,
+        "bottomBarH": 50,
+        "stageH": 670,
+        "stageAreaPx": 241200,
+        "primaryBtnMinW": 50,
+        "primaryBtnMinH": 45,
+        "overflow": false
+      },
+      "layers": {
+        "sheetH": 416,
+        "totalRows": 109,
+        "fullVisibleRows": 9,
+        "avgRowH": 38,
+        "visibilityDriftPx": 0,
+        "lockDriftPx": 0,
+        "moreDriftPx": 0,
+        "actionHitW": 34,
+        "actionHitH": 38
+      },
+      "selected": {
+        "nudgeH": 38,
+        "confirmW": 44,
+        "confirmH": 44,
+        "ctxRightOk": true,
+        "order": [
+          "edit",
+          "font",
+          "size",
+          "color",
+          "format",
+          "spacing",
+          "paint",
+          "effects",
+          "position",
+          "layers",
+          "more"
+        ]
+      },
+      "home": {
+        "homeTopChromeH": 48,
+        "homeBottomNavH": 56
+      }
+    }
+  }
+}

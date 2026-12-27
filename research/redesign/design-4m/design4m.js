@@ -328,8 +328,8 @@
       elements.push(base);
     }
     return {
-      format: 'kartochnaya-v1',
-      project: { id: 'lab_stress_proj', name: 'Лаборатория DESIGN-4M' },
+      format: 'kartochnaya-project-v1',
+      project: { id: 'lab_stress_proj', name: 'Лаборатория DESIGN-4M', resources: [] },
       documents: [{
         id: 'lab_stress_105',
         title: 'Стресс-тест · 105 слоёв',

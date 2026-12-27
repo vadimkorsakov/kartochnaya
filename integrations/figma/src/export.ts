@@ -9,8 +9,8 @@ import { utf8Encode } from '../../../src/exchange/data.mjs';
 import { readStroke } from './stroke.ts';
 import { colorHex, gradientInBox, isGradientPaint, readGradient } from './gradient.ts';
 import {
-  readArcEllipse, readBooleanOperation, readFillGeometryPaths, readMixedCornersRect, readParametricVector, readTinyEllipse,
-  readVectorShape, samePaints, type VectorBox,
+  hasFillableVectorGeometry, readArcEllipse, readBooleanOperation, readFillGeometryPaths, readMixedCornersRect,
+  readParametricVector, readTinyEllipse, readVectorShape, samePaints, type VectorBox,
 } from './vector.ts';
 import { EXCHANGE_FORMAT, EXCHANGE_LIMITS, createExchangeEncoder, decodeExchange, typographyEnvelope } from '../../../src/exchange/index.mjs';
 import { ExchangeError } from '../../../src/exchange/data.mjs';
@@ -113,9 +113,15 @@ function onePaint(paints: readonly Paint[] | PluginAPI['mixed'], path: string): 
   return oneIndexedPaint(paints, path)?.paint;
 }
 
+function imagePaintRawIndices(paints: readonly Paint[] | PluginAPI['mixed'] | undefined): number[] {
+  if (!paints || typeof paints === 'symbol') return [];
+  return (indexedVisiblePaints(paints) ?? [])
+    .filter(entry => entry.paint.type === 'IMAGE')
+    .map(entry => entry.rawIndex);
+}
+
 function imagePaintRawIndex(paints: readonly Paint[] | PluginAPI['mixed'] | undefined): number | undefined {
-  if (!paints || typeof paints === 'symbol') return undefined;
-  return indexedVisiblePaints(paints)?.find(entry => entry.paint.type === 'IMAGE')?.rawIndex;
+  return imagePaintRawIndices(paints)[0];
 }
 
 function solid(paint: Paint | undefined, path: string): Solid | undefined {
@@ -430,6 +436,7 @@ function snapshotNode(node: SceneNode, budget: { remaining: number; truncated: b
     }
   } else if (node.type === 'VECTOR') {
     base.vectorNetwork = canonicalValue(node.vectorNetwork);
+    if ('vectorPaths' in node) base.vectorPaths = safeRead(() => canonicalValue(node.vectorPaths), null);
   } else if (node.type === 'ELLIPSE') {
     base.arcData = canonicalValue(node.arcData);
   } else if (node.type === 'POLYGON' || node.type === 'STAR') {
@@ -514,11 +521,11 @@ function maySplitIntoOverlappingLayers(node: SceneNode): boolean {
   if (node.type === 'VECTOR') {
     const regions = node.vectorNetwork.regions ?? [];
     if (regions.length > 1) return true;
-    if (regions.length > 0 && hasVisibleStroke(node)) return true;
-    if (regions.length > 0) {
-      const f = visiblePaints(node.fills);
-      if (!f || f.length > 1) return true;
-    }
+    const f = visiblePaints(node.fills);
+    const hasFills = !f || f.length > 0;
+    const fillable = hasFills && hasFillableVectorGeometry(node);
+    if (fillable && hasVisibleStroke(node)) return true;
+    if (fillable && (!f || f.length > 1)) return true;
     return false;
   }
   if ('fills' in node) {
@@ -957,8 +964,8 @@ type SlotTarget = {
   failed?: boolean;
 };
 
-function reprojectImageMatrix(
-  meta: PendingImageMeta,
+export function reprojectImageMatrix(
+  meta: Pick<PendingImageMeta, 'origW' | 'origH' | 'paintMode' | 'paintRotation' | 'rawTransform' | 'box' | 'maskRelTransform'>,
   asset: { width: number; height: number },
   targetW: number,
   targetH: number,
@@ -1216,7 +1223,11 @@ export async function exportPackage(
       if (normRot !== 0 && normRot !== 90 && normRot !== 180 && normRot !== 270) {
         return reject(at, 'image rotation');
       }
-      const needsCropMatrix = main.scaleMode === 'CROP' || normRot !== 0 || Boolean(box) || Boolean(maskRelTransform);
+      const boxDiffers = Boolean(box) && (
+        Math.abs(box!.x) > 1e-5 || Math.abs(box!.y) > 1e-5 ||
+        Math.abs(box!.w - origW) > 1e-5 || Math.abs(box!.h - origH) > 1e-5
+      );
+      const needsCropMatrix = main.scaleMode === 'CROP' || normRot !== 0 || boxDiffers || Boolean(maskRelTransform);
       const hash = registerImageHash(main, at, layerName, paintKeys);
       let rawTransform: Matrix | undefined;
       if (main.scaleMode === 'CROP') {
@@ -1426,9 +1437,6 @@ export async function exportPackage(
       const photoTransform = normalizeRigid(multiply(toCanvas, photoNode.absoluteTransform), photoNode.width, photoNode.height);
       if (!maskTransform || !photoTransform) return undefined;
 
-      const maskInPhoto = multiply(inverse(photoTransform), maskTransform);
-      if (!cornersInsideBox(maskInPhoto, maskNode.width, maskNode.height, photoNode.width, photoNode.height)) return undefined;
-
       const maskRelTransform = multiply(inverse(maskTransform), photoTransform);
       const common = {
         id: photoNode.id, name: packetName(photoNode.name), locked: photoNode.locked || maskNode.locked, visible: true,
@@ -1488,6 +1496,9 @@ export async function exportPackage(
         const shiftedMaskTransform = multiply(maskTransform, [[1, 0, targetBox.x], [0, 1, targetBox.y]]);
         const shiftedInPhoto = multiply(inverse(photoTransform), shiftedMaskTransform);
         if (!cornersInsideBox(shiftedInPhoto, targetBox.w, targetBox.h, photoNode.width, photoNode.height)) return undefined;
+      } else {
+        const maskInPhoto = multiply(inverse(photoTransform), maskTransform);
+        if (!cornersInsideBox(maskInPhoto, maskNode.width, maskNode.height, photoNode.width, photoNode.height)) return undefined;
       }
       const relToMask = targetBox
         ? multiply([[1, 0, -targetBox.x], [0, 1, -targetBox.y]], maskRelTransform)
@@ -1850,12 +1861,14 @@ export async function exportPackage(
       // Multi-fill NORMAL paint stack on supported opaque shape without effects
       if (hasMultiFill) {
         if (scene.opacity !== 1 || inheritedOpacity !== 1 || hasEff) return reject(at + '/fill', 'paint stack or blend');
-        if (scene.type !== 'RECTANGLE' && scene.type !== 'ELLIPSE') {
+        if (scene.type !== 'RECTANGLE' && scene.type !== 'ELLIPSE' && scene.type !== 'VECTOR' &&
+            scene.type !== 'POLYGON' && scene.type !== 'STAR' && scene.type !== 'BOOLEAN_OPERATION') {
           return reject(at + '/fill', 'paint stack on complex shape');
         }
         let stackKind: 'rect' | 'ellipse' | 'vector' = scene.type === 'ELLIPSE' ? 'ellipse' : 'rect';
         let stackCorner: number | undefined;
         let stackVec: { vector: NonNullable<Shape['vector']>; box: VectorBox } | undefined;
+        let stackStrokeSpec: Shape['stroke'] | undefined;
         if (scene.type === 'RECTANGLE') {
           if (typeof scene.cornerRadius === 'number' && !scene.cornerSmoothing) {
             stackCorner = clampedCorner(scene.cornerRadius, leaf.w, leaf.h);
@@ -1873,18 +1886,50 @@ export async function exportPackage(
             stackVec = readTinyEllipse(leaf.w, leaf.h, at + '/ellipse', scene.name);
             stackKind = 'vector';
           }
+        } else if (scene.type === 'POLYGON' || scene.type === 'STAR') {
+          const res = readParametricVector(scene, at + '/vector');
+          stackVec = { vector: res.vector, box: { x: res.dx, y: res.dy, w: res.w, h: res.h } };
+          stackKind = 'vector';
+        } else if (scene.type === 'BOOLEAN_OPERATION') {
+          stackVec = readBooleanOperation(scene, at + '/vector');
+          stackKind = 'vector';
+        } else if (scene.type === 'VECTOR') {
+          const closedNet = isClosedVectorNetwork(scene);
+          stackStrokeSpec = outline && readStroke(scene, outline, at + '/stroke', false, closedNet);
+          const vRes = readVectorShape(
+            scene, true, Boolean(stackStrokeSpec),
+            stackStrokeSpec ? (typeof scene.strokeCap === 'symbol' ? 'NONE' : (scene.strokeCap ?? 'NONE')) : 'NONE',
+            stackStrokeSpec ? (scene.strokeJoin ?? 'MITER') : 'MITER',
+            false, at + '/vector', false, Boolean(stackStrokeSpec?.dash),
+          );
+          if (vRes.kind !== 'vector' || !vRes.closed || vRes.dropFill) {
+            return reject(at + '/fill', 'paint stack on complex shape');
+          }
+          stackVec = { vector: vRes.vector, box: vRes.box };
+          stackKind = 'vector';
         }
         const stackBase = (id: string, name: string): Omit<Shape, 'fill' | 'gradient' | 'image'> => stackVec
           ? { ...leaf, id, name, kind: 'vector', opacity: 1, w: stackVec.box.w, h: stackVec.box.h, vector: stackVec.vector,
               transform: multiply(transform, [[1, 0, stackVec.box.x], [0, 1, stackVec.box.y]]) }
           : { ...leaf, id, name, kind: stackKind, opacity: 1, ...(stackCorner !== undefined && { corner: stackCorner }) };
-        const stackChildren: Node[] = fillEntries.map(({ paint: p, rawIndex }, fi) => buildShapeFromPaint(
-          stackBase(scene.id + ':fill:' + fi, packetName(scene.name + ' · ' + (fi + 1))),
-          p, at + '/fill/' + fi, scene.name, leaf.w, leaf.h, stackVec?.box, undefined, scene,
-          [scene.id + '\0fills\0' + rawIndex], insideTentativeContainer,
-        ));
+        const stackChildren: Node[] = fillEntries.map(({ paint: p, rawIndex }, fi) => {
+          const paintKeys = [scene.id + '\0fills\0' + rawIndex];
+          if (scene.type === 'VECTOR' && p.type === 'IMAGE') {
+            const regions = scene.vectorNetwork.regions ?? [];
+            for (let ri = 0; ri < regions.length; ri++) {
+              for (const rIdx of imagePaintRawIndices(regions[ri].fills)) {
+                paintKeys.push(scene.id + '\0region\0' + ri + '\0fills\0' + rIdx);
+              }
+            }
+          }
+          return buildShapeFromPaint(
+            stackBase(scene.id + ':fill:' + fi, packetName(scene.name + ' · ' + (fi + 1))),
+            p, at + '/fill/' + fi, scene.name, leaf.w, leaf.h, stackVec?.box, undefined, scene,
+            paintKeys, insideTentativeContainer,
+          );
+        });
         if (outline) {
-          const strokeSpec = readStroke(scene, outline, at + '/stroke', false, true);
+          const strokeSpec = stackStrokeSpec ?? readStroke(scene, outline, at + '/stroke', false, true);
           stackChildren.push({ ...stackBase(scene.id + ':stroke', packetName(scene.name + ' · обводка')), stroke: strokeSpec });
         }
         count += stackChildren.length;

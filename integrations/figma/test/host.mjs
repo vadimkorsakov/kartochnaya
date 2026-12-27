@@ -227,8 +227,16 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
       set(value) { fontName = resolveFace(value); },
     });
     if (type === 'VECTOR') {
+      let backingVectorPaths;
       Object.defineProperty(node, 'vectorPaths', {
-        set([path]) {
+        get() { return backingVectorPaths; },
+        set(paths) {
+          backingVectorPaths = paths;
+          if (!paths || !paths.length) {
+            node.vectorNetwork = { vertices: [], segments: [], regions: [] };
+            return;
+          }
+          const [path] = paths;
           const commands = parseVectorPath(path.data);
           const vertices = [], segments = [], loops = [];
           let start, current, loop;
@@ -265,6 +273,8 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
           const { w, h } = vectorBounds(commands);
           node.resize(w, h);
         },
+        enumerable: true,
+        configurable: true,
       });
     }
     Object.defineProperty(node, 'children', {

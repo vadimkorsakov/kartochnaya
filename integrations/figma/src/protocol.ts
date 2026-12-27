@@ -114,6 +114,7 @@ const commands = [
   message('inspect', {}),
   ...(typeof __F2_DEV__ === 'undefined' || __F2_DEV__ ? [
     message('sha-benchmark', { size: equal(...SHA_BENCHMARK_SIZES) }),
+    message('inspect-layer', {}),
   ] : []),
   message('export', { format: equal('kartofx', 'png'), frameIds: optional(array(length(200, 1), 64)),
     series: optional(equal(true, false)), name: optional(length(200)), fallbackConsent: optional(hash) }),
@@ -191,6 +192,7 @@ const events = [
   ...(typeof __F2_DEV__ === 'undefined' || __F2_DEV__ ? [
     message('sha-benchmark-progress', { done: integer(0, 6), total: integer(6, 6) }),
     message('sha-benchmark-result', { report: length(2_000, 1) }),
+    message('layer-inspection', { report: length(24_000, 1) }),
   ] : []),
   message('ack', { offset: position }),
   message('progress', { phase: equal('preflight', 'pixels', 'images', 'fonts', 'applying', 'exporting'), done: counter, total: counter }),

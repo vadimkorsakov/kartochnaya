@@ -47,6 +47,9 @@ const png = element<HTMLButtonElement>('png');
 const download = element<HTMLButtonElement>('download');
 const probe = document.querySelector<HTMLButtonElement>('#probe');
 const inspect = document.querySelector<HTMLButtonElement>('#inspect');
+const inspectLayerBtn = __F2_DEV__ ? document.querySelector<HTMLButtonElement>('#inspect-layer') : null;
+const layerReport = __F2_DEV__ ? document.querySelector<HTMLTextAreaElement>('#layer-report') : null;
+const layerCopy = __F2_DEV__ ? document.querySelector<HTMLButtonElement>('#layer-copy') : null;
 const shaBenchmark = __F2_DEV__ ? element<HTMLButtonElement>('sha-benchmark') : null;
 const shaReport = __F2_DEV__ ? element<HTMLTextAreaElement>('sha-report') : null;
 const shaCopy = __F2_DEV__ ? element<HTMLButtonElement>('sha-copy') : null;
@@ -100,7 +103,7 @@ type State = 'reading' | 'sending' | 'preflight' | 'ready' | 'applying' | 'expor
 type Review = Extract<Event, { kind: 'review' }>;
 type FaceInput = { from: Font; to?: Font; search: HTMLInputElement; select: HTMLSelectElement };
 type Operation = {
-  id: number; inSeq: number; outSeq: number; state: State; scope: 'import' | 'inspect' | 'benchmark' | Format; signal: AbortController;
+  id: number; inSeq: number; outSeq: number; state: State; scope: 'import' | 'inspect' | 'inspect-layer' | 'benchmark' | Format; signal: AbortController;
   raster?: { offer: Extract<Event, { kind: 'raster-offer' }>; input?: Transfer;
     output?: Uint8Array; sent: number };
   expectedOffset: number; upload?: Uint8Array; received?: Transfer; result?: Uint8Array<ArrayBuffer>; format?: Format;
@@ -251,7 +254,10 @@ const explanations: Record<string, string> = {
   'export.font-axes-unverified': 'Figma не предоставила эталонные значения осей. Сохранено именованное начертание. Метрики и вид текста могут отличаться.',
   'dev.text-selection': 'Выберите один текстовый слой внутри тестовой карточки.',
   'dev.text-report-size': 'Отчёт выбранного слоя превышает диагностический лимит.',
-  ...(__F2_DEV__ && { 'dev.sha256-mismatch': 'Реализации SHA‑256 вернули разные хеши. Сравнение остановлено.' }),
+  ...(__F2_DEV__ && {
+    'dev.layer-selection': 'Выберите ровно один слой в Figma для диагностики.',
+    'dev.sha256-mismatch': 'Реализации SHA‑256 вернули разные хеши. Сравнение остановлено.',
+  }),
   'dev.fault': 'Сработал выбранный тестовый сбой.',
 };
 
@@ -426,6 +432,7 @@ function controls() {
   if (op || batchActive) element('exportFrames').querySelectorAll('button').forEach(button => { button.disabled = true; });
   if (probe) probe.disabled = !connected || batchActive || !!op;
   if (inspect) inspect.disabled = !connected || batchActive || !!op;
+  if (inspectLayerBtn) inspectLayerBtn.disabled = !connected || batchActive || !!op;
   if (shaBenchmark) shaBenchmark.disabled = !dev || batchActive || !!op;
   apply.disabled = batchActive || !awaitingDecision || Boolean(op?.review?.missing.length ||
     (op?.review && warningEntries(op.review.diagnostics) && !accept.checked));
@@ -811,7 +818,8 @@ function receive(message: Event) {
   }
   if (op.state === 'cancel-pending') {
     // A terminal success can already be in flight when the UI sends cancel.
-    if (message.kind === 'done' || message.kind === 'export-fallback' || message.kind === 'inspection' || message.kind === 'sha-benchmark-result') {
+    if (message.kind === 'done' || message.kind === 'export-fallback' || message.kind === 'inspection' ||
+        message.kind === 'layer-inspection' || message.kind === 'sha-benchmark-result') {
       terminal(op, 'Операция отменена.');
     }
     return;
@@ -826,6 +834,13 @@ function receive(message: Event) {
   } else if (message.kind === 'inspection' && dev && op.scope === 'inspect' && op.state === 'exporting') {
     element('report').textContent = message.report;
     terminal(op, 'Диагностика текстового слоя готова.');
+  } else if (__F2_DEV__ && message.kind === 'layer-inspection' && dev && op.scope === 'inspect-layer' && op.state === 'exporting') {
+    if (layerReport && layerCopy) {
+      layerReport.value = message.report;
+      layerReport.hidden = layerCopy.hidden = false;
+      layerCopy.textContent = 'Скопировать JSON';
+    }
+    terminal(op, 'Диагностика выбранного слоя готова.');
   } else if (message.kind === 'ack' && op.state === 'sending' && op.upload && message.offset === op.expectedOffset) {
     const bytes = op.upload;
     if (op.probe) op.probe.ack += performance.now() - op.probe.waitingSince;
@@ -1072,6 +1087,31 @@ inspect?.addEventListener('click', () => {
   send(op, { kind: 'inspect' });
   watchdog(op, PREFLIGHT_MS);
 });
+
+if (__F2_DEV__ && inspectLayerBtn && layerReport && layerCopy) {
+  inspectLayerBtn.addEventListener('click', () => {
+    if (current || batchActive || !connected || !dev) return;
+    const op = begin('inspect-layer', 'exporting');
+    setStatus('Сбор диагностики выбранного слоя…');
+    send(op, { kind: 'inspect-layer' });
+    watchdog(op, PREFLIGHT_MS);
+  });
+  layerCopy.addEventListener('click', async () => {
+    const report = layerReport.value;
+    try {
+      await navigator.clipboard.writeText(report);
+    } catch {
+      if (layerReport.value !== report) return;
+      layerReport.focus();
+      layerReport.select();
+      if (!document.execCommand('copy')) {
+        layerCopy.textContent = 'Нажмите Ctrl+C или ⌘C';
+        return;
+      }
+    }
+    if (layerReport.value === report) layerCopy.textContent = 'Скопировано';
+  });
+}
 
 if (__F2_DEV__ && shaBenchmark && shaReport && shaCopy) {
   shaBenchmark.addEventListener('click', () => {

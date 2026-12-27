@@ -451,7 +451,6 @@ test('C6.3-B-R1 (P1-R1-1): account A catalog editor transfer blocks A handover w
   const driveB = await loadMockDrive();
   let uploadBarrier = null;
   let uploadHit = null;
-  let revCounter = 0;
 
   await page.addInitScript(() => {
     window.__gisCalls = 0;
@@ -510,10 +509,8 @@ test('C6.3-B-R1 (P1-R1-1): account A catalog editor transfer blocks A handover w
   await page.locator('#workspaceAuto').check();
   await page.locator('[data-home-nav=workspace]').click();
   await createDocument(page, 'Isolated A Doc');
-  await addShape(page);
-  await expect(page.locator('#saveStatus')).toContainText(/Сохранено|В облаке/, { timeout: 15_000 });
-  revCounter = [...driveA.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev').length;
-  expect(revCounter).toBe(1);
+  await expect(page.locator('#driveDocumentStatus')).toHaveText('Сохранено в облаке');
+  expect([...driveA.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev')).toHaveLength(1);
   await page.locator('#documentTabsHome').click();
 
   // Switch workspace to account B (or independent workspace)

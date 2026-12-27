@@ -1,0 +1,250 @@
+{
+  "engine": "157.0",
+  "mouse": {
+    "focus": [
+      "createTemplateBtn",
+      "iconbtn dialog-close",
+      "newDocTitle",
+      "newDocW",
+      "k-num-step",
+      "k-num-step",
+      "newDocH",
+      "k-num-step",
+      "k-num-step"
+    ],
+    "escape": false,
+    "kind": "Создать шаблон",
+    "initial": {
+      "viewport": [1440,900],
+      "mobile": false,
+      "stage": [844,784],
+      "paper": [536,670],
+      "free": 45.5,
+      "controls": 40,
+      "small": [
+        "Закрыть вкладку",
+        "newPaintLayerBtn",
+        "fitBtn",
+        "Увеличить Ширина",
+        "Уменьшить Ширина",
+        "Увеличить Высота",
+        "Уменьшить Высота"
+      ],
+      "nSmall": 7,
+      "status": true,
+      "overflow": 0
+    },
+    "before": [
+      {
+        "name": "Север",
+        "items": [
+          [
+            "vector",
+            471.25,
+            false,
+            true
+          ]
+        ]
+      }
+    ],
+    "homeFocus": "documentTabsHome",
+    "afterDelete": [
+      {
+        "name": "Север",
+        "items": []
+      }
+    ],
+    "layersAfter": 0,
+    "undo": [
+      {
+        "name": "Север",
+        "items": []
+      }
+    ],
+    "duplicate": [
+      {
+        "name": "Север",
+        "items": [
+          [
+            "vector",
+            471.25,
+            false,
+            true
+          ],
+          [
+            "vector",
+            498.25,
+            false,
+            true
+          ]
+        ]
+      }
+    ],
+    "hide": [
+      {
+        "name": "Север",
+        "items": [
+          [
+            "vector",
+            471.25,
+            false,
+            true
+          ],
+          [
+            "vector",
+            498.25,
+            false,
+            false
+          ]
+        ]
+      }
+    ],
+    "lock": [
+      {
+        "name": "Север",
+        "items": [
+          [
+            "vector",
+            471.25,
+            false,
+            true
+          ],
+          [
+            "vector",
+            498.25,
+            true,
+            false
+          ]
+        ]
+      }
+    ],
+    "zoom": "50%",
+    "spaceHome": false,
+    "text": [
+      {
+        "name": "Север",
+        "items": [
+          [
+            "vector",
+            471.25,
+            false,
+            true
+          ],
+          [
+            "vector",
+            498.25,
+            true,
+            false
+          ],
+          [
+            "text",
+            201,
+            false,
+            true
+          ]
+        ]
+      }
+    ]
+  },
+  "touch": {
+    "focus": [
+      "createTemplateBtn",
+      "iconbtn dialog-close",
+      "newDocTitle",
+      "newDocW",
+      "k-num-step",
+      "k-num-step",
+      "newDocH",
+      "k-num-step",
+      "k-num-step"
+    ],
+    "escape": false,
+    "kind": "Создать шаблон",
+    "initial": {
+      "viewport": [390,844],
+      "mobile": true,
+      "stage": [390,706],
+      "paper": [374,468],
+      "free": 83.3,
+      "controls": 19,
+      "small": [
+        "zoomLabel"
+      ],
+      "nSmall": 1,
+      "status": false,
+      "overflow": 0
+    },
+    "actions": [
+      "text",
+      "shapes",
+      "marquee",
+      "layers",
+      "assets",
+      "settings",
+      "image"
+    ],
+    "before": [
+      {
+        "name": "Север",
+        "items": []
+      },
+      {
+        "name": "Graph template",
+        "items": [
+          [
+            "rect",
+            180,
+            false,
+            true
+          ]
+        ]
+      }
+    ],
+    "menu": true,
+    "afterArrow": [
+      {
+        "name": "Север",
+        "items": []
+      },
+      {
+        "name": "Graph template",
+        "items": [
+          [
+            "rect",
+            181,
+            false,
+            true
+          ]
+        ]
+      }
+    ],
+    "lock": [
+      {
+        "name": "Север",
+        "items": []
+      },
+      {
+        "name": "Graph template",
+        "items": [
+          [
+            "rect",
+            181,
+            true,
+            true
+          ]
+        ]
+      }
+    ],
+    "options": "Создать маску\nПереименовать\nУдалить",
+    "deleted": [
+      {
+        "name": "Север",
+        "items": []
+      },
+      {
+        "name": "Graph template",
+        "items": []
+      }
+    ]
+  }
+}

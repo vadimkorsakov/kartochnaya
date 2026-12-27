@@ -1,0 +1,270 @@
+[
+  {
+    "touch": false,
+    "proto": false,
+    "paths": {
+      "create": {
+        "clicks": [
+          "#createTemplateBtn",
+          "#confirmNewDoc"
+        ],
+        "focus": "BODY",
+        "layers": 0
+      },
+      "shape": {
+        "clicks": [
+          "#dockShapes",
+          "[data-tray-shape=basic0]"
+        ],
+        "focus": "BODY",
+        "layers": 1
+      },
+      "copy": {
+        "clicks": [
+          "#inspector [data-action=duplicate]"
+        ],
+        "focus": "BODY",
+        "layers": 2
+      },
+      "undo": {
+        "clicks": [
+          "#undoBtn"
+        ],
+        "focus": "undoBtn",
+        "layers": 1
+      },
+      "redo": {
+        "clicks": [
+          "#redoBtn"
+        ],
+        "focus": "BODY",
+        "layers": 2
+      },
+      "lock": {
+        "clicks": [
+          "#layers [data-layeract=lock]"
+        ],
+        "focus": "BODY",
+        "layers": 2
+      },
+      "hide": {
+        "clicks": [
+          "#layers [data-layeract=visibility]"
+        ],
+        "focus": "BODY",
+        "layers": 2
+      },
+      "reachPng": {
+        "clicks": [],
+        "focus": "BODY",
+        "layers": 2
+      }
+    },
+    "png": "Полюс (Мой проект).png"
+  },
+  {
+    "touch": false,
+    "proto": true,
+    "paths": {
+      "create": {
+        "clicks": [
+          "[data-a=new]",
+          "[data-a=create]"
+        ],
+        "focus": "new",
+        "layers": 0
+      },
+      "shape": {
+        "clicks": [
+          "[data-a=\"tool:shape\"]",
+          "#paper"
+        ],
+        "focus": "stage",
+        "layers": 1
+      },
+      "copy": {
+        "clicks": [
+          "[data-a=copy]:visible"
+        ],
+        "focus": "copy",
+        "layers": 2
+      },
+      "undo": {
+        "clicks": [
+          "[data-a=undo]:visible"
+        ],
+        "focus": "undo",
+        "layers": 1
+      },
+      "redo": {
+        "clicks": [
+          "[data-a=redo]:visible"
+        ],
+        "focus": "BODY",
+        "layers": 2
+      },
+      "lock": {
+        "clicks": [
+          ".layer [data-a^=\"lock:\"]"
+        ],
+        "focus": "lock:27",
+        "layers": 2
+      },
+      "hide": {
+        "clicks": [
+          ".layer [data-a^=\"hide:\"]"
+        ],
+        "focus": "hide:27",
+        "layers": 1
+      },
+      "reachPng": {
+        "clicks": [
+          "[data-a=export]"
+        ],
+        "focus": "close",
+        "layers": 1
+      }
+    }
+  },
+  {
+    "touch": true,
+    "proto": false,
+    "paths": {
+      "create": {
+        "clicks": [
+          "#createTemplateBtn",
+          "#confirmNewDoc"
+        ],
+        "focus": "BODY",
+        "layers": 0
+      },
+      "shape": {
+        "clicks": [
+          "[data-mobile=shapes]:visible",
+          "[data-tray-shape=basic0]"
+        ],
+        "focus": "BODY",
+        "layers": 1
+      },
+      "copy": {
+        "clicks": [
+          "[data-mobile=layers]:visible",
+          "#mobileLayerList .layer-name",
+          "#mobileLayersClose",
+          "#quickBubble [data-quick=duplicate]"
+        ],
+        "focus": "BUTTON",
+        "layers": 2
+      },
+      "undo": {
+        "clicks": [
+          "#undoBtn"
+        ],
+        "focus": "undoBtn",
+        "layers": 1
+      },
+      "redo": {
+        "clicks": [
+          "#redoBtn"
+        ],
+        "focus": "BODY",
+        "layers": 2
+      },
+      "lock": {
+        "clicks": [
+          "[data-mobile=layers]:visible",
+          "#mobileLayerList [data-layeract=lock]"
+        ],
+        "focus": "BODY",
+        "layers": 2
+      },
+      "hide": {
+        "clicks": [
+          "#mobileLayerList [data-layeract=visibility]"
+        ],
+        "focus": "BODY",
+        "layers": 2
+      },
+      "reachPng": {
+        "clicks": [
+          "#documentTabsMenuToggle",
+          "#documentTabsMenuExport"
+        ],
+        "focus": "documentTabsMenuToggle",
+        "layers": 2
+      }
+    },
+    "geometry": {
+      "x": 6,
+      "y": 845,
+      "width": 30,
+      "height": 30
+    },
+    "png": "Полюс (Мой проект).png"
+  },
+  {
+    "touch": true,
+    "proto": true,
+    "paths": {
+      "create": {
+        "clicks": [
+          "[data-a=new]",
+          "[data-a=create]"
+        ],
+        "focus": "BODY",
+        "layers": 0
+      },
+      "shape": {
+        "clicks": [
+          "[data-a=\"tool:shape\"]",
+          "#paper"
+        ],
+        "focus": "stage",
+        "layers": 1
+      },
+      "copy": {
+        "clicks": [
+          "[data-a=copy]:visible"
+        ],
+        "focus": "copy",
+        "layers": 2
+      },
+      "undo": {
+        "clicks": [
+          "[data-a=undo]:visible"
+        ],
+        "focus": "BODY",
+        "layers": 1
+      },
+      "redo": {
+        "clicks": [
+          "[data-a=redo]:visible"
+        ],
+        "focus": "BODY",
+        "layers": 2
+      },
+      "lock": {
+        "clicks": [
+          "footer.mini [data-a=layers]",
+          ".layer [data-a^=\"lock:\"]"
+        ],
+        "focus": "lock:27",
+        "layers": 2
+      },
+      "hide": {
+        "clicks": [
+          ".layer [data-a^=\"hide:\"]"
+        ],
+        "focus": "hide:27",
+        "layers": 1
+      },
+      "reachPng": {
+        "clicks": [
+          "[data-a=export]"
+        ],
+        "focus": "close",
+        "layers": 1
+      }
+    }
+  }
+]

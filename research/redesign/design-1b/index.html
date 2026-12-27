@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Карточная · Мастерская — DESIGN-1B</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--bg:#fff;--line:#e1e3e9;--ink:#1b1d29;--sub:#626775;--well:#f3f4f7;--stage:#e9ebf0;--accent:#5246d9;--tint:#edebff;--dot:#cdd0d9;--risk:#b42b32;--row:36px;--left:238px;--right:266px}
+.dark{color-scheme:dark;--bg:#212229;--stage:#13141a;--line:#373842;--ink:#f4f5ff;--sub:#b1b4c5;--well:#2d2e39;--tint:#373356;--accent:#b4adff;--dot:#282934;--risk:#ff969e}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif;overscroll-behavior:none}
+svg{width:18px;height:18px;flex:none;vertical-align:middle;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round}
+button,input,textarea,select{font:inherit;color:inherit;border:0;border-radius:9px;padding:8px 10px;background:var(--well);min-width:0}
+input,select,textarea{width:100%}input[type=range]{accent-color:var(--accent);padding:0}input[type=color]{height:38px;padding:4px}
+button,.row,header,footer,.dock,.line{display:flex;align-items:center;gap:7px}
+button{min-height:var(--row);flex-shrink:0;background:transparent;cursor:pointer;justify-content:center;line-height:1.2;font-weight:550;font-size:13px;touch-action:manipulation}
+button:hover:not(:disabled),button.soft,.badge{background:var(--well)}
+button.on,button.on:hover:not(:disabled){background:var(--tint);color:var(--accent)}
+button.primary,button.primary:hover:not(:disabled),.mark{background:#5345dc;color:white}
+button.primary:hover:not(:disabled){background:#4034be}
+button:disabled{opacity:.36;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.icon{padding:0;min-width:var(--row)}
+.mark{font-weight:900;border-radius:10px;padding:8px}
+.grow{flex:1;min-width:0}.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.line{justify-content:space-between}.sep{height:20px;border-left:1px solid var(--line);margin:0 3px}
+small,.sub,label{color:var(--sub);font-size:12px}
+h1,h2,h3,p{margin:0}h1{font-size:31px;letter-spacing:-1.3px}h2{font-size:17px;letter-spacing:-.4px}h3{font-size:13px;letter-spacing:-.15px}
+label{display:block}label input,label select,label textarea{margin-top:5px;color:var(--ink);font-size:14px}
+#root{display:flex;height:100dvh;flex-direction:column;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header,footer{padding:8px 14px;min-height:54px;border-bottom:1px solid var(--line);flex:none}
+footer{border:0;border-top:1px solid var(--line);font-size:12px;padding:4px 12px;min-height:44px}
+.tabs{overflow:auto;scrollbar-width:none;gap:3px}.tabs button{max-width:180px}
+.work{display:flex;flex:1;position:relative;min-height:0}
+aside{position:relative;flex:none;width:var(--left);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+aside.props{width:var(--right);border:0;border-left:1px solid var(--line)}
+.grip{position:absolute;z-index:5;right:-4px;top:0;width:8px;height:100%;cursor:ew-resize;touch-action:none}.props .grip{right:auto;left:-4px}
+.grip:hover{background:var(--tint)}
+.section{padding:16px;display:grid;gap:12px;border-bottom:1px solid var(--line)}
+.section:last-child{border:0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.scroll{overflow:auto;min-height:0;overscroll-behavior:contain}
+.layers{padding:6px 8px;display:grid;gap:3px}
+.layer{padding:3px;border-radius:10px;display:flex;align-items:center}
+.layer.selected{background:var(--tint);color:var(--accent)}
+.layer button:first-child{flex:1;justify-content:start;padding-left:9px;gap:10px}
+.layer button.icon{color:var(--sub);min-width:30px}
+.layer button.on{color:var(--accent);background:var(--bg)}
+.layer button svg{width:16px}
+#stage{position:relative;flex:1;min-width:0;overflow:hidden;touch-action:none;user-select:none;background:radial-gradient(var(--dot) .8px,transparent .9px) center/14px 14px,var(--stage)}
+#paper{position:absolute;box-shadow:0 4px 22px #1516291c,0 1px 3px #15162918;transform-origin:top left;container-type:inline-size}
+.art{position:relative;overflow:hidden;width:100%;height:100%;container-type:inline-size;isolation:isolate}
+.item{position:absolute;white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere;line-height:.98;font-family:Arial,sans-serif;cursor:move}
+.item img{width:100%;height:100%;object-fit:cover;pointer-events:none}
+.item.locked{pointer-events:none}
+.frame{position:absolute;pointer-events:none;border:2px solid #594dff;box-shadow:inset 0 0 0 1px #fff9}
+.handle{position:absolute;right:-20px;bottom:-20px;cursor:nwse-resize;pointer-events:auto;width:40px;height:40px;display:grid;place-items:center}
+.handle:before,.frame:before{content:'';background:white;width:9px;height:9px;border:2px solid #5544f8;border-radius:3px}
+.frame:before{position:absolute;top:-7px;left:-7px}
+.dock,.floating{position:absolute;z-index:2;border:1px solid var(--line);border-radius:15px;box-shadow:0 3px 12px #15162912;background:var(--bg);padding:5px}
+.dock{left:14px;top:14px;flex-direction:column;gap:3px;max-height:calc(100% - 28px);overflow:auto}
+.floating{top:12px;left:50%;transform:translateX(-50%)}
+.rail{display:flex;flex-direction:column;gap:4px;padding:9px;border-right:1px solid var(--line);overflow:auto}
+.thumb{height:52px;display:block;flex:none;pointer-events:none;box-shadow:0 1px 5px #1112}
+.slides{display:flex;gap:6px;overflow:auto;padding:2px}.slides button{padding:5px;border:1px solid var(--line)}.slides .on{border-color:var(--accent)}
+#status{font-size:12px}.warn{color:var(--risk)}
+.badge{padding:4px 7px;border-radius:6px;font-size:11px;color:var(--sub);font-weight:600}
+.splash{background:var(--well);flex:1;overflow:auto}
+.library{max-width:1080px;padding:48px 24px;margin:auto}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:22px;margin-top:24px}
+.card{flex-direction:column;padding:14px;align-items:start;background:var(--bg);border:1px solid var(--line);gap:10px;overflow:hidden}
+.card:hover{border-color:var(--accent)}
+.preview{background:var(--stage);width:100%;height:240px;container-type:size;display:grid;place-items:center;border-radius:6px;overflow:hidden}
+.preview .thumb{height:auto;width:min(90cqw,calc(88cqh * var(--ratio)));max-height:none}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:20px;width:min(440px,94vw);max-height:88dvh;border-radius:20px;box-shadow:0 15px 64px #08082833}
+dialog::backdrop{background:#10112559}
+#body{display:grid;gap:14px;margin-top:12px}#body>button{justify-content:start}
+#body .section{padding:6px 0 15px}
+#body p{font-size:14px}
+#body .layers{padding:0}
+#notice{position:fixed;bottom:92px;left:50%;transform:translateX(-50%);pointer-events:none;z-index:4;background:var(--ink);color:var(--bg);padding:10px 15px;max-width:92vw;width:max-content;border-radius:12px;font-size:13px}
+#notice:empty{display:none}
+#guide{background:var(--tint);padding:6px 12px;font-size:13px}
+.swatch{width:28px;height:28px;border-radius:50%;display:block;border:1px solid #8886}
+.colors{display:flex;gap:3px;flex-wrap:wrap}
+.colors button{padding:2px}
+.mini{display:none}
+@media(min-width:761px) and (max-width:1100px){:root{--left:200px;--right:230px}.wide{display:none}header{gap:3px;padding:6px}.layer button:first-child{padding:4px}.dock{left:6px}}
+@media(max-width:760px),(max-height:480px) and (max-width:930px){
+ :root{--row:44px!important}
+ .desk,.wide,.rail,aside,.floating{display:none!important}.mini{display:flex}
+ header,footer{padding:3px 5px;gap:0;min-height:50px}
+ footer{justify-content:space-around}footer button{flex-direction:column;font-size:10px;gap:4px;padding:3px;min-width:44px}
+ .dock{flex-direction:row;bottom:8px;left:50%;transform:translateX(-50%);top:auto;padding:3px;gap:0;max-width:98%;overflow:auto}
+ .dock button{min-width:43px}
+ .handle:before{width:14px;height:14px;border-radius:50%}
+ .library{padding:20px 12px}.gallery{gap:8px;grid-template-columns:1fr 1fr}.preview{height:166px}.preview .thumb{max-height:none}
+ .card{padding:8px}h1{font-size:24px}
+ dialog{margin:auto 0 0;width:100%;max-width:none;padding:10px 16px calc(18px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0;max-height:88dvh}
+ dialog.tall{height:88dvh}dialog:not(.tall){max-height:62dvh}dialog>div:first-child{position:sticky;top:-10px;background:var(--bg);z-index:3}
+ #status{min-width:44px;padding:0}
+ .layer button.icon{min-width:44px}
+ .colors button{width:44px}
+ #notice{bottom:116px}#guide{font-size:12px}
+}
+@media(max-height:480px) and (orientation:landscape){
+ .dock{top:8px;bottom:auto;left:6px;transform:none;flex-direction:column;max-height:calc(100% - 16px)}
+ dialog{margin:auto 0 auto auto;width:55vw;max-height:100dvh;border-radius:18px 0 0 18px}
+}
+.guide span,.soft span{white-space:normal;text-align:left}.guide{padding:14px}.card h2{max-width:100%;overflow-wrap:anywhere}.guide span{overflow:visible}.section,.section>*{min-width:0}.section{grid-template-columns:minmax(0,1fr)}button span{pointer-events:none}.thumb .item{cursor:inherit}button svg{pointer-events:none}
+</style>
+<body><main id="root"></main><dialog id="modal" aria-labelledby="heading"><div class="line"><h2 id="heading"></h2><div class="row"><button id="height" class="mini" aria-label="Изменить высоту панели">↕</button><button id="close" aria-label="Закрыть">✕</button></div></div><div id="body"></div></dialog><div role="status" id="notice"></div>
+<script>
+'use strict'
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)]
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+const paths={
+ home:'M3 10 12 3 21 10V21H15V14H9V21H3Z',grid:'M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z',
+ select:'M5 3 20 12 13 14 10 21Z',move:'M12 2V22M2 12H22M8 6 12 2 16 6M8 18 12 22 16 18M6 8 2 12 6 16M18 8 22 12 18 16',
+ text:'M4 8V5H20V8M12 5V20M8 20H16',shape:'M3 3H14V14H3ZM18 9A7 7 0 1 1 9 18',image:'M3 3H21V21H3ZM3 17 9 11 14 16 18 12 21 15M15 8h1',
+ layers:'M2 7 12 2 22 7 12 12ZM2 12 12 17 22 12M2 17 12 22 22 17',
+ lock:'M5 10H19V21H5ZM8 10V7a4 4 0 0 1 8 0V10M12 15v2',unlock:'M5 10H19V21H5ZM8 10V7a4 4 0 0 1 8 0',
+ eye:'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',off:'M3 3 21 21M6 7 2 12Q7 19 14 19M10 5Q17 5 22 12L19 15',
+ props:'M3 7H7M11 7H21M3 17H13M17 17H21M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+ plus:'M5 12H19M12 5V19',minus:'M5 12H19',x:'M6 6 18 18M6 18 18 6',
+ undo:'M9 5 3 11 9 17M3 11H14Q21 11 21 20',redo:'M15 5 21 11 15 17M21 11H10Q3 11 3 20',
+ export:'M12 3V16M7 11 12 16 17 11M4 16V21H20V16',save:'M21 12A9 9 0 1 1 12 3M8 11 12 15 21 5',
+ search:'M16 16 21 21M18 10.5A7.5 7.5 0 1 1 3 10.5 7.5 7.5 0 1 1 18 10.5',
+ copy:'M8 8H21V21H8ZM4 15H3V3H15V4',trash:'M3 6H21M9 3H15M6 6 7 21H17L18 6M10 10V17M14 10V17',
+ more:'M5 12h.2M12 12h.2M19 12h.2',fit:'M3 9V3H9M15 3H21V9M3 15V21H9M15 21H21V15',
+ back:'M19 12H4M10 6 4 12 10 18',next:'M5 12H20M14 6 20 12 14 18',
+ help:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 4 3l-1 1v1M12 17h.1',
+ play:'M6 3 20 12 6 21Z',warn:'M12 3 2 21H22ZM12 10V14M12 17v.1'
+}
+const icon=k=>k?'<svg aria-hidden="true" viewBox="0 0 24 24"><path '+(k==='more'?'style="stroke-width:4"':'')+' d="'+paths[k]+'"/></svg>':''
+function btn(a,k,t,c='',off=false,extra=''){
+ return '<button data-a="'+a+'" aria-label="'+esc(t)+'" title="'+esc(t)+'" class="'+c+'" '+(off?'disabled':'')+' '+extra+'>'+icon(k)+(c.split(' ').includes('icon')?'':'<span class="ell">'+esc(t)+'</span>')+'</button>'
+}
+const ib=(a,k,t,c='',off=false)=>btn(a,k,t,'icon '+c,off)
+const clamp=(v,l,h)=>Math.max(l,Math.min(v,h))
+const compact=()=>matchMedia('(max-width:760px),(max-height:480px) and (max-width:930px)').matches
+// Синтетическая иллюстрация. Рельеф и зерно детерминированы.
+function landscape(seed){
+ const c=document.createElement('canvas'),g=c.getContext('2d')
+ c.width=900;c.height=1125
+ let i=2381+seed
+ const rand=()=>((i=i*16807%2147483647)/2147483647)
+ const pal=[['#142f73','#7888e3','#ffc7a6','#ff8752','#ffe5bb','#7177b5','#484e9e','#293a82','#0e245f','#08173c'],['#173933','#439390','#ffd586','#e7af5f','#ffef8a','#609483','#32706d','#1b5552','#103d3b','#072824'],['#50174b','#c44469','#ffae72','#ed754b','#fff5bd','#bf5363','#a63350','#76244b','#511b3f','#280f2c']][seed%3]
+ let sky=g.createLinearGradient(0,0,0,780)
+ pal.slice(0,4).forEach((v,j)=>sky.addColorStop(j/3,v))
+ g.fillStyle=sky;g.fillRect(0,0,900,1125)
+ for(let j=0;j<320;j++){g.fillStyle='rgba(255,255,255,'+rand()+')';g.fillRect(rand()*900,rand()*450,2,2)}
+ g.fillStyle=pal[4];g.beginPath();g.arc(580-seed*75,568,154,0,7);g.fill()
+ for(let n=0;n<5;n++){
+  let h=0
+  g.fillStyle=pal[n+5];g.beginPath();g.moveTo(0,1125)
+  for(let x=0;x<=900;x++){
+   h=h*.95+(rand()-.5)*8
+   g.lineTo(x,640+n*85+Math.sin(x/190+n*2+seed)*95+Math.sin(x/52+n)*24+h)
+  }g.lineTo(900,1125);g.fill()
+ }
+ const d=g.getImageData(0,0,900,1125)
+ for(let j=0;j<d.data.length;j+=4){let noise=35*(rand()-.5);for(let l=0;l<3;l++)d.data[j+l]+=noise}
+ g.putImageData(d,0,0)
+ return c.toDataURL('image/jpeg',.91)
+}
+const pics=[0,1,2].map(landscape)
+const scenery=document.createElement('style')
+scenery.textContent=pics.map((v,j)=>'.pic'+j+'{width:100%;height:100%;pointer-events:none;background:center/cover url('+v+')}').join('')
+document.head.append(scenery)
+
+let uid=0
+const layer=(type,name,x,y,w,h,fill,extra={})=>({id:++uid,type,name,x,y,w,h,fill,opacity:100,...extra})
+const art=(j)=>[
+ layer('image','Горный хребет',0,0,1080,1350,'#000000',{pic:j,light:100}),
+ layer('shape','Линия',72,136,930,4,'#ffffff'),
+ layer('text','Подпись',74,1198,850,90,'#fff5db',{text:['18 АВГУСТА   /   20:00','19 АВГУСТА   /   19:00','20 АВГУСТА   /   21:00'][j],size:43}),
+ layer('text','Рубрика',76,73,920,52,'#ffffff',{text:'Ф Е С Т И В А Л Ь     М У З Ы К И      /      0'+(j+1),size:30}),
+ layer('text','Заголовок',62,185,960,233,'#fff5db',{text:['СЕВЕР','ВОЛНА','ЗАРЯ'][j],size:219,bold:true})
+]
+function doc(name,pages,w=1080,h=1350,kind='Карточка'){
+ return {name,pages,w,h,kind,index:0,sel:[],undo:[],redo:[],status:'На устройстве',zoom:1,dx:0,dy:0}
+}
+const docs=[doc('Север · Фестиваль',[art(0),art(1),art(2)]),doc('Волна',[art(1)]),doc('Заря',[art(2)],1080,1350,'Шаблон')]
+let current=0,tabs=[0,1],home=false,mode='C',left=true,right=true,tool='select',multi=false,guide='',focusMode=false,panel='',trigger='',toastTimer,drag,space=false
+const d=()=>docs[current],items=()=>d().pages[d().index],sel=()=>items().filter(o=>d().sel.includes(o.id)),one=()=>sel().at(-1)
+const blocked=()=>!sel().length||sel().some(o=>o.lock||o.hide)
+const snapshot=()=>structuredClone({pages:d().pages,sel:d().sel,index:d().index})
+function notice(t){$('#notice').textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#notice').textContent='',2900)}
+function saving(){
+ const x=d()
+ if(x.status==='Конфликт'||x.status.includes('очереди'))return
+ x.status='Сохранение…';clearTimeout(x.timer)
+ x.timer=setTimeout(()=>{if(x.status==='Сохранение…')x.status='На устройстве';if(d()===x)syncStatus()},680)
+}
+function record(before){d().undo.push(before);d().redo=[];saving()}
+function change(fn){let before=snapshot();fn();if(JSON.stringify(snapshot())!==JSON.stringify(before))record(before);render()}
+function historyStep(redo){
+ const from=redo?'redo':'undo',to=redo?'undo':'redo'
+ if(!d()[from].length)return
+ d()[to].push(snapshot());Object.assign(d(),d()[from].pop());saving();render()
+}
+function syncStatus(){
+ let s=$('#status')
+ if(s){s.classList.toggle('warn',d().status==='Конфликт');s.innerHTML=icon(d().status==='Конфликт'?'warn':'save')+'<span class="wide desk">'+d().status+'</span>';s.title='Симуляция · '+d().status;s.setAttribute('aria-label',s.title)}
+}
+const pos=o=>'left:'+o.x/d().w*100+'%;top:'+o.y/d().h*100+'%;width:'+o.w/d().w*100+'%;height:'+o.h/d().h*100+'%'
+function artwork(x,j,active=false){
+ return '<div class="art" style="background:white">'+x.pages[j].map(o=>o.hide?'':'<div '+(active?'data-o="'+o.id+'"':'')+' class="item '+(o.lock?'locked':'')+'" style="left:'+100*o.x/x.w+'%;top:'+100*o.y/x.h+'%;width:'+100*o.w/x.w+'%;height:'+100*o.h/x.h+'%;opacity:'+o.opacity/100+';background:'+(o.type==='shape'?o.fill:'transparent')+';color:'+o.fill+';font-size:'+100*(o.size||1)/x.w+'cqw;letter-spacing:'+(o.bold?'-.055em':'0')+';font-weight:'+(o.bold?900:500)+'">'+(o.type==='image'?'<div class="pic'+o.pic+'" style="filter:brightness('+o.light+'%)"></div>':esc(o.text||''))+'</div>').join('')+'</div>'
+}
+function thumb(x,j){return '<span class="thumb" style="--ratio:'+(x.w/x.h)+';aspect-ratio:'+x.w+'/'+x.h+'">'+artwork(x,j)+'</span>'}
+function frames(){return sel().map(o=>o.hide?'':'<div class="frame" style="'+pos(o)+'">'+(sel().length===1&&!o.lock?'<span class="handle"></span>':'')+'</div>').join('')}
+function fit(){
+ let p=$('#paper'),s=$('#stage')
+ if(!p)return
+ if($('.dock')&&!compact())$('.dock').style.left=(s.offsetLeft+12)+'px'
+ let landscape=compact()&&innerHeight<=480,margin=compact()?16:mode==='B'?38:mode==='A'?42:132
+ if(landscape)margin=132
+ let avail=Math.max(40,s.clientHeight-(compact()?landscape?16:76:mode==='B'&&sel().length?100:54))
+ const scale=Math.max(.01,Math.min(Math.max(40,s.clientWidth-margin)/d().w,avail/d().h))*d().zoom
+ const w=scale*d().w,h=scale*d().h
+ Object.assign(p.style,{width:w+'px',height:h+'px',left:(s.clientWidth-w)/2+d().dx+'px',top:(s.clientHeight-h)/2+d().dy-(compact()&&!landscape?26:0)+'px'})
+ if($('#scale'))$('#scale').textContent=Math.round(scale*100)+'%'
+}
+const tools=[['select','Выбор · V'],['move','Рука · H'],['text','Текст · T'],['shape','Фигура · U'],['image','Изображение']]
+function toolbox(){return tools.map(([k,t])=>ib('tool:'+k,k,t,tool===k?'on':'')).join('')+ib('multi','layers','Множественный выбор',multi?'on':'')+(compact()&&one()?ib('copy','copy','Дублировать','',blocked()):'')}
+function layers(){
+ return '<div class="layers">'+[...items()].reverse().map(o=>'<div class="layer '+(d().sel.includes(o.id)?'selected':'')+'">'+btn('pick:'+o.id,o.type,o.name,'',false,'aria-pressed="'+d().sel.includes(o.id)+'"')+ib('lock:'+o.id,o.lock?'lock':'unlock',(o.lock?'Разблокировать ':'Заблокировать ')+o.name,o.lock?'on':'')+ib('hide:'+o.id,o.hide?'off':'eye',(o.hide?'Показать ':'Скрыть ')+o.name,o.hide?'on':'')+'</div>').join('')+(!items().length?'<p class="sub">Выберите инструмент и нажмите на холст</p>':'')+'</div>'
+}
+function slides(){
+ return '<div class="line"><h3>Холсты · '+d().pages.length+'</h3>'+ib('slideAdd','plus','Дублировать холст')+'</div><div class="slides">'+d().pages.map((_,j)=>'<button data-a="slide:'+j+'" aria-label="Холст '+(j+1)+'" class="'+(j===d().index?'on':'')+'">'+thumb(d(),j)+(j+1)+'</button>').join('')+'</div>'
+}
+function actions(){
+ let o=one()
+ return (o?.type==='text'&&sel().length===1?ib('edit','text','Изменить текст','',blocked()):'')+ib('copy','copy','Дублировать','',blocked())+ib('delete','trash','Удалить','',blocked())+ib('context','more','Действия с выделением')
+}
+function inspector(){
+ const o=one(),n=sel().length
+ if(!n)return '<div class="section"><h2>Холст '+(d().index+1)+'</h2><p>'+d().w+' × '+d().h+' пикс.</p><p class="sub">Выберите слой на холсте или в списке. Двойное нажатие по тексту открывает редактор.</p>'+btn('fit','fit','Вписать в окно','soft')+'</div>'
+ const field=(k,t,l,h)=>'<label>'+t+'<input type="number" step="1" min="'+l+'" max="'+h+'" data-k="'+k+'" value="'+o[k]+'"></label>'
+ const head='<div class="section"><div class="line"><h2 class="ell">'+(n>1?'Выбрано · '+n:esc(o.name))+'</h2></div><div class="row">'+actions()+'</div></div>'
+ if(blocked())return head+'<div class="section">Сначала покажите и разблокируйте выбранные слои.'+btn('layers','layers','К слоям','soft')+'</div>'
+ if(n>1)return head+'<div class="section">Перетащите выбранные объекты вместе или создайте копии.</div>'
+ const colors=['#fff5db','#ffffff','#171c38','#ff714d','#9df3cf','#766bff']
+ return head+'<div class="section"><h3>Положение и размер</h3><div class="pair">'+field('x','X',0,d().w-o.w)+field('y','Y',0,d().h-o.h)+field('w','Ширина',1,d().w-o.x)+field('h','Высота',1,d().h-o.y)+'</div></div>'+
+ (o.type==='text'?'<div class="section"><h3>Текст</h3>'+btn('edit','text',o.text,'soft')+'<div class="pair">'+field('size','Размер',8,500)+'<label>Начертание<select data-k="bold"><option value="0">Обычное</option><option value="1" '+(o.bold?'selected':'')+'>Жирное</option></select></label></div></div>':'')+
+ '<div class="section">'+(o.type==='image'?'<h3>Изображение</h3>'+field('light','Яркость, %',10,200)+btn('replace','image','Сменить пейзаж','soft'):'<div class="line"><h3>Цвет</h3><small>'+o.fill.toUpperCase()+'</small></div><div class="colors">'+colors.map(c=>'<button data-a="color:'+c+'" aria-label="Цвет '+c+'" class="'+(o.fill===c?'on':'')+'"><span class="swatch" style="background:'+c+'"></span></button>').join('')+'</div><label>Другой цвет<input type="color" data-k="fill" value="'+o.fill+'"></label>')+field('opacity','Непрозрачность, %',0,100)+'</div>'
+}
+function gallery(){
+ return docs.map((x,j)=>'<button data-a="open:'+j+'" class="card" data-title="'+esc(x.name.toLowerCase())+'"><span class="preview">'+thumb(x,x.index)+'</span><h2>'+esc(x.name)+'</h2><small>'+x.kind+' · '+x.w+' × '+x.h+' · '+x.pages.length+' шт.</small></button>').join('')
+}
+function render(){
+ if(compact())focusMode=false
+ const stageFocused=document.activeElement===$('#stage'),old=document.activeElement?.dataset.a,scroll=$('#inspector')?.scrollTop||0
+ const root=$('#root'),x=d(),phone=compact()
+ const help=btn('guide','play','Сценарии','soft desk')+ib('guide','help','Сценарии','mini')
+ const brand='<span class="mark">'+icon('layers')+'</span><b class="desk">Карточная</b>'
+ const guideBar=guide?'<div id="guide" class="line"><span>'+guide+'</span>'+ib('stop','x','Убрать подсказку')+'</div>':''
+ if(home){
+ root.innerHTML='<header>'+brand+'<span class="badge">Демо</span><div class="grow"></div>'+help+ib('settings','props','Настройки')+btn('editor','next','В редактор','soft')+'</header>'+guideBar+'<div class="splash"><div class="library"><div class="line"><h1>Библиотека</h1>'+btn('new','plus','Создать','primary')+'</div><p style="margin:12px 0 22px" class="sub">Демонстрационные макеты · после перезагрузки изменения исчезнут</p><input id="filter" style="border:1px solid var(--line);background:var(--bg);padding:12px" type="search" aria-label="Найти документ" placeholder="Поиск по названию"><div class="gallery">'+gallery()+'</div><p id="empty"></p></div></div>'
+ return
+ }
+ const l=!phone&&!focusMode&&left&&(mode==='A'||(mode==='C'&&innerWidth>=980))
+ const r=!phone&&!focusMode&&right&&(mode==='A'||(mode==='C'&&innerWidth>=840))
+ const tablist=tabs.map(j=>btn('open:'+j,null,docs[j].name,j===current?'on':'')+(j===current?ib('untab:'+j,'x','Закрыть вкладку'):'')).join('')
+ const rail=mode==='A'&&!focusMode&&!phone
+ const deskTools=ib('layers','layers','Слои',l?'on':'')+ib('props','props','Свойства',r?'on':'')
+ const undo=ib('undo','undo','Отменить','',!x.undo.length)+ib('redo','redo','Повторить','',!x.redo.length)
+ root.innerHTML='<header>'+ib('home','grid','Библиотека','soft')+
+ '<div class="tabs grow row desk">'+tablist+ib('new','plus','Создать документ')+'</div>'+btn('tabs',null,'Демо · '+x.name+' ▾','grow mini')+
+ '<div class="row desk">'+help+ib('commands','search','Найти команду')+ib('settings','props','Настройки')+'<span class="sep"></span>'+undo+'</div>'+
+ '<button id="status" aria-live="polite" data-a="sync"></button>'+btn('export','export','Экспорт',phone?'primary icon':'primary')+ib('menu','more','Меню','mini')+'</header>'+guideBar+
+ '<div class="work">'+(rail?'<div class="rail">'+toolbox()+'</div>':'')+
+ (l?'<aside><div class="section">'+slides()+'</div><div class="line" style="padding:12px 14px 0"><h3>Слои · '+items().length+'</h3>'+ib('layers','back','Свернуть слои')+'</div><div class="scroll">'+layers()+'</div><div class="grip" data-side="left"></div></aside>':'')+
+ '<div id="stage" tabindex="0" role="region" aria-label="Холст. Для выбора с клавиатуры откройте слои"><div id="paper">'+artwork(x,x.index,true)+frames()+'</div></div>'+
+ (!rail&&!focusMode?'<div class="dock">'+toolbox()+'</div>':'')+
+ (r?'<aside class="props"><div class="line" style="padding:10px 14px;border-bottom:1px solid var(--line)"><h3>Свойства</h3>'+ib('props','next','Свернуть свойства')+'</div><div id="inspector" class="scroll">'+inspector()+'</div><div class="grip" data-side="right"></div></aside>':'')+
+ (!r&&one()&&!phone&&!focusMode?'<div class="row floating">'+actions()+ib('props','props','Свойства')+'</div>':'')+'</div>'+
+ '<footer class="desk">'+btn('settings',null,'Демо · '+mode,'soft')+deskTools+'<span class="sep"></span>'+btn('slides','grid','Холст '+(x.index+1)+' из '+x.pages.length)+'<span class="sub wide">'+x.w+' × '+x.h+'</span><div class="grow"></div><small class="wide">В памяти до перезагрузки</small>'+ib('minus','minus','Уменьшить')+'<button id="scale" data-a="fit" title="Вписать"></button>'+ib('plus','plus','Увеличить')+ib('focus','fit','Свободный холст',focusMode?'on':'')+'</footer>'+
+ '<footer class="mini">'+btn('slides','grid','Холсты')+btn('layers','layers','Слои')+btn('props','props','Свойства')+undo+btn('context','more','Ещё')+'</footer>'
+ fit();syncStatus()
+ if($('#inspector'))$('#inspector').scrollTop=scroll
+ if(stageFocused)$('#stage').focus({preventScroll:true})
+ if(old)$$('#root [data-a]').find(n=>n.dataset.a===old)?.focus({preventScroll:true})
+ $('.tabs .on')?.scrollIntoView({block:'nearest',inline:'nearest'})
+}
+
+const modal=$('#modal'),body=$('#body')
+let pendingText,returnStage=false
+function close(){
+ if(pendingText){Object.assign(d(),pendingText);pendingText=null;render()}
+ modal.close();panel='';body.replaceChildren()
+ if(returnStage){$('#stage')?.focus();returnStage=false}
+ else if(trigger)$$('#root [data-a]').find(n=>n.dataset.a===trigger)?.focus({preventScroll:true})
+}
+function show(id,title,content){
+ if(!modal.open){trigger=document.activeElement?.dataset.a;returnStage=document.activeElement===$('#stage')}
+ panel=id;$('#heading').textContent=title;body.innerHTML=content
+ modal.classList.remove('tall');modal.showModal();modal.scrollTop=0
+ ;(body.querySelector('#name,#cmd,textarea')||$('#close')).focus()
+}
+$('#close').onclick=close
+$('#height').onclick=()=>modal.classList.toggle('tall')
+modal.oncancel=e=>{e.preventDefault();close()}
+const scenarios=[
+ 'Выберите заголовок, нажмите дважды, измените слово. Отмените и верните правку.',
+ 'Откройте слои. Заблокируйте пейзаж, спрячьте подпись и верните её. Смените холст.',
+ 'Откройте статус сохранения, вызовите конфликт и сохраните обе версии. Найдите копию в библиотеке.',
+ 'Откройте настройки. Сравните A, B и C на одном макете. Переключите тему.',
+ 'Создайте документ. Выберите фигуру, коснитесь холста. Потяните угол. Откройте экспорт.'
+]
+function openPanel(a){
+ const x=d(),o=one()
+ switch(a){
+ case 'menu':return show(a,'Мастерская · Демо',btn('new','plus','Создать документ')+btn('guide','play','Сценарии')+btn('commands','search','Найти команду')+btn('settings','props','Настройки')+btn('sync','save',x.status)+btn('fit','fit','Вписать')+'<small>Изменения живут до перезагрузки страницы.</small>')
+ case 'guide':return show(a,'Что попробовать','<p>Это автономный прототип. Все изменения остаются в памяти вкладки до перезагрузки. Сеть и выгрузка файлов имитируются.</p>'+scenarios.map((v,i)=>btn('run:'+i,'play',v,'soft guide')).join(''))
+ case 'tabs':return show(a,'Открытые документы',tabs.map(j=>'<div class="line">'+btn('open:'+j,'layers',docs[j].name,current===j?'grow on':'grow')+ib('untab:'+j,'x','Закрыть вкладку')+'</div>').join('')+btn('new','plus','Создать документ','soft'))
+ case 'new':return show(a,'Новый документ','<label>Название<input id="name" maxlength="60" value="Новая карточка"></label><label>Тип<select id="kind"><option>Карточка</option><option>Шаблон</option></select></label><div class="pair"><label>Ширина<input id="w" type="number" min="100" max="5000" value="1080"></label><label>Высота<input id="h" type="number" min="100" max="5000" value="1350"></label></div><small>От 100 до 5000 пикселей</small>'+btn('create','plus','Создать','primary'))
+ case 'slides':return show(a,'Серия',slides()+btn('slideBlank','plus','Добавить пустой холст','soft'))
+ case 'layers':return show(a,'Слои',btn('multi','layers',multi?'Завершить выбор':'Выбрать несколько',multi?'on':'soft')+layers()+btn('props','props','Свойства выделения','soft'))
+ case 'props':return show(a,'Свойства',inspector())
+ case 'edit':if(o?.type==='text'&&!blocked()&&sel().length===1){
+ show(a,'Изменить текст','<label>Содержимое<textarea id="draft" rows="4">'+esc(o.text)+'</textarea></label><small>Ctrl + Enter применит правку. Esc отменит ввод.</small><div class="pair">'+btn('close',null,'Отмена','soft')+btn('apply',null,'Готово','primary')+'</div>');$('#draft').select()
+ }return
+ case 'context':return show(a,'Действия',o?'<p>'+esc(o.name)+' · выбрано '+sel().length+'</p>'+(o.type==='text'&&sel().length===1?btn('edit','text','Изменить текст','',blocked()):'')+btn('copy','copy','Дублировать','',blocked())+btn('props','props','Свойства')+btn('layers','layers','Выбрать другой слой')+btn('delete','trash','Удалить','warn',blocked()):btn('layers','layers','Выбрать слой')+btn('plus','plus','Увеличить')+btn('minus','minus','Уменьшить')+btn('fit','fit','Вписать'))
+ case 'settings':return show(a,'Настройки прототипа','<h3>Рабочее пространство</h3>'+['A · Постоянные панели','B · Свободный холст','C · Адаптивное'].map(t=>btn('mode:'+t[0],'grid',t,mode===t[0]?'on':'soft')).join('')+'<small>На телефоне у трёх концепций общая сенсорная панель. Сравните компоновку на широком экране.</small>'+btn('theme','props',document.body.classList.contains('dark')?'Светлая тема':'Тёмная тема','soft')+btn('guide','play','Сценарии')+'<small>Демо · без записи на диск. После обновления правки исчезнут.</small>')
+ case 'commands':return show(a,'Команды','<input type="search" id="cmd" aria-label="Поиск команды" placeholder="Например, дублировать">'+[['layers','Слои'],['props','Свойства'],['copy','Дублировать'],['delete','Удалить'],['fit','Вписать холст'],...(!compact()?[['focus','Свободный холст']]:[]),['slides','Холсты'],['new','Создать'],['sync','Сохранение'],['export','Экспорт'],['settings','Настройки']].map(([a,t])=>btn(a,null,t,'soft',['copy','delete'].includes(a)&&blocked())).join(''))
+ case 'export':return show(a,'Экспорт PNG · Демо','<p>Отметьте холсты для проверки состава. Файлы не создаются.</p>'+x.pages.map((_,j)=>'<label class="row"><input style="width:22px;height:22px;margin:0" type="checkbox" '+(j===x.index?'checked':'')+'>'+thumb(x,j)+' Холст '+(j+1)+'</label>').join('')+btn('all',null,'Выбрать все','soft')+btn('simulate','export','Проверить экспорт','primary'))
+ case 'sync':return show(a,'Сохранение · Демо','<p>'+esc(x.name)+' · '+x.status+'</p><small>Локальная запись и Drive смоделированы. В этом файле данные живут только в памяти.</small>'+(x.status==='Конфликт'?'<p>На другом устройстве изменили название. Ваша версия «'+esc(x.name)+'», в облаке «'+esc(x.name)+' · Вечер». Обе версии пока доступны.</p>'+btn('both','copy','Сохранить обе версии','primary')+btn('close',null,'Решить позже','soft'):btn('conflict','warn','Смоделировать конфликт','soft')+btn('offline','save',x.status.includes('очереди')?'Вернуть сеть':'Отключить сеть','soft')))
+ }
+}
+function select(id,toggle=false){
+ let list=d().sel
+ d().sel=toggle||multi?(list.includes(id)?list.filter(v=>v!==id):[...list,id]):[id]
+}
+function reset(){Object.assign(d(),{zoom:1,dx:0,dy:0});fit()}
+function openDoc(j){
+ lastTap=null
+ current=j;if(!tabs.includes(j))tabs.push(j)
+ tool='select';multi=false;home=false;render()
+}
+function run(action){
+ lastTap=null
+ const [a,v]=action.split(':'),j=+v,x=d(),o=one(),prev=panel
+ if(a==='all'){$$('#body input').forEach(n=>n.checked=true);return}
+ if(a==='simulate'){
+ let n=$$('#body input:checked').length
+ if(!n){$('#body p').textContent='Выберите минимум один холст. Файлы не создаются.';return}
+ close();notice('Проверено холстов — '+n+'. Демо без файла');return
+ }
+ if(a==='create'){
+ $('#w').required=$('#h').required=true
+ if(!$('#name').value.trim()){$('#name').value='Без названия'}
+ if(!$('#w').reportValidity()||!$('#h').reportValidity())return
+ docs.push(doc($('#name').value.trim(),[[]],+$('#w').value,+$('#h').value,$('#kind').value));close();openDoc(docs.length-1);return
+ }
+ if(a==='apply'){const value=$('#draft').value;if(pendingText){o.text=value;record(pendingText);pendingText=null;render();close()}else{close();if(o.text!==value)change(()=>o.text=value)}$('#stage')?.focus();return}
+ if(['menu','guide','tabs','new','slides','settings','commands','context','sync','edit','export'].includes(a))return openPanel(a)
+ if(a==='props'||a==='layers'){
+ if(compact()||mode==='B'||focusMode||prev||(mode==='C'&&innerWidth<(a==='props'?840:980)))return openPanel(a)
+ if(a==='props')right=!right;else left=!left
+ }
+ const wasTall=modal.classList.contains('tall'),oldTop=modal.scrollTop
+ if(prev)close()
+ function restorePanel(){
+ openPanel(prev);modal.classList.toggle('tall',wasTall)
+ $$('#body [data-a]').find(n=>n.dataset.a===action)?.focus({preventScroll:true})
+ modal.scrollTop=oldTop
+ }
+ const refresh=()=>{render();if(['props','layers'].includes(prev))restorePanel()}
+ switch(a){
+ case 'close':return
+ case 'home':home=true;break
+ case 'editor':return openDoc(current)
+ case 'untab':{
+ const slot=tabs.indexOf(j)
+ if(slot<0)return
+ tabs.splice(slot,1)
+ if(current===j){if(tabs.length)current=tabs[Math.max(0,slot-1)];else home=true}
+ notice('Документ остался в библиотеке демо');break
+ }
+ case 'open':if(home&&docs[j].kind==='Шаблон')return show('template','Шаблон «'+docs[j].name+'»',btn('fork:'+j,'copy','Создать карточку','primary')+btn('original:'+j,'text','Изменить шаблон','soft'))
+ return openDoc(j)
+ case 'original':return openDoc(j)
+ case 'fork':{const t=docs[j];docs.push(doc(t.name+' · карточка',structuredClone(t.pages),t.w,t.h));return openDoc(docs.length-1)}
+ case 'run':guide=scenarios[j];return openDoc(0)
+ case 'stop':guide='';break
+ case 'mode':mode=v;left=right=true;focusMode=false;break
+ case 'theme':document.body.classList.toggle('dark');break
+ case 'focus':if(compact()){reset();notice('Холст вписан в окно');return}focusMode=!focusMode;break
+ case 'undo':return historyStep(false)
+ case 'redo':return historyStep(true)
+ case 'fit':return reset()
+ case 'plus':case 'minus':x.zoom=clamp(x.zoom*(a==='plus'?1.2:1/1.2),.2,6);fit();return
+ case 'tool':tool=v;multi=false;break
+ case 'multi':multi=!multi;refresh();return
+ case 'pick':select(j);tool='select';refresh();return
+ case 'hide':case 'lock':{
+ let row=items().find(i=>i.id===j);change(()=>row[a]=!row[a]);if(prev==='layers')restorePanel();return}
+ case 'copy':if(!blocked())change(()=>{
+ let copies=sel().map(i=>({...i,id:++uid,x:Math.min(i.x+22,x.w-i.w),y:Math.min(i.y+22,x.h-i.h),name:i.name+' · копия'}))
+ items().push(...copies);x.sel=copies.map(i=>i.id)
+ });return
+ case 'delete':if(!blocked())change(()=>{x.pages[x.index]=items().filter(i=>!x.sel.includes(i.id));x.sel=[]});return
+ case 'color':case 'replace':if(!blocked()){change(()=>{if(a==='color')o.fill=v;else o.pic=(o.pic+1)%3});if(prev==='props')restorePanel()}return
+ case 'slide':x.index=j;x.sel=[];reset();break
+ case 'slideAdd':case 'slideBlank':return change(()=>{x.pages.push(a==='slideAdd'?items().map(i=>({...i,id:++uid})):[]);x.index=x.pages.length-1;x.sel=[];reset()})
+ case 'offline':x.status=x.status.includes('очереди')?'На устройстве':'Локально · в очереди';break
+ case 'conflict':x.status='Конфликт';syncStatus();return openPanel('sync')
+ case 'both':docs.push(doc(x.name+' · Вечер',structuredClone(x.pages),x.w,x.h,x.kind));x.status='На устройстве';notice('Версии доступны в библиотеке');break
+ }
+ render()
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)run(b.dataset.a)})
+document.addEventListener('input',e=>{
+ if(e.target.matches('#cmd,#filter')){
+ const q=e.target.value.toLowerCase().trim()
+ const list=$$(e.target.id==='cmd'?'#body button':'.card')
+ for(const n of list)n.style.display=(n.dataset.title||n.textContent.toLowerCase()).includes(q)?'':'none'
+ if($('#empty'))$('#empty').textContent=list.some(n=>!n.style.display)?'':'Совпадений нет'
+ }
+})
+document.addEventListener('change',e=>{
+ const f=e.target,k=f.dataset.k,o=one()
+ if(!k||!o||blocked())return
+ const value=k==='bold'?!!+f.value:k==='fill'?f.value:clamp(Math.round(+f.value),+f.min,+f.max)
+ if(f.value===''||o[k]===value){if(k!=='bold')f.value=String(o[k]);return}
+ const before=snapshot();o[k]=value;record(before)
+ if(k!=='bold')f.value=String(value)
+ $('#paper').innerHTML=artwork(d(),d().index,true)+frames()
+ $$('.slides').forEach(n=>n.parentElement.innerHTML=slides())
+ if(k==='fill')$$('.section .line small').forEach(n=>n.textContent=value.toUpperCase())
+ $$('[data-a=undo]').forEach(n=>n.disabled=false)
+ $$('[data-a=redo]').forEach(n=>n.disabled=true)
+ for(const n of $$('[data-k]')){
+ const max={x:d().w-o.w,y:d().h-o.h,w:d().w-o.x,h:d().h-o.y}[n.dataset.k]
+ if(max!==undefined)n.max=max
+ }
+ syncStatus()
+})
+document.addEventListener('keydown',e=>{
+ if(e.isComposing)return
+ const mod=e.ctrlKey||e.metaKey
+ if(mod&&e.key==='Enter'&&panel==='edit'){e.preventDefault();run('apply');return}
+ if(home||panel||e.target.closest('input,textarea,select,[contenteditable]')||drag)return
+ const key=e.code
+ if(key==='Space'&&!e.target.closest('button')){space=true;e.preventDefault();return}
+ if(e.target.closest('button')&&['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Enter','Space'].includes(key))return
+ const a=mod?{KeyD:'copy',KeyZ:e.shiftKey?'redo':'undo',KeyY:'redo'}[key]:{KeyT:'tool:text',KeyV:'tool:select',KeyH:'tool:move',KeyU:'tool:shape',Delete:'delete',Backspace:'delete',Slash:'commands',Escape:focusMode?'focus':'tool:select'}[key]
+ if(a){e.preventDefault();if(!e.repeat)run(a);return}
+ if(!blocked()&&key.startsWith('Arrow')){
+ e.preventDefault();let step=e.shiftKey?10:1
+ change(()=>sel().forEach(i=>{i.x=clamp(i.x+step*((key==='ArrowRight')-(key==='ArrowLeft')),0,d().w-i.w);i.y=clamp(i.y+step*((key==='ArrowDown')-(key==='ArrowUp')),0,d().h-i.h)}))
+ }
+})
+window.addEventListener('keyup',e=>{if(e.code==='Space')space=false})
+
+const fingers=new Map()
+let hold,lastTap
+const center=key=>[...fingers.values()].reduce((s,p)=>s+p[key],0)/fingers.size
+const distance=()=>{let [a,b]=[...fingers.values()];return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
+function cancel(){
+ clearTimeout(hold);fingers.clear()
+ if(drag?.before)Object.assign(d(),drag.before)
+ drag=null;space=false;render()
+}
+document.addEventListener('pointerdown',e=>{
+ if(e.button!==0||panel||home)return
+ if(e.target.dataset.side){drag={side:e.target.dataset.side,x:e.clientX,w:e.target.parentElement.offsetWidth};return}
+ const s=e.target.closest('#stage')
+ if(!s)return
+ e.preventDefault();s.focus({preventScroll:true});s.setPointerCapture(e.pointerId)
+ fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+ if(fingers.size>1){
+ clearTimeout(hold)
+ if(drag?.before){Object.assign(d(),drag.before);$('#paper').innerHTML=artwork(d(),d().index,true)+frames()}
+ drag={pinch:true,cx:center('x'),cy:center('y'),dx:drag?.dx??d().dx,dy:drag?.dy??d().dy,distance:distance(),zoom:d().zoom};return
+ }
+ let id=+(e.target.closest('[data-o]')?.dataset.o||0)
+ const resize=e.target.classList.contains('handle')
+ if(resize)id=one().id
+ const box=$('#paper').getBoundingClientRect()
+ const before=snapshot()
+ if(!['move','select'].includes(tool)&&!e.target.closest('#paper')){fingers.clear();notice('Нажмите внутри холста');return}
+ let pan=space||tool==='move'||(!id&&tool==='select')
+ const toggle=multi||e.shiftKey
+ if(!pan&&tool==='select'&&!resize&&!d().sel.includes(id))select(id,e.shiftKey)
+ drag={id,resize,pan,toggle,dx:d().dx,dy:d().dy,x:e.clientX,y:e.clientY,before,box}
+ if(e.pointerType==='touch'&&tool==='select'&&id&&!resize)hold=setTimeout(()=>{if(!drag||drag.moved)return;drag=null;fingers.clear();render();openPanel('context')},520)
+})
+document.addEventListener('pointermove',e=>{
+ if(!drag)return
+ const g=drag,dx=e.clientX-g.x,dy=e.clientY-g.y
+ if(g.side){
+ let w=clamp(g.w+(g.side==='right'?-dx:dx),196,Math.min(390,innerWidth*.32))
+ document.documentElement.style.setProperty('--'+g.side,w+'px');fit();return
+ }
+ if(!fingers.has(e.pointerId))return
+ fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+ if(g.pinch){if(fingers.size===2){d().dx=g.dx+center('x')-g.cx;d().dy=g.dy+center('y')-g.cy;d().zoom=clamp(g.zoom*distance()/g.distance,.2,6);fit()}return}
+ if(!g.moved&&Math.hypot(dx,dy)<5)return
+ g.moved=true;clearTimeout(hold)
+ if(g.pan){d().dx=g.dx+dx;d().dy=g.dy+dy;fit();return}
+ if(tool!=='select'||blocked())return
+ let k=d().w/g.box.width
+ for(const o of sel()){
+ const old=g.before.pages[d().index].find(i=>i.id===o.id)
+ if(g.resize){o.w=clamp(Math.round(old.w+k*dx),12,d().w-o.x);o.h=clamp(Math.round(old.h+k*dy),12,d().h-o.y)}
+ else{o.x=clamp(Math.round(old.x+k*dx),0,d().w-o.w);o.y=clamp(Math.round(old.y+k*dy),0,d().h-o.h)}
+ const el=$('[data-o="'+o.id+'"]')
+ for(const [p,v] of Object.entries({left:o.x/d().w,top:o.y/d().h,width:o.w/d().w,height:o.h/d().h}))el.style[p]=100*v+'%'
+ }
+ $$('.frame').forEach(n=>n.remove());$('#paper').insertAdjacentHTML('beforeend',frames())
+})
+document.addEventListener('pointerup',e=>{
+ if(!drag)return
+ const g=drag
+ if(g.side){drag=null;return}
+ if(!fingers.delete(e.pointerId))return
+ clearTimeout(hold)
+ if(fingers.size)return
+ drag=null
+ if(g.pinch){lastTap=null;return}
+ if(!g.pan&&tool!=='select'){
+ const x=d(),w=Math.round(x.w*(tool==='text'?.65:.3)),h=Math.round(x.h*(tool==='text'?.15:.25))
+ const o=layer(tool,tool==='shape'?'Фигура':tool==='text'?'Текст':'Пейзаж',clamp(Math.round((g.x-g.box.x)*x.w/g.box.width-w/2),0,x.w-w),clamp(Math.round((g.y-g.box.y)*x.h/g.box.height-h/2),0,x.h-h),w,h,'#5544dd',tool==='image'?{pic:1,light:100}:tool==='text'?{text:'Текст',size:Math.round(w/5)}:{})
+ tool='select';const add=()=>{items().push(o);x.sel=[o.id]};if(o.type==='text'){pendingText=snapshot();add();render();openPanel('edit')}else change(add);return
+ }
+ if(g.moved&&!g.pan&&!blocked()&&JSON.stringify(snapshot())!==JSON.stringify(g.before))record(g.before)
+ if(!g.moved&&g.pan&&tool==='select'&&!space)d().sel=[]
+ if(!g.moved&&!g.pan&&g.toggle&&g.before.sel.includes(g.id))select(g.id,true)
+ const now=e.timeStamp
+ const edit=!g.pan&&!g.moved&&!multi&&!g.resize&&g.id===lastTap?.id&&now-lastTap.time<480&&one()?.type==='text'
+ lastTap=g.moved||edit?null:{id:g.id,time:now}
+ render()
+ if(edit)openPanel('edit')
+})
+document.addEventListener('contextmenu',e=>{
+ if(!e.target.closest('#stage'))return
+ e.preventDefault();const node=e.target.closest('[data-o]')
+ if(node&&!d().sel.includes(+node.dataset.o))d().sel=[+node.dataset.o]
+ render();openPanel('context')
+})
+document.addEventListener('pointercancel',()=>{if(drag)cancel()})
+window.addEventListener('blur',()=>{if(drag)cancel();space=false})
+window.addEventListener('resize',()=>{if(home)return;if(innerWidth<1100)for(const side of ['left','right'])document.documentElement.style.removeProperty('--'+side);if(drag)cancel();else render()})
+render()
+</script></body></html>

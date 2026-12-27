@@ -1,0 +1,137 @@
+{
+  "dialog": {
+    "name": "Новый холст",
+    "title": "Новый холст",
+    "focus": "createTemplateBtn"
+  },
+  "shiftTab": {
+    "id": "",
+    "inside": false
+  },
+  "contrast": [
+    {
+      "s": "#saveStatus",
+      "color": "rgb(204, 203, 212)",
+      "backgrounds": [
+        "rgba(0, 0, 0, 0)",
+        "rgb(53, 54, 58)"
+      ],
+      "size": "11px",
+      "box": [
+        165.765625,
+        15.390625
+      ]
+    },
+    {
+      "s": "#sizeLabel",
+      "color": "rgb(204, 203, 212)",
+      "backgrounds": [
+        "rgba(0, 0, 0, 0)",
+        "rgb(53, 54, 58)"
+      ],
+      "size": "11px",
+      "box": [
+        65,
+        15.390625
+      ]
+    },
+    {
+      "s": "#zoomLabel",
+      "color": "rgb(245, 245, 252)",
+      "backgrounds": [
+        "rgb(71, 71, 81)"
+      ],
+      "size": "12px",
+      "box": [
+        51.40625,
+        28.796875
+      ]
+    },
+    {
+      "s": "#documentTabsHome",
+      "color": "rgb(170, 164, 186)",
+      "backgrounds": [
+        "rgba(0, 0, 0, 0)",
+        "rgb(23, 23, 29)"
+      ],
+      "size": "12px",
+      "box": [
+        119,
+        38
+      ]
+    },
+    {
+      "s": "#exportBtn",
+      "color": "rgb(228, 228, 237)",
+      "backgrounds": [
+        "rgb(56, 56, 62)"
+      ],
+      "size": "12px",
+      "box": [
+        70.25,
+        46
+      ]
+    },
+    {
+      "s": "#fitBtn",
+      "color": "rgb(236, 235, 242)",
+      "backgrounds": [
+        "rgb(70, 70, 78)"
+      ],
+      "size": "17px",
+      "box": [
+        28,
+        23
+      ]
+    },
+    {
+      "s": "#newPaintLayerBtn",
+      "color": "rgb(236, 227, 255)",
+      "backgrounds": [
+        "rgb(57, 51, 65)"
+      ],
+      "size": "11px",
+      "box": [
+        99.625,
+        23
+      ]
+    }
+  ],
+  "failure": "Ошибка сохранения · не закрывай приложение",
+  "guard": false,
+  "visible": 1,
+  "persisted": 0,
+  "exchange": "Экспорт в Figma\n×\nИмпорт · 1080 × 1350\nСведения · «Фото · sample.png» (фото). Изображение WebP преобразовано в PNG.\nПодробности проверки (1)\n\nИмпорт.kartofx · 2,2 КиБ · Готово к скачиванию.\n\nОтмена\nСкачать .kartofx",
+  "plugin": [
+    {
+      "buttons": [
+        "batch-toggle",
+        "tools-toggle",
+        "apply",
+        "export",
+        "png",
+        "resize-grip"
+      ],
+      "width": 480
+    },
+    {
+      "buttons": [
+        "batch-toggle",
+        "tools-toggle",
+        "batch-run",
+        "resize-grip"
+      ],
+      "width": 480
+    },
+    {
+      "buttons": [
+        "batch-toggle",
+        "tools-toggle",
+        "copy-sha",
+        "copy-build",
+        "resize-grip"
+      ],
+      "width": 480
+    }
+  ]
+}

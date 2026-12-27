@@ -1,0 +1,7140 @@
+{
+  "integrations/figma/src/batch-ui.ts": {
+    "@change": [
+      699,
+      704,
+      705,
+      711
+    ],
+    "@click": [
+      712,
+      713,
+      721,
+      734
+    ],
+    "data-error": [
+      211,
+      219,
+      226
+    ]
+  },
+  "integrations/figma/src/ui.html": {
+    "#accept": [
+      119
+    ],
+    "#apply": [
+      122
+    ],
+    "#batch-accept-warnings": [
+      173
+    ],
+    "#batch-bind-confirm": [
+      155
+    ],
+    "#batch-bind-row": [
+      155
+    ],
+    "#batch-binding-warning": [
+      154
+    ],
+    "#batch-cancel-btn": [
+      178
+    ],
+    "#batch-copy-report": [
+      184
+    ],
+    "#batch-doc-list": [
+      174
+    ],
+    "#batch-download-report": [
+      185
+    ],
+    "#batch-file": [
+      147
+    ],
+    "#batch-grouping": [
+      158
+    ],
+    "#batch-panel": [
+      142
+    ],
+    "#batch-picked-name": [
+      148
+    ],
+    "#batch-picker": [
+      146
+    ],
+    "#batch-plan-info": [
+      153
+    ],
+    "#batch-policy": [
+      166
+    ],
+    "#batch-preview-box": [
+      150
+    ],
+    "#batch-project-info": [
+      151
+    ],
+    "#batch-report-status": [
+      187
+    ],
+    "#batch-report-text": [
+      182
+    ],
+    "#batch-run": [
+      177
+    ],
+    "#batch-stats-info": [
+      152
+    ],
+    "#batch-stop-on-error": [
+      172
+    ],
+    "#batch-summary-box": [
+      180
+    ],
+    "#batch-summary-text": [
+      181
+    ],
+    "#batch-title": [
+      144
+    ],
+    "#batch-toggle": [
+      99
+    ],
+    "#build-details": [
+      200
+    ],
+    "#build-info": [
+      194
+    ],
+    "#build-message": [
+      199
+    ],
+    "#cancel": [
+      241
+    ],
+    "#canvases": [
+      117
+    ],
+    "#chunk": [
+      219
+    ],
+    "#consent": [
+      119
+    ],
+    "#copy-build": [
+      197
+    ],
+    "#copy-sha": [
+      196
+    ],
+    "#dev": [
+      204
+    ],
+    "#diagnostics": [
+      201
+    ],
+    "#download": [
+      138
+    ],
+    "#export": [
+      136
+    ],
+    "#export-consent": [
+      134
+    ],
+    "#export-diagnostics": [
+      133
+    ],
+    "#export-panel": [
+      124
+    ],
+    "#export-title": [
+      125
+    ],
+    "#exportChoices": [
+      127
+    ],
+    "#exportFrame": [
+      129
+    ],
+    "#exportFrameField": [
+      129
+    ],
+    "#exportFrames": [
+      132
+    ],
+    "#exportMode": [
+      128
+    ],
+    "#exportSelectionHelp": [
+      126
+    ],
+    "#exportSeriesField": [
+      130
+    ],
+    "#exportSeriesName": [
+      130
+    ],
+    "#fault": [
+      207
+    ],
+    "#file": [
+      112
+    ],
+    "#fonts": [
+      118
+    ],
+    "#import-diagnostics": [
+      121
+    ],
+    "#import-panel": [
+      109
+    ],
+    "#import-title": [
+      110
+    ],
+    "#inspect": [
+      224
+    ],
+    "#inventory": [
+      116
+    ],
+    "#performance-mode": [
+      227
+    ],
+    "#picked-name": [
+      113
+    ],
+    "#picker": [
+      111
+    ],
+    "#png": [
+      137
+    ],
+    "#probe": [
+      222
+    ],
+    "#progress": [
+      240
+    ],
+    "#report": [
+      225
+    ],
+    "#resize-grip": [
+      243
+    ],
+    "#review": [
+      115
+    ],
+    "#sha-benchmark": [
+      231
+    ],
+    "#sha-copy": [
+      234
+    ],
+    "#sha-report": [
+      233
+    ],
+    "#size": [
+      214
+    ],
+    "#status": [
+      239
+    ],
+    "#tools-panel": [
+      191
+    ],
+    "#tools-title": [
+      193
+    ],
+    "#tools-toggle": [
+      100
+    ],
+    "#window-preset": [
+      101
+    ],
+    "#workspace": [
+      108
+    ],
+    "data-error": [
+      72,
+      91
+    ],
+    "data-resizing": [
+      42
+    ]
+  },
+  "integrations/figma/src/ui.ts": {
+    "@change": [
+      92,
+      392,
+      463,
+      882,
+      938,
+      947
+    ],
+    "@click": [
+      25,
+      72,
+      73,
+      74,
+      948,
+      958,
+      970,
+      971,
+      972,
+      987,
+      995,
+      1007,
+      1060
+    ],
+    "@dragleave": [
+      901
+    ],
+    "@dragover": [
+      889
+    ],
+    "@drop": [
+      907
+    ],
+    "@input": [
+      460
+    ],
+    "@message": [
+      869
+    ],
+    "@onclick": [
+      360
+    ],
+    "data-error": [
+      259
+    ]
+  },
+  "integrations/figma/src/window-resize-ui.ts": {
+    "@blur": [
+      86
+    ],
+    "@keydown": [
+      88
+    ],
+    "@lostpointercapture": [
+      79
+    ],
+    "@pointercancel": [
+      76
+    ],
+    "@pointerdown": [
+      61
+    ],
+    "@pointermove": [
+      68
+    ],
+    "@pointerup": [
+      69
+    ],
+    "@visibilitychange": [
+      87
+    ],
+    "data-resizing": [
+      56,
+      65
+    ]
+  },
+  "src/backup/cloud-ui.mjs": {
+    "#cloudArchive": [
+      12
+    ],
+    "#cloudBackupTitle": [
+      10
+    ],
+    "#cloudCancel": [
+      13
+    ],
+    "#cloudConnectionHint": [
+      11
+    ],
+    "#cloudFinish": [
+      13
+    ],
+    "#cloudRecipients": [
+      11
+    ],
+    "#cloudResultRows": [
+      12
+    ],
+    "#cloudResults": [
+      12
+    ],
+    "#cloudSave": [
+      13
+    ],
+    "#cloudSelection": [
+      11
+    ],
+    "#cloudStart": [
+      13
+    ],
+    "#cloudStatus": [
+      14
+    ],
+    "@close": [
+      93
+    ],
+    "@onclick": [
+      54,
+      65,
+      88,
+      92
+    ],
+    "@pagehide": [
+      94
+    ],
+    "data-backup-close": [
+      10
+    ]
+  },
+  "src/backup/dialog.mjs": {
+    "@cancel": [
+      30
+    ],
+    "@click": [
+      29
+    ],
+    "@close": [
+      31
+    ],
+    "@keydown": [
+      52
+    ],
+    "@onclick": [
+      51,
+      87
+    ],
+    "data-backup-close": [
+      29
+    ],
+    "data-backup-panel": [
+      47,
+      61
+    ],
+    "data-backup-tab": [
+      40
+    ],
+    "data-card": [
+      4,
+      26
+    ],
+    "data-grid": [
+      13
+    ],
+    "data-icon": [
+      6,
+      8,
+      9
+    ],
+    "dataset.backupPanel": [
+      47
+    ],
+    "dataset.backupTab": [
+      43,
+      51,
+      59,
+      61,
+      65
+    ]
+  },
+  "src/backup/ui.mjs": {
+    "#zipBody": [
+      11
+    ],
+    "#zipCancel": [
+      11
+    ],
+    "#zipConfirm": [
+      11
+    ],
+    "#zipCreate": [
+      11
+    ],
+    "#zipRestore": [
+      11
+    ],
+    "#zipStatus": [
+      11
+    ],
+    "#zipTitle": [
+      11
+    ],
+    "@abort": [
+      163
+    ],
+    "@keydown": [
+      66,
+      107
+    ],
+    "@onchange": [
+      27,
+      39,
+      61,
+      140,
+      165,
+      375,
+      405
+    ],
+    "@onclick": [
+      32,
+      35,
+      104,
+      143,
+      154,
+      310,
+      315,
+      346,
+      359,
+      412
+    ],
+    "data-backup-close": [
+      11,
+      72,
+      102
+    ],
+    "data-footnote": [
+      137,
+      178,
+      260,
+      265,
+      337
+    ],
+    "data-selective-option=includeCards": [
+      272
+    ],
+    "data-selective-option=includeMarkers": [
+      275
+    ],
+    "data-selective-option=includeShapeCatalog": [
+      276
+    ],
+    "data-selective-option=includeTemplates": [
+      271
+    ],
+    "data-selective-project": [
+      270,
+      312,
+      317
+    ],
+    "data-zip-extra-action": [
+      28,
+      38,
+      57,
+      104
+    ],
+    "data-zip-project": [
+      139,
+      416
+    ],
+    "dataset.selectiveOption": [
+      224,
+      257
+    ],
+    "dataset.selectiveProject": [
+      203,
+      270
+    ],
+    "dataset.zipExtraAction": [
+      334
+    ],
+    "dataset.zipProject": [
+      131,
+      416
+    ]
+  },
+  "src/cloud/google-drive/accounts.mjs": {
+    "@abort": [
+      472
+    ]
+  },
+  "src/cloud/google-drive/backup-preflight.mjs": {
+    "#preflightCancel": [
+      1152
+    ],
+    "#preflightCrossAccount": [
+      1143
+    ],
+    "#preflightCrossConsent": [
+      1146
+    ],
+    "#preflightCrossText": [
+      1144
+    ],
+    "#preflightDownload": [
+      1154
+    ],
+    "#preflightExclusions": [
+      1138
+    ],
+    "#preflightFailureList": [
+      1141
+    ],
+    "#preflightFailures": [
+      1139
+    ],
+    "#preflightHistoryNote": [
+      1137
+    ],
+    "#preflightLead": [
+      1136
+    ],
+    "#preflightPartial": [
+      1153
+    ],
+    "#preflightTitle": [
+      1132
+    ],
+    "@cancel": [
+      1267
+    ],
+    "@close": [
+      1268
+    ],
+    "@keydown": [
+      1269
+    ],
+    "@onchange": [
+      1233
+    ],
+    "@onclick": [
+      1253,
+      1270,
+      1271,
+      1272,
+      1276
+    ],
+    "data-backup-close": [
+      1133,
+      1238
+    ],
+    "data-footnote": [
+      1137
+    ]
+  },
+  "src/cloud/google-drive/batch-actions.mjs": {
+    "@click": [
+      163
+    ],
+    "@dblclick": [
+      170
+    ],
+    "@keydown": [
+      173
+    ],
+    "@onclick": [
+      65
+    ],
+    "@oninput": [
+      442
+    ],
+    "@onkeydown": [
+      127
+    ],
+    "dataset.key": [
+      106,
+      107,
+      138,
+      168
+    ]
+  },
+  "src/cloud/google-drive/conflict-ui.mjs": {
+    "@cancel": [
+      42
+    ],
+    "@close": [
+      36
+    ],
+    "@onclick": [
+      74,
+      126,
+      151,
+      291,
+      327,
+      328,
+      352,
+      359,
+      379,
+      426,
+      434,
+      435
+    ],
+    "@onkeydown": [
+      364
+    ],
+    "dataset.versionId": [
+      249,
+      289
+    ]
+  },
+  "src/cloud/google-drive/editor-session.mjs": {
+    "@keydown": [
+      169
+    ],
+    "@onclick": [
+      101,
+      129,
+      135,
+      138,
+      142,
+      150,
+      162,
+      183,
+      204,
+      212,
+      213
+    ],
+    "@pointerdown": [
+      166
+    ],
+    "dataset.tone": [
+      261,
+      492
+    ]
+  },
+  "src/cloud/google-drive/gis.mjs": {
+    "@abort": [
+      70
+    ]
+  },
+  "src/cloud/google-drive/history-ui.mjs": {
+    "@abort": [
+      137
+    ],
+    "@cancel": [
+      41
+    ],
+    "@close": [
+      35
+    ],
+    "@onclick": [
+      114,
+      362,
+      381,
+      399,
+      423,
+      453,
+      480,
+      484,
+      501,
+      508,
+      535,
+      542,
+      583,
+      593,
+      620,
+      625,
+      630,
+      640,
+      667,
+      720,
+      748,
+      795,
+      800,
+      803,
+      809,
+      815,
+      902,
+      905,
+      919
+    ],
+    "@onkeydown": [
+      48,
+      728
+    ],
+    "data-revision-id": [
+      736
+    ],
+    "dataset.revisionId": [
+      211,
+      691
+    ]
+  },
+  "src/cloud/google-drive/library-gallery.mjs": {
+    "@onchange": [
+      181
+    ],
+    "@onclick": [
+      84,
+      91,
+      131,
+      137,
+      155,
+      168,
+      198,
+      202,
+      203,
+      205,
+      206,
+      207
+    ],
+    "@oninput": [
+      204
+    ],
+    "dataset.type": [
+      116,
+      121,
+      205
+    ]
+  },
+  "src/cloud/google-drive/library-ui.mjs": {
+    "@cancel": [
+      377
+    ],
+    "@close": [
+      90,
+      121
+    ],
+    "@onclick": [
+      91,
+      119,
+      128,
+      184,
+      190,
+      204,
+      205,
+      331,
+      332,
+      333,
+      334,
+      359,
+      360,
+      376,
+      410,
+      464,
+      465,
+      489,
+      495,
+      525,
+      545,
+      549,
+      620,
+      624,
+      637
+    ],
+    "@oninput": [
+      75,
+      274,
+      394
+    ],
+    "data-backup-close": [
+      156
+    ]
+  },
+  "src/cloud/google-drive/library-view.mjs": {
+    "#cloudAccount": [
+      93
+    ],
+    "#cloudAccounts": [
+      101
+    ],
+    "#cloudAll": [
+      146
+    ],
+    "#cloudBack": [
+      119
+    ],
+    "#cloudBrowse": [
+      122
+    ],
+    "#cloudCancelNew": [
+      115
+    ],
+    "#cloudCount": [
+      146
+    ],
+    "#cloudCreate": [
+      95
+    ],
+    "#cloudCurrent": [
+      117
+    ],
+    "#cloudDismiss": [
+      167
+    ],
+    "#cloudFeedback": [
+      163
+    ],
+    "#cloudFresh": [
+      120
+    ],
+    "#cloudFrom": [
+      128
+    ],
+    "#cloudGlobal": [
+      92
+    ],
+    "#cloudHeading": [
+      91
+    ],
+    "#cloudHint": [
+      146
+    ],
+    "#cloudLatest": [
+      165
+    ],
+    "#cloudManage": [
+      104
+    ],
+    "#cloudMessage": [
+      164
+    ],
+    "#cloudName": [
+      114
+    ],
+    "#cloudNew": [
+      111
+    ],
+    "#cloudNext": [
+      148
+    ],
+    "#cloudNone": [
+      160
+    ],
+    "#cloudOptions": [
+      139
+    ],
+    "#cloudPanel": [
+      150
+    ],
+    "#cloudPicked": [
+      158
+    ],
+    "#cloudPrev": [
+      148
+    ],
+    "#cloudProject": [
+      120
+    ],
+    "#cloudProjects": [
+      106
+    ],
+    "#cloudQuery": [
+      138
+    ],
+    "#cloudRefresh": [
+      94
+    ],
+    "#cloudReport": [
+      134
+    ],
+    "#cloudReturn": [
+      151
+    ],
+    "#cloudRows": [
+      147
+    ],
+    "#cloudSaveReport": [
+      134
+    ],
+    "#cloudSend": [
+      161
+    ],
+    "#cloudSession": [
+      100
+    ],
+    "#cloudSort": [
+      143
+    ],
+    "#cloudSource": [
+      127
+    ],
+    "#cloudStop": [
+      166
+    ],
+    "#cloudSummary": [
+      131
+    ],
+    "#cloudTools": [
+      137
+    ],
+    "#cloudType": [
+      140
+    ],
+    "#cloudUpload": [
+      123
+    ],
+    "#cloudView": [
+      144
+    ],
+    "#cloudWarning": [
+      126
+    ],
+    "@onclick": [
+      42
+    ],
+    "data-backup-close": [
+      97
+    ],
+    "data-type": [
+      141
+    ],
+    "data-type=card": [
+      141
+    ],
+    "data-type=series": [
+      141
+    ],
+    "data-type=template": [
+      141
+    ]
+  },
+  "src/cloud/google-drive/linked-local.mjs": {
+    "@abort": [
+      26,
+      28,
+      273,
+      275
+    ],
+    "@complete": [
+      29,
+      276
+    ]
+  },
+  "src/cloud/google-drive/resources-ui.mjs": {
+    "@blur": [
+      818
+    ],
+    "@change": [
+      100
+    ],
+    "@dragend": [
+      1181
+    ],
+    "@dragleave": [
+      1283,
+      1300
+    ],
+    "@dragover": [
+      1282,
+      1289
+    ],
+    "@dragstart": [
+      782,
+      1150
+    ],
+    "@drop": [
+      1286,
+      1303
+    ],
+    "@keydown": [
+      812,
+      1887
+    ],
+    "@onchange": [
+      1637,
+      1934
+    ],
+    "@onclick": [
+      682,
+      685,
+      1506,
+      1512,
+      1574,
+      1586,
+      1636,
+      1650,
+      1684,
+      1796,
+      1832
+    ],
+    "@onkeydown": [
+      124,
+      133,
+      142
+    ],
+    "@online": [
+      489
+    ],
+    "@pointercancel": [
+      477
+    ],
+    "@pointerdown": [
+      464
+    ],
+    "@pointermove": [
+      469
+    ],
+    "@pointerup": [
+      478
+    ],
+    "data-assetid": [
+      169,
+      1156,
+      1194,
+      1231
+    ],
+    "data-docid": [
+      1480
+    ],
+    "data-drop-folder": [
+      1291,
+      1305
+    ],
+    "data-folder-card": [
+      1157,
+      1193,
+      1230
+    ],
+    "data-library-view": [
+      1358
+    ],
+    "data-thumb-state=error": [
+      421
+    ],
+    "data-thumb-state=loading": [
+      421
+    ],
+    "data-thumb-state=pending": [
+      421
+    ],
+    "dataset.assetPopId": [
+      1810
+    ],
+    "dataset.assetid": [
+      170,
+      1165,
+      1216,
+      1273,
+      1278,
+      1616
+    ],
+    "dataset.dropFolder": [
+      1294,
+      1310,
+      1394,
+      1403,
+      1419,
+      1533,
+      1787
+    ],
+    "dataset.folderCard": [
+      1173,
+      1198,
+      1239,
+      1532
+    ],
+    "dataset.folderOpen": [
+      1392,
+      1401,
+      1417,
+      1539,
+      1748,
+      1765,
+      1790
+    ],
+    "dataset.insertPopId": [
+      1815
+    ],
+    "dataset.key": [
+      1617
+    ],
+    "dataset.previewCount": [
+      1534
+    ],
+    "dataset.projectId": [
+      1393,
+      1402,
+      1418,
+      1749,
+      1766
+    ],
+    "dataset.rename": [
+      1673
+    ],
+    "dataset.renameFolder": [
+      1564,
+      1794
+    ],
+    "dataset.renaming": [
+      768,
+      790,
+      1160,
+      1587,
+      1598
+    ],
+    "dataset.resDndInstalled": [
+      1146,
+      1147
+    ],
+    "dataset.resourceOnly": [
+      95
+    ],
+    "dataset.storage": [
+      1618
+    ],
+    "dataset.tapGuardInstalled": [
+      459,
+      460
+    ],
+    "dataset.thumbState": [
+      244
+    ]
+  },
+  "src/cloud/google-drive/session.mjs": {
+    "@abort": [
+      247
+    ]
+  },
+  "src/cloud/google-drive/storage-settings.mjs": {
+    "#cacheAuto": [
+      33
+    ],
+    "#cacheLimit": [
+      34
+    ],
+    "#clearCache": [
+      38
+    ],
+    "#customLimit": [
+      36
+    ],
+    "#persistStorage": [
+      40
+    ],
+    "@karto": [
+      345,
+      346
+    ],
+    "@onchange": [
+      90,
+      98,
+      99
+    ],
+    "@onclick": [
+      105,
+      253,
+      254,
+      344
+    ],
+    "@onkeydown": [
+      239
+    ],
+    "@online": [
+      347
+    ],
+    "@storage": [
+      104
+    ],
+    "data-no-stepper": [
+      36
+    ]
+  },
+  "src/cloud/google-drive/transport.mjs": {
+    "@abort": [
+      83
+    ]
+  },
+  "src/cloud/google-drive/ui.mjs": {
+    "#driveAbort": [
+      57
+    ],
+    "#driveAccountHost": [
+      34
+    ],
+    "#driveAccountTitle": [
+      45
+    ],
+    "#driveAccounts": [
+      34
+    ],
+    "#driveAccountsPanel": [
+      22
+    ],
+    "#driveAccountsTab": [
+      17
+    ],
+    "#driveActiveAccount": [
+      44
+    ],
+    "#driveAdd": [
+      23
+    ],
+    "#driveArchiveSummary": [
+      49
+    ],
+    "#driveBackups": [
+      45
+    ],
+    "#driveCancel": [
+      54
+    ],
+    "#driveClientId": [
+      54
+    ],
+    "#driveConfigure": [
+      28
+    ],
+    "#driveConnect": [
+      29
+    ],
+    "#driveCopiesPanel": [
+      43
+    ],
+    "#driveCopiesTab": [
+      19
+    ],
+    "#driveCreate": [
+      46
+    ],
+    "#driveCreatePanel": [
+      38
+    ],
+    "#driveCreateSelected": [
+      57
+    ],
+    "#driveCreateTab": [
+      18
+    ],
+    "#driveDisconnect": [
+      46
+    ],
+    "#driveGisPrewarmRow": [
+      35
+    ],
+    "#driveGisRetry": [
+      35
+    ],
+    "#driveGisState": [
+      35
+    ],
+    "#driveList": [
+      48
+    ],
+    "#driveNewFolder": [
+      47
+    ],
+    "#drivePrewarmGis": [
+      35
+    ],
+    "#driveProgress": [
+      48
+    ],
+    "#driveRefresh": [
+      46
+    ],
+    "#driveRestore": [
+      49
+    ],
+    "#driveSave": [
+      54
+    ],
+    "#driveSaveZip": [
+      49
+    ],
+    "#driveSelectionHost": [
+      40
+    ],
+    "#driveSettings": [
+      53
+    ],
+    "#driveSettingsError": [
+      54
+    ],
+    "#driveSettingsTitle": [
+      54
+    ],
+    "#driveStatus": [
+      58
+    ],
+    "#driveTitle": [
+      15
+    ],
+    "#driveVerified": [
+      49
+    ],
+    "#driveWarnings": [
+      49
+    ],
+    "@click": [
+      74
+    ],
+    "@close": [
+      263,
+      299
+    ],
+    "@focus": [
+      333
+    ],
+    "@keydown": [
+      75
+    ],
+    "@offline": [
+      320
+    ],
+    "@onchange": [
+      169,
+      278,
+      285
+    ],
+    "@onclick": [
+      60,
+      79,
+      276,
+      277,
+      279,
+      280,
+      281,
+      282,
+      283,
+      284,
+      286,
+      287,
+      293,
+      304,
+      311
+    ],
+    "@online": [
+      319
+    ],
+    "@pagehide": [
+      335
+    ],
+    "@pageshow": [
+      334
+    ],
+    "@storage": [
+      312
+    ],
+    "@visibilitychange": [
+      332
+    ],
+    "data-backup-close": [
+      15,
+      254
+    ],
+    "data-backup-panel": [
+      304
+    ],
+    "data-backup-panel=accounts": [
+      22
+    ],
+    "data-backup-panel=copies": [
+      43
+    ],
+    "data-backup-panel=create": [
+      38
+    ],
+    "data-backup-tab": [
+      74
+    ],
+    "data-backup-tab=accounts": [
+      17
+    ],
+    "data-backup-tab=copies": [
+      19
+    ],
+    "data-backup-tab=create": [
+      18
+    ],
+    "data-footnote": [
+      36,
+      41,
+      50
+    ],
+    "data-grid": [
+      10
+    ],
+    "dataset.accountId": [
+      164,
+      166,
+      168
+    ],
+    "dataset.accountManage": [
+      184,
+      185
+    ],
+    "dataset.mode": [
+      69
+    ],
+    "dataset.preexpiryReconnect": [
+      174
+    ],
+    "dataset.state": [
+      151
+    ],
+    "dataset.zipAction": [
+      183
+    ]
+  },
+  "src/cloud/google-drive/workspace-sync.mjs": {
+    "@focus": [
+      389
+    ],
+    "@karto": [
+      363
+    ],
+    "@pageshow": [
+      384
+    ],
+    "@storage": [
+      364
+    ],
+    "@visibilitychange": [
+      371
+    ]
+  },
+  "src/cloud/google-drive/workspace-ui.mjs": {
+    "#workspaceAccount": [
+      122
+    ],
+    "#workspaceAuto": [
+      124
+    ],
+    "#workspaceAutoResources": [
+      125
+    ],
+    "#workspaceDestination": [
+      105
+    ],
+    "#workspaceGisPrewarmRow": [
+      123
+    ],
+    "#workspaceGisRetry": [
+      123
+    ],
+    "#workspaceGisStatus": [
+      123
+    ],
+    "#workspaceKind": [
+      104
+    ],
+    "#workspacePrewarmGis": [
+      123
+    ],
+    "@click": [
+      116
+    ],
+    "@karto": [
+      1143,
+      1147
+    ],
+    "@onchange": [
+      73,
+      95,
+      108,
+      130,
+      165,
+      173,
+      174
+    ],
+    "@onclick": [
+      24,
+      87,
+      131,
+      280,
+      779,
+      1000,
+      1074,
+      1112
+    ],
+    "@oninput": [
+      707
+    ],
+    "@onkeydown": [
+      281,
+      755,
+      780
+    ],
+    "@onpointerdown": [
+      712
+    ],
+    "@resize": [
+      82
+    ],
+    "data-filter": [
+      1014
+    ],
+    "data-library-view": [
+      1024
+    ],
+    "dataset.docid": [
+      1067
+    ],
+    "dataset.filter": [
+      86,
+      117
+    ],
+    "dataset.key": [
+      837,
+      1066
+    ],
+    "dataset.projectact": [
+      905,
+      1072
+    ],
+    "dataset.rename": [
+      1095
+    ],
+    "dataset.storage": [
+      1065
+    ]
+  },
+  "src/cloud/yandex-disk/client.mjs": {
+    "@abort": [
+      32,
+      123
+    ]
+  },
+  "src/cloud/yandex-disk/oauth.mjs": {
+    "@message": [
+      86
+    ]
+  },
+  "src/cloud/yandex-disk/ui.mjs": {
+    "#yandexAbort": [
+      19
+    ],
+    "#yandexApi": [
+      24
+    ],
+    "#yandexArchiveSummary": [
+      20
+    ],
+    "#yandexCancel": [
+      22
+    ],
+    "#yandexClientId": [
+      22
+    ],
+    "#yandexConfigure": [
+      17
+    ],
+    "#yandexConnect": [
+      17
+    ],
+    "#yandexConnectionPanel": [
+      15
+    ],
+    "#yandexConnectionStatus": [
+      15
+    ],
+    "#yandexConnectionTab": [
+      13
+    ],
+    "#yandexCopies": [
+      20
+    ],
+    "#yandexCopiesPanel": [
+      20
+    ],
+    "#yandexCopiesTab": [
+      13
+    ],
+    "#yandexCreate": [
+      19
+    ],
+    "#yandexCreatePanel": [
+      19
+    ],
+    "#yandexCreateTab": [
+      13
+    ],
+    "#yandexDiagnosticsPanel": [
+      21
+    ],
+    "#yandexDiagnosticsTab": [
+      13
+    ],
+    "#yandexDisconnect": [
+      24
+    ],
+    "#yandexDownloadAbort": [
+      20
+    ],
+    "#yandexIntegrity": [
+      20
+    ],
+    "#yandexListStatus": [
+      20
+    ],
+    "#yandexPath": [
+      21
+    ],
+    "#yandexRedirect": [
+      22
+    ],
+    "#yandexRefresh": [
+      20
+    ],
+    "#yandexRemove": [
+      24
+    ],
+    "#yandexRestore": [
+      20
+    ],
+    "#yandexResults": [
+      21
+    ],
+    "#yandexSave": [
+      20
+    ],
+    "#yandexSettings": [
+      22
+    ],
+    "#yandexSettingsError": [
+      22
+    ],
+    "#yandexStatus": [
+      25
+    ],
+    "#yandexTitle": [
+      12
+    ],
+    "#yandexTransfer": [
+      24
+    ],
+    "#yandexVerified": [
+      20
+    ],
+    "#yandexWarnings": [
+      20
+    ],
+    "@abort": [
+      201
+    ],
+    "@click": [
+      37
+    ],
+    "@close": [
+      172
+    ],
+    "@keydown": [
+      38
+    ],
+    "@offline": [
+      221
+    ],
+    "@onclick": [
+      31,
+      59,
+      150,
+      151,
+      152,
+      153,
+      162,
+      180,
+      181,
+      189,
+      190,
+      191,
+      192,
+      193
+    ],
+    "@pagehide": [
+      220
+    ],
+    "data-backup-close": [
+      12
+    ],
+    "data-backup-panel": [
+      180
+    ],
+    "data-backup-panel=connection": [
+      15
+    ],
+    "data-backup-panel=copies": [
+      20
+    ],
+    "data-backup-panel=create": [
+      19
+    ],
+    "data-backup-panel=diagnostics": [
+      21
+    ],
+    "data-backup-tab": [
+      28,
+      37
+    ],
+    "data-backup-tab=connection": [
+      13
+    ],
+    "data-backup-tab=copies": [
+      13
+    ],
+    "data-backup-tab=create": [
+      13
+    ],
+    "data-backup-tab=diagnostics": [
+      13
+    ],
+    "data-grid": [
+      7
+    ],
+    "data-yandex-download": [
+      132
+    ],
+    "dataset.yandexDownload": [
+      58
+    ]
+  },
+  "src/diagnostics/m21/index.html": {
+    "#intro": [
+      13
+    ],
+    "#lab": [
+      12
+    ],
+    "#start": [
+      16
+    ],
+    "data-mode=intro": [
+      12
+    ]
+  },
+  "src/diagnostics/m21/main.mjs": {
+    "@click": [
+      72,
+      179,
+      181,
+      184,
+      192,
+      198,
+      214,
+      222,
+      223,
+      224,
+      225,
+      226,
+      227,
+      228,
+      229,
+      230,
+      231
+    ],
+    "@keydown": [
+      253
+    ],
+    "@pagehide": [
+      258
+    ],
+    "@popstate": [
+      245
+    ],
+    "@resize": [
+      263,
+      264
+    ],
+    "data-clipboard": [
+      180
+    ],
+    "data-close": [
+      192
+    ],
+    "data-color": [
+      212
+    ],
+    "data-short": [
+      43
+    ],
+    "data-source-background": [
+      183,
+      186
+    ],
+    "dataset.clipboard": [
+      181
+    ],
+    "dataset.color": [
+      213,
+      215
+    ],
+    "dataset.mode": [
+      21,
+      86
+    ],
+    "dataset.phase": [
+      59
+    ],
+    "dataset.recovery": [
+      64,
+      66
+    ],
+    "dataset.sourceBackground": [
+      185
+    ]
+  },
+  "src/editor/figma-batch-cloud-source.mjs": {
+    "@abort": [
+      86,
+      87
+    ]
+  },
+  "src/editor/figma-batch-source.mjs": {
+    "@abort": [
+      149
+    ]
+  },
+  "src/editor/figma-batch-ui.mjs": {
+    "#figmaBatchBackToSelectBtn": [
+      334
+    ],
+    "#figmaBatchCancelBtn": [
+      360
+    ],
+    "#figmaBatchClearSelection": [
+      318
+    ],
+    "#figmaBatchClose": [
+      240
+    ],
+    "#figmaBatchCloudBar": [
+      245
+    ],
+    "#figmaBatchCloudStatus": [
+      246
+    ],
+    "#figmaBatchContinueDeferredBtn": [
+      345
+    ],
+    "#figmaBatchContinueReadyBtn": [
+      335
+    ],
+    "#figmaBatchCounter": [
+      319
+    ],
+    "#figmaBatchDateField": [
+      285
+    ],
+    "#figmaBatchDeferredBox": [
+      342
+    ],
+    "#figmaBatchDeferredText": [
+      343
+    ],
+    "#figmaBatchFromDate": [
+      303
+    ],
+    "#figmaBatchFromWrap": [
+      301
+    ],
+    "#figmaBatchGrouping": [
+      263
+    ],
+    "#figmaBatchIncludeCards": [
+      311
+    ],
+    "#figmaBatchIncludeTemplates": [
+      312
+    ],
+    "#figmaBatchIncludeUndated": [
+      313
+    ],
+    "#figmaBatchList": [
+      321
+    ],
+    "#figmaBatchMode": [
+      271
+    ],
+    "#figmaBatchNewRunBtn": [
+      361
+    ],
+    "#figmaBatchNotice": [
+      243
+    ],
+    "#figmaBatchPartialList": [
+      332
+    ],
+    "#figmaBatchPartialSection": [
+      329
+    ],
+    "#figmaBatchPartialSummary": [
+      331
+    ],
+    "#figmaBatchPartsList": [
+      341
+    ],
+    "#figmaBatchPeriodPreset": [
+      292
+    ],
+    "#figmaBatchPeriodRow": [
+      282
+    ],
+    "#figmaBatchProgress": [
+      357
+    ],
+    "#figmaBatchProject": [
+      259
+    ],
+    "#figmaBatchProjectLabel": [
+      258
+    ],
+    "#figmaBatchRefreshCloudBtn": [
+      247
+    ],
+    "#figmaBatchReportInput": [
+      325
+    ],
+    "#figmaBatchReportStatus": [
+      326
+    ],
+    "#figmaBatchResultsSection": [
+      338
+    ],
+    "#figmaBatchResultsSummary": [
+      340
+    ],
+    "#figmaBatchRetryUnconfirmedBtn": [
+      324
+    ],
+    "#figmaBatchRunBtn": [
+      362
+    ],
+    "#figmaBatchSearch": [
+      279
+    ],
+    "#figmaBatchSelectAllProject": [
+      317
+    ],
+    "#figmaBatchSelectSection": [
+      244
+    ],
+    "#figmaBatchSelectVisible": [
+      316
+    ],
+    "#figmaBatchSource": [
+      252
+    ],
+    "#figmaBatchSourceWrap": [
+      250
+    ],
+    "#figmaBatchStatus": [
+      356
+    ],
+    "#figmaBatchTitle": [
+      239
+    ],
+    "#figmaBatchToDate": [
+      307
+    ],
+    "#figmaBatchToWrap": [
+      305
+    ],
+    "#figmaBatchUndatedWrap": [
+      313
+    ],
+    "#figmaBatchUploadReportBtn": [
+      323
+    ],
+    "#figmaBatchWarningsDetails": [
+      348
+    ],
+    "#figmaBatchWarningsList": [
+      350
+    ],
+    "#figmaBatchWarningsSummary": [
+      349
+    ],
+    "@abort": [
+      598,
+      819,
+      1065,
+      1253,
+      1475
+    ],
+    "@cancel": [
+      1541
+    ],
+    "@onchange": [
+      743,
+      1380,
+      1391,
+      1404,
+      1433
+    ],
+    "@onclick": [
+      959,
+      1383,
+      1408,
+      1415,
+      1422,
+      1428,
+      1438,
+      1451,
+      1452,
+      1461,
+      1498,
+      1514,
+      1525,
+      1526,
+      1561
+    ],
+    "@oninput": [
+      1406
+    ],
+    "@pagehide": [
+      1557
+    ],
+    "data-doc-id": [
+      738
+    ]
+  },
+  "src/editor/figma-exchange.mjs": {
+    "@cancel": [
+      153
+    ],
+    "@onchange": [
+      148,
+      253,
+      254,
+      338,
+      342
+    ],
+    "@onclick": [
+      111,
+      137,
+      147,
+      152,
+      262,
+      297,
+      331
+    ],
+    "@oninput": [
+      226
+    ],
+    "@pagehide": [
+      154
+    ]
+  },
+  "src/editor/mobile-list-settings.mjs": {
+    "#mp-list-color-hint": [
+      84
+    ],
+    "#mp-list-field-": [
+      38
+    ],
+    "#mp-list-hex": [
+      131,
+      139
+    ],
+    "#mp-list-state-": [
+      27
+    ],
+    "#mp-list-style-sample": [
+      76
+    ],
+    "#mp-list-tab-": [
+      45
+    ],
+    "#mp-list-tabpanel-": [
+      50
+    ],
+    "@blur": [
+      519
+    ],
+    "@change": [
+      462
+    ],
+    "@click": [
+      489
+    ],
+    "@focusin": [
+      436
+    ],
+    "@focusout": [
+      439
+    ],
+    "@input": [
+      442
+    ],
+    "@keydown": [
+      465
+    ],
+    "@pointerdown": [
+      403,
+      516
+    ],
+    "@pointermove": [
+      426
+    ],
+    "@pointerup": [
+      429
+    ],
+    "data-group": [
+      45
+    ],
+    "data-marker": [
+      185
+    ],
+    "data-mp-action": [
+      17
+    ],
+    "data-mp-list-alpha": [
+      380,
+      382
+    ],
+    "data-mp-list-alpha=color": [
+      133
+    ],
+    "data-mp-list-alpha=settings": [
+      88
+    ],
+    "data-mp-list-apply": [
+      115,
+      195,
+      510
+    ],
+    "data-mp-list-color-preview": [
+      131,
+      137,
+      212
+    ],
+    "data-mp-list-color-sample": [
+      84,
+      309
+    ],
+    "data-mp-list-custom": [
+      7,
+      109
+    ],
+    "data-mp-list-custom-preview": [
+      110,
+      194
+    ],
+    "data-mp-list-eyedropper": [
+      302,
+      508
+    ],
+    "data-mp-list-field": [
+      6,
+      33,
+      435,
+      458
+    ],
+    "data-mp-list-field=listMarkerColor": [
+      130,
+      131,
+      135,
+      139
+    ],
+    "data-mp-list-gallery": [
+      118,
+      180
+    ],
+    "data-mp-list-gallery-style": [
+      102,
+      122,
+      264
+    ],
+    "data-mp-list-hue": [
+      130,
+      135,
+      166
+    ],
+    "data-mp-list-input-note": [
+      112,
+      193
+    ],
+    "data-mp-list-key": [
+      23,
+      266
+    ],
+    "data-mp-list-kind": [
+      35,
+      256
+    ],
+    "data-mp-list-kind=bullet": [
+      99
+    ],
+    "data-mp-list-kind=ordered": [
+      121
+    ],
+    "data-mp-list-library": [
+      196,
+      197
+    ],
+    "data-mp-list-library-note": [
+      117,
+      321,
+      324,
+      327
+    ],
+    "data-mp-list-library=add": [
+      114
+    ],
+    "data-mp-list-library=remove": [
+      185
+    ],
+    "data-mp-list-mode": [
+      17,
+      67,
+      252
+    ],
+    "data-mp-list-modes": [
+      66,
+      249
+    ],
+    "data-mp-list-open": [
+      16,
+      262,
+      300,
+      546
+    ],
+    "data-mp-list-open=color": [
+      83
+    ],
+    "data-mp-list-open=gallery": [
+      75
+    ],
+    "data-mp-list-plane": [
+      130,
+      134,
+      165
+    ],
+    "data-mp-list-property": [
+      35,
+      381
+    ],
+    "data-mp-list-property=listMarkerColor": [
+      81
+    ],
+    "data-mp-list-property=style": [
+      73
+    ],
+    "data-mp-list-single-kind": [
+      65,
+      250
+    ],
+    "data-mp-list-state": [
+      27,
+      287,
+      308,
+      459
+    ],
+    "data-mp-list-style": [
+      76,
+      263
+    ],
+    "data-mp-list-style-label": [
+      74,
+      261
+    ],
+    "data-mp-list-tab": [
+      17,
+      45,
+      226,
+      468
+    ],
+    "data-mp-list-tabpanel": [
+      50
+    ],
+    "data-mp-list-target": [
+      64,
+      246
+    ],
+    "data-mp-list-value": [
+      23,
+      213
+    ],
+    "data-mp-list-view": [
+      225
+    ],
+    "data-mp-list-view=color": [
+      128
+    ],
+    "data-mp-list-view=gallery": [
+      98
+    ],
+    "data-mp-list-view=settings": [
+      62
+    ],
+    "dataset.error": [
+      174
+    ],
+    "dataset.group": [
+      227
+    ],
+    "dataset.mpListField": [
+      153,
+      276,
+      345,
+      424
+    ],
+    "dataset.mpListKind": [
+      256
+    ],
+    "dataset.mpListMode": [
+      253,
+      254
+    ],
+    "dataset.mpListTab": [
+      227,
+      473
+    ],
+    "dataset.mpListValue": [
+      214
+    ],
+    "dataset.mpListView": [
+      225
+    ]
+  },
+  "src/editor/mobile-rich-text/app-view.mjs": {
+    "data-clipboard": [
+      234
+    ],
+    "data-close": [
+      233
+    ],
+    "data-short": [
+      195
+    ],
+    "data-source-background": [
+      235,
+      237
+    ],
+    "data-very-short": [
+      196
+    ],
+    "dataset.clipboard": [
+      234
+    ],
+    "dataset.mode": [
+      21,
+      39,
+      151
+    ],
+    "dataset.phase": [
+      130
+    ],
+    "dataset.sourceBackground": [
+      236
+    ]
+  },
+  "src/editor/mobile-rich-text/clipboard.mjs": {
+    "@copy": [
+      18
+    ]
+  },
+  "src/editor/mobile-rich-text/controls.mjs": {
+    "@click": [
+      20
+    ],
+    "@pointerdown": [
+      8
+    ],
+    "data-clipboard": [
+      42
+    ],
+    "data-rich-scroll": [
+      16
+    ],
+    "dataset.background": [
+      54,
+      55
+    ],
+    "dataset.clipboard": [
+      43
+    ]
+  },
+  "src/editor/mobile-rich-text/paragraph-dom.mjs": {
+    "@loadingdone": [
+      185
+    ],
+    "dataset.gradientInk": [
+      25
+    ],
+    "dataset.listMarker": [
+      281
+    ]
+  },
+  "src/editor/mobile-rich-text/preview-camera.mjs": {
+    "@abort": [
+      85
+    ],
+    "@click": [
+      51
+    ],
+    "@pointerdown": [
+      61
+    ],
+    "@pointermove": [
+      68
+    ]
+  },
+  "src/editor/mobile-rich-text/view.mjs": {
+    "#about": [
+      76
+    ],
+    "#about-button": [
+      43
+    ],
+    "#artboard": [
+      27
+    ],
+    "#back": [
+      63
+    ],
+    "#bold": [
+      58
+    ],
+    "#card": [
+      27
+    ],
+    "#clipboard": [
+      45
+    ],
+    "#clipboard-button": [
+      42
+    ],
+    "#clipboard-feedback": [
+      51
+    ],
+    "#collapse-icon": [
+      6
+    ],
+    "#color-button": [
+      59
+    ],
+    "#colors": [
+      66
+    ],
+    "#copy": [
+      95
+    ],
+    "#copy-icon": [
+      10
+    ],
+    "#copy-status": [
+      96
+    ],
+    "#cut-icon": [
+      11
+    ],
+    "#done": [
+      60
+    ],
+    "#done-icon": [
+      9
+    ],
+    "#editing": [
+      36
+    ],
+    "#expand-icon": [
+      15
+    ],
+    "#full": [
+      32
+    ],
+    "#layer-button": [
+      38
+    ],
+    "#more": [
+      80
+    ],
+    "#more-button": [
+      21
+    ],
+    "#more-icon": [
+      14
+    ],
+    "#notice": [
+      56
+    ],
+    "#outline": [
+      27
+    ],
+    "#paste-icon": [
+      12
+    ],
+    "#preview": [
+      25
+    ],
+    "#preview-controls": [
+      29
+    ],
+    "#preview-viewport": [
+      26
+    ],
+    "#redo": [
+      41
+    ],
+    "#redo-icon": [
+      4
+    ],
+    "#restore-preview": [
+      20
+    ],
+    "#return-bar": [
+      62
+    ],
+    "#select-all-icon": [
+      13
+    ],
+    "#source": [
+      53
+    ],
+    "#text-layers": [
+      65
+    ],
+    "#toggle": [
+      33
+    ],
+    "#tools": [
+      57
+    ],
+    "#trace": [
+      92
+    ],
+    "#trace-button": [
+      81
+    ],
+    "#trace-data": [
+      94
+    ],
+    "#undo": [
+      40
+    ],
+    "#undo-icon": [
+      3
+    ],
+    "#view-icon": [
+      5
+    ],
+    "#workspace": [
+      24
+    ],
+    "#zoom-in": [
+      30
+    ],
+    "#zoom-minus-icon": [
+      8
+    ],
+    "#zoom-out": [
+      31
+    ],
+    "#zoom-plus-icon": [
+      7
+    ],
+    "data-clipboard=copy": [
+      47
+    ],
+    "data-clipboard=cut": [
+      46
+    ],
+    "data-clipboard=paste": [
+      48
+    ],
+    "data-clipboard=select-all": [
+      49
+    ],
+    "data-close": [
+      67,
+      77,
+      81,
+      93
+    ],
+    "data-color": [
+      69,
+      70,
+      71,
+      72,
+      73
+    ],
+    "data-source-background=auto": [
+      86
+    ],
+    "data-source-background=dark": [
+      88
+    ],
+    "data-source-background=light": [
+      87
+    ]
+  },
+  "src/editor/mobile-text-paint.mjs": {
+    "#mp-paint-": [
+      45
+    ],
+    "#mp-paint-state-": [
+      43
+    ],
+    "@blur": [
+      312
+    ],
+    "@change": [
+      294
+    ],
+    "@click": [
+      301
+    ],
+    "@compositionend": [
+      296
+    ],
+    "@compositionstart": [
+      295
+    ],
+    "@focusin": [
+      265
+    ],
+    "@focusout": [
+      266
+    ],
+    "@input": [
+      273
+    ],
+    "@keydown": [
+      267
+    ],
+    "@pointerdown": [
+      245,
+      311
+    ],
+    "@pointermove": [
+      259
+    ],
+    "@pointerup": [
+      260
+    ],
+    "@visibilitychange": [
+      313
+    ],
+    "data-mp-action": [
+      67
+    ],
+    "data-mp-paint-color": [
+      67,
+      173,
+      240,
+      302,
+      306
+    ],
+    "data-mp-paint-field": [
+      21,
+      41,
+      95
+    ],
+    "data-mp-paint-hint": [
+      92,
+      148
+    ],
+    "data-mp-paint-key": [
+      35,
+      153,
+      302
+    ],
+    "data-mp-paint-note": [
+      51,
+      66,
+      157
+    ],
+    "data-mp-paint-picker": [
+      94,
+      175,
+      238
+    ],
+    "data-mp-paint-plane": [
+      95,
+      123,
+      248
+    ],
+    "data-mp-paint-preview": [
+      95,
+      129
+    ],
+    "data-mp-paint-row": [
+      42,
+      50,
+      65,
+      158,
+      286
+    ],
+    "data-mp-paint-settings": [
+      93,
+      237
+    ],
+    "data-mp-paint-target": [
+      91,
+      147
+    ],
+    "data-mp-paint-value": [
+      35
+    ],
+    "dataset.mpAction": [
+      306
+    ],
+    "dataset.mpPaintField": [
+      160,
+      189
+    ],
+    "dataset.mpPaintNote": [
+      157
+    ]
+  },
+  "src/editor/wysiwyg-session.mjs": {
+    "data-caret-sentinel": [
+      652,
+      676
+    ],
+    "data-wysiwyg-fragment": [
+      213,
+      421
+    ],
+    "data-wysiwyg-row": [
+      85,
+      475,
+      604,
+      606,
+      672,
+      697,
+      708
+    ],
+    "dataset.caretSentinel": [
+      206
+    ],
+    "dataset.textStrokeOverlay": [
+      69
+    ],
+    "dataset.wysiwygFragment": [
+      147
+    ],
+    "dataset.wysiwygRow": [
+      138
+    ],
+    "dataset.wysiwygSeparator": [
+      181
+    ]
+  },
+  "src/editor.js": {
+    "#activeProjectName": [
+      6916
+    ],
+    "#boundaryFloatingPanel": [
+      11119
+    ],
+    "#contextBoundaryText": [
+      11160
+    ],
+    "#cpAlpha": [
+      7298
+    ],
+    "#cpAlphaInput": [
+      7299
+    ],
+    "#cpChannels": [
+      7299
+    ],
+    "#cpFormat": [
+      7299
+    ],
+    "#cpGradientMode": [
+      1455
+    ],
+    "#cpGradientPreview": [
+      1456
+    ],
+    "#cpHue": [
+      7298
+    ],
+    "#cpPoint": [
+      7297
+    ],
+    "#cpSquare": [
+      7297
+    ],
+    "#editorBuildInfo": [
+      7936
+    ],
+    "#fxPopoverTitle": [
+      2034
+    ],
+    "#imeDiagnostics": [
+      10898
+    ],
+    "#mobileNudge": [
+      8609
+    ],
+    "#mp-effect-color-alpha": [
+      9075
+    ],
+    "#mp-fx-": [
+      9751
+    ],
+    "#mp-gradient-": [
+      8931
+    ],
+    "#mp-number-": [
+      9562
+    ],
+    "#mp-number-lineHeight": [
+      9575
+    ],
+    "#rasterFillAction": [
+      1267
+    ],
+    "#rasterFillColor": [
+      1267
+    ],
+    "#resourceFileDropHint": [
+      5225
+    ],
+    "#selectionBoundaryText": [
+      11161
+    ],
+    "#shapeFoundCount": [
+      7129
+    ],
+    "#shapeImportBtn": [
+      7129
+    ],
+    "#shapeSearch": [
+      7129
+    ],
+    "#shapeSections": [
+      7129
+    ],
+    "#shapeTrayClose": [
+      7129
+    ],
+    "@beforeinput": [
+      2953
+    ],
+    "@beforeunload": [
+      7110
+    ],
+    "@blur": [
+      1358,
+      1831,
+      2955,
+      4478,
+      4947,
+      5800,
+      6916,
+      7108,
+      8413,
+      10287
+    ],
+    "@change": [
+      491,
+      1318,
+      1319,
+      1320,
+      1347,
+      2500,
+      3401,
+      3644,
+      4223,
+      5905,
+      6028,
+      6029,
+      6030,
+      7352,
+      7461,
+      7915,
+      10460,
+      10566,
+      11116
+    ],
+    "@click": [
+      498,
+      1149,
+      1195,
+      1320,
+      1343,
+      1351,
+      1369,
+      2066,
+      2486,
+      2514,
+      2613,
+      3402,
+      3407,
+      3651,
+      4167,
+      4171,
+      4484,
+      4621,
+      4632,
+      4636,
+      4757,
+      4758,
+      4853,
+      5812,
+      5902,
+      5903,
+      5913,
+      5934,
+      6032,
+      6914,
+      6970,
+      6972,
+      6973,
+      6979,
+      7022,
+      7135,
+      7346,
+      7418,
+      7433,
+      7463,
+      7811,
+      7899,
+      7900,
+      7902,
+      7903,
+      7904,
+      7905,
+      7906,
+      7907,
+      7909,
+      8233,
+      8768,
+      10284,
+      10312,
+      10641,
+      10678,
+      10928,
+      11117,
+      11162,
+      11171,
+      11174,
+      11178,
+      11187
+    ],
+    "@close": [
+      5297,
+      8091
+    ],
+    "@compositionstart": [
+      3664,
+      4241
+    ],
+    "@contextmenu": [
+      1395,
+      2612,
+      4623,
+      7024,
+      8464,
+      11167
+    ],
+    "@dblclick": [
+      1368,
+      4901,
+      5811,
+      5912
+    ],
+    "@dragend": [
+      5265
+    ],
+    "@dragleave": [
+      5262,
+      5908
+    ],
+    "@dragover": [
+      5248,
+      5907
+    ],
+    "@dragstart": [
+      5782,
+      5906
+    ],
+    "@drop": [
+      5266,
+      5909
+    ],
+    "@focusin": [
+      4434,
+      8224,
+      10508,
+      10558
+    ],
+    "@focusout": [
+      2770,
+      10515
+    ],
+    "@input": [
+      1320,
+      1348,
+      2499,
+      2591,
+      2954,
+      3640,
+      4215,
+      4620,
+      4637,
+      7131,
+      7462,
+      7812,
+      10431,
+      10559,
+      11115
+    ],
+    "@keydown": [
+      1357,
+      1830,
+      2059,
+      2771,
+      2964,
+      3400,
+      3413,
+      3622,
+      3648,
+      3669,
+      4224,
+      4249,
+      4375,
+      4380,
+      4924,
+      4938,
+      4953,
+      5799,
+      5933,
+      6916,
+      7055,
+      7057,
+      7072,
+      7422,
+      7453,
+      7460,
+      8204,
+      8225,
+      8239,
+      8335,
+      8884,
+      10521,
+      10577,
+      10712
+    ],
+    "@keyup": [
+      7071,
+      7107
+    ],
+    "@loadingdone": [
+      1506,
+      7522
+    ],
+    "@lostpointercapture": [
+      4477,
+      4900
+    ],
+    "@mousedown": [
+      4367
+    ],
+    "@mouseout": [
+      1350
+    ],
+    "@mouseover": [
+      1349
+    ],
+    "@onchange": [
+      189,
+      6080,
+      6081,
+      6870,
+      6882,
+      6920,
+      6923,
+      6924,
+      7143,
+      11417
+    ],
+    "@onclick": [
+      190,
+      192,
+      1150,
+      1151,
+      1396,
+      1397,
+      2611,
+      2614,
+      2744,
+      2747,
+      4633,
+      4634,
+      4635,
+      4925,
+      4926,
+      4927,
+      4932,
+      5310,
+      5311,
+      5312,
+      5313,
+      5355,
+      5467,
+      5809,
+      5810,
+      5954,
+      5980,
+      6082,
+      6090,
+      6091,
+      6092,
+      6094,
+      6095,
+      6096,
+      6098,
+      6866,
+      6875,
+      6876,
+      6878,
+      6889,
+      6897,
+      6910,
+      6911,
+      6912,
+      6913,
+      6915,
+      6916,
+      6918,
+      6922,
+      6925,
+      6934,
+      6948,
+      6949,
+      6950,
+      6951,
+      6952,
+      6954,
+      6971,
+      6975,
+      6976,
+      6977,
+      6978,
+      7049,
+      7050,
+      7051,
+      7052,
+      7053,
+      7130,
+      7134,
+      8203,
+      8205,
+      8206,
+      8212,
+      8213,
+      8218,
+      8248,
+      8249,
+      8253,
+      8336,
+      8344,
+      8351,
+      8363,
+      10679,
+      11409,
+      11413,
+      11414
+    ],
+    "@oninput": [
+      5979,
+      6924
+    ],
+    "@orientationchange": [
+      10934
+    ],
+    "@pointercancel": [
+      1425,
+      3399,
+      4476,
+      4850,
+      4899,
+      7039,
+      7345,
+      7417,
+      8883
+    ],
+    "@pointerdown": [
+      191,
+      1358,
+      1364,
+      1367,
+      1398,
+      1412,
+      1432,
+      1823,
+      2053,
+      3395,
+      3617,
+      3666,
+      4208,
+      4349,
+      4431,
+      4440,
+      4465,
+      4483,
+      4608,
+      4622,
+      4847,
+      4852,
+      4854,
+      4949,
+      5314,
+      5813,
+      6953,
+      6974,
+      7023,
+      7031,
+      7328,
+      7389,
+      7465,
+      7484,
+      7485,
+      7901,
+      7924,
+      8202,
+      8223,
+      8231,
+      8881,
+      10286,
+      10289,
+      10638,
+      10747,
+      10754,
+      10808,
+      10927
+    ],
+    "@pointerleave": [
+      4644
+    ],
+    "@pointermove": [
+      1419,
+      1434,
+      1824,
+      4643,
+      4848,
+      4879,
+      7035,
+      7337,
+      7395,
+      7479,
+      8232,
+      10305,
+      10837
+    ],
+    "@pointerup": [
+      1424,
+      1435,
+      1825,
+      3623,
+      4475,
+      4850,
+      4899,
+      7037,
+      7038,
+      7344,
+      7416,
+      8882
+    ],
+    "@popstate": [
+      8418
+    ],
+    "@resize": [
+      2051,
+      3412,
+      3665,
+      4237,
+      4457,
+      4458,
+      4482,
+      7109,
+      8039,
+      8228,
+      8229,
+      8636,
+      8637,
+      8885,
+      8887,
+      10785,
+      10786,
+      10892,
+      10893
+    ],
+    "@scroll": [
+      1833,
+      2052,
+      3410,
+      4236,
+      4459,
+      4462,
+      4482,
+      8638,
+      8886,
+      10894
+    ],
+    "@selectionchange": [
+      4244,
+      4438
+    ],
+    "@toggle": [
+      3411
+    ],
+    "@visibilitychange": [
+      1832,
+      7120,
+      10288
+    ],
+    "@wheel": [
+      4911,
+      4915,
+      8244
+    ],
+    "data-action": [
+      1351,
+      7463
+    ],
+    "data-action=delete": [
+      958,
+      1259,
+      1280
+    ],
+    "data-action=duplicate": [
+      958,
+      1259,
+      1280
+    ],
+    "data-action=editPath": [
+      1266
+    ],
+    "data-action=fonts": [
+      947
+    ],
+    "data-action=group": [
+      958,
+      1259
+    ],
+    "data-action=image": [
+      957,
+      1219
+    ],
+    "data-action=lock": [
+      958,
+      1280
+    ],
+    "data-action=makeCard": [
+      1246
+    ],
+    "data-action=saveShape": [
+      1266,
+      1268
+    ],
+    "data-action=toggleCrop": [
+      1219
+    ],
+    "data-action=togglePath": [
+      1266
+    ],
+    "data-action=visibility": [
+      1280
+    ],
+    "data-add": [
+      6032,
+      8387
+    ],
+    "data-align": [
+      1214,
+      1216,
+      1320,
+      2763,
+      2765,
+      4373,
+      7079,
+      7107
+    ],
+    "data-align-scope": [
+      1216,
+      1320
+    ],
+    "data-align-scope=text": [
+      1214
+    ],
+    "data-asset-move": [
+      5712,
+      5905
+    ],
+    "data-asset-pop-id": [
+      5806,
+      5812,
+      5906
+    ],
+    "data-assetact": [
+      5920
+    ],
+    "data-assetact=insert": [
+      5760
+    ],
+    "data-assetid": [
+      5760,
+      5906,
+      5919
+    ],
+    "data-baseline-shift": [
+      1351,
+      2753,
+      3697,
+      3704,
+      4373,
+      7079,
+      7107
+    ],
+    "data-baseline-shift-mixed": [
+      3698,
+      3707
+    ],
+    "data-board-index": [
+      7924
+    ],
+    "data-boundary": [
+      11108,
+      11109,
+      11115,
+      11116
+    ],
+    "data-boundary-close": [
+      11113,
+      11117
+    ],
+    "data-boundary-create": [
+      11152,
+      11157,
+      11174
+    ],
+    "data-boundary-create=1": [
+      11152,
+      11157
+    ],
+    "data-boundary-step": [
+      11117
+    ],
+    "data-boundary-step=-1": [
+      11110
+    ],
+    "data-boundary-step=1": [
+      11110
+    ],
+    "data-boundary=mirror": [
+      11110
+    ],
+    "data-boundary=reverse": [
+      11110
+    ],
+    "data-brush-quick-profile": [
+      4619,
+      4621
+    ],
+    "data-cat-move": [
+      172,
+      7137
+    ],
+    "data-cat-remove": [
+      172,
+      7138
+    ],
+    "data-clip-layer": [
+      835,
+      1373,
+      1412
+    ],
+    "data-cp-add": [
+      7301,
+      7434,
+      7438,
+      7444
+    ],
+    "data-cp-eyedrop": [
+      7298,
+      7434,
+      7445
+    ],
+    "data-cp-manage": [
+      7301,
+      7434,
+      7437
+    ],
+    "data-cp-part": [
+      4191,
+      7250,
+      7310,
+      7456,
+      7461,
+      7462
+    ],
+    "data-cp-remove": [
+      7289,
+      7390,
+      7401,
+      7419,
+      7423,
+      7430,
+      7434,
+      7438,
+      7441
+    ],
+    "data-cp-savehex": [
+      7301,
+      7317,
+      7321,
+      7444
+    ],
+    "data-dir=-1": [
+      172,
+      2043,
+      8857
+    ],
+    "data-dir=1": [
+      172,
+      2043,
+      8857
+    ],
+    "data-doc": [
+      650
+    ],
+    "data-doc=title": [
+      1261,
+      6422
+    ],
+    "data-docid": [
+      5770,
+      5925
+    ],
+    "data-drop-folder": [
+      5215,
+      5278,
+      5689,
+      5699,
+      5907,
+      5908,
+      5909
+    ],
+    "data-effect-color": [
+      7233
+    ],
+    "data-fill-close": [
+      7293,
+      7434,
+      7435
+    ],
+    "data-fill-image": [
+      7296,
+      7434,
+      7438,
+      7439
+    ],
+    "data-fill-mode": [
+      7294,
+      7434,
+      7436
+    ],
+    "data-fill-open": [
+      1217,
+      1320,
+      2764,
+      4373,
+      7240,
+      7281,
+      7485
+    ],
+    "data-fill-open=stroke": [
+      544
+    ],
+    "data-fill-palette": [
+      7290,
+      7434,
+      7440
+    ],
+    "data-folder-card": [
+      5699
+    ],
+    "data-folder-delete": [
+      5708,
+      5917
+    ],
+    "data-folder-open": [
+      5686,
+      5689,
+      5700,
+      5812,
+      5902,
+      5903,
+      5915
+    ],
+    "data-folder-open=root": [
+      5686
+    ],
+    "data-folder-rename": [
+      5707,
+      5916
+    ],
+    "data-folder-toggle": [
+      821,
+      1370,
+      1372
+    ],
+    "data-font-current": [
+      538
+    ],
+    "data-font-current=1": [
+      532
+    ],
+    "data-font-filter": [
+      587,
+      1347
+    ],
+    "data-font-filter=1": [
+      532
+    ],
+    "data-font-open": [
+      1344,
+      2764
+    ],
+    "data-font-open=1": [
+      532
+    ],
+    "data-font-option": [
+      371,
+      585,
+      1345,
+      1349,
+      2764
+    ],
+    "data-font-search": [
+      587,
+      1348
+    ],
+    "data-font-search=1": [
+      532
+    ],
+    "data-font-variant-family": [
+      530
+    ],
+    "data-fx-add": [
+      2097,
+      2487
+    ],
+    "data-fx-close": [
+      2034,
+      2036,
+      2066
+    ],
+    "data-fx-color": [
+      7233
+    ],
+    "data-fx-color-id": [
+      7233
+    ],
+    "data-fx-field": [
+      2023,
+      2067,
+      2068,
+      2070,
+      2071,
+      2125,
+      7232
+    ],
+    "data-fx-key": [
+      2067,
+      2070,
+      2071,
+      7232
+    ],
+    "data-fx-key=color": [
+      2068
+    ],
+    "data-fx-menu": [
+      1981,
+      1993,
+      1995,
+      2055,
+      2057,
+      2484,
+      2487
+    ],
+    "data-fx-move": [
+      2043,
+      2487
+    ],
+    "data-fx-open": [
+      1981,
+      1992,
+      2003,
+      2057,
+      2484,
+      2487
+    ],
+    "data-fx-region": [
+      2488
+    ],
+    "data-fx-region=true": [
+      1976
+    ],
+    "data-fx-remove": [
+      1981,
+      2484,
+      2487
+    ],
+    "data-fx-row": [
+      1981,
+      1989
+    ],
+    "data-fx-show": [
+      1991,
+      2006,
+      2054,
+      2089,
+      2099,
+      2487,
+      2488
+    ],
+    "data-fx-show=true": [
+      1976,
+      1982
+    ],
+    "data-fx-toggle": [
+      1981,
+      2484,
+      2487
+    ],
+    "data-group-container": [
+      815
+    ],
+    "data-group-id": [
+      829,
+      853
+    ],
+    "data-gstop": [
+      1456,
+      7258,
+      7332
+    ],
+    "data-gstop-add": [
+      1455,
+      7348
+    ],
+    "data-gstop-remove": [
+      1457,
+      7349
+    ],
+    "data-hex": [
+      1176,
+      1316,
+      2758,
+      2764
+    ],
+    "data-history-index": [
+      1002,
+      6952
+    ],
+    "data-home-nav": [
+      6911
+    ],
+    "data-icon": [
+      935
+    ],
+    "data-id": [
+      834,
+      850
+    ],
+    "data-ime-gap": [
+      10900,
+      10923
+    ],
+    "data-ime-status": [
+      10900,
+      10929
+    ],
+    "data-ink-profile": [
+      4631,
+      4636
+    ],
+    "data-ins-section": [
+      1190,
+      1193,
+      1196
+    ],
+    "data-ins-section=Списки": [
+      2753
+    ],
+    "data-ins-section=Эффекты": [
+      2032
+    ],
+    "data-insert-pop-id": [
+      5806
+    ],
+    "data-key": [
+      1175,
+      1176,
+      1177,
+      1178,
+      1206,
+      1239,
+      1314,
+      2753,
+      2758,
+      2760,
+      2764,
+      3263,
+      7064,
+      7079,
+      7107,
+      7448
+    ],
+    "data-key=fontSize": [
+      443,
+      550
+    ],
+    "data-key=fontVariant": [
+      530,
+      568
+    ],
+    "data-key=imageFit": [
+      1219
+    ],
+    "data-key=letterSpacing": [
+      447,
+      556
+    ],
+    "data-key=lineHeight": [
+      452,
+      462,
+      562
+    ],
+    "data-key=name": [
+      1263
+    ],
+    "data-key=strokeStyle": [
+      421,
+      546
+    ],
+    "data-key=strokeWidth": [
+      421,
+      540
+    ],
+    "data-kind": [
+      834,
+      850
+    ],
+    "data-layer": [
+      829,
+      853,
+      7024,
+      11168
+    ],
+    "data-layeract": [
+      850,
+      1382
+    ],
+    "data-layeract=lock": [
+      834
+    ],
+    "data-layeract=visibility": [
+      834
+    ],
+    "data-library-view": [
+      5751,
+      5934
+    ],
+    "data-line-height-input": [
+      462,
+      565,
+      1314,
+      3083,
+      9571,
+      10457,
+      10484,
+      10506,
+      10589
+    ],
+    "data-line-height-reset": [
+      463,
+      499,
+      2752
+    ],
+    "data-line-height-unit": [
+      458,
+      467,
+      475,
+      493,
+      2752
+    ],
+    "data-list-bullets": [
+      4009
+    ],
+    "data-list-close": [
+      4175
+    ],
+    "data-list-color": [
+      3985,
+      7485
+    ],
+    "data-list-color-hint": [
+      4055
+    ],
+    "data-list-color-label": [
+      4052
+    ],
+    "data-list-counter": [
+      3972,
+      4018
+    ],
+    "data-list-counters": [
+      3971,
+      4228
+    ],
+    "data-list-field": [
+      3973,
+      4210,
+      4225
+    ],
+    "data-list-gallery": [
+      4377
+    ],
+    "data-list-grid": [
+      3861,
+      4228
+    ],
+    "data-list-kind": [
+      3770,
+      3789,
+      3802,
+      4168,
+      4373
+    ],
+    "data-list-library": [
+      3869
+    ],
+    "data-list-library-empty": [
+      3925
+    ],
+    "data-list-library-status": [
+      3870
+    ],
+    "data-list-marker": [
+      3862,
+      3963,
+      4018,
+      4373
+    ],
+    "data-list-marker-add": [
+      3867
+    ],
+    "data-list-marker-apply": [
+      3868
+    ],
+    "data-list-marker-input": [
+      3864
+    ],
+    "data-list-marker-message": [
+      3866
+    ],
+    "data-list-marker-preview": [
+      3865
+    ],
+    "data-list-marker-remove": [
+      4230
+    ],
+    "data-list-mixed": [
+      3795,
+      3811
+    ],
+    "data-list-mode": [
+      4018,
+      4165
+    ],
+    "data-list-ordered": [
+      4010
+    ],
+    "data-list-presets": [
+      3860
+    ],
+    "data-list-reset": [
+      4018
+    ],
+    "data-list-scale-range": [
+      3978,
+      4207
+    ],
+    "data-list-settings": [
+      3770,
+      3792,
+      3808,
+      4168,
+      4373
+    ],
+    "data-list-size-label": [
+      4051
+    ],
+    "data-list-spacing-range": [
+      3980,
+      4207
+    ],
+    "data-list-target-note": [
+      4050
+    ],
+    "data-list-unsaved-marker": [
+      3871
+    ],
+    "data-mask-exit": [
+      1351
+    ],
+    "data-mask-exit=1": [
+      1252
+    ],
+    "data-mask-fill": [
+      1351
+    ],
+    "data-mask-fill=black": [
+      1252
+    ],
+    "data-mask-fill=white": [
+      1252
+    ],
+    "data-menu": [
+      7022
+    ],
+    "data-menu=boundaryText": [
+      11171
+    ],
+    "data-mobile": [
+      4355,
+      6979,
+      8678
+    ],
+    "data-mobile-layer-action": [
+      888,
+      6973
+    ],
+    "data-mobile-layer-menu": [
+      861,
+      1370,
+      6974
+    ],
+    "data-mobile-select": [
+      854
+    ],
+    "data-mobile-size": [
+      948,
+      6970
+    ],
+    "data-mobile-tab-activate": [
+      8187,
+      8221
+    ],
+    "data-mobile-tab-close": [
+      8184,
+      8187,
+      8189,
+      8220
+    ],
+    "data-mobile-tab-id": [
+      8183,
+      8187,
+      8219
+    ],
+    "data-mobile-target": [
+      888
+    ],
+    "data-mobile-text-selection": [
+      9797,
+      9803
+    ],
+    "data-mobile=assets": [
+      4612,
+      5808,
+      5813
+    ],
+    "data-mobile=boundary": [
+      11151,
+      11156
+    ],
+    "data-mobile=edit": [
+      11156
+    ],
+    "data-mobile=marquee": [
+      10749
+    ],
+    "data-mobile=shapes": [
+      4612
+    ],
+    "data-mp-action=addStop": [
+      8951,
+      9058
+    ],
+    "data-mp-action=aspect": [
+      9204
+    ],
+    "data-mp-action=back": [
+      8862
+    ],
+    "data-mp-action=colorEdit": [
+      9016,
+      9025,
+      9832
+    ],
+    "data-mp-action=done": [
+      8862
+    ],
+    "data-mp-action=expand": [
+      9830,
+      9832
+    ],
+    "data-mp-action=eyedropper": [
+      9062
+    ],
+    "data-mp-action=fontImport": [
+      8906
+    ],
+    "data-mp-action=fontSearch": [
+      8906
+    ],
+    "data-mp-action=fontSearchClose": [
+      8906
+    ],
+    "data-mp-action=gradientSettings": [
+      9026
+    ],
+    "data-mp-action=removeStop": [
+      8952
+    ],
+    "data-mp-action=stopColor": [
+      8950
+    ],
+    "data-mp-arrange": [
+      9184,
+      9196
+    ],
+    "data-mp-baseline-mixed": [
+      9235,
+      9527
+    ],
+    "data-mp-baseline-shift": [
+      9237,
+      9536
+    ],
+    "data-mp-blend": [
+      9792
+    ],
+    "data-mp-case-mixed": [
+      9224,
+      9312
+    ],
+    "data-mp-color-key": [
+      8818,
+      9761
+    ],
+    "data-mp-effect": [
+      9776
+    ],
+    "data-mp-effect-alpha": [
+      9072,
+      9096,
+      10071,
+      10076,
+      10129,
+      10450,
+      10505
+    ],
+    "data-mp-effect-id": [
+      9072,
+      9096,
+      9752,
+      9761,
+      9764
+    ],
+    "data-mp-effect-instance": [
+      9783
+    ],
+    "data-mp-effect-key": [
+      9752,
+      10071,
+      10456
+    ],
+    "data-mp-effect-type": [
+      9072,
+      9096,
+      9752,
+      9764,
+      9783
+    ],
+    "data-mp-fill-alpha-scope": [
+      3138,
+      9582
+    ],
+    "data-mp-fill-mode=gradient": [
+      8941
+    ],
+    "data-mp-fill-mode=solid": [
+      8940
+    ],
+    "data-mp-font": [
+      3157,
+      8841,
+      8901
+    ],
+    "data-mp-font-category": [
+      10334,
+      10488
+    ],
+    "data-mp-font-category=1": [
+      8906
+    ],
+    "data-mp-font-scope": [
+      8906
+    ],
+    "data-mp-font-state": [
+      3164,
+      8906,
+      10354,
+      10368,
+      10380
+    ],
+    "data-mp-format": [
+      3076,
+      3098,
+      3144,
+      3257,
+      9215,
+      9243,
+      9524,
+      9557
+    ],
+    "data-mp-format-target": [
+      9312,
+      9527,
+      9798
+    ],
+    "data-mp-format=case": [
+      9526
+    ],
+    "data-mp-format=listSettings": [
+      9551
+    ],
+    "data-mp-format=typography": [
+      9538
+    ],
+    "data-mp-format=underlineSettings": [
+      9533
+    ],
+    "data-mp-fx-command": [
+      9764
+    ],
+    "data-mp-fx-pick": [
+      8818,
+      9761
+    ],
+    "data-mp-gradient": [
+      9016,
+      9029,
+      10117
+    ],
+    "data-mp-gradient-controls": [
+      8939,
+      9091,
+      10106
+    ],
+    "data-mp-gradient-field": [
+      8928,
+      10071
+    ],
+    "data-mp-gradient-scope": [
+      8938,
+      9079,
+      10104
+    ],
+    "data-mp-gradient-select": [
+      8948,
+      10472
+    ],
+    "data-mp-gradient-stop": [
+      8946,
+      10111,
+      10293
+    ],
+    "data-mp-gradient-style": [
+      8943,
+      9058
+    ],
+    "data-mp-hex": [
+      3028,
+      3088,
+      10046,
+      10066,
+      10072,
+      10138,
+      10292,
+      10445,
+      10516,
+      10531,
+      10532,
+      10715
+    ],
+    "data-mp-hex=1": [
+      9060
+    ],
+    "data-mp-hue": [
+      3028,
+      3093,
+      10045,
+      10292,
+      10300
+    ],
+    "data-mp-hue=1": [
+      9060
+    ],
+    "data-mp-image-mode": [
+      8764,
+      8768
+    ],
+    "data-mp-key": [
+      3028,
+      3078,
+      3131,
+      8857,
+      8860,
+      9204,
+      9565,
+      10072,
+      10292,
+      10300,
+      10429,
+      10457,
+      10516,
+      10531,
+      10715
+    ],
+    "data-mp-key=fontSize": [
+      8860
+    ],
+    "data-mp-key=lineHeight": [
+      9571
+    ],
+    "data-mp-key=strokeWidth": [
+      9610
+    ],
+    "data-mp-list-eyedropper": [
+      9843
+    ],
+    "data-mp-list-field": [
+      10558,
+      10560,
+      10567,
+      10579
+    ],
+    "data-mp-list-key=listMarkerColor": [
+      8852
+    ],
+    "data-mp-list-value": [
+      8852
+    ],
+    "data-mp-more": [
+      9787,
+      9789
+    ],
+    "data-mp-nudge": [
+      8610,
+      10270,
+      10283,
+      10284
+    ],
+    "data-mp-paint-color": [
+      8808
+    ],
+    "data-mp-paint-field": [
+      10558,
+      10560,
+      10567,
+      10579
+    ],
+    "data-mp-plane": [
+      3028,
+      3093,
+      10041,
+      10302,
+      10445
+    ],
+    "data-mp-plane=1": [
+      9060
+    ],
+    "data-mp-preview": [
+      3093,
+      10057,
+      10066,
+      10146,
+      10445
+    ],
+    "data-mp-preview=1": [
+      9060
+    ],
+    "data-mp-search": [
+      10334,
+      10444,
+      10537
+    ],
+    "data-mp-search=color": [
+      9016
+    ],
+    "data-mp-search=font": [
+      8906
+    ],
+    "data-mp-size-scale": [
+      10530
+    ],
+    "data-mp-size-scale=1": [
+      8860
+    ],
+    "data-mp-spacing-reset": [
+      3117,
+      9566
+    ],
+    "data-mp-spacing-reset=lineHeight": [
+      9576
+    ],
+    "data-mp-step": [
+      8857
+    ],
+    "data-mp-stop": [
+      9058,
+      10499
+    ],
+    "data-mp-stop-id": [
+      8928
+    ],
+    "data-mp-stroke-color": [
+      9610
+    ],
+    "data-mp-stroke-color-scope": [
+      9087,
+      10134
+    ],
+    "data-mp-swatch": [
+      3152,
+      8852,
+      10052
+    ],
+    "data-mp-tab": [
+      8863
+    ],
+    "data-mp-text-case": [
+      9226,
+      9317
+    ],
+    "data-mp-textmode": [
+      9792
+    ],
+    "data-mp-typography-count": [
+      9251,
+      9326
+    ],
+    "data-mp-underline-color-scope": [
+      9082,
+      10135
+    ],
+    "data-mp-valign": [
+      3126,
+      9607
+    ],
+    "data-mp-variant": [
+      3169,
+      8901
+    ],
+    "data-multi-action": [
+      6972
+    ],
+    "data-multi-action=all": [
+      866
+    ],
+    "data-multi-action=clear": [
+      866
+    ],
+    "data-multi-action=group": [
+      866
+    ],
+    "data-multi-action=ungroup": [
+      866
+    ],
+    "data-needs-document": [
+      6062
+    ],
+    "data-needs-project": [
+      6063
+    ],
+    "data-no-stepper": [
+      10614
+    ],
+    "data-picking": [
+      8536,
+      8538,
+      8547,
+      8557,
+      8589
+    ],
+    "data-pickshape": [
+      6976
+    ],
+    "data-preset-size": [
+      7803,
+      7811
+    ],
+    "data-preview-count": [
+      5699
+    ],
+    "data-projectact": [
+      5926
+    ],
+    "data-projectact=open": [
+      5770
+    ],
+    "data-quick": [
+      4484,
+      8685,
+      10678
+    ],
+    "data-quick=edit": [
+      2665
+    ],
+    "data-quick=group": [
+      2666
+    ],
+    "data-quick=lock": [
+      2669
+    ],
+    "data-quick=more": [
+      8685
+    ],
+    "data-quick=multi": [
+      2668
+    ],
+    "data-quick=ungroup": [
+      2667
+    ],
+    "data-remove-font": [
+      5948,
+      5981
+    ],
+    "data-rename": [
+      833,
+      857,
+      895,
+      1365,
+      1367,
+      1368,
+      5912
+    ],
+    "data-rename-folder": [
+      5689,
+      5705,
+      5811,
+      5912
+    ],
+    "data-rename=asset": [
+      5760
+    ],
+    "data-rename=doc": [
+      5770
+    ],
+    "data-reset-autoname": [
+      1374
+    ],
+    "data-reset-autoname=true": [
+      834
+    ],
+    "data-rich-scroll": [
+      9006,
+      9021,
+      9832
+    ],
+    "data-select-kind": [
+      2613
+    ],
+    "data-select-layer-thumb": [
+      832,
+      1381
+    ],
+    "data-select-mask": [
+      832,
+      1380,
+      1395
+    ],
+    "data-series-export": [
+      5306,
+      5310,
+      5311,
+      5312,
+      5356
+    ],
+    "data-series-template": [
+      7904
+    ],
+    "data-shape-remove": [
+      172,
+      7139
+    ],
+    "data-side-slide": [
+      7910
+    ],
+    "data-slide-actions": [
+      7916
+    ],
+    "data-sort": [
+      829,
+      853,
+      1421
+    ],
+    "data-step-amount": [
+      7032,
+      10580,
+      10650,
+      10665
+    ],
+    "data-step-amount=1": [
+      443
+    ],
+    "data-stop-alpha": [
+      1457,
+      7258,
+      7355
+    ],
+    "data-stop-hex": [
+      1457,
+      7258,
+      7355
+    ],
+    "data-stop-position": [
+      1457,
+      7341,
+      7355
+    ],
+    "data-stop-row": [
+      1457,
+      7258,
+      7350
+    ],
+    "data-style-state": [
+      3178
+    ],
+    "data-switch-project": [
+      5740,
+      6914
+    ],
+    "data-tab-id": [
+      8049,
+      8235,
+      8241
+    ],
+    "data-tab-picker-category": [
+      8316,
+      8344
+    ],
+    "data-tab-picker-create": [
+      8317,
+      8364
+    ],
+    "data-tab-picker-doc": [
+      8319
+    ],
+    "data-tab-picker-from-template": [
+      8311
+    ],
+    "data-tab-picker-new-blank-card": [
+      8310,
+      8355
+    ],
+    "data-tab-picker-preview": [
+      8277,
+      8311,
+      8319
+    ],
+    "data-tab-picker-project": [
+      8301
+    ],
+    "data-text-auto-font": [
+      1313,
+      1319,
+      2764,
+      3260,
+      3271,
+      4342,
+      4370,
+      7079,
+      7107,
+      9831,
+      10467
+    ],
+    "data-text-case": [
+      1351,
+      2753,
+      3735,
+      3742,
+      4373,
+      7079,
+      7107
+    ],
+    "data-text-case-mixed": [
+      3736,
+      3745
+    ],
+    "data-text-decoration": [
+      1351,
+      2764,
+      3257,
+      4258,
+      4373,
+      7079,
+      7107
+    ],
+    "data-text-mode": [
+      4756,
+      4758
+    ],
+    "data-thumb": [
+      5770,
+      5772
+    ],
+    "data-title-toggle": [
+      834,
+      1375
+    ],
+    "data-tray-shape": [
+      172,
+      7141
+    ],
+    "data-typography-close": [
+      3404
+    ],
+    "data-typography-master": [
+      3347,
+      3356,
+      3371,
+      9325,
+      10462
+    ],
+    "data-typography-nbsp": [
+      3298,
+      3350,
+      10462
+    ],
+    "data-typography-open": [
+      2753,
+      3277,
+      3315,
+      3408,
+      3667,
+      7079,
+      7107
+    ],
+    "data-typography-reset": [
+      3374,
+      3405,
+      9329,
+      10420
+    ],
+    "data-typography-rule": [
+      3295,
+      3348,
+      10462
+    ],
+    "data-underline-auto": [
+      3530
+    ],
+    "data-underline-close": [
+      3654
+    ],
+    "data-underline-color": [
+      3538,
+      3659,
+      3673,
+      7435,
+      7485
+    ],
+    "data-underline-inherit": [
+      3537,
+      3541
+    ],
+    "data-underline-number": [
+      3529
+    ],
+    "data-underline-opacity": [
+      3544,
+      3659,
+      3661,
+      7485
+    ],
+    "data-underline-open": [
+      1351,
+      2753,
+      3269,
+      3422,
+      3667,
+      7079,
+      7107
+    ],
+    "data-underline-range": [
+      3529,
+      3639
+    ],
+    "data-underline-style": [
+      3523
+    ],
+    "data-underline-toggle": [
+      3520,
+      3580,
+      3655
+    ],
+    "data-unified-color": [
+      2024,
+      7232
+    ],
+    "dataset.action": [
+      1351,
+      7463
+    ],
+    "dataset.add": [
+      6032,
+      8387
+    ],
+    "dataset.align": [
+      1214,
+      1320
+    ],
+    "dataset.alignScope": [
+      1320
+    ],
+    "dataset.assetMove": [
+      5905
+    ],
+    "dataset.assetPopId": [
+      5812,
+      5906
+    ],
+    "dataset.assetact": [
+      5920
+    ],
+    "dataset.assetid": [
+      5780,
+      5906,
+      5921
+    ],
+    "dataset.baselineShift": [
+      1351,
+      3705
+    ],
+    "dataset.boardIndex": [
+      7618,
+      7924
+    ],
+    "dataset.boundary": [
+      11115,
+      11116
+    ],
+    "dataset.boundaryCreate": [
+      11173
+    ],
+    "dataset.boundaryStep": [
+      11117
+    ],
+    "dataset.brushQuickProfile": [
+      4621
+    ],
+    "dataset.catMove": [
+      7137
+    ],
+    "dataset.catRemove": [
+      7138
+    ],
+    "dataset.clipCheckbox": [
+      1318
+    ],
+    "dataset.clipLayer": [
+      1373
+    ],
+    "dataset.cpRemove": [
+      7392,
+      7405,
+      7426,
+      7429,
+      7430,
+      7441
+    ],
+    "dataset.dir": [
+      2496,
+      7137,
+      10429
+    ],
+    "dataset.doc": [
+      1314
+    ],
+    "dataset.docid": [
+      5779,
+      5927
+    ],
+    "dataset.dropFolder": [
+      5230,
+      5279,
+      5909
+    ],
+    "dataset.effectColor": [
+      7234
+    ],
+    "dataset.effectField": [
+      7194,
+      7207,
+      7231,
+      11188,
+      11192
+    ],
+    "dataset.effectId": [
+      7149,
+      7194,
+      7208,
+      7231,
+      11188,
+      11192
+    ],
+    "dataset.effectType": [
+      7180,
+      7194,
+      7208,
+      11188
+    ],
+    "dataset.error": [
+      3879
+    ],
+    "dataset.fillMode": [
+      7436
+    ],
+    "dataset.fillOpen": [
+      1320
+    ],
+    "dataset.fillPalette": [
+      7440
+    ],
+    "dataset.filter": [
+      5741,
+      6949
+    ],
+    "dataset.folderDelete": [
+      5917
+    ],
+    "dataset.folderOpen": [
+      5812,
+      5902,
+      5903,
+      5915
+    ],
+    "dataset.folderRename": [
+      5916
+    ],
+    "dataset.folderToggle": [
+      1372
+    ],
+    "dataset.fontOption": [
+      585,
+      1345,
+      1349
+    ],
+    "dataset.fontVariantFamily": [
+      571,
+      573,
+      1315
+    ],
+    "dataset.format": [
+      7180,
+      7242,
+      7244,
+      7248,
+      7299,
+      7310,
+      7461
+    ],
+    "dataset.fxAdd": [
+      2489
+    ],
+    "dataset.fxColor": [
+      7234
+    ],
+    "dataset.fxColorId": [
+      7234
+    ],
+    "dataset.fxField": [
+      2125,
+      2126,
+      7232,
+      11187
+    ],
+    "dataset.fxKey": [
+      2023,
+      2125,
+      2126,
+      7232,
+      11187
+    ],
+    "dataset.fxMenu": [
+      1993,
+      2491
+    ],
+    "dataset.fxMove": [
+      2492,
+      2496
+    ],
+    "dataset.fxOpen": [
+      1992,
+      2490
+    ],
+    "dataset.fxRemove": [
+      2492,
+      2494
+    ],
+    "dataset.fxRow": [
+      1989
+    ],
+    "dataset.fxToggle": [
+      2492,
+      2495
+    ],
+    "dataset.groupId": [
+      1370,
+      1391,
+      1406,
+      1407,
+      1413
+    ],
+    "dataset.gstop": [
+      7258,
+      7332
+    ],
+    "dataset.gstopRemove": [
+      7349
+    ],
+    "dataset.hex": [
+      1314
+    ],
+    "dataset.historyIndex": [
+      6952
+    ],
+    "dataset.homeNav": [
+      5658,
+      6911
+    ],
+    "dataset.icon": [
+      936
+    ],
+    "dataset.id": [
+      1384
+    ],
+    "dataset.inkProfile": [
+      4636
+    ],
+    "dataset.insSection": [
+      1202,
+      1203
+    ],
+    "dataset.key": [
+      868,
+      880,
+      881,
+      1314,
+      1315,
+      1316,
+      1460,
+      2001,
+      2056,
+      3568,
+      3672,
+      7149,
+      7164,
+      7173,
+      7180,
+      7196,
+      7197,
+      7201,
+      7224,
+      7230,
+      7240,
+      7244,
+      7279,
+      7280,
+      7281,
+      7285,
+      7435,
+      7440,
+      7461,
+      7462,
+      10574,
+      10580,
+      10595,
+      10604,
+      10650,
+      10655,
+      10656,
+      10657,
+      11188,
+      11189
+    ],
+    "dataset.kind": [
+      1384
+    ],
+    "dataset.layer": [
+      1370,
+      1392,
+      7025,
+      7027
+    ],
+    "dataset.layeract": [
+      1386
+    ],
+    "dataset.libraryView": [
+      5751,
+      5934
+    ],
+    "dataset.listField": [
+      3974,
+      4195
+    ],
+    "dataset.listKind": [
+      3803,
+      4169
+    ],
+    "dataset.listMarker": [
+      3913
+    ],
+    "dataset.listMarkerRemove": [
+      3917
+    ],
+    "dataset.listSpacingRange": [
+      3982,
+      4043,
+      4195
+    ],
+    "dataset.maskFill": [
+      1351
+    ],
+    "dataset.menu": [
+      7022,
+      11160
+    ],
+    "dataset.mobile": [
+      4357,
+      6979,
+      8682,
+      8683,
+      9887
+    ],
+    "dataset.mobileLayerAction": [
+      6973
+    ],
+    "dataset.mobileLayerMenu": [
+      1370
+    ],
+    "dataset.mobileSize": [
+      6970
+    ],
+    "dataset.mobileTabId": [
+      8184,
+      8189,
+      8220,
+      8221
+    ],
+    "dataset.mobileTarget": [
+      6973
+    ],
+    "dataset.mobileTextSelection": [
+      9810
+    ],
+    "dataset.mobileV36": [
+      8685
+    ],
+    "dataset.mpAborted": [
+      3007,
+      10245,
+      10292,
+      10432,
+      10466,
+      10510,
+      10528
+    ],
+    "dataset.mpAction": [
+      10314,
+      10320,
+      10330
+    ],
+    "dataset.mpArrange": [
+      9188,
+      10423
+    ],
+    "dataset.mpAspectStart": [
+      10457,
+      10506
+    ],
+    "dataset.mpBaselineShift": [
+      9240,
+      10418
+    ],
+    "dataset.mpBlend": [
+      10428
+    ],
+    "dataset.mpCanceled": [
+      3007,
+      10292,
+      10466,
+      10510,
+      10525,
+      10602,
+      10715
+    ],
+    "dataset.mpColorKey": [
+      10424
+    ],
+    "dataset.mpEffect": [
+      10425
+    ],
+    "dataset.mpEffectId": [
+      10424
+    ],
+    "dataset.mpEffectKey": [
+      10456,
+      10505
+    ],
+    "dataset.mpEffectType": [
+      10456
+    ],
+    "dataset.mpFont": [
+      3160,
+      3162,
+      10322,
+      10350,
+      10351,
+      10365
+    ],
+    "dataset.mpFontScope": [
+      9861,
+      9890,
+      10436
+    ],
+    "dataset.mpFormat": [
+      3099,
+      10417
+    ],
+    "dataset.mpFxPick": [
+      10424
+    ],
+    "dataset.mpGradient": [
+      10397,
+      10398
+    ],
+    "dataset.mpGradientStop": [
+      10112,
+      10296
+    ],
+    "dataset.mpGradientStyle": [
+      10404,
+      10407
+    ],
+    "dataset.mpHex": [
+      10446,
+      10483,
+      10489,
+      10490,
+      10494,
+      10496,
+      10501,
+      10513
+    ],
+    "dataset.mpHue": [
+      10301,
+      10445,
+      10489
+    ],
+    "dataset.mpImageMode": [
+      8769
+    ],
+    "dataset.mpKey": [
+      471,
+      473,
+      3079,
+      10226,
+      10301,
+      10457,
+      10484,
+      10506,
+      10570,
+      10602
+    ],
+    "dataset.mpMore": [
+      10320,
+      10426
+    ],
+    "dataset.mpNudge": [
+      10276,
+      10279,
+      10284,
+      10313
+    ],
+    "dataset.mpSearch": [
+      10433,
+      10444
+    ],
+    "dataset.mpSizeScale": [
+      3084,
+      10457,
+      10506
+    ],
+    "dataset.mpSpacingReset": [
+      3121,
+      10421
+    ],
+    "dataset.mpStep": [
+      10429
+    ],
+    "dataset.mpStop": [
+      10412
+    ],
+    "dataset.mpStrokeColor": [
+      10396
+    ],
+    "dataset.mpSwatch": [
+      3153,
+      10053,
+      10388,
+      10390
+    ],
+    "dataset.mpTab": [
+      10320,
+      10413,
+      10416
+    ],
+    "dataset.mpTextCase": [
+      9229,
+      10419
+    ],
+    "dataset.mpTextmode": [
+      10427
+    ],
+    "dataset.mpValign": [
+      3127,
+      10422
+    ],
+    "dataset.mpVariant": [
+      3170,
+      10322,
+      10324,
+      10376,
+      10378,
+      10386
+    ],
+    "dataset.multiAction": [
+      6972
+    ],
+    "dataset.numDirection": [
+      10621,
+      10651,
+      10654,
+      10658,
+      10661,
+      10667
+    ],
+    "dataset.paletteEdit": [
+      7180,
+      7287,
+      7391,
+      7437
+    ],
+    "dataset.pickshape": [
+      6976
+    ],
+    "dataset.presetSize": [
+      7804,
+      7811
+    ],
+    "dataset.projectId": [
+      5812,
+      5902,
+      5903,
+      5915
+    ],
+    "dataset.projectact": [
+      5926
+    ],
+    "dataset.quick": [
+      4484
+    ],
+    "dataset.removeFont": [
+      5982
+    ],
+    "dataset.rename": [
+      1353,
+      1367,
+      5912
+    ],
+    "dataset.renameFolder": [
+      5811,
+      5912
+    ],
+    "dataset.richScroll": [
+      8499
+    ],
+    "dataset.richTool": [
+      8504,
+      8576
+    ],
+    "dataset.selectKind": [
+      2613
+    ],
+    "dataset.selectLayerThumb": [
+      1381
+    ],
+    "dataset.selectMask": [
+      1380,
+      1395
+    ],
+    "dataset.seriesExport": [
+      5312,
+      5356
+    ],
+    "dataset.seriesTemplate": [
+      7826,
+      7904
+    ],
+    "dataset.shapeRemove": [
+      7139
+    ],
+    "dataset.sideSlide": [
+      7620,
+      7624,
+      7913
+    ],
+    "dataset.slideActions": [
+      7629,
+      7918
+    ],
+    "dataset.sort": [
+      895,
+      1406,
+      1413
+    ],
+    "dataset.startW": [
+      1433,
+      1434
+    ],
+    "dataset.startX": [
+      1433,
+      1434
+    ],
+    "dataset.stopId": [
+      1448,
+      1463,
+      1476,
+      4875,
+      4908,
+      7180,
+      7309,
+      7321,
+      7334,
+      7348,
+      7349
+    ],
+    "dataset.stopRow": [
+      7258,
+      7350
+    ],
+    "dataset.styleState": [
+      3081,
+      10059,
+      10457
+    ],
+    "dataset.switchProject": [
+      6914
+    ],
+    "dataset.tabId": [
+      8236,
+      8237,
+      8242
+    ],
+    "dataset.tabPickerCategory": [
+      8316,
+      8344
+    ],
+    "dataset.tabPickerCreate": [
+      8365
+    ],
+    "dataset.tabPickerDoc": [
+      8354
+    ],
+    "dataset.tabPickerFromTemplate": [
+      8358
+    ],
+    "dataset.tabPickerPreview": [
+      8278
+    ],
+    "dataset.tabPickerProject": [
+      8353
+    ],
+    "dataset.textCase": [
+      1351,
+      3743
+    ],
+    "dataset.textDecoration": [
+      1351,
+      4259
+    ],
+    "dataset.textMode": [
+      4756,
+      4758
+    ],
+    "dataset.titleToggle": [
+      1376
+    ],
+    "dataset.toolOrder": [
+      8673,
+      8674
+    ],
+    "dataset.trayShape": [
+      7141
+    ],
+    "dataset.typographyNbsp": [
+      3351,
+      3373
+    ],
+    "dataset.typographyRule": [
+      3349,
+      3372
+    ],
+    "dataset.underlineNumber": [
+      3430,
+      3641,
+      3645,
+      3649
+    ],
+    "dataset.underlineRange": [
+      3430,
+      3641,
+      3645
+    ],
+    "dataset.underlineStyle": [
+      3524
+    ],
+    "dataset.unifiedBound": [
+      11185
+    ],
+    "dataset.unifiedColor": [
+      11186
+    ]
+  },
+  "src/exchange/adapters/kartochnaya-raster.mjs": {
+    "data-url": [
+      16
+    ]
+  },
+  "src/index.template.html": {
+    "#activeProjectName": [
+      230
+    ],
+    "#app": [
+      23
+    ],
+    "#artboardSiblings": [
+      39
+    ],
+    "#assetsBtn": [
+      34
+    ],
+    "#assetsFolderAdd": [
+      74
+    ],
+    "#assetsPopover": [
+      74
+    ],
+    "#assetsPopoverAdd": [
+      74
+    ],
+    "#assetsPopoverBreadcrumbs": [
+      74
+    ],
+    "#assetsPopoverClose": [
+      74
+    ],
+    "#assetsPopoverGrid": [
+      74
+    ],
+    "#brushContext": [
+      75
+    ],
+    "#brushQuickAlpha": [
+      75
+    ],
+    "#brushQuickAlphaValue": [
+      75
+    ],
+    "#brushQuickHardness": [
+      75
+    ],
+    "#brushQuickHardnessValue": [
+      75
+    ],
+    "#brushQuickProfiles": [
+      75
+    ],
+    "#brushQuickSize": [
+      75
+    ],
+    "#brushQuickSizeNum": [
+      75
+    ],
+    "#canvas": [
+      39
+    ],
+    "#canvasHost": [
+      39
+    ],
+    "#cardListControls": [
+      232
+    ],
+    "#cardSearch": [
+      232
+    ],
+    "#cardSort": [
+      232
+    ],
+    "#clearGuidesTop": [
+      36
+    ],
+    "#clearPixelSelection": [
+      50
+    ],
+    "#closePanelBtn": [
+      53
+    ],
+    "#confirmNewDoc": [
+      338
+    ],
+    "#contextCreateMask": [
+      200
+    ],
+    "#contextMenu": [
+      199
+    ],
+    "#contextReplaceImage": [
+      199
+    ],
+    "#contextSaveShape": [
+      199
+    ],
+    "#contextTitleLayer": [
+      199
+    ],
+    "#contextTitleLayerText": [
+      199
+    ],
+    "#createCardFromTemplateBtn": [
+      337
+    ],
+    "#createProjectBtn": [
+      228
+    ],
+    "#createTemplateBtn": [
+      235
+    ],
+    "#cropActions": [
+      48
+    ],
+    "#cropCancelBtn": [
+      48
+    ],
+    "#cropDoneBtn": [
+      48
+    ],
+    "#cropPreview": [
+      39
+    ],
+    "#deleteGuideAction": [
+      201
+    ],
+    "#docLibraryActions": [
+      235
+    ],
+    "#dockAssets": [
+      50
+    ],
+    "#dockBrush": [
+      50
+    ],
+    "#dockHand": [
+      50
+    ],
+    "#dockMarquee": [
+      50
+    ],
+    "#dockPen": [
+      50
+    ],
+    "#dockSelect": [
+      50
+    ],
+    "#dockShapes": [
+      50
+    ],
+    "#dockText": [
+      50
+    ],
+    "#documentCloseDialog": [
+      366
+    ],
+    "#documentCloseMessage": [
+      368
+    ],
+    "#documentCloseTitle": [
+      367
+    ],
+    "#documentExport": [
+      55
+    ],
+    "#documentJsonExportBtn": [
+      61
+    ],
+    "#documentNativeExportBtn": [
+      66
+    ],
+    "#documentTabs": [
+      17
+    ],
+    "#documentTabsHome": [
+      18
+    ],
+    "#documentTabsMenu": [
+      22
+    ],
+    "#documentTabsMenuAdd": [
+      22
+    ],
+    "#documentTabsMenuClose": [
+      22
+    ],
+    "#documentTabsMenuExport": [
+      22
+    ],
+    "#documentTabsMenuLabel": [
+      19
+    ],
+    "#documentTabsMenuList": [
+      22
+    ],
+    "#documentTabsMenuSettings": [
+      22
+    ],
+    "#documentTabsMenuToggle": [
+      19
+    ],
+    "#documentTabsMenuType": [
+      19
+    ],
+    "#documentTabsPlus": [
+      20
+    ],
+    "#documentTabsScroll": [
+      20
+    ],
+    "#documentZipExportBtn": [
+      62
+    ],
+    "#emergencyExportBtn": [
+      50
+    ],
+    "#exportBtn": [
+      59
+    ],
+    "#figmaExchangeCancel": [
+      392
+    ],
+    "#figmaExchangeClose": [
+      377
+    ],
+    "#figmaExchangeConfirm": [
+      392
+    ],
+    "#figmaExchangeDestination": [
+      381
+    ],
+    "#figmaExchangeDetails": [
+      389
+    ],
+    "#figmaExchangeDialog": [
+      376
+    ],
+    "#figmaExchangeDocumentType": [
+      383
+    ],
+    "#figmaExchangeFonts": [
+      387
+    ],
+    "#figmaExchangeInput": [
+      395
+    ],
+    "#figmaExchangeIssues": [
+      388
+    ],
+    "#figmaExchangeItems": [
+      380
+    ],
+    "#figmaExchangeMessages": [
+      389
+    ],
+    "#figmaExchangeProject": [
+      382
+    ],
+    "#figmaExchangeScope": [
+      379
+    ],
+    "#figmaExchangeScopeSelect": [
+      379
+    ],
+    "#figmaExchangeStatus": [
+      391
+    ],
+    "#figmaExchangeTitle": [
+      377
+    ],
+    "#figmaExportBtn": [
+      60
+    ],
+    "#fillPopover": [
+      198
+    ],
+    "#fitBtn": [
+      36
+    ],
+    "#fontCatalogSearch": [
+      259
+    ],
+    "#fontDialog": [
+      242
+    ],
+    "#fontFolderInput": [
+      398
+    ],
+    "#fontInput": [
+      398
+    ],
+    "#fontList": [
+      261
+    ],
+    "#fxChooser": [
+      77
+    ],
+    "#fxFromSelection": [
+      50
+    ],
+    "#fxMenu": [
+      78
+    ],
+    "#fxPopover": [
+      76
+    ],
+    "#historyEntries": [
+      50
+    ],
+    "#historyPopover": [
+      50
+    ],
+    "#historyToggle": [
+      50
+    ],
+    "#homeBrandBtn": [
+      208
+    ],
+    "#homeDataPane": [
+      305
+    ],
+    "#homeEditorBtn": [
+      211
+    ],
+    "#homeExportDocument": [
+      267
+    ],
+    "#homeExportPane": [
+      263
+    ],
+    "#homeExportProject": [
+      266
+    ],
+    "#homeExportTitle": [
+      264
+    ],
+    "#homeFigmaExportBtn": [
+      283
+    ],
+    "#homeFigmaTitle": [
+      279
+    ],
+    "#homeJsonExportBtn": [
+      291
+    ],
+    "#homeJsonTitle": [
+      287
+    ],
+    "#homeMain": [
+      225
+    ],
+    "#homeNativeExportBtn": [
+      275
+    ],
+    "#homeNativeTitle": [
+      271
+    ],
+    "#homeProjectBadge": [
+      209
+    ],
+    "#homeProjectJsonExportBtn": [
+      292
+    ],
+    "#homePwaStatus": [
+      210
+    ],
+    "#homeScreen": [
+      206
+    ],
+    "#homeSettingsContent": [
+      312
+    ],
+    "#homeSettingsPane": [
+      310
+    ],
+    "#homeSettingsTitle": [
+      311
+    ],
+    "#homeWorkspacePane": [
+      226
+    ],
+    "#homeZipExportBtn": [
+      300
+    ],
+    "#homeZipImportBtn": [
+      299
+    ],
+    "#homeZipTitle": [
+      296
+    ],
+    "#imageInput": [
+      397
+    ],
+    "#inkAlpha": [
+      50
+    ],
+    "#inkAlphaOut": [
+      50
+    ],
+    "#inkClose": [
+      50
+    ],
+    "#inkColorHex": [
+      50
+    ],
+    "#inkColorSwatch": [
+      50
+    ],
+    "#inkColorTrigger": [
+      50
+    ],
+    "#inkCursor": [
+      50
+    ],
+    "#inkHardness": [
+      50
+    ],
+    "#inkHardnessOut": [
+      50
+    ],
+    "#inkHelp": [
+      50
+    ],
+    "#inkPaintSettings": [
+      50
+    ],
+    "#inkPopover": [
+      50
+    ],
+    "#inkPreview": [
+      39
+    ],
+    "#inkProfile": [
+      50
+    ],
+    "#inkProfiles": [
+      50
+    ],
+    "#inkSize": [
+      50
+    ],
+    "#inkSizeBadge": [
+      50
+    ],
+    "#inkSizeNum": [
+      50
+    ],
+    "#inkSmoothOut": [
+      50
+    ],
+    "#inkSmoothing": [
+      50
+    ],
+    "#inkTitle": [
+      50
+    ],
+    "#inlineText": [
+      39
+    ],
+    "#inlineWysiwyg": [
+      39
+    ],
+    "#inspector": [
+      54
+    ],
+    "#inspectorContent": [
+      67
+    ],
+    "#jsonExportBtn": [
+      400
+    ],
+    "#jsonInput": [
+      400
+    ],
+    "#layerCount": [
+      27
+    ],
+    "#layerPanelResize": [
+      28
+    ],
+    "#layers": [
+      28
+    ],
+    "#legacyLayersDialog": [
+      361
+    ],
+    "#libraryDialog": [
+      227
+    ],
+    "#libraryViewControls": [
+      232
+    ],
+    "#listCustomMarkerMessage": [
+      139
+    ],
+    "#listCustomMarkerTitle": [
+      133
+    ],
+    "#listGap": [
+      187
+    ],
+    "#listIndent": [
+      182
+    ],
+    "#listItemSpacing": [
+      192
+    ],
+    "#listMarkerLibraryTitle": [
+      146
+    ],
+    "#listMarkerOpacity": [
+      176
+    ],
+    "#listMarkerScale": [
+      162
+    ],
+    "#listStylePanel": [
+      123
+    ],
+    "#listStyleTitle": [
+      124
+    ],
+    "#magicContiguous": [
+      50
+    ],
+    "#magicTolerance": [
+      50
+    ],
+    "#magicToleranceControls": [
+      50
+    ],
+    "#magicToleranceMenuSlider": [
+      50
+    ],
+    "#magicToleranceNumber": [
+      50
+    ],
+    "#magicToleranceSlider": [
+      50
+    ],
+    "#maskBWBlack": [
+      50
+    ],
+    "#maskBWControls": [
+      50
+    ],
+    "#maskBWWhite": [
+      50
+    ],
+    "#maskContextDelete": [
+      75
+    ],
+    "#maskContextEdit": [
+      75
+    ],
+    "#maskContextMenu": [
+      75
+    ],
+    "#maskFromSelection": [
+      50
+    ],
+    "#mobile-rich-text-style": [
+      13
+    ],
+    "#mobileConfirm": [
+      49
+    ],
+    "#mobileContext": [
+      49
+    ],
+    "#mobileCropBtn": [
+      49
+    ],
+    "#mobileHistorySlot": [
+      36
+    ],
+    "#mobileLayerActionMenu": [
+      49
+    ],
+    "#mobileLayerList": [
+      49
+    ],
+    "#mobileLayerMultiActions": [
+      49
+    ],
+    "#mobileLayersBtn": [
+      34
+    ],
+    "#mobileLayersClose": [
+      49
+    ],
+    "#mobileLayersHeaderBtn": [
+      36
+    ],
+    "#mobileLayersSelect": [
+      49
+    ],
+    "#mobileLayersSheet": [
+      49
+    ],
+    "#mobileNewPaintLayerBtn": [
+      49
+    ],
+    "#mobilePrimary": [
+      49
+    ],
+    "#mobilePropertyUI": [
+      72
+    ],
+    "#mobileSeriesAdd": [
+      49
+    ],
+    "#mobileSeriesClose": [
+      49
+    ],
+    "#mobileSeriesList": [
+      49
+    ],
+    "#mobileSeriesSheet": [
+      49
+    ],
+    "#mobileSeriesToggle": [
+      36
+    ],
+    "#mobileShapeBtn": [
+      33
+    ],
+    "#mobileToolbars": [
+      49
+    ],
+    "#nativeInput": [
+      394
+    ],
+    "#newDocH": [
+      328
+    ],
+    "#newDocTitle": [
+      327
+    ],
+    "#newDocW": [
+      328
+    ],
+    "#newPaintLayerBtn": [
+      27
+    ],
+    "#penHint": [
+      48
+    ],
+    "#projectChooser": [
+      229
+    ],
+    "#projectCoverBtn": [
+      230
+    ],
+    "#projectCoverInput": [
+      400
+    ],
+    "#projectDeleteBtn": [
+      230
+    ],
+    "#projectFigmaImportBtn": [
+      282
+    ],
+    "#projectFileDropZone": [
+      365
+    ],
+    "#projectGrid": [
+      234
+    ],
+    "#projectJsonImportBtn": [
+      290
+    ],
+    "#projectNativeImportBtn": [
+      274
+    ],
+    "#projectRenameBtn": [
+      230
+    ],
+    "#quickBubble": [
+      39
+    ],
+    "#redoBtn": [
+      50
+    ],
+    "#resourceBreadcrumbs": [
+      233
+    ],
+    "#resourceControls": [
+      233
+    ],
+    "#resourceFabActions": [
+      236
+    ],
+    "#resourceInput": [
+      400
+    ],
+    "#resourceNewFolder": [
+      237
+    ],
+    "#rightPanel": [
+      52
+    ],
+    "#roboto-style": [
+      14
+    ],
+    "#rulerLeft": [
+      38
+    ],
+    "#rulerTop": [
+      38
+    ],
+    "#saveStatus": [
+      50
+    ],
+    "#selectKindBtn": [
+      50
+    ],
+    "#selectionHint": [
+      50
+    ],
+    "#selectionKindLabel": [
+      50
+    ],
+    "#selectionMenu": [
+      50
+    ],
+    "#selectionToolbar": [
+      50
+    ],
+    "#seriesCheckActive": [
+      205
+    ],
+    "#seriesCheckAll": [
+      205
+    ],
+    "#seriesCheckNone": [
+      205
+    ],
+    "#seriesCreateBlank": [
+      48
+    ],
+    "#seriesCreateClose": [
+      41
+    ],
+    "#seriesCreateDialog": [
+      41
+    ],
+    "#seriesDuplicateActive": [
+      48
+    ],
+    "#seriesExportCancel": [
+      205
+    ],
+    "#seriesExportConfirm": [
+      205
+    ],
+    "#seriesExportDialog": [
+      205
+    ],
+    "#seriesExportList": [
+      205
+    ],
+    "#seriesExportTitle": [
+      205
+    ],
+    "#seriesNewColor": [
+      41
+    ],
+    "#seriesNewHeight": [
+      41
+    ],
+    "#seriesNewWidth": [
+      41
+    ],
+    "#seriesSidebar": [
+      26
+    ],
+    "#seriesSidebarAdd": [
+      26
+    ],
+    "#seriesSidebarCount": [
+      26
+    ],
+    "#seriesSidebarList": [
+      26
+    ],
+    "#seriesTemplateGrid": [
+      48
+    ],
+    "#shade": [
+      205
+    ],
+    "#shapeDialog": [
+      340
+    ],
+    "#shapeNewCategory": [
+      73
+    ],
+    "#shapeSaveCancel": [
+      73
+    ],
+    "#shapeSaveCategory": [
+      73
+    ],
+    "#shapeSaveConfirm": [
+      73
+    ],
+    "#shapeSaveName": [
+      73
+    ],
+    "#shapeSaveShade": [
+      73
+    ],
+    "#shapeSaveTitle": [
+      73
+    ],
+    "#shapeSvgInput": [
+      73
+    ],
+    "#shapeTray": [
+      74
+    ],
+    "#sizeDialog": [
+      325
+    ],
+    "#sizeLabel": [
+      50
+    ],
+    "#stageScroller": [
+      38
+    ],
+    "#stageViewport": [
+      39
+    ],
+    "#systemFontAttach": [
+      251
+    ],
+    "#systemFontCatalog": [
+      247
+    ],
+    "#systemFontStatus": [
+      248
+    ],
+    "#tabPickerBack": [
+      318
+    ],
+    "#tabPickerCreateRow": [
+      321
+    ],
+    "#tabPickerDialog": [
+      317
+    ],
+    "#tabPickerEyebrow": [
+      318
+    ],
+    "#tabPickerGrid": [
+      322
+    ],
+    "#tabPickerHint": [
+      319
+    ],
+    "#tabPickerNewProjectForm": [
+      323
+    ],
+    "#tabPickerNewProjectName": [
+      323
+    ],
+    "#tabPickerSections": [
+      320
+    ],
+    "#tabPickerTitle": [
+      318
+    ],
+    "#textModeMenu": [
+      50
+    ],
+    "#toast": [
+      396
+    ],
+    "#toggleRulersBtn": [
+      36
+    ],
+    "#typographyControls": [
+      83
+    ],
+    "#typographyNbspRules": [
+      86
+    ],
+    "#typographyPanel": [
+      79
+    ],
+    "#typographyRules": [
+      85
+    ],
+    "#typographyTarget": [
+      82
+    ],
+    "#typographyTitle": [
+      80
+    ],
+    "#underlineOffset": [
+      111
+    ],
+    "#underlinePanel": [
+      91
+    ],
+    "#underlinePanelTitle": [
+      92
+    ],
+    "#underlineSample": [
+      94
+    ],
+    "#underlineThickness": [
+      106
+    ],
+    "#undoBtn": [
+      50
+    ],
+    "#uploadFontBtn": [
+      245
+    ],
+    "#uploadResourcesBtn": [
+      238
+    ],
+    "#v044-fixes": [
+      12
+    ],
+    "#wysiwygRecover": [
+      401
+    ],
+    "#wysiwygRecovery": [
+      401
+    ],
+    "#wysiwygRecoveryMessage": [
+      401
+    ],
+    "#zoomInBtn": [
+      36
+    ],
+    "#zoomInput": [
+      36
+    ],
+    "#zoomLabel": [
+      36
+    ],
+    "#zoomOutBtn": [
+      36
+    ],
+    "data-add=image": [
+      33,
+      50
+    ],
+    "data-add=text": [
+      33
+    ],
+    "data-filter=card": [
+      231
+    ],
+    "data-filter=resource": [
+      231
+    ],
+    "data-filter=template": [
+      231
+    ],
+    "data-grid": [
+      307
+    ],
+    "data-home-nav=data": [
+      220
+    ],
+    "data-home-nav=export": [
+      219
+    ],
+    "data-home-nav=fonts": [
+      218
+    ],
+    "data-home-nav=settings": [
+      221
+    ],
+    "data-home-nav=workspace": [
+      217
+    ],
+    "data-icon=archive": [
+      62
+    ],
+    "data-icon=code": [
+      61
+    ],
+    "data-icon=exchange": [
+      60
+    ],
+    "data-icon=image": [
+      59
+    ],
+    "data-library-view=grid": [
+      232
+    ],
+    "data-library-view=list": [
+      232
+    ],
+    "data-list-bullets": [
+      131
+    ],
+    "data-list-close": [
+      124
+    ],
+    "data-list-color": [
+      169
+    ],
+    "data-list-color-hint": [
+      172
+    ],
+    "data-list-color-label": [
+      167
+    ],
+    "data-list-counters": [
+      155
+    ],
+    "data-list-field=listGap": [
+      187
+    ],
+    "data-list-field=listIndent": [
+      182
+    ],
+    "data-list-field=listItemSpacing": [
+      192
+    ],
+    "data-list-field=listMarkerColor": [
+      170
+    ],
+    "data-list-field=listMarkerOpacity": [
+      176
+    ],
+    "data-list-field=listMarkerScale": [
+      162
+    ],
+    "data-list-field=listStart": [
+      156
+    ],
+    "data-list-grid": [
+      148
+    ],
+    "data-list-library": [
+      148
+    ],
+    "data-list-library-empty": [
+      147
+    ],
+    "data-list-library-status": [
+      150
+    ],
+    "data-list-marker-add": [
+      141
+    ],
+    "data-list-marker-apply": [
+      142
+    ],
+    "data-list-marker-input": [
+      135
+    ],
+    "data-list-marker-message": [
+      139
+    ],
+    "data-list-marker-preview": [
+      137
+    ],
+    "data-list-mode=bullet": [
+      126
+    ],
+    "data-list-mode=ordered": [
+      127
+    ],
+    "data-list-ordered": [
+      154
+    ],
+    "data-list-presets": [
+      152
+    ],
+    "data-list-reset=listMarkerColor": [
+      167
+    ],
+    "data-list-reset=listMarkerOpacity": [
+      175
+    ],
+    "data-list-reset=listMarkerScale": [
+      161
+    ],
+    "data-list-scale-range": [
+      164
+    ],
+    "data-list-size-label": [
+      160
+    ],
+    "data-list-spacing-range=listGap": [
+      189
+    ],
+    "data-list-spacing-range=listIndent": [
+      184
+    ],
+    "data-list-spacing-range=listItemSpacing": [
+      194
+    ],
+    "data-list-target-note": [
+      129
+    ],
+    "data-list-unsaved-marker": [
+      149
+    ],
+    "data-menu=back": [
+      202
+    ],
+    "data-menu=backward": [
+      202
+    ],
+    "data-menu=bottom": [
+      203
+    ],
+    "data-menu=copy": [
+      201
+    ],
+    "data-menu=createMask": [
+      200
+    ],
+    "data-menu=delete": [
+      201
+    ],
+    "data-menu=delete-guide": [
+      201
+    ],
+    "data-menu=flipH": [
+      204
+    ],
+    "data-menu=flipV": [
+      204
+    ],
+    "data-menu=forward": [
+      202
+    ],
+    "data-menu=front": [
+      202
+    ],
+    "data-menu=hcenter": [
+      203
+    ],
+    "data-menu=left": [
+      203
+    ],
+    "data-menu=lock": [
+      204
+    ],
+    "data-menu=paste": [
+      201
+    ],
+    "data-menu=replaceImage": [
+      199
+    ],
+    "data-menu=right": [
+      203
+    ],
+    "data-menu=saveShape": [
+      199
+    ],
+    "data-menu=titleLayer": [
+      199
+    ],
+    "data-menu=top": [
+      203
+    ],
+    "data-menu=vcenter": [
+      203
+    ],
+    "data-mobile=assets": [
+      49
+    ],
+    "data-mobile=back": [
+      49
+    ],
+    "data-mobile=brush": [
+      49
+    ],
+    "data-mobile=color": [
+      49
+    ],
+    "data-mobile=crop": [
+      49
+    ],
+    "data-mobile=delete": [
+      49
+    ],
+    "data-mobile=duplicate": [
+      49
+    ],
+    "data-mobile=edit": [
+      49
+    ],
+    "data-mobile=image": [
+      49
+    ],
+    "data-mobile=layers": [
+      49
+    ],
+    "data-mobile=marquee": [
+      49
+    ],
+    "data-mobile=pen": [
+      49
+    ],
+    "data-mobile=replace": [
+      49
+    ],
+    "data-mobile=settings": [
+      49
+    ],
+    "data-mobile=shapes": [
+      49
+    ],
+    "data-mobile=text": [
+      49
+    ],
+    "data-needs-document": [
+      275,
+      283,
+      291
+    ],
+    "data-needs-project": [
+      274,
+      292
+    ],
+    "data-pickshape=arrow": [
+      353
+    ],
+    "data-pickshape=chevron": [
+      352
+    ],
+    "data-pickshape=circle": [
+      344
+    ],
+    "data-pickshape=cross": [
+      355
+    ],
+    "data-pickshape=diamond": [
+      349
+    ],
+    "data-pickshape=heart": [
+      354
+    ],
+    "data-pickshape=hexagon": [
+      347
+    ],
+    "data-pickshape=octagon": [
+      351
+    ],
+    "data-pickshape=parallelogram": [
+      348
+    ],
+    "data-pickshape=pentagon": [
+      350
+    ],
+    "data-pickshape=rect": [
+      343
+    ],
+    "data-pickshape=semicircle": [
+      358
+    ],
+    "data-pickshape=speech": [
+      357
+    ],
+    "data-pickshape=star": [
+      346
+    ],
+    "data-pickshape=trapezoid": [
+      356
+    ],
+    "data-pickshape=triangle": [
+      345
+    ],
+    "data-preset-size=1080x1080": [
+      44,
+      332
+    ],
+    "data-preset-size=1080x1350": [
+      43,
+      331
+    ],
+    "data-preset-size=1080x1920": [
+      45,
+      333
+    ],
+    "data-preset-size=1280x720": [
+      47,
+      335
+    ],
+    "data-preset-size=1920x1080": [
+      46,
+      334
+    ],
+    "data-preset-size=current": [
+      42,
+      330
+    ],
+    "data-quick=delete": [
+      39
+    ],
+    "data-quick=duplicate": [
+      39
+    ],
+    "data-quick=edit": [
+      39
+    ],
+    "data-quick=group": [
+      39
+    ],
+    "data-quick=lock": [
+      39
+    ],
+    "data-quick=multi": [
+      39
+    ],
+    "data-quick=ungroup": [
+      39
+    ],
+    "data-select-kind=ellipse": [
+      50
+    ],
+    "data-select-kind=lasso": [
+      50
+    ],
+    "data-select-kind=magic": [
+      50
+    ],
+    "data-select-kind=polygon": [
+      50
+    ],
+    "data-select-kind=rect": [
+      50
+    ],
+    "data-tab-picker-category=card": [
+      320
+    ],
+    "data-tab-picker-category=template": [
+      320
+    ],
+    "data-text-mode=horizontal": [
+      50
+    ],
+    "data-text-mode=vertical": [
+      50
+    ],
+    "data-typography-close": [
+      80
+    ],
+    "data-typography-master": [
+      84
+    ],
+    "data-typography-reset": [
+      87
+    ],
+    "data-underline-auto=offset": [
+      109
+    ],
+    "data-underline-auto=thickness": [
+      104
+    ],
+    "data-underline-close": [
+      92
+    ],
+    "data-underline-color": [
+      115
+    ],
+    "data-underline-inherit=color": [
+      114
+    ],
+    "data-underline-inherit=opacity": [
+      118
+    ],
+    "data-underline-number=offset": [
+      111
+    ],
+    "data-underline-number=thickness": [
+      106
+    ],
+    "data-underline-opacity": [
+      119
+    ],
+    "data-underline-range=offset": [
+      110
+    ],
+    "data-underline-range=thickness": [
+      105
+    ],
+    "data-underline-style=dotted": [
+      99
+    ],
+    "data-underline-style=solid": [
+      98
+    ],
+    "data-underline-style=wavy": [
+      100
+    ],
+    "data-underline-toggle": [
+      96
+    ]
+  },
+  "src/oauth/yandex-callback.html": {
+    "#status": [
+      18
+    ],
+    "@DOMContentLoaded": [
+      12
+    ]
+  },
+  "src/pwa/editor-hook.js": {
+    "@karto": [
+      4
+    ]
+  },
+  "src/pwa/runtime.mjs": {
+    "@change": [
+      136
+    ],
+    "@controllerchange": [
+      255,
+      291
+    ],
+    "@karto": [
+      135,
+      317
+    ],
+    "@keydown": [
+      141
+    ],
+    "@onclick": [
+      106,
+      109,
+      151,
+      152,
+      156,
+      262,
+      316
+    ],
+    "@online": [
+      259
+    ],
+    "@pointerdown": [
+      138
+    ],
+    "@resize": [
+      137
+    ],
+    "@statechange": [
+      15,
+      247,
+      292
+    ],
+    "@updatefound": [
+      21,
+      253
+    ],
+    "@visibilitychange": [
+      260
+    ],
+    "data-ready": [
+      29
+    ],
+    "data-state": [
+      29
+    ],
+    "dataset.offlineReady": [
+      52,
+      222
+    ],
+    "dataset.ready": [
+      61,
+      164
+    ],
+    "dataset.state": [
+      61,
+      164
+    ],
+    "dataset.version": [
+      223
+    ]
+  },
+  "src/pwa/sw.js": {
+    "@activate": [
+      35
+    ],
+    "@fetch": [
+      48
+    ],
+    "@install": [
+      16
+    ],
+    "@message": [
+      44
+    ]
+  },
+  "src/render/export-resources.mjs": {
+    "@abort": [
+      54,
+      61
+    ]
+  },
+  "src/render/rich-text-layout.mjs": {
+    "@loadingdone": [
+      110
+    ],
+    "@loadingerror": [
+      111
+    ]
+  },
+  "src/storage/indexeddb.mjs": {
+    "@abort": [
+      29
+    ],
+    "@error": [
+      48
+    ],
+    "@success": [
+      47
+    ]
+  }
+}

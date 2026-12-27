@@ -352,7 +352,7 @@ function parseLin(rgb) {
             const cs = getComputedStyle(document.documentElement);
             const tmp = document.createElement('div');
             const out = {};
-            for (const k of ['--d4-surface', '--d4-ink', '--d4-ink-2', '--d4-accent', '--d4-accent-ink', '--d4-accent-fg']) {
+            for (const k of ['--d4-surface', '--d4-surface-2', '--d4-surface-3', '--d4-ink', '--d4-ink-2', '--d4-ink-3', '--d4-accent', '--d4-accent-ink', '--d4-accent-fg']) {
               tmp.style.color = cs.getPropertyValue(k); document.body.appendChild(tmp);
               out[k] = getComputedStyle(tmp).color; tmp.remove();
             }
@@ -362,10 +362,12 @@ function parseLin(rgb) {
             theme, accent: acc,
             inkOnSurface: contrast(parseLin(cols['--d4-ink']), parseLin(cols['--d4-surface'])),
             ink2OnSurface: contrast(parseLin(cols['--d4-ink-2']), parseLin(cols['--d4-surface'])),
+            ink3OnSurface2: contrast(parseLin(cols['--d4-ink-3']), parseLin(cols['--d4-surface-2'])),
+            ink3OnSurface3: contrast(parseLin(cols['--d4-ink-3']), parseLin(cols['--d4-surface-3'])),
             accentInkOnSurface: contrast(parseLin(cols['--d4-accent-ink']), parseLin(cols['--d4-surface'])),
             fgOnAccent: contrast(parseLin(cols['--d4-accent-fg']), parseLin(cols['--d4-accent'])),
           };
-          entry.pass = entry.inkOnSurface >= 4.5 && entry.ink2OnSurface >= 4.5 && entry.accentInkOnSurface >= 4.5 && entry.fgOnAccent >= 4.5;
+          entry.pass = entry.inkOnSurface >= 4.5 && entry.ink2OnSurface >= 4.5 && entry.ink3OnSurface2 >= 4.5 && entry.ink3OnSurface3 >= 4.5 && entry.accentInkOnSurface >= 4.5 && entry.fgOnAccent >= 4.5;
           checks.contrast.push(entry);
         }
       }

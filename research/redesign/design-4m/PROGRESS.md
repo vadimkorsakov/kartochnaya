@@ -15,5 +15,5 @@
 - [x] **Блок 6**: Rich text, WYSIWYG, кадрирование, C8.2-LIVE-1 (вектор с фото), специальные режимы (чистая темизация без правки ядра).
 - [x] **Блок 7**: Вторичные диалоги, поповеры, `#quickBubble`, темы и аудит контраста WCAG AA для всех 8 акцентов × 2 тем (16/16 PASS, мин. контраст текста 7.92:1, `accent-ink` 7.52:1, `accent-fg` 5.06:1).
 - [x] **Блок 8**: Матрица 6 viewport (6/6 PASS), метрики 3-way (`main` → `D3` → `D4M`), регрессионные тесты (218/231 PASS, 8 идентичны `stock-main.html`, 2 намеренных расхождения редизайна, 1 минор на 360px), 66 скриншотов + исправление контраста `#mobileRichText #source`, `review.html`, `README.md`, `CHANGES.md`, `work/DESIGN-4M.zip`.
-- [ ] **Блок 9**: Независимая проверка Gemini Helium (High).
-- [ ] **Блок 10**: Исправление замечаний, повторная проверка, Draft PR в `codex/design-3-owner-refinement`, handoff в Issue #1.
+- [x] **Блок 9**: Независимая проверка Gemini Helium (High) (`PASS WITH NOTES`, 0 P0, 3 P1, 5 P2, 2 P3) — сохранена в `REVIEW-HELIUM.md`.
+- [x] **Блок 10**: Исправлены F-01..F-05, F-07, F-08 (включая `tokens.css:132`), F-09/F-10; повторная проверка Helium High: `PASS WITH NOTES` (0 непредусмотренных регрессий, `220/231 PASS`); публикация Draft PR в `codex/design-3-owner-refinement` и handoff в Issue #1.

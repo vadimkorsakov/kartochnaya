@@ -60,18 +60,8 @@
   applyTheme(safeGet(STORE_THEME, 'auto'));
   applyAccent(safeGet(STORE_ACCENT, 'indigo'));
 
-  // --- Block 2: Honest local-isolation indicator dot & compact series badge ---
+  // --- Block 2: Compact series badge (removed ambiguous glowing green dot per F-05) ---
   function initTopChrome() {
-    const tabs = document.getElementById('documentTabs');
-    const plus = document.getElementById('documentTabsPlus');
-    if (tabs && plus && !tabs.querySelector('.d4m-local-dot')) {
-      const dot = document.createElement('span');
-      dot.className = 'd4m-local-dot';
-      dot.title = 'Изолированное локальное хранилище (design4m_lab_v1)';
-      dot.setAttribute('aria-label', dot.title);
-      plus.before(dot);
-    }
-
     const seriesBtn = document.getElementById('mobileSeriesToggle');
     if (seriesBtn) {
       const syncSeriesText = () => {
@@ -124,7 +114,7 @@
     const nativeBtn = document.getElementById('documentNativeExportBtn');
     const jsonBtn = document.getElementById('documentJsonExportBtn');
     const zipBtn = document.getElementById('documentZipExportBtn');
-    if (!exportBody || !exportBtn || !nativeBtn || exportBody.querySelector('.d4m-export-group')) return;
+    if (!exportBody || !exportBtn || !figmaBtn || !nativeBtn || !jsonBtn || !zipBtn || exportBody.querySelector('.d4m-export-group')) return;
 
     // Clean label for native button while keeping original accessible title
     nativeBtn.textContent = '.kartodoc';
@@ -396,7 +386,7 @@
     if (menu && !menu.querySelector('.d4m-menu-lab')) {
       const row = document.createElement('div');
       row.className = 'd4m-menu-lab';
-      row.innerHTML = '<span>Лаборатория</span><button type="button" data-d4m-skin-toggle>Оформление: DESIGN-4M</button>';
+      row.innerHTML = '<span>Локально · design4m_lab_v1</span><button type="button" data-d4m-skin-toggle>Оформление: DESIGN-4M</button>';
       row.querySelector('button').addEventListener('pointerdown', e => e.preventDefault());
       row.querySelector('button').addEventListener('click', () => toggleSkin());
       menu.appendChild(row);

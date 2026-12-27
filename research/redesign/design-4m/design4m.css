@@ -179,7 +179,8 @@
   html body #mobilePrimary::-webkit-scrollbar, html body #mobileContext::-webkit-scrollbar { display: none; }
   html body #mobilePrimary { justify-content: space-between !important; }
 
-  html body #mobileToolbars :is(#mobilePrimary, #mobileContext) > button[data-mobile]:not([data-mobile="brush"]):not([data-mobile="pen"]) {
+  /* F-01: wrap :not() in :where() so active/selected state ALWAYS wins! */
+  html body #mobileToolbars :is(#mobilePrimary, #mobileContext) > button[data-mobile]:where(:not([data-mobile="brush"]):not([data-mobile="pen"])) {
     display: inline-flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important;
     gap: 2px !important; height: 45px !important; min-height: 45px !important; max-height: 45px !important;
     margin: 0 !important; border: 0 !important; border-radius: var(--d4-r-md) !important;
@@ -203,16 +204,20 @@
     background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; box-shadow: inset 0 0 0 1px var(--d4-accent-ring) !important;
   }
 
-  /* Confirm button — strictly >= 44x44px inside 50px bar */
+  /* F-03: 44x44 hit box with subtle 2px surface inset ring + soft fade on #mobileContext */
   html body #mobileToolbars #mobileConfirm {
     flex: 0 0 44px !important; width: 44px !important; min-width: 44px !important; height: 44px !important; min-height: 44px !important;
-    margin: 2px 4px 2px 3px !important; padding: 0 !important; border: 0 !important; border-radius: var(--d4-r-pill) !important;
+    margin: 2px 4px 2px 2px !important; padding: 0 !important; border: 2px solid var(--d4-surface) !important; border-radius: var(--d4-r-pill) !important;
     background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important;
-    display: none !important; align-items: center !important; justify-content: center !important; box-shadow: var(--d4-shadow-sm) !important;
+    display: none !important; align-items: center !important; justify-content: center !important; box-shadow: none !important;
   }
   html body #mobileToolbars:has(#mobileContext:not(.hidden)) #mobileConfirm { display: inline-flex !important; }
   html body #mobileToolbars #mobileConfirm:active { filter: brightness(0.92); }
-  html body #mobileToolbars #mobileContext:not(.hidden) { padding-inline-end: 4px !important; scroll-padding-inline-end: 4px !important; }
+  html body #mobileToolbars #mobileContext:not(.hidden) {
+    padding-inline-end: 18px !important; scroll-padding-inline-end: 18px !important;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent) !important;
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent) !important;
+  }
 
   /* Compact Nudge Bar — sleek 38px precision strip */
   html body #mobileNudge:not(.hidden) {
@@ -342,10 +347,11 @@
   }
   html body #mobilePropertyUI .mp-grab { width: 32px !important; height: 4px !important; background: var(--d4-border-strong) !important; border-radius: var(--d4-r-pill) !important; margin: 6px auto 3px !important; }
   html body #mobilePropertyUI .mp-head {
-    height: 34px !important; min-height: 34px !important; padding: 0 10px 2px !important;
-    background: var(--d4-surface) !important; border-bottom: 1px solid var(--d4-border) !important;
+    display: grid !important; grid-template-columns: 32px minmax(0, 1fr) 32px !important; align-items: center !important;
+    height: var(--d4-sheet-head-h) !important; min-height: var(--d4-sheet-head-h) !important; padding: 0 10px 2px !important;
+    background: var(--d4-surface) !important; border-bottom: 1px solid var(--d4-border) !important; overflow: hidden !important;
   }
-  html body #mobilePropertyUI .mp-head strong { font-size: 14px !important; font-weight: 700 !important; color: var(--d4-ink) !important; }
+  html body #mobilePropertyUI .mp-head strong { font-size: 14px !important; font-weight: 700 !important; color: var(--d4-ink) !important; text-align: center !important; }
   html body #mobilePropertyUI .mp-head button {
     width: 32px !important; min-width: 32px !important; height: 32px !important; border: 0 !important; border-radius: var(--d4-r-pill) !important;
     background: transparent !important; color: var(--d4-ink) !important; font-size: 18px !important;
@@ -354,7 +360,8 @@
   html body #mobilePropertyUI .mp-head button:active { background: var(--d4-hover) !important; }
   html body #mobilePropertyUI .mp-body { padding: 5px 12px 6px !important; background: var(--d4-surface) !important; }
 
-  html body #mobilePropertyUI button:not(.mp-swatch):not(.mp-rainbow):not(.mp-gradient-chip):not(.mp-fx-picker):not(.mp-circle):not(.cp-gstop):not(.mp-format-btn):not(.mp-head button):not(.mp-spacing-reset) {
+  /* F-02: wrap :not() chain in :where() so .mp-tabs, .mp-font-row, .mp-spacing-reset, .mp-swatch win cleanly! */
+  html body #mobilePropertyUI button:where(:not(.mp-swatch):not(.mp-rainbow):not(.mp-gradient-chip):not(.mp-fx-picker):not(.mp-circle):not(.cp-gstop):not(.mp-format-btn):not(.mp-head button):not(.mp-spacing-reset):not(.mp-tabs button):not(.mp-font-row)) {
     background: var(--d4-surface-2) !important; color: var(--d4-ink) !important;
     border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; box-shadow: none !important;
   }
@@ -421,7 +428,9 @@
   html body #mobilePropertyUI .mp-format-align .mp-format-btn.active { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; }
   html body #mobilePropertyUI .mp-format-btn { height: 40px !important; min-height: 40px !important; }
   html body #mobilePropertyUI .mp-font-chip { border-radius: var(--d4-r-pill) !important; height: 32px !important; padding: 0 12px !important; font-size: 12px !important; }
-  html body #mobilePropertyUI .mp-font-row { background: var(--d4-surface-2) !important; border: 0 !important; border-radius: var(--d4-r-sm) !important; margin-bottom: 3px !important; height: 38px !important; }
+  html body #mobilePropertyUI .mp-font-row { background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; border: 0 !important; border-radius: var(--d4-r-sm) !important; margin-bottom: 3px !important; height: 38px !important; }
+  html body #mobilePropertyUI .mp-font-indicator { color: var(--d4-ink-2) !important; font-weight: 700 !important; opacity: 0.9 !important; }
+  html body #mobilePropertyUI .mp-font-row.active .mp-font-indicator { color: var(--d4-accent-ink) !important; }
   html body #mobilePropertyUI .mp-font-row.active { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; box-shadow: inset 3px 0 0 var(--d4-accent) !important; }
   html body #mobilePropertyUI .mp-variant-inline { background: transparent !important; border: 0 !important; }
   html body #mobilePropertyUI .mp-text-number { background: transparent !important; color: var(--d4-ink) !important; }
@@ -570,7 +579,7 @@
     width: 100% !important; aspect-ratio: 4/3 !important; border: 0 !important; border-radius: var(--d4-r-md) !important;
     background: linear-gradient(135deg, var(--d4-accent-soft), var(--d4-surface-2)) !important; overflow: hidden !important; position: relative !important;
   }
-  html body #homeScreen .project-chooser .project-choice-cover img { width: 100% !important; height: 100% !important; object-fit: cover !important; }
+  html body #homeScreen .project-chooser .project-choice-cover img { width: 100% !important; height: 100% !important; object-fit: cover !important; object-position: top center !important; }
   html body #homeScreen .project-chooser .project-initial { width: 100% !important; height: 100% !important; border-radius: 0 !important; background: linear-gradient(135deg, var(--d4-accent), color-mix(in srgb, var(--d4-accent) 68%, #1e1e36)) !important; color: #fff !important; font-size: 26px !important; font-weight: 800 !important; }
   html body #homeScreen .project-chooser .project-choice-name { font-size: 11px !important; font-weight: 600 !important; color: var(--d4-ink) !important; width: 100% !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; text-align: center !important; padding: 0 2px 2px !important; }
   html body #homeScreen .project-chooser .project-choice-delete { display: none !important; }
@@ -680,6 +689,12 @@
      Zero core logic changes — pure surface/typography/contrast refinement!
      ------------------------------------------------------------------------ */
   html body #mobileRichText { --surface: var(--d4-surface-2); --border: var(--d4-border); --accent: var(--d4-accent); --accent-ink: var(--d4-accent-ink); background: var(--d4-ground) !important; color: var(--d4-ink) !important; }
+  html body #mobileRichText .top { padding-top: max(2px, env(safe-area-inset-top)) !important; padding-inline: 12px !important; }
+  html body #mobileRichText #mobilePropertyUI .mp-rich-color-editor { overflow-x: hidden !important; }
+  html body #mobileRichText .tools {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent) !important;
+    mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent) !important;
+  }
   html body #mobileRichText :is(.top, .tools, .panel, .editor-heading, .workspace, .return, .editor, .panel-head) { background: var(--d4-surface) !important; color: var(--d4-ink) !important; border-color: var(--d4-border) !important; }
   html body #mobileRichText :is(.brand, .panel p, .editor-heading span) { color: var(--d4-ink-2) !important; }
   html body #mobileRichText #preview { background: var(--d4-ground) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-lg) !important; }
@@ -687,7 +702,14 @@
   html body #mobileRichText #source { border-color: var(--d4-border) !important; border-radius: var(--d4-r-md) !important; }
   html body #mobileRichText #source:focus { border-color: var(--d4-accent) !important; }
   html body #mobileRichText button { background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; }
-  html body #mobileRichText button#done, html body #mobileRichText button.primary { background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important; border-color: transparent !important; }
+  html body #mobileRichText button#done, html body #mobileRichText button.primary { background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important; border-color: transparent !important; border-radius: var(--d4-r-pill) !important; }
+  /* F-04: tighten rich color editor on <=375px so all project color dots stay inside .mp-body */
+  @media (max-width: 375px) {
+    html body #mobileRichText #mobilePropertyUI .mp-rich-color-editor .mp-body { padding: 2px 10px 2px !important; gap: 2px !important; }
+    html body #mobileRichText #mobilePropertyUI .mp-rich-color-editor .mp-rich-color-palettes .mp-subtitle { margin: 1px 0 1px !important; font-size: 10px !important; }
+    html body #mobileRichText #mobilePropertyUI .mp-rich-color-editor .mp-head { height: 30px !important; min-height: 30px !important; }
+    html body #mobileRichText #mobilePropertyUI .mp-rich-color-editor .mp-grab { margin: 3px auto 1px !important; }
+  }
   html body #mobileRichText .notice { color: var(--d4-accent-ink) !important; }
 
   /* Crop overlay floating bar */

@@ -69,7 +69,7 @@
   --d4-home-nav-h: 56px;
   --d4-layer-row-h: 38px;
   --d4-layer-act-w: 34px;
-  --d4-sheet-head-h: 38px;
+  --d4-sheet-head-h: 36px;
   --d4-ctrl-h: 36px;
 
   /* Compatibility mappings for stock app CSS */
@@ -99,7 +99,7 @@
   --d4-border-strong: #43485a;
   --d4-ink: #f2f3f8;
   --d4-ink-2: #b7bcd0;
-  --d4-ink-3: #8e94ab;
+  --d4-ink-3: #a0a6be;
   --d4-danger: #ff7a90;
   --d4-danger-soft: rgba(255, 92, 120, 0.16);
   --d4-success: #5ce096;
@@ -129,7 +129,7 @@
     --d4-border-strong: #43485a;
     --d4-ink: #f2f3f8;
     --d4-ink-2: #b7bcd0;
-    --d4-ink-3: #8e94ab;
+    --d4-ink-3: #a0a6be;
     --d4-danger: #ff7a90;
     --d4-danger-soft: rgba(255, 92, 120, 0.16);
     --d4-success: #5ce096;

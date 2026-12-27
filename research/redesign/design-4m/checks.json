@@ -115,6 +115,8 @@
       "accent": "indigo",
       "inkOnSurface": 17.73,
       "ink2OnSurface": 7.92,
+      "ink3OnSurface2": 5.03,
+      "ink3OnSurface3": 4.59,
       "accentInkOnSurface": 8.04,
       "fgOnAccent": 5.89,
       "pass": true
@@ -124,6 +126,8 @@
       "accent": "blue",
       "inkOnSurface": 17.73,
       "ink2OnSurface": 7.92,
+      "ink3OnSurface2": 5.03,
+      "ink3OnSurface3": 4.59,
       "accentInkOnSurface": 8.23,
       "fgOnAccent": 5.74,
       "pass": true
@@ -133,6 +137,8 @@
       "accent": "violet",
       "inkOnSurface": 17.73,
       "ink2OnSurface": 7.92,
+      "ink3OnSurface2": 5.03,
+      "ink3OnSurface3": 4.59,
       "accentInkOnSurface": 8.84,
       "fgOnAccent": 6.39,
       "pass": true
@@ -142,6 +148,8 @@
       "accent": "teal",
       "inkOnSurface": 17.73,
       "ink2OnSurface": 7.92,
+      "ink3OnSurface2": 5.03,
+      "ink3OnSurface3": 4.59,
       "accentInkOnSurface": 7.73,
       "fgOnAccent": 5.19,
       "pass": true
@@ -151,6 +159,8 @@
       "accent": "green",
       "inkOnSurface": 17.73,
       "ink2OnSurface": 7.92,
+      "ink3OnSurface2": 5.03,
+      "ink3OnSurface3": 4.59,
       "accentInkOnSurface": 8.09,
       "fgOnAccent": 5.4,
       "pass": true
@@ -160,6 +170,8 @@
       "accent": "amber",
       "inkOnSurface": 17.73,
       "ink2OnSurface": 7.92,
+      "ink3OnSurface2": 5.03,
+      "ink3OnSurface3": 4.59,
       "accentInkOnSurface": 7.52,
       "fgOnAccent": 5.06,
       "pass": true
@@ -169,6 +181,8 @@
       "accent": "rose",
       "inkOnSurface": 17.73,
       "ink2OnSurface": 7.92,
+      "ink3OnSurface2": 5.03,
+      "ink3OnSurface3": 4.59,
       "accentInkOnSurface": 8.34,
       "fgOnAccent": 5.89,
       "pass": true
@@ -178,6 +192,8 @@
       "accent": "graphite",
       "inkOnSurface": 17.73,
       "ink2OnSurface": 7.92,
+      "ink3OnSurface2": 5.03,
+      "ink3OnSurface3": 4.59,
       "accentInkOnSurface": 15.66,
       "fgOnAccent": 11.49,
       "pass": true
@@ -187,6 +203,8 @@
       "accent": "indigo",
       "inkOnSurface": 15,
       "ink2OnSurface": 8.8,
+      "ink3OnSurface2": 6.08,
+      "ink3OnSurface3": 5.21,
       "accentInkOnSurface": 9.72,
       "fgOnAccent": 6.41,
       "pass": true
@@ -196,6 +214,8 @@
       "accent": "blue",
       "inkOnSurface": 15,
       "ink2OnSurface": 8.8,
+      "ink3OnSurface2": 6.08,
+      "ink3OnSurface3": 5.21,
       "accentInkOnSurface": 10.58,
       "fgOnAccent": 7.52,
       "pass": true
@@ -205,6 +225,8 @@
       "accent": "violet",
       "inkOnSurface": 15,
       "ink2OnSurface": 8.8,
+      "ink3OnSurface2": 6.08,
+      "ink3OnSurface3": 5.21,
       "accentInkOnSurface": 10.45,
       "fgOnAccent": 7.2,
       "pass": true
@@ -214,6 +236,8 @@
       "accent": "teal",
       "inkOnSurface": 15,
       "ink2OnSurface": 8.8,
+      "ink3OnSurface2": 6.08,
+      "ink3OnSurface3": 5.21,
       "accentInkOnSurface": 12.08,
       "fgOnAccent": 9.36,
       "pass": true
@@ -223,6 +247,8 @@
       "accent": "green",
       "inkOnSurface": 15,
       "ink2OnSurface": 8.8,
+      "ink3OnSurface2": 6.08,
+      "ink3OnSurface3": 5.21,
       "accentInkOnSurface": 12.22,
       "fgOnAccent": 9.59,
       "pass": true
@@ -232,6 +258,8 @@
       "accent": "amber",
       "inkOnSurface": 15,
       "ink2OnSurface": 8.8,
+      "ink3OnSurface2": 6.08,
+      "ink3OnSurface3": 5.21,
       "accentInkOnSurface": 12.19,
       "fgOnAccent": 10.21,
       "pass": true
@@ -241,6 +269,8 @@
       "accent": "rose",
       "inkOnSurface": 15,
       "ink2OnSurface": 8.8,
+      "ink3OnSurface2": 6.08,
+      "ink3OnSurface3": 5.21,
       "accentInkOnSurface": 10.25,
       "fgOnAccent": 7.61,
       "pass": true
@@ -250,6 +280,8 @@
       "accent": "graphite",
       "inkOnSurface": 15,
       "ink2OnSurface": 8.8,
+      "ink3OnSurface2": 6.08,
+      "ink3OnSurface3": 5.21,
       "accentInkOnSurface": 13.8,
       "fgOnAccent": 12.15,
       "pass": true
@@ -275,8 +307,8 @@
       "inline-wysiwyg"
     ],
     "total": 231,
-    "passed": 218,
-    "failedTotal": 13,
+    "passed": 220,
+    "failedTotal": 11,
     "identicalOnStockMain": [
       "inline-wysiwyg.spec.js:86 (unconfirmed DOM recovery)",
       "inline-wysiwyg.spec.js:992 (Nimbus Sans Windows metrics delta 10.67)",
@@ -289,12 +321,11 @@
       "mobile-document-tabs.spec.js:17 x2 (360/390: #documentTabs intentionally hidden on Home to eliminate triple-stacked top chrome, saving 133px)",
       "mobile-text-m16-android.spec.js:337 (expects legacy white stroke inside dark #53566a layer action boxes; DESIGN-4M uses clean borderless action icons)"
     ],
-    "remainingMinor": [
-      "mobile-rich-text-app.spec.js:265 (Android 360 only; 390 PASSED: projectDotsInViewport=false)"
-    ],
-    "fixedDuringBlock8": [
+    "remainingMinor": [],
+    "fixedDuringBlock8And10": [
       "mobile-rich-text-app.spec.js:1689 x2 (360/390 dashed focus outline)",
-      "mobile-text-m16-android.spec.js:130 x2 (360/390 spacing reset 8px radius)"
+      "mobile-text-m16-android.spec.js:130 x2 (360/390 spacing reset 8px radius)",
+      "mobile-rich-text-app.spec.js:265 x2 (360/390 projectDotsInViewport & horizontalOverflow)"
     ]
   }
 }

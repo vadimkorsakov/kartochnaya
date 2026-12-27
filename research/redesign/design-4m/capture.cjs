@@ -183,6 +183,12 @@ async function captureVariant(browser, prefix, file, theme = 'light') {
     const sDoc = page.locator('#projectGrid .project-card').filter({ hasText: '105 слоёв' }).locator('[data-projectact=open]').first();
     if (await sDoc.count()) await sDoc.tap(); else await page.locator('[data-docid] [data-projectact=open]').first().tap();
     await page.locator('[data-mobile=layers]:visible').tap();
+    // Scroll to nested group g0..g3 and dismiss transient toast so depths 0..3 are clearly visible (F-10)
+    await page.evaluate(() => {
+      document.getElementById('toast')?.classList.remove('show');
+      const g = document.querySelector('#mobileLayerList [data-group-id="g0"]');
+      if (g) g.scrollIntoView({ block: 'start' });
+    });
     await snap(page, 'd4m-layers-105');
 
     // C8.2 vector-with-photo
@@ -204,6 +210,7 @@ async function captureVariant(browser, prefix, file, theme = 'light') {
         await page.locator('[data-mp-image-mode="crop"]').tap();
       }
     }
+    await page.evaluate(() => document.getElementById('toast')?.classList.remove('show'));
     await snap(page, 'd4m-vector-crop');
     await ctx.close();
 

@@ -55,10 +55,10 @@
 - **Контраст WCAG AA (8 акцентов × 2 темы)**: **16/16 PASS** — минимум `ink` 15.0:1, `ink2` 7.92:1, `accent-ink` 7.52:1, `accent-fg` 5.06:1.
 - **Firefox (`390×844`, offline)**: **PASS** — 0 overflow, 50 px панель, 0 ошибок.
 - **8 штатных мобильных Playwright-наборов (`231 тест`)**:
-  - **218 / 231 PASS** после точечных правок (`spacing resets` 360/390 и `M2.3.1` focus-outline 360/390 исправлены и повторно пройдены).
+  - **220 / 231 PASS** (все регрессии редизайна устранены и повторно пройдены: `spacing resets` 360/390, `M2.3.1` focus-outline 360/390, `M1.6 panels` 360/390!).
   - **8 сбоев идентично воспроизводятся на чистом `stock-main.html` (`a45e694`)**: `inline-wysiwyg:86`, `inline-wysiwyg:992` (метрики Nimbus Sans на Windows), `mobile-text-routing:128` ×2 (гонка импорта), `mobile-rich-text-app:595` (IME PNG), `mobile-rich-text-app:2187` ×2 (Windows clipboard CRLF), `mobile-rich-text-app:2836` (`serviceWorker.ready`, отключённый в автономной сборке).
   - **2 намеренных расхождения редизайна**: `mobile-document-tabs:17` ×2 (скрытие `#documentTabs` на Главном экране для экономии 133 px) и `mobile-text-m16-android:337` (отказ от громоздких тёмных кнопок вокруг иконок слоёв).
-  - **1 мелкое расхождение на 360 px**: `mobile-rich-text-app:265` (на 390 px — PASS; на 360 px `projectDotsInViewport: false`).
+  - **0 оставшихся непредусмотренных регрессий**.
 
 ## Что обязательно проверить владельцу на физическом Android
 

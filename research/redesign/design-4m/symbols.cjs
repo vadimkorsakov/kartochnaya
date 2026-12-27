@@ -112,7 +112,7 @@ const homeNav = {
   workspace: 'dashboard',
   fonts: 'title',
   export: 'ios_share',
-  data: 'backup',
+  data: 'folder_zip',
   settings: 'settings',
 };
 for (const [k, glyph] of Object.entries(homeNav)) {

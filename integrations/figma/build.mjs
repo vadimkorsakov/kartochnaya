@@ -25,9 +25,9 @@ const selectSandboxHash = {
   name: 'figma-sandbox-sha256',
   setup(build) {
     if (!dev) {
-      build.onResolve({ filter: /^\.\/qa-(sha|text)\.ts$/ }, args => ({ path: args.path.includes('sha') ? 'benchmark' : 'inspection', namespace: 'disabled-qa' }));
+      build.onResolve({ filter: /^\.\/qa-(sha|text|layer)\.ts$/ }, args => ({ path: args.path.includes('sha') ? 'benchmark' : args.path.includes('layer') ? 'layer-inspection' : 'inspection', namespace: 'disabled-qa' }));
       build.onLoad({ filter: /.*/, namespace: 'disabled-qa' }, () => ({
-        contents: 'export const runShaBenchmark = undefined, inspectText = undefined;',
+        contents: 'export const runShaBenchmark = undefined, inspectText = undefined, inspectSelectedLayer = undefined;',
       }));
     }
     build.onResolve({ filter: /^@noble\/hashes\/sha2\.js$/ }, ({ importer }) => {
@@ -45,7 +45,7 @@ const hasFast = paths => paths.some(path => /(?:^|\/)fast-sha256\//.test(path));
 const hasNoble = paths => paths.some(path => path.endsWith('/@noble/hashes/sha2.js'));
 if (!hasFast(sandboxInputs) || hasFast(uiInputs) || !hasNoble(uiInputs) || hasNoble(sandboxInputs) !== dev ||
     [...sandboxInputs, ...uiInputs].some(path => /(?:^|\/)asmcrypto\.js\//.test(path)) ||
-    (!dev && sandboxInputs.some(path => !path.startsWith('disabled-qa:') && /qa-(?:sha|text)\.ts$/.test(path)))) {
+    (!dev && sandboxInputs.some(path => !path.startsWith('disabled-qa:') && /qa-(?:sha|text|layer)\.ts$/.test(path)))) {
   throw new Error('Unexpected SHA-256 implementation in a Figma bundle');
 }
 let template = await readFile(new URL('src/ui.html', import.meta.url), 'utf8');

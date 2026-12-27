@@ -1945,6 +1945,7 @@ function drawCropControls(c,e){
  const r=cropImageRect(e);if(!r)return;
  const z=1/app.zoom,hover=app.drag?.type?.startsWith('crop')?app.drag.type:app.cropHover;
  c.save();c.translate(e.x+e.w/2,e.y+e.h/2);c.rotate((e.rotation||0)*Math.PI/180);
+ c.scale(e.flipX?-1:1,e.flipY?-1:1);
  c.translate(-e.w/2,-e.h/2);c.translate(r.cx,r.cy);
  c.rotate((e.cropRotation||0)*Math.PI/180);c.translate(-r.w/2,-r.h/2);
  c.strokeStyle='#32a0ff';c.lineWidth=2*z;c.setLineDash([7*z,5*z]);c.strokeRect(0,0,r.w,r.h);c.setLineDash([]);
@@ -2039,8 +2040,8 @@ function paintCropPreview(){
  const preview=$('#cropPreview'),e=app.cropMode?active():null;
  if(!e||e.fillType!=='image'||!e.imageSrc){preview.style.display='none';preview.width=1;preview.height=1;return}
  const g=imageGeometry(e);if(!g){preview.style.display='none';return}
- const rad=(e.rotation||0)*Math.PI/180,rot=(e.cropRotation||0)*Math.PI/180,c=Math.cos(rad),si=Math.sin(rad),cc=Math.cos(rot),ss=Math.sin(rot),cx=e.x+e.w/2,cy=e.y+e.h/2;
- const pts=[[-g.dw/2,-g.dh/2],[g.dw/2,-g.dh/2],[g.dw/2,g.dh/2],[-g.dw/2,g.dh/2]].map(([x,y])=>{const xx=x*cc-y*ss+g.dx+g.dw/2-e.w/2,yy=x*ss+y*cc+g.dy+g.dh/2-e.h/2;return{x:cx+xx*c-yy*si,y:cy+xx*si+yy*c}});
+ const rad=(e.rotation||0)*Math.PI/180,rot=(e.cropRotation||0)*Math.PI/180,c=Math.cos(rad),si=Math.sin(rad),cc=Math.cos(rot),ss=Math.sin(rot),cx=e.x+e.w/2,cy=e.y+e.h/2,sx=e.flipX?-1:1,sy=e.flipY?-1:1;
+ const pts=[[-g.dw/2,-g.dh/2],[g.dw/2,-g.dh/2],[g.dw/2,g.dh/2],[-g.dw/2,g.dh/2]].map(([x,y])=>{const xx=(x*cc-y*ss+g.dx+g.dw/2-e.w/2)*sx,yy=(x*ss+y*cc+g.dy+g.dh/2-e.h/2)*sy;return{x:cx+xx*c-yy*si,y:cy+xx*si+yy*c}});
  const gap=38/app.zoom,minX=Math.min(...pts.map(p=>p.x))-gap,minY=Math.min(...pts.map(p=>p.y))-gap,maxX=Math.max(...pts.map(p=>p.x))+gap,maxY=Math.max(...pts.map(p=>p.y))+gap;
  const vw=(maxX-minX)*app.zoom,vh=(maxY-minY)*app.zoom;
  const viewport=$('#stageViewport'),scroll=$('#stageScroller'),oldPadding=viewport.style.padding;
@@ -2051,9 +2052,21 @@ function paintCropPreview(){
  const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(19000000/Math.max(1,vw*vh)));
  preview.style.left=(minX*app.zoom)+'px';preview.style.top=(minY*app.zoom)+'px';preview.style.width=vw+'px';preview.style.height=vh+'px';preview.width=Math.max(1,Math.round(vw*ratio));preview.height=Math.max(1,Math.round(vh*ratio));
  const pc=preview.getContext('2d');pc.setTransform(app.zoom*ratio,0,0,app.zoom*ratio,-minX*app.zoom*ratio,-minY*app.zoom*ratio);
- pc.save();pc.translate(cx,cy);pc.rotate(rad);pc.translate(-e.w/2,-e.h/2);
- // Even-odd hole: original shape stays fully opaque on the main canvas.
- pc.beginPath();pc.rect(-100000,-100000,200000,200000);pathFor(pc,e,false);pc.clip('evenodd');pc.globalAlpha=.43;imageInside(pc,e);pc.restore();
+ if(e.type==='vector'&&e.vectorFillRule==='nonzero'){
+  const off=document.createElement('canvas');off.width=preview.width;off.height=preview.height;
+  const oc=off.getContext('2d');oc.setTransform(app.zoom*ratio,0,0,app.zoom*ratio,-minX*app.zoom*ratio,-minY*app.zoom*ratio);
+  oc.save();oc.translate(cx,cy);oc.rotate(rad);oc.scale(sx,sy);oc.translate(-e.w/2,-e.h/2);
+  oc.globalAlpha=.43;imageInside(oc,e);
+  oc.globalCompositeOperation='destination-out';oc.globalAlpha=1;oc.fillStyle='#000';oc.fill(makeVectorPath(e),'nonzero');
+  oc.restore();
+  pc.save();pc.setTransform(1,0,0,1,0,0);pc.drawImage(off,0,0);pc.restore();
+ }else{
+  pc.save();pc.translate(cx,cy);pc.rotate(rad);pc.scale(sx,sy);pc.translate(-e.w/2,-e.h/2);
+  // Even-odd hole: original shape stays fully opaque on the main canvas.
+  if(e.type==='vector'){const hole=new Path2D();hole.rect(-100000,-100000,200000,200000);hole.addPath(makeVectorPath(e));pc.clip(hole,'evenodd');}
+  else{pc.beginPath();pc.rect(-100000,-100000,200000,200000);pathFor(pc,e,false);pc.clip('evenodd');}
+  pc.globalAlpha=.43;imageInside(pc,e);pc.restore();
+ }
  // Handles and dashed photo bounds must be rendered on the same top canvas.
  drawCropControls(pc,e);
 }
@@ -4697,10 +4710,14 @@ function clientDocPoint(ev){const r=canvas.getBoundingClientRect();return {x:(ev
 function rotateHandles(e){const z=29/app.zoom;return [[e.w/2,0,e.w/2,-z],[e.w/2,e.h,e.w/2,e.h+z],[0,e.h/2,-z,e.h/2],[e.w,e.h/2,e.w+z,e.h/2]]}
 function hitHandle(e,p){if(e.isFxRegion)return null;const t=9/app.zoom,l=toLocal(e,p);if(rotateHandles(e).some(([x,y,ex,ey])=>Math.hypot(l.x-ex,l.y-ey)<12/app.zoom))return 'rotate';for(const [key,x,y] of handleCoords(e).filter(([k])=>k.length===2))if(Math.abs(l.x-x)<t&&Math.abs(l.y-y)<t)return key;if(l.x>=-t&&l.x<=e.w+t){if(Math.abs(l.y)<t)return 'n';if(Math.abs(l.y-e.h)<t)return 's'}if(l.y>=-t&&l.y<=e.h+t){if(Math.abs(l.x)<t)return 'w';if(Math.abs(l.x-e.w)<t)return 'e'}return null}
 const penHitCtx=document.createElement('canvas').getContext('2d');
-function hitElement(p){return [...app.doc.elements].reverse().find(e=>{if(e.isFxRegion||!isLayerVisible(e))return false;const l=toLocal(e,p);if(e.type==='vector'){try{const pth=makeVectorPath(e);return (e.fillType!=='none'&&penHitCtx.isPointInPath(pth,l.x,l.y,'evenodd'))||(Number(e.strokeWidth)>0&&(penHitCtx.lineWidth=Math.max(e.strokeWidth,12/app.zoom),penHitCtx.isPointInStroke(pth,l.x,l.y)))}catch(x){return l.x>=0&&l.x<=e.w&&l.y>=0&&l.y<=e.h}}if(e.type==='path'){if(l.x<-Math.max(12/app.zoom,e.strokeWidth||0)||l.y<-(12/app.zoom)||l.x>e.w+12/app.zoom||l.y>e.h+12/app.zoom)return false;pathFor(penHitCtx,e);penHitCtx.lineWidth=Math.max(10/app.zoom,e.strokeWidth||0);return (e.pathClosed&&e.fillType!=='none'&&penHitCtx.isPointInPath(l.x,l.y))||penHitCtx.isPointInStroke(l.x,l.y)}return l.x>=0&&l.x<=e.w&&l.y>=0&&l.y<=e.h})}
+function hitElement(p){return [...app.doc.elements].reverse().find(e=>{if(e.isFxRegion||!isLayerVisible(e))return false;const l=toLocal(e,p);if(e.type==='vector'){try{const pth=makeVectorPath(e),vx=e.flipX?e.w-l.x:l.x,vy=e.flipY?e.h-l.y:l.y,winding=e.vectorFillRule==='nonzero'?'nonzero':'evenodd';return (e.fillType!=='none'&&penHitCtx.isPointInPath(pth,vx,vy,winding))||(Number(e.strokeWidth)>0&&(penHitCtx.lineWidth=Math.max(e.strokeWidth,12/app.zoom),penHitCtx.isPointInStroke(pth,vx,vy)))}catch(x){return l.x>=0&&l.x<=e.w&&l.y>=0&&l.y<=e.h}}if(e.type==='path'){if(l.x<-Math.max(12/app.zoom,e.strokeWidth||0)||l.y<-(12/app.zoom)||l.x>e.w+12/app.zoom||l.y>e.h+12/app.zoom)return false;pathFor(penHitCtx,e);penHitCtx.lineWidth=Math.max(10/app.zoom,e.strokeWidth||0);return (e.pathClosed&&e.fillType!=='none'&&penHitCtx.isPointInPath(l.x,l.y))||penHitCtx.isPointInStroke(l.x,l.y)}return l.x>=0&&l.x<=e.w&&l.y>=0&&l.y<=e.h})}
 function snapMovement(dx,dy,originals){const bs=originals.map(boundsOf),start={x:Math.min(...bs.map(b=>b.x)),y:Math.min(...bs.map(b=>b.y)),right:Math.max(...bs.map(b=>b.right)),bottom:Math.max(...bs.map(b=>b.bottom))};const others=app.doc.elements.filter(e=>!e.isFxRegion&&e.visible&&!app.selectedIds.includes(e.id)).map(boundsOf),t=8/app.zoom;app.guides=[];const calc=(axis,delta)=>{const a=axis==='x'?[start.x,(start.x+start.right)/2,start.right]:[start.y,(start.y+start.bottom)/2,start.bottom];const anchors=axis==='x'?[0,app.doc.width/2,app.doc.width]:[0,app.doc.height/2,app.doc.height];for(const guide of app.doc.rulers||[])if(guide.axis===axis)anchors.push(guide.pos);for(const b of others)anchors.push(...(axis==='x'?[b.x,(b.x+b.right)/2,b.right]:[b.y,(b.y+b.bottom)/2,b.bottom]));let best=null;for(const v of a)for(const target of anchors){const diff=target-(v+delta);if(Math.abs(diff)<=t&&(!best||Math.abs(diff)<Math.abs(best.diff)))best={diff,pos:target}}if(best){app.guides.push({axis,pos:best.pos});return delta+best.diff}return delta};return {dx:calc('x',dx),dy:calc('y',dy)}}
 function resizeElement(e,dr,p){const orig=dr.orig,st=toLocal(orig,dr.start),en=toLocal(orig,p);let dx=en.x-st.x,dy=en.y-st.y;const key=dr.handle,w=orig.w,h=orig.h;let l=0,r=w,t=0,b=h;if(key.includes('w'))l=dx;if(key.includes('e'))r=w+dx;if(key.includes('n'))t=dy;if(key.includes('s'))b=h+dy;
 if(key.length===2){const sx=key.includes('e')?1:-1,sy=key.includes('s')?1:-1;const fx=sx*dx/w,fy=sy*dy/h;const f=1+(Math.abs(fx)>=Math.abs(fy)?fx:fy);const newW=Math.max(8,w*f),newH=Math.max(8,h*f);if(key.includes('w'))l=w-newW;else r=newW;if(key.includes('n'))t=h-newH;else b=newH}if(dr.altCenter){if(key.includes('e'))l=w-r;else if(key.includes('w'))r=w-l;if(key.includes('s'))t=h-b;else if(key.includes('n'))b=h-t}if(r-l<8){if(key.includes('w'))l=r-8;else r=l+8}if(b-t<8){if(key.includes('n'))t=b-8;else b=t+8}const rad=(orig.rotation||0)*Math.PI/180,dcx=(l+r-w)/2,dcy=(t+b-h)/2,cx=orig.x+w/2+dcx*Math.cos(rad)-dcy*Math.sin(rad),cy=orig.y+h/2+dcx*Math.sin(rad)+dcy*Math.cos(rad);e.w=Math.round(r-l);e.h=Math.round(b-t);e.x=Math.round(cx-e.w/2);e.y=Math.round(cy-e.h/2);autoFitTextFont(e)}
+function cropFlippedLocal(e,p){
+ const l=toLocal(e,p);
+ return {x:e.flipX?e.w-l.x:l.x,y:e.flipY?e.h-l.y:l.y};
+}
 function cropHit(e,p){
  const r=cropImageRect(e);if(!r)return null;
  const q=cropLocalPoint(e,p,r),z=1/app.zoom,t=14*z;
@@ -4710,7 +4727,7 @@ function cropHit(e,p){
  if(q.y>=-t&&q.y<=r.h+t){if(Math.abs(q.x)<t)return 'cropScale-w';if(Math.abs(q.x-r.w)<t)return 'cropScale-e';}
  // Empty padding around the photo should not move the image.
  // The photo and the original mask area remain draggable.
- const l=toLocal(e,p);
+ const l=cropFlippedLocal(e,p);
  return (q.x>=0&&q.x<=r.w&&q.y>=0&&q.y<=r.h)||
   (l.x>=0&&l.x<=e.w&&l.y>=0&&l.y<=e.h)?'cropMove':null;
 }
@@ -4719,11 +4736,14 @@ function cropCursor(mode,e){
  if(mode==='cropMove')return 'move';
  if(!mode?.startsWith('cropScale-'))return 'default';
  const key=mode.slice('cropScale-'.length),directions={e:0,ne:-45,n:-90,nw:-135,w:180,sw:135,s:90,se:45};
- const angle=((directions[key]+(e?.rotation||0)+(e?.cropRotation||0))%180+180)%180;
+ const mirrored=Boolean(e?.flipX)!==Boolean(e?.flipY);
+ const localAngle=directions[key]+(e?.cropRotation||0);
+ const worldAngle=(mirrored?(e?.flipX?180-localAngle:-localAngle):localAngle)+(e?.rotation||0);
+ const angle=((worldAngle)%180+180)%180;
  return angle<22.5||angle>=157.5?'ew-resize':angle<67.5?'nwse-resize':angle<112.5?'ns-resize':'nesw-resize';
 }
 function cropLocalPoint(e,p,r){
- const l=toLocal(e,p),a=-(e.cropRotation||0)*Math.PI/180,dx=l.x-r.cx,dy=l.y-r.cy;
+ const l=cropFlippedLocal(e,p),a=-(e.cropRotation||0)*Math.PI/180,dx=l.x-r.cx,dy=l.y-r.cy;
  return {x:dx*Math.cos(a)-dy*Math.sin(a)+r.w/2,y:dx*Math.sin(a)+dy*Math.cos(a)+r.h/2};
 }
 
@@ -5129,7 +5149,7 @@ if(dr.type==='guideMove'){const g=app.doc.rulers?.[dr.index];if(g){g.pos=clamp(g
   dr.duplicatePending=false;dr.duplicated=true;
  }
  let mx=dx,my=dy;if(ev.shiftKey){if(!dr.axis&&Math.hypot(dx,dy)>3/app.zoom)dr.axis=Math.abs(dx)>=Math.abs(dy)?'x':'y';if(dr.axis==='x')my=0;else if(dr.axis==='y')mx=0}else dr.axis=null;const snapped=snapMovement(mx,my,dr.originals);if(ev.shiftKey){if(dr.axis==='x')snapped.dy=0;else if(dr.axis==='y')snapped.dx=0}for(const orig of dr.originals){const e=app.doc.elements.find(x=>x.id===orig.id);if(e){e.x=Math.round(orig.x+snapped.dx);e.y=Math.round(orig.y+snapped.dy)}}}
-else{const e=app.doc.elements.find(x=>x.id===dr.id);if(!e)return;if(dr.type==='resize'){dr.altCenter=ev.altKey;resizeElement(e,dr,p)}else if(dr.type==='rotate'){const c={x:dr.orig.x+dr.orig.w/2,y:dr.orig.y+dr.orig.h/2};let angle=(Math.atan2(p.y-c.y,p.x-c.x)-Math.atan2(dr.start.y-c.y,dr.start.x-c.x))*180/Math.PI+dr.orig.rotation;if(ev.shiftKey)angle=Math.round(angle/15)*15;e.rotation=fmt(angle)}else if(dr.type==='cropMove'){const theta=-(dr.orig.rotation||0)*Math.PI/180;const stableX=(ev.clientX-dr.startClient.x)/app.zoom,stableY=(ev.clientY-dr.startClient.y)/app.zoom;const x=stableX*Math.cos(theta)-stableY*Math.sin(theta),y=stableX*Math.sin(theta)+stableY*Math.cos(theta);e.cropX=fmt((dr.orig.cropX||0)+x/e.w*100);e.cropY=fmt((dr.orig.cropY||0)+y/e.h*100)}else if(dr.type.startsWith('cropScale-')){
+else{const e=app.doc.elements.find(x=>x.id===dr.id);if(!e)return;if(dr.type==='resize'){dr.altCenter=ev.altKey;resizeElement(e,dr,p)}else if(dr.type==='rotate'){const c={x:dr.orig.x+dr.orig.w/2,y:dr.orig.y+dr.orig.h/2};let angle=(Math.atan2(p.y-c.y,p.x-c.x)-Math.atan2(dr.start.y-c.y,dr.start.x-c.x))*180/Math.PI+dr.orig.rotation;if(ev.shiftKey)angle=Math.round(angle/15)*15;e.rotation=fmt(angle)}else if(dr.type==='cropMove'){const theta=-(dr.orig.rotation||0)*Math.PI/180,sx=dr.orig.flipX?-1:1,sy=dr.orig.flipY?-1:1;const stableX=(ev.clientX-dr.startClient.x)/app.zoom,stableY=(ev.clientY-dr.startClient.y)/app.zoom;const x=stableX*Math.cos(theta)-stableY*Math.sin(theta),y=stableX*Math.sin(theta)+stableY*Math.cos(theta);e.cropX=fmt((dr.orig.cropX||0)+sx*x/e.w*100);e.cropY=fmt((dr.orig.cropY||0)+sy*y/e.h*100)}else if(dr.type.startsWith('cropScale-')){
  const r=cropImageRect(dr.orig),q=cropLocalPoint(dr.orig,p,r),a=cropLocalPoint(dr.orig,dr.start,r),side=dr.type.slice('cropScale-'.length);
  const vx=side.includes('e')?1:side.includes('w')?-1:0,vy=side.includes('s')?1:side.includes('n')?-1:0;
  const cx=r.w/2,cy=r.h/2,ax=a.x-cx,ay=a.y-cy,bx=q.x-cx,by=q.y-cy;
@@ -5138,7 +5158,7 @@ else{const e=app.doc.elements.find(x=>x.id===dr.id);if(!e)return;if(dr.type==='r
  else if(vx)factor=bx/(vx*r.w/2);
  else if(vy)factor=by/(vy*r.h/2);
  if(Number.isFinite(factor))e.cropZoom=clamp((dr.orig.cropZoom??1)*factor,.02,20);
-}else if(dr.type==='cropRotate'){const r=cropImageRect(dr.orig),center=toLocal(dr.orig,p),a=toLocal(dr.orig,dr.start);let ang=(dr.orig.cropRotation||0)+(Math.atan2(center.y-r.cy,center.x-r.cx)-Math.atan2(a.y-r.cy,a.x-r.cx))*180/Math.PI;if(ev.shiftKey)ang=Math.round(ang/15)*15;e.cropRotation=fmt(ang)}}syncInspectorTransformDuringDrag();paint()});
+}else if(dr.type==='cropRotate'){const r=cropImageRect(dr.orig),center=cropFlippedLocal(dr.orig,p),a=cropFlippedLocal(dr.orig,dr.start);let ang=(dr.orig.cropRotation||0)+(Math.atan2(center.y-r.cy,center.x-r.cx)-Math.atan2(a.y-r.cy,a.x-r.cx))*180/Math.PI;if(ev.shiftKey)ang=Math.round(ang/15)*15;e.cropRotation=fmt(ang)}}syncInspectorTransformDuringDrag();paint()});
 function endDrag(ev){
  if(app.inkDraft&&ev.pointerId!==app.inkDraft.pointerId)return;
  if(ev.type==='pointercancel'){cancelCanvasGesture();return}
@@ -6287,7 +6307,7 @@ async function zipOriginal_importFontFiles(files,fromFolder=false){const list=[.
 async function readDataURL(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
 function positionNewImage(e,photo,center){const maxW=app.doc.width*.86,maxH=app.doc.height*.86,scale=Math.min(maxW/photo.width,maxH/photo.height,1);e.w=Math.max(1,Math.round(photo.width*scale));e.h=Math.max(1,Math.round(photo.height*scale));e.x=Math.round((center?.x??app.doc.width/2)-e.w/2);e.y=Math.round((center?.y??app.doc.height/2)-e.h/2);e.cropX=0;e.cropY=0;e.cropZoom=1;e.cropRotation=0}
 async function zipOriginal_compressImage(file){if(file.size>35*1024*1024)throw Error('Фото больше 35 МБ');const src=await readDataURL(file);const im=new Image();im.src=src;await im.decode();const maxDim=4096,factor=Math.min(1,maxDim/Math.max(im.naturalWidth,im.naturalHeight));const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(im.naturalWidth*factor));cv.height=Math.max(1,Math.round(im.naturalHeight*factor));const ct=cv.getContext('2d');ct.drawImage(im,0,0,cv.width,cv.height);return {src:cv.toDataURL('image/webp',.9),width:cv.width,height:cv.height}}
-$('#imageInput').addEventListener('change',async ev=>{const file=ev.target.files[0];ev.target.value='';if(!file)return;try{const owner=app.doc,elements=owner.elements,request=app.pendingImage;const photo=await compressImage(file);if(owner!==app.doc||elements!==owner.elements||request!==app.pendingImage||homeVisible())return;let e;if(app.pendingImage?.kind==='new'){e=defaultElement('image');positionNewImage(e,photo);app.doc.elements.push(e);app.selected=e.id;app.selectedIds=[e.id]}else e=app.doc.elements.find(x=>x.id===app.pendingImage?.id);if(!e||isLayerLocked(e))return;const replacing=app.pendingImage?.kind==='replace'||(app.pendingImage?.kind==='fill'&&!!e.imageSrc),oldMode=e.imageFit||'fill';e.imageSrc=photo.src;e.fillType='image';e.imageFit=replacing?oldMode:'fill';if(!replacing){e.cropX=0;e.cropY=0;e.cropZoom=1;e.cropRotation=0;delete e.cropFlipX;delete e.cropFlipY;}e.name=e.name==='Фото'?'Фото · '+file.name.slice(0,32):e.name;app.pendingImage=null;commit();refreshLayers();refreshInspector();refreshMobileTools();if(!$('#fillPopover').classList.contains('hidden'))renderFillPopover();toast('Изображение добавлено')}catch(e){toast('Не удалось открыть изображение')}});
+$('#imageInput').addEventListener('change',async ev=>{const file=ev.target.files[0];ev.target.value='';if(!file)return;try{const owner=app.doc,elements=owner.elements,request=app.pendingImage;const photo=await compressImage(file);if(owner!==app.doc||elements!==owner.elements||request!==app.pendingImage||homeVisible())return;let e;if(app.pendingImage?.kind==='new'){e=defaultElement('image');positionNewImage(e,photo);app.doc.elements.push(e);app.selected=e.id;app.selectedIds=[e.id]}else e=app.doc.elements.find(x=>x.id===app.pendingImage?.id);if(!e||isLayerLocked(e))return;const replacing=app.pendingImage?.kind==='replace'||(app.pendingImage?.kind==='fill'&&!!e.imageSrc),oldMode=e.imageFit||'fill';e.imageSrc=photo.src;e.fillType='image';e.imageFit=replacing&&oldMode==='fit'?'fit':'fill';e.cropX=0;e.cropY=0;e.cropZoom=1;e.cropRotation=0;delete e.cropFlipX;delete e.cropFlipY;e.name=e.name==='Фото'?'Фото · '+file.name.slice(0,32):e.name;app.pendingImage=null;commit();refreshLayers();refreshInspector();refreshMobileTools();if(!$('#fillPopover').classList.contains('hidden'))renderFillPopover();toast('Изображение добавлено')}catch(e){toast('Не удалось открыть изображение')}});
 $('#fontInput').addEventListener('change',async ev=>{const files=[...ev.target.files];ev.target.value='';await importFontFiles(files,false)});
 $('#fontFolderInput').addEventListener('change',async ev=>{const files=[...ev.target.files];ev.target.value='';await importFontFiles(files,true)});
 // Global actions

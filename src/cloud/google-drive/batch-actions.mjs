@@ -171,6 +171,8 @@ export function installBatchActions({grid,host,sync,editor,operations,details,re
     if (selecting) { e.preventDefault(); e.stopImmediatePropagation(); }
   },true);
   document.addEventListener('keydown',e => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.target?.isContentEditable ||
+        document.querySelector('dialog[open], [aria-modal=true]:not(.hidden):not(#shapeSaveShade *), #shapeSaveShade:not(.hidden)')) return;
     if (!host.home() || !hub.getClientRects().length || !visible.length || document.querySelector('dialog[open]') ||
         e.target.closest?.('input,textarea,select,[contenteditable=true],#documentTabsMenu') || !document.querySelector('#documentTabsMenu.hidden')) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyA') all();

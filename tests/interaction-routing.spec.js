@@ -1,0 +1,123 @@
+const {test,expect,openHome,createDocument,addShape,exportedDocument,records,savedDocument,openLibraryDocument,canvasPoint}=require('./helpers');
+
+const history = page => page.locator('#historyEntries [data-history-index]').evaluateAll(nodes =>
+ nodes.map(node => [node.textContent, node.classList.contains('active')]));
+async function setup(page){
+ await openHome(page);
+ await createDocument(page,'Routing');
+ await addShape(page);
+ await page.locator('#canvas').focus();
+ return savedDocument(page,'Routing',1);
+}
+
+test('Home never forwards keyboard or layer clipboard commands to a hidden tab',async({page})=>{
+ const doc=await setup(page);
+ await page.keyboard.press('Control+c');
+ const before=await history(page);
+ await page.click('#documentTabsHome');
+ await page.keyboard.press('Delete');
+ // Wait beyond the autosave delay, including the negative case where no write occurs.
+ await page.waitForTimeout(800);
+ const persisted=async()=> (await records(page,'docs')).find(d=>d.id===doc.id).elements;
+ expect(await persisted()).toEqual(doc.elements);
+ for(const key of ['Backspace','ArrowDown','Shift+ArrowLeft','Control+c','Control+x','Control+v',
+  'Control+d','Control+g','Control+Shift+g','Control+z','Control+y','Meta+d','Control+a','b','p','m','Enter','Escape']){
+  await page.evaluate(()=>document.activeElement.blur());
+  await page.keyboard.press(key);
+  expect(await history(page),key).toEqual(before);
+ }
+ await page.click(`[data-tab-id="${doc.id}"]`);
+ expect((await exportedDocument(page)).elements).toEqual(doc.elements);
+ await page.locator('#canvas').press('Control+z');
+ // The first step is the read-only original preview, never a persisted deletion.
+ await expect(page.locator('#historyEntries [data-history-index="0"]')).toHaveClass(/active/);
+ await expect(page.locator('#layers [data-layer]')).toHaveCount(0);
+ expect(await persisted()).toEqual(doc.elements);
+ await page.keyboard.press('Control+Shift+z');
+ await savedDocument(page,'Routing',1);
+ await page.reload();
+ await openLibraryDocument(page,doc.id);
+ expect((await exportedDocument(page)).elements).toEqual(doc.elements);
+});
+
+test('Mobile tab menu takes ArrowDown without moving selection',async({page})=>{
+ const doc=await setup(page);
+ const before=await history(page);
+ await page.setViewportSize({width:390,height:844});
+ await page.locator('#documentTabsMenuToggle').press('ArrowDown');
+ await expect(page.locator('#documentTabsMenu')).toBeVisible();
+ expect(await history(page)).toEqual(before);
+ await page.keyboard.press('Escape');
+ expect((await exportedDocument(page)).elements).toEqual(doc.elements);
+});
+
+test('New document traps focus and returns it on Escape',async({page})=>{
+ await openHome(page);
+ await page.click('#createTemplateBtn');
+ await expect(page.locator('#newDocTitle')).toBeFocused();
+ for(const key of ['Shift+Tab','Tab'])for(let i=0;i<14;i++){
+  await page.keyboard.press(key);
+  expect(await page.locator('#sizeDialog :focus').count()).toBe(1);
+ }
+ await page.keyboard.press('Escape');
+ await expect(page.locator('#createTemplateBtn')).toBeFocused();
+});
+
+test('Space activates Home, but holds temporary hand over canvas',async({page})=>{
+ await setup(page);
+ await page.keyboard.down('Space');
+ await expect(page.locator('#stageScroller')).toHaveClass(/hand-mode/);
+ await page.keyboard.up('Space');
+ await page.locator('#documentTabsHome').press('Space');
+ await expect(page.locator('#homeScreen')).toBeVisible();
+});
+
+test('Keyboard context menu owns both submenus and returns focus',async({page})=>{
+ const doc=await setup(page),before=await history(page);
+ await page.keyboard.press('Shift+F10');
+ await expect(page.locator('#contextMenu')).toBeVisible();
+ for(const key of ['End','ArrowUp','ArrowUp','ArrowUp','ArrowUp','ArrowRight'])
+  await page.keyboard.press(key);
+ await expect(page.locator('[data-menu=front]')).toBeFocused();
+ for(const key of ['ArrowLeft','ArrowDown','ArrowRight'])await page.keyboard.press(key);
+ await expect(page.locator('[data-menu=left]')).toBeFocused();
+ await page.keyboard.press('Escape');
+ await page.keyboard.press('Escape');
+ await expect(page.locator('#canvas')).toBeFocused();
+ expect(await history(page)).toEqual(before);
+ expect((await exportedDocument(page)).elements).toEqual(doc.elements);
+});
+
+test('IME, consumed events and an unconfirmed number do not travel document history',async({page})=>{
+ const doc=await setup(page),before=await history(page);
+ await page.evaluate(()=>{
+  const canvas=document.querySelector('#canvas');
+  for(const composing of [true,false]){
+   const event=new KeyboardEvent('keydown',{key:'Delete',code:'Delete',isComposing:composing,bubbles:true,cancelable:true});
+   if(!composing)event.preventDefault();
+   canvas.dispatchEvent(event);
+  }
+ });
+ expect(await history(page)).toEqual(before);
+ const x=page.locator('#inspector input[data-key=x]');
+ await x.focus();
+ await x.selectText();
+ await page.keyboard.type('77');
+ await page.keyboard.press('Control+z');
+ expect(await history(page)).toEqual(before);
+ await x.fill('123');
+ await page.keyboard.press('Escape');
+ expect((await exportedDocument(page)).elements[0].x).toEqual(doc.elements[0].x);
+});
+
+test('Pointer cancellation rolls back movement with no history entry',async({page})=>{
+ const doc=await setup(page),before=await history(page);
+ const layer=doc.elements[0],p=await canvasPoint(page,layer.x+layer.w/2,layer.y+layer.h/2);
+ await page.mouse.move(p.x,p.y);
+ await page.mouse.down();
+ await page.mouse.move(p.x+42,p.y+15);
+ await page.locator('#canvas').dispatchEvent('pointercancel',{pointerId:1,pointerType:'mouse'});
+ await page.mouse.up();
+ expect(await history(page)).toEqual(before);
+ expect((await exportedDocument(page)).elements).toEqual(doc.elements);
+});

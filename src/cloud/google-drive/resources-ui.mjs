@@ -1885,6 +1885,8 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
 
   // Keyboard shortcuts for resource selection
   window.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.target?.isContentEditable ||
+        document.querySelector('dialog[open], [aria-modal=true]:not(.hidden):not(#shapeSaveShade *), #shapeSaveShade:not(.hidden)')) return;
     if (host.currentFilter?.() !== 'resource' || !host.home?.()) return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {

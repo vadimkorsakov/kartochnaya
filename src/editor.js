@@ -1261,7 +1261,7 @@ async function flushSave({onResult}={}){
  return result==='saved';
 }
 function hasPointerPreview(){
- return !!(app.drag||app.maskDraft||app.inkDraft||app.scrub||app.cropMode);
+ return !!(app.drag||app.maskDraft||app.inkDraft||app.cropMode);
 }
 function saveSoon(){
  if(replacementSealed||!app.doc||app.historyPreviewOriginal)return;
@@ -2801,7 +2801,12 @@ $('#dockMarquee').addEventListener('contextmenu',ev=>{ev.preventDefault();setMar
 $('#selectionMenu').addEventListener('click',ev=>{const b=ev.target.closest('[data-select-kind]');if(b)setSelectionKind(b.dataset.selectKind)});
 $('#maskFromSelection').onclick=applySelectionMask;$('#clearPixelSelection').onclick=clearPixelSelection;
 
-function paintDocument(c,d,withSelection=false,previewScope=null){const model=d;d=boundaryRenderDoc(d);
+function paintDocument(c,d,withSelection=false,previewScope=null){const model=d;
+ if(withSelection&&app.scrub?.doc===model&&app.scrub.preview){
+  const {layer,preview}=app.scrub;
+  d={...model,elements:model.elements.map(e=>e===layer?preview:e)};
+ }
+ d=boundaryRenderDoc(d);
  if(!pngRendering)for(const e of d.elements)if(e.type==='text'){
   if(isSystemFont(e.fontFamily))void prepareSystemFace(e.fontFamily,e.fontWeight,e.fontStyle,withSelection);
   for(const run of e.textRuns||[])if(isSystemFont(run.style?.fontFamily)||isSystemFont(e.fontFamily)&&!run.style?.fontFamily){
@@ -7372,17 +7377,66 @@ document.addEventListener('contextmenu',ev=>{if(!editorSurface()||ownsInput(ev.t
  if(overCanvas){const p=clientDocPoint(ev),e=hitElement(p);app.contextGuide=hitSavedGuide(p);if(e&&app.contextGuide<0&&!app.selectedIds.includes(e.id))select(e.id)}else app.contextGuide=-1;
  prepareLayerMenu(layer,ev.clientX,ev.clientY);
 });
+// Keep provisional values out of the model. The same document can be saved
+// by an earlier debounce or exported while the pointer is still down.
+function endNumericScrub(apply=false){
+ const a=app.scrub;if(!a)return;
+ app.scrub=null;
+ const field=a.field;
+ field.classList.remove('scrubbing');
+ if(field.hasPointerCapture(a.pointerId))field.releasePointerCapture(a.pointerId);
+ if(apply&&field.isConnected&&a.doc===app.doc&&a.selection===app.selectedIds&&
+    a.layer===active()&&field.value!==a.initial&&!homeVisible()){
+  if(!fxUpdateField(field,true))handleInspectorChange({target:field},true);
+ }else field.value=a.initial;
+ if(a.preview)paint();
+}
+for(const type of ['pointercancel','lostpointercapture']){
+ document.addEventListener(type,ev=>{if(app.scrub?.pointerId===ev.pointerId)endNumericScrub()},true);
+}
+window.addEventListener('blur',()=>endNumericScrub());
+window.addEventListener('keydown',ev=>{
+ if(!app.scrub||ev.isComposing||ev.keyCode===229||ev.defaultPrevented)return;
+ if(ev.key==='Escape'){ev.preventDefault();ev.stopImmediatePropagation()}
+ endNumericScrub();
+},true);
 function bindInspectorNumericEvents(root){
-// Figma-style Alt + drag on numeric fields (horizontal scrub).
-root.addEventListener('pointerdown',ev=>{const field=ev.target.closest('input[type="number"]');if(!field||!ev.altKey||ev.button!==0)return;
- ev.preventDefault();const base=Number(field.value),step=Number(field.getAttribute('data-step-amount'))||Number(field.step)||1;if(!Number.isFinite(base))return;
- app.scrub={field,x:ev.clientX,base,step,pointerId:ev.pointerId};field.setPointerCapture(ev.pointerId);field.classList.add('scrubbing')
-});
-root.addEventListener('pointermove',ev=>{const a=app.scrub;if(!a||ev.pointerId!==a.pointerId)return;const delta=ev.clientX-a.x;let n=a.base+Math.round(delta/4)*a.step;const min=Number(a.field.min),max=Number(a.field.max);
- if(a.field.min!=='')n=Math.max(min,n);if(a.field.max!=='')n=Math.min(max,n);n=fmt(n);a.field.value=n;if(!fxUpdateField(a.field,false))handleInspectorChange({target:a.field},false);ev.preventDefault()});
-root.addEventListener('pointerup',ev=>{const a=app.scrub;if(!a||ev.pointerId!==a.pointerId)return;a.field.classList.remove('scrubbing');if(!fxUpdateField(a.field,true))handleInspectorChange({target:a.field},true);app.scrub=null});
-root.addEventListener('pointerup',ev=>{const el=ev.target.closest('input[type=range]');if(el){if(!fxUpdateField(el,true))handleInspectorChange({target:el},true)}},true);
-root.addEventListener('pointercancel',ev=>{if(app.scrub){app.scrub.field.classList.remove('scrubbing');app.scrub=null}});
+ root.addEventListener('pointerdown',ev=>{
+  const field=ev.target.closest('input[type="number"]');
+  if(!field||field.disabled||!ev.altKey||ev.button!==0||app.scrub)return;
+  ev.preventDefault();
+  const base=Number(field.value),step=Number(field.getAttribute('data-step-amount'))||Number(field.step)||1;
+  if(!Number.isFinite(base))return;
+  field.setPointerCapture(ev.pointerId);
+  app.scrub={field,x:ev.clientX,base,step,initial:field.value,pointerId:ev.pointerId,
+   doc:app.doc,selection:app.selectedIds,layer:active()};
+  field.classList.add('scrubbing');
+ });
+ root.addEventListener('pointermove',ev=>{
+  const a=app.scrub;
+  if(!a||ev.pointerId!==a.pointerId||ev.target!==a.field)return;
+  if(a.doc!==app.doc||a.selection!==app.selectedIds||a.layer!==active())return endNumericScrub();
+  ev.preventDefault();
+  const {field,layer}=a;
+  let n=a.base+Math.round((ev.clientX-a.x)/4)*a.step;
+  if(field.min!=='')n=Math.max(Number(field.min),n);
+  if(field.max!=='')n=Math.min(Number(field.max),n);
+  field.value=fmt(n);
+  // Only direct numeric properties are projected. Formatting sessions and
+  // document dimensions have their own side effects and settle on release.
+  if(!layer||isLayerLocked(layer)||app.editingId)return;
+  const {key,fxField,fxKey}=field.dataset;
+  if(fxField&&layer.effects){
+   a.preview={...layer,effects:layer.effects.map(f=>f.id===fxField?{...f,[fxKey]:Number(field.value)}:f)};
+  }else if(['x','y','w','h','rotation','opacity','strokeWidth','corner','fontSize','letterSpacing'].includes(key)){
+   a.preview={...layer,[key]:Number(field.value)};
+  }
+  if(a.preview)paint();
+ });
+ root.addEventListener('pointerup',ev=>{
+  if(app.scrub&&app.scrub.pointerId===ev.pointerId&&ev.target===app.scrub.field)endNumericScrub(true);
+ });
+ root.addEventListener('pointerup',ev=>{const el=ev.target.closest('input[type=range]');if(el){if(!fxUpdateField(el,true))handleInspectorChange({target:el},true)}},true);
 }
 for(const root of [$('#inspector'),$('#fxPopover')])bindInspectorNumericEvents(root);
 function setPenMode(on,editId=null){cancelRegionEffects();
@@ -7519,7 +7573,15 @@ window.addEventListener('resize',()=>{
  const doc=app.doc;
  resizeFitFrame=requestAnimationFrame(()=>{
   if(!doc||app.doc!==doc||homeVisible()||app.mobileRichText||app.editingId||app.drag||app.inkDraft||app.pinch||app.cropMode)return;
-  if(mobileV36State.tool){mobileV36ApplyView();return}
+  if(mobileV36State.tool){
+   // Refresh the unobstructed camera before measuring the temporary sheet.
+   if(app.autoFit&&!mobileV36State.userViewAdjusted){
+    $('#stageScroller').style.marginBottom='';
+    mobileV36State.baseView=null;
+    fitCanvas();
+   }
+   mobileV36ApplyView();return;
+  }
   if(app.autoFit){layersCamera=null;fitCanvas()}
   if(app.mobileLayersOpen)revealLayerAboveSheet();
   updateQuickBubble();
@@ -8419,6 +8481,7 @@ function closeEditorTransientUI(){
 function captureDocumentTab({save=true}={}){
  if(blockMobileRichTextAction())return;
  const tab=liveDocumentTab();if(!tab||app.doc?.id!==tab.id)return;
+ endNumericScrub();
  // Finish an active inline text editor before transferring its document context.
  if(app.editingId)closeInlineText(false);
  if(app.inkDraft)inkEnd();
@@ -9176,7 +9239,7 @@ function mobileV36ApplyView(){
  column.style.paddingBottom='';
  area.style.setProperty('margin-bottom',Math.ceil(covered)+'px','important');
  requestAnimationFrame(()=>{
-  if(!mobileV36State.expanded||!mobileV36State.baseView||app.doc?.id!==base.docId)return;
+  if(!mobileV36State.expanded||mobileV36State.baseView!==base||app.doc?.id!==base.docId)return;
   if(mobileV36State.tool==='effects')syncMobileToolbarAnchor();
   if(app.editingId||mobileV36State.userViewAdjusted){if(app.editingId)mobileV36State.userViewAdjusted=true;positionInlineText();revealInlineText();paint();return}
   const w=Math.max(80,area.clientWidth-16),h=Math.max(90,area.clientHeight-16);

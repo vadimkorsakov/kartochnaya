@@ -924,3 +924,52 @@ test('UX-002 unfinished text composition protects exit without committing the fi
   });
   expect(await unloadBlocked(page)).toBe(false);
 });
+
+test('UX-002 cancelled Alt drag in inspector never reaches history or IndexedDB', async ({page}) => {
+  await observe(page);
+  await openHome(page);
+  await createDocument(page, 'Scrub');
+  await addShape(page);
+  await saved(page);
+  const x = page.locator('#inspector [data-key=x]');
+  const initial = await x.inputValue();
+  const history = page.locator('#historyEntries button');
+  const steps = await history.count();
+  const record = async () => (await records(page,'docs')).find(d => d.title === 'Scrub');
+  const before = await record();
+  await reset(page);
+
+  async function drag() {
+    await x.scrollIntoViewIfNeeded();
+    const box = await x.boundingBox();
+    await page.keyboard.down('Alt');
+    await page.mouse.move(box.x + 12, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 52, box.y + 10);
+    await expect(x).not.toHaveValue(initial);
+  }
+  async function releaseMouse() {
+    await page.mouse.up();
+    await page.keyboard.up('Alt');
+  }
+  for (const reason of ['pointercancel','lostpointercapture','blur','Escape']) {
+    await drag();
+    await x.dispatchEvent('pointercancel',{pointerId:17});
+    await expect(x).toHaveClass(/scrubbing/);
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    else if (reason === 'Escape') await page.keyboard.press('Escape');
+    else await x.dispatchEvent(reason,{pointerId:1});
+    await releaseMouse();
+    await expect(x).toHaveValue(initial);
+    await expect(history).toHaveCount(steps);
+  }
+  await page.waitForTimeout(600);
+  expect(docWrites(await audit(page))).toBe(0);
+  expect(await record()).toEqual(before);
+  await drag();
+  const changed = Number(await x.inputValue());
+  await releaseMouse();
+  await saved(page);
+  await expect(history).toHaveCount(steps+1);
+  expect((await record()).elements[0].x).toBe(changed);
+});

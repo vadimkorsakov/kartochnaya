@@ -126,13 +126,15 @@ test('cancelling the first brush stroke does not create an empty layer',async({p
 
 test.describe('mobile overlays', () => {
   test.use(touch);
-  test('Fit follows tablet resize while Layers is open', async ({page})=>{
+  for(const panel of ['layers','color'])test('Fit follows tablet resize under '+panel, async ({page})=>{
     await square(page);
-    await tool(page,'layers').tap();
+    await tool(page,panel).tap();
+    if(panel==='color')await page.locator('[data-mp-action=colorEdit]').tap();
     await page.setViewportSize({width:768,height:1024});
     const canvas=page.locator('#canvas');
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    await page.locator(panel==='layers'?'#mobileLayersClose':'[data-mp-action=done]').tap();
     await expect.poll(async()=> (await canvas.boundingBox()).width).toBeGreaterThan(500);
-    await page.locator('#mobileLayersClose').tap();
     const before=await canvas.boundingBox();
     await page.locator('#fitBtn').click();
     const after=await canvas.boundingBox();

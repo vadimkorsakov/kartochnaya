@@ -8856,7 +8856,10 @@ async function tabPickerLaunch(doc){
  if(!app.docs.some(d=>d.id===doc.id))cloudLibraryHost.storage?.created(doc);
  closeDialogs();openDocumentTab(doc);
  // Persist immediately; creation should not depend on the autosave timer.
- if(app.doc?.id===doc.id)if(!await flushSave())return;
+ if(app.doc?.id===doc.id){
+  if(editorSurface())canvas.focus({preventScroll:true});
+  await flushSave();
+ }
 }
 $('#tabPickerDialog').addEventListener('keydown',ev=>{if(!systemKey(ev)&&ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();closeDialogs()}});
 $('#tabPickerBack').onclick=()=>{

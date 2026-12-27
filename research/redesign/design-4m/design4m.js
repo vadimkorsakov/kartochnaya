@@ -276,7 +276,7 @@
       b.setAttribute('aria-pressed', String(on));
     });
     document.querySelectorAll('[data-d4m-skin-toggle]').forEach(b => {
-      b.textContent = enabled ? 'Оформление: DESIGN-4M' : 'Оформление: База (main)';
+      b.textContent = enabled ? 'Оформление: DESIGN-4M-R1' : 'Оформление: База (main)';
       b.setAttribute('aria-pressed', String(enabled));
     });
   }
@@ -365,7 +365,7 @@
         ${ACCENTS.map(a => `<button type="button" class="d4m-lab-swatch" data-d4m-accent="${a.id}"><i style="background:${a.swatch}"></i><span>${a.label}</span></button>`).join('')}
       </div>
       <div class="d4m-lab-actions">
-        <button type="button" class="d4m-lab-primary" data-d4m-skin-toggle>Оформление: DESIGN-4M</button>
+        <button type="button" class="d4m-lab-primary" data-d4m-skin-toggle>Оформление: DESIGN-4M-R1</button>
         <button type="button" data-d4m-load-stress>Импорт стресс-теста (105 слоёв, 4 уровня)</button>
       </div>
     `;
@@ -395,16 +395,6 @@
       new MutationObserver(ensureCard).observe(settingsContent, { childList: true });
     }
 
-    const menu = document.getElementById('documentTabsMenu');
-    if (menu && !menu.querySelector('.d4m-menu-lab')) {
-      const row = document.createElement('div');
-      row.className = 'd4m-menu-lab';
-      row.innerHTML = '<span>Локально · design4m_lab_v1</span><button type="button" data-d4m-skin-toggle>Оформление: DESIGN-4M</button>';
-      row.querySelector('button').addEventListener('pointerdown', e => e.preventDefault());
-      row.querySelector('button').addEventListener('click', () => toggleSkin());
-      menu.appendChild(row);
-      syncLabControls();
-    }
   }
 
   function boot() {

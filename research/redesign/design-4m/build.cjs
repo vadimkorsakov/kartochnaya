@@ -108,11 +108,11 @@ async function build() {
   // 2. DESIGN-4M skinned isolated prototype
   const symbolsCss = require('./symbols.cjs');
   const tokensCss = read('tokens.css');
-  const appCss = read('design4m.css');
+  const appCss = read('design4m.css') + '\n' + read('r1.css');
   const manrope = ['cyrillic','latin'].map(range =>
     `@font-face{font-family:Manrope;font-weight:200 800;src:url(data:font/woff2;base64,${data('fonts/manrope-'+range+'-wght-normal.woff2')});unicode-range:${range==='latin'?'U+0000-03FF,U+2000-206F,U+20AC':'U+0400-052F'}}`
   ).join('');
-  const appJs = read('design4m.js');
+  const appJs = read('design4m.js') + '\n' + read('r1.js');
   const fontBase64 = data('icons/symbols.woff2');
   const license = (read('../design-2/icons/LICENSE') + '\n' + read('../design-2/fonts/manrope.txt')).replaceAll('--', '- -');
 

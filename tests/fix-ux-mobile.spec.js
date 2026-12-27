@@ -126,6 +126,19 @@ test('cancelling the first brush stroke does not create an empty layer',async({p
 
 test.describe('mobile overlays', () => {
   test.use(touch);
+  test('Fit follows tablet resize while Layers is open', async ({page})=>{
+    await square(page);
+    await tool(page,'layers').tap();
+    await page.setViewportSize({width:768,height:1024});
+    const canvas=page.locator('#canvas');
+    await expect.poll(async()=> (await canvas.boundingBox()).width).toBeGreaterThan(500);
+    await page.locator('#mobileLayersClose').tap();
+    const before=await canvas.boundingBox();
+    await page.locator('#fitBtn').click();
+    const after=await canvas.boundingBox();
+    expect(Math.abs(after.width-before.width)).toBeLessThan(1);
+    expect(Math.abs(after.y-before.y)).toBeLessThan(2);
+  });
   test('Layers reveals the current shape temporarily and restores the camera', async ({page}) => {
     await square(page);
     const canvas = page.locator('#canvas');

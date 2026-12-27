@@ -121,3 +121,43 @@ test('Pointer cancellation rolls back movement with no history entry',async({pag
  expect(await history(page)).toEqual(before);
  expect((await exportedDocument(page)).elements).toEqual(doc.elements);
 });
+
+test('Row menu binds to its group or child and cannot delete a previously selected sibling',async({page})=>{
+ const first=await setup(page);
+ await page.keyboard.press('Control+d');
+ const rows=page.locator('#layers [data-layer]');
+ await rows.last().locator('.layer-name').click({modifiers:['Control']});
+ await page.keyboard.press('Control+g');
+ const group=page.locator('#layers [data-group-id]');
+ await expect(group).toHaveCount(1);
+ await addShape(page);
+ const before=await savedDocument(page,'Routing',3);
+ const sibling=before.elements.find(e=>!e.groupId);
+ const remove=page.locator('#contextMenu [data-menu=delete]');
+ for(const accept of [false,true]){
+  const steps=await history(page);
+  await group.locator('.layer-name').click({button:'right'});
+  await expect(group).toHaveClass(/selected/);
+  page.once('dialog',dialog=>accept?dialog.accept():dialog.dismiss());
+  await remove.click();
+  if(!accept)expect(await history(page)).toEqual(steps);
+ }
+ const result=await savedDocument(page,'Routing',1);
+ expect(result.elements).toEqual([sibling]);
+ expect(result.groups).toEqual([]);
+ await page.locator('#canvas').press('Control+z');
+ await expect(group).toHaveCount(1);
+ const id=first.elements[0].id;
+ const child=page.locator(`#layers [data-layer="${id}"]`);
+ for(const keyboard of [false,true]){
+  await page.locator(`#layers [data-layer="${sibling.id}"] .layer-name`).click();
+  if(keyboard)await child.locator('[data-layeract=visibility]').press('Shift+F10');
+  else await child.locator('.layer-name').click({button:'right'});
+  await expect(page.locator('#layers .selected')).toHaveCount(1);
+  await expect(child).toHaveClass(/selected/);
+  await remove.click();
+  expect((await savedDocument(page,'Routing',2)).elements).toEqual(before.elements.filter(e=>e.id!==id));
+  await page.locator('#canvas').press('Control+z');
+  await expect(child).toHaveCount(1);
+ }
+});

@@ -7292,6 +7292,18 @@ layerMenu.addEventListener('keydown',ev=>{
  }else focusContextItem(items[ev.key==='Home'?0:ev.key==='End'?items.length-1:(index+(ev.key==='ArrowDown'?1:-1)+items.length)%items.length]);
 });
 function prepareLayerMenu(layer,x,y){
+ // Both Shift+F10 and right-click target the row. A group row has data-layer="".
+ const groupId=layer?.dataset.groupId,id=layer?.dataset.layer;
+ layerMenu.dataset.targetGroup=groupId||'';
+ if(groupId){
+  if(!groupInfo(groupId))return;
+  selectGroup(groupId);
+ }else if(id){
+  const element=app.doc.elements.find(e=>e.id===id);
+  if(!element)return;
+  // Preserve an explicit multiselection, but do not expand a child to its parent.
+  if(!app.selectedIds.includes(id)||element.groupId&&(!app.groupIsolation||app.selectedGroupIds?.length))select(id,false,true);
+ }
  $('#deleteGuideAction').classList.toggle('hidden',app.contextGuide<0);
  $('#contextBoundaryText').classList.toggle('hidden',!(boundarySupported(active())||!!app.pixelSelection));
  $('#contextSaveShape').classList.toggle('hidden',!['path','vector'].includes(active()?.type));
@@ -7345,10 +7357,18 @@ function contextAction(key){const es=picked();
  else if(['left','right','top','bottom','hcenter','vcenter'].includes(key))alignPicked(key);
  else if(key==='flipH'||key==='flipV'){const editable=es.filter(e=>!isLayerLocked(e));if(!editable.length){hideContextMenu();return rejectLocked()}for(const e of editable){e[key==='flipH'?'flipX':'flipY']=!e[key==='flipH'?'flipX':'flipY']}commit()}
  hideContextMenu()}
-$('#contextMenu').addEventListener('click',ev=>{if(!editorSurface()||layerMenu.classList.contains('hidden'))return;const item=ev.target.closest('[data-menu]');if(item){ev.stopPropagation();contextAction(item.dataset.menu)}});
+$('#contextMenu').addEventListener('click',ev=>{if(!editorSurface()||layerMenu.classList.contains('hidden'))return;const item=ev.target.closest('[data-menu]');if(item){
+ ev.stopPropagation();
+ if(item.dataset.menu==='delete'&&layerMenu.dataset.targetGroup){
+  const id=layerMenu.dataset.targetGroup;
+  hideContextMenu();
+  if(app.focusGroupId===id)deleteLayerOrGroup('g:'+id);
+  return;
+ }
+ contextAction(item.dataset.menu);
+}});
 document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#contextMenu'))hideContextMenu()},true);
 document.addEventListener('contextmenu',ev=>{if(!editorSurface()||ownsInput(ev.target)||ev.defaultPrevented)return;const layer=ev.target.closest('[data-layer]'),overCanvas=ev.target.closest('#canvas');if(!overCanvas&&!layer&&!ev.target.closest('#stageScroller'))return;ev.preventDefault();
- if(layer?.dataset.layer&&!app.selectedIds.includes(layer.dataset.layer))select(layer.dataset.layer);
  if(overCanvas){const p=clientDocPoint(ev),e=hitElement(p);app.contextGuide=hitSavedGuide(p);if(e&&app.contextGuide<0&&!app.selectedIds.includes(e.id))select(e.id)}else app.contextGuide=-1;
  prepareLayerMenu(layer,ev.clientX,ev.clientY);
 });
@@ -7500,7 +7520,7 @@ window.addEventListener('resize',()=>{
  resizeFitFrame=requestAnimationFrame(()=>{
   if(!doc||app.doc!==doc||homeVisible()||app.mobileRichText||app.editingId||app.drag||app.inkDraft||app.pinch||app.cropMode)return;
   if(mobileV36State.tool){mobileV36ApplyView();return}
-  if(app.autoFit&&!app.mobileLayersOpen)fitCanvas();
+  if(app.autoFit){layersCamera=null;fitCanvas()}
   if(app.mobileLayersOpen)revealLayerAboveSheet();
   updateQuickBubble();
  });

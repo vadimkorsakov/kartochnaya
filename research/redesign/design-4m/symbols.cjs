@@ -148,6 +148,10 @@ const richBtns = {
   redo: 'redo',
   done: 'check',
   'more-button': 'more_horiz',
+  'clipboard-button': 'content_paste',
+  'about-button': 'info',
+  'restore-preview': 'expand_more',
+  toggle: 'expand_less',
   'zoom-in': 'zoom_in',
   'zoom-out': 'zoom_out',
   full: 'fit_screen',
@@ -170,4 +174,20 @@ for (const extra of [
   assertGlyph(extra);
 }
 
+for (const [key,glyph] of Object.entries(toolGlyphs)) {
+  map(`#mobileRichText [data-rich-tool="${key}"]`,glyph,{clearText:true});
+}
+for(const [key,glyph] of Object.entries({cut:'content_cut',copy:'content_copy',paste:'content_paste','select-all':'select_all'})){
+  map(`#mobileRichText [data-clipboard="${key}"]`,glyph,{clearText:true});
+}
+for(const [key,glyph] of Object.entries({left:'arrow_back',right:'arrow_forward',up:'arrow_upward',down:'arrow_downward'})){
+  map(`#mobileNudge [data-mp-nudge="${key}"]`,glyph,{clearText:true});
+}
+map('#mobileContext [data-boundary-create]','polyline');
+map('#mobileContext [data-mobile=boundary]','polyline');
+map('#mobilePropertyUI [data-mp-action=done]','check',{clearText:true});
+map('#mobilePropertyUI [data-mp-action=back]','arrow_back',{clearText:true});
+map('#mobilePropertyUI [data-mp-action=aspect].active','lock',{clearText:true});
+map('#mobilePropertyUI [data-mp-action=aspect]:not(.active)','lock_open',{clearText:true});
+for (const glyph of ['crop_square','circle','polyline','unfold_less','unfold_more','description','content_copy','upload','group_work','lock','close','add','expand_more','folder','auto_fix_high','gesture','auto_awesome','layers','title','category','lock_open','check']) assertGlyph(glyph);
 module.exports = rules.join('\n');

@@ -150,5 +150,18 @@
     for (const node of assets.querySelectorAll('.folder-open-icon')) icon(node,'folder');
     for (const node of assets.querySelectorAll('.assets-name')) node.title = node.textContent;
   });
+  for (const [selector,glyph] of Object.entries({
+    '#cropDoneBtn':'check','#inkClose':'close','#shapeSaveCancel':'close',
+    '#mobileSeriesAdd':'add','#textModeMenu [data-text-mode=horizontal]':'swap_horiz',
+    '#textModeMenu [data-text-mode=vertical]':'swap_vert'
+  })) clean($(selector),glyph);
+  $('#cropDoneBtn').textContent = 'Готово';
+  for(const node of document.querySelectorAll('.dialog-close')) icon(node,'close','Закрыть');
+  const selection = $('#selectionMenu');
+  observe(selection, () => {
+    for(const node of selection.querySelectorAll('button:not([data-symbol])')) {
+      if(node.textContent.includes('вдоль границ')) clean(node,'polyline');
+    }
+  });
   // Other adapters
 })();

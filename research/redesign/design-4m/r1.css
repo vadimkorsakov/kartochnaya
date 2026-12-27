@@ -206,3 +206,74 @@
   html body #assetsPopoverGrid .assets-name { color:var(--d4-ink); font-size:12px; line-height:17px; width:100%; text-align:center; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
   html body #assetsPopoverGrid > :only-child:not(.assets-choice,.asset-pop-folder) { grid-column:1/-1; color:var(--d4-ink-2); font-size:14px; }
 }
+@media (max-width:760px) {
+  html body #mobileRichText { background:var(--d4-surface) !important; }
+  html body #mobileRichText .top { min-height:48px; padding:4px 6px !important; }
+  html body #mobileRichText .brand { letter-spacing:0; font-size:11px; font-weight:600; }
+  html body #mobileRichText h1 { font-size:16px; }
+  html body #mobileRichText #preview { background:var(--d4-ground) !important; border-radius:10px !important; }
+  html body #mobileRichText #outline { border-color:var(--d4-accent); }
+  html body #mobileRichText #source { caret-color:var(--d4-accent-ink); }
+  html body #mobileRichText #source::selection, html body #mobileRichText #source *::selection { background:var(--d4-accent-ring); }
+  html body #mobileRichText :is(.preview-controls,.editor-actions,.top-actions,.tools) button:not(.primary) {
+    background:transparent !important; border:0 !important; border-radius:8px !important; color:var(--d4-ink-2) !important;
+  }
+  html body #mobileRichText :is(.preview-controls,.editor-actions,.top-actions,.tools) button:is([aria-pressed=true],[aria-expanded=true],:active) {
+    background:var(--d4-accent-soft) !important; color:var(--d4-accent-ink) !important;
+  }
+  html body #mobileRichText button#layer-button { font-size:14px; padding:0 10px; height:40px; border:0 !important; }
+  html body #mobileRichText .editor-actions button { min-width:40px; height:40px; }
+  html body #mobileRichText .tools { mask-image:none !important; -webkit-mask-image:none !important; gap:2px; }
+  html body #mobileRichText #tools [data-rich-tool] { flex:0 0 42px; }
+  html body #mobileRichText #tools #done { position:sticky; right:0; flex:0 0 44px; height:44px; box-shadow:0 0 0 4px var(--d4-surface); }
+  html body #mobileRichText .panel { border:1px solid var(--d4-border) !important; border-radius:14px; box-shadow:var(--d4-shadow-pop); }
+  html body #mobileRichText .panel button:not([data-color]) { border:none !important; min-height:40px; }
+  html body #mobileRichText .panel button[aria-pressed=true] { color:var(--d4-accent-ink) !important; background:var(--d4-accent-soft) !important; }
+  html body #mobileRichText .panel button[id*="cancel"] { color:var(--d4-danger) !important; }
+  @media(min-height:590px) {
+    html body #mobileRichText .preview-controls { width:44px; padding:0; }
+    html body #mobileRichText .preview-controls button { width:42px; min-height:40px; }
+  }
+  html body #mobilePropertyUI .mp-head button { min-width:40px; min-height:38px; }
+  html body #mobilePropertyUI .mp-sheet .mp-grab { background:var(--d4-border-strong); }
+  html body #mobilePropertyUI .mp-sheet .mp-grid .mp-choice { border:0 !important; }
+  html body #mobilePropertyUI .mp-sheet .mp-body .mp-subtitle { color:var(--d4-ink-2); }
+  html body #mobilePropertyUI .mp-sheet .mp-body :is(.mp-tabs,.mp-segments) { background:var(--d4-surface-2); padding:3px; border-radius:10px; }
+  html body #mobilePropertyUI .mp-sheet .mp-body .mp-tabs button.active { background:var(--d4-surface) !important; box-shadow:var(--d4-shadow-sm); color:var(--d4-accent-ink) !important; }
+  html body #mobilePropertyUI .mp-sheet .mp-body .mp-effect-choice { border:none !important; }
+  html body #mobilePropertyUI .mp-sheet .mp-body input:not([type=range],[type=color],[type=checkbox]) { min-height:36px; }
+  html body #mobileToolbars #mobileContext button[data-boundary-create] { color:var(--d4-ink-2) !important; }
+  html body #mobileNudge:not(.hidden) { height:44px !important; min-height:44px !important; padding:2px 6px !important; }
+  html body #mobileNudge:not(.hidden) button { height:40px !important; min-height:40px !important; border:none !important; }
+  html body #quickBubble[data-mobile-v36=true] button { width:40px !important; min-width:40px !important; height:40px !important; }
+  html body .stage-toolbar .stage-options :is(#zoomInBtn,#zoomOutBtn) { width:34px !important; min-width:34px !important; height:36px !important; }
+  html body #cropActions button { min-height:40px !important; border:0 !important; border-radius:8px !important; }
+  html body #cropActions #cropDoneBtn { background:var(--d4-accent) !important; color:var(--d4-accent-fg) !important; }
+  html body :is(#historyPopover,#mobileLayerActionMenu,#inkPopover,#textModeMenu,#fillPopover,#fxPopover,#typographyPanel,#listStylePanel,#underlinePanel,#boundaryFloatingPanel,.shape-save-dialog,.dialog,.series-export-panel) {
+    background:var(--d4-surface) !important; color:var(--d4-ink) !important; border-color:var(--d4-border) !important;
+    border-radius:14px !important; box-shadow:var(--d4-shadow-pop) !important;
+  }
+  html body :is(#historyPopover,#mobileLayerActionMenu,#inkPopover,#textModeMenu,#fillPopover,#fxPopover,#typographyPanel,#listStylePanel,#underlinePanel,#boundaryFloatingPanel,.shape-save-dialog,.dialog,.series-export-panel) :is(input:not([type=color],[type=range],[type=checkbox]),select,textarea) {
+    background:var(--d4-surface-2) !important; color:var(--d4-ink) !important; border-color:var(--d4-border) !important; border-radius:8px !important;
+  }
+  html body :is(#historyPopover,#mobileLayerActionMenu,#inkPopover,#textModeMenu,#fxPopover,#typographyPanel,#listStylePanel,#underlinePanel,#boundaryFloatingPanel,.shape-save-dialog,.dialog,.series-export-panel) button:not(.btn-primary,.primary,.active,[aria-pressed=true],.danger,[data-color],[data-fill-open]) {
+    background:var(--d4-surface-2) !important; color:var(--d4-ink) !important; border:0 !important; border-radius:8px !important;
+  }
+  html body :is(.dialog,.shape-save-dialog,.series-export-panel) :is(.btn-primary,.primary) { background:var(--d4-accent) !important; color:var(--d4-accent-fg) !important; border:0 !important; }
+  html body :is(.dialog,.shape-save-dialog,.series-export-panel) :is(h2,h3) { color:var(--d4-ink); font-size:18px; }
+  html body :is(.dialog,.shape-save-dialog,.series-export-panel) :is(p,label,.muted) { color:var(--d4-ink-2); }
+  html body :is(.dialog,.shape-save-dialog,.series-export-panel) button:not(.k-num-step) { min-height:40px; }
+  html body :is(#mobileLayerActionMenu,#historyPopover,#textModeMenu) button { min-height:42px; }
+  html body :is(#mobileLayerActionMenu,#historyPopover,#textModeMenu) button.active { background:var(--d4-accent-soft) !important; color:var(--d4-accent-ink) !important; }
+  html body #assetsPopoverGrid select { background:var(--d4-surface-2); color:var(--d4-ink); border:0; height:36px; }
+  html body #shapeTray .shape-remove { background:var(--d4-surface-2); color:var(--d4-danger); border:0; }
+  html body #shapeTray .shape-search::placeholder { color:var(--d4-ink-2); }
+}
+@media (max-width:760px) {
+  html body #mobilePropertyUI .mp-head button[data-mp-action] { font-size:0 !important; display:grid !important; place-items:center; padding:0 !important; }
+  html body #mobilePropertyUI .mp-head button[data-mp-action]::after { display:none !important; }
+  html body #mobilePropertyUI .mp-head { grid-template-columns:40px minmax(0,1fr) 40px !important; }
+  html body #quickBubble[data-mobile-v36=true] { min-height:44px !important; }
+  html body #mobilePropertyUI .mp-sheet .mp-body .mp-ratio[data-mp-action=aspect] { font-size:0 !important; }
+  html body #mobilePropertyUI .mp-sheet .mp-body .mp-ratio[data-mp-action=aspect]::before { margin:auto; }
+}

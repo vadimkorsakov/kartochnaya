@@ -227,8 +227,11 @@ function systemKey(ev){
  return ev.defaultPrevented||ev.isComposing||ev.keyCode===229||ev.getModifierState?.('AltGraph');
 }
 function modalOpen(){return !!(currentDialog()||document.querySelector('dialog[open]'))}
+function activeDocumentVisible(){
+ return !!app.doc&&!homeVisible()&&!$('#app').classList.contains('hidden')&&liveDocumentTab()?.id===app.doc.id;
+}
 function editorSurface(){
- return !!app.doc&&!homeVisible()&&!$('#app').classList.contains('hidden')&&liveDocumentTab()?.id===app.doc.id&&!modalOpen()&&!app.mobileRichText;
+ return activeDocumentVisible()&&!modalOpen()&&!app.mobileRichText;
 }
 function ownsInput(target){
  return target?.isContentEditable||target?.closest?.('input,textarea,select,[role=textbox]');
@@ -7465,7 +7468,17 @@ $('#dockSelect').onclick=activateMove;
 $('#dockHand').onclick=()=>{const next=!app.handTool;activateMove();app.handTool=next;app.spaceDown=next;$('#stageScroller').classList.toggle('hand-mode',next);toolDockState();canvas.style.cursor=next?'grab':'default'};
 $('#toggleRulersBtn').onclick=toggleRulers;$('#clearGuidesTop').onclick=()=>{if(!app.doc)return;app.doc.rulers=[];commit('Удаление направляющих');paint()};
 // Close the active document; browsers may reserve Ctrl+W before websites receive it.
-window.addEventListener('keydown',ev=>{if(editorKey(ev)&&!ownsInput(ev.target)&&!ev.repeat&&!ev.shiftKey&&(ev.ctrlKey||ev.metaKey)&&!ev.altKey&&ev.code==='KeyW'){ev.preventDefault();ev.stopImmediatePropagation();closeDocumentTab(documentTabSession.activeId)}},{capture:true});
+window.addEventListener('keydown',ev=>{
+ if(ev.code!=='KeyW'||!(ev.ctrlKey||ev.metaKey)||ev.shiftKey||ev.altKey||ev.repeat)return;
+ if(app.mobileRichText){
+  const richDialog=$('#mobileRichText[open]');
+  if(systemKey(ev)||!activeDocumentVisible()||app.mobileRichText.doc!==app.doc||!richDialog||
+     currentDialog()||$('dialog[open]:not(#mobileRichText)'))return;
+  if(ev.target!==document.body&&ev.target.closest?.('#mobileRichText')!==richDialog)return;
+ }else if(!editorKey(ev)||ownsInput(ev.target)&&!ev.target.closest?.('#inlineWysiwyg,#inlineText'))return;
+ ev.preventDefault();ev.stopImmediatePropagation();
+ void closeDocumentTab(documentTabSession.activeId);
+},{capture:true});
 // An uncommitted input owns native undo, even inside a property panel.
 // Committed sliders, steppers and scrubs use the document history.
 const fieldDrafts=new WeakMap();

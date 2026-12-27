@@ -21,11 +21,12 @@ test('Home never forwards keyboard or layer clipboard commands to a hidden tab',
  const persisted=async()=> (await records(page,'docs')).find(d=>d.id===doc.id).elements;
  expect(await persisted()).toEqual(doc.elements);
  for(const key of ['Backspace','ArrowDown','Shift+ArrowLeft','Control+c','Control+x','Control+v',
-  'Control+d','Control+g','Control+Shift+g','Control+z','Control+y','Meta+d','Control+a','b','p','m','Enter','Escape']){
+  'Control+d','Control+g','Control+Shift+g','Control+z','Control+y','Control+w','Meta+d','Control+a','b','p','m','Enter','Escape']){
   await page.evaluate(()=>document.activeElement.blur());
   await page.keyboard.press(key);
   expect(await history(page),key).toEqual(before);
  }
+ await expect(page.locator(`[data-tab-id="${doc.id}"]`)).toHaveCount(1);
  await page.click(`[data-tab-id="${doc.id}"]`);
  expect((await exportedDocument(page)).elements).toEqual(doc.elements);
  await page.locator('#canvas').press('Control+z');
@@ -106,6 +107,11 @@ test('IME, consumed events and an unconfirmed number do not travel document hist
  await page.keyboard.press('Control+z');
  expect(await history(page)).toEqual(before);
  await x.fill('123');
+ expect(await x.evaluate(field=>{
+  const close=new KeyboardEvent('keydown',{key:'w',code:'KeyW',ctrlKey:true,bubbles:true,cancelable:true});
+  return field.dispatchEvent(close);
+ })).toBe(true);
+ await expect(x).toBeFocused();
  await page.keyboard.press('Escape');
  expect((await exportedDocument(page)).elements[0].x).toEqual(doc.elements[0].x);
 });

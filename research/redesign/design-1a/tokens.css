@@ -1,0 +1,58 @@
+:root {
+  --unit: 4px;
+  --gutter: 16px;
+  --round: 8px;
+  --small: 6px;
+  --compact: 34px;
+  --touch: 48px;
+  --rail: 232px;
+  --inspector: 284px;
+  --body: 14px;
+  --label: 12px;
+  --quick: 110ms;
+  --ease: cubic-bezier(.2,0,0,1);
+  --blue: #3659dc;
+  --paper: #ffffff;
+  --carbon: #1b1d22;
+  --fog: #f1f2f5;
+  --slate: #292c33;
+  --target: var(--compact);
+  --action: var(--blue);
+  --spacing: var(--gutter);
+  --corner: var(--round);
+  --bg: #f7f8fa;
+  --surface: var(--paper);
+  --field: var(--fog);
+  --desk: #e4e6eb;
+  --ink: var(--carbon);
+  --muted: #575e6b;
+  --line: #dfe1e6;
+  --edge: #777e89;
+  --good: #126c50;
+  --warn: #874907;
+  --danger: #b02333;
+  --shadow: 0 6px 22px #20233116;
+  --button-height: var(--target);
+  --button-radius: var(--corner);
+  --button-fill: var(--action);
+  --row-pad: var(--spacing);
+  --input-bg: var(--field);
+  --panel-bg: var(--surface);
+  --tab-selected: var(--action);
+  --layer-bg: var(--tint);
+  --focus-ring: var(--action);
+}
+[data-theme=dark] {
+  --bg: #191b20;
+  --surface: #22242a;
+  --field: #30333b;
+  --desk: #14161a;
+  --ink: #f4f5f8;
+  --muted: #b7bdc8;
+  --line: #3c4049;
+  --edge: #858c99;
+  --good: #75dcc0;
+  --warn: #ffca79;
+  --danger: #ff919b;
+  --shadow: 0 6px 24px #0004;
+}

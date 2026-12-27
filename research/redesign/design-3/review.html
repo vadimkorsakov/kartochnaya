@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>КАРТОЧНАЯ · DESIGN-3</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px clamp(14px,4vw,70px);background:#15161b;color:#f5f5fa;font:15px/1.5 system-ui;max-width:1800px}
+header,nav,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:20px;margin-right:auto}a,select{background:#30313a;border-radius:12px;padding:12px 16px;color:inherit;text-decoration:none;border:none;font:inherit;max-width:100%}
+a:hover,a:first-of-type{background:#7050dc}nav{margin:24px 0 12px}p{color:#c3c4d2}
+section{align-items:flex-start;justify-content:center}figure{flex:1;min-width:0;margin:0;text-align:center}img{border-radius:14px;max-width:100%;max-height:76vh;cursor:zoom-in}figcaption{margin-bottom:10px;font-weight:600}
+@media(max-width:680px){figure{flex-basis:100%}}
+</style>
+<header><h1>КАРТОЧНАЯ · DESIGN-3</h1><a href="desktop.html">Десктоп ↗</a><a href="mobile.html">Мобильная сборка ↗</a></header>
+<nav><select aria-label="Сценарий"></select><span>Нажмите на снимок для просмотра в полном размере</span></nav>
+<p></p><section></section>
+<script>
+const groups=[
+ ['Десктоп · 1280 × 720','1280'],['Десктоп · 1440 × 900','1440'],['Десктоп · 1920 × 1080','1920'],
+ ['Планшет · 768 × 1024','768'],['Планшет · 1024 × 768','1024'],
+ ...['320 × 640','360 × 800','390 × 844','412 × 915','430 × 932'].map(s=>['Телефон · '+s,s.slice(0,3)]),
+ ['Слои','layers'],['Множественный выбор','multi'],['Формат','format'],['Интервалы','spacing'],['Эффекты','effects'],['Холсты','series'],
+ ['Инспектор','side','popup'],['Проекты и большая серия','projects','large'],['Текст','font','rich'],['Фото','photo','crop'],['Фигура','shape','stroke'],['Проект','workspace','export'],['Навигация','switch','settings']
+]
+const menu=document.querySelector('select')
+groups.forEach(([label],i)=>menu.add(new Option(label,i)))
+menu.onchange=()=>{
+ const i=+menu.value,[name,k,other]=groups[i]
+ const captions=[['В панели','В окне'],['Проекты','100 холстов · 110 слоёв'],['Выделение и шрифт','Форматированный редактор'],['Выбор','Кадрирование'],['Выбор','Обводка'],['Библиотека','Экспорт'],['Холсты','Настройки']]
+ const labels=captions[i-16]||[i<5?'DESIGN-2':'Исходное оформление','DESIGN-3']
+ const files=other?[k,other]:i<10?[k+'-before',k+'-after']:[k+'-base',k+'-design3']
+ document.querySelector('p').textContent=i<5?'Инструменты у холста, три миниатюры в ряд, раздельные ввод масштаба и вписывание. На узком планшете дерево открывается поверх рабочей области.':i<16?'Один экземпляр редактора main. На 390 × 844 шесть команд текста доступны сразу, оформление и эффекты после прокрутки. Проверено в Chromium с эмуляцией касаний.':'Синтетические данные. Для проверки взаимодействия откройте соответствующий HTML.'
+ document.querySelector('section').innerHTML=files.map((f,j)=>'<figure><figcaption>'+labels[j]+'</figcaption><img alt="'+name+' · '+labels[j]+'" src="shots/'+f+'.jpg"></figure>').join('')
+}
+document.querySelector('section').onclick=e=>{if(e.target.tagName==='IMG')location.href=e.target.src}
+menu.onchange()
+</script></html>

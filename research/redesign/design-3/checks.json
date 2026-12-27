@@ -1,0 +1,202 @@
+[
+  {
+    "width": 1280,
+    "height": 720,
+    "rail": {
+      "x": 248,
+      "y": 58,
+      "width": 60,
+      "height": 662
+    },
+    "scene": {
+      "x": 308,
+      "y": 58,
+      "width": 664,
+      "height": 662
+    }
+  },
+  {
+    "width": 1440,
+    "height": 900,
+    "rail": {
+      "x": 248,
+      "y": 58,
+      "width": 60,
+      "height": 842
+    },
+    "scene": {
+      "x": 308,
+      "y": 58,
+      "width": 824,
+      "height": 842
+    }
+  },
+  {
+    "width": 1920,
+    "height": 1080,
+    "rail": {
+      "x": 248,
+      "y": 58,
+      "width": 60,
+      "height": 1022
+    },
+    "scene": {
+      "x": 308,
+      "y": 58,
+      "width": 1304,
+      "height": 1022
+    }
+  },
+  {
+    "width": 768,
+    "height": 1024,
+    "rail": {
+      "x": 0,
+      "y": 58,
+      "width": 54,
+      "height": 966
+    },
+    "scene": {
+      "x": 54,
+      "y": 58,
+      "width": 406,
+      "height": 966
+    }
+  },
+  {
+    "width": 1024,
+    "height": 768,
+    "rail": {
+      "x": 235,
+      "y": 58,
+      "width": 60,
+      "height": 710
+    },
+    "scene": {
+      "x": 295,
+      "y": 58,
+      "width": 421,
+      "height": 710
+    }
+  },
+  {
+    "count": 10,
+    "rows": 10
+  },
+  {
+    "count": 1,
+    "rows": 10
+  },
+  {
+    "count": 3,
+    "rows": 11
+  },
+  {
+    "count": 100,
+    "rows": 110
+  },
+  {
+    "count": 30,
+    "rows": 12
+  },
+  {
+    "width": 320,
+    "height": 640,
+    "order": [
+      "edit",
+      "font",
+      "size",
+      "color",
+      "format",
+      "spacing",
+      "paint",
+      "effects",
+      "position",
+      "layers",
+      "more"
+    ],
+    "dbs": [
+      "design3_lab_v1"
+    ]
+  },
+  {
+    "width": 360,
+    "height": 800,
+    "order": [
+      "edit",
+      "font",
+      "size",
+      "color",
+      "format",
+      "spacing",
+      "paint",
+      "effects",
+      "position",
+      "layers",
+      "more"
+    ],
+    "dbs": [
+      "design3_lab_v1"
+    ]
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "order": [
+      "edit",
+      "font",
+      "size",
+      "color",
+      "format",
+      "spacing",
+      "paint",
+      "effects",
+      "position",
+      "layers",
+      "more"
+    ],
+    "dbs": [
+      "design3_lab_v1"
+    ]
+  },
+  {
+    "width": 412,
+    "height": 915,
+    "order": [
+      "edit",
+      "font",
+      "size",
+      "color",
+      "format",
+      "spacing",
+      "paint",
+      "effects",
+      "position",
+      "layers",
+      "more"
+    ],
+    "dbs": [
+      "design3_lab_v1"
+    ]
+  },
+  {
+    "width": 430,
+    "height": 932,
+    "order": [
+      "edit",
+      "font",
+      "size",
+      "color",
+      "format",
+      "spacing",
+      "paint",
+      "effects",
+      "position",
+      "layers",
+      "more"
+    ],
+    "dbs": [
+      "design3_lab_v1"
+    ]
+  }
+]

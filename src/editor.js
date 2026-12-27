@@ -194,7 +194,14 @@ function dialogControls(root){
 }
 function openEditorDialog(root,cancel,initial){
  if(currentDialog()?.root===root)return;
- const entry={root,cancel,opener:document.activeElement,background:[]};
+ const entry={root,cancel,opener:document.activeElement,background:[],suspended:[]};
+ // An async result may open an overlay outside the current dialog subtree.
+ // Temporarily release only inert flags installed by an earlier stack entry.
+ for(const lower of editorDialogs){
+  for(const node of lower.background){
+   if(node.inert&&node.contains(root)){node.inert=false;entry.suspended.push(node)}
+  }
+ }
  editorDialogs.push(entry);
  root.classList.remove('hidden');
  for(let node=root;node!==document.body;node=node.parentElement){
@@ -210,6 +217,7 @@ function closeEditorDialog(root){
  const entry=currentDialog();if(entry?.root!==root)return;
  editorDialogs.pop();root.classList.add('hidden');
  for(const node of entry.background)node.inert=false;
+ for(const node of entry.suspended)node.inert=true;
  const opener=entry.opener;
  if(opener?.isConnected&&!opener.matches('body,:disabled')&&!opener.closest('[inert]')&&opener.getClientRects().length)
   opener.focus({preventScroll:true});

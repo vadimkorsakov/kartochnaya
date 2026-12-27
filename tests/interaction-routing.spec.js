@@ -161,3 +161,31 @@ test('Row menu binds to its group or child and cannot delete a previously select
   await expect(child).toHaveCount(1);
  }
 });
+
+test('Delayed SVG dialog on top of a tab picker restores both focus scopes',async({page})=>{
+ await setup(page);
+ await page.evaluate(()=>{
+  const read=File.prototype.text;
+  File.prototype.text=async function(){
+   await new Promise(resolve=>window.finishSVG=resolve);
+   return read.call(this);
+  };
+ });
+ await page.locator('#shapeSvgInput').setInputFiles({
+  name:'one.svg',mimeType:'image/svg+xml',
+  buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="20" height="20"/></svg>')
+ });
+ const plus=page.locator('#documentTabsPlus');
+ await plus.focus();
+ await plus.click();
+ const close=page.locator('#tabPickerDialog .dialog-close');
+ await expect(close).toBeFocused();
+ await page.evaluate(()=>window.finishSVG());
+ await expect(page.locator('#shapeSaveName')).toBeFocused();
+ await page.keyboard.press('Shift+Tab');
+ await expect(page.locator('#shapeSaveShade :focus')).toHaveCount(1);
+ await page.keyboard.press('Escape');
+ await expect(close).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(plus).toBeFocused();
+});

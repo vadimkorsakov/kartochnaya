@@ -1,16 +1,16 @@
-/* DESIGN-4M Design Tokens — Light & Dark Surfaces + 8 Calibrated Accent Presets */
+
 :root {
   /* Surfaces (Light) */
-  --d4-ground: #eff1f5;
+  --d4-ground: #e9ebf1;
   --d4-surface: #ffffff;
-  --d4-surface-2: #f4f5f8;
-  --d4-surface-3: #e8ebf1;
-  --d4-canvas-bg: #e6e9f0;
-  --d4-border: #e2e5ec;
+  --d4-surface-2: #f2f4f8;
+  --d4-surface-3: #e6e8ee;
+  --d4-canvas-bg: #e9ebf1;
+  --d4-border: #e6e8ee;
   --d4-border-strong: #c9cfd9;
-  --d4-ink: #16181f;
-  --d4-ink-2: #4b5162;
-  --d4-ink-3: #63697a;
+  --d4-ink: #21232e;
+  --d4-ink-2: #5b6071;
+  --d4-ink-3: #5b6071;
   --d4-danger: #c81e3a;
   --d4-danger-soft: #fdecef;
   --d4-success: #147a42;
@@ -24,12 +24,7 @@
   --d4-shadow-pop: 0 8px 24px rgba(15, 20, 35, 0.14), 0 1px 4px rgba(15, 20, 35, 0.06);
   --d4-shadow-sheet: 0 -6px 28px rgba(15, 20, 35, 0.14);
 
-  /* Default Accent: Indigo */
-  --d4-accent: #5552d6;
-  --d4-accent-ink: #423eb8;
-  --d4-accent-soft: rgba(85, 82, 214, 0.11);
-  --d4-accent-ring: rgba(85, 82, 214, 0.32);
-  --d4-accent-fg: #ffffff;
+
 
   /* Spacing scale */
   --d4-sp-1: 2px;
@@ -46,15 +41,15 @@
   --d4-r-sm: 8px;
   --d4-r-md: 10px;
   --d4-r-lg: 14px;
-  --d4-r-xl: 20px;
+  --d4-r-xl: 16px;
   --d4-r-pill: 999px;
 
   /* Typography */
-  --d4-font: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --d4-font: Manrope, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --d4-text-title-lg: 20px;
-  --d4-text-title: 15px;
-  --d4-text-body: 13px;
-  --d4-text-meta: 11px;
+  --d4-text-title: 16px;
+  --d4-text-body: 14px;
+  --d4-text-meta: 12px;
   --d4-text-micro: 10px;
 
   /* Icons & Layout heights */
@@ -69,8 +64,8 @@
   --d4-home-nav-h: 56px;
   --d4-layer-row-h: 38px;
   --d4-layer-act-w: 34px;
-  --d4-sheet-head-h: 36px;
-  --d4-ctrl-h: 36px;
+  --d4-sheet-head-h: 44px;
+  --d4-ctrl-h: 40px;
 
   /* Compatibility mappings for stock app CSS */
   --paper: var(--d4-surface);
@@ -90,16 +85,16 @@
 
 /* Dark theme — explicit or system preference */
 :root[data-d4-theme="dark"] {
-  --d4-ground: #121318;
-  --d4-surface: #1c1e26;
-  --d4-surface-2: #252833;
-  --d4-surface-3: #2f3340;
-  --d4-canvas-bg: #0f1014;
-  --d4-border: #2e3240;
-  --d4-border-strong: #43485a;
-  --d4-ink: #f2f3f8;
-  --d4-ink-2: #b7bcd0;
-  --d4-ink-3: #a0a6be;
+  --d4-ground: #15161d;
+  --d4-surface: #22232b;
+  --d4-surface-2: #30323d;
+  --d4-surface-3: #393b46;
+  --d4-canvas-bg: #15161d;
+  --d4-border: #393b46;
+  --d4-border-strong: #555867;
+  --d4-ink: #f4f4fa;
+  --d4-ink-2: #b8bdcc;
+  --d4-ink-3: #b8bdcc;
   --d4-danger: #ff7a90;
   --d4-danger-soft: rgba(255, 92, 120, 0.16);
   --d4-success: #5ce096;
@@ -110,26 +105,22 @@
   --d4-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
   --d4-shadow-pop: 0 10px 28px rgba(0, 0, 0, 0.50), 0 1px 4px rgba(0, 0, 0, 0.32);
   --d4-shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.56);
-  --d4-accent: #8d8bf6;
-  --d4-accent-ink: #c2c0ff;
-  --d4-accent-soft: rgba(141, 139, 246, 0.18);
-  --d4-accent-ring: rgba(141, 139, 246, 0.44);
-  --d4-accent-fg: #10111a;
+
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-d4-theme="light"]) {
-    --d4-ground: #121318;
-    --d4-surface: #1c1e26;
-    --d4-surface-2: #252833;
-    --d4-surface-3: #2f3340;
-    --d4-canvas-bg: #0f1014;
-    --d4-border: #2e3240;
-    --d4-border-strong: #43485a;
-    --d4-ink: #f2f3f8;
-    --d4-ink-2: #b7bcd0;
-    --d4-ink-3: #a0a6be;
+    --d4-ground: #15161d;
+    --d4-surface: #22232b;
+    --d4-surface-2: #30323d;
+    --d4-surface-3: #393b46;
+    --d4-canvas-bg: #15161d;
+    --d4-border: #393b46;
+    --d4-border-strong: #555867;
+    --d4-ink: #f4f4fa;
+    --d4-ink-2: #b8bdcc;
+    --d4-ink-3: #b8bdcc;
     --d4-danger: #ff7a90;
     --d4-danger-soft: rgba(255, 92, 120, 0.16);
     --d4-success: #5ce096;
@@ -140,43 +131,20 @@
     --d4-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
     --d4-shadow-pop: 0 10px 28px rgba(0, 0, 0, 0.50), 0 1px 4px rgba(0, 0, 0, 0.32);
     --d4-shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.56);
-    --d4-accent: #8d8bf6;
-    --d4-accent-ink: #c2c0ff;
-    --d4-accent-soft: rgba(141, 139, 246, 0.18);
-    --d4-accent-ring: rgba(141, 139, 246, 0.44);
-    --d4-accent-fg: #10111a;
+
     color-scheme: dark;
   }
 }
 
-/* 8 Calibrated Accent Presets (Light) */
-:root[data-d4-accent="indigo"]   { --d4-accent:#5552d6; --d4-accent-ink:#423eb8; --d4-accent-soft:rgba(85,82,214,.11); --d4-accent-ring:rgba(85,82,214,.32); --d4-accent-fg:#fff; }
-:root[data-d4-accent="blue"]     { --d4-accent:#1d5fd6; --d4-accent-ink:#1649a8; --d4-accent-soft:rgba(29,95,214,.11); --d4-accent-ring:rgba(29,95,214,.32); --d4-accent-fg:#fff; }
-:root[data-d4-accent="violet"]   { --d4-accent:#7339d6; --d4-accent-ink:#5b28b0; --d4-accent-soft:rgba(115,57,214,.11); --d4-accent-ring:rgba(115,57,214,.32); --d4-accent-fg:#fff; }
-:root[data-d4-accent="teal"]     { --d4-accent:#0c7a72; --d4-accent-ink:#095d57; --d4-accent-soft:rgba(12,122,114,.12); --d4-accent-ring:rgba(12,122,114,.32); --d4-accent-fg:#fff; }
-:root[data-d4-accent="green"]    { --d4-accent:#187a3d; --d4-accent-ink:#125c2e; --d4-accent-soft:rgba(24,122,61,.12); --d4-accent-ring:rgba(24,122,61,.32); --d4-accent-fg:#fff; }
-:root[data-d4-accent="amber"]    { --d4-accent:#a65c00; --d4-accent-ink:#804600; --d4-accent-soft:rgba(166,92,0,.12); --d4-accent-ring:rgba(166,92,0,.32); --d4-accent-fg:#fff; }
-:root[data-d4-accent="rose"]     { --d4-accent:#c21d48; --d4-accent-ink:#991538; --d4-accent-soft:rgba(194,29,72,.11); --d4-accent-ring:rgba(194,29,72,.32); --d4-accent-fg:#fff; }
-:root[data-d4-accent="graphite"] { --d4-accent:#343949; --d4-accent-ink:#20232e; --d4-accent-soft:rgba(52,57,73,.10); --d4-accent-ring:rgba(52,57,73,.28); --d4-accent-fg:#fff; }
-
-/* 8 Calibrated Accent Presets (Dark explicit) */
-:root[data-d4-theme="dark"][data-d4-accent="indigo"]   { --d4-accent:#8d8bf6; --d4-accent-ink:#c2c0ff; --d4-accent-soft:rgba(141,139,246,.18); --d4-accent-ring:rgba(141,139,246,.44); --d4-accent-fg:#10111a; }
-:root[data-d4-theme="dark"][data-d4-accent="blue"]     { --d4-accent:#6aa6ff; --d4-accent-ink:#b2d0ff; --d4-accent-soft:rgba(106,166,255,.18); --d4-accent-ring:rgba(106,166,255,.44); --d4-accent-fg:#0d1320; }
-:root[data-d4-theme="dark"][data-d4-accent="violet"]   { --d4-accent:#b08cff; --d4-accent-ink:#d6c4ff; --d4-accent-soft:rgba(176,140,255,.18); --d4-accent-ring:rgba(176,140,255,.44); --d4-accent-fg:#160d24; }
-:root[data-d4-theme="dark"][data-d4-accent="teal"]     { --d4-accent:#43d0c4; --d4-accent-ink:#9beae2; --d4-accent-soft:rgba(67,208,196,.17); --d4-accent-ring:rgba(67,208,196,.42); --d4-accent-fg:#081b1a; }
-:root[data-d4-theme="dark"][data-d4-accent="green"]    { --d4-accent:#56d687; --d4-accent-ink:#a8ecc1; --d4-accent-soft:rgba(86,214,135,.17); --d4-accent-ring:rgba(86,214,135,.42); --d4-accent-fg:#091c10; }
-:root[data-d4-theme="dark"][data-d4-accent="amber"]    { --d4-accent:#f5b84b; --d4-accent-ink:#fcd896; --d4-accent-soft:rgba(245,184,75,.17); --d4-accent-ring:rgba(245,184,75,.42); --d4-accent-fg:#1f1404; }
-:root[data-d4-theme="dark"][data-d4-accent="rose"]     { --d4-accent:#ff7a98; --d4-accent-ink:#ffb8c8; --d4-accent-soft:rgba(255,122,152,.18); --d4-accent-ring:rgba(255,122,152,.44); --d4-accent-fg:#210a10; }
-:root[data-d4-theme="dark"][data-d4-accent="graphite"] { --d4-accent:#cbd2e2; --d4-accent-ink:#e6eaf3; --d4-accent-soft:rgba(203,210,226,.16); --d4-accent-ring:rgba(203,210,226,.38); --d4-accent-fg:#12141a; }
-
-/* 8 Calibrated Accent Presets (Dark system auto) */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-d4-theme="light"])[data-d4-accent="indigo"]   { --d4-accent:#8d8bf6; --d4-accent-ink:#c2c0ff; --d4-accent-soft:rgba(141,139,246,.18); --d4-accent-ring:rgba(141,139,246,.44); --d4-accent-fg:#10111a; }
-  :root:not([data-d4-theme="light"])[data-d4-accent="blue"]     { --d4-accent:#6aa6ff; --d4-accent-ink:#b2d0ff; --d4-accent-soft:rgba(106,166,255,.18); --d4-accent-ring:rgba(106,166,255,.44); --d4-accent-fg:#0d1320; }
-  :root:not([data-d4-theme="light"])[data-d4-accent="violet"]   { --d4-accent:#b08cff; --d4-accent-ink:#d6c4ff; --d4-accent-soft:rgba(176,140,255,.18); --d4-accent-ring:rgba(176,140,255,.44); --d4-accent-fg:#160d24; }
-  :root:not([data-d4-theme="light"])[data-d4-accent="teal"]     { --d4-accent:#43d0c4; --d4-accent-ink:#9beae2; --d4-accent-soft:rgba(67,208,196,.17); --d4-accent-ring:rgba(67,208,196,.42); --d4-accent-fg:#081b1a; }
-  :root:not([data-d4-theme="light"])[data-d4-accent="green"]    { --d4-accent:#56d687; --d4-accent-ink:#a8ecc1; --d4-accent-soft:rgba(86,214,135,.17); --d4-accent-ring:rgba(86,214,135,.42); --d4-accent-fg:#091c10; }
-  :root:not([data-d4-theme="light"])[data-d4-accent="amber"]    { --d4-accent:#f5b84b; --d4-accent-ink:#fcd896; --d4-accent-soft:rgba(245,184,75,.17); --d4-accent-ring:rgba(245,184,75,.42); --d4-accent-fg:#1f1404; }
-  :root:not([data-d4-theme="light"])[data-d4-accent="rose"]     { --d4-accent:#ff7a98; --d4-accent-ink:#ffb8c8; --d4-accent-soft:rgba(255,122,152,.18); --d4-accent-ring:rgba(255,122,152,.44); --d4-accent-fg:#210a10; }
-  :root:not([data-d4-theme="light"])[data-d4-accent="graphite"] { --d4-accent:#cbd2e2; --d4-accent-ink:#e6eaf3; --d4-accent-soft:rgba(203,210,226,.16); --d4-accent-ring:rgba(203,210,226,.38); --d4-accent-fg:#12141a; }
-}
+:root { --d4-accent: #664dd2; --d4-accent-ink: #664dd2; --d4-accent-soft: rgba(102, 77, 210, 0.1); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #ffffff; }
+:root[data-d4-theme="dark"] { --d4-accent: #b4a4f7; --d4-accent-ink: #b4a4f7; --d4-accent-soft: rgba(180, 164, 247, 0.18); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #121217; }
+@media (prefers-color-scheme: dark) { :root:not([data-d4-theme]) { --d4-accent: #b4a4f7; --d4-accent-ink: #b4a4f7; --d4-accent-soft: rgba(180, 164, 247, 0.18); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #121217; } }
+:root[data-d4-accent="teal"] { --d4-accent: #006d65; --d4-accent-ink: #006d65; --d4-accent-soft: rgba(0, 109, 101, 0.1); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #ffffff; }
+:root[data-d4-accent="teal"][data-d4-theme="dark"] { --d4-accent: #7eb5b1; --d4-accent-ink: #7eb5b1; --d4-accent-soft: rgba(126, 181, 177, 0.18); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #121217; }
+@media (prefers-color-scheme: dark) { :root[data-d4-accent="teal"]:not([data-d4-theme]) { --d4-accent: #7eb5b1; --d4-accent-ink: #7eb5b1; --d4-accent-soft: rgba(126, 181, 177, 0.18); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #121217; } }
+:root[data-d4-accent="rose"] { --d4-accent: #b73559; --d4-accent-ink: #b73559; --d4-accent-soft: rgba(183, 53, 89, 0.1); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #ffffff; }
+:root[data-d4-accent="rose"][data-d4-theme="dark"] { --d4-accent: #dc9eaf; --d4-accent-ink: #dc9eaf; --d4-accent-soft: rgba(220, 158, 175, 0.18); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #121217; }
+@media (prefers-color-scheme: dark) { :root[data-d4-accent="rose"]:not([data-d4-theme]) { --d4-accent: #dc9eaf; --d4-accent-ink: #dc9eaf; --d4-accent-soft: rgba(220, 158, 175, 0.18); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #121217; } }
+:root[data-d4-accent="blue"] { --d4-accent: #2759c6; --d4-accent-ink: #2759c6; --d4-accent-soft: rgba(39, 89, 198, 0.1); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #ffffff; }
+:root[data-d4-accent="blue"][data-d4-theme="dark"] { --d4-accent: #98afe4; --d4-accent-ink: #98afe4; --d4-accent-soft: rgba(152, 175, 228, 0.18); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #121217; }
+@media (prefers-color-scheme: dark) { :root[data-d4-accent="blue"]:not([data-d4-theme]) { --d4-accent: #98afe4; --d4-accent-ink: #98afe4; --d4-accent-soft: rgba(152, 175, 228, 0.18); --d4-accent-ring: color-mix(in srgb, var(--d4-accent) 36%, transparent); --d4-accent-fg: #121217; } }

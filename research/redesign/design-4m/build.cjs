@@ -85,6 +85,7 @@ async function build() {
   console.log(`Building DESIGN-4M from main checkout: ${mainDir} (${mainSha.slice(0, 8)})`);
 
   const { compileHTML } = await import(pathToFileURL(path.join(mainDir, 'scripts/compile-html.mjs')).href);
+  if (mainSha !== 'a45e694daeb9fe32abec0a777d26ceebe76a5a4e') throw new Error('Expected C8.2-LIVE-1');
   const poster = await encodeSamplePoster();
 
   const rawHtml = (await compileHTML(undefined, {
@@ -108,15 +109,18 @@ async function build() {
   const symbolsCss = require('./symbols.cjs');
   const tokensCss = read('tokens.css');
   const appCss = read('design4m.css');
+  const manrope = ['cyrillic','latin'].map(range =>
+    `@font-face{font-family:Manrope;font-weight:200 800;src:url(data:font/woff2;base64,${data('fonts/manrope-'+range+'-wght-normal.woff2')});unicode-range:${range==='latin'?'U+0000-03FF,U+2000-206F,U+20AC':'U+0400-052F'}}`
+  ).join('');
   const appJs = read('design4m.js');
   const fontBase64 = data('icons/symbols.woff2');
-  const license = read('../design-2/icons/LICENSE').replaceAll('--', '- -');
+  const license = (read('../design-2/icons/LICENSE') + '\n' + read('../design-2/fonts/manrope.txt')).replaceAll('--', '- -');
 
   const metaScript = `<script>window.__D4M_META__=${JSON.stringify({ mainSha, poster: '__POSTER_OMITTED_USE_DOC__', builtAt: new Date().toISOString() })};</script>`;
   const design4mHtml = stockIsolated
     .replace('</head>', () => `${metaScript}
 <style id="d4m-symbols">@font-face{font-family:Symbols;font-style:normal;font-weight:400;font-display:block;src:url(data:font/woff2;base64,${fontBase64}) format('woff2')}</style>
-<style id="skin">${tokensCss}\n${appCss}\n@media (max-width:760px){\n${symbolsCss}\n}</style>
+<style id="skin">${manrope}\n${tokensCss}\n${appCss}\n@media (max-width:760px){\n${symbolsCss}\n}</style>
 </head>`)
     .replace('</body>', () => `<script id="d4m-script">${appJs}</script>\n<!--\n${license}\n-->\n</body>`);
 

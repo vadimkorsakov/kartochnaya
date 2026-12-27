@@ -1,7 +1,7 @@
 /* ==========================================================================
    КАРТОЧНАЯ · DESIGN-4M — Mobile Interface System (Blocks 2–7)
    Portrait-first, strictly ONE adaptive bottom toolbar, zero heavy blur,
-   full Light/Dark + 8 calibrated accents, preserves every core contract.
+   full Light/Dark + 4 calibrated accents, preserves every core contract.
    ========================================================================== */
 
 @media (max-width: 760px) {
@@ -26,10 +26,10 @@
 
   html body :is(button, a, select, input, textarea, [tabindex]):focus-visible {
     outline: 2px solid var(--d4-accent) !important;
-    outline-offset: 2px !important;
+    outline-offset: -2px !important;
   }
   html body button:disabled {
-    opacity: 0.38 !important;
+    opacity: 0.52 !important;
     cursor: not-allowed !important;
   }
 
@@ -444,7 +444,7 @@
   /* Color, Swatches, Effects */
   html body #mobilePropertyUI .mp-swatch:not(.mp-list-swatch):not([data-mp-list-swatch]) { border: 1px solid color-mix(in srgb, var(--d4-ink) 18%, transparent) !important; border-radius: 50% !important; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06) !important; }
   html body #mobilePropertyUI .mp-swatch.active:not(.mp-list-swatch):not([data-mp-list-swatch]) { outline: none !important; box-shadow: 0 0 0 2px var(--d4-surface), 0 0 0 4px var(--d4-accent) !important; border-color: var(--d4-surface) !important; }
-  html body #mobilePropertyUI .mp-list-settings :is(.mp-swatch, .mp-list-swatch):focus-visible { outline: 2px dashed var(--d4-accent) !important; outline-offset: 2px !important; }
+  html body #mobilePropertyUI .mp-list-settings :is(.mp-swatch, .mp-list-swatch):focus-visible { outline: 2px dashed var(--d4-accent) !important; outline-offset: -2px !important; }
   html body #mobilePropertyUI .mp-list-settings :is(.mp-swatch, .mp-list-swatch):not(:focus-visible) { outline: none !important; }
   html body #mobilePropertyUI .mp-gradient-chip { border: 1px solid color-mix(in srgb, var(--d4-ink) 16%, transparent) !important; border-radius: var(--d4-r-md) !important; }
   html body #mobilePropertyUI .mp-rainbow { background: conic-gradient(red, #ff0, lime, cyan, blue, magenta, red) !important; color: #fff !important; border: 2px solid var(--d4-surface) !important; box-shadow: 0 0 0 1px var(--d4-border-strong) !important; border-radius: 50% !important; }
@@ -790,4 +790,11 @@
   html body .history-entry { background: transparent !important; color: var(--d4-ink) !important; border-radius: var(--d4-r-sm) !important; }
   html body .history-entry.active { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; }
   html body .toast { background: var(--d4-ink) !important; color: var(--d4-surface) !important; border-radius: var(--d4-r-pill) !important; box-shadow: var(--d4-shadow-pop) !important; font-size: 12px !important; font-weight: 600 !important; padding: 8px 14px !important; }
+}
+@media (max-width:760px) {
+  html body :is(button,select,input,textarea):not(#inlineText,#source) { font-family: var(--d4-font); accent-color: var(--d4-accent); }
+  html body :is(#homeScreen,#mobileToolbars,#mobileLayersSheet,#mobilePropertyUI,#rightPanel) button:focus-visible { outline: 2px solid var(--d4-accent) !important; outline-offset: -2px !important; }
+  html body :is(.ins-section-head,.ins-object-title,.panel-head,.mobile-layers-head,.assets-head,.shape-cat-head,.mp-head,.dialog) svg:not(.shape-preview-btn svg) {
+    width: 20px; height: 20px; flex: none;
+  }
 }

@@ -17,3 +17,7 @@
 - [x] **Блок 8**: Матрица 6 viewport (6/6 PASS), метрики 3-way (`main` → `D3` → `D4M`), регрессионные тесты (218/231 PASS, 8 идентичны `stock-main.html`, 2 намеренных расхождения редизайна, 1 минор на 360px), 66 скриншотов + исправление контраста `#mobileRichText #source`, `review.html`, `README.md`, `CHANGES.md`, `work/DESIGN-4M.zip`.
 - [x] **Блок 9**: Независимая проверка Gemini Helium (High) (`PASS WITH NOTES`, 0 P0, 3 P1, 5 P2, 2 P3) — сохранена в `REVIEW-HELIUM.md`.
 - [x] **Блок 10**: Исправлены F-01..F-05, F-07, F-08 (включая `tokens.css:132`), F-09/F-10; повторная проверка Helium High: `PASS WITH NOTES` (0 непредусмотренных регрессий, `220/231 PASS`); публикация Draft PR в `codex/design-3-owner-refinement` и handoff в Issue #1.
+
+## R1 · A — согласовать палитру и инвентарь с 4A
+
+База a45e694, исходный 4M c9e0a02. Инвентарь SURFACES.md, TOKENS-4A.md, локальный Manrope, четыре пресета. Проверен кадр shots/r1-canvas.jpg в Chromium 390×844. Исходный HTML для сравнений сохранён в work/original.html. Далее B — меню, создание, фигуры и выделение.

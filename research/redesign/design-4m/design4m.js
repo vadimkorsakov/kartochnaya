@@ -9,18 +9,30 @@
   const STORE_ACCENT = 'accent';
 
   const ACCENTS = [
-    { id: 'indigo',   label: 'Индиго',     swatch: '#5552d6' },
-    { id: 'blue',     label: 'Синий',      swatch: '#1d5fd6' },
-    { id: 'violet',   label: 'Фиолетовый', swatch: '#7339d6' },
-    { id: 'teal',     label: 'Бирюзовый',  swatch: '#0c7a72' },
-    { id: 'green',    label: 'Зелёный',    swatch: '#187a3d' },
-    { id: 'amber',    label: 'Янтарный',   swatch: '#a65c00' },
-    { id: 'rose',     label: 'Малиновый',  swatch: '#c21d48' },
-    { id: 'graphite', label: 'Графит',     swatch: '#343949' },
-  ];
+  {
+    "id": "indigo",
+    "label": "Ирис",
+    "swatch": "#7457ed"
+  },
+  {
+    "id": "teal",
+    "label": "Хвоя",
+    "swatch": "#006d65"
+  },
+  {
+    "id": "rose",
+    "label": "Рубин",
+    "swatch": "#b73559"
+  },
+  {
+    "id": "blue",
+    "label": "Синий",
+    "swatch": "#2759c6"
+  }
+];
 
   function getStore() {
-    try { return window.lab_localStorage || window.localStorage; } catch { return null; }
+    try { return window.lab_localStorage; } catch { return null; }
   }
   function safeGet(key, fallback) {
     try { return getStore()?.getItem(key) || fallback; } catch { return fallback; }
@@ -39,6 +51,7 @@
   }
 
   function applyAccent(accent) {
+    accent = ({violet: "indigo", green: "teal", amber: "rose", graphite: "blue"})[accent] || accent;
     const valid = ACCENTS.some(a => a.id === accent) ? accent : 'indigo';
     root.dataset.d4Accent = valid;
     safeSet(STORE_ACCENT, valid);

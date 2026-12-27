@@ -158,6 +158,19 @@ for (const [directory, qa] of [['dist', true], ['dist-no-qa', false]]) {
       assert.equal((await waitFor('error')).diagnostics[0].code, 'dev.disabled');
     }
 
+    host.select([layer]);
+    open('inspect-layer');
+    if (qa) {
+      const { report } = await waitFor('layer-inspection');
+      const parsed = JSON.parse(report);
+      assert.equal(parsed.schema, 'kartochnaya-layer-diagnostic/v1');
+      assert.equal(parsed.node.type, 'TEXT');
+    } else {
+      assert.doesNotMatch(html, /id="inspect-layer"|id="layer-report"/);
+      assert.doesNotMatch(main, /qa-layer\.ts|dev\.layer-selection|kartochnaya-layer-diagnostic/);
+      assert.ok(messages.every(message => message.request !== request));
+    }
+
     const benchmarkSize = 1024 ** 2;
     open('sha-benchmark', { size: benchmarkSize });
     if (qa) {

@@ -8,6 +8,7 @@ import { asDiagnostic, checkpoint, fontKey, GateError, type Diagnostic } from '.
 import { applyBatchDocument, createBatchSession, inspectBatchState, type BatchSession } from './batch-controller.ts';
 import { applyImport } from './import.ts';
 import { inspectText } from './qa-text.ts';
+import { inspectSelectedLayer } from './qa-layer.ts';
 import { runShaBenchmark } from './qa-sha.ts';
 import { RasterTransfer } from './raster-transport.ts';
 import { ExportBlocked, exportPackage, exportPng, type RasterFallbackCandidate } from './export.ts';
@@ -201,7 +202,7 @@ export function controller(api: PluginAPI, dev: boolean) {
     emit(op, { kind: 'download', format, size: bytes.length, sha, fileName });
   };
 
-  function start(message: Extract<Command, { kind: 'start' | 'export' | 'inspect' | 'sha-benchmark' }>) {
+  function start(message: Extract<Command, { kind: 'start' | 'export' | 'inspect' | 'inspect-layer' | 'sha-benchmark' }>) {
     if (active || message.seq !== 0 || message.request <= lastRequest) return;
     lastRequest = message.request;
     const upload = message.kind === 'start';
@@ -210,7 +211,7 @@ export function controller(api: PluginAPI, dev: boolean) {
       request: message.request, inputSeq: 1, outputSeq: 0, action: upload ? message.action : benchmark ? 'benchmark' : 'export',
       context: benchmark ? '' : contextKey(api), state: upload ? 'receiving' : benchmark ? 'benchmarking' : 'exporting',
       signal: { aborted: false }, running: false, started: Date.now(), waitingMs: 0,
-      hashStats: dev && !benchmark && message.kind !== 'inspect' && !(upload && message.action === 'probe') ? new Sha256Stats() : undefined,
+      hashStats: dev && !benchmark && message.kind !== 'inspect' && ((typeof __F2_DEV__ === 'undefined' || __F2_DEV__) ? message.kind !== 'inspect-layer' : true) && !(upload && message.action === 'probe') ? new Sha256Stats() : undefined,
       revision: 0, ready: false, warnings: [], metrics: [], count: 0,
     };
     active = op;
@@ -266,6 +267,16 @@ export function controller(api: PluginAPI, dev: boolean) {
         }
         throw new GateError('dev.disabled');
       }
+      if ((typeof __F2_DEV__ === 'undefined' || __F2_DEV__) && message.kind === 'inspect-layer') {
+        if (dev && inspectSelectedLayer) {
+          const report = await inspectSelectedLayer(api);
+          demandContext(op);
+          terminate(op, { kind: 'layer-inspection', report });
+          return;
+        }
+        throw new GateError('dev.disabled');
+      }
+      if (message.kind !== 'export') throw new GateError('dev.disabled');
       if (message.format === 'png') {
         const png = await exportPng(selection, op.signal);
         op.count = 1;
@@ -372,7 +383,9 @@ export function controller(api: PluginAPI, dev: boolean) {
         });
         return;
       }
-      if (message.kind === 'start' || message.kind === 'export' || message.kind === 'inspect' || message.kind === 'sha-benchmark') {
+      if (message.kind === 'start' || message.kind === 'export' || message.kind === 'inspect' ||
+          ((typeof __F2_DEV__ === 'undefined' || __F2_DEV__) && message.kind === 'inspect-layer') ||
+          message.kind === 'sha-benchmark') {
         start(message);
         return;
       }

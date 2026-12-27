@@ -857,3 +857,163 @@ test('C8.2-R3 nested frames + normalized asset dedup import into editor -> pixel
     expect(countLeafNodes(rt.documents[0].slides[0].nodes)).toBe(expectedElements);
   }
 });
+
+test('C8.2-LIVE-1 full browser E2E: native vector+photo import -> select -> replace photo (different aspect) -> crop -> Undo/Redo -> save/reopen -> export back to Figma', async ({ page }) => {
+  const { execFileSync } = require('node:child_process');
+  const { pathToFileURL } = require('node:url');
+  const { PNG } = require('pngjs');
+  const { decodeExchange } = await import('../../src/exchange/index.mjs');
+  const { encodeKartochnayaSnapshotWithImages } = await import('../../src/exchange/adapters/kartochnaya-export.mjs');
+
+  const bytes = execFileSync(process.execPath, [
+    '--import', pathToFileURL(path.join(root, 'scripts/figma-batch/register-ts-loader.mjs')).href,
+    path.join(root, 'scripts/figma-round-trip/export-c82-fixture.mjs'),
+    '--live-vector-image',
+  ], { maxBuffer: 32 * 1024 * 1024 });
+
+  const sourceDecoded = decodeExchange(new Uint8Array(bytes)).value;
+  expect(sourceDecoded.diagnostics.some(d => d.code === 'export.raster-fallback')).toBe(false);
+  expect(sourceDecoded.documents[0].slides[0].nodes[0].kind).toBe('vector');
+
+  await openHome(page);
+  await chooseFile(page, bytes);
+  await save(page);
+  await page.locator('#figmaExchangeConfirm').click();
+  await expect(page.locator('#app')).toBeVisible();
+
+  const pxOf = (img, x, y) => {
+    const i = (y * img.width + x) * 4;
+    return [img.data[i], img.data[i + 1], img.data[i + 2], img.data[i + 3]];
+  };
+
+  // Verify initial imported vector+photo rendering: blue inside polygon, dark outside diagonal cutoff
+  const beforePng = await exportPNG(page, 2000, 2000);
+  const insideBefore = pxOf(beforePng.image, 300, 400); // inside (100+200, 200+200)
+  const outsideCutoff = pxOf(beforePng.image, 860, 1660); // inside bbox (900,1700), outside diagonal edge (800,1200)-(0,1500)
+  expect(insideBefore[2]).toBeGreaterThan(190);
+  expect(insideBefore[0]).toBeLessThan(70);
+  expect(outsideCutoff[2]).toBeLessThan(60);
+
+  // Select the imported vector layer «Фото» via layers panel
+  await page.locator('#layers [data-layer]').filter({ hasText: 'Фото' }).first().click();
+  await expect(page.locator('#inspector [data-action="image"]')).toBeVisible();
+  await expect(page.locator('#inspector [data-action="toggleCrop"]')).toBeVisible();
+
+  // Create a replacement portrait PNG (600x1200, different aspect ratio, bright red)
+  const newPng = new PNG({ width: 600, height: 1200 });
+  for (let i = 0; i < newPng.data.length; i += 4) {
+    newPng.data[i] = 230;
+    newPng.data[i + 1] = 45;
+    newPng.data[i + 2] = 40;
+    newPng.data[i + 3] = 255;
+  }
+  const newPhotoBuf = PNG.sync.write(newPng);
+
+  // Replace photo through the real editor UI
+  const chooserPromise = page.waitForEvent('filechooser');
+  await page.locator('#inspector [data-action="image"]').click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles({ name: 'replacement-portrait.png', mimeType: 'image/png', buffer: newPhotoBuf });
+  await expect.poll(async () => (await records(page, 'docs')).find(d => d.title === 'Кв. Белый 12 Туман')?.elements[0]?.vectorD)
+    .toBe('M 0 0 L 800 0 L 800 1200 L 0 1500 Z');
+
+  // Adjust crop zoom & offsets in inspector, plus enter/exit interactive crop preview
+  const zoomInput = page.locator('#inspector [data-key="cropZoom"]');
+  await zoomInput.fill('1.4');
+  await zoomInput.press('Enter');
+  const cropXInput = page.locator('#inspector [data-key="cropX"]');
+  await cropXInput.fill('-10');
+  await cropXInput.press('Enter');
+  const cropYInput = page.locator('#inspector [data-key="cropY"]');
+  await cropYInput.fill('15');
+  await cropYInput.press('Enter');
+
+  await page.locator('#inspector [data-action="toggleCrop"]').click();
+  await expect(page.locator('#cropPreview')).toBeVisible();
+  await page.locator('#cropDoneBtn').click();
+  await expect(page.locator('#cropPreview')).toBeHidden();
+
+  // Verify visual rendering after replacement: red inside polygon, STILL dark outside diagonal cutoff
+  const afterPng = await exportPNG(page, 2000, 2000);
+  const insideAfter = pxOf(afterPng.image, 300, 400);
+  const outsideCutoffAfter = pxOf(afterPng.image, 860, 1660);
+  expect(insideAfter[0]).toBeGreaterThan(190);
+  expect(insideAfter[2]).toBeLessThan(70);
+  expect(outsideCutoffAfter[0]).toBeLessThan(60);
+
+  // Test Undo/Redo preserving vector contour
+  await page.locator('#undoBtn').click(); // undo cropDone commit or cropY
+  await page.locator('#undoBtn').click();
+  await page.locator('#redoBtn').click();
+  await page.locator('#redoBtn').click();
+
+  // Wait for save, return to home, and reopen document from IndexedDB
+  await expect.poll(async () => {
+    const doc = (await records(page, 'docs')).find(d => d.title === 'Кв. Белый 12 Туман');
+    return doc?.elements?.[0]?.cropY;
+  }).toBe(15);
+
+  const savedDocId = (await records(page, 'docs')).find(d => d.title === 'Кв. Белый 12 Туман').id;
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=workspace]').click();
+  await page.locator('[data-filter=card]').click();
+  await openLibraryDocument(page, savedDocId);
+
+  // Verify reopened document preserved contour, new photo, and crop
+  const reopenedDoc = (await records(page, 'docs')).find(d => d.id === savedDocId);
+  const vecEl = reopenedDoc.elements[0];
+  expect(vecEl.type).toBe('vector');
+  expect(vecEl.fillType).toBe('image');
+  expect(vecEl.vectorD).toBe('M 0 0 L 800 0 L 800 1200 L 0 1500 Z');
+  expect(vecEl.vectorFillRule).toBe('nonzero');
+  expect(vecEl.cropZoom).toBe(1.4);
+  expect(vecEl.cropX).toBe(-10);
+  expect(vecEl.cropY).toBe(15);
+
+  // Export back to .kartofx and verify vector contour & crop survive round-trip
+  const back = await encodeKartochnayaSnapshotWithImages(reopenedDoc, {
+    createdAt: '2026-12-27T12:00:00.000Z',
+    validatePixels: () => {},
+    transcodeWebP: async () => newPhotoBuf,
+  });
+  expect(back.ok, JSON.stringify(back.diagnostics)).toBe(true);
+  const rt = decodeExchange(back.bytes).value;
+  expect(rt.assets).toHaveLength(2);
+  const rtNode = rt.documents[0].slides[0].nodes[0];
+  expect(rtNode.kind).toBe('vector');
+  expect(rtNode.vector.data).toBe('M 0 0 L 800 0 L 800 1200 L 0 1500 Z');
+  expect(rtNode.vector.winding).toBe('NONZERO');
+  expect(rtNode.image.mode).toBe('CROP');
+
+  // Verify replacing a cropped photo resets crop state cleanly (cropZoom=1, cropX=0, cropY=0, imageFit='fill') while preserving contour
+  await page.locator('#layers [data-layer]').filter({ hasText: 'Фото' }).first().click();
+  const chooser2Promise = page.waitForEvent('filechooser');
+  await page.locator('#inspector [data-action="image"]').click();
+  const chooser2 = await chooser2Promise;
+  await chooser2.setFiles({ name: 'replacement-second.png', mimeType: 'image/png', buffer: newPhotoBuf });
+  await expect.poll(async () => {
+    const doc = (await records(page, 'docs')).find(d => d.id === savedDocId);
+    const el = doc?.elements?.[0];
+    return el ? [el.type, el.vectorD, el.cropX, el.cropY, el.cropZoom, el.imageFit] : null;
+  }).toEqual(['vector', 'M 0 0 L 800 0 L 800 1200 L 0 1500 Z', 0, 0, 1, 'fill']);
+
+  // Verify reflected vector (flipY: true) interactive crop drag moves in visual screen direction (P1 fix)
+  await page.locator('#layers [data-layer]').filter({ hasText: 'Отражённый контур' }).first().click();
+  const refBefore = (await records(page, 'docs')).find(d => d.id === savedDocId).elements[1];
+  expect(refBefore.type).toBe('vector');
+  expect(refBefore.flipY).toBe(true);
+  await page.locator('#inspector [data-action="toggleCrop"]').click();
+  const cropPreview = page.locator('#cropPreview');
+  await expect(cropPreview).toBeVisible();
+  const box = await cropPreview.boundingBox();
+  expect(box).toBeTruthy();
+  // Drag mouse downward by +60 CSS px inside cropPreview -> with flipY:true, sy=-1 so cropY decreases (visually moves DOWN)
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 60, { steps: 5 });
+  await page.mouse.up();
+  await page.locator('#cropDoneBtn').click();
+  await expect(cropPreview).toBeHidden();
+  await expect.poll(async () => (await records(page, 'docs')).find(d => d.id === savedDocId)?.elements?.[1]?.cropY)
+    .toBeLessThan(0);
+});

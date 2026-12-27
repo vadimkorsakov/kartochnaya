@@ -88,6 +88,85 @@ function makeSolidPng(width, height, [r, g, b]) {
   return new Uint8Array(PNG.sync.write(png));
 }
 
+if (process.argv.includes('--live-vector-image')) {
+  const photoPng = makeSolidPng(1200, 800, [30, 100, 230]);
+  const liveHost = mockHost({
+    imageBytes: photoPng,
+    imageDimensions: bytes => {
+      const p = PNG.sync.read(Buffer.from(bytes));
+      return { width: p.width, height: p.height };
+    },
+    fontNames: [{ family: 'Roboto', style: 'Regular' }],
+  });
+  const liveFrame = liveHost.api.createFrame();
+  liveFrame.name = 'Кв. Белый 12 Туман';
+  liveFrame.resize(2000, 2000);
+  liveFrame.fills = [{ type: 'SOLID', color: { r: 0.08, g: 0.08, b: 0.1 }, opacity: 1 }];
+  const photoHash = liveHost.api.createImage(photoPng).hash;
+
+  const vec = liveHost.api.createVector();
+  vec.name = 'Фото';
+  vec.x = 100;
+  vec.y = 200;
+  vec.resize(800, 1500);
+  vec.vectorNetwork = {
+    vertices: [
+      { x: 0, y: 0 },
+      { x: 800, y: 0 },
+      { x: 800, y: 1200 },
+      { x: 0, y: 1500 },
+    ],
+    segments: [
+      { start: 0, end: 1 },
+      { start: 1, end: 2 },
+      { start: 2, end: 3 },
+      { start: 3, end: 0 },
+    ],
+    regions: [],
+  };
+  vec.fillGeometry = [
+    { windingRule: 'NONZERO', data: 'M 0 0 L 800 0 L 800 1200 L 0 1500 Z' },
+  ];
+  vec.fills = [{ type: 'IMAGE', scaleMode: 'FILL', imageHash: photoHash, visible: true, opacity: 1 }];
+  vec.strokes = [];
+  let exportAsyncCalls = 0;
+  vec.exportAsync = async () => {
+    exportAsyncCalls++;
+    return photoPng;
+  };
+  liveFrame.appendChild(vec);
+
+  // Second vector: reflected (det = -1 -> flipY: true in editor) with regions: [] + fillGeometry
+  const refVec = liveHost.api.createVector();
+  refVec.name = 'Отражённый контур';
+  refVec.resize(500, 500);
+  refVec.relativeTransform = [[1, 0, 1200], [0, -1, 800]];
+  refVec.vectorNetwork = {
+    vertices: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 400 }, { x: 0, y: 500 }],
+    segments: [{ start: 0, end: 1 }, { start: 1, end: 2 }, { start: 2, end: 3 }, { start: 3, end: 0 }],
+    regions: [],
+  };
+  refVec.fillGeometry = [
+    { windingRule: 'NONZERO', data: 'M 0 0 L 500 0 L 500 400 L 0 500 Z' },
+  ];
+  refVec.fills = [{ type: 'IMAGE', scaleMode: 'FILL', imageHash: photoHash, visible: true, opacity: 1 }];
+  refVec.strokes = [];
+  refVec.exportAsync = async () => {
+    exportAsyncCalls++;
+    return photoPng;
+  };
+  liveFrame.appendChild(refVec);
+
+  const res = await exportPackage(liveHost.api, [liveFrame], { aborted: false }, undefined, {
+    rasterFallback: 'off',
+  });
+  if (exportAsyncCalls !== 0) {
+    throw new Error('exportAsync must not be called for native vector+image');
+  }
+  process.stdout.write(Buffer.from(res.bytes));
+  process.exit(0);
+}
+
 if (process.argv.includes('--nested-r3')) {
   const blueNormPng = makeSolidPng(200, 150, [30, 90, 240]);
   const orangeFallbackPng = makeSolidPng(160, 120, [245, 110, 30]);

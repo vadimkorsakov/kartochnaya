@@ -14,10 +14,21 @@ export type VectorPart = {
   hasStroke: boolean;
   closed: boolean;
 };
+export type VectorGeometrySource =
+  | 'regions'
+  | 'regions-multi-paint'
+  | 'regions-split-fill-stroke'
+  | 'fillGeometry'
+  | 'fillGeometry-split-fill-stroke'
+  | 'vectorPaths'
+  | 'vectorPaths-split-fill-stroke'
+  | 'stroke-only'
+  | 'line';
+
 export type VectorReadResult =
-  | { kind: 'vector'; vector: Vector; box: VectorBox; closed: boolean; dropFill?: boolean }
-  | { kind: 'line'; w: number; transform: Matrix; dropFill?: boolean }
-  | { kind: 'group'; parts: VectorPart[] };
+  | { kind: 'vector'; vector: Vector; box: VectorBox; closed: boolean; dropFill?: boolean; source?: VectorGeometrySource }
+  | { kind: 'line'; w: number; transform: Matrix; dropFill?: boolean; source?: VectorGeometrySource }
+  | { kind: 'group'; parts: VectorPart[]; source?: VectorGeometrySource };
 
 const zero = { x: 0, y: 0 };
 const CIRCLE_K = 4 * (Math.SQRT2 - 1) / 3;
@@ -96,9 +107,262 @@ function hasClosedContours(commands: Command[]): boolean {
   return true;
 }
 
+type InspectedFilledPaths =
+  | { status: 'absent' }
+  | { status: 'empty' }
+  | { status: 'unfilled'; noneCount: number }
+  | { status: 'invalid'; detail: string }
+  | { status: 'valid'; vector: Vector; box: VectorBox; contourCount: number; subpathBoxes: VectorBox[]; hasNoneEntries: boolean };
+
+function safeReadVectorPaths(node: SceneNode): VectorPaths | undefined {
+  if (!('vectorPaths' in node)) return undefined;
+  try {
+    const vp = (node as { vectorPaths?: VectorPaths }).vectorPaths;
+    return Array.isArray(vp) ? vp : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function safeReadFillGeometry(node: SceneNode): VectorPaths | undefined {
+  if (!('fillGeometry' in node)) return undefined;
+  try {
+    const fg = (node as { fillGeometry?: VectorPaths }).fillGeometry;
+    return Array.isArray(fg) ? fg : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function splitSubpathBoxes(commands: Command[]): VectorBox[] {
+  const boxes: VectorBox[] = [];
+  let current: Command[] = [];
+  for (const cmd of commands) {
+    if (cmd[0] === 'M' && current.length) {
+      boxes.push(vectorBounds(current));
+      current = [];
+    }
+    current.push(cmd);
+  }
+  if (current.length) boxes.push(vectorBounds(current));
+  return boxes;
+}
+
+function sortBoxes(boxes: readonly VectorBox[]): VectorBox[] {
+  return [...boxes].sort((a, b) => a.x - b.x || a.y - b.y || a.w - b.w || a.h - b.h);
+}
+
+function inspectFilledPathList(
+  paths: VectorPaths | undefined,
+  path: string,
+  layerName: string | undefined,
+  label: 'fillGeometry' | 'vectorPaths',
+  allowNoneEntries: boolean,
+): InspectedFilledPaths {
+  if (!Array.isArray(paths)) return { status: 'absent' };
+  if (paths.length === 0) return { status: 'empty' };
+  let winding: WindingRule | undefined;
+  let noneCount = 0;
+  let contourCount = 0;
+  const allCommands: Command[] = [];
+  const subpathBoxes: VectorBox[] = [];
+  for (const entry of paths) {
+    if (!entry || typeof entry !== 'object') return { status: 'invalid', detail: `invalid ${label} entry` };
+    if (entry.windingRule === 'NONE') {
+      if (!allowNoneEntries) return { status: 'invalid', detail: `NONE windingRule in ${label}` };
+      noneCount++;
+      continue;
+    }
+    if (entry.windingRule !== 'NONZERO' && entry.windingRule !== 'EVENODD') {
+      return { status: 'invalid', detail: `invalid ${label} windingRule` };
+    }
+    if (typeof entry.data !== 'string' || !entry.data.trim()) {
+      return { status: 'invalid', detail: `empty ${label} path` };
+    }
+    let parsed: Command[];
+    try {
+      parsed = parseVectorPath(entry.data, path) as Command[];
+    } catch (error) {
+      const code = (error as { diagnostic?: { code?: string } })?.diagnostic?.code;
+      if (code === 'vector.path-size' || code === 'vector.complexity' || code === 'vector.coordinate') {
+        throw new GateError('export.vector', path, code, layerName);
+      }
+      return { status: 'invalid', detail: `malformed ${label} path` };
+    }
+    if (!hasClosedContours(parsed)) {
+      return { status: 'invalid', detail: `open contour in ${label}` };
+    }
+    if (!winding) winding = entry.windingRule;
+    else if (winding !== entry.windingRule) {
+      return { status: 'invalid', detail: `mixed winding rules in ${label}` };
+    }
+    const boxes = splitSubpathBoxes(parsed);
+    contourCount += boxes.length;
+    subpathBoxes.push(...boxes);
+    allCommands.push(...parsed);
+  }
+  if (!allCommands.length || !winding) {
+    return noneCount > 0 ? { status: 'unfilled', noneCount } : { status: 'empty' };
+  }
+  const { data, box } = normalizeVectorCommands(allCommands, path, layerName);
+  return { status: 'valid', vector: { data, winding }, box, contourCount, subpathBoxes, hasNoneEntries: noneCount > 0 };
+}
+
+type NetworkTopology = {
+  hasCycle: boolean;
+  allSegmentsClosedSimpleLoops: boolean;
+  loopCount: number;
+  loopBoxes: VectorBox[];
+  cycleSegmentCount: number;
+  netBox?: VectorBox;
+  cycleBox?: VectorBox;
+};
+
+function segmentsBox(
+  vertices: readonly VectorVertex[],
+  segments: readonly VectorSegment[],
+  indices: Iterable<number>,
+): VectorBox | undefined {
+  const cmds: Command[] = [];
+  for (const idx of indices) {
+    const edge = segments[idx];
+    const from = vertices[edge.start], to = vertices[edge.end];
+    const a = edge.tangentStart ?? zero;
+    const b = edge.tangentEnd ?? zero;
+    cmds.push(['M', from.x, from.y]);
+    if (a.x || a.y || b.x || b.y) {
+      cmds.push(['C', from.x + a.x, from.y + a.y, to.x + b.x, to.y + b.y, to.x, to.y]);
+    } else {
+      cmds.push(['L', to.x, to.y]);
+    }
+  }
+  if (!cmds.length) return undefined;
+  const box = vectorBounds(cmds);
+  if (![box.x, box.y, box.w, box.h].every(Number.isFinite)) return undefined;
+  return box;
+}
+
+function analyzeNetworkTopology(
+  vertices: readonly VectorVertex[],
+  segments: readonly VectorSegment[],
+  adjacency: readonly (readonly number[])[],
+): NetworkTopology {
+  const deg = new Int32Array(vertices.length);
+  const peeled = new Uint8Array(segments.length);
+  const queue: number[] = [];
+  let activeVertices = 0;
+  let allDegTwo = true;
+  for (let v = 0; v < vertices.length; v++) {
+    const d = adjacency[v].length;
+    deg[v] = d;
+    if (d === 0) continue;
+    activeVertices++;
+    if (d !== 2) allDegTwo = false;
+    if (d === 1) queue.push(v);
+  }
+  // Iteratively prune degree-1 leaves to obtain the 2-core (cycle edges)
+  let head = 0;
+  while (head < queue.length) {
+    const v = queue[head++];
+    if (deg[v] !== 1) continue;
+    for (const segIdx of adjacency[v]) {
+      if (peeled[segIdx]) continue;
+      peeled[segIdx] = 1;
+      const edge = segments[segIdx];
+      const other = edge.start === v ? edge.end : edge.start;
+      deg[v]--;
+      deg[other]--;
+      if (deg[other] === 1) queue.push(other);
+    }
+  }
+  const cycleIndices: number[] = [];
+  const allIndices: number[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    allIndices.push(i);
+    if (!peeled[i]) cycleIndices.push(i);
+  }
+  let loopCount = 0;
+  const loopBoxes: VectorBox[] = [];
+  if (allDegTwo && activeVertices > 0) {
+    const seen = new Uint8Array(vertices.length);
+    for (let v = 0; v < vertices.length; v++) {
+      if (seen[v] || adjacency[v].length === 0) continue;
+      loopCount++;
+      const compSegs = new Set<number>();
+      const stack = [v];
+      seen[v] = 1;
+      while (stack.length) {
+        const cur = stack.pop()!;
+        for (const segIdx of adjacency[cur]) {
+          compSegs.add(segIdx);
+          const edge = segments[segIdx];
+          const next = edge.start === cur ? edge.end : edge.start;
+          if (!seen[next]) {
+            seen[next] = 1;
+            stack.push(next);
+          }
+        }
+      }
+      const b = segmentsBox(vertices, segments, compSegs);
+      if (b) loopBoxes.push(b);
+    }
+  }
+  const netBox = segmentsBox(vertices, segments, allIndices);
+  const cycleBox = cycleIndices.length === segments.length
+    ? netBox
+    : cycleIndices.length > 0
+      ? segmentsBox(vertices, segments, cycleIndices)
+      : undefined;
+  return {
+    hasCycle: cycleIndices.length > 0,
+    allSegmentsClosedSimpleLoops: allDegTwo && activeVertices > 0 && cycleIndices.length === segments.length,
+    loopCount,
+    loopBoxes,
+    cycleSegmentCount: cycleIndices.length,
+    netBox,
+    cycleBox,
+  };
+}
+
+function boxWithin(inner: VectorBox, outer: VectorBox): boolean {
+  const tol = Math.max(0.5, 0.002 * Math.max(outer.w, outer.h));
+  return inner.x >= outer.x - tol &&
+    inner.y >= outer.y - tol &&
+    inner.x + inner.w <= outer.x + outer.w + tol &&
+    inner.y + inner.h <= outer.y + outer.h + tol;
+}
+
+function boxesMatch(a: VectorBox, b: VectorBox): boolean {
+  const tol = Math.max(0.5, 0.002 * Math.max(a.w, a.h, b.w, b.h));
+  return Math.abs(a.x - b.x) <= tol &&
+    Math.abs(a.y - b.y) <= tol &&
+    Math.abs(a.w - b.w) <= tol &&
+    Math.abs(a.h - b.h) <= tol;
+}
+
+function loopBoxesMatch(
+  fillBoxes: readonly VectorBox[],
+  netBoxes: readonly VectorBox[],
+  rounded: boolean,
+): boolean {
+  if (fillBoxes.length !== netBoxes.length) return false;
+  const a = sortBoxes(fillBoxes);
+  const b = sortBoxes(netBoxes);
+  return a.every((fb, i) => rounded ? boxWithin(fb, b[i]) : boxesMatch(fb, b[i]));
+}
+
+export function hasFillableVectorGeometry(node: VectorNode): boolean {
+  if ((node.vectorNetwork.regions?.length ?? 0) > 0) return true;
+  const fg = safeReadFillGeometry(node);
+  if (fg && fg.length > 0) return true;
+  const vp = safeReadVectorPaths(node);
+  if (vp && vp.some(entry => entry && (entry.windingRule === 'NONZERO' || entry.windingRule === 'EVENODD'))) return true;
+  return false;
+}
+
 export function readFillGeometryPaths(node: SceneNode & { fillGeometry?: VectorPaths }, path: string): { vector: Vector; box: VectorBox } | undefined {
-  const geometry = node.fillGeometry;
-  if (!Array.isArray(geometry) || !geometry.length) return undefined;
+  const geometry = safeReadFillGeometry(node);
+  if (!geometry || !geometry.length) return undefined;
   let winding: WindingRule | undefined;
   const allCommands: Command[] = [];
   for (const entry of geometry) {
@@ -123,11 +387,10 @@ export function readEditableVector(node: VectorNode, hasPaint: boolean, path: st
   const { vertices, segments, regions = [] } = node.vectorNetwork;
   const reject = (detail: string): never => { throw new GateError('export.vector', path, detail, node.name); };
   if (!segments.length || vertices.length > VECTOR_LIMITS.commands || segments.length > VECTOR_LIMITS.commands ||
-      regions.length > 1 || typeof node.cornerRadius !== 'number' || node.cornerRadius !== 0 ||
+      typeof node.cornerRadius !== 'number' || node.cornerRadius !== 0 ||
       node.cornerSmoothing || vertices.some(vertex => vertex.cornerRadius ||
         (vertex.strokeJoin && vertex.strokeJoin !== node.strokeJoin) ||
         (vertex.strokeCap && vertex.strokeCap !== node.strokeCap))) reject('network complexity, local corners or stroke');
-  if (hasPaint && regions.length !== 1) reject('paint without a single region');
 
   const adjacency: number[][] = vertices.map(() => []);
   const available = new Set<number>();
@@ -141,6 +404,29 @@ export function readEditableVector(node: VectorNode, hasPaint: boolean, path: st
     available.add(i);
   }
   if (adjacency.some(edges => !edges.length)) reject('isolated vertex');
+
+  if (hasPaint && regions.length === 0) {
+    const topo = analyzeNetworkTopology(vertices, segments, adjacency);
+    const fgState = inspectFilledPathList(safeReadFillGeometry(node), path, node.name, 'fillGeometry', false);
+    const vpState = inspectFilledPathList(safeReadVectorPaths(node), path, node.name, 'vectorPaths', true);
+    if (fgState.status === 'invalid') reject(fgState.detail);
+    if (vpState.status === 'invalid') reject(vpState.detail);
+    if (fgState.status === 'empty' && vpState.status === 'valid') reject('contradictory fillGeometry and vectorPaths');
+    if (fgState.status === 'valid' && vpState.status === 'valid') {
+      if (fgState.vector.winding !== vpState.vector.winding) reject('contradictory winding rules between fillGeometry and vectorPaths');
+      if (!boxesMatch(fgState.box, vpState.box)) reject('contradictory bounds between fillGeometry and vectorPaths');
+    }
+    const resolved = fgState.status === 'valid'
+      ? fgState
+      : fgState.status === 'absent' && vpState.status === 'valid'
+        ? vpState
+        : undefined;
+    if (!resolved || !topo.hasCycle || topo.cycleSegmentCount !== segments.length || !topo.cycleBox || !boxWithin(resolved.box, topo.cycleBox)) {
+      reject('paint without a single region');
+    }
+    return resolved!.vector;
+  }
+
   const move = (start: number) => {
     if (++contours > VECTOR_LIMITS.contours) reject('contour budget');
     const { x, y } = vertices[start];
@@ -158,21 +444,25 @@ export function readEditableVector(node: VectorNode, hasPaint: boolean, path: st
     else commands.push(['L', to.x, to.y]);
     return end;
   };
-  const first = regions[0];
-  if (first) {
-    if (first.fillStyleId || first.loops.length > VECTOR_LIMITS.contours ||
-        (first.fills && (typeof node.fills === 'symbol' || !samePaints(first.fills, node.fills)))) reject('region paint');
-    for (const loop of first.loops) {
-      if (!loop.length || loop.length > available.size) reject('loop budget');
-      const edge = segments[loop[0]];
-      if (!edge) reject('loop segment');
-      const next = segments[loop[1]];
-      const start = next && next.start !== edge.end && next.end !== edge.end ? edge.end : edge.start;
-      move(start);
-      let end = start;
-      for (const index of loop) end = append(index, end);
-      if (end !== start) reject('open region loop');
-      commands.push(['Z']);
+  let regionWinding: WindingRule = 'NONZERO';
+  if (regions.length > 0) {
+    regionWinding = regions[0].windingRule ?? 'NONZERO';
+    for (const region of regions) {
+      if ((region.windingRule ?? 'NONZERO') !== regionWinding) reject('mixed winding rules across regions');
+      if (region.fillStyleId || region.loops.length > VECTOR_LIMITS.contours ||
+          (region.fills && (typeof node.fills === 'symbol' || !samePaints(region.fills, node.fills)))) reject('region paint');
+      for (const loop of region.loops) {
+        if (!loop.length || loop.length > available.size) reject('loop budget');
+        const edge = segments[loop[0]];
+        if (!edge) reject('loop segment');
+        const next = segments[loop[1]];
+        const start = next && next.start !== edge.end && next.end !== edge.end ? edge.end : edge.start;
+        move(start);
+        let end = start;
+        for (const index of loop) end = append(index, end);
+        if (end !== start) reject('open region loop');
+        commands.push(['Z']);
+      }
     }
   }
   if (hasPaint && available.size) reject('a filled region with additional unfilled edges');
@@ -196,7 +486,7 @@ export function readEditableVector(node: VectorNode, hasPaint: boolean, path: st
   if (commands.some(([, ...values]) => values.some(value => !Number.isFinite(value) || Math.abs(value) > 1_000_000))) {
     reject('coordinates');
   }
-  return { data: printVectorPath(commands), winding: first?.windingRule ?? 'NONZERO' };
+  return { data: printVectorPath(commands), winding: regionWinding };
 }
 
 function traceRegionLoops(
@@ -325,18 +615,7 @@ export function readVectorShape(
     adjacency[edge.end].push(i);
   }
 
-  // Open stroked vector with unused node.fills -> drop fill before line shortcut
-  let dropFill = false;
-  if (hasPaint && regions.length === 0) {
-    if (hasStroke) {
-      hasPaint = false;
-      dropFill = true;
-    } else {
-      reject('paint without a single region');
-    }
-  }
-
-  // Check vertex stroke overrides BEFORE 1-segment line conversion
+  // Check vertex stroke overrides BEFORE any line or fillGeometry shortcuts
   if (hasStroke) {
     for (let v = 0; v < vertices.length; v++) {
       const deg = adjacency[v].length;
@@ -354,6 +633,89 @@ export function readVectorShape(
 
   const hasRoundedCorners = typeof node.cornerRadius !== 'number' || node.cornerRadius !== 0 ||
     Boolean(node.cornerSmoothing) || vertices.some(v => Boolean(v.cornerRadius));
+  const branchAllowed = !hasDashPattern && strokeJoin === 'ROUND' && (strokeCap === 'NONE' || strokeCap === 'ROUND');
+
+  // Resolve filled vectors whose vectorNetwork.regions is empty using authoritative fillGeometry / vectorPaths
+  let dropFill = false;
+  if (hasPaint && regions.length === 0) {
+    const topo = analyzeNetworkTopology(vertices, segments, adjacency);
+    const fgState = inspectFilledPathList(safeReadFillGeometry(node), path, node.name, 'fillGeometry', false);
+    const vpState = inspectFilledPathList(safeReadVectorPaths(node), path, node.name, 'vectorPaths', true);
+
+    if (fgState.status === 'invalid') reject(fgState.detail);
+    if (vpState.status === 'invalid') reject(vpState.detail);
+    if (fgState.status === 'empty' && vpState.status === 'valid') {
+      reject('contradictory fillGeometry and vectorPaths');
+    }
+    if (fgState.status === 'valid' && vpState.status === 'valid') {
+      if (fgState.vector.winding !== vpState.vector.winding) {
+        reject('contradictory winding rules between fillGeometry and vectorPaths');
+      }
+      if (!hasRoundedCorners && !boxesMatch(fgState.box, vpState.box)) {
+        reject('contradictory bounds between fillGeometry and vectorPaths');
+      }
+    }
+    if (fgState.status === 'valid') {
+      if (!topo.hasCycle) reject('fillGeometry on open vector network');
+      if (!topo.cycleBox || !boxWithin(fgState.box, topo.cycleBox)) {
+        reject('fillGeometry contradicts vectorNetwork bounds');
+      }
+    }
+    if (vpState.status === 'valid') {
+      if (!topo.hasCycle) reject('vectorPaths on open vector network');
+      if (!topo.cycleBox || !boxWithin(vpState.box, topo.cycleBox)) {
+        reject('vectorPaths contradicts vectorNetwork bounds');
+      }
+    }
+
+    let resolvedFill: { vector: Vector; box: VectorBox; contourCount: number; subpathBoxes: VectorBox[]; source: 'fillGeometry' | 'vectorPaths' } | undefined;
+    if (fgState.status === 'valid') {
+      resolvedFill = { vector: fgState.vector, box: fgState.box, contourCount: fgState.contourCount, subpathBoxes: fgState.subpathBoxes, source: 'fillGeometry' };
+    } else if (fgState.status === 'absent' && vpState.status === 'valid') {
+      if (hasRoundedCorners) reject('local corners or corner smoothing');
+      resolvedFill = { vector: vpState.vector, box: vpState.box, contourCount: vpState.contourCount, subpathBoxes: vpState.subpathBoxes, source: 'vectorPaths' };
+    }
+
+    if (resolvedFill) {
+      if (!hasStroke) {
+        return { kind: 'vector', vector: resolvedFill.vector, box: resolvedFill.box, closed: true, source: resolvedFill.source };
+      }
+      const strokeMatchesFill = topo.allSegmentsClosedSimpleLoops &&
+        resolvedFill.contourCount === topo.loopCount &&
+        Boolean(topo.netBox) &&
+        (hasRoundedCorners ? boxWithin(resolvedFill.box, topo.netBox!) : boxesMatch(resolvedFill.box, topo.netBox!)) &&
+        loopBoxesMatch(resolvedFill.subpathBoxes, topo.loopBoxes, hasRoundedCorners);
+      if (strokeMatchesFill) {
+        return { kind: 'vector', vector: resolvedFill.vector, box: resolvedFill.box, closed: true, source: resolvedFill.source };
+      }
+      if (!hasRoundedCorners && canSplit) {
+        if (adjacency.some(edges => edges.length > 2) && !branchAllowed) reject('branched stroke');
+        const strokeCommands = traceEdgesToCommands(
+          vertices, segments, segments.map((_, i) => i), branchAllowed, path, node.name,
+        );
+        const strokeNorm = normalizeVectorCommands(strokeCommands, path, node.name);
+        return {
+          kind: 'group',
+          source: resolvedFill.source === 'fillGeometry' ? 'fillGeometry-split-fill-stroke' : 'vectorPaths-split-fill-stroke',
+          parts: [
+            { vector: resolvedFill.vector, box: resolvedFill.box, hasFill: true, hasStroke: false, closed: true },
+            { vector: { data: strokeNorm.data, winding: 'NONZERO' }, box: strokeNorm.box, hasFill: false, hasStroke: true, closed: false },
+          ],
+        };
+      }
+      reject(hasRoundedCorners ? 'rounded vector with mismatched stroke edges' : 'a filled region with additional unfilled edges');
+    }
+
+    // No filled geometry exists: only drop unused node.fills when genuinely open or fillGeometry is explicitly empty
+    if (hasStroke && (!topo.hasCycle || fgState.status === 'empty')) {
+      hasPaint = false;
+      dropFill = true;
+    } else if (hasStroke) {
+      reject('closed vector with paint and stroke lacks regions or fillGeometry');
+    } else {
+      reject(!topo.hasCycle ? 'open vector without fill region' : 'paint without a single region');
+    }
+  }
 
   // 1-segment straight line without fill or effects -> native line (handles exact h=0 or w=0 pen lines)
   if (allowLine && !hasPaint && hasStroke && segments.length === 1 && !hasRoundedCorners) {
@@ -370,6 +732,7 @@ export function readVectorShape(
           w: len,
           transform: [[dx / len, -dy / len, from.x], [dy / len, dx / len, from.y]],
           ...(dropFill && { dropFill: true }),
+          source: 'line',
         };
       }
     }
@@ -401,11 +764,9 @@ export function readVectorShape(
       }
     }
     const fg = safeFillGeom ? readFillGeometryPaths(node, path) : undefined;
-    if (fg) return { kind: 'vector', vector: fg.vector, box: fg.box, closed: true, dropFill };
+    if (fg) return { kind: 'vector', vector: fg.vector, box: fg.box, closed: true, dropFill, source: 'fillGeometry' };
     reject('local corners or corner smoothing');
   }
-
-  const branchAllowed = !hasDashPattern && strokeJoin === 'ROUND' && (strokeCap === 'NONE' || strokeCap === 'ROUND');
 
   if (regions.length >= 1 && hasPaint) {
     const allMatchNodeFill = regions.every(r => regionMatchesNodeFill(r, node));
@@ -445,7 +806,7 @@ export function readVectorShape(
           hasFill: true, hasStroke: false, closed: true,
         });
       }
-      return { kind: 'group', parts };
+      return { kind: 'group', parts, source: 'regions-multi-paint' };
     }
 
     if (!sameWinding) {
@@ -468,7 +829,7 @@ export function readVectorShape(
     if (sharedEdge) {
       if (!hasStroke) {
         const fg = readFillGeometryPaths(node, path);
-        if (fg) return { kind: 'vector', vector: fg.vector, box: fg.box, closed: true, dropFill };
+        if (fg) return { kind: 'vector', vector: fg.vector, box: fg.box, closed: true, dropFill, source: 'fillGeometry' };
       }
       reject('shared region edges');
     }
@@ -483,6 +844,7 @@ export function readVectorShape(
         const strokeNorm = normalizeVectorCommands(strokeCommands, path, node.name);
         return {
           kind: 'group',
+          source: 'regions-split-fill-stroke',
           parts: [
             { vector: { data: fillNorm.data, winding }, box: fillNorm.box, hasFill: true, hasStroke: false, closed: true },
             { vector: { data: strokeNorm.data, winding: 'NONZERO' }, box: strokeNorm.box, hasFill: false, hasStroke: true, closed: false },
@@ -493,7 +855,7 @@ export function readVectorShape(
     }
 
     const { data, box } = normalizeVectorCommands(fillCommands, path, node.name);
-    return { kind: 'vector', vector: { data, winding }, box, closed: true, dropFill };
+    return { kind: 'vector', vector: { data, winding }, box, closed: true, dropFill, source: 'regions' };
   }
 
   // Stroke-only vector (no paint or regions already empty)
@@ -503,7 +865,7 @@ export function readVectorShape(
   );
   const { data, box } = normalizeVectorCommands(commands, path, node.name);
   const closed = hasClosedContours(commands);
-  return { kind: 'vector', vector: { data, winding: 'NONZERO' }, box, closed, dropFill };
+  return { kind: 'vector', vector: { data, winding: 'NONZERO' }, box, closed, dropFill, source: 'stroke-only' };
 }
 
 export function readMixedCornersRect(

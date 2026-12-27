@@ -1,0 +1,177 @@
+{
+  "geometry": [
+    {
+      "width": 1024,
+      "height": 768,
+      "rw": 288,
+      "float": {
+        "x": 404,
+        "y": 222,
+        "width": 322,
+        "height": 535.78125
+      },
+      "fit": 390
+    },
+    {
+      "width": 1280,
+      "height": 720,
+      "rw": 288,
+      "float": {
+        "x": 660,
+        "y": 184,
+        "width": 322,
+        "height": 526.1875
+      },
+      "fit": 552
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "rw": 372,
+      "float": {
+        "x": 736,
+        "y": 328,
+        "width": 322,
+        "height": 562.1875
+      },
+      "fit": 652
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "rw": 372,
+      "float": {
+        "x": 1216,
+        "y": 495,
+        "width": 322,
+        "height": 570.1875
+      },
+      "fit": 912
+    },
+    {
+      "width": 2560,
+      "height": 1440,
+      "rw": 372,
+      "float": {
+        "x": 1856,
+        "y": 495,
+        "width": 322,
+        "height": 570.1875
+      },
+      "fit": 1272
+    }
+  ],
+  "series": [
+    {
+      "count": 1,
+      "layers": 10
+    },
+    {
+      "count": 3,
+      "layers": 11
+    },
+    {
+      "count": 10,
+      "layers": 10
+    },
+    {
+      "count": 30,
+      "layers": 12
+    },
+    {
+      "count": 100,
+      "layers": 110
+    }
+  ],
+  "contrast": [
+    {
+      "theme": "Светлая",
+      "name": "Ирис",
+      "ratios": [
+        6.26,
+        15.62,
+        5.9,
+        5.9
+      ]
+    },
+    {
+      "theme": "Светлая",
+      "name": "Хвоя",
+      "ratios": [
+        6.26,
+        15.62,
+        6.22,
+        6.22
+      ]
+    },
+    {
+      "theme": "Светлая",
+      "name": "Рубин",
+      "ratios": [
+        6.26,
+        15.62,
+        5.73,
+        5.73
+      ]
+    },
+    {
+      "theme": "Светлая",
+      "name": "Синий",
+      "ratios": [
+        6.26,
+        15.62,
+        6.31,
+        6.31
+      ]
+    },
+    {
+      "theme": "Тёмная",
+      "name": "Ирис",
+      "ratios": [
+        8.33,
+        14.27,
+        7.14,
+        8.53
+      ]
+    },
+    {
+      "theme": "Тёмная",
+      "name": "Хвоя",
+      "ratios": [
+        8.33,
+        14.27,
+        6.8,
+        8.12
+      ]
+    },
+    {
+      "theme": "Тёмная",
+      "name": "Рубин",
+      "ratios": [
+        8.33,
+        14.27,
+        7.11,
+        8.49
+      ]
+    },
+    {
+      "theme": "Тёмная",
+      "name": "Синий",
+      "ratios": [
+        8.33,
+        14.27,
+        7.14,
+        8.53
+      ]
+    }
+  ],
+  "passed": [
+    "Viewport, drag, scroll, inspector width, layout, zoom",
+    "Series, nested groups, compact 110 layers",
+    "Live paint, Undo/Redo, five formats, stops, photo, text, shape, contour, background, canvas drag",
+    "Nine context targets, keyboard, disabled, confirmation, focus restoration",
+    "Project search, sort, creation, document and palette isolation",
+    "Themes, accent contrast, document invariance, no runtime or network errors"
+  ],
+  "chromium": "156.0.8078.4"
+}

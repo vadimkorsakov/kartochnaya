@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>КАРТОЧНАЯ · DESIGN-4A · Сравнение</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 2080px;
+      padding: 24px 3%;
+      background: #f2f3f8;
+      color: #252633;
+      font: 15px/1.45 system-ui;
+    }
+    header,
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+    header a,
+    button,
+    select {
+      background: white;
+      border: 1px solid #dedfe8;
+      border-radius: 10px;
+      font: inherit;
+      padding: 9px 14px;
+      cursor: pointer;
+      color: inherit;
+    }
+    header a {
+      background: #6349cb;
+      color: white;
+    }
+    button:hover,
+    a:hover {
+      filter: brightness(0.94);
+    }
+    h1 {
+      font-size: 23px;
+      margin: 0;
+    }
+    h2 {
+      font-size: 18px;
+      margin: 26px 0 12px;
+    }
+    .bar {
+      margin: 20px 0 14px;
+    }
+    select {
+      max-width: 100%;
+      flex: auto;
+    }
+    #pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    figure {
+      margin: 0;
+      min-width: 0;
+    }
+    figcaption {
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    img {
+      width: 100%;
+      border-radius: 11px;
+      display: block;
+      box-shadow: 0 2px 6px #19164215;
+    }
+    #pair.stack {
+      grid-template-columns: 1fr;
+    }
+    #pair.stack figure {
+      max-width: 1440px;
+      width: 100%;
+      margin: auto;
+    }
+    p {
+      color: #53586b;
+    }
+    #states {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 22px;
+    }
+    #states img {
+      margin-bottom: 8px;
+    }
+    @media (max-width: 850px) {
+      #pair {
+        grid-template-columns: 1fr;
+      }
+    }
+    @media (prefers-color-scheme: dark) {
+      body {
+        background: #191920;
+        color: #f2f2f8;
+      }
+      p {
+        color: #bdbecc;
+      }
+      button,
+      select {
+        background: #32323c;
+        border-color: #393948;
+      }
+    }
+  </style>
+  <header>
+    <h1>КАРТОЧНАЯ · DESIGN-4A</h1>
+    <a href="desktop.html">Открыть редактор</a>
+  </header>
+  <div class="bar">
+    <button id="prev" aria-label="Предыдущая пара">←</button
+    ><select aria-label="Сценарий"></select
+    ><button id="next" aria-label="Следующая пара">→</button><button id="zoom">Во всю ширину</button>
+  </div>
+  <div id="pair"></div>
+  <p id="note"></p>
+  <h2>Состояния DESIGN-4A</h2>
+  <div id="states"></div>
+  <script>
+    const pairs = [
+      [
+        'Редактор · светлая тема',
+        'editor',
+        'editor',
+        'Сравните высоту полей, верхнюю строку, отступы между секциями и вложенные слои.',
+      ],
+      [
+        'Заливка в колонке',
+        'sideOrFloat',
+        'otherMode',
+        'Тот же инспектор. Добавлены поле насыщенности, ручные каналы, тон, прозрачность и два набора образцов.',
+      ],
+      [
+        'Заливка в окне',
+        'otherMode',
+        'sideOrFloat',
+        'Окно слева от инспектора. Затемнения и блокировки нет.',
+      ],
+      [
+        'После перетаскивания',
+        'otherMode',
+        'moved',
+        'В DESIGN-3 окно оставалось в центре. В DESIGN-4A заголовок перенесён поверх левой колонки, доступна ось на холсте.',
+      ],
+      ['Градиент', 'otherMode', 'gradient', 'Вместо выбора двух образцов доступны перемещаемые точки.'],
+      [
+        'Контекстное меню слоя',
+        'menu',
+        'menu',
+        'ПКМ по одному заголовку. Проверьте позицию и недоступную команду подъёма.',
+      ],
+      ['Проекты', 'projects', 'projects', 'Навигация, обложки, поиск, сортировка, состояние синхронизации.'],
+      [
+        'Вход в проект',
+        'inside',
+        'inside',
+        'В DESIGN-3 сразу открывались шаблоны. Теперь обзор объединяет две группы документов.',
+      ],
+      ...['Шаблоны', 'Карточки', 'Ресурсы', 'Версии', 'Параметры'].map((title, i) => [
+        title,
+        'section' + i,
+        'section' + i,
+        'Раздел остаётся в пределах «Летней серии».',
+      ]),
+      ['Типографика и интервалы', 'type', 'type', 'Проверьте группы кнопок и расстояние между строками.'],
+      [
+        'Акценты',
+        'settings',
+        'settings',
+        'Четыре именованных оттенка. Отметка выбора видна без различения цветов.',
+      ],
+      ['Тёмная тема', 'dark', 'dark', 'Сравните контраст поверхности и рабочего стола.'],
+      ['Акценты в тёмной теме', 'darkSettings', 'darkSettings', 'Восемь комбинаций проверены в checks.json.'],
+    ]
+    const states = {
+      photo: 'Фотозаливка текста',
+      none: 'Без заливки',
+      vector: 'Фото в контуре',
+      shape: 'Радиальный градиент',
+      background: 'Фон холста',
+      darkTool: 'Хвоя · тёмная тема',
+      objectMenu: 'Объект',
+      multiMenu: 'Несколько слоёв',
+      groupMenu: 'Группа',
+      blankMenu: 'Пустая область',
+      pageMenu: 'Холст серии',
+      projectMenu: 'Проект',
+      documentMenu: 'Документ',
+      resourceMenu: 'Ресурс',
+      confirm: 'Подтверждение удаления',
+      darkProjects: 'Проекты · тёмная тема',
+      newProject: 'Создание проекта',
+      search: 'Поиск и сортировка',
+      empty: 'Пустой проект',
+      create: 'Создание документа',
+      syncError: 'Ошибка синхронизации',
+      nested: 'Вложенность',
+      large: '100 холстов',
+      compact: 'Компактное дерево',
+      kit: 'Компоненты',
+      size1024: '1024 × 768',
+      size1280: '1280 × 720',
+      size1440: '1440 × 900',
+      size1920: '1920 × 1080',
+      size2560: '2560 × 1440',
+    }
+    const q = (s) => document.querySelector(s),
+      select = q('select')
+    const pic = (id, label) =>
+      `<a href="shots/${id}.jpg" target="_blank"><img src="shots/${id}.jpg" alt="${label}"></a>`
+    select.innerHTML = pairs.map(([name], i) => `<option>${i + 1} · ${name}</option>`).join('')
+    function show(n) {
+      select.selectedIndex = (n + pairs.length) % pairs.length
+      const [title, a, b, desc] = pairs[select.selectedIndex]
+      q('#pair').innerHTML =
+        `<figure><figcaption>DESIGN-3</figcaption>${pic('d3-' + a, title)}</figure><figure><figcaption>DESIGN-4A</figcaption>${pic(b, title)}</figure>`
+      q('#note').textContent = desc + ' Нажмите снимок для просмотра оригинала.'
+    }
+    select.onchange = () => show(select.selectedIndex)
+    q('#prev').onclick = () => show(select.selectedIndex - 1)
+    q('#next').onclick = () => show(select.selectedIndex + 1)
+    q('#zoom').onclick = (e) =>
+      (e.target.textContent = q('#pair').classList.toggle('stack') ? 'Рядом' : 'Во всю ширину')
+    q('#states').innerHTML = Object.entries(states)
+      .map(([id, t]) => `<figure>${pic(id, t)}<figcaption>${t}</figcaption></figure>`)
+      .join('')
+    show(0)
+  </script>
+</html>

@@ -1,0 +1,8 @@
+/* DESIGN-4M Mobile Interface Styles — Populated across Blocks 2–7 */
+@media (max-width: 760px) {
+  html, body {
+    font-family: var(--d4-font) !important;
+    background: var(--d4-ground) !important;
+    color: var(--d4-ink) !important;
+  }
+}

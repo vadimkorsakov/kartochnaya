@@ -1,8 +1,765 @@
-/* DESIGN-4M Mobile Interface Styles — Populated across Blocks 2–7 */
+/* ==========================================================================
+   КАРТОЧНАЯ · DESIGN-4M — Mobile Interface System (Blocks 2–7)
+   Portrait-first, strictly ONE adaptive bottom toolbar, zero heavy blur,
+   full Light/Dark + 8 calibrated accents, preserves every core contract.
+   ========================================================================== */
+
 @media (max-width: 760px) {
+  :root {
+    --document-tab-height: 42px !important;
+    --bg: var(--d4-ground) !important;
+    --panel: var(--d4-surface) !important;
+    --ink: var(--d4-ink) !important;
+    --muted: var(--d4-ink-2) !important;
+    --stroke: var(--d4-border) !important;
+    --tint: var(--d4-accent-soft) !important;
+    --accent: var(--d4-accent) !important;
+    --accent-dark: var(--d4-accent-ink) !important;
+  }
+
   html, body {
     font-family: var(--d4-font) !important;
     background: var(--d4-ground) !important;
     color: var(--d4-ink) !important;
+    -webkit-font-smoothing: antialiased;
   }
+
+  html body :is(button, a, select, input, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--d4-accent) !important;
+    outline-offset: 2px !important;
+  }
+  html body button:disabled {
+    opacity: 0.38 !important;
+    cursor: not-allowed !important;
+  }
+
+  /* Hide document tabs bar when Home screen is visible (no double header!) */
+  body:has(#homeScreen:not(.hidden)) { padding-top: 0 !important; }
+  body:has(#homeScreen:not(.hidden)) #documentTabs { display: none !important; }
+  body:has(#homeScreen:not(.hidden)) #homeScreen { top: 0 !important; }
+
+  /* ------------------------------------------------------------------------
+     BLOCK 2: TOP CHROME (#documentTabs 42px + .stage-toolbar 38px = 80px)
+     ------------------------------------------------------------------------ */
+  html body #documentTabs.document-tabs-bar {
+    height: var(--d4-tabs-h) !important;
+    background: var(--d4-surface) !important;
+    color: var(--d4-ink) !important;
+    border-bottom: 1px solid var(--d4-border) !important;
+    padding: 0 4px !important;
+    gap: 4px !important;
+    align-items: center !important;
+  }
+  html body #documentTabs #documentTabsHome {
+    flex: 0 0 38px !important; min-width: 38px !important; max-width: 38px !important;
+    height: 36px !important; padding: 0 !important; margin: 0 !important;
+    border: 0 !important; border-radius: var(--d4-r-md) !important;
+    background: transparent !important; color: var(--d4-ink-2) !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+  }
+  html body #documentTabs #documentTabsHome:active { background: var(--d4-hover) !important; color: var(--d4-ink) !important; }
+
+  html body #documentTabs #documentTabsMenuToggle {
+    flex: 1 1 auto !important; min-width: 0 !important; height: 32px !important;
+    margin: 0 !important; padding: 0 10px !important;
+    border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-pill) !important;
+    background: var(--d4-surface-2) !important; color: var(--d4-ink) !important;
+    font-size: 13px !important; font-weight: 600 !important;
+    display: inline-flex !important; align-items: center !important; gap: 6px !important; overflow: hidden !important;
+  }
+  html body #documentTabs #documentTabsMenuToggle:active { background: var(--d4-surface-3) !important; }
+  html body #documentTabs #documentTabsMenuLabel {
+    flex: 1 1 auto !important; min-width: 0 !important; overflow: hidden !important;
+    text-overflow: ellipsis !important; white-space: nowrap !important; text-align: left !important;
+  }
+  html body #documentTabs #documentTabsMenuType { color: var(--d4-accent-ink) !important; flex: 0 0 auto !important; font-size: 12px !important; }
+  html body #documentTabs #documentTabsMenuToggle > span:last-child { color: var(--d4-ink-3) !important; flex: 0 0 auto !important; font-size: 11px !important; }
+
+  html body #documentTabs .d4m-local-dot {
+    flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; margin: 0 2px;
+    background: var(--d4-success);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--d4-success) 22%, transparent);
+  }
+  html body #documentTabs #documentTabsPlus {
+    flex: 0 0 38px !important; min-width: 38px !important; height: 36px !important;
+    padding: 0 !important; margin: 0 !important; border: 0 !important; border-radius: var(--d4-r-md) !important;
+    background: transparent !important; color: var(--d4-ink) !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+  }
+  html body #documentTabs #documentTabsPlus:active { background: var(--d4-hover) !important; }
+  html body #documentTabs .document-tabs-end { display: none !important; }
+
+  /* Stage toolbar — 38px unified row */
+  html body .stage-toolbar {
+    flex: 0 0 var(--d4-stagebar-h) !important; height: var(--d4-stagebar-h) !important; min-height: var(--d4-stagebar-h) !important;
+    padding: 0 6px !important; background: var(--d4-surface) !important; color: var(--d4-ink) !important;
+    border-bottom: 1px solid var(--d4-border) !important; gap: 2px !important;
+    align-items: center !important; justify-content: flex-start !important;
+  }
+  html body #mobileSeriesToggle {
+    flex: 0 0 auto !important; height: 30px !important; min-width: 34px !important; max-width: 64px !important;
+    padding: 0 6px !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-sm) !important;
+    background: var(--d4-surface-2) !important; color: var(--d4-ink) !important;
+    font-size: 11px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 3px !important; white-space: nowrap !important;
+  }
+  html body #mobileSeriesToggle:active { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; }
+  html body #mobileSeriesToggle .d4m-series-num { display: inline !important; font-size: 11px !important; line-height: 1 !important; }
+
+  html body #mobileHistorySlot { display: inline-flex !important; align-items: center !important; margin-left: 2px !important; }
+  html body #mobileHistorySlot .history-dock { display: inline-flex !important; align-items: center !important; gap: 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
+  html body #mobileHistorySlot .history-dock-button {
+    width: 32px !important; min-width: 32px !important; height: 32px !important; padding: 0 !important;
+    border: 0 !important; border-radius: var(--d4-r-sm) !important;
+    background: transparent !important; color: var(--d4-ink) !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+  }
+  html body #mobileHistorySlot .history-dock-button:active:not(:disabled) { background: var(--d4-hover) !important; }
+  html body #mobileHistorySlot .history-dock-button[aria-expanded="true"] { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; }
+
+  html body .stage-toolbar .stage-options {
+    margin-left: auto !important; display: inline-flex !important; align-items: center !important; gap: 2px !important; min-width: 0 !important; color: var(--d4-ink) !important;
+  }
+  html body .stage-toolbar .stage-options .iconbtn {
+    width: 30px !important; min-width: 30px !important; height: 30px !important; padding: 0 !important;
+    border: 0 !important; border-radius: var(--d4-r-sm) !important; background: transparent !important; color: var(--d4-ink-2) !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+  }
+  html body .stage-toolbar .stage-options .iconbtn:active { background: var(--d4-hover) !important; color: var(--d4-ink) !important; }
+  html body .stage-toolbar .stage-options .iconbtn.on,
+  html body .stage-toolbar .stage-options .iconbtn[aria-pressed="true"] { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; }
+  html body .stage-toolbar #zoomOutBtn,
+  html body .stage-toolbar #zoomInBtn { background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; border-radius: var(--d4-r-sm) !important; width: 28px !important; min-width: 28px !important; height: 28px !important; }
+  html body .stage-toolbar .zoom-control { display: inline-flex !important; align-items: center !important; }
+  html body .stage-toolbar .zoom-percent {
+    min-width: 40px !important; height: 28px !important; padding: 0 3px !important; border: 0 !important; border-radius: var(--d4-r-xs) !important;
+    background: transparent !important; color: var(--d4-ink) !important; font-size: 12px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums !important; text-align: center !important;
+  }
+  html body .stage-toolbar .zoom-input { background: var(--d4-surface) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-accent) !important; border-radius: var(--d4-r-xs) !important; font-size: 12px !important; font-variant-numeric: tabular-nums !important; }
+
+  @media (max-width: 350px) {
+    html body .stage-toolbar { padding: 0 3px !important; gap: 1px !important; }
+    html body #mobileSeriesToggle { min-width: 30px !important; padding: 0 4px !important; }
+    html body #mobileHistorySlot .history-dock-button { width: 28px !important; min-width: 28px !important; }
+    html body .stage-toolbar #zoomOutBtn,
+    html body .stage-toolbar #zoomInBtn { width: 24px !important; min-width: 24px !important; }
+    html body .stage-toolbar .stage-options .iconbtn { width: 27px !important; min-width: 27px !important; }
+    html body .stage-toolbar .zoom-percent { min-width: 34px !important; font-size: 11px !important; }
+  }
+
+  /* Stage canvas ground */
+  html body #app, html body .app-body, html body .stage-column { background: var(--d4-canvas-bg) !important; color: var(--d4-ink) !important; }
+  html body #stageScroller {
+    background-color: var(--d4-canvas-bg) !important;
+    background-image: radial-gradient(color-mix(in srgb, var(--d4-ink) 9%, transparent) 0.75px, transparent 0.75px) !important;
+    background-size: 18px 18px !important;
+  }
+  html body #stageViewport .canvas-host { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--d4-border) !important; }
+
+  /* ------------------------------------------------------------------------
+     BLOCK 2: UNIFIED ADAPTIVE BOTTOM TOOLBAR (#mobileToolbars — EXACTLY 50px!)
+     ------------------------------------------------------------------------ */
+  html body #mobileToolbars.mobile-toolbars {
+    display: flex !important; align-items: center !important;
+    box-sizing: border-box !important;
+    height: calc(var(--d4-toolbar-h) + env(safe-area-inset-bottom)) !important;
+    min-height: var(--d4-toolbar-h) !important;
+    padding: 0 0 env(safe-area-inset-bottom) 0 !important;
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important;
+    border-top: 1px solid var(--d4-border) !important; box-shadow: none !important; z-index: 190 !important;
+  }
+  html body #mobilePrimary, html body #mobileContext {
+    display: flex !important; align-items: center !important;
+    height: 100% !important; min-height: 0 !important; width: 100% !important; min-width: 0 !important;
+    flex: 1 1 auto !important; padding: 2px 3px !important; gap: 1px !important;
+    background: var(--d4-surface) !important; overflow-x: auto !important; overflow-y: hidden !important;
+    scrollbar-width: none !important; box-sizing: border-box !important;
+  }
+  html body #mobilePrimary.hidden, html body #mobileContext.hidden { display: none !important; }
+  html body #mobilePrimary::-webkit-scrollbar, html body #mobileContext::-webkit-scrollbar { display: none; }
+  html body #mobilePrimary { justify-content: space-between !important; }
+
+  html body #mobileToolbars :is(#mobilePrimary, #mobileContext) > button[data-mobile]:not([data-mobile="brush"]):not([data-mobile="pen"]) {
+    display: inline-flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important;
+    gap: 2px !important; height: 45px !important; min-height: 45px !important; max-height: 45px !important;
+    margin: 0 !important; border: 0 !important; border-radius: var(--d4-r-md) !important;
+    background: transparent !important; color: var(--d4-ink-2) !important;
+    font-family: var(--d4-font) !important; font-size: 9.5px !important; font-weight: 600 !important; line-height: 11px !important;
+    letter-spacing: -0.02em !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important;
+    box-shadow: none !important; box-sizing: border-box !important; padding: 2px 1px !important;
+    transition: background-color 120ms ease, color 120ms ease !important;
+  }
+  html body #mobileToolbars #mobilePrimary > button[data-mobile="brush"],
+  html body #mobileToolbars #mobilePrimary > button[data-mobile="pen"] { display: none !important; }
+  html body #mobileToolbars #mobilePrimary > button[data-mobile] { flex: 1 1 0 !important; min-width: 48px !important; max-width: 84px !important; }
+  html body #mobileToolbars #mobileContext > button[data-mobile] { flex: 0 0 auto !important; min-width: 52px !important; padding: 2px 5px !important; }
+  html body #mobileToolbars #mobileContext.mp-text-context > button[data-mobile] { flex: 0 0 56px !important; min-width: 52px !important; max-width: 64px !important; padding: 2px 2px !important; }
+  html body #mobileToolbars :is(#mobilePrimary, #mobileContext) > button[data-mobile] > span:last-child {
+    display: block !important; max-width: 100% !important; overflow: hidden !important; text-overflow: ellipsis !important;
+    white-space: nowrap !important; font-size: 9.5px !important; line-height: 11px !important; font-weight: 600 !important; color: inherit !important;
+  }
+  html body #mobileToolbars :is(#mobilePrimary, #mobileContext) > button[data-mobile]:active { background: var(--d4-hover) !important; color: var(--d4-ink) !important; }
+  html body #mobileToolbars :is(#mobilePrimary, #mobileContext) > button[data-mobile]:is(.active, .mobile-active, [aria-pressed="true"]) {
+    background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; box-shadow: inset 0 0 0 1px var(--d4-accent-ring) !important;
+  }
+
+  /* Confirm button — strictly >= 44x44px inside 50px bar */
+  html body #mobileToolbars #mobileConfirm {
+    flex: 0 0 44px !important; width: 44px !important; min-width: 44px !important; height: 44px !important; min-height: 44px !important;
+    margin: 2px 4px 2px 3px !important; padding: 0 !important; border: 0 !important; border-radius: var(--d4-r-pill) !important;
+    background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important;
+    display: none !important; align-items: center !important; justify-content: center !important; box-shadow: var(--d4-shadow-sm) !important;
+  }
+  html body #mobileToolbars:has(#mobileContext:not(.hidden)) #mobileConfirm { display: inline-flex !important; }
+  html body #mobileToolbars #mobileConfirm:active { filter: brightness(0.92); }
+  html body #mobileToolbars #mobileContext:not(.hidden) { padding-inline-end: 4px !important; scroll-padding-inline-end: 4px !important; }
+
+  /* Compact Nudge Bar — sleek 38px precision strip */
+  html body #mobileNudge:not(.hidden) {
+    height: var(--d4-nudge-h) !important; min-height: var(--d4-nudge-h) !important; padding: 3px 8px !important; gap: 6px !important;
+    background: var(--d4-surface) !important; border-top: 1px solid var(--d4-border) !important; box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.06) !important;
+  }
+  html body #mobileNudge button {
+    height: 32px !important; min-height: 32px !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-sm) !important;
+    background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; font-size: 16px !important; font-weight: 600 !important; line-height: 1 !important;
+  }
+  html body #mobileNudge button:active { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; border-color: var(--d4-accent-ring) !important; }
+
+  /* ------------------------------------------------------------------------
+     BLOCK 3: LAYERS PANEL OVERHAUL (#mobileLayersSheet)
+     Zero horizontal drift of right action columns at ANY nesting depth!
+     ------------------------------------------------------------------------ */
+  html body #mobileLayersSheet {
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important;
+    border: 1px solid var(--d4-border) !important; border-bottom: 0 !important;
+    border-radius: var(--d4-r-xl) var(--d4-r-xl) 0 0 !important; box-shadow: var(--d4-shadow-sheet) !important;
+  }
+  html body #mobileLayersSheet .mobile-layers-head {
+    flex: 0 0 40px !important; height: 40px !important; min-height: 40px !important; padding: 0 8px 0 14px !important; gap: 6px !important;
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important; border-bottom: 1px solid var(--d4-border) !important;
+  }
+  html body #mobileLayersSheet .mobile-layers-head strong { font-size: 14px !important; font-weight: 700 !important; color: var(--d4-ink) !important; display: inline-flex !important; align-items: center !important; gap: 6px !important; }
+  html body #mobileLayersSheet .d4m-layer-count {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 6px;
+    border-radius: var(--d4-r-pill); background: var(--d4-surface-2); color: var(--d4-ink-2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  html body #mobileLayersSheet .mobile-layers-head button:not(#mobileLayersClose) {
+    height: 30px !important; min-height: 30px !important; padding: 0 10px !important; border: 0 !important; border-radius: var(--d4-r-sm) !important;
+    background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; font-size: 12px !important; font-weight: 600 !important; box-shadow: none !important;
+  }
+  html body #mobileLayersSheet .mobile-layers-head button.active { background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important; }
+  html body #mobileLayersSheet #mobileLayersClose {
+    width: 32px !important; min-width: 32px !important; height: 32px !important; padding: 0 !important; border: 0 !important; border-radius: var(--d4-r-sm) !important;
+    background: transparent !important; color: var(--d4-ink-2) !important; font-size: 0 !important; line-height: 0 !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important; box-shadow: none !important;
+  }
+  html body #mobileLayersSheet #mobileLayersClose:active { background: var(--d4-hover) !important; }
+
+  html body #mobileLayerList { background: var(--d4-surface) !important; padding: 0 !important; margin: 0 !important; border: 0 !important; }
+  html body #mobileLayerList .layer-group,
+  html body #mobileLayerList .layer-group.selected-group,
+  html body #mobileLayerList .group-children {
+    margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; display: block !important; gap: 0 !important;
+  }
+  html body #mobileLayerList .group-children[hidden] { display: none !important; }
+
+  html body #mobileLayerList .mobile-layer,
+  html body #mobileLayerList .mobile-layer.group-row {
+    position: relative !important; display: flex !important; align-items: center !important;
+    height: var(--d4-layer-row-h) !important; min-height: var(--d4-layer-row-h) !important; max-height: var(--d4-layer-row-h) !important;
+    margin: 0 !important; padding: 0 6px 0 calc(8px + min(var(--depth, 0), 6) * 14px) !important; gap: 5px !important;
+    border: 0 !important; border-bottom: 1px solid var(--d4-border) !important; border-radius: 0 !important;
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important; box-sizing: border-box !important;
+    background-image: repeating-linear-gradient(to right, transparent 0px, transparent 13px, color-mix(in srgb, var(--d4-border-strong) 55%, transparent) 13px, color-mix(in srgb, var(--d4-border-strong) 55%, transparent) 14px) !important;
+    background-repeat: no-repeat !important; background-position: 14px 0 !important; background-size: calc(min(var(--depth, 0), 6) * 14px) 100% !important;
+  }
+  html body #mobileLayerList .mobile-layer.group-row { background-color: var(--d4-surface-2) !important; }
+  html body #mobileLayerList .mobile-layer.selected,
+  html body #mobileLayerList .mobile-layer.active {
+    background-color: var(--d4-accent-soft) !important;
+    border-bottom-color: color-mix(in srgb, var(--d4-accent) 24%, var(--d4-border)) !important;
+    box-shadow: inset 3px 0 0 var(--d4-accent) !important;
+  }
+  html body #mobileLayerList .mobile-layer.tree-hidden .layer-name { opacity: 0.45 !important; }
+  html body #mobileLayerList .mobile-layer.tree-locked .layer-name { color: var(--d4-ink-2) !important; }
+
+  html body #mobileLayerList .folder-toggle { flex: 0 0 22px !important; width: 22px !important; min-width: 22px !important; height: 36px !important; padding: 0 !important; margin-left: -4px !important; border: 0 !important; background: transparent !important; color: var(--d4-ink-2) !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; }
+  html body #mobileLayerList .layer-thumb {
+    flex: 0 0 26px !important; width: 26px !important; min-width: 26px !important; height: 26px !important;
+    border-radius: var(--d4-r-xs) !important; border: 1px solid var(--d4-border) !important;
+    background: var(--d4-surface-2) !important; color: var(--d4-ink-2) !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important; overflow: hidden !important;
+  }
+  html body #mobileLayerList .layer-thumb img { width: 100% !important; height: 100% !important; object-fit: cover !important; }
+  html body #mobileLayerList .layer-thumb.folder-icon { border: 0 !important; background: transparent !important; color: var(--d4-accent-ink) !important; width: 20px !important; min-width: 20px !important; flex: 0 0 20px !important; }
+  html body #mobileLayerList .mobile-layer.selected .text-layer-thumb { color: var(--d4-accent-ink) !important; border-color: var(--d4-accent-ring) !important; }
+  html body #mobileLayerList .mobile-drag-handle { flex: 0 0 18px !important; width: 18px !important; min-width: 18px !important; height: 36px !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; color: var(--d4-ink-3) !important; opacity: 0.65 !important; touch-action: none !important; }
+  html body #mobileLayerList .layer-name { flex: 1 1 auto !important; min-width: 0 !important; font-size: 13px !important; font-weight: 500 !important; line-height: 18px !important; color: var(--d4-ink) !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+  html body #mobileLayerList .mobile-layer.group-row .layer-name { font-weight: 700 !important; }
+  html body #mobileLayerList .mobile-layer.selected .layer-name { color: var(--d4-ink) !important; font-weight: 600 !important; }
+
+  html body #mobileLayerList .mobile-layer .layer-actions {
+    margin-left: auto !important; flex: 0 0 106px !important; width: 106px !important;
+    display: grid !important; grid-template-columns: var(--d4-layer-act-w) var(--d4-layer-act-w) var(--d4-layer-act-w) !important;
+    gap: 2px !important; align-items: center !important; justify-items: center !important; opacity: 1 !important; padding: 0 !important;
+  }
+  html body #mobileLayerList .mobile-layer .layer-actions button:is([data-layeract], .mobile-layer-more) {
+    width: var(--d4-layer-act-w) !important; min-width: var(--d4-layer-act-w) !important; height: var(--d4-layer-row-h) !important; min-height: var(--d4-layer-row-h) !important;
+    padding: 0 !important; margin: 0 !important; border: 0 !important; border-radius: var(--d4-r-xs) !important;
+    background: transparent !important; color: var(--d4-ink-3) !important; box-shadow: none !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+  }
+  html body #mobileLayerList .mobile-layer .layer-actions button:active { background: var(--d4-hover) !important; color: var(--d4-ink) !important; }
+  html body #mobileLayerList .mobile-layer .layer-actions button[data-layeract="visibility"][aria-pressed="false"] { color: var(--d4-warning) !important; opacity: 0.9 !important; }
+  html body #mobileLayerList .mobile-layer .layer-actions button[data-layeract="lock"][aria-pressed="true"] { color: var(--d4-accent-ink) !important; }
+  html body #mobileLayerList .mobile-layer.selected .layer-actions button.mobile-layer-more { color: var(--d4-ink-2) !important; }
+
+  html body #mobileLayerList .mobile-layer-check { width: 18px !important; height: 18px !important; flex: 0 0 18px !important; accent-color: var(--d4-accent) !important; }
+  html body #mobileLayersSheet #mobileLayerMultiActions { background: var(--d4-surface-2) !important; border-top: 1px solid var(--d4-border) !important; padding: 5px 8px !important; gap: 6px !important; min-height: 44px !important; }
+  html body #mobileLayersSheet #mobileLayerMultiActions .mobile-selected-counter { color: var(--d4-ink-2) !important; font-size: 12px !important; font-weight: 600 !important; font-variant-numeric: tabular-nums !important; margin-right: auto !important; }
+  html body #mobileLayersSheet #mobileLayerMultiActions button[data-multi-action] { height: 32px !important; padding: 0 10px !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-sm) !important; background: var(--d4-surface) !important; color: var(--d4-ink) !important; font-size: 12px !important; font-weight: 600 !important; }
+  html body #mobileLayersSheet #mobileLayerMultiActions button[data-multi-action="group"] { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; border-color: var(--d4-accent-ring) !important; }
+
+  html body #mobileLayerActionMenu { background: var(--d4-surface) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-lg) !important; box-shadow: var(--d4-shadow-pop) !important; padding: 6px !important; min-width: 210px !important; }
+  html body #mobileLayerActionMenu button { min-height: 40px !important; padding: 8px 12px !important; border-radius: var(--d4-r-sm) !important; color: var(--d4-ink) !important; font-size: 13px !important; font-weight: 500 !important; background: transparent !important; }
+  html body #mobileLayerActionMenu button:active { background: var(--d4-hover) !important; }
+  html body #mobileLayerActionMenu button.danger { color: var(--d4-danger) !important; }
+  html body #mobileLayerActionMenu button.danger:active { background: var(--d4-danger-soft) !important; }
+
+  /* ------------------------------------------------------------------------
+     BLOCK 4: PROPERTIES, QUICK SETTINGS, TYPOGRAPHY, EXPORT & CANVAS
+     ------------------------------------------------------------------------ */
+  html body #mobilePropertyUI { color: var(--d4-ink) !important; font-family: var(--d4-font) !important; }
+  html body #mobilePropertyUI .mp-pill {
+    height: 46px !important; min-height: 46px !important; margin: 0 10px 4px !important; padding: 6px 10px !important;
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important;
+    border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-pill) !important; box-shadow: var(--d4-shadow-pop) !important;
+  }
+  html body #mobilePropertyUI .mp-sheet {
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important;
+    border: 1px solid var(--d4-border) !important; border-bottom: 0 !important;
+    border-radius: var(--d4-r-xl) var(--d4-r-xl) 0 0 !important; box-shadow: var(--d4-shadow-sheet) !important;
+  }
+  html body #mobilePropertyUI .mp-grab { width: 32px !important; height: 4px !important; background: var(--d4-border-strong) !important; border-radius: var(--d4-r-pill) !important; margin: 6px auto 3px !important; }
+  html body #mobilePropertyUI .mp-head {
+    height: var(--d4-sheet-head-h) !important; min-height: var(--d4-sheet-head-h) !important; padding: 0 10px 4px !important;
+    background: var(--d4-surface) !important; border-bottom: 1px solid var(--d4-border) !important;
+  }
+  html body #mobilePropertyUI .mp-head strong { font-size: 14px !important; font-weight: 700 !important; color: var(--d4-ink) !important; }
+  html body #mobilePropertyUI .mp-head button {
+    width: 34px !important; min-width: 34px !important; height: 34px !important; border: 0 !important; border-radius: var(--d4-r-pill) !important;
+    background: transparent !important; color: var(--d4-ink) !important; font-size: 18px !important;
+  }
+  html body #mobilePropertyUI .mp-head button[data-mp-action="done"] { color: var(--d4-accent-ink) !important; font-weight: 700 !important; }
+  html body #mobilePropertyUI .mp-head button:active { background: var(--d4-hover) !important; }
+  html body #mobilePropertyUI .mp-body { padding: 8px 12px 10px !important; background: var(--d4-surface) !important; }
+
+  html body #mobilePropertyUI button:not(.mp-swatch):not(.mp-rainbow):not(.mp-gradient-chip):not(.mp-fx-picker):not(.mp-circle):not(.cp-gstop):not(.mp-format-btn):not(.mp-head button) {
+    background: var(--d4-surface-2) !important; color: var(--d4-ink) !important;
+    border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; box-shadow: none !important;
+  }
+  html body #mobilePropertyUI button.mp-format-btn {
+    background: var(--d4-surface-2) !important; color: var(--d4-ink) !important;
+    border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; box-shadow: none !important;
+  }
+  html body #mobilePropertyUI button.mp-circle:not(.mp-rainbow) {
+    background: var(--d4-surface-2) !important; color: var(--d4-ink) !important;
+    border: 1px solid var(--d4-border) !important; border-radius: 50% !important; box-shadow: none !important;
+  }
+  html body #mobilePropertyUI button.mp-fx-picker {
+    background: var(--d4-surface-2) !important; color: var(--d4-ink) !important;
+    border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important;
+  }
+  html body #mobilePropertyUI button:not(.mp-swatch):not(.mp-rainbow):not(.mp-gradient-chip):not(.cp-gstop):active { background: var(--d4-surface-3) !important; }
+  html body #mobilePropertyUI button:not(.mp-swatch):not(.mp-rainbow):not(.mp-gradient-chip):not(.cp-gstop):is(.active, [aria-pressed="true"]) {
+    background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important;
+    border-color: var(--d4-accent-ring) !important; box-shadow: none !important;
+  }
+  html body #mobilePropertyUI :is(input:not([type="range"], [type="checkbox"], [type="radio"]), select) {
+    background: var(--d4-surface-2) !important; color: var(--d4-ink) !important;
+    border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-sm) !important; font-variant-numeric: tabular-nums !important;
+  }
+  html body #mobilePropertyUI input[type="range"] { accent-color: var(--d4-accent) !important; background: transparent !important; border: 0 !important; }
+  html body #mobilePropertyUI input[type="checkbox"] { accent-color: var(--d4-accent) !important; }
+  html body #mobilePropertyUI .mp-subtitle { color: var(--d4-ink-2) !important; font-size: 11px !important; font-weight: 600 !important; margin: 8px 0 5px !important; }
+  html body #mobilePropertyUI .mp-dim,
+  html body #mobilePropertyUI .mp-text-status,
+  html body #mobilePropertyUI .mp-field { color: var(--d4-ink-2) !important; }
+  html body #mobilePropertyUI .mp-text-selection { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; border-radius: var(--d4-r-sm) !important; padding: 4px 8px !important; font-size: 11px !important; font-weight: 600 !important; border: 0 !important; }
+  html body #mobilePropertyUI .mp-format-target { background: transparent !important; border: 0 !important; padding: 0 !important; }
+  html body #mobilePropertyUI .mp-stepper { background: var(--d4-surface-2) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-pill) !important; height: 36px !important; }
+  html body #mobilePropertyUI .mp-stepper button { background: transparent !important; border: 0 !important; width: 32px !important; height: 34px !important; color: var(--d4-ink) !important; }
+  html body #mobilePropertyUI .mp-stepper input { background: transparent !important; border: 0 !important; color: var(--d4-ink) !important; width: 46px !important; }
+
+  /* Segmented tabs inside sheets */
+  html body #mobilePropertyUI .mp-tabs {
+    background: var(--d4-surface-2) !important; border: 0 !important; border-radius: var(--d4-r-pill) !important;
+    padding: 3px !important; height: 34px !important; min-height: 34px !important; margin: 2px 0 8px !important; gap: 2px !important;
+  }
+  html body #mobilePropertyUI .mp-tabs button {
+    border: 0 !important; background: transparent !important; color: var(--d4-ink-2) !important;
+    border-radius: var(--d4-r-pill) !important; font-size: 12px !important; font-weight: 600 !important; height: 28px !important; min-height: 28px !important;
+  }
+  html body #mobilePropertyUI .mp-tabs button.active {
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important; box-shadow: var(--d4-shadow-sm) !important;
+  }
+
+  /* Compact Position & Geometry */
+  html body #mobilePropertyUI .mp-position-sheet .mp-grid.two { gap: 6px !important; }
+  html body #mobilePropertyUI .mp-position-sheet .mp-arrange { height: 38px !important; min-height: 38px !important; border-radius: var(--d4-r-md) !important; font-size: 12px !important; font-weight: 600 !important; gap: 8px !important; }
+  html body #mobilePropertyUI .mp-position-sheet .mp-grid.three { gap: 6px !important; }
+  html body #mobilePropertyUI .mp-position-sheet .mp-field { font-size: 10px !important; font-weight: 600 !important; gap: 2px !important; text-transform: uppercase; letter-spacing: 0.03em; }
+  html body #mobilePropertyUI .mp-position-sheet .mp-field input,
+  html body #mobilePropertyUI .mp-position-sheet .mp-ratio { height: 36px !important; min-height: 36px !important; font-size: 13px !important; font-weight: 600 !important; text-align: center !important; }
+
+  /* Format, Font & Spacing */
+  html body #mobilePropertyUI .mp-format-align,
+  html body #mobilePropertyUI .mp-vertical-align .mp-format-align { background: var(--d4-surface-2) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; overflow: hidden !important; }
+  html body #mobilePropertyUI .mp-format-align .mp-format-btn { background: transparent !important; border: 0 !important; border-right: 1px solid var(--d4-border) !important; border-radius: 0 !important; height: 40px !important; min-height: 40px !important; }
+  html body #mobilePropertyUI .mp-format-align .mp-format-btn:last-child { border-right: 0 !important; }
+  html body #mobilePropertyUI .mp-format-align .mp-format-btn.active { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; }
+  html body #mobilePropertyUI .mp-format-btn { height: 40px !important; min-height: 40px !important; }
+  html body #mobilePropertyUI .mp-font-chip { border-radius: var(--d4-r-pill) !important; height: 32px !important; padding: 0 12px !important; font-size: 12px !important; }
+  html body #mobilePropertyUI .mp-font-row { background: var(--d4-surface-2) !important; border: 0 !important; border-radius: var(--d4-r-sm) !important; margin-bottom: 3px !important; height: 38px !important; }
+  html body #mobilePropertyUI .mp-font-row.active { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; box-shadow: inset 3px 0 0 var(--d4-accent) !important; }
+  html body #mobilePropertyUI .mp-variant-inline { background: transparent !important; border: 0 !important; }
+  html body #mobilePropertyUI .mp-text-number { background: transparent !important; color: var(--d4-ink) !important; }
+  html body #mobilePropertyUI .mp-spacing-reset { background: var(--d4-surface-2) !important; color: var(--d4-ink-2) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-sm) !important; }
+  html body #mobilePropertyUI .mp-auto-font { background: var(--d4-surface-2) !important; color: var(--d4-ink-2) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-sm) !important; }
+  html body #mobilePropertyUI .mp-auto-font:has(input:checked) { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; border-color: var(--d4-accent-ring) !important; }
+  html body #mobilePropertyUI .mp-vertical-align { background: transparent !important; border: 0 !important; }
+
+  /* Color, Swatches, Effects */
+  html body #mobilePropertyUI .mp-swatch { border: 1px solid color-mix(in srgb, var(--d4-ink) 18%, transparent) !important; border-radius: 50% !important; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06) !important; }
+  html body #mobilePropertyUI .mp-swatch.active { outline: 2px solid var(--d4-accent) !important; outline-offset: 2px !important; border-color: var(--d4-surface) !important; }
+  html body #mobilePropertyUI .mp-gradient-chip { border: 1px solid color-mix(in srgb, var(--d4-ink) 16%, transparent) !important; border-radius: var(--d4-r-md) !important; }
+  html body #mobilePropertyUI .mp-rainbow { background: conic-gradient(red, #ff0, lime, cyan, blue, magenta, red) !important; color: #fff !important; border: 2px solid var(--d4-surface) !important; box-shadow: 0 0 0 1px var(--d4-border-strong) !important; border-radius: 50% !important; }
+
+  html body #mobilePropertyUI .mp-effect-choice { background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; }
+  html body #mobilePropertyUI .mp-effect-choice[aria-pressed="true"] { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; border-color: var(--d4-accent) !important; }
+  html body #mobilePropertyUI .mp-effect-example { color: var(--d4-accent-ink) !important; }
+  html body #mobilePropertyUI .mp-effect-active { color: var(--d4-accent-ink) !important; }
+  html body #mobilePropertyUI .mp-color-plane { border-color: var(--d4-border) !important; border-radius: var(--d4-r-md) !important; }
+  html body #mobilePropertyUI .mp-hue::-webkit-slider-thumb { border-color: var(--d4-accent) !important; }
+
+  /* Hide ugly dark native spinners on mobile numeric inputs + theme custom stepper buttons */
+  html body :is(#rightPanel, #mobilePropertyUI) input[type="number"]::-webkit-inner-spin-button,
+  html body :is(#rightPanel, #mobilePropertyUI) input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  html body :is(#rightPanel, #mobilePropertyUI) input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+  html body :is(#rightPanel, #mobilePropertyUI) .k-num-steps { background: transparent !important; border: 0 !important; gap: 1px !important; }
+  html body :is(#rightPanel, #mobilePropertyUI) .k-num-step { background: var(--d4-surface-3) !important; color: var(--d4-ink-2) !important; border: 0 !important; border-radius: 4px !important; }
+  html body :is(#rightPanel, #mobilePropertyUI) .k-num-step:active { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; }
+  html body :is(#rightPanel, #mobilePropertyUI) .k-num-step svg { stroke: currentColor !important; }
+
+  /* Canvas Settings — side-by-side Width & Height row */
+  html body #rightPanel #inspectorContent.d4m-doc-mode { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px 10px !important; align-items: end !important; }
+  html body #rightPanel #inspectorContent.d4m-doc-mode > :not(.d4m-canvas-dim) { grid-column: 1 / -1 !important; }
+  html body #rightPanel #inspectorContent.d4m-doc-mode > .d4m-canvas-dim { min-width: 0 !important; margin: 0 !important; }
+  html body #rightPanel #inspectorContent.d4m-doc-mode > .d4m-canvas-dim input { width: 100% !important; height: 36px !important; text-align: center !important; font-weight: 600 !important; }
+  html body #rightPanel #inspectorContent.d4m-doc-mode .mobile-inspector-title { font-size: 13px !important; font-weight: 700 !important; color: var(--d4-ink) !important; margin: 0 !important; padding: 2px 0 0 !important; }
+
+  /* Canvas Settings & Export Panel (#rightPanel) */
+  html body #rightPanel {
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important;
+    border: 1px solid var(--d4-border) !important; border-bottom: 0 !important;
+    border-radius: var(--d4-r-xl) var(--d4-r-xl) 0 0 !important; box-shadow: var(--d4-shadow-sheet) !important;
+  }
+  html body #rightPanel .panel-head {
+    height: 40px !important; min-height: 40px !important; flex: 0 0 40px !important; padding: 0 8px 0 14px !important;
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important; border-bottom: 1px solid var(--d4-border) !important;
+    font-size: 14px !important; font-weight: 700 !important;
+  }
+  html body #rightPanel #closePanelBtn { width: 32px !important; height: 32px !important; padding: 0 !important; border: 0 !important; border-radius: var(--d4-r-sm) !important; background: transparent !important; color: var(--d4-ink-2) !important; }
+  html body #rightPanel .inspector { background: var(--d4-surface) !important; color: var(--d4-ink) !important; padding: 10px 12px 16px !important; }
+  html body #rightPanel .inspector :is(h3, label, summary, .ins-object-title) { color: var(--d4-ink) !important; }
+  html body #rightPanel .inspector p { color: var(--d4-ink-2) !important; }
+  html body #rightPanel .inspector :is(input, select, textarea, button.linebtn) {
+    background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-sm) !important; font-variant-numeric: tabular-nums !important;
+  }
+  html body #rightPanel .inspector input:focus { border-color: var(--d4-accent) !important; }
+  html body #rightPanel .inspector .hint { background: var(--d4-surface-2) !important; color: var(--d4-ink-2) !important; border-radius: var(--d4-r-sm) !important; }
+
+  /* Structured 2-row Export Grid (zero orphan buttons!) */
+  html body #documentExport { border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-lg) !important; background: var(--d4-surface-2) !important; padding: 8px 10px !important; margin-bottom: 10px !important; }
+  html body #documentExport .ins-section-head { font-size: 12px !important; font-weight: 700 !important; color: var(--d4-ink) !important; padding: 2px 0 6px !important; }
+  html body #documentExport .ins-section-body { display: grid !important; gap: 8px !important; }
+  html body .d4m-export-group { display: grid; gap: 5px; }
+  html body .d4m-export-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--d4-ink-3); }
+  html body .d4m-export-row-2 { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 6px !important; }
+  html body .d4m-export-row-3 { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 6px !important; }
+  html body #documentExport :is(.d4m-export-row-2, .d4m-export-row-3) button.linebtn {
+    display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; gap: 4px !important;
+    height: 52px !important; min-height: 52px !important; width: 100% !important; min-width: 0 !important; margin: 0 !important; padding: 4px 6px !important;
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important;
+    font-size: 12px !important; font-weight: 600 !important; line-height: 1.1 !important;
+  }
+  html body #documentExport button#exportBtn.linebtn {
+    background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; border-color: var(--d4-accent-ring) !important;
+  }
+  html body #documentExport button.linebtn:active { background: var(--d4-surface-3) !important; }
+  html body #rightPanel #inspectorContent .cols2 { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+  html body #rightPanel #inspectorContent .ins-section { border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-lg) !important; background: var(--d4-surface) !important; margin-bottom: 8px !important; padding: 8px 10px !important; }
+
+  /* ------------------------------------------------------------------------
+     BLOCK 5: PROJECT-CENTRIC HOME SCREEN + BOTTOM NAV BAR (56px)
+     ------------------------------------------------------------------------ */
+  html body #homeScreen.home-screen { background: var(--d4-ground) !important; color: var(--d4-ink) !important; }
+  html body #homeScreen .home-topbar {
+    height: var(--d4-home-top-h) !important; min-height: var(--d4-home-top-h) !important; padding: 0 12px !important;
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important; border-bottom: 1px solid var(--d4-border) !important; gap: 8px !important;
+  }
+  html body #homeScreen .home-brand { color: var(--d4-ink) !important; font-size: 14px !important; font-weight: 800 !important; letter-spacing: 0.04em !important; gap: 8px !important; background: transparent !important; border: 0 !important; }
+  html body #homeScreen .brand-mark { width: 28px !important; height: 28px !important; border-radius: var(--d4-r-sm) !important; background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important; font-size: 16px !important; }
+  html body #homeScreen .home-editor-btn {
+    height: 34px !important; min-height: 34px !important; padding: 0 12px !important; border: 0 !important; border-radius: var(--d4-r-pill) !important;
+    background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important; font-size: 12px !important; font-weight: 700 !important;
+  }
+
+  /* Move home navigation bar to sleek fixed bottom Tab Bar (56px + safe-area) */
+  html body #homeScreen .home-layout { display: flex !important; flex-direction: column !important; flex: 1 1 auto !important; min-height: 0 !important; }
+  html body #homeScreen .home-sidebar {
+    position: fixed !important; left: 0 !important; right: 0 !important; bottom: 0 !important; z-index: 60 !important;
+    height: calc(var(--d4-home-nav-h) + env(safe-area-inset-bottom)) !important; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)) !important;
+    background: var(--d4-surface) !important; border: 0 !important; border-top: 1px solid var(--d4-border) !important;
+    box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.05) !important;
+  }
+  html body #homeScreen .home-nav-title, html body #homeScreen .home-sidebar-bottom { display: none !important; }
+  html body #homeScreen .home-nav { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 2px !important; height: 100% !important; align-items: center !important; }
+  html body #homeScreen .home-nav-item {
+    display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; gap: 3px !important;
+    height: 48px !important; min-height: 48px !important; padding: 2px !important; border: 0 !important; border-radius: var(--d4-r-md) !important;
+    background: transparent !important; color: var(--d4-ink-2) !important; font-size: 10px !important; font-weight: 600 !important; line-height: 11px !important;
+    white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important;
+  }
+  html body #homeScreen .home-nav-item.active { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; }
+
+  html body #homeScreen .home-main {
+    flex: 1 1 auto !important; min-height: 0 !important; background: var(--d4-ground) !important;
+    padding: 12px 12px calc(var(--d4-home-nav-h) + 84px + env(safe-area-inset-bottom)) !important;
+  }
+  html body #homeScreen .home-pane { background: transparent !important; color: var(--d4-ink) !important; }
+  html body #homeScreen .home-pane-heading { margin-bottom: 10px !important; gap: 8px !important; flex-direction: row !important; align-items: center !important; justify-content: space-between !important; flex-wrap: nowrap !important; }
+  html body #homeScreen .home-pane-heading .eyebrow,
+  html body #homeScreen #homeWorkspacePane .home-pane-heading p { display: none !important; }
+  html body #homeScreen .home-pane-heading h1 { font-size: var(--d4-text-title-lg) !important; font-weight: 800 !important; letter-spacing: -0.02em !important; margin: 0 !important; color: var(--d4-ink) !important; }
+  html body #homeScreen .home-shortcuts { width: auto !important; flex: 0 0 auto !important; display: inline-flex !important; gap: 6px !important; }
+  html body #homeScreen #createProjectBtn {
+    height: 34px !important; min-height: 34px !important; padding: 0 12px !important; flex: 0 0 auto !important;
+    border: 0 !important; border-radius: var(--d4-r-pill) !important; background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important; font-size: 12px !important; font-weight: 700 !important;
+  }
+  html body #homeScreen .d4m-all-projects-btn {
+    height: 34px; padding: 0 10px; border: 1px solid var(--d4-border); border-radius: var(--d4-r-pill);
+    background: var(--d4-surface); color: var(--d4-ink); font-size: 12px; font-weight: 600; white-space: nowrap;
+  }
+  html body #homeScreen .d4m-all-projects-btn.active { background: var(--d4-accent-soft); color: var(--d4-accent-ink); border-color: var(--d4-accent-ring); }
+
+  /* Horizontal project cover strip (compact visual cards) */
+  html body #homeScreen .project-hub-top { background: transparent !important; border: 0 !important; padding: 0 !important; margin: 0 0 10px !important; }
+  html body #homeScreen .project-chooser { display: flex !important; gap: 8px !important; min-height: 0 !important; padding: 2px 0 6px !important; overflow-x: auto !important; }
+  html body #homeScreen .project-chooser .project-choice {
+    position: relative !important; width: 96px !important; flex: 0 0 96px !important; min-height: 0 !important; padding: 4px !important; gap: 5px !important;
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-lg) !important; box-shadow: none !important;
+  }
+  html body #homeScreen .project-chooser .project-choice.active { background: var(--d4-surface) !important; border: 2px solid var(--d4-accent) !important; padding: 3px !important; }
+  html body #homeScreen .project-chooser .project-choice-cover {
+    width: 100% !important; aspect-ratio: 4/3 !important; border: 0 !important; border-radius: var(--d4-r-md) !important;
+    background: linear-gradient(135deg, var(--d4-accent-soft), var(--d4-surface-2)) !important; overflow: hidden !important; position: relative !important;
+  }
+  html body #homeScreen .project-chooser .project-choice-cover img { width: 100% !important; height: 100% !important; object-fit: cover !important; }
+  html body #homeScreen .project-chooser .project-initial { width: 100% !important; height: 100% !important; border-radius: 0 !important; background: linear-gradient(135deg, var(--d4-accent), color-mix(in srgb, var(--d4-accent) 68%, #1e1e36)) !important; color: #fff !important; font-size: 26px !important; font-weight: 800 !important; }
+  html body #homeScreen .project-chooser .project-choice-name { font-size: 11px !important; font-weight: 600 !important; color: var(--d4-ink) !important; width: 100% !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; text-align: center !important; padding: 0 2px 2px !important; }
+  html body #homeScreen .project-chooser .project-choice-delete { display: none !important; }
+  html body #homeScreen .project-chooser .d4m-proj-meta { display: none; }
+
+  /* Full "All Projects" 2-column visual grid mode */
+  html body #homeScreen[data-d4m-projects-grid="1"] .project-chooser { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; overflow: visible !important; }
+  html body #homeScreen[data-d4m-projects-grid="1"] .project-chooser .project-choice { width: auto !important; flex: initial !important; padding: 6px !important; gap: 6px !important; align-items: stretch !important; }
+  html body #homeScreen[data-d4m-projects-grid="1"] .project-chooser .project-choice-name { font-size: 13px !important; text-align: left !important; padding: 0 4px !important; }
+  html body #homeScreen[data-d4m-projects-grid="1"] .project-chooser .d4m-proj-meta { display: flex; justify-content: space-between; font-size: 10px; color: var(--d4-ink-3); padding: 0 4px 2px; }
+  html body #homeScreen[data-d4m-projects-grid="1"] :is(.project-hub-heading, .project-tabs, .project-hub-controls, #resourceControls, #projectGrid, #docLibraryActions, #resourceFabActions) { display: none !important; }
+
+  /* Active Project Container Card */
+  html body #homeScreen .project-hub-heading { margin: 8px 0 4px !important; padding: 0 !important; border: 0 !important; }
+  html body #homeScreen .project-hub-title .eyebrow { display: none !important; }
+  html body #homeScreen .project-hub-title-row { display: flex !important; align-items: center !important; width: 100% !important; gap: 6px !important; }
+  html body #homeScreen #activeProjectName { font-size: 17px !important; font-weight: 800 !important; color: var(--d4-ink) !important; margin: 0 !important; margin-right: auto !important; }
+  html body #homeScreen .project-hub-cover-actions { gap: 2px !important; }
+  html body #homeScreen .project-icon-action {
+    width: 34px !important; height: 34px !important; min-width: 34px !important; border: 0 !important; border-radius: var(--d4-r-sm) !important;
+    background: transparent !important; color: var(--d4-ink-2) !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; padding: 0 !important;
+  }
+  html body #homeScreen .project-icon-action.project-icon-danger { color: var(--d4-danger) !important; }
+  html body #homeScreen .project-icon-action:active { background: var(--d4-hover) !important; }
+
+  /* Segmented Project-Scoped Tabs (Шаблоны | Карточки | Ресурсы) */
+  html body #homeScreen .project-tabs {
+    display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 2px !important;
+    padding: 3px !important; margin: 6px 0 10px !important; border: 0 !important; border-radius: var(--d4-r-pill) !important;
+    background: var(--d4-surface-2) !important;
+  }
+  html body #homeScreen .project-tabs .tab {
+    height: 32px !important; padding: 0 6px !important; border: 0 !important; border-radius: var(--d4-r-pill) !important;
+    background: transparent !important; color: var(--d4-ink-2) !important; font-size: 12px !important; font-weight: 600 !important;
+  }
+  html body #homeScreen .project-tabs .tab.active { background: var(--d4-surface) !important; color: var(--d4-ink) !important; box-shadow: var(--d4-shadow-sm) !important; }
+
+  html body #homeScreen .project-hub-controls { min-height: 0 !important; margin: 0 0 10px !important; gap: 6px !important; }
+  html body #homeScreen .card-list-controls { gap: 6px !important; flex-direction: row !important; }
+  html body #homeScreen .card-list-controls input { flex: 1 1 auto !important; height: 36px !important; background: var(--d4-surface) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; padding: 0 10px !important; font-size: 13px !important; }
+  html body #homeScreen .card-list-controls select { width: 42% !important; height: 36px !important; background: var(--d4-surface) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; font-size: 12px !important; padding: 0 8px !important; }
+  html body #homeScreen .library-view-controls { background: var(--d4-surface-2) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; padding: 2px !important; gap: 2px !important; }
+  html body #homeScreen .library-view-controls button { width: 32px !important; height: 30px !important; border: 0 !important; border-radius: var(--d4-r-xs) !important; background: transparent !important; color: var(--d4-ink-2) !important; }
+  html body #homeScreen .library-view-controls button.active { background: var(--d4-surface) !important; color: var(--d4-accent-ink) !important; box-shadow: var(--d4-shadow-sm) !important; }
+
+  /* Document & resource cards */
+  html body #homeScreen .project-grid { gap: 10px !important; }
+  html body #homeScreen .project-card {
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important;
+    border-radius: var(--d4-r-lg) !important; padding: 8px !important; box-shadow: none !important;
+  }
+  html body #homeScreen .project-thumb { background: var(--d4-surface-2) !important; border-radius: var(--d4-r-md) !important; margin-bottom: 7px !important; padding: 6px !important; }
+  html body #homeScreen .project-title { color: var(--d4-ink) !important; font-size: 13px !important; font-weight: 700 !important; line-height: 1.3 !important; }
+  html body #homeScreen .project-meta { color: var(--d4-ink-3) !important; font-size: 10px !important; margin: 4px 0 6px !important; }
+  html body #homeScreen .project-controls .card-action { width: 32px !important; height: 32px !important; border: 0 !important; border-radius: var(--d4-r-sm) !important; background: var(--d4-surface-2) !important; color: var(--d4-ink-2) !important; }
+  html body #homeScreen .project-controls .card-action.danger { color: var(--d4-danger) !important; background: var(--d4-danger-soft) !important; }
+  html body #homeScreen .series-count { background: rgba(15, 18, 28, 0.78) !important; color: #fff !important; border-radius: var(--d4-r-pill) !important; font-size: 10px !important; font-weight: 700 !important; padding: 2px 7px !important; }
+  html body #homeScreen .empty-state { color: var(--d4-ink-2) !important; border: 1px dashed var(--d4-border-strong) !important; border-radius: var(--d4-r-lg) !important; background: var(--d4-surface) !important; padding: 24px 16px !important; }
+
+  /* FABs lifted cleanly above bottom nav bar */
+  html body #homeScreen #docLibraryActions,
+  html body #homeScreen #resourceFabActions { bottom: calc(var(--d4-home-nav-h) + 14px + env(safe-area-inset-bottom)) !important; right: 14px !important; }
+  html body #homeScreen .home-create-canvas {
+    width: 52px !important; height: 52px !important; border-radius: var(--d4-r-lg) !important; border: 0 !important;
+    background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important; box-shadow: var(--d4-shadow-pop) !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+  }
+  html body #homeScreen .home-create-folder { background: var(--d4-surface) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; }
+
+  /* Home Secondary Panes (Fonts / Export / Data / Settings) */
+  html body #homeScreen :is(.home-tool-card, .home-transfer-target, .font-dropzone, .font-list > *, .home-data-grid > *) {
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important;
+    border-radius: var(--d4-r-lg) !important; padding: 12px !important; box-shadow: none !important;
+  }
+  html body #homeScreen .home-tool-card legend { background: var(--d4-surface) !important; color: var(--d4-ink) !important; font-weight: 700 !important; padding: 2px 6px !important; border-radius: var(--d4-r-xs) !important; }
+  html body #homeScreen .home-tool-card h2 { font-size: 14px !important; margin: 0 0 4px !important; color: var(--d4-ink) !important; }
+  html body #homeScreen .home-tool-card p, html body #homeScreen .muted { color: var(--d4-ink-2) !important; font-size: 12px !important; }
+  html body #homeScreen :is(input:not([type="radio"], [type="checkbox"]), select, textarea) {
+    background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important;
+  }
+  html body #homeScreen .btn-outline { background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; }
+  html body #homeScreen .home-transfer-target { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 8px !important; }
+  html body #homeScreen .home-transfer-target label { font-size: 11px !important; font-weight: 600 !important; color: var(--d4-ink-2) !important; display: block !important; margin-bottom: 4px !important; }
+  html body #homeScreen .home-transfer-target select { width: 100% !important; height: 36px !important; font-size: 12px !important; }
+
+  /* Lab Controls Card inside Settings */
+  html body #homeScreen .d4m-lab-card { border-color: var(--d4-accent-ring) !important; background: var(--d4-surface) !important; display: grid; gap: 10px; }
+  html body #homeScreen .d4m-lab-card h2 { display: flex; align-items: center; gap: 6px; font-size: 14px; margin: 0; color: var(--d4-accent-ink) !important; }
+  html body #homeScreen .d4m-lab-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--d4-surface-2); padding: 3px; border-radius: var(--d4-r-pill); }
+  html body #homeScreen .d4m-lab-themes button { height: 32px; border: 0; border-radius: var(--d4-r-pill); background: transparent; color: var(--d4-ink-2); font-size: 12px; font-weight: 600; }
+  html body #homeScreen .d4m-lab-themes button.active { background: var(--d4-surface); color: var(--d4-ink); box-shadow: var(--d4-shadow-sm); }
+  html body #homeScreen .d4m-lab-swatches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  html body #homeScreen .d4m-lab-swatch {
+    display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px;
+    border: 1px solid var(--d4-border); border-radius: var(--d4-r-md); background: var(--d4-surface-2); color: var(--d4-ink); font-size: 12px; font-weight: 600;
+  }
+  html body #homeScreen .d4m-lab-swatch i { width: 14px; height: 14px; flex: 0 0 14px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
+  html body #homeScreen .d4m-lab-swatch.active { border-color: var(--d4-accent); background: var(--d4-accent-soft); color: var(--d4-accent-ink); }
+  html body #homeScreen .home-tool-card legend { float: left; width: 100%; margin: -2px 0 8px !important; padding: 0 !important; background: transparent !important; border: 0 !important; font-size: 14px !important; font-weight: 700 !important; }
+  html body #homeScreen .home-tool-card legend + * { clear: both; }
+  html body #homeScreen .d4m-lab-actions { display: grid; grid-template-columns: 1fr; gap: 6px; }
+  html body #homeScreen .d4m-lab-actions button { height: 38px; border-radius: var(--d4-r-md); border: 1px solid var(--d4-border); background: var(--d4-surface-2); color: var(--d4-ink); font-size: 12px; font-weight: 600; text-align: left; padding: 0 12px; }
+  html body #homeScreen .d4m-lab-actions button.d4m-lab-primary { background: var(--d4-accent-soft); color: var(--d4-accent-ink); border-color: var(--d4-accent-ring); }
+
+  /* ------------------------------------------------------------------------
+     BLOCK 6: RICH TEXT, WYSIWYG, CROP, SELECTION & SPECIAL MODES
+     Zero core logic changes — pure surface/typography/contrast refinement!
+     ------------------------------------------------------------------------ */
+  html body #mobileRichText { --surface: var(--d4-surface-2); --border: var(--d4-border); --accent: var(--d4-accent); --accent-ink: var(--d4-accent-ink); background: var(--d4-ground) !important; color: var(--d4-ink) !important; }
+  html body #mobileRichText :is(.top, .tools, .panel, .editor-heading, .workspace, .return, .editor, .panel-head) { background: var(--d4-surface) !important; color: var(--d4-ink) !important; border-color: var(--d4-border) !important; }
+  html body #mobileRichText :is(.brand, .panel p, .editor-heading span) { color: var(--d4-ink-2) !important; }
+  html body #mobileRichText #preview { background: var(--d4-ground) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-lg) !important; }
+  html body #mobileRichText #source { background: var(--d4-surface) !important; color: var(--d4-ink) !important; border-color: var(--d4-border) !important; border-radius: var(--d4-r-md) !important; }
+  html body #mobileRichText #source:focus { border-color: var(--d4-accent) !important; }
+  html body #mobileRichText button { background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; }
+  html body #mobileRichText button#done, html body #mobileRichText button.primary { background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important; border-color: transparent !important; }
+  html body #mobileRichText .notice { color: var(--d4-accent-ink) !important; }
+
+  /* Crop overlay floating bar */
+  html body .crop-actions:not(.hidden) {
+    top: 44px !important; left: 50% !important; transform: translateX(-50%) !important;
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important;
+    border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-pill) !important;
+    box-shadow: var(--d4-shadow-pop) !important; padding: 5px 6px 5px 14px !important; gap: 6px !important;
+    max-width: calc(100vw - 16px) !important; white-space: nowrap !important;
+  }
+  html body .crop-actions span { font-size: 12px !important; font-weight: 600 !important; color: var(--d4-ink) !important; }
+  html body .crop-actions #cropCancelBtn { height: 32px !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-pill) !important; background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; font-size: 12px !important; font-weight: 600 !important; padding: 0 12px !important; }
+  html body .crop-actions #cropDoneBtn { height: 32px !important; border: 0 !important; border-radius: var(--d4-r-pill) !important; background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important; font-size: 12px !important; font-weight: 700 !important; padding: 0 14px !important; }
+
+  /* Selection / Marquee toolbar & menu */
+  html body #selectionToolbar { background: var(--d4-surface) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-pill) !important; box-shadow: var(--d4-shadow-pop) !important; }
+  html body #selectionToolbar button { background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-pill) !important; }
+  html body #selectionMenu, html body #penHint, html body #inkPopover, html body #brushContext {
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important;
+    border-radius: var(--d4-r-lg) !important; box-shadow: var(--d4-shadow-pop) !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     BLOCK 7: SECONDARY DIALOGS, POPOVERS, QUICK BUBBLE & TOAST
+     Full light/dark coverage — zero unthemed dark leftovers!
+     ------------------------------------------------------------------------ */
+  html body #quickBubble[data-mobile-v36="true"] {
+    height: 40px !important; padding: 3px !important; gap: 2px !important;
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important;
+    border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-pill) !important; box-shadow: var(--d4-shadow-pop) !important;
+  }
+  html body #quickBubble[data-mobile-v36="true"] button {
+    width: 34px !important; min-width: 34px !important; height: 34px !important; padding: 0 !important;
+    border: 0 !important; border-radius: var(--d4-r-pill) !important;
+    background: transparent !important; color: var(--d4-ink) !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+    font-size: 0 !important; line-height: 0 !important;
+  }
+  html body #quickBubble[data-mobile-v36="true"] button:active { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; }
+  html body #quickBubble[data-mobile-v36="true"] button[data-quick="delete"] { color: var(--d4-danger) !important; }
+
+  html body #documentTabsMenu,
+  html body #mobileSeriesSheet,
+  html body #historyPopover,
+  html body #shapeTray,
+  html body #assetsPopover,
+  html body #tabPickerDialog,
+  html body #sizeDialog,
+  html body #seriesCreateDialog .series-create-modal,
+  html body #seriesExportDialog .series-export-panel,
+  html body #shapeSaveShade .shape-save-dialog,
+  html body #documentCloseDialog,
+  html body #figmaExchangeDialog,
+  html body #fillPopover,
+  html body #fxPopover,
+  html body #typographyPanel,
+  html body #underlinePanel,
+  html body #listStylePanel {
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important;
+    border-color: var(--d4-border) !important; box-shadow: var(--d4-shadow-pop) !important;
+  }
+  html body :is(#documentTabsMenu, #mobileSeriesSheet, #historyPopover, #shapeTray, #assetsPopover, #tabPickerDialog, #sizeDialog, #seriesCreateDialog, #seriesExportDialog, #shapeSaveShade, #documentCloseDialog, #figmaExchangeDialog, #fillPopover, #fxPopover, #typographyPanel, #underlinePanel, #listStylePanel) :is(header, .mobile-layers-head, .assets-head, .history-popover-header, .series-create-head, .backup-header, .fx-popover-head) {
+    background: var(--d4-surface) !important; color: var(--d4-ink) !important; border-color: var(--d4-border) !important;
+  }
+  html body :is(#documentTabsMenu, #historyPopover, #shapeTray, #assetsPopover, #tabPickerDialog, #sizeDialog, #seriesCreateDialog, #seriesExportDialog, #shapeSaveShade, #documentCloseDialog, #figmaExchangeDialog, #fillPopover, #fxPopover, #typographyPanel, #underlinePanel, #listStylePanel) :is(h2, h3, strong, label, summary) { color: var(--d4-ink) !important; }
+  html body :is(#documentTabsMenu, #historyPopover, #shapeTray, #assetsPopover, #tabPickerDialog, #sizeDialog, #seriesCreateDialog, #seriesExportDialog, #shapeSaveShade, #documentCloseDialog, #figmaExchangeDialog) :is(p, small, .tab-picker-hint, .tab-picker-meta, .tab-picker-date, .assets-empty) { color: var(--d4-ink-2) !important; }
+  html body #documentTabsMenu button { background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; }
+  html body #documentTabsMenu #documentTabsMenuClose { background: transparent !important; border: 0 !important; color: var(--d4-ink-2) !important; }
+  html body #documentTabsMenu .d4m-menu-lab { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; margin-top: 6px; border-top: 1px solid var(--d4-border); font-size: 12px; color: var(--d4-ink-2); }
+  html body #documentTabsMenu .d4m-menu-lab button { height: 30px; padding: 0 10px; font-size: 11px; font-weight: 700; border-radius: var(--d4-r-pill) !important; background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; border: 1px solid var(--d4-accent-ring) !important; }
+
+  html body #mobileSeriesSheet { border-radius: var(--d4-r-xl) var(--d4-r-xl) 0 0 !important; }
+  html body #mobileSeriesSheet #mobileSeriesList .series-sidebar-row { background: var(--d4-surface-2) !important; border: 1px solid var(--d4-border) !important; border-radius: var(--d4-r-md) !important; color: var(--d4-ink) !important; }
+  html body #mobileSeriesSheet #mobileSeriesList .series-sidebar-row.active { background: var(--d4-accent-soft) !important; border-color: var(--d4-accent) !important; }
+  html body #mobileSeriesSheet #mobileSeriesList .series-sidebar-row > button { background: transparent !important; color: var(--d4-ink) !important; }
+  html body #mobileSeriesSheet #mobileSeriesAdd { background: var(--d4-accent) !important; color: var(--d4-accent-fg) !important; border: 0 !important; border-radius: var(--d4-r-md) !important; margin: 8px 12px 12px !important; width: calc(100% - 24px) !important; height: 40px !important; font-weight: 700 !important; }
+
+  html body .history-entry { background: transparent !important; color: var(--d4-ink) !important; border-radius: var(--d4-r-sm) !important; }
+  html body .history-entry.active { background: var(--d4-accent-soft) !important; color: var(--d4-accent-ink) !important; }
+  html body .toast { background: var(--d4-ink) !important; color: var(--d4-surface) !important; border-radius: var(--d4-r-pill) !important; box-shadow: var(--d4-shadow-pop) !important; font-size: 12px !important; font-weight: 600 !important; padding: 8px 14px !important; }
 }

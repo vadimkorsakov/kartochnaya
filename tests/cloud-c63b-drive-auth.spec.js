@@ -40,6 +40,7 @@ async function setupGisAndDriveMock(page, {
     bytes: new Map(),
     releaseGis: null,
     expiredTokens: new Set(),
+    expiredRequests: 0,
   };
 
   await page.addInitScript(() => {
@@ -73,6 +74,7 @@ async function setupGisAndDriveMock(page, {
     const auth = req.headers().authorization || '';
     const token = auth.replace(/^Bearer\s+/i, '');
     if (state.expiredTokens.has(token)) {
+      state.expiredRequests++;
       await route.fulfill({ status: 401, json: { error: { code: 401, message: 'Token expired' } } });
       return;
     }
@@ -323,44 +325,49 @@ test('C6.3-B: editor pre-expiry warning, 401 expiry and reconnect resume without
   await page.locator('#workspaceAuto').check();
   await page.locator('[data-home-nav=workspace]').click();
 
-  await createDocument(page, 'Editor Reconnect Card');
-  await addShape(page);
-  await page.locator('#driveDocumentStatus').click();
-  const saveCloudBtn = page.locator('#cloudActions button', { hasText: /Сохранить в облаке|Сохранить сейчас/ }).first();
-  if (await saveCloudBtn.isVisible()) await saveCloudBtn.click();
-  await expect(page.locator('#saveStatus')).toContainText(/Сохранено|В облаке/, { timeout: 15_000 });
-  const revsBefore = [...state.drive.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev').length;
-  expect(revsBefore).toBe(1);
+  const title = 'Editor Reconnect Card';
+  const status = page.locator('#driveDocumentStatus');
+  const actions = page.locator('#cloudActions');
+  const reconnect = actions.locator('#driveQuickReconnect');
+  const revisions = () => [...state.drive.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev');
+  await createDocument(page, title);
+  await expect(status).toHaveText('Сохранено в облаке');
+  expect(revisions()).toHaveLength(1);
+  const [initial] = revisions();
 
-  // Move into pre-expiry window (<5 min) -> editor surfaces pre-expiry warning and button
+  // Keep the status menu open across the warning boundary, including the quiet poll.
+  await status.click();
+  await expect(actions).toBeVisible();
+  await expect(reconnect).toBeHidden();
   await page.clock.fastForward(120_000);
-  await page.locator('#driveDocumentStatus').click();
-  await expect(page.locator('#driveQuickReconnect')).toBeVisible();
-  await expect(page.locator('#driveQuickReconnect')).toContainText('Обновить доступ');
+  await expect(actions).toBeVisible();
+  await expect(reconnect).toBeVisible();
+  await expect(reconnect).toHaveText('Обновить доступ (Google A)');
+  await expect(reconnect).toBeEnabled();
   await page.keyboard.press('Escape');
+  await expect(actions).toBeHidden();
 
-  // Expire current token -> trigger edit + 401 -> reconnect resumes cleanly with exactly one new revision
+  // Queue one local edit and let the next automatic upload encounter a 401.
   const tokSeq = await page.evaluate(() => window.__gisTokSeq);
   state.expiredTokens.add(`mem-tok-acc-A-${tokSeq}`);
   await addShape(page);
+  await savedDocument(page, title, 1);
+  await page.clock.fastForward(12_001);
   await page.evaluate(() => { window.__gisPick = { id: 'acc-A', name: 'Google A', email: 'a@example.invalid', expires: 3600 }; });
-  await page.locator('#driveDocumentStatus').click();
-  const retrySaveBtn = page.locator('#cloudActions button', { hasText: /Сохранить сейчас|Повторить отправку/ }).first();
-  if (await retrySaveBtn.isVisible()) await retrySaveBtn.click();
-  await expect(page.locator('#driveDocumentStatus')).toContainText(/Переподключить Drive|Войдите в Google|Не удалось отправить/, { timeout: 15_000 });
-  if (!(await page.locator('#driveQuickReconnect').isVisible())) {
-    await page.locator('#driveDocumentStatus').click();
-  }
-  await expect(page.locator('#driveQuickReconnect')).toBeVisible({ timeout: 15_000 });
-  await page.locator('#driveQuickReconnect').click();
+  await expect(status).toContainText(/Переподключить Drive|Войдите в Google|Не удалось отправить/, { timeout: 15_000 });
+  expect(state.expiredRequests).toBeGreaterThan(0);
+  expect(revisions()).toHaveLength(1);
+  await status.click();
+  await expect(reconnect).toHaveText('Переподключить (Google A)');
+  await reconnect.click();
 
-  await expect.poll(
-    () => [...state.drive.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev').length,
-    { timeout: 15_000 },
-  ).toBe(2);
-  // Ensure no duplicate extra revision was uploaded on reconnect
-  const revsAfter = [...state.drive.files.values()].filter(f => !f.trashed && f.appProperties?.kind === 'doc-rev').length;
-  expect(revsAfter).toBe(2);
+  await expect.poll(() => revisions().length, { timeout: 15_000 }).toBe(2);
+  await expect(status).toHaveText('Сохранено в облаке');
+  expect(revisions()).toHaveLength(2);
+  expect(revisions().find(file => file.id !== initial.id)?.appProperties).toMatchObject({
+    docId: initial.appProperties.docId,
+    parentRev: initial.appProperties.revId,
+  });
 });
 
 test('C6.3-B: pre-expiry reconnect during active archive lease preserves lease & session; mobile 360/390 overflow check; zero tokens in storage/ZIP', async ({ page }) => {

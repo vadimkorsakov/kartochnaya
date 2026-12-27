@@ -1,0 +1,2135 @@
+{
+  "viewports": [
+    {
+      "width": 1280,
+      "height": 720,
+      "editor": {
+        "n": 97,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [
+          "fx"
+        ],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 550
+      },
+      "font": {
+        "n": 79,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [
+          "font:3"
+        ],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "font:4",
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 550
+      },
+      "advanced": {
+        "n": 88,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 550
+      },
+      "fill": {
+        "n": 86,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 550
+      },
+      "layers": {
+        "n": 99,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "fx"
+        ],
+        "scroll": [
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 520
+      },
+      "library": {
+        "n": 43,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "doc:8",
+          "check:8",
+          "context:8",
+          "doc:9",
+          "check:9",
+          "context:9",
+          "doc:10",
+          "check:10",
+          "context:10",
+          "doc:11",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "editor": {
+        "n": 97,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 598
+      },
+      "font": {
+        "n": 79,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [
+          "font:3"
+        ],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "font:4",
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 598
+      },
+      "advanced": {
+        "n": 88,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 598
+      },
+      "fill": {
+        "n": 86,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 598
+      },
+      "layers": {
+        "n": 99,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 598
+      },
+      "library": {
+        "n": 43,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "doc:8",
+          "check:8",
+          "context:8",
+          "doc:9",
+          "check:9",
+          "context:9",
+          "doc:10",
+          "check:10",
+          "context:10",
+          "doc:11",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "editor": {
+        "n": 97,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 730
+      },
+      "font": {
+        "n": 79,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [
+          "font:3"
+        ],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "font:4",
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 730
+      },
+      "advanced": {
+        "n": 88,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 730
+      },
+      "fill": {
+        "n": 86,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 730
+      },
+      "layers": {
+        "n": 99,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 680
+      },
+      "library": {
+        "n": 51,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "doc:10",
+          "doc:11"
+        ],
+        "scroll": [
+          "check:10",
+          "context:10",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 1536,
+      "height": 864,
+      "editor": {
+        "n": 97,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 694
+      },
+      "font": {
+        "n": 79,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [
+          "font:3"
+        ],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "font:4",
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 694
+      },
+      "advanced": {
+        "n": 88,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 694
+      },
+      "fill": {
+        "n": 86,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 694
+      },
+      "layers": {
+        "n": 99,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 694
+      },
+      "library": {
+        "n": 51,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "doc:10",
+          "doc:11"
+        ],
+        "scroll": [
+          "check:10",
+          "context:10",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "editor": {
+        "n": 97,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 910
+      },
+      "font": {
+        "n": 79,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [
+          "font:3"
+        ],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "font:4",
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 910
+      },
+      "advanced": {
+        "n": 88,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 910
+      },
+      "fill": {
+        "n": 86,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 910
+      },
+      "layers": {
+        "n": 99,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 910
+      },
+      "library": {
+        "n": 55,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 2560,
+      "height": 1440,
+      "editor": {
+        "n": 97,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 1270
+      },
+      "font": {
+        "n": 79,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [
+          "font:3"
+        ],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "font:4",
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 1270
+      },
+      "advanced": {
+        "n": 88,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 1270
+      },
+      "fill": {
+        "n": 86,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 1270
+      },
+      "layers": {
+        "n": 99,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 1270
+      },
+      "library": {
+        "n": 55,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 320,
+      "height": 640,
+      "editor": {
+        "n": 18,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "advanced",
+          "spacing",
+          "stroke",
+          "fx",
+          "alpha",
+          "layers",
+          "position",
+          "actions"
+        ],
+        "unreachable": [],
+        "paper": 294
+      },
+      "font": {
+        "n": 16,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "font:4",
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 294
+      },
+      "advanced": {
+        "n": 19,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "underline",
+          "rules",
+          "toggle:wrap",
+          "fitText",
+          "fitBox",
+          "path"
+        ],
+        "unreachable": [],
+        "paper": 264
+      },
+      "fill": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 264
+      },
+      "layers": {
+        "n": 18,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "fold:10",
+          "pick:10",
+          "lock:10",
+          "hide:10",
+          "pick:2",
+          "lock:2",
+          "hide:2",
+          "pick:3",
+          "lock:3",
+          "hide:3",
+          "pick:6",
+          "lock:6",
+          "hide:6",
+          "pick:7",
+          "lock:7",
+          "hide:7",
+          "pick:8",
+          "lock:8",
+          "hide:8",
+          "pick:4",
+          "lock:4",
+          "hide:4",
+          "pick:5",
+          "lock:5",
+          "hide:5",
+          "pick:9",
+          "lock:9",
+          "hide:9"
+        ],
+        "unreachable": [],
+        "paper": 264
+      },
+      "library": {
+        "n": 11,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "doc:1",
+          "check:1",
+          "context:1",
+          "doc:2",
+          "check:2",
+          "context:2",
+          "doc:3",
+          "check:3",
+          "context:3",
+          "doc:4",
+          "check:4",
+          "context:4",
+          "doc:5",
+          "check:5",
+          "context:5",
+          "doc:6",
+          "check:6",
+          "context:6",
+          "doc:7",
+          "check:7",
+          "context:7",
+          "doc:8",
+          "check:8",
+          "context:8",
+          "doc:9",
+          "check:9",
+          "context:9",
+          "doc:10",
+          "check:10",
+          "context:10",
+          "doc:11",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 360,
+      "height": 800,
+      "editor": {
+        "n": 19,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "spacing",
+          "stroke",
+          "fx",
+          "alpha",
+          "layers",
+          "position",
+          "actions"
+        ],
+        "unreachable": [],
+        "paper": 334
+      },
+      "font": {
+        "n": 16,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "font:4",
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 334
+      },
+      "advanced": {
+        "n": 21,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "rules"
+        ],
+        "scroll": [
+          "toggle:wrap",
+          "fitText",
+          "fitBox",
+          "path"
+        ],
+        "unreachable": [],
+        "paper": 334
+      },
+      "fill": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 334
+      },
+      "layers": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "page:4"
+        ],
+        "scroll": [
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "pick:2",
+          "lock:2",
+          "hide:2",
+          "pick:3",
+          "lock:3",
+          "hide:3",
+          "pick:6",
+          "lock:6",
+          "hide:6",
+          "pick:7",
+          "lock:7",
+          "hide:7",
+          "pick:8",
+          "lock:8",
+          "hide:8",
+          "pick:4",
+          "lock:4",
+          "hide:4",
+          "pick:5",
+          "lock:5",
+          "hide:5",
+          "pick:9",
+          "lock:9",
+          "hide:9"
+        ],
+        "unreachable": [],
+        "paper": 334
+      },
+      "library": {
+        "n": 22,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "doc:4",
+          "doc:5"
+        ],
+        "scroll": [
+          "check:4",
+          "context:4",
+          "check:5",
+          "context:5",
+          "doc:6",
+          "check:6",
+          "context:6",
+          "doc:7",
+          "check:7",
+          "context:7",
+          "doc:8",
+          "check:8",
+          "context:8",
+          "doc:9",
+          "check:9",
+          "context:9",
+          "doc:10",
+          "check:10",
+          "context:10",
+          "doc:11",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 375,
+      "height": 812,
+      "editor": {
+        "n": 19,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "spacing",
+          "stroke",
+          "fx",
+          "alpha",
+          "layers",
+          "position",
+          "actions"
+        ],
+        "unreachable": [],
+        "paper": 349
+      },
+      "font": {
+        "n": 17,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "font:4"
+        ],
+        "scroll": [
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 349
+      },
+      "advanced": {
+        "n": 21,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "rules"
+        ],
+        "scroll": [
+          "toggle:wrap",
+          "fitText",
+          "fitBox",
+          "path"
+        ],
+        "unreachable": [],
+        "paper": 349
+      },
+      "fill": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 349
+      },
+      "layers": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "page:4"
+        ],
+        "scroll": [
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "pick:2",
+          "lock:2",
+          "hide:2",
+          "pick:3",
+          "lock:3",
+          "hide:3",
+          "pick:6",
+          "lock:6",
+          "hide:6",
+          "pick:7",
+          "lock:7",
+          "hide:7",
+          "pick:8",
+          "lock:8",
+          "hide:8",
+          "pick:4",
+          "lock:4",
+          "hide:4",
+          "pick:5",
+          "lock:5",
+          "hide:5",
+          "pick:9",
+          "lock:9",
+          "hide:9"
+        ],
+        "unreachable": [],
+        "paper": 349
+      },
+      "library": {
+        "n": 22,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "doc:4",
+          "doc:5"
+        ],
+        "scroll": [
+          "check:4",
+          "context:4",
+          "check:5",
+          "context:5",
+          "doc:6",
+          "check:6",
+          "context:6",
+          "doc:7",
+          "check:7",
+          "context:7",
+          "doc:8",
+          "check:8",
+          "context:8",
+          "doc:9",
+          "check:9",
+          "context:9",
+          "doc:10",
+          "check:10",
+          "context:10",
+          "doc:11",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "editor": {
+        "n": 19,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "spacing",
+          "stroke",
+          "fx",
+          "alpha",
+          "layers",
+          "position",
+          "actions"
+        ],
+        "unreachable": [],
+        "paper": 364
+      },
+      "font": {
+        "n": 17,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 364
+      },
+      "advanced": {
+        "n": 21,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "rules"
+        ],
+        "scroll": [
+          "toggle:wrap",
+          "fitText",
+          "fitBox",
+          "path"
+        ],
+        "unreachable": [],
+        "paper": 364
+      },
+      "fill": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 364
+      },
+      "layers": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "pick:2",
+          "lock:2",
+          "hide:2",
+          "pick:3",
+          "lock:3",
+          "hide:3",
+          "pick:6",
+          "lock:6",
+          "hide:6",
+          "pick:7",
+          "lock:7",
+          "hide:7",
+          "pick:8",
+          "lock:8",
+          "hide:8",
+          "pick:4",
+          "lock:4",
+          "hide:4",
+          "pick:5",
+          "lock:5",
+          "hide:5",
+          "pick:9",
+          "lock:9",
+          "hide:9"
+        ],
+        "unreachable": [],
+        "paper": 364
+      },
+      "library": {
+        "n": 22,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "doc:4",
+          "doc:5"
+        ],
+        "scroll": [
+          "check:4",
+          "context:4",
+          "check:5",
+          "context:5",
+          "doc:6",
+          "check:6",
+          "context:6",
+          "doc:7",
+          "check:7",
+          "context:7",
+          "doc:8",
+          "check:8",
+          "context:8",
+          "doc:9",
+          "check:9",
+          "context:9",
+          "doc:10",
+          "check:10",
+          "context:10",
+          "doc:11",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 412,
+      "height": 915,
+      "editor": {
+        "n": 20,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "stroke",
+          "fx",
+          "alpha",
+          "layers",
+          "position",
+          "actions"
+        ],
+        "unreachable": [],
+        "paper": 386
+      },
+      "font": {
+        "n": 17,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 386
+      },
+      "advanced": {
+        "n": 22,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "toggle:wrap"
+        ],
+        "scroll": [
+          "fitText",
+          "fitBox",
+          "path"
+        ],
+        "unreachable": [],
+        "paper": 386
+      },
+      "fill": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 386
+      },
+      "layers": {
+        "n": 26,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "pick:3",
+          "lock:3",
+          "hide:3",
+          "pick:6",
+          "lock:6",
+          "hide:6",
+          "pick:7",
+          "lock:7",
+          "hide:7",
+          "pick:8",
+          "lock:8",
+          "hide:8",
+          "pick:4",
+          "lock:4",
+          "hide:4",
+          "pick:5",
+          "lock:5",
+          "hide:5",
+          "pick:9",
+          "lock:9",
+          "hide:9"
+        ],
+        "unreachable": [],
+        "paper": 386
+      },
+      "library": {
+        "n": 22,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "doc:4",
+          "doc:5"
+        ],
+        "scroll": [
+          "check:4",
+          "context:4",
+          "check:5",
+          "context:5",
+          "doc:6",
+          "check:6",
+          "context:6",
+          "doc:7",
+          "check:7",
+          "context:7",
+          "doc:8",
+          "check:8",
+          "context:8",
+          "doc:9",
+          "check:9",
+          "context:9",
+          "doc:10",
+          "check:10",
+          "context:10",
+          "doc:11",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 430,
+      "height": 932,
+      "editor": {
+        "n": 20,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "stroke",
+          "fx",
+          "alpha",
+          "layers",
+          "position",
+          "actions"
+        ],
+        "unreachable": [],
+        "paper": 404
+      },
+      "font": {
+        "n": 17,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 404
+      },
+      "advanced": {
+        "n": 22,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "toggle:wrap"
+        ],
+        "scroll": [
+          "fitText",
+          "fitBox",
+          "path"
+        ],
+        "unreachable": [],
+        "paper": 404
+      },
+      "fill": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 404
+      },
+      "layers": {
+        "n": 26,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9",
+          "pick:3",
+          "lock:3",
+          "hide:3",
+          "pick:6",
+          "lock:6",
+          "hide:6",
+          "pick:7",
+          "lock:7",
+          "hide:7",
+          "pick:8",
+          "lock:8",
+          "hide:8",
+          "pick:4",
+          "lock:4",
+          "hide:4",
+          "pick:5",
+          "lock:5",
+          "hide:5",
+          "pick:9",
+          "lock:9",
+          "hide:9"
+        ],
+        "unreachable": [],
+        "paper": 404
+      },
+      "library": {
+        "n": 22,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "doc:4",
+          "doc:5"
+        ],
+        "scroll": [
+          "check:4",
+          "context:4",
+          "check:5",
+          "context:5",
+          "doc:6",
+          "check:6",
+          "context:6",
+          "doc:7",
+          "check:7",
+          "context:7",
+          "doc:8",
+          "check:8",
+          "context:8",
+          "doc:9",
+          "check:9",
+          "context:9",
+          "doc:10",
+          "check:10",
+          "context:10",
+          "doc:11",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "editor": {
+        "n": 22,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "actions"
+        ],
+        "unreachable": [],
+        "paper": 742
+      },
+      "font": {
+        "n": 20,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 691
+      },
+      "advanced": {
+        "n": 23,
+        "occluded": [
+          "fitText"
+        ],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "fitText"
+        ],
+        "scroll": [
+          "fitBox",
+          "path"
+        ],
+        "unreachable": [],
+        "paper": 471
+      },
+      "fill": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 692
+      },
+      "layers": {
+        "n": 34,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "pick:6",
+          "lock:6",
+          "hide:6",
+          "pick:7",
+          "lock:7",
+          "hide:7",
+          "pick:8",
+          "lock:8",
+          "hide:8",
+          "pick:4",
+          "lock:4",
+          "hide:4",
+          "pick:5",
+          "lock:5",
+          "hide:5",
+          "pick:9",
+          "lock:9",
+          "hide:9"
+        ],
+        "unreachable": [],
+        "paper": 471
+      },
+      "library": {
+        "n": 44,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 820,
+      "height": 1180,
+      "editor": {
+        "n": 26,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 794
+      },
+      "font": {
+        "n": 20,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 794
+      },
+      "advanced": {
+        "n": 24,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "fitBox"
+        ],
+        "scroll": [
+          "path"
+        ],
+        "unreachable": [],
+        "paper": 555
+      },
+      "fill": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 794
+      },
+      "layers": {
+        "n": 37,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "pick:7",
+          "lock:7",
+          "hide:7",
+          "pick:8",
+          "lock:8",
+          "hide:8",
+          "pick:4",
+          "lock:4",
+          "hide:4",
+          "pick:5",
+          "lock:5",
+          "hide:5",
+          "pick:9",
+          "lock:9",
+          "hide:9"
+        ],
+        "unreachable": [],
+        "paper": 555
+      },
+      "library": {
+        "n": 44,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "editor": {
+        "n": 58,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "close:2"
+        ],
+        "unreachable": [],
+        "paper": 584
+      },
+      "font": {
+        "n": 40,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "font:3"
+        ],
+        "scroll": [
+          "close:2",
+          "font:4",
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "unreachable": [],
+        "paper": 572
+      },
+      "advanced": {
+        "n": 49,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "close:2"
+        ],
+        "unreachable": [],
+        "paper": 572
+      },
+      "fill": {
+        "n": 47,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "close:2"
+        ],
+        "unreachable": [],
+        "paper": 572
+      },
+      "layers": {
+        "n": 98,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "close:2",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 264
+      },
+      "library": {
+        "n": 37,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "doc:6",
+          "check:6",
+          "context:6",
+          "doc:7",
+          "check:7",
+          "context:7",
+          "doc:8",
+          "check:8",
+          "context:8",
+          "doc:9",
+          "check:9",
+          "context:9",
+          "doc:10",
+          "check:10",
+          "context:10",
+          "doc:11",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    },
+    {
+      "width": 844,
+      "height": 390,
+      "editor": {
+        "n": 19,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 239
+      },
+      "font": {
+        "n": 20,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "font:0",
+          "font:1",
+          "font:2",
+          "font:3",
+          "font:4",
+          "font:5",
+          "font:6",
+          "font:7"
+        ],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 102
+      },
+      "advanced": {
+        "n": 18,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "Регистр"
+        ],
+        "scroll": [
+          "lists",
+          "underline",
+          "rules",
+          "toggle:wrap",
+          "fitText",
+          "fitBox",
+          "path"
+        ],
+        "unreachable": [],
+        "paper": 102
+      },
+      "fill": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "toggle:gradient"
+        ],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 102
+      },
+      "layers": {
+        "n": 22,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "pages",
+          "addpage",
+          "fold:10",
+          "pick:10",
+          "lock:10",
+          "hide:10",
+          "pick:2",
+          "lock:2",
+          "hide:2",
+          "pick:3",
+          "lock:3",
+          "hide:3",
+          "pick:6",
+          "lock:6",
+          "hide:6",
+          "pick:7",
+          "lock:7",
+          "hide:7",
+          "pick:8",
+          "lock:8",
+          "hide:8",
+          "pick:4",
+          "lock:4",
+          "hide:4",
+          "pick:5",
+          "lock:5",
+          "hide:5",
+          "pick:9",
+          "lock:9",
+          "hide:9"
+        ],
+        "unreachable": [],
+        "paper": 102
+      },
+      "library": {
+        "n": 23,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "doc:5",
+          "check:5",
+          "context:5",
+          "doc:6",
+          "check:6",
+          "context:6",
+          "doc:7",
+          "check:7",
+          "context:7",
+          "doc:8",
+          "check:8",
+          "context:8",
+          "doc:9",
+          "check:9",
+          "context:9",
+          "doc:10",
+          "check:10",
+          "context:10",
+          "doc:11",
+          "check:11",
+          "context:11"
+        ],
+        "unreachable": [],
+        "paper": 0
+      }
+    }
+  ],
+  "errors": [],
+  "scenarios": [
+    "number apply",
+    "number cancel",
+    "number Escape",
+    "range, font and undo",
+    "IME viewport, final command, keyboard",
+    "focus return and modal boundary",
+    "font search and keyboard",
+    "drag resize undo redo and background Delete",
+    "lock ancestor and group",
+    "document and library scale",
+    "long layer tree"
+  ],
+  "html": "3fbdd4295dc5539d44456e741d9440329bd4cf90362a3e696adc8de450336df1",
+  "version": "156.0.8078.4",
+  "zoomProxy": [
+    {
+      "factor": 1,
+      "result": {
+        "n": 97,
+        "occluded": [],
+        "clipped": [
+          "pick:8",
+          "pick:4"
+        ],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "page:3",
+          "page:4",
+          "page:5",
+          "page:6",
+          "page:7",
+          "page:8",
+          "page:9"
+        ],
+        "unreachable": [],
+        "paper": 730
+      }
+    },
+    {
+      "factor": 1.25,
+      "result": {
+        "n": 59,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "fx"
+        ],
+        "scroll": [],
+        "unreachable": [],
+        "paper": 550
+      }
+    },
+    {
+      "factor": 1.5,
+      "result": {
+        "n": 55,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [
+          "fill",
+          "Наложение"
+        ],
+        "scroll": [
+          "doc:2",
+          "close:2",
+          "stroke",
+          "fx"
+        ],
+        "unreachable": [],
+        "paper": 430
+      }
+    },
+    {
+      "factor": 2,
+      "result": {
+        "n": 17,
+        "occluded": [],
+        "clipped": [],
+        "small": [],
+        "outside": [],
+        "scroll": [
+          "position",
+          "actions"
+        ],
+        "unreachable": [],
+        "paper": 296
+      }
+    }
+  ]
+}

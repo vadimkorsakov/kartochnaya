@@ -277,3 +277,124 @@
   html body #mobilePropertyUI .mp-sheet .mp-body .mp-ratio[data-mp-action=aspect] { font-size:0 !important; }
   html body #mobilePropertyUI .mp-sheet .mp-body .mp-ratio[data-mp-action=aspect]::before { margin:auto; }
 }
+@media (max-width:760px) {
+  html body #homeScreen #homeWorkspacePane .project-hub-top,
+  html body #homeScreen #homeWorkspacePane .home-pane-heading { display:none !important; }
+  html body #homeScreen[data-d4m-projects-grid="1"] #homeWorkspacePane .project-hub-top { display:block !important; }
+  html body #homeScreen[data-d4m-projects-grid="1"] #homeWorkspacePane .home-pane-heading { display:flex !important; }
+  html body #homeScreen #homeWorkspacePane .project-hub-heading { margin:0 0 8px !important; }
+  html body #homeScreen .project-hub-title { width:100%; min-width:0; }
+  html body #homeScreen .project-hub-title-row { flex-wrap:nowrap; gap:4px !important; }
+  html body #homeScreen #activeProjectName { flex:1; min-width:0; font-size:18px !important; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  html body #homeScreen :is(.project-icon-action,.d4m-all-projects-btn) {
+    display:inline-flex !important; justify-content:center; align-items:center;
+    width:40px !important; min-width:40px !important; height:42px !important; padding:0;
+    background:none; border:none; font-size:0; color:var(--d4-ink-2);
+  }
+  html body #homeScreen .r1-back { height:42px; background:none; border:0; color:var(--d4-accent-ink); font-size:13px; font-weight:700; }
+  html body #homeScreen #createProjectBtn { border-radius:9px !important; min-height:42px !important; display:flex; align-items:center; gap:4px; }
+  html body #homeScreen .project-chooser .project-choice { border:none !important; padding:0 !important; background:var(--d4-surface) !important; box-shadow:none !important; border-radius:12px !important; overflow:hidden; }
+  html body #homeScreen .project-chooser .project-choice.active { box-shadow:inset 0 0 0 2px var(--d4-accent) !important; }
+  html body #homeScreen .project-chooser .project-choice .project-choice-cover { border:0 !important; height:104px !important; margin:0 !important; border-radius:10px 10px 0 0 !important; }
+  html body #homeScreen .project-chooser .project-choice .project-choice-name { padding:8px 10px !important; min-height:40px; white-space:normal !important; overflow-wrap:anywhere; }
+  html body #homeScreen .project-chooser .project-initial { background:var(--d4-accent-soft) !important; color:var(--d4-accent-ink) !important; }
+  html body #homeScreen #libraryDialog .project-tabs { display:flex; border-radius:10px !important; padding:3px !important; }
+  html body #homeScreen #libraryDialog .project-tabs .tab { flex:1; height:40px !important; font-size:13px !important; border-radius:8px !important; }
+  html body #homeScreen #libraryDialog .project-tabs .tab.active { color:var(--d4-accent-ink) !important; }
+  html body #homeScreen #libraryViewControls { margin-left:auto; }
+  html body #homeScreen #libraryViewControls button { min-width:40px; height:40px; }
+  html body #homeScreen .project-grid .project-card { border:0 !important; padding:0 !important; overflow:hidden; border-radius:12px !important; }
+  html body #homeScreen .project-grid .project-thumb { border-radius:0 !important; margin:0 !important; padding:8px !important; }
+  html body #homeScreen .project-grid .project-title { margin:8px 10px 0 !important; font-size:14px !important; overflow-wrap:anywhere; }
+  html body #homeScreen .project-grid .project-meta { margin:4px 10px !important; font-size:12px !important; }
+  html body #homeScreen .project-grid .project-meta div:first-child { display:none; }
+  html body #homeScreen .project-grid .project-controls { display:flex; justify-content:flex-start; margin:0 6px 6px; gap:0 !important; }
+  html body #homeScreen .project-grid .project-controls .card-action {
+    width:40px !important; height:40px !important; background:none !important; padding:0 !important;
+    display:inline-flex; justify-content:center; align-items:center;
+  }
+  html body #homeScreen .project-controls .card-action[data-symbol] svg { display:none; }
+  html body #homeScreen .project-controls .card-action.danger { margin-left:auto; }
+  html body #homeScreen .project-grid .resource-folder-card .resource-folder-preview { background:var(--d4-surface-2); border:0; }
+  html body #homeScreen .project-grid .resource-folder-card .resource-folder-footer { padding:6px; }
+  html body #homeScreen .project-grid .resource-folder-card svg { max-width:32px; max-height:32px; }
+  html body #homeScreen .project-grid select { background:var(--d4-surface-2); color:var(--d4-ink); border:0; height:40px; }
+  html body #homeScreen .home-create-canvas { width:48px !important; height:48px !important; border-radius:12px !important; }
+  html body #homeScreen #homeEditorBtn { background:var(--d4-accent-soft) !important; color:var(--d4-accent-ink) !important; border-radius:9px !important; font-size:13px !important; min-height:40px !important; }
+  html body #homeScreen .brand-mark { font-size:0; border-radius:8px !important; }
+  html body #homeScreen .home-nav-item { font-size:11px !important; }
+  @media(max-width:350px) { html body #homeScreen .home-nav-item { font-size:10px !important; } }
+
+  html body #homeScreen #fontDialog > p,html body #homeScreen #fontDialog .home-pane-heading p { display:none; }
+  html body #homeScreen #fontDialog #uploadFontBtn {
+    display:inline-flex; flex-direction:row; width:calc(100% - 104px); height:48px; min-height:0;
+    padding:0 10px !important; margin:0; gap:8px; border:0 !important; border-radius:9px !important;
+    background:var(--d4-accent) !important; color:var(--d4-accent-fg) !important;
+  }
+  html body #homeScreen #fontDialog .font-drop-plus { width:20px; height:20px; font-size:0; background:none; color:inherit; }
+  html body #homeScreen #fontDialog #uploadFontBtn small { display:none; }
+  html body #homeScreen #fontDialog .r1-font-folder { width:96px; height:48px; border:0; display:inline-flex; gap:6px; align-items:center; justify-content:center; margin-left:8px; color:var(--d4-ink); background:var(--d4-surface); border-radius:9px; font-size:13px; }
+  html body #homeScreen #fontDialog .r1-font-search { display:block; font-size:0; margin:8px 0 12px; }
+  html body #homeScreen #fontDialog #fontCatalogSearch { display:block; width:100%; height:44px; margin:0; font-size:14px; }
+  html body #homeScreen #fontDialog .font-management { margin:0; }
+  html body #homeScreen #fontDialog .font-management summary { padding:10px 0; font-size:14px; color:var(--d4-accent-ink); }
+  html body #homeScreen #fontDialog .font-list { gap:0; border-radius:12px; overflow:hidden; }
+  html body #homeScreen #fontDialog .font-list > * { border-radius:0 !important; border:0 !important; border-bottom:1px solid var(--d4-border) !important; margin:0; }
+  html body #homeScreen #fontDialog .font-list summary { font-size:15px; }
+  html body #homeScreen #fontDialog .font-attach-fields { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  html body #homeScreen #fontDialog .font-attach-fields label { min-width:0; }
+  html body #homeScreen #fontDialog .font-attach-fields :is(input,select) { width:100%; min-width:0; }
+  html body #homeScreen #homeDataPane .home-pane-heading { display:flex; flex-direction:column !important; align-items:stretch !important; gap:10px !important; }
+  html body #homeScreen #homeDataPane .home-pane-heading p { margin:6px 0; font-size:14px; color:var(--d4-ink-2); line-height:1.45; }
+  html body #homeScreen #homeDataPane .home-pane-heading button { background:var(--d4-accent) !important; color:var(--d4-accent-fg) !important; border:0 !important; border-radius:9px; min-height:46px; }
+  html body #homeScreen #homeDataPane .home-data-grid > * { border:0 !important; padding:14px !important; border-radius:12px !important; }
+  html body #homeScreen #homeDataPane .home-data-grid svg { color:var(--d4-accent-ink); }
+  html body #homeScreen #homeDataPane .home-data-grid :is(small,span) { white-space:normal; }
+  html body #homeScreen :is(#homeExportPane,#homeSettingsPane) .home-transfer-grid { display:grid; grid-template-columns:1fr; gap:10px; }
+  html body #homeScreen :is(#homeExportPane,#homeSettingsPane) .home-tool-card { border:0 !important; padding:14px !important; border-radius:12px !important; min-width:0; }
+  html body #homeScreen #homeExportPane .home-transfer-target { border:0 !important; padding:12px !important; border-radius:12px !important; }
+  html body #homeScreen #homeExportPane .home-tool-card h2 { font-size:15px !important; }
+  html body #homeScreen #homeExportPane .home-tool-card p { margin:4px 0 10px; line-height:1.45; }
+  html body #homeScreen #homeExportPane .home-shortcuts { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)); width:100% !important; gap:6px !important; }
+  html body #homeScreen #homeExportPane .home-shortcuts button { font-size:12px !important; min-height:44px; display:flex; align-items:center; justify-content:center; gap:6px; white-space:normal; padding:6px 4px; border:none !important; }
+  html body #homeScreen #homeExportPane .home-shortcuts button:nth-child(3) { grid-column:1/-1; }
+  html body #homeScreen #homeExportPane .home-shortcuts button:not(:disabled) { color:var(--d4-accent-ink) !important; background:var(--d4-accent-soft) !important; }
+  html body #homeScreen #homeSettingsContent fieldset label { display:flex; align-items:center; gap:8px; font-size:14px; min-height:40px; }
+  html body #homeScreen #homeSettingsContent fieldset small { margin:0 0 6px 26px; display:block; color:var(--d4-ink-2); }
+  html body #homeScreen #homeSettingsContent fieldset input { width:18px; height:18px; }
+  html body #homeScreen #homeSettingsContent .d4m-lab-card button { min-height:42px; }
+  html body #homeScreen #homeSettingsContent .d4m-lab-card button[aria-pressed=true] { color:var(--d4-accent-ink) !important; background:var(--d4-accent-soft) !important; }
+  html body #homeScreen #homeSettingsContent .d4m-lab-card button[aria-pressed=true]::after { content:'check'; font:18px Symbols; margin-left:auto; }
+  html body .backup-dialog :is(.backup-tabs,.backup-content,.backup-actions) { color:var(--d4-ink); background:var(--d4-surface); }
+  html body .backup-dialog .backup-tabs button[aria-selected=true] { background:var(--d4-accent-soft) !important; color:var(--d4-accent-ink) !important; }
+}
+@media (max-width:760px) {
+  html body #homeScreen .brand-mark { font-size:0 !important; display:grid; place-items:center; }
+  html body #homeScreen[data-d4m-projects-grid="1"] #projectChooser .project-choice { width:100% !important; padding:0 !important; }
+  html body #homeScreen #projectChooser .project-choice .project-choice-cover { border:0 !important; box-shadow:none !important; width:100% !important; padding:0 !important; }
+  html body #homeScreen #projectChooser .project-choice.active { box-shadow:none !important; }
+  html body #homeScreen #projectChooser .project-choice.active .project-choice-name { color:var(--d4-accent-ink) !important; }
+  html body #homeScreen #projectChooser .project-choice.active .project-choice-name::after { content:'check'; font:18px Symbols; float:right; }
+  html body #homeScreen #homeDataPane .home-data-grid :is([class*=icon],svg) { color:var(--d4-accent-ink) !important; background:var(--d4-accent-soft) !important; }
+  html body #homeScreen #homeDataPane .home-data-grid svg { background:none !important; stroke:currentColor !important; }
+  html body #homeScreen #homeSettingsContent .d4m-lab-card button[aria-pressed=true]::after { margin-left:4px; }
+  html body #homeScreen #homeSettingsContent .d4m-lab-card button.d4m-lab-swatch[aria-pressed=true]::after { margin-left:auto; }
+  html body #homeScreen #homeSettingsContent .d4m-lab-card { order:-1; }
+  html body #homeScreen .project-grid .project-card .project-controls { margin-top:0 !important; }
+  html body #homeScreen .project-grid .project-card .project-meta { min-height:0 !important; }
+  html body #homeScreen .project-grid .project-card .project-title { min-height:0 !important; }
+}
+@media (max-width:760px) {
+  html body dialog.backup-dialog[open] { background:var(--d4-surface) !important; color:var(--d4-ink) !important; border:1px solid var(--d4-border); border-radius:16px; }
+  html body dialog.backup-dialog :is(.backup-header,.backup-tabs,.backup-content,.backup-actions,.backup-status) { background:var(--d4-surface) !important; color:var(--d4-ink) !important; border-color:var(--d4-border) !important; }
+  html body dialog.backup-dialog button:not(.btn-primary,.danger,[aria-selected=true]) { background:var(--d4-surface-2) !important; color:var(--d4-ink) !important; border:none !important; border-radius:8px; }
+  html body dialog.backup-dialog button.btn-primary { background:var(--d4-accent) !important; color:var(--d4-accent-fg) !important; border:0 !important; }
+  html body dialog.backup-dialog .backup-tabs button[aria-selected=true] { border:0; color:var(--d4-accent-ink) !important; background:var(--d4-accent-soft) !important; }
+  html body dialog.backup-dialog :is(input[type=checkbox],input[type=radio]) { accent-color:var(--d4-accent); }
+  html body dialog.backup-dialog .home-data-footnote { color:var(--d4-ink-2); }
+  html body #homeScreen #homeDataPane #zipStorage .home-data-icon { color:var(--d4-accent-ink) !important; background:var(--d4-accent-soft) !important; }
+  html body #homeScreen #homeDataPane #zipStorage .storage-arrow { color:var(--d4-ink-2) !important; }
+  html body #homeScreen #homeDataPane #zipStorage .storage-description { color:var(--d4-ink-2) !important; }
+  html body #homeScreen .project-chooser .project-choice.active { border:0 !important; }
+  html body #homeScreen #projectChooser .project-choice.active .project-choice-cover { outline:none !important; }
+}

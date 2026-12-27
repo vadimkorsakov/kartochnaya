@@ -33,3 +33,7 @@
 ## R1 · D — унифицировать текст и вторичные инструменты
 
 Кадры rich, rich-menu, keyboard, text, history, format, color, spacing, position, geometry, effects, more-text. Android UA Chromium, высота 490 px для имитации уменьшенной области. Контрастный фон исходного поля сохранён. Размеры кнопок увеличены в пределах доступного места. Проверка IME и регрессии в F. Далее E — Главная.
+
+## R1 · E — разделить проекты и обновить разделы Главной
+
+Внутри проекта одна строка с возвратом и действиями. Обложки на уровне проектов. Кадры home, projects, list, cards, resources, fonts, fonts-empty, transfer, transfer-doc, backups, backup-create, backup-restore, backup-preflight, settings. Пустая и заполненная библиотека, выбранный документ и локальный ZIP. Далее F — стресс-сценарии, проверка и публикация.

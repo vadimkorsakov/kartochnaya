@@ -163,5 +163,40 @@
       if(node.textContent.includes('вдоль границ')) clean(node,'polyline');
     }
   });
+  clean($('#createProjectBtn'),'add');
+  clean($('#homeEditorBtn'),'open_in_new');
+  icon($('.brand-mark'),'dashboard');
+  $('#fontCatalogSearch').placeholder = 'Семейство или начертание';
+  const search = $('#fontCatalogSearch').parentElement;
+  search.classList.add('r1-font-search');
+  $('#uploadFontBtn').after(search);
+  $('#uploadFontBtn strong').textContent = 'Добавить шрифт';
+  icon($('.font-drop-plus'),'upload');
+  $('#uploadFontBtn small').textContent = 'TTF, OTF, WOFF, WOFF2';
+  const folder = button('Папка','folder_open');
+  folder.className = 'r1-font-folder';
+  folder.onclick = () => $('#uploadFontBtn').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));
+  $('#uploadFontBtn').after(folder);
+  const transfer = $('#homeExportPane');
+  const formats = {homeNativeTitle:'Исходник · .kartodoc', homeFigmaTitle:'Figma · .kartofx', homeJsonTitle:'JSON',homeZipTitle:'ZIP'};
+  for(const [id,title] of Object.entries(formats)) $('#'+id).textContent=title;
+  for (const action of transfer.querySelectorAll('.home-shortcuts button')) {
+    icon(action,action.id.includes('Import')?'upload':'download');
+  }
+  $('#homeDataPane .home-pane-heading p').textContent = 'Проекты, документы, изображения и шрифты в ZIP-архиве.';
+  const grid = $('#projectGrid');
+  observe(grid, () => {
+    for(const node of grid.querySelectorAll('.card-action')) {
+      const key = node.dataset.projectact;
+      const glyph = {card:'add',duplicate:'content_copy',delete:'delete'}[key];
+      if(glyph) icon(node,glyph);
+    }
+    for(const node of grid.querySelectorAll('.project-title')) node.setAttribute('aria-label',node.textContent);
+  });
+  const settings = $('#homeSettingsContent');
+  observe(settings, () => {
+    const lab = $('#d4mLabCard');
+    if(lab && settings.lastElementChild!==lab) settings.append(lab);
+  },{childList:true});
   // Other adapters
 })();

@@ -184,10 +184,11 @@
 
     const home = document.getElementById('homeScreen');
     const shortcuts = document.querySelector('#homeWorkspacePane .home-shortcuts');
-    if (home && shortcuts && !shortcuts.querySelector('.d4m-all-projects-btn')) {
+    if (home && shortcuts && !document.querySelector('.d4m-all-projects-btn')) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'd4m-all-projects-btn';
+      btn.dataset.symbol = 'arrow_back';
       btn.textContent = 'Все проекты';
       btn.setAttribute('aria-pressed', 'false');
       btn.onclick = () => {
@@ -197,7 +198,14 @@
         btn.setAttribute('aria-pressed', String(next === '1'));
         btn.textContent = next === '1' ? '← К проекту' : 'Все проекты';
       };
-      shortcuts.prepend(btn);
+      btn.setAttribute('aria-label','Все проекты');
+      document.querySelector('.project-hub-title-row').prepend(btn);
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'r1-back';
+      back.textContent = 'К проекту';
+      back.onclick = () => btn.click();
+      shortcuts.prepend(back);
     }
 
     const chooser = document.getElementById('projectChooser');
@@ -205,14 +213,14 @@
     const enhanceProjectCovers = () => {
       if (!chooser) return;
       const cards = chooser.querySelectorAll('.project-choice');
-      const docCards = grid ? grid.querySelectorAll('[data-docid]').length : 0;
+
       cards.forEach(card => {
         if (card.dataset.d4mBound !== '1') {
           card.dataset.d4mBound = '1';
           card.addEventListener('click', () => {
             if (home && home.dataset.d4mProjectsGrid === '1') {
               home.dataset.d4mProjectsGrid = '0';
-              const toggle = shortcuts?.querySelector('.d4m-all-projects-btn');
+              const toggle = document.querySelector('.d4m-all-projects-btn');
               if (toggle) {
                 toggle.classList.remove('active');
                 toggle.setAttribute('aria-pressed', 'false');
@@ -221,17 +229,8 @@
             }
           });
         }
-        // Attach clean meta row for "All Projects" 2-column grid mode
-        if (!card.querySelector('.d4m-proj-meta')) {
-          const meta = document.createElement('div');
-          meta.className = 'd4m-proj-meta';
-          meta.innerHTML = `<span>Локально</span><span>${card.classList.contains('active') && docCards ? docCards + ' мак.' : 'Проект'}</span>`;
-          card.appendChild(meta);
-        } else if (card.classList.contains('active') && docCards) {
-          card.querySelector('.d4m-proj-meta span:last-child').textContent = docCards + ' мак.';
-        }
         // Auto-apply first document thumbnail as visual cover for active project if only initial letter shown
-        if (card.classList.contains('active')) {
+        if (card.classList.contains('active') && grid?.querySelector('[data-docid]')) {
           const cover = card.querySelector('.project-choice-cover');
           if (cover && cover.querySelector('.project-initial') && !cover.querySelector('.d4m-auto-cover')) {
             const thumbCanvas = grid?.querySelector('.project-thumb canvas');
@@ -260,7 +259,7 @@
     setTimeout(enhanceProjectCovers, 250);
   }
 
-  // --- Lab controls strictly in Settings + Document Tabs Menu (zero clutter on editor bar!) ---
+  // --- Lab controls in Settings ---
   function syncLabControls() {
     const theme = root.dataset.d4Theme || 'auto';
     const accent = root.dataset.d4Accent || 'indigo';
@@ -354,8 +353,8 @@
     card.className = 'home-tool-card d4m-lab-card';
     card.id = 'd4mLabCard';
     card.innerHTML = `
-      <h2>Лаборатория DESIGN-4M</h2>
-      <p>Настройки исследовательского прототипа. Все данные изолированы в <code>design4m_lab_v1</code>.</p>
+      <h2>Оформление</h2>
+      <p>Тема и акцент интерфейса</p>
       <div class="d4m-lab-themes" role="group" aria-label="Тема интерфейса">
         <button type="button" data-d4m-theme="auto">Система</button>
         <button type="button" data-d4m-theme="light">Светлая</button>
@@ -366,7 +365,7 @@
       </div>
       <div class="d4m-lab-actions">
         <button type="button" class="d4m-lab-primary" data-d4m-skin-toggle>Оформление: DESIGN-4M-R1</button>
-        <button type="button" data-d4m-load-stress>Импорт стресс-теста (105 слоёв, 4 уровня)</button>
+        <button type="button" data-d4m-load-stress>Демо · 105 слоёв</button>
       </div>
     `;
     card.addEventListener('click', ev => {

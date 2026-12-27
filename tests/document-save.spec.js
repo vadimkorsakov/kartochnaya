@@ -772,3 +772,155 @@ test('emergency action disappears after the failed document saves normally', asy
   await addShape(page); await saved(page);
   await expect(page.locator('#emergencyExportBtn')).toBeHidden();
 });
+
+async function unloadBlocked(page) {
+  return page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+}
+
+test('UX-002 abort after request success protects dormant tabs, export and retry', async ({ page }) => {
+  await observe(page);
+  await openHome(page);
+  await createDocument(page, 'Protected');
+  await saved(page);
+  const x = await exportedDocument(page);
+  await home(page);
+  await createDocument(page, 'Unaffected');
+  await saved(page);
+  const y = await exportedDocument(page);
+  await page.locator(`[data-tab-id="${x.id}"]`).click();
+  await page.evaluate(() => { saveAudit.fail = true; });
+  await addShape(page);
+  await expect(page.locator('#saveStatus')).toContainText('Ошибка сохранения');
+  expect((await audit(page)).aborts.some(tx => tx.stores.includes('docs'))).toBe(true);
+  expect((await records(page, 'docs')).find(d => d.id === x.id)).toEqual(x);
+  expect(await unloadBlocked(page)).toBe(true);
+  await home(page);
+  expect(await unloadBlocked(page)).toBe(true);
+  await page.locator(`[data-tab-id="${y.id}"]`).click();
+  await saved(page);
+  expect(await unloadBlocked(page)).toBe(true);
+  await expect(page.locator('#retryLocalSave')).toBeHidden();
+  await page.locator(`[data-tab-id="${x.id}"]`).click();
+  const copy = await emergencyCopy(page);
+  const latest = copy.documents.find(d => d.id === x.id);
+  expect(latest.elements).toHaveLength(1);
+  await page.evaluate(() => { saveAudit.fail = false; });
+  await page.locator('#retryLocalSave').click();
+  await saved(page);
+  expect(await unloadBlocked(page)).toBe(false);
+  await expect(page.locator('#emergencyExportBtn')).toBeHidden();
+  await page.reload();
+  const docs = await records(page, 'docs');
+  expect(docs.find(d => d.id === x.id)).toEqual(latest);
+  expect(docs.find(d => d.id === y.id)).toEqual(y);
+});
+
+for (const event of ['visibilitychange', 'pagehide']) {
+  test(`UX-002 ${event} starts a debounced write early and pending protects exit`, async ({ page }) => {
+    await observe(page);
+    await openHome(page);
+    await createDocument(page, event);
+    await saved(page);
+    await reset(page);
+    await page.locator('#dockShapes').click();
+    const writes = await page.locator('[data-tray-shape="basic0"]').evaluate((button, event) => {
+      saveAudit.hold = true;
+      button.click();
+      if (event === 'visibilitychange') {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event(event));
+        delete document.hidden;
+      } else window.dispatchEvent(new Event(event));
+      return saveAudit.operations.filter(op => op.store === 'docs' && op.method === 'put').length;
+    }, event);
+    expect(writes).toBe(1);
+    await expect.poll(() => page.evaluate(() => saveAudit.releases.length)).toBe(1);
+    expect(await unloadBlocked(page)).toBe(true);
+    await release(page);
+    await saved(page);
+    expect(await unloadBlocked(page)).toBe(false);
+    expect(docWrites(await audit(page))).toBe(1);
+    expect((await records(page, 'docs')).find(d => d.title === event).elements).toHaveLength(1);
+  });
+}
+
+test('UX-011 phone shows local confirmation, quota error and reachable retry', async ({ page }) => {
+  await openHome(page);
+  await createDocument(page, 'Quota');
+  await saved(page);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'docs') throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+    window.restoreSave = () => { IDBObjectStore.prototype.put = put; };
+  });
+  await addShape(page);
+  await expect(page.locator('#saveStatus')).toContainText('Ошибка сохранения');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(page.locator('#mobileSaveStatus')).toContainText('Ошибка');
+  expect(await unloadBlocked(page)).toBe(true);
+  await expect(page.locator('#emergencyExportBtn')).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => restoreSave());
+  await page.locator('#retryLocalSave').click();
+  await saved(page);
+  await expect(page.locator('#mobileSaveStatus')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('#mobileSaveStatus')).toContainText(/На устройстве · \d\d:\d\d/);
+  expect(await unloadBlocked(page)).toBe(false);
+});
+
+test('UX-002 request error then Undo exports the working copy behind the preview', async ({ page }) => {
+  await openHome(page);
+  await createDocument(page, 'Preview');
+  await saved(page);
+  const x = await exportedDocument(page);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      // Existing key generates a genuine asynchronous ConstraintError.
+      return this.name === 'docs' ? this.add(...args) : put.apply(this, args);
+    };
+    window.restoreSave = () => { IDBObjectStore.prototype.put = put; };
+  });
+  await addShape(page);
+  await expect(page.locator('#saveStatus')).toContainText('Ошибка сохранения');
+  await page.locator('#undoBtn').click();
+  await expect(page.locator('#saveStatus')).toContainText('предпросмотр');
+  const copy = await emergencyCopy(page);
+  const working = copy.documents.find(d => d.id === x.id);
+  expect(working.elements).toHaveLength(1);
+  expect((await records(page, 'docs')).find(d => d.id === x.id)).toEqual(x);
+  expect(await unloadBlocked(page)).toBe(true);
+  await page.evaluate(() => restoreSave());
+  await page.locator('#retryLocalSave').click();
+  await saved(page);
+  expect((await records(page, 'docs')).find(d => d.id === x.id).elements).toEqual(working.elements);
+  await page.locator('#undoBtn').click();
+  await expect(page.locator('#saveStatus')).toContainText('предпросмотр');
+  expect(await unloadBlocked(page)).toBe(false);
+});
+
+test('UX-002 unfinished text composition protects exit without committing the field', async ({ page }) => {
+  await openHome(page, '/?experimentalTextWysiwyg=0');
+  await createDocument(page, 'Input');
+  await createText(page, 'Confirmed');
+  await saved(page);
+  const x = await exportedDocument(page);
+  const point = await canvasPoint(page, 65, 60);
+  await page.mouse.dblclick(point.x, point.y);
+  const editor = page.locator('#inlineText');
+  await expect(editor).toBeFocused();
+  await editor.evaluate(input => {
+    input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    input.value = 'Draft';
+  });
+  expect(await unloadBlocked(page)).toBe(true);
+  await expect(editor).toHaveValue('Draft');
+  expect((await records(page, 'docs')).find(d => d.id === x.id)).toEqual(x);
+  await editor.evaluate(input => {
+    input.value = 'Confirmed';
+    input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+  });
+  expect(await unloadBlocked(page)).toBe(false);
+});

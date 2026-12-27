@@ -300,3 +300,23 @@ test('C6: a quota error leaves the edit live, the prior snapshot committed and a
   assert.equal(await h.api.flushSave(),true);
   assert.deepEqual(await h.read(),B);
 });
+
+test('UX-002 a delayed save cannot persist a pointer preview that is subsequently cancelled', async () => {
+  const h = await harness();
+  await h.api.flushSave();
+  let tick;
+  h.ctx.setTimeout = callback => { tick = callback; return 1; };
+  h.ctx.clearTimeout = () => { tick = null; };
+  h.app.doc = structuredClone(B);
+  h.api.saveSoon();
+  h.app.drag = { type: 'move' };
+  h.app.doc.text = 'transient pointer preview';
+  await tick();
+  assert.equal(h.calls.length, 1);
+  assert.deepEqual(await h.read(), A);
+  h.app.doc.text = B.text;
+  h.app.drag = null;
+  await tick();
+  assert.deepEqual(await h.read(), B);
+  assert.equal(h.calls.length, 2);
+});

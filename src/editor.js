@@ -1014,7 +1014,10 @@ function endHistoryPreview(){
 }
 function historyGo(index,restorePreview=false){if(blockMobileRichTextAction())return;mobileTextPaint.cancel();closeListStylePanel();closeUnderlinePanel();inkCancel();if(app.editingId)closeInlineText();if(app.penDraft){toast('Сначала завершите работу пером');return}if(!Number.isInteger(index)||index<0||index>=app.history.length||index===app.historyIndex)return;const {activeSlideIndex:oldSlide,width:oldWidth,height:oldHeight}=app.doc;
  const preview=app.historyPreviewOriginal;
- const working=index===0&&app.history.length>1 ? {index:app.historyIndex,value:snapshot()} : false;
+ if(index===0&&app.saveTimer&&!hasPointerPreview())void flushSave();
+ // Preview replaces the live model. Preserve the exact working bytes, including
+ // optional fields not represented by history, for unload and emergency recovery.
+ const working=index===0&&app.history.length>1 ? {index:app.historyIndex,value:snapshot(),key:JSON.stringify(app.doc)} : false;
  const owner=mobileTextPanelOwner;
  const followLayerPanel=['format','paint','spacing','position','effects'].includes(mobileV36State.tool)&&owner?.doc===app.doc&&
   owner.element===active()&&!owner.session;
@@ -1030,7 +1033,7 @@ function historyGo(index,restorePreview=false){if(blockMobileRichTextAction())re
   if(mobileV36State.tool==='position')mobileV36SyncPositionControls();
   if(mobileV36State.tool==='effects')mobileV36RefreshEffectHistory();
  }
- paint();renderSlideStrip();app.historyPreviewOriginal=working;if(app.historyPreviewOriginal){clearTimeout(app.saveTimer);app.saveTimer=null;$('#saveStatus').textContent='Исходное состояние · предпросмотр';}else saveSoon()}
+ paint();renderSlideStrip();app.historyPreviewOriginal=working;if(app.historyPreviewOriginal){clearTimeout(app.saveTimer);app.saveTimer=null;refreshSaveStatus()}else saveSoon()}
 function undo(dir){if(app.mobileRichText){app.mobileRichText.view.travel(dir);return}mobileTextPaint.cancel();closeListStylePanel();cancelUnderlineGesture();mobileTextFinishGesture();if(app.wysiwyg){app.wysiwyg.travel(dir);return}if(app.inlineSession?.formatted){inlineHistoryGo(dir);return}if(app.editingId)closeInlineText();if(app.penDraft){penDraftHistory(dir);return}historyGo(app.historyIndex+dir)}
 function renderHistoryList(){const root=$('#historyEntries');if(!root)return;root.innerHTML=(app.history||[]).map((_,i)=>`<button type="button" class="history-entry ${i===app.historyIndex?'active':''}" data-history-index="${i}" ${i===app.historyIndex?'aria-current="step"':''}><span class="history-step">${i===0?'●':i}</span><span>${html(app.historyNames?.[i]||'Изменение макета')}</span></button>`).join('');const current=root.querySelector('.history-entry.active');if(current&&!$('#historyPopover').classList.contains('hidden'))current.scrollIntoView({block:'nearest'})}
 function updateHistoryButtons(){if(app.inlineSession?.formatted){$('#undoBtn').disabled=app.inlineSession.index===0;$('#redoBtn').disabled=app.inlineSession.index===app.inlineSession.states.length-1;return}const draft=app.penDraft;$('#undoBtn').disabled=draft?!draft.undoStack?.length:app.historyIndex===0;$('#redoBtn').disabled=draft?!draft.redoStack?.length:app.historyIndex===app.history.length-1;renderHistoryList()}
@@ -1052,25 +1055,61 @@ function stopDocumentWrites(state){
  state.pending=null;
 }
 function saveState(id){if(!documentSaves.has(id))documentSaves.set(id,{revision:0,sequence:0,confirmed:0,generation:0,controller:null,pending:null,saved:null,error:null});return documentSaves.get(id)}
+function hasLocalChanges(state,doc){
+ return !!state.pending||state.saved!==JSON.stringify(mobileTextGesture?mobileTextConfirmedDocument(doc):doc);
+}
+function refreshTabSaveIndicators(changed){
+ // Do not rerender tabs, move focus, or serialize dormant documents on input.
+ const failed=new Set(documentTabSession.tabs.filter(tab=>documentSaves.get(tab.id)?.error).map(tab=>tab.id));
+ for(const row of document.querySelectorAll('#documentTabsScroll [data-tab-id],#documentTabsMenuList [data-mobile-tab-id]')){
+  const error=failed.has(row.dataset.tabId||row.dataset.mobileTabId);
+  if(row.hasAttribute('data-save-error')===error)continue;
+  row.toggleAttribute('data-save-error',error);
+  const icon=row.querySelector('.document-tab-type,[data-mobile-tab-activate]>span:first-child');
+  if(error){
+   icon.dataset.original=icon.textContent;
+   icon.textContent='!';
+   row.setAttribute('aria-description','Ошибка сохранения');
+  }else{
+   icon.textContent=icon.dataset.original;
+   row.removeAttribute('aria-description');
+  }
+ }
+ const tab=liveDocumentTab(),state=tab&&documentSaves.get(tab.id);
+ const status=$('#mobileSaveStatus');
+ let text='';
+ if(tab&&!state?.cloud&&app.doc===tab.doc){
+  const saved=state?.confirmedTime?'На устройстве · '+state.confirmedTime:'На устройстве';
+  text=!app.db?'Хранение недоступно':state?.error?'Ошибка сохранения':app.historyPreviewOriginal?'Предпросмотр':
+   (changed??hasLocalChanges(state,tab.doc))?'Сохраняем…':saved;
+ }
+ if(failed.size&&!failed.has(tab?.id))text='Ошибок: '+failed.size+(text?' · '+text:'');
+ status.toggleAttribute('data-error',failed.size>0||!!tab&&!app.db);
+ if(status.textContent!==text)status.textContent=text;
+}
 function refreshSaveStatus(){
- const cloud=cloudTab();
+ const state=app.doc&&saveState(app.doc.id),cloud=state?.cloud;
+ const changed=!!state&&hasLocalChanges(state,app.doc);
+ if(typeof document!=='undefined')refreshTabSaveIndicators(changed);
  if(typeof cloudLibraryHost!=='undefined'&&cloudLibraryHost.indicate){
   const editing=documentTabSession.activeId!=='home'&&app.doc;
-  const state=editing&&saveState(app.doc.id);
-  cloudLibraryHost.indicate(editing?cloud:null,state?.error||!app.db,
-   !!state&&(!!state.pending||state.saved!==JSON.stringify(mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc)),editing,!!app.historyPreviewOriginal);
+  cloudLibraryHost.indicate(editing?cloud:null,(editing&&state?.error)||!app.db,!!editing&&changed,editing,!!app.historyPreviewOriginal);
  }
- const projectId=app.currentProjectId||app.doc?.projectId;
- const tabDocs=typeof documentTabSession==='undefined'?[]:documentTabSession.tabs.map(t=>t.doc);
- const projectIds=new Set([...(app.docs||[]),...tabDocs].filter(d=>d.projectId===projectId).map(d=>d.id));
- const emergency=!!app.doc&&(!app.db||[...documentSaves].some(([id,state])=>state.error&&(id===app.doc.id||projectIds.has(id))));
+ // A cloud export targets that session only. Local project copies include
+ // other failed local tabs from the same project, never a cloud original.
+ const emergency=!!app.doc&&(!app.db||!!state.error||(!cloud&&documentTabSession.tabs.some(tab=>{
+  const other=documentSaves.get(tab.id);
+  return tab.doc.projectId===app.doc.projectId&&!other?.cloud&&other?.error;
+ })));
+ const retry=$('#retryLocalSave');
+ retry?.classList?.toggle('hidden',!app.db||!!cloud||!state?.error);
+ if(retry)retry.disabled=!!state?.pending;
  $('#emergencyExportBtn')?.classList?.toggle('hidden',!emergency);
  $('#saveStatus')?.closest?.('.stage-status')?.classList?.toggle('has-emergency',emergency);
  if(!app.doc)return;
  if(app.historyPreviewOriginal){$('#saveStatus').textContent='Исходное состояние · предпросмотр';return}
  if(cloud)return;
- const state=saveState(app.doc.id);
- $('#saveStatus').textContent=!app.db?'Хранение недоступно · сохранение не подтверждено':state.error?'Ошибка сохранения · не закрывай приложение':!state.pending&&state.saved===JSON.stringify(mobileTextGesture?mobileTextConfirmedDocument(app.doc):app.doc)?'Сохранено на этом устройстве':'Сохраняем…';
+ $('#saveStatus').textContent=!app.db?'Хранение недоступно · сохранение не подтверждено':state.error?'Ошибка сохранения · не закрывай приложение':!changed?'Сохранено на этом устройстве':'Сохраняем…';
 }
 async function writeLocalDocument(rec,signal){
  const local=()=>dbOp('docs','readwrite',s=>s.put(rec),signal);
@@ -1107,6 +1146,7 @@ async function saveDocumentSnapshot(rec){
     }
     if(typeof cloudLibraryHost!=='undefined'&&cloudLibraryHost.storage)await cloudLibraryHost.storage.editorTitle(rec,state.cloud,state.saved);
     state.saved=key;state.confirmed=sequence;confirmedWrite=true;
+    state.confirmedTime=new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
    }
    state.error=null;
    if(confirmedWrite&&typeof homeVisible==='function'&&homeVisible()){
@@ -1124,8 +1164,8 @@ async function saveDocumentSnapshot(rec){
   }
   finally{
    if(state.pending===pending)state.pending=null;
-   if(app.doc?.id===rec.id)refreshSaveStatus();
-   else if(state.cloud&&state.error)toast('Не удалось записать «'+rec.title+'». Вернись во вкладку и скачай правки.');
+   if(app.doc?.id===rec.id||!state.cloud)refreshSaveStatus();
+   else if(state.error)toast('Не удалось записать «'+rec.title+'». Вернись во вкладку и скачай правки.');
   }
  })();
  // The workspace barrier must include queued snapshots, not just issued IDB work.
@@ -1157,7 +1197,26 @@ async function flushSave({onResult}={}){
  else if(result==='history')toast('Выйди из предпросмотра истории перед этим действием');
  return result==='saved';
 }
-function saveSoon(){if(replacementSealed||!app.doc||app.historyPreviewOriginal)return;const state=saveState(app.doc.id);state.revision++;refreshSaveStatus();clearTimeout(app.saveTimer);app.saveTimer=setTimeout(()=>{void flushSave()},420)}
+function hasPointerPreview(){
+ return !!(app.drag||app.maskDraft||app.inkDraft||app.scrub||app.cropMode);
+}
+function saveSoon(){
+ if(replacementSealed||!app.doc||app.historyPreviewOriginal)return;
+ const doc=app.doc,state=saveState(doc.id);
+ state.revision++;
+ refreshSaveStatus();
+ clearTimeout(app.saveTimer);
+ // The previous edit's debounce may expire while the next gesture has only
+ // temporarily changed the model. A cancellation must not persist that pose.
+ function saveWhenSettled(){
+  // Entering crop flushes the prior edit. Exit (including Cancel) commits
+  // the settled model, so a long-lived crop needs no polling.
+  if(app.doc!==doc||replacementSealed||app.historyPreviewOriginal||app.cropMode)return;
+  if(hasPointerPreview()){app.saveTimer=setTimeout(saveWhenSettled,420);return}
+  return flushSave();
+ }
+ app.saveTimer=setTimeout(saveWhenSettled,420);
+}
 function add(type){inkStop();closeToolPopovers();app.handTool=false;app.spaceDown=false;$('#stageScroller').classList.remove('hand-mode');toolDockState();if(app.penTool)setPenMode(false);if(app.marqueeTool||app.insertTool)activateMove();if(!app.doc)return;if(type==='image'){app.pendingImage={kind:'new'};$('#imageInput').click();return}const e=defaultElement(type);app.doc.elements.push(e);app.selected=e.id;app.selectedIds=[e.id];commit();refreshLayers();refreshInspector();refreshMobileTools()}
 
 function newRasterLayer({selectLayer=true,commitNow=true,aboveSelection=true}={}){
@@ -4564,6 +4623,7 @@ function cropLocalPoint(e,p,r){
 }
 
 function enterCrop(){const e=active();if(!e||isLayerLocked(e)||e.fillType!=='image'||!e.imageSrc)return;
+ if(app.saveTimer)void flushSave();
  app.cropBefore=clone(e);
  if(e.imageFit==='fit'){
    const im=getImage(e.imageSrc);
@@ -5501,7 +5561,8 @@ function exportProjectDocuments(id){
  const records=new Map(projectDocs(id).map(doc=>[doc.id,clone(doc)]));
  for(const tab of documentTabSession.tabs){
   if(tab.doc.projectId!==id||cloudTab(tab.id))continue;
-  const source=tab.doc===app.doc&&documentTabSession.activeId===tab.id?tab.doc:prepareDocumentClose(tab);
+  const view=documentTabSession.activeId===tab.id?app:tab.view;
+  const source=view.historyPreviewOriginal?JSON.parse(view.historyPreviewOriginal.key):tab.doc;
   const snapshot=mobileTextConfirmedDocument(source);
   syncCurrentSlide(snapshot);
   records.set(tab.id,snapshot);
@@ -5523,7 +5584,16 @@ async function exportProjectBackup({projectId=app.currentProjectId,emergency=fal
  downloadBlob(new Blob([JSON.stringify(archive)],{type:'application/json'}),niceName(project.name)+(emergency?' - аварийная копия':' - проект Карточной')+'.json');toast(warning||(emergency?'Аварийный JSON проекта подготовлен':partial?'JSON содержит только локальные данные проекта':'Файл JSON проекта подготовлен'));
  }catch(error){console.error(error);toast('Ошибка подготовки JSON: '+error.message)}
 }
-$('#emergencyExportBtn').onclick=()=>cloudTab()?exportNative(app.doc):exportProjectBackup({emergency:true});
+$('#emergencyExportBtn').onclick=()=>cloudTab()?exportNative(app.doc):exportProjectBackup({projectId:app.doc.projectId,emergency:true});
+$('#retryLocalSave').onclick=()=>{
+ const tab=liveDocumentTab();
+ if(!tab||tab.doc!==app.doc||cloudTab()||blockMobileRichTextAction())return;
+ if(hasPointerPreview()||app.penDraft){toast('Заверши правку перед сохранением');return}
+ if(app.historyPreviewOriginal)endHistoryPreview();
+ if(app.editingId)closeInlineText();
+ void flushSave();
+ refreshSaveStatus();
+};
 // One editor instance serializes project operations; the UI cannot change context mid-commit.
 let projectOperation=false,deletingProjectId=null;
 const deletedProjectIds=new Set();
@@ -6476,7 +6546,11 @@ const cloudLibraryHost={
    ()=>JSON.stringify({hasCustomName:!!tab.doc.hasCustomName,title}).slice(0,-1));
   if(view.history)view.history=view.history.map(rewrite);
   view.historyBase=rewrite(view.historyBase);
-  if(view.historyPreviewOriginal)view.historyPreviewOriginal.value=rewrite(view.historyPreviewOriginal.value);
+  if(view.historyPreviewOriginal){
+   view.historyPreviewOriginal.value=rewrite(view.historyPreviewOriginal.value);
+   const working=JSON.parse(view.historyPreviewOriginal.key);
+   apply(working);view.historyPreviewOriginal.key=JSON.stringify(working);
+  }
   if(active){
    const input=$('#inspector [data-doc="title"]');
    if(input&&input!==document.activeElement)input.value=title;
@@ -7168,19 +7242,37 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('keyup',e=>{if(e.key==='Alt'){app.altDown=false;document.body.classList.remove('alt-held');paint()}if(e.code==='Space'&&!e.target.closest?.('.backup-dialog,[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-text-decoration],[data-text-auto-font],[data-align],[data-underline-open],[data-typography-open],#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]')){e.preventDefault();app.spaceDown=app.handTool;app.handDrag=null;$('#stageScroller').classList.toggle('hand-mode',app.handTool);toolDockState()}});
 window.addEventListener('blur',()=>{document.body.classList.remove('alt-held');app.altDown=false;app.spaceDown=app.handTool;app.handDrag=null;$('#stageScroller').classList.toggle('hand-mode',app.handTool);toolDockState()});
 window.addEventListener('resize',()=>{if(!app.mobileRichText&&!mobileV36Small()&&!app.editingId&&!app.drag&&!homeVisible())fitCanvas()});
+function tabNeedsSave(tab){
+ const state=documentSaves.get(tab.id);
+ if(!state||state.pending||state.error)return true;
+ const view=documentTabSession.activeId===tab.id?app:tab.view;
+ const key=view.historyPreviewOriginal?.key??JSON.stringify(view.doc||tab.doc);
+ return state.saved!==key;
+}
+function flushOnHide(){
+ // Switching tabs already flushes the outgoing document. Never replay a
+ // dormant model from Home or persist a transient drag / IME preview.
+ if(!liveDocumentTab()||app.editingId||hasPointerPreview()||app.historyPreviewOriginal||mobileTextGesture)return;
+ void flushSave();
+}
+function unconfirmedTextInput(){
+ if(app.mobileRichText?.view.hasDraft()||$('.wysiwyg-recovery.archived'))return true;
+ if(app.wysiwyg)return !app.wysiwyg.clean();
+ if(!app.editingId||app.mobileRichText)return false;
+ const layer=app.doc?.elements.find(item=>item.id===app.editingId);
+ return !layer||$('#inlineText').value!==String(layer.text).replace(/\r\n?/g,'\n');
+}
 window.addEventListener('beforeunload',event=>{
- if(app.mobileRichText?.view.hasDraft()){event.preventDefault();event.returnValue=''}
- if(app.wysiwyg)closeInlineText();
- for(const tab of documentTabSession.tabs){
-  const state=documentSaves.get(tab.id);
-  if(state?.cloud&&(state.pending||state.error||state.saved!==JSON.stringify(tab.doc))){
-   event.preventDefault();event.returnValue='';break;
-  }
+ if(app.wysiwyg?.clean())closeInlineText();
+ // Check synchronously, including the debounce interval. Browser shutdown
+ // may interrupt any later work, even after IDBRequest.success.
+ if(unconfirmedTextInput()||documentTabSession.tabs.some(tabNeedsSave)){
+  event.preventDefault();event.returnValue='';
  }
- if(app.doc)flushSave()});
-document.addEventListener('visibilitychange',()=>{
- if(document.hidden&&(cloudTab()||app.doc&&cloudLibraryHost.storage?.protect(app.doc))&&!app.editingId&&!app.drag&&!app.inkDraft)void flushSave();
+ flushOnHide();
 });
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushOnHide()});
+window.addEventListener('pagehide',flushOnHide);
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 
 
@@ -8068,7 +8160,7 @@ function captureDocumentTab({save=true}={}){
  tab.view.cursor=canvas.style.cursor;tab.view.cropPanelVisible=!$('#cropActions').classList.contains('hidden');
  // A pending debounce belongs to the old document and must not save another tab.
  clearTimeout(app.saveTimer);app.saveTimer=null;
- if(save)void flushSave();
+ if(save&&!app.cropMode)void flushSave();
 }
 function restoreDocumentTab(tab){
  mobileTextFinishGesture();
@@ -8174,10 +8266,7 @@ function closeDocumentChoice(title,reason){
 function prepareDocumentClose(tab){
  if(documentTabSession.activeId!==tab.id){
   const preview=tab.view.historyPreviewOriginal;
-  if(!preview)return tab.doc;
-  const working={...tab.doc};
-  applyHistorySnapshot(working,preview.value);
-  return working;
+  return preview?JSON.parse(preview.key):tab.doc;
  }
  if(app.mobileRichText&&!finishMobileRichText())return null;
  if(app.editingId)closeInlineText();
@@ -8267,6 +8356,7 @@ function renderMobileDocumentTabs(){
   const active=t.id===documentTabSession.activeId,title=html(t.doc.title||'Без названия');
   return `<li data-mobile-tab-id="${html(t.id)}" class="${active?'active':''}"><button type="button" data-mobile-tab-activate aria-current="${active?'page':'false'}"><span aria-hidden="true">${tabSymbol(t.doc)}</span><span class="document-tabs-menu-title">${title}</span>${active?'<span aria-hidden="true">✓</span>':''}</button><button type="button" data-mobile-tab-close aria-label="Закрыть ${title}">×</button></li>`;
  }).join('')||'<li class="document-tabs-menu-empty">Нет открытых документов</li>';
+ refreshTabSaveIndicators();
  if(focusId){const row=[...list.children].find(r=>r.dataset.mobileTabId===focusId)||list.firstElementChild;row?.querySelector(wasClose?'[data-mobile-tab-close]':'button')?.focus();if(!documentTabSession.tabs.length)toggle.focus()}
 }
 function openDocumentTabsMenu(){

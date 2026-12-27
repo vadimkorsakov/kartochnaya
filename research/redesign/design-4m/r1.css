@@ -106,7 +106,8 @@
   html body #shapeTray .shape-items > .shape-choice { background:none; border:none; height:54px; padding:0; }
   html body #shapeTray .shape-section { border:0; padding:0 0 8px; }
   html body #shapeTray .shape-preview-btn { height:54px; width:100%; background:transparent; border:0; color:var(--d4-ink); border-radius:8px; }
-  html body #shapeTray .shape-preview-btn svg { width:38px; height:38px; }
+  html body #shapeTray .shape-preview-btn svg { width:38px; height:38px; color:currentColor; }
+  html body #shapeTray .shape-preview-btn svg [stroke="currentColor"] { stroke:currentColor; }
   html body #shapeTray .shape-preview-btn:is(:hover,:active,:focus-visible) { background:var(--d4-accent-soft); color:var(--d4-accent-ink); }
   html body #shapeTray .danger { color:var(--d4-danger); }
   html body :is(#selectionToolbar,#selectionMenu) {
@@ -130,4 +131,78 @@
   html body #selectionToolbar #clearPixelSelection { font-size:0 !important; gap:0; }
   html body #selectionToolbar #maskFromSelection { font-size:0 !important; gap:0; }
   @media(max-width:365px) { html body #selectionToolbar #fxFromSelection { font-size:0 !important; gap:0; } }
+  html body #mobileLayersSheet.open {
+    height:min(36dvh,301px) !important; max-height:unset !important;
+  }
+  html body #mobileLayersSheet.open.r1-expanded { height:min(72dvh,calc(100dvh - 148px)) !important; }
+  html body #mobileLayersSheet .mobile-layers-head { gap:3px !important; padding:0 6px 0 10px !important; height:44px !important; flex-basis:44px !important; }
+  html body #mobileLayersSheet .mobile-layers-head button { height:40px !important; min-width:40px !important; padding:0 6px !important; }
+  html body #mobileLayersSheet .mobile-layers-head #r1-expand { background:none !important; color:var(--d4-ink-2) !important; }
+  html body #mobileLayersSheet #mobileLayerList .mobile-layer .layer-actions {
+    width:120px !important; flex-basis:120px !important; gap:0 !important;
+    grid-template-columns:repeat(3,40px) !important;
+  }
+  html body #mobileLayersSheet #mobileLayerList .mobile-layer .layer-actions button:is([data-layeract],.mobile-layer-more) { width:40px !important; }
+  html body #mobileLayersSheet #mobileLayerList .mobile-drag-handle { width:28px !important; flex-basis:28px !important; }
+  html body #mobileLayersSheet #mobileLayerList .folder-toggle { width:30px !important; flex-basis:30px !important; }
+  @media(max-width:350px) {
+    html body #mobileLayersSheet .mobile-layers-head #mobileNewPaintLayerBtn { font-size:0 !important; gap:0 !important; }
+  }
+  html body #rightPanel #inspectorContent .ins-section {
+    background:transparent !important; border:0 !important; border-top:1px solid var(--d4-border) !important;
+    padding:12px 0; border-radius:0 !important; box-shadow:none !important;
+  }
+  html body #rightPanel #inspectorContent .ins-section-head {
+    display:flex; align-items:center; gap:8px; padding:0 0 10px; font-size:14px; color:var(--d4-ink);
+  }
+  html body #rightPanel #inspectorContent .ins-section-head svg { width:20px !important; height:20px !important; flex:0 0 20px; color:var(--d4-ink-2); }
+  html body #rightPanel #inspectorContent .ins-section-body { padding:0; }
+  html body #rightPanel #inspectorContent [data-action=makeCard] {
+    background:var(--d4-accent) !important; color:var(--d4-accent-fg) !important; min-height:44px;
+    border-radius:9px; font-size:14px; padding:6px; border:none;
+  }
+  html body #rightPanel #inspectorContent .mobile-inspector-title { font-size:15px !important; }
+  html body #rightPanel #inspectorContent :is(input,select) { min-height:40px; }
+  html body #rightPanel #documentExport { border:0 !important; padding:0 !important; background:transparent !important; }
+  html body #rightPanel #documentExport button { min-height:44px !important; border:none !important; background:var(--d4-surface-2) !important; }
+  html body #rightPanel #documentExport #exportBtn { background:var(--d4-accent-soft) !important; color:var(--d4-accent-ink) !important; }
+
+  html body #mobilePropertyUI .mp-sheet .mp-body.r1-more { display:block !important; padding:0 14px 12px !important; }
+  html body #mobilePropertyUI .mp-sheet .r1-more > .mp-grid { gap:0 !important; grid-template-columns:1fr !important; }
+  html body #mobilePropertyUI .mp-sheet .r1-more :is([data-mp-more],button[data-symbol]), html body #mobilePropertyUI .mp-sheet .r1-more summary {
+    display:flex !important; width:100% !important; align-items:center !important; justify-content:flex-start !important; gap:12px;
+    background:transparent !important; box-shadow:none !important; border:0 !important; padding:0 6px !important; border-radius:0 !important;
+    height:44px !important; min-height:44px !important; color:var(--d4-ink) !important; font-size:14px !important; font-weight:600;
+  }
+  html body #mobilePropertyUI .mp-sheet .r1-more [data-symbol]::before { color:var(--d4-ink-2); }
+  html body #mobilePropertyUI .mp-sheet .r1-more [data-mp-more=delete], html body #mobilePropertyUI .mp-sheet .r1-more [data-mp-more=delete]::before { color:var(--d4-danger) !important; }
+  html body #mobilePropertyUI .mp-sheet .r1-more [data-mp-more=delete] { border-top:1px solid var(--d4-border) !important; margin-top:4px; }
+  html body #mobilePropertyUI .mp-sheet .r1-more .mp-subtitle { border-top:1px solid var(--d4-border); padding:10px 6px 0; margin:4px 0 0; font-size:12px; }
+  html body #mobilePropertyUI .mp-sheet .r1-more summary { cursor:pointer; }
+  html body #mobilePropertyUI .mp-sheet .r1-more summary::after { margin-left:auto; }
+  html body #mobilePropertyUI .mp-sheet .r1-more summary span + * { margin-left:0; }
+  html body #mobilePropertyUI .mp-sheet .r1-more summary span { margin-left:auto; color:var(--d4-ink-2); font-size:12px; }
+  html body #mobilePropertyUI .mp-sheet .r1-more summary::after { content:'expand_more'; font:20px Symbols; }
+  html body #mobilePropertyUI .mp-sheet .r1-more details[open] summary::after { content:'expand_less'; }
+  html body #mobilePropertyUI .mp-sheet .r1-more [data-mp-blend] { min-height:40px !important; height:40px !important; border:0 !important; }
+  html body #mobilePropertyUI .mp-sheet .r1-more button:active { background:var(--d4-active-bg) !important; }
+
+  html body #assetsPopover:not(.hidden) {
+    height:min(50dvh,420px) !important; background:var(--d4-surface) !important; color:var(--d4-ink) !important;
+    border:0 !important; box-shadow:var(--d4-shadow-sheet) !important;
+  }
+  html body #assetsPopover .assets-head { padding:4px 8px 4px 14px; gap:4px; border-color:var(--d4-border); }
+  html body #assetsPopover .assets-head strong { font-size:16px; }
+  html body #assetsPopover .assets-head button { width:44px !important; height:44px !important; background:transparent !important; color:var(--d4-ink-2) !important; border:0 !important; }
+  html body #assetsPopover .assets-head #assetsPopoverAdd { color:var(--d4-accent-ink) !important; }
+  html body .resource-breadcrumbs { flex-wrap:nowrap; overflow-x:auto; padding:0 12px; gap:4px; }
+  html body .resource-breadcrumbs button { flex:none; height:40px; padding:0 8px; color:var(--d4-accent-ink); background:transparent; border:0; font-weight:600; }
+  html body #assetsPopover #assetsPopoverGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(94px,1fr)); gap:10px; padding:10px 14px; align-content:start; }
+  html body #assetsPopoverGrid :is(.asset-pop-folder,.assets-choice) { border:0; background:none; padding:0; min-width:0; display:flex; flex-direction:column; gap:6px; }
+  html body #assetsPopoverGrid :is(.folder-open-icon,.assets-preview) { height:84px; width:100%; border:0; background:var(--d4-surface-2); border-radius:10px; color:var(--d4-accent-ink); display:grid; place-items:center; overflow:hidden; }
+  html body #assetsPopoverGrid .folder-open-icon svg { display:none; }
+  html body #assetsPopoverGrid .folder-open-icon::before { font-size:36px !important; }
+  html body #assetsPopoverGrid .assets-preview img { width:100%; height:84px; object-fit:cover; }
+  html body #assetsPopoverGrid .assets-name { color:var(--d4-ink); font-size:12px; line-height:17px; width:100%; text-align:center; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+  html body #assetsPopoverGrid > :only-child:not(.assets-choice,.asset-pop-folder) { grid-column:1/-1; color:var(--d4-ink-2); font-size:14px; }
 }

@@ -97,5 +97,58 @@
   for (const node of [$('#documentTabsMenuType'),$('#documentTabsMenuToggle span:last-child')]) {
     node.style.setProperty('font-size','0','important');
   }
+  const layers = $('#mobileLayersSheet');
+  const expand = button('','expand_less');
+  expand.id = 'r1-expand';
+  const sizeLayers = expanded => {
+    layers.classList.toggle('r1-expanded',expanded);
+    expand.dataset.symbol = expanded ? 'unfold_less' : 'unfold_more';
+    expand.setAttribute('aria-label',expanded ? 'Уменьшить панель' : 'Расширить панель');
+    expand.setAttribute('aria-pressed',String(expanded));
+  };
+  expand.onclick = () => sizeLayers(!layers.classList.contains('r1-expanded'));
+  $('#mobileLayersClose').before(expand);
+  sizeLayers(false);
+  clean($('#mobileNewPaintLayerBtn'),'add');
+  const actions = {copy:'content_copy',paste:'content_paste',group:'group_work',lock:'lock',title:'title',saveShape:'category',delete:'delete'};
+  const properties = $('#mobilePropertyUI');
+  observe(properties, () => {
+    const more = properties.querySelector('.mp-sheet[aria-label="Ещё"] .mp-body');
+    if (!more) return;
+    if (!more.classList.contains('r1-more')) {
+      more.classList.add('r1-more');
+      const remove = more.querySelector('[data-mp-more=delete]');
+      const blend = more.querySelector('[data-mp-blend]')?.parentElement;
+      if (blend) {
+        const modes = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'Режим наложения';
+        const selected = blend.querySelector('.active');
+        if (selected) {
+          const value = document.createElement('span');
+          value.textContent = selected.textContent;
+          summary.append(value);
+        }
+        blend.previousElementSibling.replaceWith(modes);
+        modes.append(summary,blend);
+      }
+      more.append(remove);
+      for (const node of more.querySelectorAll('[data-mp-more]')) {
+        const key = node.dataset.mpMore;
+        const glyph = key==='lock' && node.textContent.startsWith('Раз') ? 'lock_open' : actions[key];
+        if (key==='title' && node.textContent.startsWith('✓')) node.setAttribute('aria-pressed','true');
+        clean(node,glyph);
+      }
+    }
+    for (const node of more.querySelectorAll(':scope > button:not([data-symbol])')) {
+      if (node.textContent.includes('вдоль границ')) clean(node,'polyline');
+    }
+    if (more.lastElementChild.dataset.mpMore !== 'delete') more.append(more.querySelector('[data-mp-more=delete]'));
+  });
+  const assets = $('#assetsPopoverGrid');
+  observe(assets, () => {
+    for (const node of assets.querySelectorAll('.folder-open-icon')) icon(node,'folder');
+    for (const node of assets.querySelectorAll('.assets-name')) node.title = node.textContent;
+  });
   // Other adapters
 })();

@@ -1,6 +1,8 @@
+const { readFile } = require("node:fs/promises");
 const {
   test,
   expect,
+  fixturePath,
   openHome,
   createDocument,
   createText,
@@ -999,4 +1001,155 @@ test('UX-002 an active text draft in a clean history preview protects exit', asy
   expect(await unloadBlocked(page)).toBe(true);
   await expect(editor).toHaveValue('Changed');
   expect((await records(page, 'docs')).find(d => d.id === x.id)).toEqual(working);
+});
+
+async function importTwoPhotoDocs(page) {
+  const src = 'data:image/png;base64,' + (await readFile(fixturePath('sample.png'))).toString('base64');
+  const makeDoc = (id, title) => ({
+    id, projectId: 'p-crop-zip', title, type: 'template', width: 400, height: 300,
+    background: '#ffffff', backgroundAlpha: 100, createdAt: 1, updatedAt: 1, groups: [],
+    elements: [{
+      id: 'photo-' + id, name: 'Photo', type: 'rect', x: 80, y: 60, w: 220, h: 160,
+      rotation: 0, opacity: 100, visible: true, locked: false, fillType: 'image', fillOpacity: 100,
+      fill: '#ffffff', stroke: '#000000', strokeWidth: 0, corner: 0,
+      imageSrc: src, imageFit: 'fill', cropX: 0, cropY: 0, cropZoom: 1, cropRotation: 0,
+    }],
+  });
+  await importPayload(page, {
+    format: 'kartochnaya-project-v1',
+    project: { id: 'p-crop-zip', name: 'CropZIP', resources: [], resourceFolders: [] },
+    documents: [makeDoc('crop-zip-a', 'Doc A Crop'), makeDoc('crop-zip-b', 'Doc B Other')],
+    fonts: [],
+  });
+  await expect(page.locator('#toast')).toContainText('Импортировано проектов');
+  const docs = await records(page, 'docs');
+  return {
+    docA: docs.find(d => d.title === 'Doc A Crop'),
+    docB: docs.find(d => d.title === 'Doc B Other'),
+  };
+}
+
+async function openCropAndDrag(page, dx = 45, dy = 25) {
+  await page.locator('#inspector [data-action="toggleCrop"]').click();
+  const preview = page.locator('#cropPreview');
+  await expect(page.locator('#cropActions')).toBeVisible();
+  await expect(preview).toBeVisible();
+  await expect.poll(() => preview.evaluate(el => el.width > 80 && el.height > 80)).toBe(true);
+  const box = await preview.boundingBox();
+  const sx = box.x + box.width / 2, sy = box.y + box.height / 2;
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  await page.mouse.move(sx + dx, sy + dy, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => {
+    const el = (await exportedDocument(page)).elements[0];
+    return Math.abs(el.cropX) > 1 && Math.abs(el.cropY) > 1;
+  }).toBe(true);
+  return (await exportedDocument(page)).elements[0];
+}
+
+test('FIX-UX-1-R3 P1: ZIP blocks unfinished crop in active and background tabs without persisting draft', async ({ page }) => {
+  await openHome(page);
+  const { docA, docB } = await importTwoPhotoDocs(page);
+  await openLibraryDocument(page, docA.id);
+  const photoA = docA.elements[0].id;
+  await page.locator(`#layers [data-layer="${photoA}"] .layer-name`).click();
+  const baseline = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(baseline.cropX).toBe(0);
+  expect(baseline.cropY).toBe(0);
+
+  let downloads = 0;
+  page.on('download', () => { downloads++; });
+
+  // Active tab crop blocks ZIP triggered while Doc A is active.
+  const dragged1 = await openCropAndDrag(page, 48, 28);
+  downloads = 0;
+  await page.evaluate(() => document.querySelector('#zipStorage').click());
+  await expect(page.locator('#zipBackupDialog')).toBeVisible();
+  await expect(page.locator('#zipStatus')).toContainText('Doc A Crop');
+  await expect(page.locator('#zipStatus')).toContainText('кадрирование');
+  await expect(page.locator('#zipConfirm')).toBeDisabled();
+  expect(downloads).toBe(0);
+  await page.locator('#zipCancel').click();
+  await expect(page.locator('#cropActions')).toBeVisible();
+  let storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(0);
+  expect(storedA.cropY).toBe(0);
+  expect(storedA.imageFit).toBe('fill');
+
+  // Background tab crop blocks ZIP after switching to Doc B and Home -> Data.
+  await page.locator('#documentTabsHome').click();
+  await openLibraryDocument(page, docB.id);
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=data]').click();
+  await page.locator('#zipStorage').click();
+  await expect(page.locator('#zipStatus')).toContainText('Doc A Crop');
+  await expect(page.locator('#zipStatus')).toContainText('кадрирование');
+  await expect(page.locator('#zipConfirm')).toBeDisabled();
+  expect(downloads).toBe(0);
+  await page.locator('#zipCancel').click();
+
+  // Verify IndexedDB was untouched and Doc A is still in crop mode with its draft.
+  storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(0);
+  expect(storedA.cropY).toBe(0);
+  expect(storedA.imageFit).toBe('fill');
+  await page.locator(`[data-tab-id="${docA.id}"]`).click();
+  await expect(page.locator('#cropActions')).toBeVisible();
+  const resumed = (await exportedDocument(page)).elements[0];
+  expect(resumed.cropX).toBe(dragged1.cropX);
+  expect(resumed.cropY).toBe(dragged1.cropY);
+
+  // Explicit cancel unblocks ZIP and preserves original cropX=0, cropY=0.
+  await page.locator('#cropCancelBtn').click();
+  await expect(page.locator('#cropActions')).toBeHidden();
+  await saved(page);
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=data]').click();
+  await page.locator('#zipStorage').click();
+  await expect(page.locator('#zipConfirm')).toBeEnabled();
+  const dl1 = page.waitForEvent('download');
+  await page.locator('#zipConfirm').click();
+  const bytes1 = await readFile(await (await dl1).path());
+  const parsed1 = await (await import('../src/backup/archive.mjs')).readBackup(bytes1);
+  const zipDoc1 = parsed1.data.docs.find(d => d.id === docA.id).elements[0];
+  expect(zipDoc1.cropX).toBe(0);
+  expect(zipDoc1.cropY).toBe(0);
+  await page.locator('#zipCancel').click();
+
+  // Re-enter crop, drag, switch to Doc B (blocked), then return & confirm -> ZIP includes new crop.
+  await page.locator(`[data-tab-id="${docA.id}"]`).click();
+  const dragged2 = await openCropAndDrag(page, 52, 30);
+  await page.locator(`[data-tab-id="${docB.id}"]`).click();
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=data]').click();
+  await page.locator('#zipStorage').click();
+  await expect(page.locator('#zipStatus')).toContainText('Doc A Crop');
+  await expect(page.locator('#zipConfirm')).toBeDisabled();
+  await page.locator('#zipCancel').click();
+  storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(0);
+  expect(storedA.cropY).toBe(0);
+
+  await page.locator(`[data-tab-id="${docA.id}"]`).click();
+  await expect(page.locator('#cropActions')).toBeVisible();
+  await page.locator('#cropDoneBtn').click();
+  await expect(page.locator('#cropActions')).toBeHidden();
+  await saved(page);
+  storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(dragged2.cropX);
+  expect(storedA.cropY).toBe(dragged2.cropY);
+
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=data]').click();
+  await page.locator('#zipStorage').click();
+  await expect(page.locator('#zipConfirm')).toBeEnabled();
+  const dl2 = page.waitForEvent('download');
+  await page.locator('#zipConfirm').click();
+  const bytes2 = await readFile(await (await dl2).path());
+  const parsed2 = await (await import('../src/backup/archive.mjs')).readBackup(bytes2);
+  const zipDoc2 = parsed2.data.docs.find(d => d.id === docA.id).elements[0];
+  expect(zipDoc2.cropX).toBe(dragged2.cropX);
+  expect(zipDoc2.cropY).toBe(dragged2.cropY);
+  await page.locator('#zipCancel').click();
 });

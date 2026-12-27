@@ -290,7 +290,7 @@ async function svgFilesToShapes(files){const shapes=[];for(const file of [...fil
  if(!shapes.length){toast('Не найдено подходящих SVG');return}app.shapeQueue=shapes.slice(1);shapeModalOpen(shapes[0],'Импорт SVG');}
 
 const builtinFonts=['Arial','Georgia','Verdana','Tahoma','Trebuchet MS','Times New Roman','Impact','Courier New','Roboto','sans-serif'];
-const app={mobileRichText:null,resourceFolderId:null,resourceFolderProjectId:null,shapeQueue:[],shapePending:null,doc:null,docs:[],projects:[],currentProjectId:null,fonts:[],selected:null,zoom:.3,drag:null,history:[],historyIndex:0,dirty:false,saveTimer:null,db:null,filter:'template',cropMode:false,cropBefore:null,pendingImage:null,panelOpen:false,selectedIds:[],guides:[],altDown:false,mouseDoc:null,pinch:null,spaceDown:false,handTool:false,handDrag:null,editingId:null,editorBefore:null,layerClipboard:null,multiMode:false,mobileLayersOpen:false,layerPointer:null,showRulers:true,guideDrag:null,mobilePane:'',scrub:null,contextTarget:null,groupIsolation:null,contextGuide:-1,penTool:false,penDraft:null,penEditId:null,penNode:-1,penHover:null,marqueeTool:false,marqueeKind:'rect',magicTolerance:32,pixelSelection:null,pixelDraft:null,selectionTargetId:null,insertTool:null,insertShape:'rect',fontPreview:null,inkTool:null,inkDraft:null,inkSettings:{size:18,color:'#7457ed',alpha:100,hardness:100,smoothing:48,profile:'round'},maskEditId:null,maskPaintColor:'#000000',maskDraft:null,textToolMode:'horizontal',textDraft:null,textPathDraft:null,altBrushDrag:null};
+const app={mobileRichText:null,resourceFolderId:null,resourceFolderProjectId:null,shapeQueue:[],shapePending:null,doc:null,docs:[],projects:[],currentProjectId:null,fonts:[],selected:null,zoom:.3,drag:null,history:[],historyIndex:0,dirty:false,saveTimer:null,db:null,filter:'template',cropMode:false,cropBefore:null,cropSession:null,pendingImage:null,panelOpen:false,selectedIds:[],guides:[],altDown:false,mouseDoc:null,pinch:null,spaceDown:false,handTool:false,handDrag:null,editingId:null,editorBefore:null,layerClipboard:null,multiMode:false,mobileLayersOpen:false,layerPointer:null,showRulers:true,guideDrag:null,mobilePane:'',scrub:null,contextTarget:null,groupIsolation:null,contextGuide:-1,penTool:false,penDraft:null,penEditId:null,penNode:-1,penHover:null,marqueeTool:false,marqueeKind:'rect',magicTolerance:32,pixelSelection:null,pixelDraft:null,selectionTargetId:null,insertTool:null,insertShape:'rect',fontPreview:null,inkTool:null,inkDraft:null,inkSettings:{size:18,color:'#7457ed',alpha:100,hardness:100,smoothing:48,profile:'round'},maskEditId:null,maskPaintColor:'#000000',maskDraft:null,textToolMode:'horizontal',textDraft:null,textPathDraft:null,altBrushDrag:null};
 const canvas=$('#canvas'),ctx=canvas.getContext('2d'),imgCache=new Map();
 const rasterCache=new Map(); // data URL -> live offscreen canvas for immediate rendering of strokes
 function rememberRaster(src,cv){rasterCache.set(src,cv);if(rasterCache.size>24)rasterCache.delete(rasterCache.keys().next().value)}
@@ -804,6 +804,7 @@ function toggleLayerLocks(){
  if(!targets.length)return rejectLocked();
  const locked=!targets.every(e=>e.locked);
  for(const e of targets)e.locked=locked;
+ if(locked)cancelCropIfTargetLocked();
  commit();refreshLayers();refreshInspector();updateQuickBubble();
 }
 function groupSelected(){
@@ -1012,7 +1013,7 @@ function onMobileMultiAction(action){if(action==='all'){for(const row of layerRo
 }
 function active(){return app.doc?.elements.find(e=>e.id===app.selected)||null}
 function picked(){return app.doc?.elements.filter(e=>app.selectedIds.includes(e.id))||[]}
-function setSelected(ids,isolated=false){if(blockMobileRichTextAction())return;if(app.inkDraft&&(app.maskEditId||!ids.includes(app.inkDraft.targetId)))inkCancel();if(app.editingId&&(ids.length!==1||ids[0]!==app.editingId))closeInlineText();cancelRegionEffects();if(app.maskEditId&&!ids.includes(app.maskEditId))app.maskEditId=null;app.selectedGroupIds=[];app.focusGroupId=null;app.groupIsolation=isolated?(ids[0]||null):null;const docEls=app.doc?.elements||[];app.selectedIds=expandSelection([...new Set(ids)].filter(id=>docEls.some(e=>e.id===id)),isolated);app.selected=app.selectedIds.length===1?app.selectedIds[0]:null;app.guides=[];app.cropMode=false;$('#cropActions').classList.add('hidden');refreshLayers();refreshInspector();refreshMobileTools();paint()}
+function setSelected(ids,isolated=false){if(blockMobileRichTextAction())return;if(app.inkDraft&&(app.maskEditId||!ids.includes(app.inkDraft.targetId)))inkCancel();if(app.editingId&&(ids.length!==1||ids[0]!==app.editingId))closeInlineText();cancelRegionEffects();if(app.maskEditId&&!ids.includes(app.maskEditId))app.maskEditId=null;app.selectedGroupIds=[];app.focusGroupId=null;app.groupIsolation=isolated?(ids[0]||null):null;const docEls=app.doc?.elements||[];app.selectedIds=expandSelection([...new Set(ids)].filter(id=>docEls.some(e=>e.id===id)),isolated);app.selected=app.selectedIds.length===1?app.selectedIds[0]:null;app.guides=[];if(app.cropMode||app.cropSession)clearCropState();refreshLayers();refreshInspector();refreshMobileTools();paint()}
 const iconPaths={reset:'M4 11a8 8 0 1 1 2.5 6 M4 5v6h6',plus:'M12 5v14 M5 12h14',typography:'M7 9l-4 4 4 4 M11 9l-4 4 4 4 M13 9l4 4-4 4 M17 9l4 4-4 4 M17 2v4 M15 4h4',textFit:'M8 3H3v5 M16 3h5v5 M3 16v5h5 M21 16v5h-5 M8 8h8 M12 8v8',text:'M4 5h16 M12 5v15 M8 20h8',image:'M3 4h18v16H3z M6 16l5-5 4 3 3-4 3 4 M8 9h.01',rect:'M4 5h16v14H4z',circle:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',triangle:'M12 3 22 21H2z',star:'M12 2 15 9l8 .4-6 5 2 8-7-4.5L5 22l2-8-6-5 8-.4z',hexagon:'M7 3h10l5 9-5 9H7l-5-9z',parallelogram:'M8 4h13l-5 16H3z',edit:'M4 20h4L19 9l-4-4L4 16z M14 6l4 4',font:'M3 19 10 4l7 15 M6 13h9 M18 5h4 M20 5v14',size:'M4 6h16 M12 6v14 M8 20h8',color:'M12 3a9 9 0 1 0 9 9c0-2-2-2-3-1s-3 0-2-2S16 3 12 3z M7 10h.01 M11 7h.01 M16 8h.01',align:'M4 6h16 M4 10h10 M4 14h16 M4 18h10',spacing:'M4 4v16 M20 4v16 M8 9h8 M8 15h8',opacity:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 2a10 10 0 0 1 0 20z',crop:'M7 3v14a3 3 0 0 0 3 3h11 M3 7h14a3 3 0 0 1 3 3v11',replace:'M4 6h16v13H4z M4 15l5-5 4 4 3-3 4 5 M8 9h.01',stroke:'M3 12h18 M12 3v18',round:'M3 21V10a7 7 0 0 1 7-7h11',layers:'M4 7l8-4 8 4-8 4z M4 12l8 4 8-4 M4 17l8 4 8-4',duplicate:'M8 7h12v14H8z M4 17V3h13',delete:'M4 7h16 M9 7V4h6v3 M7 7l1 14h8l1-14',back:'M19 12H5m7-7-7 7 7 7',position:'M12 2v20 M2 12h20 M8 6l4-4 4 4 M8 18l4 4 4-4',more:'M5 12h.01 M12 12h.01 M19 12h.01',fill:'M5 14 13 4l7 7-8 8-7-5z M4 21h17',settings:'M5 6h14 M5 12h14 M5 18h14',eye:'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6 M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',eyeOff:'M3 3l18 18 M10 6c6-2 11 6 11 6s-2 4-5 5 M8 18C4 17 2 12 2 12s1-2 3-4',lock:'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4',unlock:'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0',alignLeft:'M4 4v16 M7 7h13 M7 12h9 M7 17h13',alignCenter:'M12 3v18 M4 7h16 M7 12h10 M4 17h16',alignJustify:'M4 5h16 M4 10h16 M4 15h16 M4 20h16',alignRight:'M20 4v16 M4 7h13 M8 12h9 M4 17h13',alignTop:'M3 4h18 M7 7v13 M12 7v9 M17 7v13',alignMiddle:'M3 12h18 M7 4v16 M12 7v10 M17 4v16',alignBottom:'M3 20h18 M7 4v13 M12 8v9 M17 4v13'};
 iconPaths.folder='M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8h18';
 iconPaths.chevronRight='M9 6l6 6-6 6';
@@ -1067,7 +1068,7 @@ function renderMobilePane(){const root=$('#inspectorContent'),es=picked(),e=es[0
 }
 // Only a byte-matching confirmed input may establish a display-equivalence key.
 // Normalization below prepares memory; it must not rewrite an old stored record.
-function setDoc(d){if(blockMobileRichTextAction())return;mobileTextFinishGesture();const stored=app.docs.find(rec=>rec.id===d.id),fromStorage=app.db&&stored&&JSON.stringify(stored)===JSON.stringify(d);mobileLayerChoice.clear();mobileLayerMulti=false;closeMobileLayerMenu();app.maskEditId=null;inkStop();ensureDocumentSlides(d);applySlideToRoot(d,d.activeSlideIndex);app.handTool=false;app.spaceDown=false;if(!d.projectId)d.projectId=app.currentProjectId;if(d.projectId&&d.projectId!==app.currentProjectId&&!useProjectId(d.projectId))useProjectId(null);app.penDraft=null;app.penEditId=null;app.penNode=-1;app.penTool=false;app.marqueeTool=false;app.insertTool=null;toolDockState();$('#penHint').classList.add('hidden');$('#stageScroller').classList.remove('pen-mode');ensureGroupData(d);app.doc=d;boundaryRememberDoc(d);app.pixelSelection=null;app.pixelDraft=null;app.polyDraft=null;app.selectedGroupIds=[];app.focusGroupId=null;app.selected=null;app.selectedIds=[];app.guides=[];app.cropMode=false;$('.stage-column').classList.remove('crop-active');$('#stageViewport').style.padding='';app.lastZoom=null;app.editingId=null;app.mobileLayersOpen=false;$('#mobileLayersSheet').classList.remove('open');hideInspector();resetHistory();renderDocumentTabs();$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;refreshLayers();refreshInspector();refreshMobileTools();fitCanvas();renderSlideStrip();const state=saveState(d.id);if((fromStorage||state.cloud)&&!state.pending&&!state.error){state.saved=JSON.stringify(d);refreshSaveStatus()}else saveSoon()}
+function setDoc(d){if(blockMobileRichTextAction())return;mobileTextFinishGesture();const stored=app.docs.find(rec=>rec.id===d.id),fromStorage=app.db&&stored&&JSON.stringify(stored)===JSON.stringify(d);mobileLayerChoice.clear();mobileLayerMulti=false;closeMobileLayerMenu();app.maskEditId=null;inkStop();ensureDocumentSlides(d);applySlideToRoot(d,d.activeSlideIndex);app.handTool=false;app.spaceDown=false;if(!d.projectId)d.projectId=app.currentProjectId;if(d.projectId&&d.projectId!==app.currentProjectId&&!useProjectId(d.projectId))useProjectId(null);app.penDraft=null;app.penEditId=null;app.penNode=-1;app.penTool=false;app.marqueeTool=false;app.insertTool=null;toolDockState();$('#penHint').classList.add('hidden');$('#stageScroller').classList.remove('pen-mode');ensureGroupData(d);app.doc=d;boundaryRememberDoc(d);app.pixelSelection=null;app.pixelDraft=null;app.polyDraft=null;app.selectedGroupIds=[];app.focusGroupId=null;app.selected=null;app.selectedIds=[];app.guides=[];app.cropMode=false;app.cropSession=null;app.cropBefore=null;app.cropHover=null;$('#cropPreview').style.cursor='';$('#cropPreview').style.display='none';$('#cropActions').classList.add('hidden');$('.stage-column').classList.remove('crop-active');$('#stageViewport').style.padding='';app.lastZoom=null;app.editingId=null;app.mobileLayersOpen=false;$('#mobileLayersSheet').classList.remove('open');hideInspector();resetHistory();renderDocumentTabs();$('#sizeLabel').textContent=`${d.width} × ${d.height} px`;refreshLayers();refreshInspector();refreshMobileTools();fitCanvas();renderSlideStrip();const state=saveState(d.id);if((fromStorage||state.cloud)&&!state.pending&&!state.error){state.saved=JSON.stringify(d);refreshSaveStatus()}else saveSoon()}
 function layerSelectionForHistory(){return {ids:[...app.selectedIds],groups:[...(app.selectedGroupIds||[])],focus:app.focusGroupId||null,isolation:app.groupIsolation||null}}
 function rememberLayerSelection(){if(app.history[app.historyIndex]){const state=JSON.parse(app.history[app.historyIndex]);state.layerSelection=layerSelectionForHistory();app.history[app.historyIndex]=JSON.stringify(state)}}
 function restoreLayerSelection(state){const ids=new Set(app.doc.elements.map(e=>e.id)),groups=new Set(app.doc.groups.map(g=>g.id));app.selectedIds=(state?.ids||[]).filter(id=>ids.has(id));app.selected=app.selectedIds.length===1?app.selectedIds[0]:null;app.selectedGroupIds=(state?.groups||[]).filter(id=>groups.has(id));app.focusGroupId=groups.has(state?.focus)?state.focus:null;app.groupIsolation=ids.has(state?.isolation)?state.isolation:null}
@@ -1252,6 +1253,7 @@ async function flushSaveResult(){
  const doc=app.doc;
  if(!doc)return 'saved';
  if(app.historyPreviewOriginal)return 'history';
+ if(app.cropMode)return 'crop';
  const db=app.db,state=saveState(doc.id);
  if(db&&!state.pending&&state.saved===JSON.stringify(doc)){state.error=null;refreshSaveStatus();return 'saved'}
  boundarySyncDoc(doc);syncCurrentSlide(doc);syncAutoCardTitle(doc);
@@ -1259,6 +1261,7 @@ async function flushSaveResult(){
  const ok=await saveDocumentSnapshot(rec);
  if(app.doc!==doc||app.db!==db||replacementSealed)return 'context';
  if(app.historyPreviewOriginal)return 'history';
+ if(app.cropMode)return 'crop';
  if(!ok)return state.error||!db?'write':'context';
  if(state.pending||state.saved!==key||JSON.stringify(mobileTextConfirmedDocument(doc))!==key)return 'changed';
  return 'saved';
@@ -1269,6 +1272,7 @@ async function flushSave({onResult}={}){
  const result=await flushSaveResult();
  if(onResult)onResult(result);
  else if(result==='history')toast('Выйди из предпросмотра истории перед этим действием');
+ else if(result==='crop')toast(unfinishedCropMessage(findUnfinishedCropTab(),'сохранить документ'));
  return result==='saved';
 }
 function hasPointerPreview(){
@@ -1573,6 +1577,7 @@ function layerInteraction(root){
    const k=act.dataset.layeract==='visibility'?'visible':'locked';
    if(k==='locked'&&groupEffectiveLocked(groupInfo(act.dataset.kind==='group'?obj.parentId:obj.groupId)))return rejectLocked();
    if(k==='visible')obj.visible=obj.visible===false;else obj.locked=obj.locked!==true;
+   if(k==='locked'&&obj.locked)cancelCropIfTargetLocked();
    commit(k==='visible'?(obj.visible?'Показ группы/слоя':'Скрытие группы/слоя'):(obj.locked?'Блокировка группы/слоя':'Разблокировка группы/слоя'));
    refreshLayers();refreshInspector();refreshMobileTools();return;
   }
@@ -2032,12 +2037,13 @@ function installRulerControls(){
 installRulerControls();
 // Pointer events on the translucent off-artboard preview are dispatched to the same crop tool.
 for(const kind of ['pointerdown','pointermove','pointerup','pointercancel'])$('#cropPreview').addEventListener(kind,ev=>{
- if(!app.cropMode)return;ev.preventDefault();ev.stopPropagation();
+ if(!activeCropTarget()){if(app.cropMode)exitCrop(false,{commitChange:false});return}
+ ev.preventDefault();ev.stopPropagation();
  const forwarded=new PointerEvent(kind,{bubbles:true,cancelable:true,pointerId:ev.pointerId,pointerType:ev.pointerType,isPrimary:ev.isPrimary,button:ev.button,buttons:ev.buttons,clientX:ev.clientX,clientY:ev.clientY,shiftKey:ev.shiftKey,altKey:ev.altKey,ctrlKey:ev.ctrlKey,metaKey:ev.metaKey});
  canvas.dispatchEvent(forwarded);
 });
 function paintCropPreview(){
- const preview=$('#cropPreview'),e=app.cropMode?active():null;
+ const preview=$('#cropPreview'),e=activeCropTarget();
  if(!e||e.fillType!=='image'||!e.imageSrc){preview.style.display='none';preview.width=1;preview.height=1;return}
  const g=imageGeometry(e);if(!g){preview.style.display='none';return}
  const rad=(e.rotation||0)*Math.PI/180,rot=(e.cropRotation||0)*Math.PI/180,c=Math.cos(rad),si=Math.sin(rad),cc=Math.cos(rot),ss=Math.sin(rot),cx=e.x+e.w/2,cy=e.y+e.h/2,sx=e.flipX?-1:1,sy=e.flipY?-1:1;
@@ -4747,16 +4753,95 @@ function cropLocalPoint(e,p,r){
  return {x:dx*Math.cos(a)-dy*Math.sin(a)+r.w/2,y:dx*Math.sin(a)+dy*Math.cos(a)+r.h/2};
 }
 
-function enterCrop(){const e=active();if(!e||isLayerLocked(e)||e.fillType!=='image'||!e.imageSrc)return;
+const CROP_FIELDS=['imageFit','cropX','cropY','cropZoom','cropRotation','cropFlipX','cropFlipY'];
+let cropSessionSeq=0;
+function captureCropFields(e){
+ const snap={};
+ for(const key of CROP_FIELDS)if(Object.hasOwn(e,key))snap[key]=clone(e[key]);
+ return snap;
+}
+function restoreCropFields(e,snap){
+ if(!e||!snap)return;
+ for(const key of CROP_FIELDS){
+  if(Object.hasOwn(snap,key))e[key]=clone(snap[key]);
+  else delete e[key];
+ }
+}
+function isCropDrag(dr){
+ return !!dr&&(dr.type==='cropMove'||dr.type==='cropRotate'||dr.type.startsWith('cropScale-'));
+}
+function cropSessionTarget(session=app.cropSession,doc=app.doc){
+ if(!session||!doc||doc.id!==session.docId)return null;
+ if((doc.activeSlideIndex??0)!==session.slideIndex)return null;
+ return doc.elements.find(x=>x.id===session.elementId)||null;
+}
+function activeCropTarget(doc=app.doc){
+ if(!app.cropMode)return null;
+ const target=cropSessionTarget(app.cropSession,doc);
+ if(!target||app.selected!==target.id||target.fillType!=='image'||!target.imageSrc||isLayerLocked(target,doc))return null;
+ return target;
+}
+function releaseCropDrag(){
+ const dr=app.drag;
+ if(!isCropDrag(dr))return;
+ if(dr.pointerId!==undefined){
+  try{if(canvas.hasPointerCapture?.(dr.pointerId))canvas.releasePointerCapture(dr.pointerId)}catch{}
+  try{if($('#cropPreview')?.hasPointerCapture?.(dr.pointerId))$('#cropPreview').releasePointerCapture(dr.pointerId)}catch{}
+  touchPointers.delete(dr.pointerId);
+ }
+ app.drag=null;
+ app.guides=[];
+}
+function clearCropState(){
+ releaseCropDrag();
+ app.cropMode=false;app.cropSession=null;app.cropBefore=null;app.cropHover=null;
+ const tab=liveDocumentTab();
+ if(tab&&tab.doc===app.doc&&tab.view){
+  tab.view.cropMode=false;tab.view.cropSession=null;tab.view.cropBefore=null;
+ }
+ canvas.style.cursor='default';
+ $('#cropPreview').style.cursor='';
+ $('#cropPreview').style.display='none';
+ $('#cropActions').classList.add('hidden');
+ $('.stage-column').classList.remove('crop-active');
+ $('#stageViewport').style.padding='';
+}
+function cancelCropIfTargetLocked(){
+ if(!app.cropMode&&!app.cropSession)return false;
+ const target=cropSessionTarget(app.cropSession,app.doc);
+ if(!target||isLayerLocked(target,app.doc)){
+  exitCrop(false,{commitChange:false});
+  return true;
+ }
+ return false;
+}
+function enterCrop(){const e=active();if(!e||!app.doc||isLayerLocked(e)||e.fillType!=='image'||!e.imageSrc)return;
+ if(app.cropMode)exitCrop(false,{commitChange:false});
  if(app.saveTimer)void flushSave();
- app.cropBefore=clone(e);
+ const before=captureCropFields(e);
+ app.cropSession={id:++cropSessionSeq,docId:app.doc.id,slideIndex:app.doc.activeSlideIndex??0,elementId:e.id,before};
+ app.cropBefore=before;
  if(e.imageFit==='fit'){
    const im=getImage(e.imageSrc);
    if(im){const contain=Math.min(e.w/im.naturalWidth,e.h/im.naturalHeight),cover=Math.max(e.w/im.naturalWidth,e.h/im.naturalHeight);e.cropZoom=contain/cover;}
    e.cropX=0;e.cropY=0;
  }
- e.imageFit='crop';app.cropMode=true;app.cropHover=null;$('#cropPreview').style.cursor='default';$('#cropActions').classList.remove('hidden');$('.stage-column').classList.add('crop-active');hideInspector();paint();requestAnimationFrame(()=>{centerStageCanvas();paint()})}
-function exitCrop(ok=true){if(!app.cropMode)return;const e=active();if(!ok&&e&&app.cropBefore)Object.assign(e,app.cropBefore);app.cropMode=false;app.cropBefore=null;app.cropHover=null;app.drag=null;canvas.style.cursor='default';$('#cropPreview').style.cursor='';$('#cropActions').classList.add('hidden');$('.stage-column').classList.remove('crop-active');$('#stageViewport').style.padding='';commit();refreshInspector();paint()}
+ e.imageFit='crop';app.cropMode=true;app.cropHover=null;
+ const tab=liveDocumentTab();
+ if(tab&&tab.doc===app.doc&&tab.view){tab.view.cropMode=true;tab.view.cropSession=app.cropSession;tab.view.cropBefore=before}
+ $('#cropPreview').style.cursor='default';$('#cropActions').classList.remove('hidden');$('.stage-column').classList.add('crop-active');hideInspector();paint();requestAnimationFrame(()=>{if(activeCropTarget()){centerStageCanvas();paint()}})}
+function exitCrop(ok=true,{commitChange=true}={}){
+ if(!app.cropMode&&!app.cropSession)return false;
+ const session=app.cropSession,target=cropSessionTarget(session,app.doc);
+ const canConfirm=ok&&!!target&&app.selected===target.id&&target.fillType==='image'&&!!target.imageSrc&&!isLayerLocked(target,app.doc);
+ if(!canConfirm&&target&&session?.before)restoreCropFields(target,session.before);
+ clearCropState();
+ syncCurrentSlide();
+ if(commitChange&&canConfirm)commit('Кадрирование фото');
+ else if(commitChange)refreshSaveStatus();
+ refreshLayers();refreshInspector();refreshMobileTools();paint();
+ return canConfirm;
+}
 
 // Pen tool: editable normalized cubic Bézier nodes. Existing drawings are still standard layers.
 function penAnchor(x,y){return {x,y,inX:x,inY:y,outX:x,outY:y}}
@@ -5125,13 +5210,13 @@ if(app.insertTool==='text'){
  }
  if(app.textToolMode==='path'){if(!app.textPathDraft)app.textPathDraft={nodes:[],cursor:p};const dr=app.textPathDraft;const n={x:p.x,y:p.y,inX:p.x,inY:p.y,outX:p.x,outY:p.y};dr.nodes.push(n);app.drag={type:'textPathCreate',index:dr.nodes.length-1,start:p,changed:false};canvas.setPointerCapture(ev.pointerId);paint();return}
  app.drag={type:'newText',start:p,current:p,mode:app.textToolMode};canvas.setPointerCapture(ev.pointerId);paint();return}if(app.insertTool){const type=app.insertTool==='text'?'text':app.insertShape;const e=createAt(type,p);activateMove();if(type==='text')openInlineText();return}
-const existingGuide=hitSavedGuide(p);if(existingGuide>=0&&!app.cropMode&&!ev.altKey){app.drag={type:'guideMove',originalPos:app.doc.rulers[existingGuide].pos,index:existingGuide,start:p,changed:false};canvas.setPointerCapture(ev.pointerId);return}if(app.cropMode&&current){const kind=cropHit(current,p);if(!kind)return;app.drag={type:kind,id:current.id,start:p,startClient:{x:ev.clientX,y:ev.clientY},orig:clone(current),changed:false,altCenter:ev.altKey};app.cropHover=kind;canvas.style.cursor=cropCursor(kind,current);$('#cropPreview').style.cursor=canvas.style.cursor;canvas.setPointerCapture(ev.pointerId);return}
+const existingGuide=hitSavedGuide(p);if(existingGuide>=0&&!app.cropMode&&!ev.altKey){app.drag={type:'guideMove',originalPos:app.doc.rulers[existingGuide].pos,index:existingGuide,start:p,changed:false};canvas.setPointerCapture(ev.pointerId);return}if(app.cropMode){const target=activeCropTarget();if(!target){exitCrop(false,{commitChange:false});return}const kind=cropHit(target,p);if(!kind)return;app.drag={type:kind,id:target.id,docId:app.doc.id,slideIndex:app.doc.activeSlideIndex??0,cropSessionId:app.cropSession.id,pointerId:ev.pointerId,start:p,startClient:{x:ev.clientX,y:ev.clientY},orig:clone(target),changed:false,altCenter:ev.altKey};app.cropHover=kind;canvas.style.cursor=cropCursor(kind,target);$('#cropPreview').style.cursor=canvas.style.cursor;try{canvas.setPointerCapture(ev.pointerId)}catch{}return}
 if(current&&!isLayerLocked(current)&&!ev.shiftKey&&selectedGradientVisible()){const gh=gradientHit(current,p);if(gh){const orig=clone(current),stops=gradientStops(current);gradientGeometry(current);if(gh.part==='stop'){gh.stopId=stops[gh.stopIndex].id;$('#fillPopover').dataset.stopId=gh.stopId;}app.drag={type:'gradient',orig,id:current.id,part:gh.part,stopId:gh.stopId,start:p,changed:false};canvas.setPointerCapture(ev.pointerId);refreshPickerVisual();paint();return}}
 if(current?.type==='text'&&current.textMode==='path'&&!isLayerLocked(current)&&!ev.shiftKey){const nodeHit=textPathHit(current,p);if(nodeHit){const orig=clone(current);current.textPathPoints=textPathAnchors(current).map(n=>({...n}));app.drag={type:'textPathEdit',orig,id:current.id,index:nodeHit.index,key:nodeHit.key,start:p,changed:false};canvas.setPointerCapture(ev.pointerId);return}}if(current&&!isLayerLocked(current)&&!ev.shiftKey){const handle=hitHandle(current,p);if(handle){app.drag={type:handle==='rotate'?'rotate':'resize',id:current.id,start:p,handle,orig:clone(current),changed:false};canvas.setPointerCapture(ev.pointerId);return}}
 const e=hitElement(p);if(!e){const already=ev.shiftKey||app.multiMode?[...app.selectedIds]:[];if(!ev.shiftKey&&!app.multiMode)setSelected([]);app.drag={type:'marquee',start:p,current:p,baseIds:already,changed:false};canvas.setPointerCapture(ev.pointerId);return}
 if(app.multiMode||(ev.shiftKey&&!app.selectedIds.includes(e.id))){select(e.id,true);return}if(ev.ctrlKey||ev.metaKey)select(e.id,false,true);else if(!app.selectedIds.includes(e.id))select(e.id);revealSelectedLayer($('#layers'));const originals=picked().filter(e=>!e.isFxRegion&&!isLayerLocked(e)).map(e=>clone(e));if(!originals.length){app.drag=null;paint();return;}app.drag={type:'move',start:p,originals,changed:false,duplicatePending:ev.altKey&&!picked().some(o=>isLayerLocked(o))};canvas.setPointerCapture(ev.pointerId)});
 canvas.addEventListener('pointermove',ev=>{app.mouseDoc=clientDocPoint(ev);if(touchPointers.has(ev.pointerId))touchPointers.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});if(app.pinch&&touchPointers.size>=2){const pts=[...touchPointers.values()],dist=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),mid={x:(pts[0].x+pts[1].x)/2,y:(pts[0].y+pts[1].y)/2};setZoom(app.pinch.zoom*dist/app.pinch.dist,mid);return}
-if(app.altBrushDrag){const dx=ev.clientX-app.altBrushDrag.startX,dy=app.altBrushDrag.startY-ev.clientY;app.inkSettings.size=clamp(Math.round(app.altBrushDrag.startSize+dx/app.zoom*.5),1,5000);app.inkSettings.hardness=clamp(Math.round(app.altBrushDrag.startHardness+dy*.4),0,100);inkRefreshUI();inkMoveCursor(ev);const badge=$('#inkSizeBadge');badge.textContent=app.inkSettings.size+' px · '+app.inkSettings.hardness+'%';badge.style.left=ev.clientX+'px';badge.style.top=ev.clientY+'px';paint();return}if(app.maskDraft){maskPaintSegment(app.maskDraft.last,app.mouseDoc);paint();return}if(inkMove(ev,app.mouseDoc))return;if(penMove(ev,app.mouseDoc))return;if(!app.drag){if(app.marqueeTool){if(app.polyDraft){app.polyDraft.cursor=app.mouseDoc;paint()}updateSelectionCursor(ev);return}if(app.textPathDraft){app.textPathDraft.cursor=p;paint();canvas.style.cursor='crosshair';return}if(app.insertTool){canvas.style.cursor='crosshair';return}const e=active();const p=app.mouseDoc;const h=e&&!isLayerLocked(e)&&!app.cropMode?hitHandle(e,p):null;let cursor='default';if(app.cropMode){const mode=active()?cropHit(active(),p):null;cursor=cropCursor(mode,active());$('#cropPreview').style.cursor=cursor;if(app.cropHover!==mode){app.cropHover=mode;paint()}}else if(selectedGradientVisible()&&gradientHit(e,p))cursor='crosshair';else if(h==='rotate')cursor='crosshair';else if(hitSavedGuide(p)>=0)cursor=(app.doc.rulers[hitSavedGuide(p)].axis==='x'?'ew-resize':'ns-resize');else if(h){const dirs={e:0,ne:-135,n:-90,nw:-45,w:180,sw:45,s:90,se:135},angle=((dirs[h]+(e?.rotation||0))%180+180)%180;cursor=angle<22.5||angle>=157.5?'ew-resize':angle<67.5?'nesw-resize':angle<112.5?'ns-resize':'nwse-resize'}else if(hitElement(p))cursor=isLayerLocked(hitElement(p))?'default':'move';canvas.style.cursor=cursor;if(app.altDown)paint();return}
+if(app.altBrushDrag){const dx=ev.clientX-app.altBrushDrag.startX,dy=app.altBrushDrag.startY-ev.clientY;app.inkSettings.size=clamp(Math.round(app.altBrushDrag.startSize+dx/app.zoom*.5),1,5000);app.inkSettings.hardness=clamp(Math.round(app.altBrushDrag.startHardness+dy*.4),0,100);inkRefreshUI();inkMoveCursor(ev);const badge=$('#inkSizeBadge');badge.textContent=app.inkSettings.size+' px · '+app.inkSettings.hardness+'%';badge.style.left=ev.clientX+'px';badge.style.top=ev.clientY+'px';paint();return}if(app.maskDraft){maskPaintSegment(app.maskDraft.last,app.mouseDoc);paint();return}if(inkMove(ev,app.mouseDoc))return;if(penMove(ev,app.mouseDoc))return;if(!app.drag){if(app.marqueeTool){if(app.polyDraft){app.polyDraft.cursor=app.mouseDoc;paint()}updateSelectionCursor(ev);return}if(app.textPathDraft){app.textPathDraft.cursor=p;paint();canvas.style.cursor='crosshair';return}if(app.insertTool){canvas.style.cursor='crosshair';return}const e=active();const p=app.mouseDoc;const h=e&&!isLayerLocked(e)&&!app.cropMode?hitHandle(e,p):null;let cursor='default';if(app.cropMode){const target=activeCropTarget();if(!target){exitCrop(false,{commitChange:false});return}const mode=cropHit(target,p);cursor=cropCursor(mode,target);$('#cropPreview').style.cursor=cursor;if(app.cropHover!==mode){app.cropHover=mode;paint()}}else if(selectedGradientVisible()&&gradientHit(e,p))cursor='crosshair';else if(h==='rotate')cursor='crosshair';else if(hitSavedGuide(p)>=0)cursor=(app.doc.rulers[hitSavedGuide(p)].axis==='x'?'ew-resize':'ns-resize');else if(h){const dirs={e:0,ne:-135,n:-90,nw:-45,w:180,sw:45,s:90,se:135},angle=((dirs[h]+(e?.rotation||0))%180+180)%180;cursor=angle<22.5||angle>=157.5?'ew-resize':angle<67.5?'nesw-resize':angle<112.5?'ns-resize':'nwse-resize'}else if(hitElement(p))cursor=isLayerLocked(hitElement(p))?'default':'move';canvas.style.cursor=cursor;if(app.altDown)paint();return}
 const dr=app.drag,p=app.mouseDoc,dx=p.x-dr.start.x,dy=p.y-dr.start.y;dr.changed=Math.abs(dx)+Math.abs(dy)>1;if(dr.type==='gradient'){const e=active();if(!e)return;const local=gradientLocalPoint(e,p);if(dr.part==='stop'){const st=gradientStops(e).find(x=>x.id===dr.stopId);if(st)st.pos=Math.round(gradientPositionOnLine(e,p))}else{e[dr.part==='start'?'gradientStart':'gradientEnd']={x:clamp(local.x/e.w,-3,4),y:clamp(local.y/e.h,-3,4)}}paint();return}
 if(dr.type==='newText'){dr.current=p;paint();return}if(dr.type==='textPathCreate'){const n=app.textPathDraft?.nodes[dr.index];if(n){const dx=p.x-n.x,dy=p.y-n.y;n.outX=n.x+dx;n.outY=n.y+dy;n.inX=n.x-dx;n.inY=n.y-dy;app.textPathDraft.cursor=p;paint()}return}if(dr.type==='textPathEdit'){const e=active();if(e?.textMode==='path'){textPathSetHandle(e,dr.index,dr.key,p);paint()}return}
 if(dr.type==='pixelSelect'){
@@ -5149,7 +5234,7 @@ if(dr.type==='guideMove'){const g=app.doc.rulers?.[dr.index];if(g){g.pos=clamp(g
   dr.duplicatePending=false;dr.duplicated=true;
  }
  let mx=dx,my=dy;if(ev.shiftKey){if(!dr.axis&&Math.hypot(dx,dy)>3/app.zoom)dr.axis=Math.abs(dx)>=Math.abs(dy)?'x':'y';if(dr.axis==='x')my=0;else if(dr.axis==='y')mx=0}else dr.axis=null;const snapped=snapMovement(mx,my,dr.originals);if(ev.shiftKey){if(dr.axis==='x')snapped.dy=0;else if(dr.axis==='y')snapped.dx=0}for(const orig of dr.originals){const e=app.doc.elements.find(x=>x.id===orig.id);if(e){e.x=Math.round(orig.x+snapped.dx);e.y=Math.round(orig.y+snapped.dy)}}}
-else{const e=app.doc.elements.find(x=>x.id===dr.id);if(!e)return;if(dr.type==='resize'){dr.altCenter=ev.altKey;resizeElement(e,dr,p)}else if(dr.type==='rotate'){const c={x:dr.orig.x+dr.orig.w/2,y:dr.orig.y+dr.orig.h/2};let angle=(Math.atan2(p.y-c.y,p.x-c.x)-Math.atan2(dr.start.y-c.y,dr.start.x-c.x))*180/Math.PI+dr.orig.rotation;if(ev.shiftKey)angle=Math.round(angle/15)*15;e.rotation=fmt(angle)}else if(dr.type==='cropMove'){const theta=-(dr.orig.rotation||0)*Math.PI/180,sx=dr.orig.flipX?-1:1,sy=dr.orig.flipY?-1:1;const stableX=(ev.clientX-dr.startClient.x)/app.zoom,stableY=(ev.clientY-dr.startClient.y)/app.zoom;const x=stableX*Math.cos(theta)-stableY*Math.sin(theta),y=stableX*Math.sin(theta)+stableY*Math.cos(theta);e.cropX=fmt((dr.orig.cropX||0)+sx*x/e.w*100);e.cropY=fmt((dr.orig.cropY||0)+sy*y/e.h*100)}else if(dr.type.startsWith('cropScale-')){
+else{if(isCropDrag(dr)){if(dr.pointerId!==undefined&&ev.pointerId!==undefined&&ev.pointerId!==dr.pointerId)return;const target=activeCropTarget();if(!target||target.id!==dr.id||app.doc?.id!==dr.docId||(app.doc.activeSlideIndex??0)!==dr.slideIndex||app.cropSession?.id!==dr.cropSessionId){if(app.cropMode)exitCrop(false,{commitChange:false});else{const el=app.doc?.elements.find(x=>x.id===dr.id);if(el)restoreCropFields(el,dr.orig);releaseCropDrag();paint();}return;}}const e=app.doc.elements.find(x=>x.id===dr.id);if(!e)return;if(dr.type==='resize'){dr.altCenter=ev.altKey;resizeElement(e,dr,p)}else if(dr.type==='rotate'){const c={x:dr.orig.x+dr.orig.w/2,y:dr.orig.y+dr.orig.h/2};let angle=(Math.atan2(p.y-c.y,p.x-c.x)-Math.atan2(dr.start.y-c.y,dr.start.x-c.x))*180/Math.PI+dr.orig.rotation;if(ev.shiftKey)angle=Math.round(angle/15)*15;e.rotation=fmt(angle)}else if(dr.type==='cropMove'){const theta=-(dr.orig.rotation||0)*Math.PI/180,sx=dr.orig.flipX?-1:1,sy=dr.orig.flipY?-1:1;const stableX=(ev.clientX-dr.startClient.x)/app.zoom,stableY=(ev.clientY-dr.startClient.y)/app.zoom;const x=stableX*Math.cos(theta)-stableY*Math.sin(theta),y=stableX*Math.sin(theta)+stableY*Math.cos(theta);e.cropX=fmt((dr.orig.cropX||0)+sx*x/e.w*100);e.cropY=fmt((dr.orig.cropY||0)+sy*y/e.h*100)}else if(dr.type.startsWith('cropScale-')){
  const r=cropImageRect(dr.orig),q=cropLocalPoint(dr.orig,p,r),a=cropLocalPoint(dr.orig,dr.start,r),side=dr.type.slice('cropScale-'.length);
  const vx=side.includes('e')?1:side.includes('w')?-1:0,vy=side.includes('s')?1:side.includes('n')?-1:0;
  const cx=r.w/2,cy=r.h/2,ax=a.x-cx,ay=a.y-cy,bx=q.x-cx,by=q.y-cy;
@@ -5161,12 +5246,26 @@ else{const e=app.doc.elements.find(x=>x.id===dr.id);if(!e)return;if(dr.type==='r
 }else if(dr.type==='cropRotate'){const r=cropImageRect(dr.orig),center=cropFlippedLocal(dr.orig,p),a=cropFlippedLocal(dr.orig,dr.start);let ang=(dr.orig.cropRotation||0)+(Math.atan2(center.y-r.cy,center.x-r.cx)-Math.atan2(a.y-r.cy,a.x-r.cx))*180/Math.PI;if(ev.shiftKey)ang=Math.round(ang/15)*15;e.cropRotation=fmt(ang)}}syncInspectorTransformDuringDrag();paint()});
 function endDrag(ev){
  if(app.inkDraft&&ev.pointerId!==app.inkDraft.pointerId)return;
+ if(isCropDrag(app.drag)){
+  const dr=app.drag;
+  if(ev.type==='pointerup'&&dr.pointerId!==undefined&&ev.pointerId!==undefined&&ev.pointerId!==dr.pointerId)return;
+  if(ev.type==='pointercancel'){cancelCanvasGesture();return}
+  touchPointers.delete(ev.pointerId);
+  if(touchPointers.size<2)app.pinch=null;
+  const target=activeCropTarget();
+  if(!target||target.id!==dr.id||app.doc?.id!==dr.docId||(app.doc.activeSlideIndex??0)!==dr.slideIndex||app.cropSession?.id!==dr.cropSessionId){
+   if(app.cropMode)exitCrop(false,{commitChange:false});
+   else{const el=app.doc?.elements.find(x=>x.id===dr.id);if(el)restoreCropFields(el,dr.orig);releaseCropDrag();paint();}
+   return;
+  }
+  syncCurrentSlide();app.guides=[];app.drag=null;refreshInspector();paint();return;
+ }
  if(ev.type==='pointercancel'){cancelCanvasGesture();return}
  touchPointers.delete(ev.pointerId);
  if(touchPointers.size<2)app.pinch=null;
  if(app.altBrushDrag){app.altBrushDrag=null;$('#inkSizeBadge').classList.add('hidden');inkPersist();paint();return}if(app.maskDraft){maskPaintEnd();return}if(app.inkDraft){inkEnd();return}if(app.drag?.type==='textPathCreate'||app.drag?.type==='textPathEdit'){const edited=app.drag.type==='textPathEdit';app.drag=null;if(edited){commit('Редактирование кривой текста');refreshInspector()}paint();return}if(app.drag?.type==='penCreate'||app.drag?.type==='penEdit'){const changed=app.drag.type==='penEdit'&&app.drag.changed;app.drag=null;if(changed){const e=app.doc.elements.find(v=>v.id===app.penEditId);if(e)reboundPath(e);commit();refreshInspector()}else paint();return}if(app.drag?.type==='guideMove'){const p=clientDocPoint(ev),g=app.doc.rulers?.[app.drag.index];if(g&&(g.axis==='x'&&(p.x<0||p.x>app.doc.width)||g.axis==='y'&&(p.y<0||p.y>app.doc.height)))app.doc.rulers.splice(app.drag.index,1)}if(app.drag?.type==='newText'){const dr=app.drag;app.drag=null;createTextBoxFromDrag(dr);return}if(app.drag?.type==='pixelSelect'){finishPixelSelection(app.drag)}else if(app.drag?.type==='selectionMove'||app.drag?.type==='selectionResize'){selectionApplyTransform(app.drag)}else if(app.drag?.changed||app.drag?.duplicated){commit();refreshInspector();refreshLayers()}if(app.drag?.type==='gradient'&&!$('#fillPopover').classList.contains('hidden')){renderFillPopover()}app.guides=[];app.drag=null;paint()}
 canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
-canvas.addEventListener('lostpointercapture',ev=>{if(app.inkDraft?.pointerId===ev.pointerId||touchPointers.has(ev.pointerId)&&!app.pinch)cancelCanvasGesture()});
+canvas.addEventListener('lostpointercapture',ev=>{if(app.inkDraft?.pointerId===ev.pointerId||isCropDrag(app.drag)&&app.drag.pointerId===ev.pointerId||touchPointers.has(ev.pointerId)&&!app.pinch)cancelCanvasGesture()});
 canvas.addEventListener('dblclick',ev=>{if(app.textPathDraft){ev.preventDefault();if(app.textPathDraft.nodes.length>2){const ns=app.textPathDraft.nodes;if(Math.hypot(ns.at(-1).x-ns.at(-2).x,ns.at(-1).y-ns.at(-2).y)<8/app.zoom)ns.pop()}finishTextPathDraft();return}const p=clientDocPoint(ev);if(app.marqueeTool&&app.marqueeKind==='polygon'&&app.polyDraft){ev.preventDefault();const pts=app.polyDraft.points;if(pts.length>=2&&Math.hypot(pts.at(-1).x-pts.at(-2).x,pts.at(-1).y-pts.at(-2).y)<8/app.zoom)pts.pop();finishPolygonSelection();return}if(app.penTool){
  if(app.penDraft){const nodes=app.penDraft.nodes;
   if(nodes.length>2&&Math.hypot(nodes.at(-1).x-nodes.at(-2).x,nodes.at(-1).y-nodes.at(-2).y)<8/app.zoom)nodes.pop();
@@ -5186,8 +5285,10 @@ $('#stageScroller').addEventListener('wheel',ev=>{
  if(ev.ctrlKey||ev.metaKey){
   ev.preventDefault();if(!app.doc)return;
   setZoom(nextZoom(app.zoom,ev.deltaY<0?1:-1),{x:ev.clientX,y:ev.clientY});
- }else if(app.cropMode&&active()){
-  ev.preventDefault();active().cropZoom=clamp((active().cropZoom||1)*Math.exp(-ev.deltaY*.002),1,12);commit();
+ }else if(app.cropMode){
+  const target=activeCropTarget();
+  if(!target){exitCrop(false,{commitChange:false});return}
+  ev.preventDefault();target.cropZoom=clamp((target.cropZoom||1)*Math.exp(-ev.deltaY*.002),1,12);syncCurrentSlide();paint();
  }else if(!ev.defaultPrevented&&(ev.deltaX||ev.deltaY))app.autoFit=false;
 },{passive:false});
 window.addEventListener('keydown',ev=>{if(!app.cropMode||!editorKey(ev)||ownsInput(ev.target)||ev.target.closest?.('button'))return;if(ev.key==='Enter'||ev.key==='Escape'){ev.preventDefault();ev.stopImmediatePropagation();exitCrop(ev.key==='Enter')}},{capture:true});
@@ -8527,8 +8628,24 @@ for(const type of ['click','change'])$('#homeSettingsContent').addEventListener(
 // v0.33: one resident editor renderer, independent live document contexts.
 // The Canvas and its event handlers never unmount; only the bound document/session changes.
 const documentTabSession={activeId:'home',lastDocumentId:null,tabs:[]};
-const DOCUMENT_TAB_FIELDS=['selected','selectedIds','selectedGroupIds','focusGroupId','groupIsolation','autoFit','zoom','lastZoom','renderScale','history','historyNames','historyIndex','historyBase','historyPreviewOriginal','pixelSelection','pixelDraft','polyDraft','selectionTargetId','guides','showRulers','handTool','penTool','penDraft','penEditId','penNode','marqueeTool','marqueeKind','magicTolerance','insertTool','insertShape','inkTool','inkSettings','maskEditId','maskPaintColor','textToolMode','textDraft','textPathDraft','cropMode','cropBefore','multiMode','panelOpen','mobilePane','mobileLayersOpen','resourceFolderId','resourceFolderProjectId','filter'];
+const DOCUMENT_TAB_FIELDS=['selected','selectedIds','selectedGroupIds','focusGroupId','groupIsolation','autoFit','zoom','lastZoom','renderScale','history','historyNames','historyIndex','historyBase','historyPreviewOriginal','pixelSelection','pixelDraft','polyDraft','selectionTargetId','guides','showRulers','handTool','penTool','penDraft','penEditId','penNode','marqueeTool','marqueeKind','magicTolerance','insertTool','insertShape','inkTool','inkSettings','maskEditId','maskPaintColor','textToolMode','textDraft','textPathDraft','cropMode','cropBefore','cropSession','multiMode','panelOpen','mobilePane','mobileLayersOpen','resourceFolderId','resourceFolderProjectId','filter'];
 function liveDocumentTab(){return documentTabSession.tabs.find(t=>t.id===documentTabSession.activeId)||null}
+function tabHasUnfinishedCrop(tab){
+ if(!tab)return false;
+ if(documentTabSession.activeId===tab.id&&app.doc===tab.doc)return !!app.cropMode;
+ return !!tab.view?.cropMode;
+}
+function findUnfinishedCropTab(){
+ const activeTab=liveDocumentTab();
+ if(activeTab&&app.doc===activeTab.doc&&app.cropMode)return activeTab;
+ for(const tab of documentTabSession.tabs)if(tabHasUnfinishedCrop(tab))return tab;
+ if(app.cropMode&&app.doc)return {id:app.doc.id,doc:app.doc,view:app};
+ return null;
+}
+function unfinishedCropMessage(tab,action='выполнить это действие'){
+ const title=tab?.doc?.title?.trim()||'Без названия';
+ return `Завершите или отмените кадрирование во вкладке «${title}», прежде чем ${action}.`;
+}
 // These surfaces belong to the current editor visit, not a saved document view.
 function closeEditorTransientUI(){
  hideContextMenu();maskMenuId=null;$('#maskContextMenu').classList.add('hidden');
@@ -8567,6 +8684,7 @@ function restoreDocumentTab(tab){
  if(app.currentProjectId!==tab.doc.projectId&&!useProjectId(tab.doc.projectId))useProjectId(null);
  const view=tab.view;
  for(const field of DOCUMENT_TAB_FIELDS)if(Object.hasOwn(view,field))app[field]=view[field];
+ if(!Object.hasOwn(view,'cropSession'))app.cropSession=null;
  app.drag=null;app.scrub=null;app.handDrag=null;app.spaceDown=false;app.editingId=null;
  app.guides=app.doc.rulers||[];
  app.lastZoom=app.zoom; // Do not apply the previous document's zoom anchor.
@@ -8579,6 +8697,7 @@ function restoreDocumentTab(tab){
  $('#stageScroller').classList.toggle('pen-mode',!!app.penTool);
  $('.stage-column').classList.toggle('crop-active',!!app.cropMode);
  $('#cropActions').classList.toggle('hidden',!app.cropMode);
+ if(app.cropMode&&!activeCropTarget())exitCrop(false,{commitChange:false});
  $('#mobileLayersSheet').classList.toggle('open',!!app.mobileLayersOpen);
  $('#mobileLayersHeaderBtn').classList.toggle('on',!!app.mobileLayersOpen);
  $('#rightPanel').classList.toggle('open',!!app.panelOpen);
@@ -11419,7 +11538,7 @@ function v39RestoreTentative(){
   setSelected(d.copySource.selection);
  }
  if(app.altBrushDrag)$('#inkSizeBadge').classList.add('hidden');
- if(d?.orig&&d.id){const e=app.doc.elements.find(x=>x.id===d.id);if(e)Object.assign(e,d.orig)}
+ if(d?.orig&&d.id){const e=app.doc.elements.find(x=>x.id===d.id);if(e){if(isCropDrag(d))restoreCropFields(e,d.orig);else Object.assign(e,d.orig)}}
  if(d?.originals)for(const orig of d.originals){const e=app.doc.elements.find(x=>x.id===orig.id);if(e)Object.assign(e,orig)}
  app.drag=null;inkCancel();app.maskDraft=null;app.altBrushDrag=null;app.pinch=null;
  if(typeof touchPointers!=='undefined')touchPointers.clear();
@@ -11842,6 +11961,8 @@ function traverseFontEntry(...args){return workspaceBarrier.track(zipOriginal_tr
 function compressImage(...args){return workspaceBarrier.track(zipOriginal_compressImage(...args))}
 async function zipSavedSnapshot(){
  if(blockMobileRichTextAction())throw Error('Сначала завершите или отмените правку текста');
+ const cropTab=findUnfinishedCropTab();
+ if(cropTab)throw Error(unfinishedCropMessage(cropTab,'подготовить резервную копию'));
  if(projectOperation||zipWorkspaceBusy)throw Error('Дождись завершения операции с проектами');
  zipWorkspaceBusy=true;
  let timer,cancelled=false;
@@ -11851,12 +11972,15 @@ async function zipSavedSnapshot(){
    await workspaceBarrier.drain();
    ensureActive();
    if(blockMobileRichTextAction())throw Error('Сначала завершите или отмените правку текста');
+   const cropTabAfterDrain=findUnfinishedCropTab();
+   if(cropTabAfterDrain)throw Error(unfinishedCropMessage(cropTabAfterDrain,'подготовить резервную копию'));
    // Finish text/raster input exactly as a normal tab switch does.
    captureDocumentTab();
    if(!await flushSave())throw Error('Сохранение активного документа не подтверждено. Не закрывай приложение');
    for(const tab of documentTabSession.tabs){
     ensureActive();
     if(tab.view.historyPreviewOriginal)throw Error('Выйди из предпросмотра истории во всех вкладках');
+    if(tabHasUnfinishedCrop(tab))throw Error(unfinishedCropMessage(tab,'подготовить резервную копию'));
     const rec=clone(tab.doc);
     if(!await saveDocumentSnapshot(rec)||JSON.stringify(rec)!==JSON.stringify(tab.doc))throw Error('Сохранение вкладки не подтверждено. Не закрывай приложение');
    }

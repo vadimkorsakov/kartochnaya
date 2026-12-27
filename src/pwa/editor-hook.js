@@ -19,7 +19,9 @@ installNetlifyPWA({
   if(replacementFrozen||projectOperation||zipWorkspaceBusy)throw Error('Дождись завершения текущей операции');
   replacementFrozen=true;pwaUpdateOwnsFreeze=true;
   try {
-   if(app.drag||app.maskDraft||app.penDraft||app.cropMode)throw Error('Завершите редактирование на холсте и повторите обновление.');
+   const cropTab=findUnfinishedCropTab();
+   if(cropTab)throw Error(unfinishedCropMessage(cropTab,'обновить приложение'));
+   if(app.drag||app.maskDraft||app.penDraft)throw Error('Завершите редактирование на холсте и повторите обновление.');
    mobileV36EndNudge();
    if(v39Pending){clearTimeout(v39Pending.timer);v39Pending=null}
    await zipSavedSnapshot();

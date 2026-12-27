@@ -1,0 +1,98 @@
+[
+  {
+    "mode": "base",
+    "key": "edit",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "base",
+    "key": "font",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "base",
+    "key": "size",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "base",
+    "key": "color",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "base",
+    "key": "format",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "base",
+    "key": "spacing",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "base",
+    "key": "paint",
+    "taps": 1,
+    "scroll": true
+  },
+  {
+    "mode": "base",
+    "key": "effects",
+    "taps": 1,
+    "scroll": true
+  },
+  {
+    "mode": "design3",
+    "key": "edit",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "design3",
+    "key": "font",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "design3",
+    "key": "size",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "design3",
+    "key": "color",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "design3",
+    "key": "format",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "design3",
+    "key": "spacing",
+    "taps": 1,
+    "scroll": false
+  },
+  {
+    "mode": "design3",
+    "key": "paint",
+    "taps": 1,
+    "scroll": true
+  },
+  {
+    "mode": "design3",
+    "key": "effects",
+    "taps": 1,
+    "scroll": true
+  }
+]

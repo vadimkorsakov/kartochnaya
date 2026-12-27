@@ -1,0 +1,141 @@
+:root {
+ --tone:#7457ed;
+ --paper:#fff; --board:#e9eaf0; --tile:#f2f3f7; --edge:#e1e3eb;
+ --ink:#21222b; --muted:#595e6c;
+ --accent3:color-mix(in srgb,var(--tone) 80%,#24173b);
+ --soft:color-mix(in srgb,var(--tone) 14%,var(--paper));
+ --lift:0 6px 24px #15172c24;
+ color-scheme:light;
+}
+:root[data-lab=dark] {
+ --paper:#22232b;--board:#15161b;--tile:#30313b;--edge:#3b3d48;
+ --ink:#f4f4fa;--muted:#bcbfce;
+ --accent3:color-mix(in srgb,var(--tone) 51%,white);
+ color-scheme:dark;
+}
+@media(prefers-color-scheme:dark){:root:not([data-lab=light]) {
+ --paper:#22232b;--board:#15161b;--tile:#30313b;--edge:#3b3d48;
+ --ink:#f4f4fa;--muted:#bcbfce;
+ --accent3:color-mix(in srgb,var(--tone) 51%,white);
+ color-scheme:dark;
+}}
+#labOptions{display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:12px}
+#labOptions b{flex:1;color:var(--accent3)}
+#labOptions :is(select,input){background:var(--tile);color:var(--ink);border:0;border-radius:10px;height:40px;padding:4px;max-width:38%}
+#labOptions input{width:40px}
+@media(max-width:760px){
+html body :is(#homeScreen,.home-main,.home-layout,.home-sidebar,.home-topbar,.home-pane,#documentTabs,#documentTabs button,.stage-toolbar,.stage-options,#mobileToolbars,#mobilePrimary,#mobileContext,#mobileNudge,#mobileSeriesSheet,#mobileLayersSheet,.mobile-layers-head,#mobileLayerList,.mobile-layer-action-menu,#quickBubble[data-mobile-v36=true],#mobilePropertyUI :is(.mp-sheet,.mp-pill,.mp-head,.mp-body,.mp-footer,.mp-font-scroll,.mp-format-layout,.mp-spacing-sheet,.mp-tabs),#mobileRichText,.history-dock){
+ background:var(--paper)!important;color:var(--ink)!important;border-color:var(--edge)!important
+}
+html body :is(#stageScroller,#stageViewport,.stage-column,#homeMain,.home-pane,#mobileLayerList,.project-thumb){background:var(--board)!important}
+html body :is(#homeScreen,#mobileLayersSheet,#mobileSeriesSheet,.stage-toolbar,#mobileToolbars,#mobileNudge,#quickBubble,#mobilePropertyUI,#mobileRichText) :is(button,h1,h2,h3,strong,label,.layer-name,.project-title,.project-choice-name,.mp-variant-title){
+ color:var(--ink)!important;border-color:transparent!important
+}
+html body :is(#homeScreen,#mobilePropertyUI) :is(p,small,.project-meta,.mp-subtitle,.mp-field,.mp-text-status){color:var(--muted)!important}
+html body :is(#homeScreen,#mobilePropertyUI,#mobileLayersSheet,.stage-toolbar,#mobileNudge,#mobileSeriesSheet,#mobileRichText) :is(input:not([type=color],[type=range],[type=checkbox],[type=radio]),select,.linebtn,.mp-choice,.mp-format-btn,.mp-font-chip,.mp-expand,.mp-stepper,.mp-tabs button,.mp-font-row,.mp-field,.mp-list-segmented,.mp-effect-choice,.mp-format-target,.mp-variant-inline,.mp-text-number,.library-view-controls,.project-card,.project-choice,.card-action,.iconbtn,#mobileSeriesToggle,.mobile-layers-head button,[data-mp-nudge]){
+ background:var(--tile)!important;color:var(--ink)!important;border:1px solid transparent!important;border-radius:10px!important;box-shadow:none!important
+}
+html body :is(#homeScreen,#mobileToolbars,#mobileLayerList,#quickBubble[data-mobile-v36=true],.stage-toolbar) button:not(.btn-primary,.home-create-canvas,#mobileConfirm,.mp-context-done,#mobileSeriesToggle,.iconbtn,.project-choice){
+ background:transparent!important;box-shadow:none!important;border-color:transparent!important
+}
+html body #homeScreen :is(.eyebrow,.project-hub-title small),html body #documentTabs #compareSkin{color:var(--accent3)!important}
+html body :is(#homeScreen,#mobileToolbars,#mobileLayersSheet,#mobileSeriesSheet,#mobilePropertyUI,.stage-toolbar,#mobileRichText) :is(button.active,button.mobile-active,.mobile-layer.selected,button[aria-pressed=true],button.selected,.project-choice.active){
+ background:var(--soft)!important;color:var(--accent3)!important;border-color:transparent!important;border-radius:10px!important
+}
+html body #homeScreen :is(.btn-primary,.home-create-canvas,.brand-mark),html body #mobileToolbars :is(#mobileConfirm,.mp-context-done){
+ background:var(--tone)!important;color:var(--contrast,white)!important;box-shadow:none!important;border:none!important
+}
+html body #homeScreen .project-card,html body #mobileLayerList .mobile-layer:not(.selected){background:var(--paper)!important;border-color:transparent!important;border-radius:12px!important}
+html body #homeScreen .project-card{padding:9px!important}
+html body #homeScreen :is(.home-nav-item,.project-tabs,.project-hub-heading,.project-controls){border-color:var(--edge)!important}
+html body #homeScreen .home-pane-heading{margin-bottom:10px!important}
+html body #homeScreen .home-pane-heading h1{font-size:23px!important}
+html body #homeScreen .project-hub-top{margin:12px 0!important}
+html body #homeScreen .project-choice-cover{border:none!important;border-radius:14px!important}
+html body #homeScreen .project-initial{color:white!important}
+html body #mobileLayerList .layer-actions button{border:0!important}
+html body #mobileLayerList .mobile-drag-handle{color:var(--muted)!important}
+html body #mobileLayerList .layer-thumb{background:var(--tile)!important;border:0!important}
+html body #mobileLayerList .mobile-layer.selected .layer-name{color:var(--accent3)!important}
+html body #mobileLayersSheet,html body #mobileSeriesSheet,html body #mobilePropertyUI :is(.mp-sheet,.mp-pill),html body #quickBubble[data-mobile-v36=true]{
+ border:1px solid var(--edge)!important;box-shadow:var(--lift)!important
+}
+html body :is(#mobileSeriesSheet,#mobileLayersSheet),html body #mobilePropertyUI .mp-sheet{border-radius:20px 20px 0 0!important}
+html body #mobileNudge button{font-weight:500!important}
+html body #mobileToolbars #mobileContext button:not(.mp-context-done){min-width:56px!important;border-radius:12px!important}
+html body #mobileToolbars #mobileContext button span:last-child{font-size:10px!important;font-weight:600!important;color:inherit!important}
+html body #mobileContext{padding-inline-end:52px!important;scroll-padding-inline-end:52px}
+html body #mobileToolbars button:active,html body #mobileNudge button:active{background:var(--soft)!important}
+html body #mobileRichText{--surface:var(--tile);--border:var(--edge);--accent:var(--accent3)}
+html body #mobilePropertyUI .mp-grab{background:var(--edge)!important}
+html body #mobilePropertyUI :is(.mp-font-chip,.mp-format-btn,.mp-choice,.mp-expand){padding-inline:8px!important}
+html body #mobilePropertyUI :is(input,select),html body #mobileLayerList input{accent-color:var(--tone)}
+html body :is(#mobileToolbars,#mobileNudge,.stage-toolbar,#mobileLayersSheet,#homeScreen,#mobilePropertyUI) button:focus-visible{outline:2px solid var(--accent3)}
+ICONS
+}
+@media(max-width:760px){
+html body #mobileLayersSheet #mobileLayerList .layer-actions button:is([data-layeract],.mobile-layer-more),html body #mobileLayerList .layer-thumb{color:var(--muted)!important}
+html body #mobileLayersSheet #mobileLayerList .layer-actions button[data-layeract=lock][aria-pressed=true]{color:var(--accent3)!important}
+html body #mobileLayerList :is(.layer-group,.group-children),html body #homeScreen #projectChooser{background:transparent!important;border-color:var(--edge)!important}
+html body #mobileLayerList .layer-thumb svg,html body #mobileLayerList .layer-actions svg{stroke:currentColor!important}
+html body #mobileLayerList .text-layer-thumb svg{display:none!important}
+html body #mobileLayerList .text-layer-thumb:before{content:'title';font:22px Symbols}
+html body #homeScreen #labOptions input[type=color]{display:block!important;position:static!important;opacity:1!important;appearance:auto!important;height:36px!important;width:38px!important}
+html body #mobileToolbars,html body #mobileNudge{box-shadow:0 -1px 0 var(--edge)!important}
+html body #homeScreen :is(.project-hub,.project-chooser,.project-hub-top,.home-shortcuts,.home-pane-heading){background:transparent!important}
+html body #homeScreen .project-hub-top{padding:0!important;border:none!important}
+html body #homeScreen .project-choice{padding:4px!important}
+html body #mobileToolbars #mobilePrimary button[data-mobile]{min-width:48px!important;width:48px!important;flex:0 0 48px!important}
+html body #mobileToolbars #mobilePrimary{gap:2px!important}
+}
+@media(max-width:760px){
+html body #mobilePropertyUI :is(.mp-format-align,.mp-vertical-align,.mp-list-segmented,.mp-spacing-reset,.mp-format-target,.mp-variant-inline,.mp-list-row,.mp-auto-font,.mp-format-target span){background:var(--tile)!important;color:var(--muted)!important;border-color:transparent!important}
+html body #mobilePropertyUI .mp-text-number:has(.mp-spacing-reset) :is(input[type=number],.mp-spacing-reset){border-radius:10px!important;padding:2px 4px!important}
+html body #mobileLayersSheet #mobileLayerList .mobile-layer .layer-actions button:is([data-layeract],.mobile-layer-more){color:white!important;background:#53566a!important;border-radius:11px!important}
+html body #mobileLayerList .layer-actions button svg path{stroke:white!important}
+html body #mobileRichText :is(.top,.tools,.panel,.editor-heading,.workspace,.return,.editor,.panel-head){color:var(--ink)!important;background:var(--paper)!important}
+html body #mobileRichText :is(.brand,.panel p,.editor-heading span){color:var(--muted)!important}
+html body #mobileRichText button.primary{background:var(--soft)!important;color:var(--accent3)!important}
+html body #mobilePropertyUI .mp-effect-example{color:var(--accent3)}
+html body #mobilePrimary{justify-content:space-between}
+html body #homeScreen .project-choice-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
+}
+@media(max-width:760px){
+html body #homeScreen .home-tool-card,html body #homeScreen .home-tool-card legend,html body #homeScreen .home-transfer-target,html body #documentTabsMenu,html body #documentTabsMenu button,html body #mobileSeriesSheet .mobile-series-list button{background:var(--paper)!important;color:var(--ink)!important;border-color:var(--edge)!important}
+html body #homeScreen .home-tool-card legend{border-radius:8px;padding:3px 8px}
+html body #homeScreen .home-tool-card .home-shortcuts button.btn-outline,html body #homeScreen .home-nav-item.active{color:var(--accent3)!important;background:var(--soft)!important}
+html body #homeScreen #labOptions select{max-width:31%;padding:3px;font-size:12px}
+html body #mobileSeriesSheet button#mobileSeriesAdd{background:var(--tone)!important;color:white!important;margin-inline:8px!important;width:calc(100% - 16px)!important}
+html body #mobilePropertyUI :is(.mp-format-btn,.mp-choice,.mp-font-chip)[aria-pressed=true],html body #mobilePropertyUI .mp-font-chip.active{background:var(--soft)!important;color:var(--accent3)!important;box-shadow:inset 0 0 0 1px var(--accent3)!important}
+html body #mobilePropertyUI .mp-swatch:focus-visible,html body #mobilePropertyUI .mp-list-swatch:focus-visible{outline:2px dashed var(--ink)!important}
+html body #mobilePropertyUI .mp-format-target *{color:var(--muted)!important}
+html body #mobilePropertyUI .mp-text-number .mp-spacing-reset{background:var(--paper)!important}
+html body #mobileToolbars #mobilePrimary button[data-mobile]{flex:1 0 48px!important}
+}
+
+@media(max-width:760px){
+html body #mobilePropertyUI .mp-text-selection,html body #mobilePropertyUI .mp-text-selection *{color:var(--muted)!important}
+html body #mobileToolbars #mobileContext.mp-text-context{--visible:5;padding-inline:0!important}
+html body #mobileToolbars #mobileContext.mp-text-context>button[data-mobile]:not(.mp-context-done){
+ flex:0 0 calc(100% / var(--visible))!important;min-width:50px!important;padding-inline:1px!important
+}
+html body #mobileToolbars #mobileContext button span:last-child{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+html body #mobileToolbars #mobileContext>button.mobile-active{background:var(--soft)!important;color:var(--accent3)!important}
+html body #mobileRichText #preview{background:var(--tile);border-radius:14px}
+html body #mobileRichText .notice{color:var(--accent3)}
+html body #mobileRichText #source:focus{border-color:var(--tone)}
+html body #mobileRichText :is(#undo,#redo,#done,#more-button,#zoom-in,#zoom-out,#full){border-radius:12px}
+html body #mobileToolbars #mobilePrimary button[data-mobile]:active{background:var(--soft)!important}
+}
+@media(min-width:380px) and (max-width:760px){html body #mobileToolbars #mobileContext.mp-text-context{--visible:6}}
+@media(min-width:460px) and (max-width:760px){html body #mobileToolbars #mobileContext.mp-text-context{--visible:7}}
+@media(min-width:600px) and (max-width:760px){html body #mobileToolbars #mobileContext.mp-text-context{--visible:9}}
+@media(max-width:760px){html body #quickBubble[data-mobile-v36=true] button:is([data-quick=duplicate],[data-quick=more],[data-quick=delete]){font-size:0!important;line-height:0!important;padding:4px!important;grid-template-rows:1fr!important}html body #quickBubble[data-mobile-v36=true] button[data-quick]::before{font-size:18px!important}html body #quickBubble[data-mobile-v36=true] button[data-quick=duplicate]>*{display:none!important}}
+@media(max-width:760px){
+html body #mobileLayersSheet #mobileLayerList .mobile-layer.selected:is(.group-row,:not(.group-row)){background:var(--soft)!important;border-color:var(--accent3)!important}
+html body #mobileLayersSheet #mobileLayerList .mobile-layer.selected .layer-name{color:var(--ink)!important}
+html body #mobileLayersSheet #mobileLayerMultiActions,html body #mobileLayersSheet #mobileLayerMultiActions .mobile-selected-counter{background:var(--paper)!important;color:var(--muted)!important;border-color:var(--edge)!important}
+html body #mobileLayersSheet #mobileLayerMultiActions button[data-multi-action]{background:var(--tile)!important;color:var(--ink)!important;border-radius:10px!important}
+html body #mobileLayersSheet #mobileLayerMultiActions button[data-multi-action=group]{background:var(--soft)!important;color:var(--accent3)!important}
+}
+@media(max-width:760px){html body #mobileSeriesSheet #mobileSeriesList .series-sidebar-row{background:var(--tile)!important;border-color:transparent!important;border-radius:12px!important}html body #mobileSeriesSheet #mobileSeriesList .series-sidebar-row.active{background:var(--soft)!important;border-color:var(--accent3)!important}html body #mobileSeriesSheet #mobileSeriesList .series-sidebar-row>button{background:transparent!important}html body #mobileSeriesSheet #mobileSeriesList button :is(small,.series-slide-size){color:var(--muted)!important}}

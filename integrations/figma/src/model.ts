@@ -86,6 +86,27 @@ export function rigid([[a, b], [c, d]]: Matrix) {
   return Math.abs(a * a + c * c - 1) < 1e-5 && Math.abs(b * b + d * d - 1) < 1e-5 && Math.abs(a * b + c * d) < 1e-5;
 }
 
+export function normalizeRigid(matrix: Matrix, w: number, h: number): Matrix | undefined {
+  if (rigid(matrix)) return matrix;
+  const [[a, b, tx], [c, d, ty]] = matrix;
+  if (![a, b, c, d, tx, ty, w, h].every(Number.isFinite)) return undefined;
+  const det = a * d - b * c;
+  if (Math.abs(a * a + c * c - 1) >= 2e-4 || Math.abs(b * b + d * d - 1) >= 2e-4 ||
+      Math.abs(a * b + c * d) >= 2e-4 || Math.abs(Math.abs(det) - 1) >= 2e-4) {
+    return undefined;
+  }
+  const theta = Math.atan2(c, a);
+  const sign = det < 0 ? -1 : 1;
+  const cos = Math.cos(theta), sin = Math.sin(theta);
+  const out: Matrix = [[cos, -sign * sin, tx], [sin, sign * cos, ty]];
+  for (const [u, v] of [[0, 0], [w, 0], [0, h], [w, h]]) {
+    const px = a * u + b * v + tx, py = c * u + d * v + ty;
+    const rx = out[0][0] * u + out[0][1] * v + tx, ry = out[1][0] * u + out[1][1] * v + ty;
+    if (Math.hypot(px - rx, py - ry) >= 0.05) return undefined;
+  }
+  return out;
+}
+
 export function checkpoint(signal: AbortSignal) {
   if (signal.aborted) throw new GateError('operation.cancelled');
 }

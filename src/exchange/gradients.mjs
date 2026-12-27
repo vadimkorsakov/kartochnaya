@@ -23,10 +23,18 @@ export function gradientPoints(mode, matrix, w, h) {
   const det = a * d - b * c;
   const middle = mode === 'RADIAL' ? .5 : 0;
   if (![a, b, tx, c, d, ty, det, norm].every(Number.isFinite) || !det || !norm) return;
-  if (mode === 'RADIAL' && (Math.abs(norm - other) > 2e-6 * norm ||
-      Math.abs(p * r + q * s) > 2e-6 * norm ** 2)) return;
-  const start = [(d * (middle - tx) - b * (.5 - ty)) / det, (a * (.5 - ty) - c * (middle - tx)) / det];
+  if (mode === 'RADIAL' && (Math.abs(norm - other) > 1e-3 * norm ||
+      Math.abs(p * r + q * s) > 1e-3 * norm ** 2)) return;
+  let start = [(d * (middle - tx) - b * (.5 - ty)) / det, (a * (.5 - ty) - c * (middle - tx)) / det];
   const distance = (1 - middle) / (norm * norm);
-  const end = [start[0] + distance * p / w, start[1] + distance * q / h];
-  if ([...start, ...end].every(Number.isFinite)) return { start, end };
+  let end = [start[0] + distance * p / w, start[1] + distance * q / h];
+  if (mode === 'LINEAR' && [...start, ...end].some(v => !Number.isFinite(v) || Math.abs(v) > 1000)) {
+    const tCenter = a * .5 + b * .5 + tx;
+    const invNormSq = 1 / (norm * norm);
+    const sx = .5 - tCenter * p * invNormSq / w;
+    const sy = .5 - tCenter * q * invNormSq / h;
+    start = [sx, sy];
+    end = [sx + p * invNormSq / w, sy + q * invNormSq / h];
+  }
+  if ([...start, ...end].every(v => Number.isFinite(v) && Math.abs(v) <= 1000)) return { start, end };
 }

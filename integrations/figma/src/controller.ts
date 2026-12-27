@@ -10,7 +10,7 @@ import { applyImport } from './import.ts';
 import { inspectText } from './qa-text.ts';
 import { runShaBenchmark } from './qa-sha.ts';
 import { RasterTransfer } from './raster-transport.ts';
-import { ExportBlocked, exportPackage, exportPng } from './export.ts';
+import { ExportBlocked, exportPackage, exportPng, type RasterFallbackCandidate } from './export.ts';
 import { contextKey, planImport, type Plan } from './preflight.ts';
 import {
   CHUNK, command, IDLE_MS, nextChunk, PREFLIGHT_MS, PROBE_SIZES, SHA_BENCHMARK_TIMEOUT_MS, sha256Hex, Transfer, VERSION,
@@ -33,6 +33,15 @@ const wireText = (value: string | undefined, limit: number) =>
   value?.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, '');
 const wire = (diagnostics: Diagnostic[]) => diagnostics.map(({ code, path, detail, layerName }) => ({
   code, path: wireText(path, 512) ?? '', detail: wireText(detail, 320), layerName: wireText(layerName, 320),
+}));
+const wireCandidates = (candidates: RasterFallbackCandidate[]) => candidates.map(c => ({
+  nodeId: wireText(c.nodeId, 200) ?? '',
+  path: wireText(c.path, 512) ?? '',
+  layerName: wireText(c.layerName, 320) ?? '',
+  layerType: wireText(c.layerType, 40) ?? 'LAYER',
+  code: c.code,
+  detail: wireText(c.detail, 320),
+  losesTextEditability: c.losesTextEditability,
 }));
 
 export function controller(api: PluginAPI, dev: boolean) {
@@ -60,6 +69,43 @@ export function controller(api: PluginAPI, dev: boolean) {
     post({ kind: 'window-size', ...size }, 0, seq);
   };
   let session = '', lastRequest = 0, active: Operation | undefined, closed = false;
+  let docGeneration = 0;
+  let pendingFallback: { context: string; frameIdsKey: string; series: boolean; name: string; consentToken: string; docGeneration: number } | undefined;
+  let watchedPage: PageNode | undefined;
+  const onDocMutate = () => {
+    pendingFallback = undefined;
+    if (!active || active.action === 'export') {
+      docGeneration++;
+    }
+  };
+  const detachPageWatcher = () => {
+    const p = watchedPage as unknown as { off?: (type: string, cb: () => void) => void } | undefined;
+    try { p?.off?.('nodechange', onDocMutate); } catch { /* ignore */ }
+    watchedPage = undefined;
+  };
+  const attachPageWatcher = () => {
+    detachPageWatcher();
+    const page = api.currentPage;
+    const p = page as unknown as { on?: (type: string, cb: () => void) => void } | undefined;
+    if (typeof p?.on === 'function') {
+      try {
+        p.on('nodechange', onDocMutate);
+        watchedPage = page;
+      } catch { /* ignore */ }
+    }
+  };
+  const attachStyleWatcher = () => {
+    const a = api as unknown as { on?: (type: string, cb: () => void) => void };
+    if (typeof a.on === 'function') {
+      try { a.on('stylechange', onDocMutate); } catch { /* ignore */ }
+    }
+  };
+  const detachStyleWatcher = () => {
+    const a = api as unknown as { off?: (type: string, cb: () => void) => void };
+    try { a.off?.('stylechange', onDocMutate); } catch { /* ignore */ }
+  };
+  attachPageWatcher();
+  attachStyleWatcher();
   const post = (body: EventBody, request: number, seq: number) => {
     if (!closed) api.ui.postMessage({ ...body, v: VERSION, session, request, seq });
   };
@@ -84,13 +130,29 @@ export function controller(api: PluginAPI, dev: boolean) {
     emit(op, body);
   };
   type Completion = Omit<Extract<EventBody, { kind: 'error' }>, 'metrics' | 'hashes'> |
+    Omit<Extract<EventBody, { kind: 'export-fallback' }>, 'metrics' | 'hashes'> |
     Omit<Extract<EventBody, { kind: 'done' }>, 'metrics' | 'hashes'> |
     Omit<Extract<EventBody, { kind: 'batch-summary' }>, 'metrics' | 'hashes'>;
   const finish = (op: Operation, body: Completion) => terminate(op, { ...body, ...measurements(op) } as EventBody);
-  const fail = (op: Operation, error: unknown) => finish(op, {
-    kind: 'error', diagnostics: wire(op.cancelReason ? [asDiagnostic(new GateError(op.cancelReason))] :
-      error instanceof ExportBlocked ? error.diagnostics : [asDiagnostic(error)]),
-  });
+  const fail = (op: Operation, error: unknown, offerMeta?: { context: string; frameIdsKey: string; series: boolean; name: string }) => {
+    if (!op.cancelReason && offerMeta && error instanceof ExportBlocked &&
+        !error.hasHardBlockers && error.fallbackCandidates.length > 0 &&
+        error.fallbackCandidates.length <= 128 && error.consentToken) {
+      pendingFallback = { ...offerMeta, consentToken: error.consentToken, docGeneration };
+      finish(op, {
+        kind: 'export-fallback',
+        consentToken: error.consentToken,
+        candidates: wireCandidates(error.fallbackCandidates),
+        diagnostics: wire(error.diagnostics),
+      });
+      return;
+    }
+    pendingFallback = undefined;
+    finish(op, {
+      kind: 'error', diagnostics: wire(op.cancelReason ? [asDiagnostic(new GateError(op.cancelReason))] :
+        error instanceof ExportBlocked ? error.diagnostics : [asDiagnostic(error)]),
+    });
+  };
   const cancel = (op: Operation, reason: string) => {
     if (op.state === 'applying') return;
     op.cancelReason = reason;
@@ -108,11 +170,11 @@ export function controller(api: PluginAPI, dev: boolean) {
     checkpoint(op.signal);
     if (!current(op)) throw new GateError('operation.context');
   };
-  const process = async (op: Operation, run: () => Promise<void>, timeout = PREFLIGHT_MS) => {
+  const process = async (op: Operation, run: () => Promise<void>, timeout = PREFLIGHT_MS, offerMeta?: { context: string; frameIdsKey: string; series: boolean; name: string }) => {
     op.running = true;
     timer(op, timeout);
     try { await run(); }
-    catch (error) { fail(op, error); }
+    catch (error) { fail(op, error, offerMeta); }
     finally { op.running = false; }
   };
   const review = async (op: Operation, plan: Plan, mappings: Mapping[]) => {
@@ -176,6 +238,20 @@ export function controller(api: PluginAPI, dev: boolean) {
       throw new GateError('dev.disabled');
     }
     const selection = [...api.currentPage.selection];
+    let offerMeta: { context: string; frameIdsKey: string; series: boolean; name: string } | undefined;
+    if (message.kind === 'export' && message.format === 'kartofx') {
+      const frameIdsKey = JSON.stringify(message.frameIds ?? selection.map(f => f.id));
+      offerMeta = { context: op.context, frameIdsKey, series: Boolean(message.series), name: message.name ?? '' };
+    }
+    const matchedConsent = (offerMeta && message.kind === 'export' && message.fallbackConsent && pendingFallback &&
+      pendingFallback.docGeneration === docGeneration &&
+      pendingFallback.context === offerMeta.context &&
+      pendingFallback.frameIdsKey === offerMeta.frameIdsKey &&
+      pendingFallback.series === offerMeta.series &&
+      pendingFallback.name === offerMeta.name &&
+      pendingFallback.consentToken === message.fallbackConsent)
+      ? pendingFallback.consentToken : undefined;
+    pendingFallback = undefined;
     void process(op, async () => {
       progress(op, 'exporting', 0, 1);
       if (message.kind === 'inspect') {
@@ -198,6 +274,13 @@ export function controller(api: PluginAPI, dev: boolean) {
         const frames = chooseFrames(api.currentPage, selection, message.frameIds);
         const result = await exportPackage(api, frames, op.signal, op.hashStats, {
           series: message.series, name: message.name,
+          rasterFallback: matchedConsent ? { approvedFingerprint: matchedConsent } : 'off',
+          onProgress: (done, total) => {
+            if (active === op) {
+              timer(op, PREFLIGHT_MS);
+              progress(op, 'exporting', done, total);
+            }
+          },
           normalizeRaster: async (source, maximum) => {
             demandContext(op);
             const transfer = new RasterTransfer(source, maximum, body => emit(op, body));
@@ -216,7 +299,7 @@ export function controller(api: PluginAPI, dev: boolean) {
         ];
         sending(op, result.bytes, 'kartofx', undefined, result.fileName);
       }
-    });
+    }, PREFLIGHT_MS, offerMeta);
   }
 
   function handle(raw: unknown) {
@@ -270,6 +353,7 @@ export function controller(api: PluginAPI, dev: boolean) {
       }
       if (message.kind === 'batch-begin') {
         if (active || message.seq !== 0 || message.request <= lastRequest) return;
+        pendingFallback = undefined;
         lastRequest = message.request;
         const op: Operation = {
           request: message.request, inputSeq: 1, outputSeq: 0, action: 'batch',
@@ -453,6 +537,8 @@ export function controller(api: PluginAPI, dev: boolean) {
   }
 
   function changed() {
+    pendingFallback = undefined;
+    if (watchedPage !== api.currentPage) attachPageWatcher();
     if (active && !current(active)) cancel(active, 'operation.context');
     if (session) post({ kind: 'context', frames: previewFrames(api.currentPage) }, 0, 0);
   }
@@ -461,6 +547,9 @@ export function controller(api: PluginAPI, dev: boolean) {
   api.on('close', () => {
     storeSize();
     closed = true;
+    pendingFallback = undefined;
+    detachPageWatcher();
+    detachStyleWatcher();
     if (!active) return;
     active.signal.aborted = true;
     active.raster?.abort('operation.cancelled');

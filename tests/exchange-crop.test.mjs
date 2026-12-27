@@ -32,6 +32,40 @@ test('crop transforms preserve visual coordinates over unequal boxes, rotations 
   assert.equal(cropFields([[1, 0, 0], [0, 1.02, 0]], 213, 110, asset), undefined);
 });
 
+test('cropFields tolerates float32-quantized Figma imageTransform on 2000x2000 layers while rejecting real skew/stretch', () => {
+  const f32 = matrix => matrix.map(row => row.map(value => Math.fround(value)));
+  const invert = ([[a, b, x], [c, d, y]]) => {
+    const det = a * d - b * c;
+    return [[d / det, -b / det, (b * y - d * x) / det], [-c / det, a / det, (c * x - a * y) / det]];
+  };
+  const asset = { width: 1600, height: 1067 };
+  for (const [w, h] of [[2000, 2000], [1920, 1080], [2000, 733]]) {
+    for (const zoom of [.05, .8, 1.0, 2.5, 15]) {
+      for (const rotation of [-137, -33, 0, 17, 90, 145]) {
+        const crop = { w, h, x: -12.5, y: 8.25, zoom, rotation, flipX: false, flipY: rotation === 17, mode: 'crop' };
+        const expected = cropTransform(crop, crop, asset);
+        // Simulate Figma storing imageTransform as float32 and plugin inverting it back
+        const quantized = invert(f32(invert(expected)));
+        const props = cropFields(quantized, w, h, asset);
+        assert.ok(props, `expected float32 CROP to succeed for ${w}x${h} zoom=${zoom} rot=${rotation}`);
+        const restored = cropTransform({
+          w, h, mode: 'crop', x: props.cropX, y: props.cropY, zoom: props.cropZoom,
+          rotation: props.cropRotation, flipY: props.cropFlipY,
+        }, crop, asset);
+        for (let row = 0; row < 2; row++) {
+          for (let col = 0; col < 3; col++) {
+            assert.ok(Math.abs(restored[row][col] - expected[row][col]) < 1e-3,
+              `matrix[${row}][${col}]: ${restored[row][col]} ≈ ${expected[row][col]}`);
+          }
+        }
+      }
+    }
+  }
+  // Genuine anisotropic stretch (2%) and skew still rejected
+  assert.equal(cropFields([[1, 0, 0], [0, 1.02, 0]], 2000, 2000, asset), undefined);
+  assert.equal(cropFields([[1, 0.02, 0], [0, 1, 0]], 2000, 2000, asset), undefined);
+});
+
 test('one image can use crop and FIT in separate editable contours without duplicating source bytes', async () => {
   const data = bytes('alpha.png');
   const src = { id: 'card', title: 'Card', type: 'card', width: 300, height: 220, elements: [] };

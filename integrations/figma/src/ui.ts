@@ -222,6 +222,12 @@ const explanations: Record<string, string> = {
   'text.recovery-budget': 'Часть настроек текста превышает лимит восстановления. Нативный текст доступен.',
   'text.fixed-box': 'Файл сохранит текущие размеры текстового блока.',
   'text.decoration-skip-ink': 'В КАРТОЧНОЙ линия декорации может проходить поверх глифов.',
+  'export.raster-fallback': 'Неподдерживаемый слой экспортирован как локальный растр (PNG) для сохранения внешнего вида.',
+  'export.fallback-budget': 'Слишком много слоёв требуют локальной растеризации (лимит 128). Разделите экспорт на меньшие части или упростите макет.',
+  'export.hidden-layer': 'Внутри контейнера есть скрытый слой. Удалите его или покажите перед экспортом.',
+  'export.stale-state': 'Содержимое слоя изменилось во время экспорта. Повторите экспорт.',
+  'export.internal-placeholder': 'Внутренняя ошибка сборки локального растра при экспорте. Повторите экспорт.',
+  'limit.exceeded': 'Пакет превышает один из лимитов обмена.',
   'export.crop': 'Кадрирование использует скос, неравномерный или недопустимый масштаб.',
   'export.stroke': 'Используйте обводку по центру, базовый стык и поддерживаемый ритм штрихов.',
   'export.vector': 'Сеть контура использует неподдерживаемые области, узлы или обводку.',
@@ -330,6 +336,7 @@ const exportMode = element<HTMLSelectElement>('exportMode');
 const exportFrame = element<HTMLSelectElement>('exportFrame');
 const exportSeriesName = element<HTMLInputElement>('exportSeriesName');
 let selectedFrames: { id: string; name: string; width: number; height: number }[] | undefined;
+let pendingConsentToken: string | undefined;
 
 function exportFrames() {
   const frames = selectedFrames ?? [];
@@ -377,9 +384,16 @@ function showSelection() {
 function setSelection(frames: typeof selectedFrames) {
   const last = exportFrame.value;
   const currentOrder = selectedFrames?.map(frame => frame.id);
-  if (frames && currentOrder?.length === frames.length && currentOrder.every(id => frames.some(frame => frame.id === id)))
+  const sameSelection = Boolean(frames && currentOrder?.length === frames.length && currentOrder.every(id => frames.some(frame => frame.id === id)));
+  if (sameSelection && frames && currentOrder)
     selectedFrames = currentOrder.map(id => frames.find(frame => frame.id === id)!);
-  else selectedFrames = frames;
+  else {
+    selectedFrames = frames;
+    pendingConsentToken = undefined;
+    element('export-fallback').hidden = true;
+    element('export-fallback-list').replaceChildren();
+    element('export-fallback-summary').textContent = '';
+  }
   exportFrame.replaceChildren(...(frames ?? []).map(({ id, name }) => {
     const option = node('option', name || 'Без названия');
     option.value = id;
@@ -393,6 +407,10 @@ for (const control of [exportMode, exportFrame, exportSeriesName]) control.addEv
   clearDownload();
   showSelection();
 });
+exportSeriesName.addEventListener('input', () => {
+  clearDownload();
+  showSelection();
+});
 
 function controls() {
   const op = current;
@@ -403,6 +421,8 @@ function controls() {
     (exportMode.value === 'documents' && (selectedFrames?.length ?? 0) > 16);
   png.disabled = !connected || batchActive || !!op || (selectedFrames !== undefined && selectedFrames.length !== 1);
   exportMode.disabled = exportFrame.disabled = exportSeriesName.disabled = batchActive || !!op;
+  element<HTMLButtonElement>('export-fallback-confirm').disabled = !connected || batchActive || !!op || !pendingConsentToken;
+  element<HTMLButtonElement>('export-fallback-decline').disabled = batchActive || !!op;
   if (op || batchActive) element('exportFrames').querySelectorAll('button').forEach(button => { button.disabled = true; });
   if (probe) probe.disabled = !connected || batchActive || !!op;
   if (inspect) inspect.disabled = !connected || batchActive || !!op;
@@ -539,11 +559,45 @@ function exchangeResult(op: Operation, metrics: Metric[], hashes: HashSample[] |
   renderPerformanceReport();
 }
 
+const layerTypeNames: Record<string, string> = {
+  RECTANGLE: 'прямоугольник', ELLIPSE: 'эллипс', VECTOR: 'вектор', LINE: 'линия',
+  POLYGON: 'многоугольник', STAR: 'звезда', BOOLEAN_OPERATION: 'булева форма',
+  TEXT: 'текст', GROUP: 'группа', FRAME: 'фрейм', COMPONENT: 'компонент', INSTANCE: 'инстанс',
+};
+
 function clearDownload() {
   readyFile = undefined;
+  pendingConsentToken = undefined;
   download.hidden = true;
   element('export-consent').hidden = true;
   element('export-consent').replaceChildren();
+  element('export-fallback').hidden = true;
+  element('export-fallback-list').replaceChildren();
+  element('export-fallback-summary').textContent = '';
+}
+
+function showFallbackPrompt(candidates: Extract<Event, { kind: 'export-fallback' }>['candidates']) {
+  const box = element('export-fallback');
+  const summary = element('export-fallback-summary');
+  const list = element('export-fallback-list');
+  summary.textContent = candidates.length === 1
+    ? '1 слой нельзя точно перенести как редактируемый объект. Его можно временно заменить растровой копией (PNG) только на месте этого слоя:'
+    : `${candidates.length} сл. нельзя точно перенести как редактируемые объекты. Их можно заменить локальными растровыми копиями (PNG):`;
+  list.replaceChildren(...candidates.map(c => {
+    const li = node('li');
+    const typeLabel = layerTypeNames[c.layerType] ?? c.layerType.toLowerCase();
+    const reason = c.code === 'export.unsupported' ? unsupportedReason(c.path, c.detail) : (explanations[c.code] ?? c.code);
+    li.append(node('strong', `«${c.layerName}» (${typeLabel})`));
+    li.append(' — ' + reason);
+    if (c.losesTextEditability) {
+      const warn = node('span', ' · утратит редактируемость текста');
+      warn.className = 'fallback-loss';
+      li.append(warn);
+    }
+    return li;
+  }));
+  box.hidden = false;
+  element<HTMLButtonElement>('export-fallback-confirm').focus();
 }
 
 function terminal(op: Operation, message: string, diagnostics: Diagnostic[] = [], error = false) {
@@ -724,6 +778,12 @@ function receive(message: Event) {
     return;
   }
   if (message.kind === 'context' && message.request === 0 && message.seq === 0) {
+    if (pendingConsentToken) {
+      pendingConsentToken = undefined;
+      element('export-fallback').hidden = true;
+      element('export-fallback-list').replaceChildren();
+      element('export-fallback-summary').textContent = '';
+    }
     setSelection(message.frames);
     return;
   }
@@ -735,7 +795,14 @@ function receive(message: Event) {
     return;
   }
   op.inSeq++;
-  if (message.kind === 'error') {
+  if (message.kind === 'export-fallback' && op.state === 'exporting' && op.scope === 'kartofx') {
+    exchangeResult(op, message.metrics, message.hashes, 'FALLBACK_OFFERED');
+    terminal(op, 'Требуется подтверждение локальной растеризации отдельных слоёв.', message.diagnostics, false);
+    pendingConsentToken = message.consentToken;
+    controls();
+    showFallbackPrompt(message.candidates);
+    return;
+  } else if (message.kind === 'error') {
     const code = message.diagnostics[0]?.code;
     exchangeResult(op, message.metrics, message.hashes, code ?? 'Ошибка');
     const cancelled = code === 'operation.cancelled';
@@ -744,7 +811,7 @@ function receive(message: Event) {
   }
   if (op.state === 'cancel-pending') {
     // A terminal success can already be in flight when the UI sends cancel.
-    if (message.kind === 'done' || message.kind === 'inspection' || message.kind === 'sha-benchmark-result') {
+    if (message.kind === 'done' || message.kind === 'export-fallback' || message.kind === 'inspection' || message.kind === 'sha-benchmark-result') {
       terminal(op, 'Операция отменена.');
     }
     return;
@@ -789,6 +856,7 @@ function receive(message: Event) {
       progress.max = message.total;
       progress.value = message.done;
     }
+    if (op.state === 'exporting' && message.phase === 'exporting') watchdog(op, PREFLIGHT_MS);
     setStatus(phaseText[message.phase] + '…');
   } else if (message.kind === 'review' && op.state === 'preflight' && op.scope === 'import' &&
     message.revision === (op.review?.revision ?? 0) + 1) {
@@ -803,6 +871,7 @@ function receive(message: Event) {
     op.raster = { offer: message, input: new Transfer(message.size, message.sha), sent: 0 };
     setStatus('Преобразование растрового ресурса…');
     send(op, { kind: 'raster-pull', offset: 0 });
+    watchdog(op, PREFLIGHT_MS);
   } else if (op.state === 'exporting' && message.kind === 'raster-data' && op.raster?.input) {
     const raster = op.raster;
     const input = raster.input!;
@@ -811,12 +880,14 @@ function receive(message: Event) {
       raster.input = undefined;
       void normalizeRaster(op, raster, input);
     } else send(op, { kind: 'raster-pull', offset: input.offset });
+    watchdog(op, PREFLIGHT_MS);
   } else if (op.state === 'exporting' && message.kind === 'raster-ack' && op.raster?.output &&
       message.offset === op.raster.sent) {
     const bytes = nextChunk(op.raster.output, message.offset);
     op.raster.sent += bytes.length;
     if (op.raster.sent === op.raster.output.length) op.raster = undefined;
     send(op, { kind: 'raster-chunk', offset: message.offset, bytes });
+    watchdog(op, PREFLIGHT_MS);
   } else if (message.kind === 'download' && op.state === 'exporting' && op.scope === message.format &&
     (message.format !== 'png' || message.size <= PNG_BYTES)) {
     op.received = new Transfer(message.size, message.sha, op.probe?.chunk);
@@ -956,19 +1027,30 @@ apply.addEventListener('click', () => {
   controls();
 });
 cancel.addEventListener('click', () => { if (current) requestCancel(current); });
-function startExport(format: 'kartofx' | 'png') {
-  if (current || !connected) return;
+function startExport(format: 'kartofx' | 'png', fallbackConsent?: string) {
+  if (current || batchActive || !connected) return;
   const op = begin(format, 'exporting');
+  setStatus('Подготовка экспорта…');
   const series = format === 'kartofx' && (selectedFrames?.length ?? 0) > 1 && exportMode.value === 'series';
   send(op, { kind: 'export', format,
     frameIds: format === 'kartofx' && selectedFrames ? exportFrames().map(frame => frame.id) : undefined,
     series: format === 'kartofx' ? series : undefined,
     name: series ? exportSeriesName.value.trim() || undefined : undefined,
+    fallbackConsent: format === 'kartofx' ? fallbackConsent : undefined,
   });
   watchdog(op, PREFLIGHT_MS);
 }
 exportButton.addEventListener('click', () => startExport('kartofx'));
 png.addEventListener('click', () => startExport('png'));
+element('export-fallback-confirm').addEventListener('click', () => {
+  const token = pendingConsentToken;
+  if (token) startExport('kartofx', token);
+});
+element('export-fallback-decline').addEventListener('click', () => {
+  clearDownload();
+  setStatus('Экспорт отменён. Измените указанные слои в Figma или повторите попытку.');
+  controls();
+});
 download.addEventListener('click', () => {
   if (!readyFile || download.disabled) return;
   const url = URL.createObjectURL(readyFile.blob);
@@ -985,7 +1067,7 @@ download.addEventListener('click', () => {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 inspect?.addEventListener('click', () => {
-  if (current || !connected || !dev) return;
+  if (current || batchActive || !connected || !dev) return;
   const op = begin('inspect', 'exporting');
   send(op, { kind: 'inspect' });
   watchdog(op, PREFLIGHT_MS);

@@ -189,6 +189,38 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
         if (value === 'HEIGHT') node.height = faults.textNaturalHeight?.(node) ?? node.height;
       },
     });
+    let backingFills = [];
+    let backingStrokes = [];
+    let backingVectorNetwork;
+    const clonePaintList = list => (typeof list === 'symbol' || !Array.isArray(list))
+      ? list
+      : list.map(paint => (paint && typeof paint === 'object' ? { ...paint } : paint));
+    Object.defineProperty(node, 'fills', {
+      get() { return faults.clonePaints ? clonePaintList(backingFills) : backingFills; },
+      set(value) { backingFills = value; },
+      enumerable: true, configurable: true,
+    });
+    Object.defineProperty(node, 'strokes', {
+      get() { return faults.clonePaints ? clonePaintList(backingStrokes) : backingStrokes; },
+      set(value) { backingStrokes = value; },
+      enumerable: true, configurable: true,
+    });
+    if (type === 'VECTOR') {
+      Object.defineProperty(node, 'vectorNetwork', {
+        get() {
+          if (!faults.clonePaints || !backingVectorNetwork) return backingVectorNetwork;
+          return {
+            ...backingVectorNetwork,
+            regions: backingVectorNetwork.regions?.map(region => ({
+              ...region,
+              ...(region.fills && { fills: clonePaintList(region.fills) }),
+            })),
+          };
+        },
+        set(value) { backingVectorNetwork = value; },
+        enumerable: true, configurable: true,
+      });
+    }
     let fontName = node.fontName;
     Object.defineProperty(node, 'fontName', {
       get() { return fontName; },
@@ -244,6 +276,16 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
       },
     });
     if (type === 'PAGE') {
+      const pageHandlers = new Map();
+      node._pageHandlers = pageHandlers;
+      node.on = (eventType, callback) => {
+        let set = pageHandlers.get(eventType);
+        if (!set) { set = new Set(); pageHandlers.set(eventType, set); }
+        set.add(callback);
+      };
+      node.off = (eventType, callback) => {
+        pageHandlers.get(eventType)?.delete(callback);
+      };
       node._setLoaded = value => { pageLoaded = value; };
       node.loadAsync = async () => {
         if (!pageLoaded) {
@@ -273,9 +315,17 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
   const fonts = (fontNames ?? ['Regular', 'Bold', 'Italic'].map(style => ({ family: 'Inter', style })))
     .map(fontName => ({ fontName }));
   const api = {
+    mixed,
     editorType: 'figma', mode: 'default', root, ui: { postMessage: send }, viewport: { center: { x: 90, y: 120 } },
     showUI() {}, get currentPage() { return page; },
-    on(type, callback) { handlers.set(type, callback); },
+    on(type, callback) {
+      let set = handlers.get(type);
+      if (!set) { set = new Set(); handlers.set(type, set); }
+      set.add(callback);
+    },
+    off(type, callback) {
+      handlers.get(type)?.delete(callback);
+    },
     createFrame: () => create('FRAME'), createSection: () => create('SECTION'), createRectangle: () => create('RECTANGLE'),
     createLine: () => create('LINE'), createEllipse: () => create('ELLIPSE'), createText: () => create('TEXT'), createVector: () => create('VECTOR'),
     async listAvailableFontsAsync() { stats.fontsLists++; return fonts; },
@@ -312,11 +362,21 @@ export function mockHost({ imageBytes, fontNames, imageDimensions, namedVariatio
       stats.commits++;
     },
   };
+  const fireApi = (event, payload) => {
+    for (const cb of [...(handlers.get(event) ?? [])]) cb(payload);
+  };
   return {
-    api, nodes, faults, stats, emit: event => handlers.get(event)?.(),
+    api, nodes, faults, stats, emit: (event, payload) => fireApi(event, payload),
+    emitNodeChange(changes = [], targetPage = page) {
+      const event = { nodeChanges: changes };
+      for (const cb of [...(targetPage?._pageHandlers?.get('nodechange') ?? [])]) cb(event);
+    },
+    emitStyleChange(changes = []) {
+      fireApi('stylechange', { styleChanges: changes });
+    },
     sentinel() { return make('FRAME', page); },
-    select(nodes) { page.selection = nodes; handlers.get('selectionchange')?.(); },
-    changePage() { newPage(); handlers.get('currentpagechange')?.(); },
+    select(nodes) { page.selection = nodes; fireApi('selectionchange'); },
+    changePage() { newPage(); fireApi('currentpagechange'); },
     addPage(name, loaded = false) { return newPage(name, loaded); },
     moveToPage(node, targetPage) {
       if (node.parent) node.parent._children.splice(node.parent._children.indexOf(node), 1);

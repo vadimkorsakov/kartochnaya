@@ -65,7 +65,7 @@ for (const [directory, qa] of [['dist', true], ['dist-no-qa', false]]) {
     assert.equal(shown.length, 1);
     assert.equal(shown[0][0], html);
     assert.equal(typeof host.api.ui.onmessage, 'function');
-    assert.deepEqual(handlers.sort(), ['close', 'currentpagechange', 'selectionchange']);
+    assert.deepEqual(handlers.sort(), ['close', 'currentpagechange', 'selectionchange', 'stylechange']);
     assert.equal(host.stats.creates, 0);
 
     let request = 0, seq = 0;

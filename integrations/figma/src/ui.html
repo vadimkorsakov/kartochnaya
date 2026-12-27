@@ -91,6 +91,10 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
 #batch-binding-warning[data-error] { color: var(--danger); font-weight: 600; }
 .batch-grid { display: grid; gap: 8px; margin-top: 8px; }
 .batch-grid label { display: grid; gap: 3px; min-width: 0; }
+#export-fallback { margin-top: 8px; padding: 10px; border: 1px solid var(--accent); border-radius: 8px; background: var(--tint); overflow-wrap: anywhere; }
+#export-fallback ul { margin: 6px 0 8px; padding-left: 18px; }
+#export-fallback li { margin: 3px 0; }
+#export-fallback .fallback-loss { color: var(--danger); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -131,6 +135,15 @@ textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; }
   </div>
   <ol id="exportFrames" class="frame-list" hidden></ol>
   <div id="export-diagnostics" aria-label="Результаты экспорта"></div>
+  <div id="export-fallback" hidden>
+    <p id="export-fallback-summary"></p>
+    <ul id="export-fallback-list"></ul>
+    <p class="muted">Остальные слои останутся редактируемыми. Исходный документ Figma не изменится.</p>
+    <div class="row">
+      <button id="export-fallback-confirm" type="button" class="primary">Растрировать эти слои и подготовить .kartofx</button>
+      <button id="export-fallback-decline" type="button">Не растрировать</button>
+    </div>
+  </div>
   <div id="export-consent" hidden></div>
   <div class="row">
     <button id="export" type="button" class="primary" disabled>Подготовить .kartofx</button>

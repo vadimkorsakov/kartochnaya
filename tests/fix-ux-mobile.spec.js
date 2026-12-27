@@ -169,9 +169,14 @@ test.describe('mobile drawing and toolbar', () => {
     await tool(page,'cancelDrawing').tap();
     expect((await exportedDocument(page)).elements).toEqual([]);
     await tool(page,'brush').tap();
+    await expect(page.locator('#inkPopover')).toBeHidden();
     await tool(page,'brushSettings').tap();
     await reachable(page.locator('#inkClose'));
     await page.locator('#inkClose').tap();
+    await tool(page,'brushSettings').tap();
+    await page.evaluate(()=>history.back());
+    await expect(page.locator('#inkPopover')).toBeHidden();
+    await expect(tool(page,'finishDrawing')).toBeVisible();
     await tool(page,'finishDrawing').tap();
     await expect(tool(page,'text')).toBeVisible();
   });

@@ -4831,18 +4831,23 @@ $('#brushQuickProfiles').addEventListener('click',ev=>{const btn=ev.target.close
 document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#brushContext'))$('#brushContext').classList.add('hidden')},true);
 canvas.addEventListener('contextmenu',ev=>{if(app.inkTool==='brush'){ev.preventDefault();ev.stopPropagation();}} ,{capture:true});
 
-function inkSetTool(type){cancelRegionEffects();
+let inkPopoverOpenedWithTool=false;
+function toggleInkPopover(){
+ inkPopoverOpenedWithTool=false;
+ $('#inkPopover').classList.toggle('hidden');
+}
+function inkSetTool(type,{showSettings=!mobileV36Small()}={}){cancelRegionEffects();
  if(type==='brush'&&!app.maskEditId&&active()?.imageSrc&&!isLayerLocked(active())){
   toast('Мазок превратит фото в растровый слой. Чтобы сохранить исходник, создай новый слой.');
  }
- if(app.inkTool===type){$('#inkPopover').classList.toggle('hidden');return}
- activateMove();app.inkTool=type;app.inkDraft=null;closeToolPopovers();inkRefreshUI();$('#inkPopover').classList.toggle('hidden',mobileV36Small());toolDockState();canvas.style.cursor='crosshair';paint();}
+ if(app.inkTool===type){toggleInkPopover();return}
+ activateMove();app.inkTool=type;app.inkDraft=null;closeToolPopovers();inkRefreshUI();inkPopoverOpenedWithTool=showSettings;$('#inkPopover').classList.toggle('hidden',!showSettings);toolDockState();canvas.style.cursor='crosshair';paint();}
 function inkStop(){inkCancel();if(!app.inkTool)return;document.body.classList.remove('ink-cursor-on');app.inkTool=null;app.inkDraft=null;$('#inkPopover').classList.add('hidden');$('#brushContext').classList.add('hidden');toolDockState()}
 const INK_PROFILES=[['round','Smooth','M4 9 Q28 9 46 9'],['taper','Tapered','M4 9 Q24 2 46 9'],['calligraphy','Calligraphy','M4 14 L45 4'],['marker','Marker','M4 10 L45 10'],['chalk','Chalk','M4 8 L9 10 L12 7 L18 11 L23 6 L30 12 L36 8 L46 10'],['spray','Spray','M7 8h1M15 3h1M24 12h1M31 6h1M39 14h1'],['dashed','Dashed','M4 9h9 M19 9h9 M34 9h11'],['dotted','Dotted','M8 9h1 M19 9h1 M30 9h1 M41 9h1']];
 function inkPersist(){try{localStorage.setItem('kartochnaya-ink-v1',JSON.stringify(app.inkSettings))}catch(_){}}
 function inkRefreshColor(){const st=app.inkSettings,s=$('#inkColorSwatch'),v=$('#inkColorHex'),maskMode=!!app.maskEditId;const color=maskMode?app.maskPaintColor:st.color;if(s)s.style.background=hexAlpha(color,st.alpha);if(v)v.textContent=color.toUpperCase();if($('#inkColorTrigger'))$('#inkColorTrigger').disabled=maskMode;if($('#maskBWControls'))$('#maskBWControls').classList.toggle('hidden',!maskMode);if($('#maskBWBlack'))$('#maskBWBlack').style.borderColor=maskMode&&color==='#000000'?'#bf9bff':'#76618e';if($('#maskBWWhite'))$('#maskBWWhite').style.borderColor=maskMode&&color==='#ffffff'?'#bf9bff':'#76618e';if($('#inkAlpha'))$('#inkAlpha').value=st.alpha;if($('#inkAlphaOut'))$('#inkAlphaOut').textContent=st.alpha+'%'}
 function inkRefreshUI(){const st=app.inkSettings,e=app.inkTool;$('#inkTitle').textContent=app.maskEditId?'Кисть · Маска':'Кисть';$('#maskBWControls').classList.toggle('hidden',!app.maskEditId);$('#inkSize').value=st.size;$('#inkSizeNum').value=$('#inkSize').value;$('#inkPaintSettings').classList.remove('hidden');inkRefreshColor();$('#inkHardness').value=st.hardness??100;$('#inkHardnessOut').textContent=(st.hardness??100)+'%';$('#inkSmoothing').value=st.smoothing;$('#inkSmoothOut').textContent=st.smoothing+'%';$('#inkProfile').value=st.profile;$('#inkProfiles').innerHTML=INK_PROFILES.map(([id,name,path])=>`<button type="button" class="ink-profile-btn ${id===st.profile?'selected':''}" data-ink-profile="${id}" title="${name}"><svg viewBox="0 0 50 18"><path d="${path}" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/></svg>${name}</button>`).join('');}
-$('#dockBrush').addEventListener('click',()=>{if(app.inkTool==='brush'){$('#inkPopover').classList.toggle('hidden')}else inkSetTool('brush')});
+$('#dockBrush').addEventListener('click',()=>{if(app.inkTool==='brush')toggleInkPopover();else inkSetTool('brush')});
 $('#maskBWBlack').onclick=()=>{app.maskPaintColor='#000000';inkRefreshColor()};$('#maskBWWhite').onclick=()=>{app.maskPaintColor='#ffffff';inkRefreshColor()};
 $('#inkClose').onclick=()=>$('#inkPopover').classList.add('hidden');
 $('#inkColorTrigger').onclick=ev=>{ev.stopPropagation();openFillPopover('_ink',$('#inkColorTrigger'))};
@@ -7273,7 +7278,7 @@ $('#mobileToolbars').addEventListener('click',ev=>{const btn=ev.target.closest('
  const press=mobileContextPress;mobileContextPress=null;
  if(ev.pointerType==='touch'&&press&&(press.button!==btn||press.doc!==app.doc||press.slide!==app.doc?.activeSlideIndex||press.session!==mobileTextSession))return;
  if(action==='finishDrawing'||action==='cancelDrawing'){finishMobileDrawing(action==='cancelDrawing');return}
- if(action==='brushSettings'){$('#inkPopover').classList.toggle('hidden');return}
+ if(action==='brushSettings'){toggleInkPopover();return}
  if(action==='brush'){closeMobileOverlays();inkSetTool('brush');return}
  mobileV36Open(action);return
 }if(!['shapes','assets'].includes(action))closeToolPopovers();if(action==='text')add('text');if(action==='brush'){closeMobileOverlays();inkSetTool('brush')}if(action==='image')add('image');if(action==='shapes')showShapeTray();if(action==='pen'){closeMobileOverlays();setPenMode(true)}if(action==='marquee'){if(app.marqueeTool){app.mobileSelectionMenuDismissed=!app.mobileSelectionMenuDismissed;updateSelectionToolbar();}else setMarqueeMode(true);}if(action==='layers')toggleMobileLayers();if(action==='assets')showAssets();if(['settings','font','size','color','align','spacing','opacity','stroke','round','position','more','fill','fit','effects'].includes(action))showInspector(action);if(action==='edit'){if(active()?.type==='text')openInlineText();else showInspector('settings')}if(action==='crop')enterCrop();if(action==='duplicate')duplicateElement();if(action==='delete')deleteElement();if(action==='back'){hideInspector();setSelected([])}if(action==='replace'&&active()){app.pendingImage={kind:'fill',id:active().id};$('#imageInput').click()}});
@@ -7549,7 +7554,7 @@ window.addEventListener('keydown',e=>{
  if(e.code==='Space'){if(e.target!==document.body&&e.target!==canvas)return;e.preventDefault();closeToolPopovers();app.spaceDown=true;$('#stageScroller').classList.add('hand-mode');toolDockState();return}
  if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.repeat){
   if(e.code==='KeyV'){e.preventDefault();activateMove();return}
-  if(e.code==='KeyB'){e.preventDefault();inkSetTool('brush');return}
+  if(e.code==='KeyB'){e.preventDefault();inkSetTool('brush',{showSettings:true});return}
   if(e.code==='KeyH'){e.preventDefault();$('#dockHand').click();return}
   if(e.code==='KeyM'){e.preventDefault();if(e.shiftKey){const kinds=['rect','ellipse','lasso','polygon','magic'];setSelectionKind(kinds[(kinds.indexOf(app.marqueeKind)+1)%kinds.length])}else setMarqueeMode(true);return}
   if(e.code==='KeyT'){e.preventDefault();setInsertMode('text');return}
@@ -11256,7 +11261,7 @@ function mobileTopPanel(){
  for(const id of ['textModeMenu','mobileLayerActionMenu']){const el=$('#'+id);if(el&&!el.classList.contains('hidden'))return ()=>el.classList.add('hidden')};
  if(app.marqueeTool&&!app.mobileSelectionMenuDismissed)return ()=>{app.mobileSelectionMenuDismissed=true;updateSelectionToolbar()};
  if(app.penTool)return ()=>finishMobileDrawing(true);
- if(app.inkTool&&!$('#inkPopover').classList.contains('hidden'))return ()=>$('#inkPopover').classList.add('hidden');
+ if(app.inkTool&&!inkPopoverOpenedWithTool&&!$('#inkPopover').classList.contains('hidden'))return ()=>$('#inkPopover').classList.add('hidden');
  if(app.inkTool)return ()=>inkStop();
  if(!$('#inkPopover').classList.contains('hidden'))return ()=>{inkStop();$('#inkPopover').classList.add('hidden')};
  if(!$('#fillPopover').classList.contains('hidden'))return ()=>closeFillPopover();

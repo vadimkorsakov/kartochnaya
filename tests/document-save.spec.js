@@ -944,21 +944,25 @@ test('UX-002 cancelled Alt drag in inspector never reaches history or IndexedDB'
     const box = await x.boundingBox();
     await page.keyboard.down('Alt');
     await page.mouse.move(box.x + 12, box.y + 10);
+    await x.evaluate(field=>field.addEventListener('pointerdown', event=>{
+      field.dataset.testPointerId=event.pointerId;
+    },{once:true}));
     await page.mouse.down();
     await page.mouse.move(box.x + 52, box.y + 10);
     await expect(x).not.toHaveValue(initial);
+    return Number(await x.getAttribute('data-test-pointer-id'));
   }
   async function releaseMouse() {
     await page.mouse.up();
     await page.keyboard.up('Alt');
   }
   for (const reason of ['pointercancel','lostpointercapture','blur','Escape']) {
-    await drag();
-    await x.dispatchEvent('pointercancel',{pointerId:17});
+    const pointerId=await drag();
+    await x.dispatchEvent('pointercancel',{pointerId:pointerId+100});
     await expect(x).toHaveClass(/scrubbing/);
     if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     else if (reason === 'Escape') await page.keyboard.press('Escape');
-    else await x.dispatchEvent(reason,{pointerId:1});
+    else await x.dispatchEvent(reason,{pointerId});
     await releaseMouse();
     await expect(x).toHaveValue(initial);
     await expect(history).toHaveCount(steps);

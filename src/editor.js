@@ -7564,6 +7564,12 @@ function unconfirmedTextInput(){
  if(app.mobileRichText?.view.hasDraft()||$('.wysiwyg-recovery.archived'))return true;
  if(app.wysiwyg)return !app.wysiwyg.clean();
  if(!app.editingId||app.mobileRichText)return false;
+ // In the initial-history preview tabNeedsSave protects the working copy
+ // behind the preview. Classic input already mirrors its draft into the
+ // preview layer, so comparing the field with that layer alone misses it.
+ if(app.historyPreviewOriginal&&app.inlineModelBefore!==JSON.stringify({
+  elements:app.doc.elements,groups:app.doc.groups
+ }))return true;
  const layer=app.doc?.elements.find(item=>item.id===app.editingId);
  return !layer||$('#inlineText').value!==String(layer.text).replace(/\r\n?/g,'\n');
 }

@@ -973,3 +973,26 @@ test('UX-002 cancelled Alt drag in inspector never reaches history or IndexedDB'
   await expect(history).toHaveCount(steps+1);
   expect((await record()).elements[0].x).toBe(changed);
 });
+
+test('UX-002 an active text draft in a clean history preview protects exit', async ({page}) => {
+  await openHome(page, '/?experimentalTextWysiwyg=0');
+  await createDocument(page, 'Preview input');
+  await createText(page, 'Initial');
+  await saved(page);
+  const x = await exportedDocument(page);
+  await page.reload();
+  await openLibraryDocument(page, x.id);
+  await addShape(page);
+  await saved(page);
+  const working = (await records(page, 'docs')).find(d => d.id === x.id);
+  await page.locator('#undoBtn').click();
+  await expect(page.locator('#saveStatus')).toContainText('предпросмотр');
+  expect(await unloadBlocked(page)).toBe(false);
+  const point = await canvasPoint(page, 65, 60);
+  await page.mouse.dblclick(point.x, point.y);
+  const editor = page.locator('#inlineText');
+  await editor.fill('Changed');
+  expect(await unloadBlocked(page)).toBe(true);
+  await expect(editor).toHaveValue('Changed');
+  expect((await records(page, 'docs')).find(d => d.id === x.id)).toEqual(working);
+});

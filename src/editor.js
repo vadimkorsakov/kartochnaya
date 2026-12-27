@@ -3806,7 +3806,10 @@ function changeUnderline(key,value,final=true){
 }
 function underlineNumeric(key,field,final){
  if(!field.value.trim()||!Number.isFinite(field.valueAsNumber)){
-  if(final)cancelUnderlinePreview();
+  if(final){
+   if(underlinePanel?.draft)cancelUnderlinePreview();
+   else syncUnderlinePanel();
+  }
   return;
  }
  const {min,max}=underlineLimits[key];
@@ -3847,7 +3850,7 @@ underlinePanelNode.addEventListener('change',ev=>{
  if(key&&underlinePanel&&!underlineSliderCanceled(field))underlineNumeric(key,field,true);
 });
 underlinePanelNode.addEventListener('keydown',ev=>{
- if(ev.key==='Enter'&&ev.target.dataset.underlineNumber){ev.preventDefault();underlineNumeric(ev.target.dataset.underlineNumber,ev.target,true);}
+ if(!systemKey(ev)&&ev.key==='Enter'&&ev.target.dataset.underlineNumber)confirmFieldChange(ev);
 });
 underlinePanelNode.addEventListener('click',ev=>{
  const button=ev.target.closest('button');if(!button||!underlinePanel)return;
@@ -4424,7 +4427,8 @@ for(const event of ['compositionstart','compositionend'])listMarkerInput.addEven
 listPanelNode.addEventListener('change',ev=>listFieldChange(ev.target,true));
 listPanelNode.addEventListener('keydown',ev=>{
  if(ev.key==='Enter'&&ev.target.matches('[data-list-field]')){
-  ev.preventDefault();listFieldChange(ev.target,true);return;
+  if(!systemKey(ev))confirmFieldChange(ev);
+  return;
  }
  const grid=ev.target.closest('[data-list-grid],[data-list-counters]');
  if(!grid||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(ev.key))return;
@@ -7465,6 +7469,10 @@ window.addEventListener('keydown',ev=>{if(editorKey(ev)&&!ownsInput(ev.target)&&
 // An uncommitted input owns native undo, even inside a property panel.
 // Committed sliders, steppers and scrubs use the document history.
 const fieldDrafts=new WeakMap();
+function confirmFieldChange(ev){
+ ev.preventDefault();
+ ev.target.dispatchEvent(new Event('change',{bubbles:true}));
+}
 document.addEventListener('focusin',ev=>{
  if(ev.target.matches?.('input,textarea'))fieldDrafts.set(ev.target,{value:ev.target.value,dirty:false});
 },true);

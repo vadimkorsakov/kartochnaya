@@ -283,6 +283,11 @@ test('advanced range: backward selection, Mixed, slider and color gestures, save
  await slider.press('Control+Shift+z');expect(await model(page)).toEqual(dragged);
 
  await setUnderlineNumber(page,'thickness',4.5);
+ const thickness=number(page,'thickness'),thicker=await model(page);
+ await thickness.press('Control+z');expect(await model(page)).toEqual(dragged);
+ await thickness.press('Control+Shift+z');expect(await model(page)).toEqual(thicker);
+ await thickness.fill('');await thickness.press('Enter');
+ await expect(thickness).toHaveValue('4.5');expect(await model(page)).toEqual(thicker);
  await setUnderlineNumber(page,'offset',0);
  await page.locator(`${panel} [data-underline-color]`).click();
  await expect(page.locator(picker)).toBeVisible();

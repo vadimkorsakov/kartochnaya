@@ -222,12 +222,26 @@ test('whole-layer settings edit only list items, with one undo per spacing drag'
   await expect(slider).toHaveValue(String(value));
   await slider.focus();await press(page,'ArrowRight');
   expect((await model(page)).paragraphRuns[0].style[key]).toBe(value+1);
+  if(index===0){
+   await numeric.fill('900.5');await press(page,'Control+z');
+   expect((await model(page)).paragraphRuns[0].style[key]).toBe(value+1);
+  }
   await numeric.fill('900.5');await press(page,'Enter');
   await expect(numeric).toBeFocused();await expect(numeric).toHaveValue('900.5');
   await expect(slider).toHaveAttribute('aria-valuetext','900.5 px');
   await press(page,'Enter');await press(page,'Control+z');
   expect((await model(page)).paragraphRuns[0].style[key]).toBe(value+1);
-  await settings.click();await numeric.fill(String(16+index*4));await press(page,'Enter');
+  if(index===0){
+   await press(page,'Control+Shift+z');
+   expect((await model(page)).paragraphRuns[0].style[key]).toBe(900.5);
+   await numeric.fill('-1');await press(page,'Enter');
+   await expect(numeric).toHaveValue('900.5');
+   expect((await model(page)).paragraphRuns[0].style[key]).toBe(900.5);
+   await numeric.fill('16');await numeric.blur();
+   expect((await model(page)).paragraphRuns[0].style[key]).toBe(16);
+  }else{
+   await settings.click();await numeric.fill(String(16+index*4));await press(page,'Enter');
+  }
   expect(await panel(page).boundingBox()).toEqual(anchor);
  }
  const after=await model(page);

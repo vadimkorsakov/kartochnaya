@@ -56,6 +56,41 @@ test('UI-1 settings persist eight calibrated theme and accent pairs without chan
   expect(external).toEqual([]);
 });
 
+test('Desktop controls center their icons across viewport and appearance changes', async ({page}) => {
+  await openHome(page);
+  await createDocument(page, 'Геометрия');
+  await addShape(page);
+  const checkCenters = async (selector, verticalOnly = false) => {
+    const offsets = await page.locator(selector).evaluateAll(buttons => buttons.map(button => {
+      const box = button.getBoundingClientRect();
+      const icon = button.querySelector('svg,.ds-symbol').getBoundingClientRect();
+      return {
+        name: button.id || button.dataset.uiTheme || button.title,
+        dx: icon.x + icon.width / 2 - box.x - box.width / 2,
+        dy: icon.y + icon.height / 2 - box.y - box.height / 2,
+      };
+    }));
+    expect(offsets.length).toBeGreaterThan(0);
+    for (const {name,dx,dy} of offsets) {
+      if (!verticalOnly) expect(Math.abs(dx), name).toBeLessThanOrEqual(.5);
+      expect(Math.abs(dy), name).toBeLessThanOrEqual(.5);
+    }
+  };
+  for (const [width,height] of [[1280,720],[1440,900],[1920,1080]]) {
+    await page.setViewportSize({width,height});
+    await checkCenters('.stage-options .ds-icon-button,#desktopToolRail .dock-tool,#layers [data-layeract],#inspector .k-num-step');
+  }
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav="settings"]').click();
+  for (const theme of ['light','dark']) {
+    await page.locator('[data-ui-theme="'+theme+'"]').click();
+    for (const accent of Object.keys(accentPairs)) {
+      await page.locator('[data-ui-accent="'+accent+'"]').click();
+      await checkCenters('[data-ui-theme]', true);
+    }
+  }
+});
+
 test('UI-1 settings remain usable at 320px with keyboard focus', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await openHome(page);

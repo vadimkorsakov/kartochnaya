@@ -27,8 +27,8 @@
 | F-02 | Фото в произвольном замкнутом векторе; B скрыт во время crop; debounce 420 ms истёк (ожидание 650 ms); после Cancel рабочий B скрыт, IDB B видим в течение всех 7 s ожидания. |
 | F-03 | Выбор B, opacity=63 и автосохранение оставляют cropX/Y/Zoom/imageFit черновика A в рабочей модели; отменённая сессия утрачена. |
 
-Локальные доказательства (не входят в Git): `/workspace/scratch/r4-red.log`,
-`/workspace/scratch/r4-red-evidence/` (JSON результата, screenshots, traces).
+Локальные доказательства (не входят в Git): `r4-red.log`,
+`r4-red-evidence/` в отдельном Cloud-артефакте чата (JSON результата, screenshots, traces).
 
 План B: единая проекция подтверждённого документа для истории/записи,
 отмена до смены владельца/истории, возобновление debounce после отмены;
@@ -145,3 +145,71 @@ Finalizer теперь синхронно связывает владельца,
 возвращает прежний activeId или исходный раздел Главной **до ожидания хранилища**.
 При невозможности связать владельца close не сохраняет рабочий draft.
 Это сохраняет явное подтверждение при закрытии и прежнюю навигацию фонового close.
+
+## Проверки этапа D
+
+Команды сверены с package.json. Использованы подготовленные Node 26.15.0,
+Playwright 1.64.1, Chrome for Testing 154.0.8037.57. Схема IndexedDB v4,
+исторические HTML/PWA и эталонные PNG не изменялись.
+
+| Проверка | Фактический результат |
+|---|---|
+| `npm run test:source` после финального изменения кода | 17/17 PASS |
+| `npm run test:unit` после финального изменения кода | 828/828 PASS; document-save и zip-backup входят в script |
+| `npm run test:pwa` | 11/11 PASS |
+| `npm run test:cloud` | 33/33 PASS |
+| `npm run test:drive` | 244/244 PASS, синтетические аккаунты/хост |
+| `node --test tests/netlify-deploy.test.mjs` | 11/11 PASS |
+| Figma `npm run test:startup` | 2/2 PASS |
+| Figma `npm test` | 185/185 PASS; включая Node C8.2-LIVE-1 |
+| `build`, `build:verify`, `build:netlify`, `node scripts/verify-reproducible.mjs` | PASS; независимые HTML, ZIP и Netlify manifest побайтно совпали |
+| Расширенный Chromium, 8 файлов | 119 PASS / 1 FAIL из 120; FAIL — подготовка нового two-tab fixture. После подготовки обоих документов заранее адресный повтор 1/1 PASS |
+| Состав расширенного Chromium | crop-overlay-controls 2; crop-transaction 22; document-save 27; fix-ux-mobile 18; interaction-lock 9; interaction-routing 9; ruler-guides-wheel 10; zip-backup 23 |
+| Netlify + cloud-sync-c5 + cloud-revision-history + cloud-c63-hardening | 55 PASS / 2 FAIL из 57 в параллельном прогоне; оба отказа проверены отдельно, см. ниже |
+| Figma round-trip, Chromium и standalone | 62/62 PASS; C8.2-LIVE-1 в обоих bundles |
+| Firefox | BLOCKED до загрузки приложения (21 launch failures и один диагностический повтор); функциональный PASS не заявляется |
+
+Отказы Netlify не скрыты. Тест мобильной облачной истории упал в `context.close()`
+с ENOENT trace-файлов: параллельный запуск с родительским outputDir удалил каталог
+артефактов. В отдельном каталоге тот же тест прошёл 1/1 на R3 и 1/1 на R4.
+Тест удаления проверяет время скрытия <150 ms: в нагруженном прогоне 160.8 ms;
+отдельный повтор без изменения порога прошёл 1/1 с 48.9 и 25.4 ms.
+Последующие outputDir изолированы. Эти результаты не выдаются за чистый общий
+57/57 прогон и не заменяют полный GitHub Actions на опубликованном SHA.
+
+После последнего исправления навигации: **50/50 PASS** (все **23** новых crop
+и **27** document-save); **4/4 PASS** — C8.2-LIVE-1 и close inactive history
+в Chromium и standalone. Новый тест сохранения раздела Главной получил FAIL → PASS.
+Порогов, таймаутов, skip, ожидаемых падений и PNG-baselines не меняли.
+
+C8.2-LIVE-1: Node и browser проверки подтверждают native замкнутый вектор,
+независимую фотографию, replace с другим aspect ratio, crop, Undo/Redo,
+сохранение/повторное открытие и обратный экспорт. Изменений Figma/exchange/render
+контрактов нет. Полный Figma round-trip на Firefox и реальный Figma Desktop здесь
+не проверены. Pointercancel/lostcapture/blur в новых тестах вводятся DOM-событиями
+после реального mouse drag; Chromium mobile pinch — trusted CDP touch.
+Физический Android и системное завершение процесса требуют ручной проверки.
+
+Новая конфигурация `playwright.crop.config.js` включена в diagnostics-selection
+GitHub Actions после штатной установки Firefox, с отдельными failure artifacts.
+Результат этого нового CI здесь не подтверждён: GitHub API/browser недоступны.
+
+
+## Публикация и продолжение
+
+Результат остаётся в существующей ветке и Draft PR #262. Нового PR нет.
+Перед push повторно проверяются удалённые main/HEAD и используется обычный push
+без force. Фактический новый SHA и результат Git отражаются в handoff чата,
+чтобы не создавать самоссылочный SHA в этом файле.
+
+Прямое обновление PR body и handoff Issue #1 недоступны при текущей политике
+GitHub API/browser; полный текст handoff подготовлен отдельным Markdown-файлом
+в Cloud workspace. Новые Actions/Deploy Preview не объявляются успешными.
+Старые R3 runs 52188569328 и 52188569270 указаны владельцем как успешные и не
+являются проверкой R4. Merge, production deploy и приёмку выполняет владелец.
+
+Для ручной проверки: во время crop A скрыть B, затем отменить/заблокировать A
+и выполнить Undo/Redo; проверить исходное фото и скрытый B после autosave/reload.
+Затем crop A → выбрать B → opacity → reload и повторный crop → Done.
+На Главной/другой вкладке проверить background crop, ZIP/PWA barrier и закрытие
+без смены прежнего экрана. Повторить с фото в произвольном замкнутом векторе.

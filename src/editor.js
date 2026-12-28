@@ -1040,8 +1040,10 @@ iconPaths.mobileUnlock='M5 11h14v10H5z M9 11V7a5 5 0 0 1 10 0';
 iconPaths.exchange='M3 7h18l-4-4 M21 17H3l4 4';
 iconPaths.code='M8 4H7a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h1 M16 4h1a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-1';
 iconPaths.archive='M3 4h18v5H3z M5 9v11h14V9 M10 13h4';
+const exportSymbolCodepoints={image:'&#xe3f4;',exchange:'&#xe6b8;',code:'&#xe86f;',archive:'&#xe149;'};
 for(const button of document.querySelectorAll('.document-export-actions [data-icon]')){
- button.insertAdjacentHTML('afterbegin',uiIcon(button.dataset.icon));
+ const glyph=exportSymbolCodepoints[button.dataset.icon];
+ if(glyph)button.insertAdjacentHTML('afterbegin','<span class="ds-symbol" aria-hidden="true">'+glyph+'</span>');
 }
 function uiIcon(name){return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${iconPaths[name]||iconPaths.more}"/></svg>`}
 function refreshMobileTools(){if(mobileV36Small()){mobileV36RefreshTools();return}
@@ -8612,6 +8614,52 @@ for(const list of [$('#seriesSidebarList'),$('#mobileSeriesList')]){
 }
 $('#artboardSiblings').addEventListener('pointerdown',ev=>{const b=ev.target.closest('[data-board-index]');if(!b||app.handTool||app.spaceDown)return;ev.preventDefault();ev.stopPropagation();const index=Number(b.dataset.boardIndex),rect=b.getBoundingClientRect(),p={x:(ev.clientX-rect.left)/app.zoom,y:(ev.clientY-rect.top)/app.zoom};changeSlide(index,false);const hit=hitElement(p);if(hit)setSelected([hit.id],true);else setSelected([]);});
 
+const uiThemeStorageKey='kartochnaya-ui-theme-v1';
+const uiAccentStorageKey='kartochnaya-ui-accent-v1';
+const uiThemes=new Set(['dark','light','system']);
+const uiAccents=new Set(['indigo','teal','rose','blue']);
+function uiAppearance(){
+ let theme='dark',accent='indigo';
+ try{
+  const savedTheme=localStorage.getItem(uiThemeStorageKey),savedAccent=localStorage.getItem(uiAccentStorageKey);
+  if(uiThemes.has(savedTheme))theme=savedTheme;
+  if(uiAccents.has(savedAccent))accent=savedAccent;
+ }catch{}
+ return {theme,accent};
+}
+function applyUiAppearance(){
+ const {theme,accent}=uiAppearance();
+ if(theme==='system')document.documentElement.removeAttribute('data-d4-theme');
+ else document.documentElement.dataset.d4Theme=theme;
+ document.documentElement.dataset.d4Accent=accent;
+ const dark=theme==='dark'||(theme==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);
+ document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#22232b':'#ffffff');
+}
+applyUiAppearance();
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(uiAppearance().theme==='system')applyUiAppearance()});
+function uiAppearanceControls(){
+ const {theme,accent}=uiAppearance();
+ const themes=[['dark','Тёмная','&#xe51c;'],['light','Светлая','&#xe518;'],['system','Системная','&#xe8b8;']];
+ const accents=[['indigo','Ирис','#7457ed'],['teal','Хвоя','#006d65'],['rose','Рубин','#b73559'],['blue','Синий','#2759c6']];
+ const themeButtons=themes.map(([id,label,glyph])=>'<button type="button" role="radio" aria-checked="'+(theme===id)+'" data-ui-theme="'+id+'"><span class="ds-symbol" aria-hidden="true">'+glyph+'</span> '+label+'</button>').join('');
+ const accentButtons=accents.map(([id,label,swatch])=>'<button type="button" class="ds-button ds-accent-choice" role="radio" aria-checked="'+(accent===id)+'" data-ui-accent="'+id+'"><span class="ds-accent-swatch" style="--swatch:'+swatch+'" aria-hidden="true"></span>'+label+(accent===id?'<span class="ds-symbol" aria-hidden="true">&#xe668;</span>':'')+'</button>').join('');
+ return '<section class="home-tool-card ds-settings-row" aria-label="Оформление интерфейса">'+
+  '<h2 class="ds-section-title">Оформление интерфейса</h2>'+
+  '<div><span class="ds-setting-label" id="uiThemeLabel">Тема</span><div class="ds-segment" role="radiogroup" aria-labelledby="uiThemeLabel">'+themeButtons+'</div></div>'+
+  '<div><span class="ds-setting-label" id="uiAccentLabel">Акцент</span><div class="ds-accent-grid" role="radiogroup" aria-labelledby="uiAccentLabel">'+accentButtons+'</div></div>'+
+  '<p>Тема и акцент относятся только к интерфейсу. Цвета документов сохраняются.</p></section>';
+}
+function saveUiAppearance(event){
+ const choice=event.target.closest('button[data-ui-theme],button[data-ui-accent]');
+ if(!choice||!event.currentTarget.contains(choice))return;
+ const key=choice.dataset.uiTheme?uiThemeStorageKey:uiAccentStorageKey;
+ const value=choice.dataset.uiTheme||choice.dataset.uiAccent;
+ if(!(choice.dataset.uiTheme?uiThemes:uiAccents).has(value))return;
+ try{localStorage.setItem(key,value);applyUiAppearance();renderHomeSettings();}
+ catch{choice.closest('.home-tool-card').querySelector('p').textContent='Не удалось сохранить оформление в браузере.';}
+}
+$('#homeSettingsContent').addEventListener('click',saveUiAppearance);
+
 function renderHomeSettings(){
  const body=$('#homeSettingsContent');
  const supported=mobileRichTextSupported(),enabled=supported&&mobileTextEditorMode()==='rich';
@@ -8623,6 +8671,7 @@ function renderHomeSettings(){
   <small>Живое оформление текста с масштабируемым предпросмотром карточки.</small>
   <p role="status">${!supported?'Форматированный редактор доступен в поддерживаемых браузерах Android.':enabled?'Выбран форматированный редактор.':'Выбран классический редактор.'}</p>
   </fieldset><section class="home-tool-card"><h2>О сборке</h2><p id="editorBuildInfo"></p></section>`;
+ body.insertAdjacentHTML('afterbegin',uiAppearanceControls());
  body.querySelector('fieldset').disabled=!supported;
  const sha=typeof __KARTOCHNAYA_EDITOR_SHA__==='undefined'?'local/unknown':__KARTOCHNAYA_EDITOR_SHA__;
  const type=typeof __KARTOCHNAYA_EDITOR_TYPE__==='undefined'?'Исходники':__KARTOCHNAYA_EDITOR_TYPE__;

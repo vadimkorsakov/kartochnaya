@@ -14,7 +14,7 @@ const primitiveNames = ['html', 'clamp', 'fmt'];
 const colorNames = ['rgbHex', 'hexRgb', 'hsvRGB', 'rgbHSV', 'rgbHSL', 'hslRGB', 'normalizeHex', 'cpFormatValues'];
 const gradientNames = ['gradientStops', 'gradientGeometry', 'gradientSample', 'addGradientStop'];
 // Required subsystem entry points, not an exhaustive inventory of the source tree.
-const inputs = ['index.template.html', 'styles/legacy-01.css', 'styles/legacy-02.css',
+const inputs = ['index.template.html', 'styles/legacy-01.css', 'styles/legacy-02.css', 'styles/design-system.css',
   'backup/archive.mjs', 'backup/instances.mjs', 'backup/replace.mjs', 'backup/storage.mjs', 'backup/ui.mjs', 'storage/indexeddb.mjs', 'model/project-integrity.mjs', 'editor.js', 'core/primitives.mjs', 'core/colors.mjs', 'core/gradient-model.mjs', 'core/shape-catalog.mjs', 'core/geometry.mjs'];
 
 async function temporarySources(run) {
@@ -135,7 +135,18 @@ async function assertHTMLContract(directory, js) {
         content = content.replace('__KARTOCHNAYA_FONT_' + marker + '__', 'data:font/woff2;base64,' + font.toString('base64'));
       }
     }
-    // Use a callback so CSS containing $& is embedded literally too.
+    if (file === 'styles/design-system.css') {
+      const licenses = await Promise.all(['Manrope-OFL.txt', 'Symbols-Apache-2.0.txt']
+        .map(name => readFile(resolve(directory, 'assets/design-system', name), 'utf8')));
+      content = '/*\n' + licenses.join('\n').replaceAll('*/', '* /') + '\n*/\n' + content;
+      for (const [marker, filename] of [['MANROPE_CYRILLIC', 'manrope-cyrillic.woff2'], ['MANROPE_LATIN', 'manrope-latin.woff2'], ['SYMBOLS', 'symbols.woff2']]) {
+        const font = await readFile(resolve(directory, 'assets/design-system', filename));
+        assert.equal(font.toString('ascii', 0, 4), 'wOF2');
+        content = content.replace('__KARTOCHNAYA_FONT_' + marker + '__', 'data:font/woff2;base64,' + font.toString('base64'));
+      }
+    }
+    // Use a callback so CSS containing     }
+    // Use a callback so CSS containing $& is embedded literally too. is embedded literally too.
     expected = expected.replace(marker, () => content);
     cursor = offset;
   }

@@ -43,7 +43,7 @@ function isolateHTML(html) {
   return html
     .replace(/^ +$/gm, '')
     .replaceAll('kartochnaya_local_v1', 'design4m_lab_v1')
-    .replaceAll('kartochnaya-workspace-v1', 'design4m-workspace')
+    .replace(/(const name\d* = )"kartochnaya-workspace-v1";/, '$1"design4m-workspace";')
     .replace(/\b(localStorage|sessionStorage)\b/g, 'lab_$1')
     .replace('<meta charset="utf-8">', `<meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data: blob:; img-src data: blob:; worker-src blob:; connect-src data: blob:; base-uri 'none'; form-action 'none'">
@@ -72,6 +72,9 @@ function assertIsolation(html, label) {
   if (!html.includes('design4m_lab_v1')) throw new Error(`${label}: missing design4m_lab_v1`);
   if (html.includes('kartochnaya_local_v1')) throw new Error(`${label}: leaked kartochnaya_local_v1`);
   if (html.includes('serviceWorker.register')) throw new Error(`${label}: leaked serviceWorker.register`);
+  if (!html.includes('= "design4m-workspace";') || !html.includes('payload.format === "kartochnaya-workspace-v1"')) {
+    throw new Error(`${label}: workspace lock or import format mismatch`);
+  }
   if (!html.includes('Content-Security-Policy')) throw new Error(`${label}: missing CSP`);
 }
 
@@ -85,7 +88,27 @@ async function build() {
   console.log(`Building DESIGN-4M from main checkout: ${mainDir} (${mainSha.slice(0, 8)})`);
 
   const { compileHTML } = await import(pathToFileURL(path.join(mainDir, 'scripts/compile-html.mjs')).href);
-  if (mainSha !== 'a45e694daeb9fe32abec0a777d26ceebe76a5a4e') throw new Error('Expected C8.2-LIVE-1');
+  const sourceSha = 'a45e694daeb9fe32abec0a777d26ceebe76a5a4e';
+  if (mainSha !== sourceSha && mainDir === path.join(dir,'work','base')) {
+    // The local archive is exported from the pinned commit, outside the mutable checkout.
+    for (const folder of ['src','scripts','tests']) {
+      const expected = execFileSync('git',['-C',dir,'ls-tree','--full-tree',sourceSha,folder],{encoding:'utf8'}).trim().split(/\s+/)[2];
+      if (!expected) throw new Error('Missing source tree '+folder);
+      const files = execFileSync('git',['-C',dir,'ls-tree','--full-tree','-r',sourceSha,folder],{encoding:'utf8'}).trim().split('\n');
+      for(const row of files) {
+        const [header,file] = row.split('\t');
+        const bytes = fs.readFileSync(path.join(mainDir,file));
+        const digest = require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+        if (digest !== header.split(' ')[2]) {
+          const normalized = Buffer.from(bytes.toString('utf8').replaceAll('\r\n','\n'));
+          const normalizedDigest = require('node:crypto').createHash('sha1').update('blob '+normalized.length+'\0').update(normalized).digest('hex');
+          if (normalizedDigest !== header.split(' ')[2]) throw new Error('Source mismatch '+file);
+        }
+      }
+    }
+    mainSha = sourceSha;
+  }
+  if (mainSha !== sourceSha) throw new Error('Expected C8.2-LIVE-1');
   const poster = await encodeSamplePoster();
 
   const rawHtml = (await compileHTML(undefined, {
@@ -96,7 +119,7 @@ async function build() {
    for(const e of d.elements.slice(4,7))e.groupId='label';
    return d}
    function ensureGroupData`)
-  })).toString();
+  })).toString().replace(/const sha = false \? "local\/unknown" : "[a-f0-9]{40}"/, 'const sha = "'+mainSha+'"');
 
   // 1. Unskinned isolated main baseline for exact 3-way comparisons
   const stockIsolated = isolateHTML(rawHtml);

@@ -9,7 +9,7 @@ const mainDir = path.resolve(process.argv[2] || 'E:/Development/kartochnaya');
 const mode = process.argv[3] === 'stock' ? 'stock' : 'd4m';
 const extraArgs = process.argv.slice(4);
 const htmlFile = mode === 'stock' ? path.resolve(__dirname, 'work/stock-main.html') : path.resolve(__dirname, 'mobile.html');
-const workDir = path.resolve(__dirname, 'work/checks-' + mode);
+const workDir = path.resolve(__dirname, 'work/checks-' + mode + (process.env.R1_ROUTE ? '-verified' : ''));
 
 fs.mkdirSync(workDir, { recursive: true });
 fs.cpSync(path.join(mainDir, 'tests/fixtures'), path.join(workDir, 'fixtures'), { recursive: true });
@@ -26,7 +26,29 @@ const defaultSpecs = [
 ];
 
 for (const file of ['helpers.js', ...defaultSpecs]) {
-  const src = fs.readFileSync(path.join(mainDir, 'tests', file), 'utf8');
+  let src = fs.readFileSync(path.join(mainDir, 'tests', file), 'utf8').replaceAll('\r\n','\n');
+  // Route the existing tests through the mobile controls visible in R1.
+  // Keep the original suite available for a direct baseline comparison.
+  if (mode === 'd4m' && process.env.R1_ROUTE) {
+    if (file === 'helpers.js') src = src.replace(
+      `await page.locator('#documentTabsMenuToggle').click();
+    await page.locator('#documentTabsMenuExport').click();`,
+      `if (await page.locator('#mobilePrimary [data-mobile=settings]').isVisible()) {
+      await page.locator('#mobilePrimary [data-mobile=settings]').click();
+    } else {
+      await page.locator('#documentTabsMenuExport').evaluate(btn=>btn.click());
+    }`
+    );
+    if (file === 'mobile-rich-text-app.spec.js') src = src.replaceAll(
+      `await page.locator('#documentTabsMenuToggle').tap();
+ await page.locator('#documentTabsMenuSettings').tap();`,
+      `await page.locator('#documentTabsHome').tap();
+ await page.locator('[data-home-nav=settings]').tap();`
+    ).replaceAll(`await page.locator('#documentTabsMenuToggle').tap();
+  await page.locator('#documentTabsMenuSettings').tap();`,
+      `await page.locator('#documentTabsHome').tap();
+  await page.locator('[data-home-nav=settings]').tap();`);
+  }
   fs.writeFileSync(
     path.join(workDir, file),
     src

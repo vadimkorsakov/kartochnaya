@@ -398,3 +398,99 @@
   html body #homeScreen .project-chooser .project-choice.active { border:0 !important; }
   html body #homeScreen #projectChooser .project-choice.active .project-choice-cover { outline:none !important; }
 }
+@media (max-width:760px) {
+  html body #mobileToolbars #mobilePrimary > button[data-mobile] { min-width:44px !important; }
+  html body #mobileToolbars #mobilePrimary > button[data-mobile=marquee] { min-width:54px !important; }
+  html body #mobileToolbars #mobilePrimary { gap:0 !important; padding-inline:1px !important; }
+  html body #mobileToolbars #mobilePrimary > button[data-mobile].mobile-active { color:var(--d4-accent-ink) !important; background:var(--d4-accent-soft) !important; }
+  html body #mobileToolbars #mobilePrimary > button[data-mobile]:is(.active,[aria-pressed=true]) { color:var(--d4-accent-ink) !important; background:var(--d4-accent-soft) !important; }
+  html body #tabPickerDialog .tab-picker-item { background:var(--d4-surface-2) !important; border:0 !important; color:var(--d4-ink) !important; }
+  html body #tabPickerDialog .tab-picker-cover { color:var(--d4-accent-ink); background:var(--d4-surface) !important; font-size:0; }
+  html body #tabPickerDialog .tab-picker-cover:not(:has(canvas,img))::before { content:'description'; font:24px Symbols; }
+  html body #tabPickerDialog .tab-picker-name { font-size:14px; }
+  html body #tabPickerDialog .tab-picker-meta { color:var(--d4-ink-2); }
+  html body #tabPickerDialog .eyebrow { color:var(--d4-accent-ink); }
+  html body #tabPickerDialog .picker-action { color:var(--d4-accent-ink) !important; background:var(--d4-accent-soft) !important; }
+  html body #homeScreen #projectChooser .project-choice.active .project-choice-cover { border:0 !important; }
+  html body #mobileToolbars #mobileContext .mobile-active { color:var(--d4-accent-ink) !important; background:var(--d4-accent-soft) !important; }
+  html body #mobileRichText #source::selection, html body #mobileRichText #source *::selection { background:var(--d4-accent-ring) !important; }
+  html body #mobileRichText .tools button[data-rich-tool][aria-pressed=true] { border-color:var(--d4-accent) !important; box-shadow:inset 0 -2px var(--d4-accent) !important; }
+  html body #mobileRichText #tools [data-rich-tool] { flex:1 0 40px; }
+  html body #mobileRichText #tools #done { z-index:1; }
+  html body #homeScreen #homeWorkspacePane #projectChooser { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+  html body #homeScreen #homeWorkspacePane #projectChooser .project-choice { min-width:0; }
+  html body #homeScreen .project-grid .project-card .project-thumb { border:0 !important; }
+  html body #mobileLayerList .mobile-layer .layer-actions button[data-layeract] { flex:none; }
+}
+@media (max-width:760px) {
+  html body #mobileRichText #tools [data-rich-tool] { flex:0 0 44px; }
+  html body #mobileRichText #tools .rich-tool-strip { gap:3px; }
+  html body #mobileRichText #tools [data-rich-tool][aria-expanded=true] { background:var(--d4-accent-soft) !important; color:var(--d4-accent-ink) !important; box-shadow:inset 0 -2px var(--d4-accent); }
+  html body #mobilePropertyUI .mp-sheet .r1-more button[data-mp-more]:disabled { opacity:.52 !important; }
+  html body #mobilePropertyUI .mp-sheet .r1-more .mp-grid button[data-mp-more] { font-size:14px !important; }
+  html body #mobilePropertyUI .mp-sheet .r1-more .mp-grid button[data-mp-more]:active { background:var(--d4-active-bg) !important; }
+  html body #mobileLayerActionMenu button[data-mobile-layer-action=delete] { color:var(--d4-danger) !important; border-top:1px solid var(--d4-border) !important; }
+  html body #mobileLayerActionMenu button svg { width:20px; height:20px; }
+  html body #mobileLayerActionMenu button:not(.danger) { background:none !important; }
+  html body #mobileToolbars #mobilePrimary > button[data-mobile=marquee] { min-width:54px !important; }
+  html body #mobileToolbars #mobilePrimary > button[data-mobile] { font-size:10px !important; }
+  html body #mobileToolbars #mobilePrimary > button[data-mobile=marquee] { font-size:9.5px !important; }
+  html body #mobileToolbars #mobilePrimary > button[data-mobile] > span { font-size:inherit !important; }
+  html body #mobileToolbars #mobileContext { padding-right:6px !important; }
+  html body #mobileToolbars #mobileContext:not(.hidden) { mask-image:none !important; -webkit-mask-image:none !important; }
+  html body #mobileToolbars #mobileContext:not(.hidden) button { flex-shrink:0 !important; }
+}
+@media (max-width:760px) {
+  html body #mobileToolbars #mobilePrimary > button[data-mobile].r1-open { background:var(--d4-accent-soft) !important; color:var(--d4-accent-ink) !important; }
+  html body #mobileLayerActionMenu button[data-symbol] svg { display:none; }
+  html body #mobileLayerActionMenu button[data-symbol] { display:flex; gap:10px; align-items:center; }
+  html body #mobilePropertyUI .mp-sheet .r1-more .mp-text-status { background:var(--d4-surface-2); color:var(--d4-ink-2); padding:6px; border-radius:8px; }
+  html body #mobileToolbars #mobilePrimary > button[data-mobile] { font-size:9.5px !important; }
+}
+@media (max-width:760px) {
+  html body #mobileRichText[data-short] .top { min-height:34px; padding-block:2px !important; }
+  html body #mobileRichText[data-short] .top-actions button { min-height:30px; }
+  html body #mobileRichText[data-short] .editor-heading button { min-height:30px; height:30px !important; }
+  html body #mobileRichText[data-short] #mobilePropertyUI .mp-head button { min-height:34px !important; height:34px !important; }
+  html body #mobileRichText[data-short] #mobilePropertyUI .mp-head { min-height:34px !important; height:34px !important; }
+  html body #mobileRichText[data-short] #mobilePropertyUI .mp-sheet .mp-body input:not([type=range],[type=color],[type=checkbox]) { min-height:0; }
+  html body #mobileRichText[data-short] #mobilePropertyUI .mp-sheet .mp-body .mp-tabs { padding:0; }
+  html body #mobileRichText[data-short] #mobilePropertyUI .mp-sheet .mp-body .mp-segments { padding:0; }
+  html body button { -webkit-tap-highlight-color:transparent; }
+}
+@media (max-width:760px) {
+  html body #selectionToolbar:has(#magicToleranceControls:not(.hidden)) {
+    display:grid !important; grid-template-columns:minmax(0,1fr) repeat(3,44px);
+    grid-template-rows:44px 40px; max-height:96px !important; overflow:hidden !important;
+  }
+  html body #selectionToolbar:has(#magicToleranceControls:not(.hidden)) #fxFromSelection { font-size:0 !important; gap:0; }
+  html body #selectionToolbar #magicToleranceControls:not(.hidden) {
+    grid-column:1/-1; display:flex; background:var(--d4-surface-2); color:var(--d4-ink-2);
+    gap:10px; height:40px; padding:0 10px; font-size:12px;
+  }
+  html body #selectionToolbar #magicToleranceControls input[type=range] { flex:1; min-width:0; accent-color:var(--d4-accent); }
+  html body #selectionToolbar #magicToleranceControls input[type=number],
+  html body #selectionMenu input[type=number] { color:var(--d4-ink); background:var(--d4-surface-2); border:1px solid var(--d4-border); }
+  html body #selectionMenu:has(+ #selectionToolbar) { max-height:calc(100dvh - 200px); }
+  html body #selectionMenu input[type=range] { accent-color:var(--d4-accent); }
+  html body #selectionToolbar #selectKindBtn { min-width:0; overflow:hidden; }
+  html body #selectionToolbar #selectKindBtn #selectionKindLabel { overflow:hidden; text-overflow:ellipsis; }
+  html body #mobilePropertyUI .mobile-image-modes button[data-mp-image-mode] { display:flex; gap:4px; font-size:12px !important; min-height:52px !important; }
+  html body #mobilePropertyUI .mobile-image-modes button[data-mp-image-mode]::before { font-size:18px !important; }
+  html body #mobilePropertyUI .mobile-image-modes button[data-mp-image-mode].active { color:var(--d4-accent-ink) !important; background:var(--d4-accent-soft) !important; }
+  html body #mobilePropertyUI .mp-sheet .r1-more button[data-mp-more]:disabled { opacity:.52 !important; }
+  html body #mobileToolbars #mobileContext button[data-boundary-create] > b { display:none !important; }
+  html body #mobileHistorySlot .history-dock-button,html body .stage-toolbar .stage-options .iconbtn,html body #mobileSeriesToggle,html body .stage-toolbar .zoom-percent { height:36px !important; }
+  html body #mobileHistorySlot .history-dock-button { width:36px !important; min-width:36px !important; }
+  html body .stage-toolbar .stage-options .iconbtn { width:36px !important; min-width:36px !important; }
+  html body .stage-toolbar .zoom-percent { min-width:42px !important; }
+  html body .stage-toolbar #mobileSeriesToggle { min-width:36px !important; }
+  @media(max-width:365px) {
+    html body .stage-toolbar { padding:0 2px !important; gap:0 !important; }
+    html body .stage-toolbar .stage-options { gap:0 !important; }
+    html body #mobileHistorySlot .history-dock-button,html body .stage-toolbar .stage-options .iconbtn { width:34px !important; min-width:34px !important; }
+    html body .stage-toolbar .zoom-percent { min-width:38px !important; }
+    html body .stage-toolbar #mobileSeriesToggle { min-width:34px !important; padding:0 3px !important; }
+  }
+  html body #mobileRichText .preview-controls button { border:0 !important; }
+}

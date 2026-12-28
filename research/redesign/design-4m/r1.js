@@ -115,6 +115,10 @@
   observe(properties, () => {
     const more = properties.querySelector('.mp-sheet[aria-label="Ещё"] .mp-body');
     if (!more) return;
+    const locked = Boolean(more.querySelector('[role=status]')?.textContent.includes('заблокирован'));
+    for (const node of more.querySelectorAll('button[data-mp-more]:not([data-mp-more=lock],[data-mp-more=copy]),[data-mp-blend],[data-mp-textmode]')) {
+      if (locked) node.disabled = true;
+    }
     if (!more.classList.contains('r1-more')) {
       more.classList.add('r1-more');
       const remove = more.querySelector('[data-mp-more=delete]');
@@ -142,8 +146,16 @@
     }
     for (const node of more.querySelectorAll(':scope > button:not([data-symbol])')) {
       if (node.textContent.includes('вдоль границ')) clean(node,'polyline');
+      if (locked) node.disabled = true;
     }
     if (more.lastElementChild.dataset.mpMore !== 'delete') more.append(more.querySelector('[data-mp-more=delete]'));
+  });
+  observe(properties, () => {
+    for(const node of properties.querySelectorAll('[data-mp-image-mode]:not([data-symbol])')) {
+      const mode = node.dataset.mpImageMode;
+      node.textContent = node.title;
+      icon(node, {fit:'fit_screen',fill:'aspect_ratio',crop:'crop'}[mode]);
+    }
   });
   const assets = $('#assetsPopoverGrid');
   observe(assets, () => {
@@ -185,6 +197,10 @@
   }
   $('#homeDataPane .home-pane-heading p').textContent = 'Проекты, документы, изображения и шрифты в ZIP-архиве.';
   const grid = $('#projectGrid');
+  $('#createProjectBtn').addEventListener('click', () => {
+    const home = $('#homeScreen');
+    if (home.dataset.d4mProjectsGrid === '1') $('.d4m-all-projects-btn').click();
+  });
   observe(grid, () => {
     for(const node of grid.querySelectorAll('.card-action')) {
       const key = node.dataset.projectact;
@@ -198,5 +214,24 @@
     const lab = $('#d4mLabCard');
     if(lab && settings.lastElementChild!==lab) settings.append(lab);
   },{childList:true});
-  // Other adapters
+  const menuActions = {title:'title',mask:'layers',ungroup:'ungroup',rename:'edit',group:'group_work',delete:'delete'};
+  const layerMenu = $('#mobileLayerActionMenu');
+  observe(layerMenu, () => {
+    for(const node of layerMenu.querySelectorAll('[data-mobile-layer-action]')) {
+      const glyph = menuActions[node.dataset.mobileLayerAction];
+      if(glyph) icon(node,glyph);
+    }
+  });
+  const primary = $('#mobilePrimary');
+  const panelMap = {layers:'#mobileLayersSheet.open',assets:'#assetsPopover:not(.hidden)',settings:'#rightPanel.open',shapes:'#shapeTray:not(.hidden)',marquee:'#selectionToolbar:not(.hidden)'};
+  const syncPanels = () => {
+    for (const [tool,selector] of Object.entries(panelMap)) {
+      const node = primary.querySelector('[data-mobile="'+tool+'"]');
+      if(node) node.classList.toggle('r1-open',Boolean($(selector)));
+    }
+  };
+  for (const selector of Object.values(panelMap)) {
+    const panel = $(selector.split(/[.:]/)[0]);
+    observe(panel,syncPanels,{attributes:true,attributeFilter:['class']});
+  }
 })();

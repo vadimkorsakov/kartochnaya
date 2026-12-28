@@ -10,6 +10,59 @@
       "dbs": [
         "design4m_lab_v1"
       ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          34,
+          36
+        ],
+        [
+          "undoBtn",
+          34,
+          36
+        ],
+        [
+          "redoBtn",
+          34,
+          36
+        ],
+        [
+          "historyToggle",
+          34,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          38,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          34,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          34,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 230.390625,
+        "visible": true,
+        "minWidth": 44
+      },
+      "releaseIcon": 20,
       "lsKeysCount": 2,
       "pass": true
     },
@@ -23,6 +76,59 @@
       "dbs": [
         "design4m_lab_v1"
       ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          34,
+          36
+        ],
+        [
+          "undoBtn",
+          34,
+          36
+        ],
+        [
+          "redoBtn",
+          34,
+          36
+        ],
+        [
+          "historyToggle",
+          34,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          38,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          34,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          34,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 288,
+        "visible": true,
+        "minWidth": 51
+      },
+      "releaseIcon": 20,
       "lsKeysCount": 2,
       "pass": true
     },
@@ -36,6 +142,59 @@
       "dbs": [
         "design4m_lab_v1"
       ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          36,
+          36
+        ],
+        [
+          "undoBtn",
+          36,
+          36
+        ],
+        [
+          "redoBtn",
+          36,
+          36
+        ],
+        [
+          "historyToggle",
+          36,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          42,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          36,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          36,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 301,
+        "visible": true,
+        "minWidth": 55
+      },
+      "releaseIcon": 20,
       "lsKeysCount": 2,
       "pass": true
     },
@@ -49,6 +208,59 @@
       "dbs": [
         "design4m_lab_v1"
       ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          36,
+          36
+        ],
+        [
+          "undoBtn",
+          36,
+          36
+        ],
+        [
+          "redoBtn",
+          36,
+          36
+        ],
+        [
+          "historyToggle",
+          36,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          42,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          36,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          36,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 301,
+        "visible": true,
+        "minWidth": 56
+      },
+      "releaseIcon": 20,
       "lsKeysCount": 2,
       "pass": true
     },
@@ -62,6 +274,59 @@
       "dbs": [
         "design4m_lab_v1"
       ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          36,
+          36
+        ],
+        [
+          "undoBtn",
+          36,
+          36
+        ],
+        [
+          "redoBtn",
+          36,
+          36
+        ],
+        [
+          "historyToggle",
+          36,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          42,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          36,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          36,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 301,
+        "visible": true,
+        "minWidth": 59
+      },
+      "releaseIcon": 20,
       "lsKeysCount": 2,
       "pass": true
     },
@@ -75,6 +340,59 @@
       "dbs": [
         "design4m_lab_v1"
       ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          36,
+          36
+        ],
+        [
+          "undoBtn",
+          36,
+          36
+        ],
+        [
+          "redoBtn",
+          36,
+          36
+        ],
+        [
+          "historyToggle",
+          36,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          42,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          36,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          36,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 301,
+        "visible": true,
+        "minWidth": 61
+      },
+      "releaseIcon": 20,
       "lsKeysCount": 2,
       "pass": true
     }
@@ -106,6 +424,8 @@
       "hasCropBtn": true,
       "hasReplaceBtn": true,
       "cropOpened": true,
+      "replacement": true,
+      "cropPersisted": true,
       "pass": true
     }
   },
@@ -113,177 +433,89 @@
     {
       "theme": "light",
       "accent": "indigo",
-      "inkOnSurface": 17.73,
-      "ink2OnSurface": 7.92,
-      "ink3OnSurface2": 5.03,
-      "ink3OnSurface3": 4.59,
-      "accentInkOnSurface": 8.04,
-      "fgOnAccent": 5.89,
-      "pass": true
-    },
-    {
-      "theme": "light",
-      "accent": "blue",
-      "inkOnSurface": 17.73,
-      "ink2OnSurface": 7.92,
-      "ink3OnSurface2": 5.03,
-      "ink3OnSurface3": 4.59,
-      "accentInkOnSurface": 8.23,
-      "fgOnAccent": 5.74,
-      "pass": true
-    },
-    {
-      "theme": "light",
-      "accent": "violet",
-      "inkOnSurface": 17.73,
-      "ink2OnSurface": 7.92,
-      "ink3OnSurface2": 5.03,
-      "ink3OnSurface3": 4.59,
-      "accentInkOnSurface": 8.84,
-      "fgOnAccent": 6.39,
+      "inkOnSurface": 15.62,
+      "ink2OnSurface": 6.26,
+      "ink3OnSurface2": 5.68,
+      "ink3OnSurface3": 5.11,
+      "accentInkOnSurface": 5.9,
+      "fgOnAccent": 5.9,
       "pass": true
     },
     {
       "theme": "light",
       "accent": "teal",
-      "inkOnSurface": 17.73,
-      "ink2OnSurface": 7.92,
-      "ink3OnSurface2": 5.03,
-      "ink3OnSurface3": 4.59,
-      "accentInkOnSurface": 7.73,
-      "fgOnAccent": 5.19,
-      "pass": true
-    },
-    {
-      "theme": "light",
-      "accent": "green",
-      "inkOnSurface": 17.73,
-      "ink2OnSurface": 7.92,
-      "ink3OnSurface2": 5.03,
-      "ink3OnSurface3": 4.59,
-      "accentInkOnSurface": 8.09,
-      "fgOnAccent": 5.4,
-      "pass": true
-    },
-    {
-      "theme": "light",
-      "accent": "amber",
-      "inkOnSurface": 17.73,
-      "ink2OnSurface": 7.92,
-      "ink3OnSurface2": 5.03,
-      "ink3OnSurface3": 4.59,
-      "accentInkOnSurface": 7.52,
-      "fgOnAccent": 5.06,
+      "inkOnSurface": 15.62,
+      "ink2OnSurface": 6.26,
+      "ink3OnSurface2": 5.68,
+      "ink3OnSurface3": 5.11,
+      "accentInkOnSurface": 6.22,
+      "fgOnAccent": 6.22,
       "pass": true
     },
     {
       "theme": "light",
       "accent": "rose",
-      "inkOnSurface": 17.73,
-      "ink2OnSurface": 7.92,
-      "ink3OnSurface2": 5.03,
-      "ink3OnSurface3": 4.59,
-      "accentInkOnSurface": 8.34,
-      "fgOnAccent": 5.89,
+      "inkOnSurface": 15.62,
+      "ink2OnSurface": 6.26,
+      "ink3OnSurface2": 5.68,
+      "ink3OnSurface3": 5.11,
+      "accentInkOnSurface": 5.73,
+      "fgOnAccent": 5.73,
       "pass": true
     },
     {
       "theme": "light",
-      "accent": "graphite",
-      "inkOnSurface": 17.73,
-      "ink2OnSurface": 7.92,
-      "ink3OnSurface2": 5.03,
-      "ink3OnSurface3": 4.59,
-      "accentInkOnSurface": 15.66,
-      "fgOnAccent": 11.49,
+      "accent": "blue",
+      "inkOnSurface": 15.62,
+      "ink2OnSurface": 6.26,
+      "ink3OnSurface2": 5.68,
+      "ink3OnSurface3": 5.11,
+      "accentInkOnSurface": 6.31,
+      "fgOnAccent": 6.31,
       "pass": true
     },
     {
       "theme": "dark",
       "accent": "indigo",
-      "inkOnSurface": 15,
-      "ink2OnSurface": 8.8,
-      "ink3OnSurface2": 6.08,
-      "ink3OnSurface3": 5.21,
-      "accentInkOnSurface": 9.72,
-      "fgOnAccent": 6.41,
-      "pass": true
-    },
-    {
-      "theme": "dark",
-      "accent": "blue",
-      "inkOnSurface": 15,
-      "ink2OnSurface": 8.8,
-      "ink3OnSurface2": 6.08,
-      "ink3OnSurface3": 5.21,
-      "accentInkOnSurface": 10.58,
-      "fgOnAccent": 7.52,
-      "pass": true
-    },
-    {
-      "theme": "dark",
-      "accent": "violet",
-      "inkOnSurface": 15,
-      "ink2OnSurface": 8.8,
-      "ink3OnSurface2": 6.08,
-      "ink3OnSurface3": 5.21,
-      "accentInkOnSurface": 10.45,
-      "fgOnAccent": 7.2,
+      "inkOnSurface": 14.27,
+      "ink2OnSurface": 8.33,
+      "ink3OnSurface2": 6.78,
+      "ink3OnSurface3": 5.93,
+      "accentInkOnSurface": 7.14,
+      "fgOnAccent": 8.53,
       "pass": true
     },
     {
       "theme": "dark",
       "accent": "teal",
-      "inkOnSurface": 15,
-      "ink2OnSurface": 8.8,
-      "ink3OnSurface2": 6.08,
-      "ink3OnSurface3": 5.21,
-      "accentInkOnSurface": 12.08,
-      "fgOnAccent": 9.36,
-      "pass": true
-    },
-    {
-      "theme": "dark",
-      "accent": "green",
-      "inkOnSurface": 15,
-      "ink2OnSurface": 8.8,
-      "ink3OnSurface2": 6.08,
-      "ink3OnSurface3": 5.21,
-      "accentInkOnSurface": 12.22,
-      "fgOnAccent": 9.59,
-      "pass": true
-    },
-    {
-      "theme": "dark",
-      "accent": "amber",
-      "inkOnSurface": 15,
-      "ink2OnSurface": 8.8,
-      "ink3OnSurface2": 6.08,
-      "ink3OnSurface3": 5.21,
-      "accentInkOnSurface": 12.19,
-      "fgOnAccent": 10.21,
+      "inkOnSurface": 14.27,
+      "ink2OnSurface": 8.33,
+      "ink3OnSurface2": 6.78,
+      "ink3OnSurface3": 5.93,
+      "accentInkOnSurface": 6.8,
+      "fgOnAccent": 8.12,
       "pass": true
     },
     {
       "theme": "dark",
       "accent": "rose",
-      "inkOnSurface": 15,
-      "ink2OnSurface": 8.8,
-      "ink3OnSurface2": 6.08,
-      "ink3OnSurface3": 5.21,
-      "accentInkOnSurface": 10.25,
-      "fgOnAccent": 7.61,
+      "inkOnSurface": 14.27,
+      "ink2OnSurface": 8.33,
+      "ink3OnSurface2": 6.78,
+      "ink3OnSurface3": 5.93,
+      "accentInkOnSurface": 7.11,
+      "fgOnAccent": 8.49,
       "pass": true
     },
     {
       "theme": "dark",
-      "accent": "graphite",
-      "inkOnSurface": 15,
-      "ink2OnSurface": 8.8,
-      "ink3OnSurface2": 6.08,
-      "ink3OnSurface3": 5.21,
-      "accentInkOnSurface": 13.8,
-      "fgOnAccent": 12.15,
+      "accent": "blue",
+      "inkOnSurface": 14.27,
+      "ink2OnSurface": 8.33,
+      "ink3OnSurface2": 6.78,
+      "ink3OnSurface3": 5.93,
+      "accentInkOnSurface": 7.14,
+      "fgOnAccent": 8.53,
       "pass": true
     }
   ],
@@ -295,37 +527,82 @@
     "pass": true
   },
   "errors": [],
+  "scenarios": {
+    "layers": {
+      "pass": true,
+      "overlaps": 0,
+      "rows": 109
+    },
+    "shapes": {
+      "pass": true,
+      "groups": 15,
+      "total": 130,
+      "svgImported": true
+    },
+    "rich": {
+      "pass": true,
+      "textRuns": 1,
+      "composition": "synthetic"
+    },
+    "documents": {
+      "pass": true,
+      "opened": 20,
+      "afterClose": 19
+    },
+    "projects": {
+      "pass": true,
+      "count": 22,
+      "isolated": true
+    },
+    "more": {
+      "pass": true,
+      "group": true,
+      "locked": true,
+      "multi": true
+    },
+    "tools": {
+      "pass": true,
+      "crop": true,
+      "selection": true
+    },
+    "projectStates": {
+      "pass": true,
+      "card": true
+    },
+    "resources": {
+      "pass": true,
+      "insert": true
+    },
+    "richTools": {
+      "pass": true,
+      "tools": 7
+    },
+    "classic": {
+      "pass": true,
+      "editor": "classic"
+    },
+    "duplicate": {
+      "pass": true,
+      "slides": 2
+    }
+  },
   "regression": {
-    "suiteSpecs": [
-      "mobile-inline-text",
-      "mobile-text-routing",
-      "mobile-text-m16",
-      "mobile-text-m16-android",
-      "mobile-rich-text-app",
-      "mobile-document-tabs",
-      "crop-overlay-controls",
-      "inline-wysiwyg"
-    ],
-    "total": 231,
+    "base": "a45e694daeb9fe32abec0a777d26ceebe76a5a4e",
+    "runner": "Chromium · Windows · R1_ROUTE=1",
     "passed": 220,
-    "failedTotal": 11,
-    "identicalOnStockMain": [
-      "inline-wysiwyg.spec.js:86 (unconfirmed DOM recovery)",
-      "inline-wysiwyg.spec.js:992 (Nimbus Sans Windows metrics delta 10.67)",
-      "mobile-text-routing.spec.js:128 x2 (360/390 import race)",
-      "mobile-rich-text-app.spec.js:595 (IME recovery PNG)",
-      "mobile-rich-text-app.spec.js:2187 x2 (360/390 Windows clipboard)",
-      "mobile-rich-text-app.spec.js:2836 (serviceWorker.ready stripped in isolated HTML)"
+    "failed": 11,
+    "baselineReproduced": [
+      "inline-wysiwyg:86",
+      "inline-wysiwyg:992",
+      "mobile-rich-text-app:1942",
+      "mobile-rich-text-app:2187 ×2",
+      "mobile-rich-text-app:2836",
+      "mobile-text-routing:128 ×2"
     ],
-    "intentionalRedesignDeltas": [
-      "mobile-document-tabs.spec.js:17 x2 (360/390: #documentTabs intentionally hidden on Home to eliminate triple-stacked top chrome, saving 133px)",
-      "mobile-text-m16-android.spec.js:337 (expects legacy white stroke inside dark #53566a layer action boxes; DESIGN-4M uses clean borderless action icons)"
+    "changedUI": [
+      "mobile-document-tabs:17 ×2",
+      "mobile-text-m16-android:337"
     ],
-    "remainingMinor": [],
-    "fixedDuringBlock8And10": [
-      "mobile-rich-text-app.spec.js:1689 x2 (360/390 dashed focus outline)",
-      "mobile-text-m16-android.spec.js:130 x2 (360/390 spacing reset 8px radius)",
-      "mobile-rich-text-app.spec.js:265 x2 (360/390 projectDotsInViewport & horizontalOverflow)"
-    ]
+    "notes": "Проверки сняты до заключительных правок панели выделения, размеров верхних кнопок, подписей заполнения и перехода к созданному проекту. Повторный запуск verify.cjs и адресные проверки scenarios.cjs выполнены после правок."
   }
 }

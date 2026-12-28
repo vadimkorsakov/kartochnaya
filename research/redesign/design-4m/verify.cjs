@@ -1,7 +1,7 @@
 // Comprehensive verification & 3-way metrics measurement for DESIGN-4M.
 // Measures identical documents/states across:
 //   1. main      (work/stock-main.html)
-//   2. DESIGN-3  (../design-3/mobile.html)
+//   2. DESIGN-4M  (../design-3/mobile.html)
 //   3. DESIGN-4M (mobile.html)
 const fs = require('node:fs');
 const path = require('node:path');
@@ -80,9 +80,28 @@ async function importJson(page, payload, name) {
   await page.waitForTimeout(450);
 }
 
+async function records(page, store) {
+  return page.evaluate(store=>new Promise((resolve,reject)=>{
+    const db = indexedDB.open('design4m_lab_v1');
+    db.onerror = ()=>reject(db.error);
+    db.onsuccess = ()=>{
+      const request = db.result.transaction(store).objectStore(store).getAll();
+      request.onsuccess = ()=>resolve(request.result);
+      request.onerror = ()=>reject(request.error);
+      db.result.close();
+    };
+  }),store);
+}
+async function savedText(page) {
+  const downloaded = page.waitForEvent('download');
+  await page.locator('#jsonExportBtn').evaluate(button=>button.click());
+  const doc = JSON.parse(fs.readFileSync(await (await downloaded).path(),'utf8')).document;
+  return (doc.slides?.[0] || doc).elements.find(e=>e.name==='Заголовок').text;
+}
 async function measureVariant(browser, label, htmlPath, vp = { width: 390, height: 844 }) {
   const ctx = await browser.newContext({ viewport: vp, isMobile: true, hasTouch: true, offline: true });
   const page = await ctx.newPage();
+    page.setDefaultTimeout(5000);
   try {
     await page.goto(url(htmlPath));
     await page.waitForTimeout(300);
@@ -201,7 +220,7 @@ function parseLin(rgb) {
   const browser = await chromium.launch();
   try {
     // 1. All 6 mandatory portrait viewports
-    for (const [w, h] of VIEWPORTS) {
+    for (const [w, h] of process.env.R1_FAST ? [] : VIEWPORTS) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, offline: true, colorScheme: w === 360 || w === 412 ? 'dark' : 'light' });
       const page = await ctx.newPage();
       const errs = [], reqs = [];
@@ -209,14 +228,41 @@ function parseLin(rgb) {
       page.on('request', r => { if (/^https?:/.test(r.url())) reqs.push(r.url()); });
       await page.goto(url('mobile.html'));
       await page.waitForTimeout(250);
+      await page.evaluate(w=>window.__D4M__.setAccent(w===320 || w===360?'blue':w===412?'rose':w===430?'teal':'indigo'),w);
+      const shot = async key => page.screenshot({path: 'shots/r1-'+w+'x'+h+'-'+key+'.jpg',quality:90});
+      await shot('home');
       const homeOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       await page.locator('#homeEditorBtn').tap();
       await page.waitForTimeout(250);
+      await shot('canvas');
+      const controls=await page.evaluate(()=>[...document.querySelectorAll('.stage-toolbar button')].filter(b=>b.offsetWidth).map(b=>[b.id,b.offsetWidth,b.offsetHeight]));
+      await page.locator('[data-mobile=settings]:visible').tap();
+      await page.locator('[data-action=makeCard]').evaluate(node=>node.scrollIntoView({block:'end'}));
+      const releaseIcon=await page.locator('#inspectorContent .ins-section-head svg').first().boundingBox();
+      assert.equal(releaseIcon.width,20);
+      await shot('release');
+      await page.locator('#closePanelBtn').tap();
+      await page.locator('#mobileSeriesToggle').tap();
+      await page.locator('#mobileSeriesAdd').tap();
+      await shot('create');
+      await page.locator('#seriesCreateClose').tap();
+      await page.locator('[data-mobile=shapes]:visible').tap();
+      await shot('shapes');
+      await page.locator('#shapeTrayClose').tap();
       const editorOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       await page.locator('[data-mobile=layers]:visible').tap();
+      await shot('layers');
+      const geometry=await page.evaluate(()=>{
+        const rect = id=>document.querySelector(id).getBoundingClientRect();
+        const primary = rect('#mobilePrimary');
+        const buttons = [...document.querySelectorAll('#mobilePrimary button')].filter(e=>e.offsetWidth);
+        return {height:rect('#mobileLayersSheet').height,visible:buttons.every(e=>e.getBoundingClientRect().right<=primary.right+1),minWidth:Math.min(...buttons.map(e=>e.offsetWidth))};
+      });
+      assert.ok(geometry.visible && geometry.minWidth>=44,JSON.stringify(geometry));
       await page.locator('#mobileLayerList .layer-name').filter({ hasText: 'Заголовок' }).first().tap();
       await page.locator('#mobileLayersClose').tap();
       await page.waitForTimeout(200);
+      await shot('text');
       const textOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       const barH = await page.evaluate(() => Math.round(document.querySelector('#mobileToolbars').getBoundingClientRect().height));
       const dbs = await page.evaluate(async () => (await indexedDB.databases()).map(x => x.name));
@@ -227,7 +273,7 @@ function parseLin(rgb) {
       assert.ok(lsKeys.every(k => k.startsWith('design4m:')), 'Unexpected storage keys: ' + lsKeys);
       assert.equal(homeOverflow || editorOverflow || textOverflow, false, `Overflow at ${w}x${h}`);
       assert.ok(barH <= 50, `Toolbar height ${barH} > 50 at ${w}x${h}`);
-      checks.viewports.push({ width: w, height: h, homeOverflow, editorOverflow, textOverflow, barH, dbs, lsKeysCount: lsKeys.length, pass: true });
+      checks.viewports.push({ width: w, height: h, homeOverflow, editorOverflow, textOverflow, barH, dbs, controls, geometry, releaseIcon:releaseIcon.width, lsKeysCount: lsKeys.length, pass: true });
       await ctx.close();
     }
 
@@ -235,12 +281,16 @@ function parseLin(rgb) {
     {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, offline: true });
       const page = await ctx.newPage();
+      page.setDefaultTimeout(5000);
       const errs = []; page.on('pageerror', e => errs.push(e.message));
       await page.goto(url('mobile.html'));
       await page.locator('#homeEditorBtn').tap();
       // Create 2nd canvas (series) + reload persistence
       await page.locator('#mobileSeriesToggle').tap();
       await page.locator('#mobileSeriesAdd').tap();
+      await page.locator('#seriesNewWidth').fill('720');
+      await page.locator('#seriesNewHeight').fill('900');
+      await page.locator('#seriesNewColor').fill('#126abc');
       await page.locator('#seriesCreateBlank').tap();
       await page.waitForTimeout(350);
       await page.locator('#mobileSeriesToggle').tap();
@@ -251,6 +301,9 @@ function parseLin(rgb) {
       await page.locator('#homeEditorBtn').tap();
       await page.locator('#mobileSeriesToggle').tap();
       const seriesAfterReload = await page.locator('#mobileSeriesList > *').count();
+      const saved = await records(page,'docs');
+      const slide = saved.find(d=>d.slides?.length===2).slides[1];
+      assert.deepEqual([slide.width,slide.height,slide.background],[720,900,'#126abc']);
       await page.locator('#mobileSeriesList > *').first().tap();
       await page.waitForTimeout(200);
       await page.locator('#mobileSeriesClose').tap().catch(() => {});
@@ -278,23 +331,32 @@ function parseLin(rgb) {
       checks.functional.inlineTextAndSkinToggle = { selState, pass: true };
 
       // Undo/Redo check
+      const edited = await savedText(page);
+      assert.equal(edited,'КОНЦЕРТ ТЕСТ');
       const undoEnabled = await page.locator('#undoBtn').isEnabled();
       let redoEnabled = false;
       if (undoEnabled) {
         await page.locator('#undoBtn').tap();
         await page.waitForTimeout(150);
         redoEnabled = await page.locator('#redoBtn').isEnabled();
+        const undone = await savedText(page);
+        assert.equal(undone,'КОНЦЕРТ ГРУППЫ');
         if (redoEnabled) await page.locator('#redoBtn').tap();
       }
+      assert.equal(await savedText(page),edited);
+      assert.ok(undoEnabled && redoEnabled);
       checks.functional.undoRedo = { undoEnabled, redoEnabled, pass: undoEnabled && redoEnabled };
 
       // Simulated keyboard resize check
+      await page.setViewportSize({width:390,height:490});
       const kbOk = await page.evaluate(() => {
         const bar = document.querySelector('#mobileToolbars').getBoundingClientRect();
         return bar.height <= 50 && bar.bottom <= innerHeight + 1;
       });
+      assert.ok(kbOk);
       checks.functional.keyboardBarContract = { pass: kbOk };
 
+      await page.setViewportSize({width:390,height:844});
       // C8.2-LIVE-1 vector with photo + crop entry/exit
       await page.locator('#documentTabsHome').tap();
       await importJson(page, buildVectorPhotoPayload(poster), 'vector-photo.json');
@@ -316,6 +378,14 @@ function parseLin(rgb) {
         const hasCropBtn = await page.locator('#mobileContext [data-mobile=crop]').count();
         const hasReplaceBtn = await page.locator('#mobileContext [data-mobile=replace]').count();
         if (hasCropBtn) {
+          const vector = async () => (await records(page,'docs')).find(d=>d.title.includes('Вектор с фото')).elements[0];
+          const before = await vector();
+          await page.locator('#mobileContext [data-mobile=replace]').tap();
+          await page.locator('#imageInput').setInputFiles(path.resolve(dir,'../design-2/art.jpg'));
+          await page.waitForTimeout(1000);
+          const changed = await vector();
+          assert.ok(before.imageSrc !== changed.imageSrc);
+          assert.equal(changed.vectorD,before.vectorD);
           await page.locator('#mobileContext [data-mobile=crop]').tap();
           await page.waitForTimeout(200);
           const cropModeBtn = page.locator('[data-mp-image-mode="crop"]');
@@ -324,8 +394,25 @@ function parseLin(rgb) {
             await page.waitForTimeout(250);
           }
           const cropVisible = await page.locator('#cropActions:not(.hidden)').count();
-          if (cropVisible) await page.locator('#cropDoneBtn').tap();
-          checks.functional.vectorPhotoC82 = { hasCropBtn: !!hasCropBtn, hasReplaceBtn: !!hasReplaceBtn, cropOpened: !!cropVisible, pass: !!cropVisible && !!hasReplaceBtn };
+          if (cropVisible) {
+            const box = await page.locator('#canvas').boundingBox();
+            const x = box.x + box.width/2, y = box.y + box.height/2;
+            await page.mouse.move(x,y);
+            await page.mouse.down();
+            await page.mouse.move(x+18,y+12,{steps:5});
+            await page.mouse.up();
+            await page.screenshot({path:'shots/r1-vector-crop.jpg',quality:90});
+            await page.locator('#cropDoneBtn').tap();
+            await page.waitForTimeout(950);
+            const cropped = await vector();
+            assert.notDeepEqual([cropped.cropX,cropped.cropY],[changed.cropX,changed.cropY]);
+            assert.equal(cropped.vectorD,before.vectorD);
+            await page.reload();
+            await page.locator('#homeEditorBtn').waitFor();
+            const restored = await vector();
+            assert.deepEqual([restored.cropX,restored.cropY,restored.vectorD],[cropped.cropX,cropped.cropY,before.vectorD]);
+          }
+          checks.functional.vectorPhotoC82 = { hasCropBtn: !!hasCropBtn, hasReplaceBtn: !!hasReplaceBtn, cropOpened: !!cropVisible, replacement:true, cropPersisted:true, pass: !!cropVisible && !!hasReplaceBtn };
         } else {
           checks.functional.vectorPhotoC82 = { hasCropBtn: !!hasCropBtn, hasReplaceBtn: !!hasReplaceBtn, cropOpened: false, pass: false };
         }
@@ -336,17 +423,19 @@ function parseLin(rgb) {
       }
 
       assert.deepEqual(errs, []);
+      assert.ok(checks.functional.vectorPhotoC82.pass);
       await ctx.close();
     }
 
-    // 3. Contrast audit: 8 accents x 2 themes
+    if(process.env.R1_FAST) return;
+    // 3. Contrast audit: 4 accents x 2 themes
     {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, offline: true });
       const page = await ctx.newPage();
       await page.goto(url('mobile.html'));
       for (const theme of ['light', 'dark']) {
         await page.evaluate(t => window.__D4M__.setTheme(t), theme);
-        for (const acc of ['indigo', 'blue', 'violet', 'teal', 'green', 'amber', 'rose', 'graphite']) {
+        for (const acc of require('./tokens.json').accents.map(a=>a.id)) {
           await page.evaluate(a => window.__D4M__.setAccent(a), acc);
           const cols = await page.evaluate(() => {
             const cs = getComputedStyle(document.documentElement);
@@ -378,13 +467,13 @@ function parseLin(rgb) {
     const metrics = {
       '390x844': {
         main: await measureVariant(browser, 'main', 'work/stock-main.html', { width: 390, height: 844 }),
-        design3: await measureVariant(browser, 'design3', '../design-3/mobile.html', { width: 390, height: 844 }),
-        design4m: await measureVariant(browser, 'design4m', 'mobile.html', { width: 390, height: 844 }),
+        design4m: await measureVariant(browser, 'design4m', 'work/original.html', { width: 390, height: 844 }),
+        r1: await measureVariant(browser, 'r1', 'mobile.html', { width: 390, height: 844 }),
       },
       '360x800': {
         main: await measureVariant(browser, 'main', 'work/stock-main.html', { width: 360, height: 800 }),
-        design3: await measureVariant(browser, 'design3', '../design-3/mobile.html', { width: 360, height: 800 }),
-        design4m: await measureVariant(browser, 'design4m', 'mobile.html', { width: 360, height: 800 }),
+        design4m: await measureVariant(browser, 'design4m', 'work/original.html', { width: 360, height: 800 }),
+        r1: await measureVariant(browser, 'r1', 'mobile.html', { width: 360, height: 800 }),
       },
     };
     fs.writeFileSync(path.join(dir, 'metrics.json'), JSON.stringify(metrics, null, 2));
@@ -413,6 +502,8 @@ function parseLin(rgb) {
     checks.firefox = { available: false, reason: e.message };
   }
 
+  const scenarios = path.join(dir,'work/scenarios.json');
+  if (fs.existsSync(scenarios)) checks.scenarios = JSON.parse(fs.readFileSync(scenarios,'utf8'));
   fs.writeFileSync(path.join(dir, 'checks.json'), JSON.stringify(checks, null, 2));
   console.log('CHECKS VIEWPORTS:', checks.viewports.length, 'ALL PASS:', checks.viewports.every(v => v.pass));
   console.log('CHECKS FUNCTIONAL:', JSON.stringify(checks.functional));

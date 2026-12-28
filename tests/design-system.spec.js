@@ -75,4 +75,3 @@ test('UI-1 settings remain usable at 320px with keyboard focus', async ({ page }
   }));
   expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
 });
-

@@ -3,33 +3,35 @@ const { test, expect, fixturePath, openHome, importPayload, records, openLibrary
 
 const row = (page, id) => page.locator(`#layers [data-sort="${id}"]`);
 const action = (page, id, name) => page.locator(`#layers [data-layeract="${name}"][data-kind="layer"][data-id="${id}"]`);
-const cropFields = e => Object.fromEntries(['imageFit','cropX','cropY','cropZoom','cropRotation','cropFlipX','cropFlipY'].filter(k => Object.hasOwn(e,k)).map(k => [k,e[k]]));
+const cropFields = e => e && Object.fromEntries(['imageFit','cropX','cropY','cropZoom','cropRotation','cropFlipX','cropFlipY'].filter(k => Object.hasOwn(e,k)).map(k => [k,e[k]]));
 const photo = doc => doc.elements.find(e => e.id === 'A');
 const sibling = doc => doc.elements.find(e => e.id === 'B');
 async function stored(page) { return (await records(page,'docs')).find(d => d.title === 'Crop transaction'); }
 async function working(page) { return exportedDocument(page); }
-async function scene(page, vector=false) {
+async function scene(page, vector=false, another=false) {
   const imageSrc = 'data:image/png;base64,' + (await readFile(fixturePath('sample.png'))).toString('base64');
   await openHome(page);
-  await importPayload(page, {format:'kartochnaya-project-v1',project:{id:'crop-p',name:'Crop transactions',resources:[],resourceFolders:[]},fonts:[],documents:[{
+  const payload = {format:'kartochnaya-project-v1',project:{id:'crop-p',name:'Crop transactions',resources:[],resourceFolders:[]},fonts:[],documents:[{
     id:'crop-d',projectId:'crop-p',title:'Crop transaction',type:'template',width:400,height:300,background:'#ffffff',createdAt:1,updatedAt:1,groups:[],elements:[
       {id:'A',name:'A',type:vector?'path':'rect',x:60,y:50,w:180,h:140,rotation:0,visible:true,locked:false,opacity:100,fillType:'image',imageSrc,fillOpacity:100,strokeWidth:0,imageFit:'fill',cropX:0,cropY:0,cropZoom:1,cropRotation:0,
         ...(vector?{pathClosed:true,pathNodes:[{x:0,y:.15},{x:.65,y:0},{x:1,y:.6},{x:.6,y:1},{x:.1,y:.8}]}:{})},
       {id:'B',name:'B',type:'rect',x:270,y:50,w:80,h:80,rotation:0,visible:true,locked:false,opacity:100,fillType:'solid',fill:'#336699'}
-    ]}]});
+    ]}]};
+  if(another)payload.documents.push({...structuredClone(payload.documents[0]),id:'other-d',title:'Other crop'});
+  await importPayload(page,payload);
   await expect(page.locator('#toast')).toContainText('Импортировано проектов');
   await openLibraryDocument(page,(await stored(page)).id);
   await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
   return cropFields(photo(await working(page)));
 }
-async function draft(page) {
+async function draft(page,dx=40) {
   await row(page,'A').locator('[data-select-layer-thumb]').click();
   await page.locator('#inspector [data-action="toggleCrop"]').click();
   const preview=page.locator('#cropPreview');
   await expect(preview).toBeVisible();
   const box=await preview.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
   await page.mouse.move(x,y); await page.mouse.down();
-  await page.mouse.move(x+40,y+22,{steps:6}); await page.mouse.up();
+  await page.mouse.move(x+dx,y+22,{steps:6}); await page.mouse.up();
   await page.mouse.wheel(0,-100);
   const current=cropFields(photo(await working(page)));
   expect(Math.abs(current.cropX)).toBeGreaterThan(1);
@@ -352,4 +354,47 @@ test.describe('mobile crop transaction',()=>{
     await cleanStored(page,before);
     expect(cropFields(photo(await working(page)))).toEqual(before);
   });
+});
+
+test('R4 ZIP after cancel contains sibling edit made during crop and no draft',async({page})=>{
+  const before=await scene(page,true);
+  await draft(page);
+  await action(page,'B','visibility').click();
+  await page.waitForTimeout(650);
+  await page.locator('#cropCancelBtn').click();
+  // Persistence must settle before entering Home or the ZIP barrier.
+  await expect.poll(async()=>sibling(await stored(page)).visible).toBe(false);
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=data]').click();
+  await page.locator('#zipStorage').click();
+  await expect(page.locator('#zipConfirm')).toBeEnabled();
+  const download=page.waitForEvent('download');
+  await page.locator('#zipConfirm').click();
+  const bytes=await readFile(await (await download).path());
+  const parsed=await (await import('../src/backup/archive.mjs')).readBackup(bytes);
+  const doc=parsed.data.docs.find(d=>d.title==='Crop transaction');
+  expect(sibling(doc).visible).toBe(false);
+  expect(cropFields(photo(doc))).toEqual(before);
+  expect(photo(doc).pathClosed).toBe(true);
+  await page.locator('#zipCancel').click();
+});
+
+test('R4 two crop tabs with same element IDs close and cancel through separate session owners',async({page})=>{
+  const before=await scene(page,false,true),base=await stored(page),nextA=await draft(page);
+  await action(page,'B','visibility').click();
+  await page.locator('#documentTabsHome').click();
+  const second=(await records(page,'docs')).find(d=>d.title==='Other crop');
+  await openLibraryDocument(page,second.id);
+  const nextB=await draft(page,56);
+  await page.locator(`[data-tab-id="${base.id}"] .document-tab-close`).click();
+  await expect(page.locator(`[data-tab-id="${base.id}"]`)).toHaveCount(0);
+  await expect(page.locator('#cropActions')).toBeVisible();
+  expect(cropFields(photo(await working(page)))).toEqual(nextB);
+  expect(cropFields(photo(await stored(page)))).toEqual(nextA);
+  expect(sibling(await stored(page)).visible).toBe(false);
+  expect(cropFields(photo((await records(page,'docs')).find(d=>d.id===second.id)))).toEqual(before);
+  await page.locator('#cropCancelBtn').click();
+  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
+  expect(cropFields(photo(await working(page)))).toEqual(before);
+  expect(cropFields(photo(await stored(page)))).toEqual(nextA);
 });

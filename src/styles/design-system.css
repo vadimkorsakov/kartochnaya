@@ -361,7 +361,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #layerDensityToggle[aria-pressed=true]{color:var(--d4-accent);background:var(--d4-accent-soft)}
  #layers{padding:0 8px 10px}
  #layers .layer-sort{min-height:38px;margin-bottom:2px;border-radius:8px;gap:6px;padding-top:3px;padding-bottom:3px}
- #layers .layer-thumb{width:26px;height:26px;flex-basis:26px;border:0;border-radius:5px}
+ #layers .layer-thumb:not(.folder-icon){width:26px;height:26px;flex-basis:26px;border:0;border-radius:5px}
  #layers .layer-actions{flex:none;display:flex;align-items:center}
  #layers .layer-actions button{width:24px;height:28px;padding:4px}
  #layers .layer-name{font-size:12px}

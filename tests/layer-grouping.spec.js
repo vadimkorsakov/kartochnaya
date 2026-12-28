@@ -143,7 +143,7 @@ async function shot(page,info,name,root='#layers') {
 async function compact(page,root) {
   const measures=await page.locator(root).evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,rows:[...el.querySelectorAll('.layer-sort')].map(r=>{const b=r.getBoundingClientRect(),name=r.querySelector('.layer-name'),n=name.getBoundingClientRect(),thumb=r.querySelector('.layer-thumb').getBoundingClientRect();return {inset:parseFloat(getComputedStyle(r).paddingLeft),left:b.left,right:b.right,nameRight:n.right,actionsRight:r.querySelector('.layer-actions')?.getBoundingClientRect().right||b.right,folder:!!r.querySelector('.folder-icon'),thumb:thumb.width,height:b.height};})}));
   expect(measures.scroll).toBeLessThanOrEqual(measures.width);
-  for(const r of measures.rows){expect(r.inset).toBeLessThanOrEqual(6);expect(r.nameRight).toBeLessThanOrEqual(r.right);expect(r.actionsRight).toBeLessThanOrEqual(r.right);expect(r.thumb).toBe(r.folder?18:root==='#layers'?38:32);expect(r.height).toBeGreaterThanOrEqual(30);}
+  for(const r of measures.rows){expect(r.inset).toBeLessThanOrEqual(6);expect(r.nameRight).toBeLessThanOrEqual(r.right);expect(r.actionsRight).toBeLessThanOrEqual(r.right);expect(r.thumb).toBe(r.folder?18:root==='#layers'?26:32);expect(r.height).toBeGreaterThanOrEqual(30);}
 }
 const treeGroups=[folder('outer'),folder('middle',{parentId:'outer'}),folder('inner',{parentId:'middle'}),folder('deep',{parentId:'inner'})];
 const treeElements=[rect('A',{groupId:'deep',name:'Очень длинное название слоя, которое должно обрезаться многоточием'}),rect('B',{groupId:'outer'}),rect('C'),rect('D')];

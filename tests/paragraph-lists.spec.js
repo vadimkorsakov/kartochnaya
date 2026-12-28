@@ -97,11 +97,17 @@ async function pngWithoutFocusChange(page){
 test('Inspector icons, persistent gallery, Mixed, numeric controls, history and reload',async({page})=>{
  const text='Alpha\nBeta\nGamma',id=await seed(page,{text});
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
- const section=page.locator('[data-ins-section="Списки"]');
+ const section=page.locator('[data-ins-section="Типографика"]');
+ const advanced=page.locator('#inspector .desktop-type-advanced');
+ await advanced.locator('summary').click();
+ await expect(kind(page,'bullet')).toBeHidden();
  await section.click();
  await expect(section).toHaveAttribute('aria-expanded','false');
  await edit(page);
  await section.click();
+ await expect(section).toHaveAttribute('aria-expanded','true');
+ if(!await advanced.evaluate(el=>el.open))await advanced.locator('summary').click();
+ await expect(advanced.getByRole('group',{name:'Тип списка'})).toBeVisible();
  await expect(host(page)).toBeVisible();
  await expect(page.locator('[data-list-kind] svg')).toHaveCount(3);
  await expect(configure(page)).toBeDisabled();
@@ -566,7 +572,7 @@ test('list panel keeps its owner, scroll and focus through sizing, palette and m
   await (locator||page).screenshot({path,animations:'disabled'});
   await info.attach(name,{path,contentType:'image/png'});
  };
- await capture('list-compact-controls',page.locator('[data-ins-section="Списки"]').locator('..'));
+ await capture('list-compact-controls',page.locator('#inspector').getByRole('group',{name:'Тип списка'}));
  await capture('list-bullet-panel',settings);
  const bulletDefault=(await markerDraws(page,/^•$/u))[0];
  await page.setViewportSize({width:1210,height:690});

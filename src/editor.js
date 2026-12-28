@@ -8641,12 +8641,12 @@ function uiAppearanceControls(){
  const {theme,accent}=uiAppearance();
  const themes=[['dark','Тёмная','&#xe51c;'],['light','Светлая','&#xe518;'],['system','Системная','&#xe8b8;']];
  const accents=[['indigo','Ирис','#7457ed'],['teal','Хвоя','#006d65'],['rose','Рубин','#b73559'],['blue','Синий','#2759c6']];
- const themeButtons=themes.map(([id,label,glyph])=>'<button type="button" role="radio" aria-checked="'+(theme===id)+'" data-ui-theme="'+id+'"><span class="ds-symbol" aria-hidden="true">'+glyph+'</span> '+label+'</button>').join('');
- const accentButtons=accents.map(([id,label,swatch])=>'<button type="button" class="ds-button ds-accent-choice" role="radio" aria-checked="'+(accent===id)+'" data-ui-accent="'+id+'"><span class="ds-accent-swatch" style="--swatch:'+swatch+'" aria-hidden="true"></span>'+label+(accent===id?'<span class="ds-symbol" aria-hidden="true">&#xe668;</span>':'')+'</button>').join('');
+ const themeButtons=themes.map(([id,label,glyph])=>'<button type="button" aria-pressed="'+(theme===id)+'" data-ui-theme="'+id+'"><span class="ds-symbol" aria-hidden="true">'+glyph+'</span> '+label+'</button>').join('');
+ const accentButtons=accents.map(([id,label,swatch])=>'<button type="button" class="ds-button ds-accent-choice" aria-pressed="'+(accent===id)+'" data-ui-accent="'+id+'"><span class="ds-accent-swatch" style="--swatch:'+swatch+'" aria-hidden="true"></span>'+label+(accent===id?'<span class="ds-symbol" aria-hidden="true">&#xe668;</span>':'')+'</button>').join('');
  return '<section class="home-tool-card ds-settings-row" aria-label="Оформление интерфейса">'+
   '<h2 class="ds-section-title">Оформление интерфейса</h2>'+
-  '<div><span class="ds-setting-label" id="uiThemeLabel">Тема</span><div class="ds-segment" role="radiogroup" aria-labelledby="uiThemeLabel">'+themeButtons+'</div></div>'+
-  '<div><span class="ds-setting-label" id="uiAccentLabel">Акцент</span><div class="ds-accent-grid" role="radiogroup" aria-labelledby="uiAccentLabel">'+accentButtons+'</div></div>'+
+  '<div><span class="ds-setting-label" id="uiThemeLabel">Тема</span><div class="ds-segment" role="group" aria-labelledby="uiThemeLabel">'+themeButtons+'</div></div>'+
+  '<div><span class="ds-setting-label" id="uiAccentLabel">Акцент</span><div class="ds-accent-grid" role="group" aria-labelledby="uiAccentLabel">'+accentButtons+'</div></div>'+
   '<p>Тема и акцент относятся только к интерфейсу. Цвета документов сохраняются.</p></section>';
 }
 function saveUiAppearance(event){
@@ -8655,7 +8655,7 @@ function saveUiAppearance(event){
  const key=choice.dataset.uiTheme?uiThemeStorageKey:uiAccentStorageKey;
  const value=choice.dataset.uiTheme||choice.dataset.uiAccent;
  if(!(choice.dataset.uiTheme?uiThemes:uiAccents).has(value))return;
- try{localStorage.setItem(key,value);applyUiAppearance();renderHomeSettings();}
+ try{localStorage.setItem(key,value);applyUiAppearance();renderHomeSettings();document.querySelector("#homeSettingsContent [data-ui-"+(choice.dataset.uiTheme?"theme":"accent")+"=\""+value+"\"]")?.focus({preventScroll:true});}
  catch{choice.closest('.home-tool-card').querySelector('p').textContent='Не удалось сохранить оформление в браузере.';}
 }
 $('#homeSettingsContent').addEventListener('click',saveUiAppearance);

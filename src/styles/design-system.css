@@ -214,9 +214,10 @@
 .ds-icon-button { display: inline-grid; place-items: center; width: var(--ds-control-h); padding: 0; }
 .ds-button:hover:not(:disabled), .ds-icon-button:hover:not(:disabled), .ds-segment button:hover:not(:disabled) { background: var(--d4-hover); }
 .ds-button:active:not(:disabled), .ds-icon-button:active:not(:disabled), .ds-segment button:active:not(:disabled) { background: var(--d4-active-bg); }
-.ds-button[aria-pressed="true"], .ds-icon-button[aria-pressed="true"], .ds-segment button[aria-checked="true"] { border-color: var(--d4-accent); background: var(--d4-accent-soft); color: var(--d4-accent-ink); }
+.ds-button[aria-pressed="true"], .ds-icon-button[aria-pressed="true"], .ds-segment button[aria-pressed="true"] { border-color: var(--d4-accent); background: var(--d4-accent-soft); color: var(--d4-accent-ink); }
 .ds-button--primary { background: var(--d4-accent); color: var(--d4-accent-fg); border-color: var(--d4-accent); }
 .ds-button--primary:hover:not(:disabled) { background: var(--d4-accent-ink); color: var(--d4-accent-fg); }
+.ds-accent-choice[aria-pressed="true"] { border-color: var(--d4-accent); background: var(--d4-accent-soft); color: var(--d4-accent-ink); }
 .ds-button--danger { color: var(--d4-danger); }
 .ds-button--danger:hover:not(:disabled) { background: var(--d4-danger-soft); }
 .ds-button:disabled, .ds-icon-button:disabled, .ds-segment button:disabled { opacity: .52; cursor: not-allowed; }
@@ -232,7 +233,7 @@
 .ds-field::placeholder { color: var(--d4-ink-3); }
 .ds-segment { display: inline-flex; flex-wrap: wrap; gap: var(--d4-sp-1); padding: var(--d4-sp-1); border-radius: var(--d4-r-md); background: var(--d4-surface-2); }
 .ds-segment button { border-color: transparent; background: transparent; padding: 4px var(--d4-sp-5); }
-.ds-segment button[aria-checked="true"] { background: var(--d4-surface); border-color: var(--d4-border); box-shadow: var(--d4-shadow-sm); }
+.ds-segment button[aria-pressed="true"] { background: var(--d4-surface); border-color: var(--d4-border); box-shadow: var(--d4-shadow-sm); }
 .ds-section-title { color: var(--d4-ink); font-size: var(--d4-text-title); font-weight: 700; line-height: 1.3; }
 .ds-menu, .ds-popover, .ds-dialog { border: 1px solid var(--d4-border); background: var(--d4-surface); color: var(--d4-ink); box-shadow: var(--d4-shadow-pop); }
 .ds-menu { border-radius: var(--d4-r-lg); }

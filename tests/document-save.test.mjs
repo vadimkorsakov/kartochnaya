@@ -11,7 +11,8 @@ const source = await readFile(
   "utf8",
 );
 const committedRead=source.slice(source.indexOf('function mobileTextConfirmedDocument('),source.indexOf('function mobileTextGestureValid('));
-const saving = 'let mobileTextGesture=null;\n'+committedRead+source.slice(
+const cropProjection=source.slice(source.indexOf('const CROP_FIELDS='),source.indexOf('function isCropDrag('));
+const saving = 'let mobileTextGesture=null;\n'+committedRead+cropProjection+source.slice(
   source.indexOf("const documentSaves="),
   source.indexOf("function add(type)"),
 );
@@ -319,4 +320,40 @@ test('UX-002 a delayed save cannot persist a pointer preview that is subsequentl
   await tick();
   assert.deepEqual(await h.read(), B);
   assert.equal(h.calls.length, 2);
+});
+
+test('crop projection strips only owner fields from root and owning slide before queueing', async () => {
+  const h=await harness();
+  const before={imageFit:'fill',cropX:0,cropY:0,cropZoom:1};
+  const layer={id:'photo',...before,cropX:21,cropY:-8,cropZoom:1.6,cropFlipY:true,locked:true};
+  const other={id:'other',visible:false,cropX:99};
+  h.app.doc={...A,activeSlideIndex:1,elements:[layer,other],slides:[{elements:[{...layer,cropX:75}]},{elements:[structuredClone(layer),structuredClone(other)]}]};
+  h.app.cropMode=true;
+  h.app.cropSession={id:1,docId:'x',slideIndex:1,elementId:'photo',before};
+  h.hold();
+  const pending=h.api.saveDocumentSnapshot(h.app.doc);
+  layer.cropX=48;
+  h.release();
+  assert.equal(await pending,true);
+  const stored=await h.read();
+  assert.equal(stored.elements[0].cropX,0);
+  assert.equal(stored.elements[0].cropFlipY,undefined);
+  assert.equal(stored.elements[0].locked,true);
+  assert.equal(stored.elements[1].visible,false);
+  assert.equal(stored.elements[1].cropX,99);
+  assert.equal(stored.slides[1].elements[0].cropX,0);
+  assert.equal(stored.slides[0].elements[0].cropX,75);
+  assert.equal(layer.cropX,48);
+});
+
+test('dormant crop projection uses that document session while another document is active', async () => {
+  const h=await harness();
+  const doc={...A,elements:[{id:'photo',imageFit:'crop',cropX:25},{id:'other',visible:false}]};
+  h.ctx.documentTabSession.tabs.push({id:'x',doc,view:{cropMode:true,cropSession:{id:5,docId:'x',slideIndex:0,elementId:'photo',before:{imageFit:'fill'}}}});
+  h.app.doc={id:'active-other-document'};
+  h.app.cropSession={id:6,docId:'active-other-document',slideIndex:0,elementId:'photo',before:{cropX:777}};
+  assert.equal(await h.api.saveDocumentSnapshot(doc),true);
+  const stored=await h.read();
+  assert.deepEqual(stored.elements,[{id:'photo',imageFit:'fill'},{id:'other',visible:false}]);
+  assert.equal(doc.elements[0].cropX,25);
 });

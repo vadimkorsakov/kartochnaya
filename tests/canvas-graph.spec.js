@@ -136,6 +136,7 @@ test('boundary copy follows its copied shape after a real transform',async({page
 
 async function newBlankTab(page,projectId){
   await page.locator('#documentTabsPlus').click();await page.locator(`[data-tab-picker-project="${projectId}"]`).click();await page.locator('[data-tab-picker-create="template"]').click();
+  await expect(page.locator('#canvas')).toBeFocused();
 }
 for(const pair of [false,true]) test(`paste ${pair?'pair':'boundary only'} into another document retains only available references`,async({page})=>{
   const source=await open(page);await selectLayer(page,'text-original');if(pair)await selectLayer(page,'shape-original',['Control']);await page.keyboard.press('Control+c');
@@ -144,6 +145,8 @@ for(const pair of [false,true]) test(`paste ${pair?'pair':'boundary only'} into 
   expect(text.pathBoundary.sourceId).toBe(shape?.id||null);expect(text.pathBoundary.fallback.points.length).toBeGreaterThan(0);
   if(pair){expect(text.clipBaseId).toBe(shape.id);expect(text.clipped).toBe(true);}else{expect(text.clipBaseId).toBeUndefined();expect(text.clipped).toBe(false);}
   expect(doc.groups).toEqual([]);expect(doc.elements.every(e=>!e.groupId)).toBe(true);await healthy(doc);await unchanged(page,source);
+  expect(doc.elements.every(e=>!source.elements.some(original=>original.id===e.id))).toBe(true);
+  expect((await saved(page,doc.id,pair?2:1)).elements).toEqual(doc.elements);
 });
 
 for(const legacy of [false,true]) test(`isolated clipped duplicate still renders against the original base, legacy=${legacy}`,async({page})=>{

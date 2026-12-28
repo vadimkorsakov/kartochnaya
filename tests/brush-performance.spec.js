@@ -136,6 +136,7 @@ test('cancel before the queued frame releases it; a different pointer cannot ext
     const r = canvas.getBoundingClientRect();
     canvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 2, clientX: r.left + r.width * .9, clientY: r.top + r.height * .9 }));
     canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2 }));
+    canvas.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 2 }));
     canvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: r.left + r.width * .8, clientY: r.top + r.height * .5 }));
     const queued = window.brushAudit.pending;
     canvas.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1 }));

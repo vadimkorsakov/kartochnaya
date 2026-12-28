@@ -167,6 +167,9 @@ export function installDriveEditor({manager,host,manage,back,refresh,onTransferC
     if (!button.contains(e.target) && !menu.contains(e.target)) show(false);
   },true);
   document.addEventListener('keydown',e => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.target?.isContentEditable ||
+        document.querySelector('dialog[open], [aria-modal=true]:not(.hidden):not(#shapeSaveShade *), #shapeSaveShade:not(.hidden)')) return;
+    if (host.home?.()) return;
     if (!active && !local) return;
     if (e.key === 'Escape' && !menu.hidden) { e.stopImmediatePropagation(); show(false); button.focus(); }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyS') {

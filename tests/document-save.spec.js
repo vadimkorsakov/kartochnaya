@@ -1,6 +1,8 @@
+const { readFile } = require("node:fs/promises");
 const {
   test,
   expect,
+  fixturePath,
   openHome,
   createDocument,
   createText,
@@ -771,4 +773,383 @@ test('emergency action disappears after the failed document saves normally', asy
   await page.evaluate(() => saveAudit.fail = false);
   await addShape(page); await saved(page);
   await expect(page.locator('#emergencyExportBtn')).toBeHidden();
+});
+
+async function unloadBlocked(page) {
+  return page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+}
+
+test('UX-002 abort after request success protects dormant tabs, export and retry', async ({ page }) => {
+  await observe(page);
+  await openHome(page);
+  await createDocument(page, 'Protected');
+  await saved(page);
+  const x = await exportedDocument(page);
+  await home(page);
+  await createDocument(page, 'Unaffected');
+  await saved(page);
+  const y = await exportedDocument(page);
+  await page.locator(`[data-tab-id="${x.id}"]`).click();
+  await page.evaluate(() => { saveAudit.fail = true; });
+  await addShape(page);
+  await expect(page.locator('#saveStatus')).toContainText('Ошибка сохранения');
+  expect((await audit(page)).aborts.some(tx => tx.stores.includes('docs'))).toBe(true);
+  expect((await records(page, 'docs')).find(d => d.id === x.id)).toEqual(x);
+  expect(await unloadBlocked(page)).toBe(true);
+  await home(page);
+  expect(await unloadBlocked(page)).toBe(true);
+  await page.locator(`[data-tab-id="${y.id}"]`).click();
+  await saved(page);
+  expect(await unloadBlocked(page)).toBe(true);
+  await expect(page.locator('#retryLocalSave')).toBeHidden();
+  await page.locator(`[data-tab-id="${x.id}"]`).click();
+  const copy = await emergencyCopy(page);
+  const latest = copy.documents.find(d => d.id === x.id);
+  expect(latest.elements).toHaveLength(1);
+  await page.evaluate(() => { saveAudit.fail = false; });
+  await page.locator('#retryLocalSave').click();
+  await saved(page);
+  expect(await unloadBlocked(page)).toBe(false);
+  await expect(page.locator('#emergencyExportBtn')).toBeHidden();
+  await page.reload();
+  const docs = await records(page, 'docs');
+  expect(docs.find(d => d.id === x.id)).toEqual(latest);
+  expect(docs.find(d => d.id === y.id)).toEqual(y);
+});
+
+for (const event of ['visibilitychange', 'pagehide']) {
+  test(`UX-002 ${event} starts a debounced write early and pending protects exit`, async ({ page }) => {
+    await observe(page);
+    await openHome(page);
+    await createDocument(page, event);
+    await saved(page);
+    await reset(page);
+    await page.locator('#dockShapes').click();
+    const writes = await page.locator('[data-tray-shape="basic0"]').evaluate((button, event) => {
+      saveAudit.hold = true;
+      button.click();
+      if (event === 'visibilitychange') {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event(event));
+        delete document.hidden;
+      } else window.dispatchEvent(new Event(event));
+      return saveAudit.operations.filter(op => op.store === 'docs' && op.method === 'put').length;
+    }, event);
+    expect(writes).toBe(1);
+    await expect.poll(() => page.evaluate(() => saveAudit.releases.length)).toBe(1);
+    expect(await unloadBlocked(page)).toBe(true);
+    await release(page);
+    await saved(page);
+    expect(await unloadBlocked(page)).toBe(false);
+    expect(docWrites(await audit(page))).toBe(1);
+    expect((await records(page, 'docs')).find(d => d.title === event).elements).toHaveLength(1);
+  });
+}
+
+test('UX-011 phone shows local confirmation, quota error and reachable retry', async ({ page }) => {
+  await openHome(page);
+  await createDocument(page, 'Quota');
+  await saved(page);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'docs') throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+    window.restoreSave = () => { IDBObjectStore.prototype.put = put; };
+  });
+  await addShape(page);
+  await expect(page.locator('#saveStatus')).toContainText('Ошибка сохранения');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(page.locator('#mobileSaveStatus')).toContainText('Ошибка');
+  expect(await unloadBlocked(page)).toBe(true);
+  await expect(page.locator('#emergencyExportBtn')).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => restoreSave());
+  await page.locator('#retryLocalSave').click();
+  await saved(page);
+  await expect(page.locator('#mobileSaveStatus')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('#mobileSaveStatus')).toContainText(/На устройстве · \d\d:\d\d/);
+  expect(await unloadBlocked(page)).toBe(false);
+});
+
+test('UX-002 request error then Undo exports the working copy behind the preview', async ({ page }) => {
+  await openHome(page);
+  await createDocument(page, 'Preview');
+  await saved(page);
+  const x = await exportedDocument(page);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      // Existing key generates a genuine asynchronous ConstraintError.
+      return this.name === 'docs' ? this.add(...args) : put.apply(this, args);
+    };
+    window.restoreSave = () => { IDBObjectStore.prototype.put = put; };
+  });
+  await addShape(page);
+  await expect(page.locator('#saveStatus')).toContainText('Ошибка сохранения');
+  await page.locator('#undoBtn').click();
+  await expect(page.locator('#saveStatus')).toContainText('предпросмотр');
+  const copy = await emergencyCopy(page);
+  const working = copy.documents.find(d => d.id === x.id);
+  expect(working.elements).toHaveLength(1);
+  expect((await records(page, 'docs')).find(d => d.id === x.id)).toEqual(x);
+  expect(await unloadBlocked(page)).toBe(true);
+  await page.evaluate(() => restoreSave());
+  await page.locator('#retryLocalSave').click();
+  await saved(page);
+  expect((await records(page, 'docs')).find(d => d.id === x.id).elements).toEqual(working.elements);
+  await page.locator('#undoBtn').click();
+  await expect(page.locator('#saveStatus')).toContainText('предпросмотр');
+  expect(await unloadBlocked(page)).toBe(false);
+});
+
+test('UX-002 unfinished text composition protects exit without committing the field', async ({ page }) => {
+  await openHome(page, '/?experimentalTextWysiwyg=0');
+  await createDocument(page, 'Input');
+  await createText(page, 'Confirmed');
+  await saved(page);
+  const x = await exportedDocument(page);
+  const point = await canvasPoint(page, 65, 60);
+  await page.mouse.dblclick(point.x, point.y);
+  const editor = page.locator('#inlineText');
+  await expect(editor).toBeFocused();
+  await editor.evaluate(input => {
+    input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    input.value = 'Draft';
+  });
+  expect(await unloadBlocked(page)).toBe(true);
+  await expect(editor).toHaveValue('Draft');
+  expect((await records(page, 'docs')).find(d => d.id === x.id)).toEqual(x);
+  await editor.evaluate(input => {
+    input.value = 'Confirmed';
+    input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+  });
+  expect(await unloadBlocked(page)).toBe(false);
+});
+
+test('UX-002 cancelled Alt drag in inspector never reaches history or IndexedDB', async ({page}) => {
+  await observe(page);
+  await openHome(page);
+  await createDocument(page, 'Scrub');
+  await addShape(page);
+  await saved(page);
+  const x = page.locator('#inspector [data-key=x]');
+  const initial = await x.inputValue();
+  const history = page.locator('#historyEntries button');
+  const steps = await history.count();
+  const record = async () => (await records(page,'docs')).find(d => d.title === 'Scrub');
+  const before = await record();
+  await reset(page);
+
+  async function drag() {
+    await x.scrollIntoViewIfNeeded();
+    const box = await x.boundingBox();
+    await page.keyboard.down('Alt');
+    await page.mouse.move(box.x + 12, box.y + 10);
+    await x.evaluate(field=>field.addEventListener('pointerdown', event=>{
+      field.dataset.testPointerId=event.pointerId;
+    },{once:true}));
+    await page.mouse.down();
+    await page.mouse.move(box.x + 52, box.y + 10);
+    await expect(x).not.toHaveValue(initial);
+    return Number(await x.getAttribute('data-test-pointer-id'));
+  }
+  async function releaseMouse() {
+    await page.mouse.up();
+    await page.keyboard.up('Alt');
+  }
+  for (const reason of ['pointercancel','lostpointercapture','blur','Escape']) {
+    const pointerId=await drag();
+    await x.dispatchEvent('pointercancel',{pointerId:pointerId+100});
+    await expect(x).toHaveClass(/scrubbing/);
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    else if (reason === 'Escape') await page.keyboard.press('Escape');
+    else await x.dispatchEvent(reason,{pointerId});
+    await releaseMouse();
+    await expect(x).toHaveValue(initial);
+    await expect(history).toHaveCount(steps);
+  }
+  await page.waitForTimeout(600);
+  expect(docWrites(await audit(page))).toBe(0);
+  expect(await record()).toEqual(before);
+  await drag();
+  const changed = Number(await x.inputValue());
+  await releaseMouse();
+  await saved(page);
+  await expect(history).toHaveCount(steps+1);
+  expect((await record()).elements[0].x).toBe(changed);
+});
+
+test('UX-002 an active text draft in a clean history preview protects exit', async ({page}) => {
+  await openHome(page, '/?experimentalTextWysiwyg=0');
+  await createDocument(page, 'Preview input');
+  await createText(page, 'Initial');
+  await saved(page);
+  const x = await exportedDocument(page);
+  await page.reload();
+  await openLibraryDocument(page, x.id);
+  await addShape(page);
+  await saved(page);
+  const working = (await records(page, 'docs')).find(d => d.id === x.id);
+  await page.locator('#undoBtn').click();
+  await expect(page.locator('#saveStatus')).toContainText('предпросмотр');
+  expect(await unloadBlocked(page)).toBe(false);
+  const point = await canvasPoint(page, 65, 60);
+  await page.mouse.dblclick(point.x, point.y);
+  const editor = page.locator('#inlineText');
+  await editor.fill('Changed');
+  expect(await unloadBlocked(page)).toBe(true);
+  await expect(editor).toHaveValue('Changed');
+  expect((await records(page, 'docs')).find(d => d.id === x.id)).toEqual(working);
+});
+
+async function importTwoPhotoDocs(page) {
+  const src = 'data:image/png;base64,' + (await readFile(fixturePath('sample.png'))).toString('base64');
+  const makeDoc = (id, title) => ({
+    id, projectId: 'p-crop-zip', title, type: 'template', width: 400, height: 300,
+    background: '#ffffff', backgroundAlpha: 100, createdAt: 1, updatedAt: 1, groups: [],
+    elements: [{
+      id: 'photo-' + id, name: 'Photo', type: 'rect', x: 80, y: 60, w: 220, h: 160,
+      rotation: 0, opacity: 100, visible: true, locked: false, fillType: 'image', fillOpacity: 100,
+      fill: '#ffffff', stroke: '#000000', strokeWidth: 0, corner: 0,
+      imageSrc: src, imageFit: 'fill', cropX: 0, cropY: 0, cropZoom: 1, cropRotation: 0,
+    }],
+  });
+  await importPayload(page, {
+    format: 'kartochnaya-project-v1',
+    project: { id: 'p-crop-zip', name: 'CropZIP', resources: [], resourceFolders: [] },
+    documents: [makeDoc('crop-zip-a', 'Doc A Crop'), makeDoc('crop-zip-b', 'Doc B Other')],
+    fonts: [],
+  });
+  await expect(page.locator('#toast')).toContainText('Импортировано проектов');
+  const docs = await records(page, 'docs');
+  return {
+    docA: docs.find(d => d.title === 'Doc A Crop'),
+    docB: docs.find(d => d.title === 'Doc B Other'),
+  };
+}
+
+async function openCropAndDrag(page, dx = 45, dy = 25) {
+  await page.locator('#inspector [data-action="toggleCrop"]').click();
+  const preview = page.locator('#cropPreview');
+  await expect(page.locator('#cropActions')).toBeVisible();
+  await expect(preview).toBeVisible();
+  await expect.poll(() => preview.evaluate(el => el.width > 80 && el.height > 80)).toBe(true);
+  const box = await preview.boundingBox();
+  const sx = box.x + box.width / 2, sy = box.y + box.height / 2;
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  await page.mouse.move(sx + dx, sy + dy, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => {
+    const el = (await exportedDocument(page)).elements[0];
+    return Math.abs(el.cropX) > 1 && Math.abs(el.cropY) > 1;
+  }).toBe(true);
+  return (await exportedDocument(page)).elements[0];
+}
+
+test('FIX-UX-1-R3 P1: ZIP blocks unfinished crop in active and background tabs without persisting draft', async ({ page }) => {
+  await openHome(page);
+  const { docA, docB } = await importTwoPhotoDocs(page);
+  await openLibraryDocument(page, docA.id);
+  const photoA = docA.elements[0].id;
+  await page.locator(`#layers [data-layer="${photoA}"] .layer-name`).click();
+  const baseline = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(baseline.cropX).toBe(0);
+  expect(baseline.cropY).toBe(0);
+
+  let downloads = 0;
+  page.on('download', () => { downloads++; });
+
+  // Active tab crop blocks ZIP triggered while Doc A is active.
+  const dragged1 = await openCropAndDrag(page, 48, 28);
+  downloads = 0;
+  await page.evaluate(() => document.querySelector('#zipStorage').click());
+  await expect(page.locator('#zipBackupDialog')).toBeVisible();
+  await expect(page.locator('#zipStatus')).toContainText('Doc A Crop');
+  await expect(page.locator('#zipStatus')).toContainText('кадрирование');
+  await expect(page.locator('#zipConfirm')).toBeDisabled();
+  expect(downloads).toBe(0);
+  await page.locator('#zipCancel').click();
+  await expect(page.locator('#cropActions')).toBeVisible();
+  let storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(0);
+  expect(storedA.cropY).toBe(0);
+  expect(storedA.imageFit).toBe('fill');
+
+  // Background tab crop blocks ZIP after switching to Doc B and Home -> Data.
+  await page.locator('#documentTabsHome').click();
+  await openLibraryDocument(page, docB.id);
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=data]').click();
+  await page.locator('#zipStorage').click();
+  await expect(page.locator('#zipStatus')).toContainText('Doc A Crop');
+  await expect(page.locator('#zipStatus')).toContainText('кадрирование');
+  await expect(page.locator('#zipConfirm')).toBeDisabled();
+  expect(downloads).toBe(0);
+  await page.locator('#zipCancel').click();
+
+  // Verify IndexedDB was untouched and Doc A is still in crop mode with its draft.
+  storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(0);
+  expect(storedA.cropY).toBe(0);
+  expect(storedA.imageFit).toBe('fill');
+  await page.locator(`[data-tab-id="${docA.id}"]`).click();
+  await expect(page.locator('#cropActions')).toBeVisible();
+  const resumed = (await exportedDocument(page)).elements[0];
+  expect(resumed.cropX).toBe(dragged1.cropX);
+  expect(resumed.cropY).toBe(dragged1.cropY);
+
+  // Explicit cancel unblocks ZIP and preserves original cropX=0, cropY=0.
+  await page.locator('#cropCancelBtn').click();
+  await expect(page.locator('#cropActions')).toBeHidden();
+  await saved(page);
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=data]').click();
+  await page.locator('#zipStorage').click();
+  await expect(page.locator('#zipConfirm')).toBeEnabled();
+  const dl1 = page.waitForEvent('download');
+  await page.locator('#zipConfirm').click();
+  const bytes1 = await readFile(await (await dl1).path());
+  const parsed1 = await (await import('../src/backup/archive.mjs')).readBackup(bytes1);
+  const zipDoc1 = parsed1.data.docs.find(d => d.id === docA.id).elements[0];
+  expect(zipDoc1.cropX).toBe(0);
+  expect(zipDoc1.cropY).toBe(0);
+  await page.locator('#zipCancel').click();
+
+  // Re-enter crop, drag, switch to Doc B (blocked), then return & confirm -> ZIP includes new crop.
+  await page.locator(`[data-tab-id="${docA.id}"]`).click();
+  const dragged2 = await openCropAndDrag(page, 52, 30);
+  await page.locator(`[data-tab-id="${docB.id}"]`).click();
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=data]').click();
+  await page.locator('#zipStorage').click();
+  await expect(page.locator('#zipStatus')).toContainText('Doc A Crop');
+  await expect(page.locator('#zipConfirm')).toBeDisabled();
+  await page.locator('#zipCancel').click();
+  storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(0);
+  expect(storedA.cropY).toBe(0);
+
+  await page.locator(`[data-tab-id="${docA.id}"]`).click();
+  await expect(page.locator('#cropActions')).toBeVisible();
+  await page.locator('#cropDoneBtn').click();
+  await expect(page.locator('#cropActions')).toBeHidden();
+  await saved(page);
+  storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(dragged2.cropX);
+  expect(storedA.cropY).toBe(dragged2.cropY);
+
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=data]').click();
+  await page.locator('#zipStorage').click();
+  await expect(page.locator('#zipConfirm')).toBeEnabled();
+  const dl2 = page.waitForEvent('download');
+  await page.locator('#zipConfirm').click();
+  const bytes2 = await readFile(await (await dl2).path());
+  const parsed2 = await (await import('../src/backup/archive.mjs')).readBackup(bytes2);
+  const zipDoc2 = parsed2.data.docs.find(d => d.id === docA.id).elements[0];
+  expect(zipDoc2.cropX).toBe(dragged2.cropX);
+  expect(zipDoc2.cropY).toBe(dragged2.cropY);
+  await page.locator('#zipCancel').click();
 });

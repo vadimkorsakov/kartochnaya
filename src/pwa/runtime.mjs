@@ -110,7 +110,7 @@ body:has(#pwaNotice:not([hidden])) #app{height:var(--v41-editor-height,calc(100d
     deferredVersion = undefined; showUpdate(); apply.focus();
   };
 
-  const mobile = window.matchMedia('((max-width:760px) or ((max-width:900px) and (max-height:460px) and (orientation:landscape) and (pointer:coarse)))');
+  const mobile = window.matchMedia('((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape)))))');
   let screen = document.getElementById('homeScreen')?.classList.contains('hidden') ? 'editor' : 'home';
   let expanded = false;
   let preparing = false, confirmedReady = false, announceSuccess = false, displayedWorker, collapseTimer;

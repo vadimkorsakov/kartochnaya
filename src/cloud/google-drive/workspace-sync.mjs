@@ -651,6 +651,8 @@ export function workspaceSync(manager,host,editor,update) {
           ctx.syncInFlight = null;
           ctx.loading = false;
           if (showBusy || priorWarning !== ctx.warning) update();
+          // A quiet scan can block reconnect while the expiry warning is shown.
+          else if (!host.home()) host.refreshStatus?.();
           schedulePoll(ctx);
           if (resume && epoch === ctx.connectionEpoch && ctx.syncedEpoch === epoch && connected(ctx) && !ctx.syncPaused) {
             titles.schedule(ctx);

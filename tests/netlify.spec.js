@@ -3,7 +3,7 @@ const { readFile, writeFile, cp, rm, mkdir } = require('node:fs/promises');
 const { execFileSync } = require('node:child_process');
 const { join, resolve } = require('node:path');
 const { createHash } = require('node:crypto');
-const { openHome, createDocument, addShape, exportedDocument, records, savedDocument, openLibraryDocument, emulateAndroidBrowserBrand } = require('./helpers');
+const { openHome, fixturePath, importPayload, createDocument, addShape, exportedDocument, records, savedDocument, openLibraryDocument, emulateAndroidBrowserBrand } = require('./helpers');
 const root = resolve(__dirname, '..');
 const site = join(root, 'work/netlify-site'), backup = join(root, 'work/netlify-original');
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -366,4 +366,123 @@ test('Netlify Google restore bridge uses the local dialog without exposing a glo
   await openHome(page); await page.locator('[data-home-nav=data]').click(); await page.locator('#googleDriveCard').click();
   await page.locator('#driveCopiesTab').click(); await expect(page.locator('#driveRestore')).toBeHidden();
   expect(await page.evaluate(() => [typeof window.zipBackupUI, typeof window.openArchive])).toEqual(['undefined', 'undefined']);
+});
+
+test('FIX-UX-1-R3 P1: PWA update blocks unfinished crop in active and background tabs without reloading or writing draft', async ({ page }) => {
+  const old = await ready(page);
+  const src = 'data:image/png;base64,' + (await readFile(fixturePath('sample.png'))).toString('base64');
+  const makeDoc = (id, title) => ({
+    id, projectId: 'p-pwa-crop', title, type: 'template', width: 400, height: 300,
+    background: '#ffffff', backgroundAlpha: 100, createdAt: 1, updatedAt: 1, groups: [],
+    elements: [{
+      id: 'photo-' + id, name: 'Photo', type: 'rect', x: 80, y: 60, w: 220, h: 160,
+      rotation: 0, opacity: 100, visible: true, locked: false, fillType: 'image', fillOpacity: 100,
+      fill: '#ffffff', stroke: '#000000', strokeWidth: 0, corner: 0,
+      imageSrc: src, imageFit: 'fill', cropX: 0, cropY: 0, cropZoom: 1, cropRotation: 0,
+    }],
+  });
+  await importPayload(page, { format: 'kartochnaya-project-v1', project: { id: 'p-pwa-crop', name: 'PWA Crop', resources: [], resourceFolders: [] }, documents: [makeDoc('pwa-a', 'PWA Crop A'), makeDoc('pwa-b', 'PWA Other B')], fonts: [] });
+  await expect(page.locator('#toast')).toContainText('Импортировано проектов');
+  const docA = (await records(page, 'docs')).find(d => d.title === 'PWA Crop A');
+  const docB = (await records(page, 'docs')).find(d => d.title === 'PWA Other B');
+  const photoA = docA.elements[0].id;
+
+  await openLibraryDocument(page, docA.id);
+  await page.locator(`#layers [data-layer="${photoA}"] .layer-name`).click();
+  await deploy('crop-guard-1');
+  await update(page);
+  await expect(page.locator('#pwaApply')).toBeVisible();
+
+  async function dragCrop(dx, dy) {
+    await page.locator('#inspector [data-action="toggleCrop"]').click();
+    const preview = page.locator('#cropPreview');
+    await expect(page.locator('#cropActions')).toBeVisible();
+    await expect(preview).toBeVisible();
+    await expect.poll(() => preview.evaluate(el => el.width > 80 && el.height > 80)).toBe(true);
+    const box = await preview.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => {
+      const el = (await exportedDocument(page)).elements[0];
+      return Math.abs(el.cropX) > 1 && Math.abs(el.cropY) > 1;
+    }).toBe(true);
+    return (await exportedDocument(page)).elements[0];
+  }
+
+  await page.evaluate(() => { window.__noReloadMarker = 'alive-1'; });
+  const dragged1 = await dragCrop(46, 26);
+
+  // Active tab unfinished crop blocks PWA update.
+  await page.locator('#pwaApply').click();
+  await expect(page.locator('#pwaNoticeMessage')).toContainText('Обновление отложено');
+  await expect(page.locator('#pwaNoticeMessage')).toContainText('PWA Crop A');
+  expect(await page.evaluate(() => window.__noReloadMarker)).toBe('alive-1');
+  expect(await page.locator('#pwaStatus').getAttribute('data-version')).toBe(old);
+  expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).waiting?.state)).toBe('installed');
+  await expect(page.locator('#cropActions')).toBeVisible();
+  let storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(0);
+  expect(storedA.cropY).toBe(0);
+
+  // Background tab unfinished crop blocks PWA update when on Doc B.
+  await page.locator('#documentTabsHome').click();
+  await openLibraryDocument(page, docB.id);
+  await page.locator('#pwaApply').click();
+  await expect(page.locator('#pwaNoticeMessage')).toContainText('Обновление отложено');
+  await expect(page.locator('#pwaNoticeMessage')).toContainText('PWA Crop A');
+  expect(await page.evaluate(() => window.__noReloadMarker)).toBe('alive-1');
+  expect(await page.locator('#pwaStatus').getAttribute('data-version')).toBe(old);
+  storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(0);
+  expect(storedA.cropY).toBe(0);
+
+  // Return to Doc A, verify draft preserved, cancel crop, then apply update.
+  await page.locator(`[data-tab-id="${docA.id}"]`).click();
+  await expect(page.locator('#cropActions')).toBeVisible();
+  const resumed = (await exportedDocument(page)).elements[0];
+  expect(resumed.cropX).toBe(dragged1.cropX);
+  expect(resumed.cropY).toBe(dragged1.cropY);
+  await page.locator('#cropCancelBtn').click();
+  await expect(page.locator('#cropActions')).toBeHidden();
+  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
+  await page.locator('#pwaApply').click();
+  await expect(page.locator('meta[name=test-deploy]')).toHaveAttribute('content', 'crop-guard-1');
+  await expect(page.locator('#pwaStatus')).toHaveAttribute('data-offline-ready', 'true');
+  const v2 = await page.locator('#pwaStatus').getAttribute('data-version');
+  expect(v2).not.toBe(old);
+  storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(0);
+  expect(storedA.cropY).toBe(0);
+
+  // Deploy another version, confirm crop after block -> update succeeds and preserves confirmed crop.
+  // rememberWorkspace() restores the active Doc A tab after the update reload.
+  await expect(page.locator('#app')).toBeVisible();
+  await expect(page.locator(`[data-tab-id="${docA.id}"]`)).toHaveAttribute('aria-selected', 'true');
+  await page.locator(`#layers [data-layer="${photoA}"] .layer-name`).click();
+  await deploy('crop-guard-2');
+  await update(page);
+  await page.evaluate(() => { window.__noReloadMarker = 'alive-2'; });
+  const dragged2 = await dragCrop(50, 30);
+  await page.locator('#documentTabsHome').click();
+  await openLibraryDocument(page, docB.id);
+  await page.locator('#pwaApply').click();
+  await expect(page.locator('#pwaNoticeMessage')).toContainText('Обновление отложено');
+  await expect(page.locator('#pwaNoticeMessage')).toContainText('PWA Crop A');
+  expect(await page.evaluate(() => window.__noReloadMarker)).toBe('alive-2');
+  expect(await page.locator('#pwaStatus').getAttribute('data-version')).toBe(v2);
+
+  await page.locator(`[data-tab-id="${docA.id}"]`).click();
+  await page.locator('#cropDoneBtn').click();
+  await expect(page.locator('#cropActions')).toBeHidden();
+  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
+  await page.locator('#pwaApply').click();
+  await expect(page.locator('meta[name=test-deploy]')).toHaveAttribute('content', 'crop-guard-2');
+  await expect(page.locator('#pwaStatus')).toHaveAttribute('data-offline-ready', 'true');
+  expect(await page.locator('#pwaStatus').getAttribute('data-version')).not.toBe(v2);
+  storedA = (await records(page, 'docs')).find(d => d.id === docA.id).elements[0];
+  expect(storedA.cropX).toBe(dragged2.cropX);
+  expect(storedA.cropY).toBe(dragged2.cropY);
+  expect(storedA.imageFit).toBe('crop');
 });

@@ -8808,8 +8808,16 @@ function closeDocumentChoice(title,reason){
 }
 function prepareDocumentClose(tab){
  // Closing a crop tab is an explicit completion, just like closing it active.
- // Bind its owner first so completion also creates its one history operation.
- if(tabHasUnfinishedCrop(tab)&&documentTabSession.activeId!==tab.id)activateDocumentTab(tab.id);
+ // Bind its owner for the finalizer, then restore the caller's screen before
+ // awaiting storage. A background close must not navigate away from Home/B.
+ if(tabHasUnfinishedCrop(tab)&&documentTabSession.activeId!==tab.id){
+  const previousId=documentTabSession.activeId;
+  const homeSection=$('.home-nav-item.active')?.dataset.homeNav||'workspace';
+  activateDocumentTab(tab.id);
+  if(documentTabSession.activeId!==tab.id)return null;
+  try{return prepareDocumentClose(tab)}
+  finally{if(previousId==='home')showHome(homeSection);else activateDocumentTab(previousId)}
+ }
  if(documentTabSession.activeId!==tab.id){
   const preview=tab.view.historyPreviewOriginal;
   return preview?JSON.parse(preview.key):tab.doc;

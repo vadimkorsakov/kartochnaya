@@ -122,6 +122,17 @@ jobs:
           "$PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH" --version
       - name: Install Playwright Firefox
         run: npx playwright install --with-deps firefox
+      - name: Crop draft transaction in Firefox
+        run: npx playwright test --config=playwright.crop.config.js
+      - name: Preserve crop Firefox failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crop-transaction-firefox-failure
+          path: |
+            test-results/crop-firefox/
+            test-results/crop-firefox-results.json
+          if-no-files-found: warn
       - name: Exchange v1 File and Blob in Chromium and Firefox
         run: npm run test:exchange:browser
       - name: Generate exchange v1 examples and measurements

@@ -398,3 +398,22 @@ test('R4 two crop tabs with same element IDs close and cancel through separate s
   expect(cropFields(photo(await working(page)))).toEqual(before);
   expect(cropFields(photo(await stored(page)))).toEqual(nextA);
 });
+
+test('R4 closing a background crop from Home preserves the previous screen with other tabs open',async({page})=>{
+  await scene(page,false,true);
+  const first=await stored(page);
+  const second=(await records(page,'docs')).find(d=>d.title==='Other crop');
+  await page.locator('#documentTabsHome').click();
+  await openLibraryDocument(page,second.id);
+  await page.locator(`[data-tab-id="${first.id}"]`).click();
+  const next=await draft(page);
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=settings]').click();
+  await page.locator(`[data-tab-id="${first.id}"] .document-tab-close`).click();
+  await expect(page.locator(`[data-tab-id="${first.id}"]`)).toHaveCount(0);
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  await expect(page.locator('#homeSettingsPane')).toBeVisible();
+  expect(cropFields(photo(await stored(page)))).toEqual(next);
+  await page.locator(`[data-tab-id="${second.id}"]`).click();
+  await expect(page.locator('#cropActions')).toBeHidden();
+});

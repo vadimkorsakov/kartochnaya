@@ -7906,10 +7906,10 @@ function openFillPopover(key,btn){const p=$('#fillPopover'),oldKey=p.dataset.key
  p.classList.toggle('scoped-color-popover',scopedInkPicker(key));
  p.setAttribute('aria-label',key==='_underline'?'Палитра подчёркивания':key==='_listMarker'?'Палитра списка':'Настроить заливку');
  p._uiOpener=btn;p._uiOwner={doc:app.doc,slide:app.doc?.activeSlideIndex,selection:app.selectedIds.join('|')};delete p.dataset.moved;p.dataset.key=key;if(key!=='_effect')p.dataset.effectType='';p.dataset.format='HEX';p.dataset.paletteEdit='0';p.dataset.stopId=key==='fill'&&active()?.fillType==='gradient'?pickerGradientStops(active())[0].id:'';renderFillPopover();p.classList.remove('hidden');
- refreshPickerVisual();if(scopedInkPicker(key)){if(key==='_listMarker')listColorButton.setAttribute('aria-expanded','true');repositionFillPopover();return}paint();if(fxColorAnchor){positionEffectColorPopover();return}const b=btn.getBoundingClientRect();
+ refreshPickerVisual();if(scopedInkPicker(key)){if(key==='_listMarker')listColorButton.setAttribute('aria-expanded','true');repositionFillPopover();return}paint();if(fxColorAnchor){positionEffectColorPopover();return}if(positionDesktopFill())return;
+ const b=btn.getBoundingClientRect();
  p.style.left=Math.max(12,b.left-375)+'px';
  p.style.top=Math.max(55,Math.min(b.top,innerHeight-p.offsetHeight-12))+'px';
- avoidGradientHandleOverlap(p);positionDesktopFill();
 }
 // Desktop effects have an id in layer.effects; the older mobile glow,
 // outline and background effects store their color directly on the layer.
@@ -8008,30 +8008,12 @@ function refreshPickerVisual(updateChannels=true){const p=$('#fillPopover');if(p
  }
 }
 function fillPreviewMode(k){const e=active();return k!=='fill'?'solid':e?.fillType||'solid'}
-// A covered endpoint cannot receive pointerdown to capture a gradient drag.
-// Keep the usual inspector placement unless it blocks a visible handle.
-function avoidGradientHandleOverlap(popover){
- if(mobileV36Small()||!selectedGradientVisible())return;
- const e=active(),{a,b}=readGradientGeometry(e),board=canvas.getBoundingClientRect();
- const box=popover.getBoundingClientRect(),radius=GRADIENT_HIT_RADIUS,margin=12;
- const xs=[a,b].map(point=>{
-  const doc=gradientDocPoint(e,point);
-  return {x:board.left+doc.x*app.zoom,y:board.top+doc.y*app.zoom};
- }).filter(({x,y})=>x>=0&&x<=innerWidth&&y>=box.top-radius&&y<=box.bottom+radius).map(p=>p.x);
- const blocked=left=>xs.some(x=>x>=left-radius&&x<=left+box.width+radius);
- if(!blocked(box.left))return;
- const gap=radius+margin;
- const candidates=xs.flatMap(x=>[x+gap,x-gap-box.width]);
- const left=candidates.find(x=>x>=margin&&x+box.width<=innerWidth-margin&&!blocked(x));
- if(left!==undefined)popover.style.left=left+'px';
-}
 function repositionFillPopover(){const p=$('#fillPopover');if(p.classList.contains('hidden'))return;
  if(positionDesktopFill())return;
  if(p.dataset.key==='_underline'){if(underlinePanel){const r=underlinePanelNode.getBoundingClientRect();positionInspectorSurface(p,r,r.top);}return;}
  if(p.dataset.key==='_listMarker'){if(listPanel){const r=listPanelNode.getBoundingClientRect();positionInspectorSurface(p,r,r.top);}return;}
  if(fxColorAnchor){positionEffectColorPopover();return}const anchor=$('#inspector [data-fill-open="'+p.dataset.key+'"]');const y=anchor?.getBoundingClientRect()?.top??220;
  p.style.top=Math.max(54,Math.min(y,innerHeight-p.offsetHeight-12))+'px';
- avoidGradientHandleOverlap(p);
 }
 function renderFillPopover(){const p=$('#fillPopover'),key=p.dataset.key,e=active(),type=fillPreviewMode(key);
  const {savedColors,usedColors}=pickerPaletteColors();
@@ -8220,11 +8202,12 @@ $('#fillPopover').addEventListener('input',ev=>{const el=ev.target;if(pickerSlid
 $('#fillPopover').addEventListener('click',ev=>{const action=ev.target.closest('[data-action]')?.dataset.action;if(!action)return;ev.preventDefault();ev.stopPropagation();if(action==='toggleCrop'){closeFillPopover();enterCrop()}else if(action==='image'){app.pendingImage={kind:'fill',id:active()?.id};$('#imageInput').click()}});
 // The saturation-value square is intentionally NOT an <input type=color>: Firefox never opens a native dialog.
 $('#fillPopover').addEventListener('pointerdown',ev=>{const square=ev.target.closest('#cpSquare');if(!square||ev.button!==0)return;ev.preventDefault();square.setPointerCapture(ev.pointerId);
- const key=currentPickerKey(),scoped=scopedInkPicker(key);
+ const picker=ev.currentTarget,fillOwner=picker._uiOwner,key=currentPickerKey(),scoped=scopedInkPicker(key);
  const getOwner=()=>key==='_listMarker'?listPanel:underlinePanel;
  const owner=getOwner(),epoch=owner?.gestureEpoch;
- const valid=()=>!scoped||owner&&key===currentPickerKey()&&owner===getOwner()&&epoch===owner.gestureEpoch;
- const move=event=>{if(!valid())return;const bounds=square.getBoundingClientRect(),s=clamp((event.clientX-bounds.left)/bounds.width*100,0,100),v=100-clamp((event.clientY-bounds.top)/bounds.height*100,0,100),h=rgbHSV(...hexRgb(cpCurrentHex()))[0];cpLiveColor(rgbHex(...hsvRGB(h,s,v)),false);renderPickerChannels()};move(ev);
+ const valid=()=>square.isConnected&&!picker.classList.contains('hidden')&&picker._uiOwner===fillOwner&&
+  desktopFillOwnerValid()&&key===currentPickerKey()&&(!scoped||owner&&owner===getOwner()&&epoch===owner.gestureEpoch);
+ const move=event=>{if(event.pointerId!==ev.pointerId||!valid())return;const bounds=square.getBoundingClientRect(),s=clamp((event.clientX-bounds.left)/bounds.width*100,0,100),v=100-clamp((event.clientY-bounds.top)/bounds.height*100,0,100),h=rgbHSV(...hexRgb(cpCurrentHex()))[0];cpLiveColor(rgbHex(...hsvRGB(h,s,v)),false);renderPickerChannels()};move(ev);
  function up(event){
   if(event.pointerId!==ev.pointerId)return;
   square.removeEventListener('pointermove',move);
@@ -8544,8 +8527,8 @@ function resizeStageSurface(d,ratio){
 function applyZoom(anchor){if(!app.doc)return;const d=app.doc,stage=$('#stageScroller'),old=app.lastZoom||app.zoom;
  if(isArtboardSeries()){ensureDocumentSlides(d);const r=stage.getBoundingClientRect();const target=anchor||{x:r.left+stage.clientWidth/2,y:r.top+stage.clientHeight/2};const screenX=target.x-r.left,screenY=target.y-r.top;const worldX=(stage.scrollLeft+screenX-stagePanRoom.left-ARTBOARD_MARGIN)/old,worldY=(stage.scrollTop+screenY-stagePanRoom.top-80)/old;
  const ratio=Math.min(devicePixelRatio||1,8192/(d.width*app.zoom),8192/(d.height*app.zoom),Math.sqrt(23000000/(d.width*d.height*app.zoom*app.zoom)));app.renderScale=ratio;canvas.style.width=Math.max(1,d.width*app.zoom)+'px';canvas.style.height=Math.max(1,d.height*app.zoom)+'px';resizeStageSurface(d,ratio);app.lastZoom=app.zoom;
- $('#zoomLabel').textContent=Math.round(app.zoom*100)+'%';redrawSeriesWorkspace();positionInlineText();renderRulers();stage.scrollLeft=stagePanRoom.left+ARTBOARD_MARGIN+worldX*app.zoom-screenX;stage.scrollTop=stagePanRoom.top+80+worldY*app.zoom-screenY;ensureStagePanRoom();paint();return;}
- const ratio=Math.min(devicePixelRatio||1,8192/(d.width*app.zoom),8192/(d.height*app.zoom),Math.sqrt(24000000/(d.width*d.height*app.zoom*app.zoom))),rect=canvas.getBoundingClientRect(),pointer=anchor||{x:stage.getBoundingClientRect().left+stage.clientWidth/2,y:stage.getBoundingClientRect().top+stage.clientHeight/2};app.renderScale=ratio;const dx=(pointer.x-rect.left)/old,dy=(pointer.y-rect.top)/old;app.lastZoom=app.zoom;canvas.style.width=Math.max(1,d.width*app.zoom)+'px';canvas.style.height=Math.max(1,d.height*app.zoom)+'px';resizeStageSurface(d,ratio);$('#zoomLabel').textContent=Math.round(app.zoom*100)+'%';positionInlineText();updateQuickBubble();requestAnimationFrame(renderRulers);if(Math.abs(old-app.zoom)>.0001){const after=canvas.getBoundingClientRect();stage.scrollLeft+=(after.left+dx*app.zoom-pointer.x);stage.scrollTop+=(after.top+dy*app.zoom-pointer.y)}ensureStagePanRoom();paint()}
+ $('#zoomLabel').textContent=Math.round(app.zoom*100)+'%';redrawSeriesWorkspace();positionInlineText();renderRulers();stage.scrollLeft=stagePanRoom.left+ARTBOARD_MARGIN+worldX*app.zoom-screenX;stage.scrollTop=stagePanRoom.top+80+worldY*app.zoom-screenY;ensureStagePanRoom();paint();scheduleGradientPickerPlacement();return;}
+ const ratio=Math.min(devicePixelRatio||1,8192/(d.width*app.zoom),8192/(d.height*app.zoom),Math.sqrt(24000000/(d.width*d.height*app.zoom*app.zoom))),rect=canvas.getBoundingClientRect(),pointer=anchor||{x:stage.getBoundingClientRect().left+stage.clientWidth/2,y:stage.getBoundingClientRect().top+stage.clientHeight/2};app.renderScale=ratio;const dx=(pointer.x-rect.left)/old,dy=(pointer.y-rect.top)/old;app.lastZoom=app.zoom;canvas.style.width=Math.max(1,d.width*app.zoom)+'px';canvas.style.height=Math.max(1,d.height*app.zoom)+'px';resizeStageSurface(d,ratio);$('#zoomLabel').textContent=Math.round(app.zoom*100)+'%';positionInlineText();updateQuickBubble();requestAnimationFrame(renderRulers);if(Math.abs(old-app.zoom)>.0001){const after=canvas.getBoundingClientRect();stage.scrollLeft+=(after.left+dx*app.zoom-pointer.x);stage.scrollTop+=(after.top+dy*app.zoom-pointer.y)}ensureStagePanRoom();paint();scheduleGradientPickerPlacement()}
 
 // Presets set width and height atomically; manually typed dimensions remain unrestricted.
 function clearSizeError(field){
@@ -12341,7 +12324,7 @@ const layerDensityButton=$("#layerDensityToggle");
 try{document.body.classList.toggle("compact-layers",localStorage.getItem("kartochnaya-ui-layer-density-v1")==="compact")}catch{}
 layerDensityButton.setAttribute("aria-pressed",String(document.body.classList.contains("compact-layers")));
 layerDensityButton.addEventListener("click",()=>{const compact=document.body.classList.toggle("compact-layers");layerDensityButton.setAttribute("aria-pressed",String(compact));refreshLayers();try{localStorage.setItem("kartochnaya-ui-layer-density-v1",compact?"compact":"preview")}catch{}});
-new ResizeObserver(()=>{if(app.doc){renderRulers();positionInlineText();updateQuickBubble()}}).observe($("#stageScroller"));
+new ResizeObserver(()=>{if(app.doc){renderRulers();positionInlineText();updateQuickBubble();scheduleGradientPickerPlacement()}}).observe($("#stageScroller"));
 
 
 // Keep existing tool surfaces beside their rail initiator, with viewport clamping.
@@ -12359,6 +12342,62 @@ window.addEventListener('resize',()=>{for(const [surface,trigger] of railSurface
 
 function desktopFillMode(){try{return localStorage.getItem('kartochnaya-ui-fill-mode-v1')==='panel'?'panel':'float'}catch{return 'float'}}
 function desktopFillOwnerValid(){const owner=$('#fillPopover')._uiOwner;return !owner||owner.doc===app.doc&&owner.slide===app.doc?.activeSlideIndex&&owner.selection===app.selectedIds.join('|')}
+function rectOverlapArea(a,b){
+ return Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*
+  Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));
+}
+function placeFloatingGradientPicker(p,e,anchor){
+ const gutter=8,clearance=GRADIENT_HIT_RADIUS+6;
+ const scroller=$('#stageScroller'),stageRect=scroller.getBoundingClientRect(),board=canvas.getBoundingClientRect();
+ const stage={left:stageRect.left+$('#rulerLeft').getBoundingClientRect().width,top:stageRect.top+$('#rulerTop').getBoundingClientRect().height,
+  right:stageRect.left+scroller.clientWidth,bottom:stageRect.top+scroller.clientHeight};
+ const visibleBoard={left:Math.max(stage.left,board.left),right:Math.min(stage.right,board.right),
+  top:Math.max(stage.top,board.top),bottom:Math.min(stage.bottom,board.bottom)};
+ const screen=point=>({x:board.left+point.x*app.zoom,y:board.top+point.y*app.zoom});
+ const localPoints=readGradientGeometry(e);
+ const handles=[localPoints.a,localPoints.b,...readGradientStops(e).map(stop=>gradientScreenPosition(e,stop))]
+  .map(point=>screen(gradientDocPoint(e,point)))
+  .map(({x,y})=>({left:x-clearance,right:x+clearance,top:y-clearance,bottom:y+clearance}))
+  .filter(area=>rectOverlapArea(area,visibleBoard)>0);
+ const bounds=boundsOf(e),start=screen(bounds),end=screen({x:bounds.right,y:bounds.bottom});
+ const object={left:Math.max(visibleBoard.left,start.x),right:Math.min(visibleBoard.right,end.x),
+  top:Math.max(visibleBoard.top,start.y),bottom:Math.min(visibleBoard.bottom,end.y)};
+ const limits={left:gutter,right:innerWidth-gutter,top:Math.max(64,stage.top+gutter),bottom:Math.min(innerHeight-gutter,stage.bottom-gutter)};
+ const moved=p.dataset.moved==='1';
+ function choosePosition(){
+  const {width,height}=p.getBoundingClientRect();
+  const maxLeft=Math.max(limits.left,limits.right-width),maxTop=Math.max(limits.top,limits.bottom-height);
+  const preferred={x:clamp(moved?anchor.x:anchor.x-width-10,limits.left,maxLeft),y:clamp(anchor.y,limits.top,maxTop)};
+  const boxAt=(x,y)=>({left:x,right:x+width,top:y,bottom:y+height});
+  if(moved&&handles.every(handle=>!rectOverlapArea(handle,boxAt(preferred.x,preferred.y))))return {...preferred,blocked:0};
+  const obstacles=[object,...handles];
+  const xs=new Set([preferred.x,limits.left,maxLeft,stage.left+gutter,stage.right-width-gutter,
+   ...obstacles.flatMap(area=>[area.left-width,area.right])].map(x=>clamp(x,limits.left,maxLeft)));
+  const ys=new Set([preferred.y,limits.top,maxTop,...obstacles.flatMap(area=>[area.top-height,area.bottom])]
+   .map(y=>clamp(y,limits.top,maxTop)));
+  const candidates=[];
+  for(const x of xs)for(const y of ys){
+   const box=boxAt(x,y);
+   candidates.push({
+    x,y,blocked:handles.filter(handle=>rectOverlapArea(box,handle)>0).length,
+    outside:moved?0:Math.round(width*height-rectOverlapArea(box,stage)),
+    covered:moved?0:Math.round(rectOverlapArea(box,object)),
+    distance:Math.hypot(x-preferred.x,y-preferred.y),
+   });
+  }
+  // Prefer a clear workspace near the opener. For a manually moved picker, keep the closest clear position.
+  return candidates.sort((a,b)=>a.blocked-b.blocked||a.outside-b.outside||a.covered-b.covered||a.distance-b.distance)[0];
+ }
+ const availableHeight=limits.bottom-limits.top;
+ p.style.maxHeight=Math.max(100,availableHeight)+'px';
+ let placement=choosePosition();
+ if(placement.blocked&&availableHeight>220){
+  // When neither side fits, a scrollable picker can fit above or below the handles.
+  p.style.maxHeight=Math.floor(availableHeight/2)+'px';
+  placement=choosePosition();
+ }
+ p.style.left=placement.x+'px';p.style.top=placement.y+'px';
+}
 function positionDesktopFill(){
  const p=$('#fillPopover');
  if(mobileV36Small()||p.classList.contains('hidden')||scopedInkPicker(p.dataset.key)||fxColorAnchor)return false;
@@ -12366,23 +12405,46 @@ function positionDesktopFill(){
  const panel=desktopFillMode()==='panel';p.classList.toggle('fill-in-panel',panel);
  if(panel){if(p.parentElement!==$('#rightPanel'))$('#rightPanel').append(p);p.style.left='0px';p.style.top='0px';p.style.maxHeight='100%';return true}
  if(p.parentElement!==document.body)document.body.append(p);
- p.style.maxHeight=Math.max(100,innerHeight-76)+'px';
+ if(p.dataset.moving)return true;
  const r=(p._uiOpener?.isConnected?p._uiOpener:$('#rightPanel')).getBoundingClientRect();
- const x=p.dataset.moved?parseFloat(p.style.left):Math.min(r.left,$("#rightPanel").getBoundingClientRect().left)-p.offsetWidth-10;
- const y=p.dataset.moved?parseFloat(p.style.top):r.top;
+ const anchor=p.dataset.moved?{x:parseFloat(p.style.left),y:parseFloat(p.style.top)}:
+  {x:Math.min(r.left,$('#rightPanel').getBoundingClientRect().left),y:r.top};
+ if(selectedGradientVisible()){
+  placeFloatingGradientPicker(p,active(),anchor);
+  return true;
+ }
+ p.style.maxHeight=Math.max(100,innerHeight-76)+'px';
+ const x=p.dataset.moved?anchor.x:anchor.x-p.offsetWidth-10;
  p.style.left=clamp(x,8,Math.max(8,innerWidth-p.offsetWidth-8))+'px';
- p.style.top=clamp(y,64,Math.max(64,innerHeight-p.offsetHeight-8))+'px';return true;
+ p.style.top=clamp(anchor.y,64,Math.max(64,innerHeight-p.offsetHeight-8))+'px';return true;
 }
 $('#homeSettingsContent').addEventListener('click',event=>{const b=event.target.closest('[data-ui-fill-mode]');if(!b)return;try{localStorage.setItem('kartochnaya-ui-fill-mode-v1',b.dataset.uiFillMode);closeFillPopover();renderHomeSettings();$('#homeSettingsContent [data-ui-fill-mode='+b.dataset.uiFillMode+']')?.focus()}catch{toast('Не удалось сохранить режим свойств')}});
 $('#fillPopover').addEventListener('pointerdown',event=>{
  const p=event.currentTarget;if(mobileV36Small()||p.classList.contains('fill-in-panel')||!event.target.closest('.popover-head')||event.target.closest('button')||event.button!==0)return;
- event.preventDefault();const start=p.getBoundingClientRect(),x=event.clientX,y=event.clientY;p.setPointerCapture(event.pointerId);
- const move=e=>{if(e.pointerId!==event.pointerId)return;p.dataset.moved='1';p.style.left=clamp(start.left+e.clientX-x,8,Math.max(8,innerWidth-p.offsetWidth-8))+'px';p.style.top=clamp(start.top+e.clientY-y,64,Math.max(64,innerHeight-p.offsetHeight-8))+'px'};
- const end=e=>{if(e.pointerId!==event.pointerId)return;p.removeEventListener('pointermove',move);for(const type of ['pointerup','pointercancel','lostpointercapture'])p.removeEventListener(type,end);if(p.hasPointerCapture(e.pointerId))p.releasePointerCapture(e.pointerId)};
+ event.preventDefault();const start=p.getBoundingClientRect(),x=event.clientX,y=event.clientY,owner=p._uiOwner;
+ p.dataset.moving='1';p.setPointerCapture(event.pointerId);
+ const move=e=>{if(e.pointerId!==event.pointerId||p._uiOwner!==owner)return;p.dataset.moved='1';p.style.left=clamp(start.left+e.clientX-x,8,Math.max(8,innerWidth-p.offsetWidth-8))+'px';p.style.top=clamp(start.top+e.clientY-y,64,Math.max(64,innerHeight-p.offsetHeight-8))+'px'};
+ const end=e=>{
+  if(e.pointerId!==event.pointerId)return;
+  p.removeEventListener('pointermove',move);
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])p.removeEventListener(type,end);
+  if(p.hasPointerCapture(e.pointerId))p.releasePointerCapture(e.pointerId);
+  delete p.dataset.moving;
+  if(p._uiOwner===owner&&selectedGradientVisible())positionDesktopFill();
+ };
  p.addEventListener('pointermove',move);for(const type of ['pointerup','pointercancel','lostpointercapture'])p.addEventListener(type,end);
 });
-for(const type of ['input','change','click'])$('#fillPopover').addEventListener(type,event=>{if(!desktopFillOwnerValid()){event.stopImmediatePropagation();closeFillPopover()}},{capture:true});
+for(const type of ['pointerdown','input','change','click'])$('#fillPopover').addEventListener(type,event=>{if(!desktopFillOwnerValid()){event.stopImmediatePropagation();closeFillPopover()}},{capture:true});
 window.addEventListener('resize',positionDesktopFill);
+let gradientPickerPlacementFrame=0;
+function scheduleGradientPickerPlacement(){
+ if(gradientPickerPlacementFrame||!selectedGradientVisible()||mobileV36Small()||desktopFillMode()==='panel')return;
+ gradientPickerPlacementFrame=requestAnimationFrame(()=>{
+  gradientPickerPlacementFrame=0;
+  if(selectedGradientVisible())positionDesktopFill();
+ });
+}
+$('#stageScroller').addEventListener('scroll',scheduleGradientPickerPlacement,{passive:true});
 
 
 $('#desktopExportTrigger').addEventListener('click',()=>{const section=$('#documentExport');section.open=true;section.scrollIntoView({block:'nearest'});$('#exportBtn').focus({preventScroll:true})});

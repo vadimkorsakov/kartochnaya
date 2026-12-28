@@ -88,7 +88,7 @@ async function embedDesignSystem(css, directory) {
     content = content.replace(token, 'data:font/woff2;base64,' + bytes.toString('base64'));
   }
   const glyphs = await readFile(resolve(directory, 'assets/design-system/symbols.codepoints'), 'utf8');
-  for (const [name, code] of [['add','e145'],['remove','e15b'],['fit_screen','ea10'],['image','e3f4'],['ios_share','e6b8'],['code','e86f'],['archive','e149'],['light_mode','e518'],['dark_mode','e51c'],['check','e668']]) {
+  for (const [name, code] of [['add','e145'],['remove','e15b'],['fit_screen','ea10'],['image','e3f4'],['ios_share','e6b8'],['code','e86f'],['archive','e149'],['light_mode','e518'],['dark_mode','e51c'],['check','e668'],['settings','e8b8']]) {
     if (!glyphs.split(/\r?\n/).includes(name + ' ' + code)) throw Error('Unexpected Material Symbols codepoint: ' + name);
   }
   const licenses = await Promise.all(['Manrope-OFL.txt', 'Symbols-Apache-2.0.txt'].map(name => readFile(resolve(directory, 'assets/design-system', name), 'utf8')));

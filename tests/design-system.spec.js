@@ -7,6 +7,11 @@ const accentPairs = {
   blue: { light: '#2759c6', dark: '#98afe4' },
 };
 
+function channels(hex) { return [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16)); }
+function luminance(hex) { return channels(hex).map(value => { const x = value / 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0); }
+function contrast(a, b) { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); }
+function softSurface(soft, surface) { const [r, g, b, alpha] = soft.match(/[\d.]+/g).map(Number), base = channels(surface); return '#' + [r, g, b].map((value, index) => Math.round(value * alpha + base[index] * (1 - alpha)).toString(16).padStart(2, '0')).join(''); }
+
 test('UI-1 settings persist eight calibrated theme and accent pairs without changing document pixels', async ({ page }) => {
   const external = [];
   page.on('request', request => {
@@ -27,6 +32,11 @@ test('UI-1 settings persist eight calibrated theme and accent pairs without chan
       await expect(page.locator('[data-ui-accent="' + accent + '"]')).toHaveAttribute('aria-pressed', 'true');
       const current = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--d4-accent').trim());
       expect(current).toBe(accentPairs[accent][theme]);
+      const colors = await page.evaluate(() => { const css = getComputedStyle(document.documentElement); return Object.fromEntries(['surface','ink-2','accent','accent-ink','accent-fg','accent-soft'].map(key => [key, css.getPropertyValue('--d4-' + key).trim()])); });
+      expect(contrast(colors.accent, colors.surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(colors['accent-fg'], colors.accent)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(colors['ink-2'], colors.surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(colors['accent-ink'], softSurface(colors['accent-soft'], colors.surface))).toBeGreaterThanOrEqual(4.5);
       const font = await page.locator('#homeSettingsContent').evaluate(element => getComputedStyle(element).fontFamily);
       expect(font).toContain('Kartochnaya Manrope');
     }

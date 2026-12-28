@@ -10,3 +10,6 @@ The legacy stylesheet contains repeated palettes and unconditional dark override
 Next: B global themes and real computed-style checks; C desktop rail, permanent three-column canvases, layers; D inspector/typography and existing fill picker panel/float modes; E visual matrix, regressions, publication.
 
 No product acceptance claimed. Mobile layout redesign and project library redesign remain UI-3/UI-4.
+
+## B — first verified theme pass
+Legacy UI literals now use semantic roles; document/picker graphics excluded. Replaced dock PNG icons with local Rounded glyphs; rulers and selection handles follow UI appearance. Export labels have explicit spans; all four previously failing viewports pass. Applied-style tests cover home primary button, toolbar, desktop panels and selected tool in eight theme/accent combinations at 1280 and 390. Inspected light desktop/mobile and dark desktop screenshots and fixed white icons, purple selected rows and dark rulers. Existing document/PNG invariance and settings tests pass. Further menu/mobile rich-text and full matrix review remains in E.

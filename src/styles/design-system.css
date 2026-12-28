@@ -318,3 +318,12 @@
   }
   #homeSettingsContent .ds-segment .ds-symbol { font-size: 18px; }
 }
+
+/* Shared application chrome; document editing surfaces keep their own typography. */
+.document-tabs-bar,.left-panel,.right-panel,.stage-toolbar,.stage-status,.floating-docks,
+.home-screen,.dialog,.fill-popover,.fx-popover,.shape-tray,.brush-context,
+.mobile-toolbars,.mobile-layers-sheet,.mobile-series-sheet,#mobilePropertyUI {
+ font-family:var(--ds-font);
+}
+input[type=checkbox],input[type=radio],input[type=range]{accent-color:var(--d4-accent)}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--d4-accent);outline-offset:2px}

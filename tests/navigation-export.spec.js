@@ -185,17 +185,17 @@ async function checkCompactExport(page) {
   const block = page.locator('#documentExport');
   const actions = block.getByRole('button');
   const formats = ['PNG','.kartofx','JSON','ZIP'];
-  await expect(actions).toHaveText(formats);
+  await expect(actions.locator('.export-label')).toHaveText(formats);
   for (const [i,name] of formats.entries()) {
     await expect(actions.nth(i)).toHaveAccessibleName(name);
-    await expect(actions.nth(i).locator('svg[aria-hidden=true]')).toBeVisible();
+    await expect(actions.nth(i).locator('.ds-symbol[aria-hidden=true]')).toBeVisible();
   }
   await expect(block).not.toContainText(/активный холст|документ со всеми|резервная копия/i);
   const boxes = await actions.evaluateAll(buttons => buttons.map(button => {
     const rect = button.getBoundingClientRect();
     const range = document.createRange();
     range.selectNodeContents(button.lastChild);
-    const label = range.getBoundingClientRect(), icon = button.querySelector('svg').getBoundingClientRect();
+    const label = range.getBoundingClientRect(), icon = button.querySelector('.ds-symbol').getBoundingClientRect();
     const parent = button.parentElement.getBoundingClientRect();
     return {width:rect.width,height:rect.height,y:rect.y,icon:icon.width,
       fits:label.left>=rect.left && label.right<=rect.right && label.top>=icon.bottom &&
@@ -206,7 +206,7 @@ async function checkCompactExport(page) {
     expect(b.y).toBe(boxes[0].y);
     expect(Math.abs(b.width-boxes[0].width)).toBeLessThan(.1);
     expect(b.height).toBe(46);
-    expect(b.icon).toBe(17);
+    expect(b.icon).toBe(18);
   }
   // W7 measured 212.8px desktop and 184.4px mobile.
   expect((await block.boundingBox()).height).toBeLessThanOrEqual(112);

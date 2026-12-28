@@ -4,7 +4,7 @@
 
 .top, .top-actions, .tools, .editor-heading, .panel-head { display: flex; align-items: center; gap: 5px }
 .top { justify-content: space-between; padding: 6px 2px; min-height: 50px }
-.brand { color: #cdb9e9; font-size: 10px; font-weight: 800; letter-spacing: .12em }
+.brand { color: var(--d4-accent-ink, #cdb9e9); font-size: 10px; font-weight: 800; letter-spacing: .12em }
 h1 { margin: 0; font-size: 16px; line-height: 1.18 }
 button {
  min-width: 38px; min-height: 40px; padding: 0 8px; border: 1px solid var(--border);
@@ -12,16 +12,16 @@ button {
  touch-action: manipulation; cursor: pointer;
 }
 button.quiet { background: transparent }
-button.primary { background: var(--accent); color: #241a33; border-color: transparent; padding-inline: 9px }
-button:focus-visible { outline: 2px solid #aa83ed; outline-offset: 1px }
+button.primary { background: var(--accent); color: var(--d4-accent-fg, #241a33); border-color: transparent; padding-inline: 9px }
+button:focus-visible { outline: 2px solid var(--d4-accent, #aa83ed); outline-offset: 1px }
 button:disabled { opacity: .48; cursor: default }
-button[aria-pressed=true], button[aria-expanded=true] { border-color: var(--accent); background: #514169 }
+button[aria-pressed=true], button[aria-expanded=true] { border-color: var(--accent); background: var(--d4-accent-soft, #514169); color: var(--d4-accent-ink, inherit) }
 button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block }
 .workspace { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow: hidden }
 .preview {
  height: clamp(130px, calc(var(--view-height) * .32), 178px);
  display: flex; flex: 0 0 auto; gap: 4px;
- background: #262230; border-radius: 10px; overflow: hidden;
+ background: var(--d4-surface-2, #262230); border-radius: 10px; overflow: hidden;
 }
 .preview-viewport { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; user-select: none }
 .artboard { position: absolute; top: 0; left: 0; width: max-content; transform-origin: 0 0; pointer-events: none }
@@ -64,13 +64,13 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 #done { margin-left: auto }
 #bold b { font-size: 17px }
 .color-icon { width: 16px; height: 16px; background: #b6a1e4; border: 2px solid white; border-radius: 50% }
-.notice { padding: 4px 2px; font-size: 12px; color: #f4d2a8 }
+.notice { padding: 4px 2px; font-size: 12px; color: var(--d4-warning, #f4d2a8) }
 .notice button { min-height: 30px; margin-left: 6px }
 &[data-mode=text] .preview { display: none }
 &[data-mode=full] .preview, &[data-mode=done] .preview {
  position: absolute; inset: 0; z-index: 1; height: auto; background: transparent;
 }
-&[data-mode=full] .preview { background: #1d1b24 }
+&[data-mode=full] .preview { background: var(--d4-ground, #1d1b24) }
 &[data-mode=full] .editing, &[data-mode=done] .editing { pointer-events: none }
 &[data-mode=full] .editing[inert], &[data-mode=done] .editing { visibility: hidden }
 &[data-mode=done] #outline { display: none }
@@ -82,11 +82,11 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
  box-shadow: 0 10px 32px #0f0d16aa;
 }
 .panel-head { justify-content: space-between }
-.panel p { margin: 8px 0 4px; color: #e0d8ed }
+.panel p { margin: 8px 0 4px; color: var(--d4-ink-2, #e0d8ed) }
 .swatches, #text-layers { display: flex; flex-wrap: wrap; gap: 6px }
 .swatches { margin-top: 8px }
 .swatches button { background: var(--swatch); width: 42px; border: 1px solid #e8ddf5 }
-#trace-data { width: 100%; padding: 6px; margin: 6px 0; color: inherit; background: #1d1925; border: 1px solid var(--border) }
+#trace-data { width: 100%; padding: 6px; margin: 6px 0; color: inherit; background: var(--d4-surface-2, #1d1925); border: 1px solid var(--border) }
 #copy-status { margin-left: 5px; font-size: 12px }
 
 /* Make room for text when the keyboard shrinks the visible viewport. */
@@ -111,13 +111,13 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
  max-height: none;
  padding: 0 10px max(6px, env(safe-area-inset-bottom));
  border: 0;
- background: #1d1b24;
- color: #f5f1fb;
- color-scheme: dark;
+ background: var(--d4-ground, #1d1b24);
+ color: var(--d4-ink, #f5f1fb);
+ color-scheme: inherit;
  font: 14px/1.35 system-ui, sans-serif;
- --surface: #2b2635;
- --border: #4a4356;
- --accent: #d3baff;
+ --surface: var(--d4-surface, #2b2635);
+ --border: var(--d4-border, #4a4356);
+ --accent: var(--d4-accent, #d3baff);
  overflow: hidden;
  display: flex;
  flex-direction: column;

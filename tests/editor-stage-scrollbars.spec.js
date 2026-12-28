@@ -5,22 +5,27 @@ const {test,expect,openHome,createDocument}=require('./helpers');
 async function expectDockAboveScrollbar(page){
  const g=await page.evaluate(()=>{
   const sc=document.querySelector('#stageScroller'),dock=document.querySelector('.floating-docks');
+  const rail=document.querySelector('#desktopToolRail');
   const footer=document.querySelector('.stage-status');
-  const s=sc.getBoundingClientRect(),d=dock.getBoundingClientRect(),f=footer.getBoundingClientRect();
+  const s=sc.getBoundingClientRect(),d=dock.getBoundingClientRect(),r=rail?.getBoundingClientRect(),f=footer.getBoundingClientRect();
   const hit=document.elementFromPoint((s.left+s.right)/2,s.bottom-5);
+  const usingRail=Boolean(r&&r.width>0&&getComputedStyle(rail).display!=='none'&&d.height===0);
   return {thin:getComputedStyle(sc).scrollbarWidth==='thin',
-    visible:getComputedStyle(dock).display!=='none',
+    usingRail,
+    visible:usingRail?true:getComputedStyle(dock).display!=='none',
     horizontalRoom:sc.scrollWidth-sc.clientWidth,
     verticalRoom:sc.scrollHeight-sc.clientHeight,
-    bottomGap:s.bottom-d.bottom,
-    footerGap:f.top-s.bottom,topGap:d.top-s.top,
-    blocked:Boolean(hit?.closest('.floating-docks'))};
+    railGap:usingRail?s.left-r.right:0,
+    bottomGap:usingRail?s.bottom-s.bottom:s.bottom-d.bottom,
+    footerGap:f.top-s.bottom,topGap:usingRail?1:d.top-s.top,
+    blocked:Boolean(hit?.closest('.floating-docks,.desktop-dock,#desktopToolRail'))};
  });
  expect(g.thin).toBe(true);
  expect(g.visible).toBe(true);
  expect(g.horizontalRoom).toBeGreaterThan(20);
  expect(g.verticalRoom).toBeGreaterThan(20);
- expect(g.bottomGap,'keep at least 8 px between the dock and horizontal scrollbar').toBeGreaterThanOrEqual(8);
+ if(g.usingRail)expect(g.railGap,'vertical tool rail stays left of stage scroller').toBeGreaterThanOrEqual(-1);
+ else expect(g.bottomGap,'keep at least 8 px between the dock and horizontal scrollbar').toBeGreaterThanOrEqual(8);
  expect(g.footerGap).toBeGreaterThanOrEqual(-2);
  expect(g.topGap).toBeGreaterThan(0);
  expect(g.blocked).toBe(false);

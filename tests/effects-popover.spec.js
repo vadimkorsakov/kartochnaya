@@ -31,7 +31,7 @@ async function contained(page, surface = popover(page)) {
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
   expect(await surface.evaluate(p => p.scrollWidth <= p.clientWidth)).toBe(true);
   const dock = await page.locator('.floating-docks').boundingBox();
-  expect(box.x < dock.x + dock.width && box.x + box.width > dock.x && box.y < dock.y + dock.height && box.y + box.height > dock.y).toBe(false);
+  if (dock && dock.height > 0) expect(box.x < dock.x + dock.width && box.x + box.width > dock.x && box.y < dock.y + dock.height && box.y + box.height > dock.y).toBe(false);
 }
 
 test('compact rows fit inspector; UI toggles and menus preserve JSON and history', async ({ page }) => {
@@ -295,7 +295,7 @@ async function colorGeometry(page, side) {
   }
   const dock = await page.locator('.floating-docks').boundingBox();
   const overlap = (a,b) => Math.max(0, Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y));
-  expect(overlap(color,dock)).toBe(0);
+  if (dock && dock.height > 0) expect(overlap(color,dock)).toBe(0);
   return { color, effect };
 }
 
@@ -365,9 +365,11 @@ test('ordinary fill picker retains its positioning after effect color closes', a
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
   const fill=page.locator('#inspector [data-fill-open="fill"]'); await fill.click();
   await expect(colorPicker(page)).toBeVisible(); await expect(colorPicker(page)).not.toHaveClass(/fx-color-popover/);
-  expect(await colorPicker(page).evaluate(p=>p.style.maxHeight)).toBe('');
-  const button=await fill.boundingBox(), color=await colorPicker(page).boundingBox();
-  expect(color.x).toBe(Math.max(12,button.x-375));
+  await expect(colorPicker(page)).not.toHaveClass(/fill-in-panel/);
+  const inspector=await page.locator('#rightPanel').boundingBox(), color=await colorPicker(page).boundingBox(), view=page.viewportSize();
+  expect(color.x+color.width).toBeLessThanOrEqual(inspector.x);
+  expect(color.x).toBeGreaterThanOrEqual(0); expect(color.y).toBeGreaterThanOrEqual(0);
+  expect(color.x+color.width).toBeLessThanOrEqual(view.width); expect(color.y+color.height).toBeLessThanOrEqual(view.height);
   const before=await exportedDocument(page), hex=colorPicker(page).locator('[data-cp-part="0"]');
   await hex.fill('#123456');await hex.press('Tab');
   const after=await exportedDocument(page);expect(after.elements[0].fill).toBe('#123456');

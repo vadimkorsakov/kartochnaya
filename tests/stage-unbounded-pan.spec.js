@@ -23,7 +23,8 @@ async function expectFitCenter(page){
   const stage=document.querySelector('#stageScroller'),s=rect('#stageScroller'),b=rect('#canvas');
   const label=rect('.series-active-label');
   const top=rect('#rulerTop').bottom+8+(label?b.top-label.top:0);
-  const bottom=Math.min(s.top+stage.clientHeight,rect('.floating-docks').top)-16;
+  const dock=rect('.floating-docks');
+  const bottom=Math.min(s.top+stage.clientHeight,dock&&dock.height?dock.top:Infinity)-16;
   const left=rect('#rulerLeft').right,right=s.left+stage.clientWidth;
   return Math.max(Math.abs(b.x+b.width/2-(left+right)/2),Math.abs(b.y+b.height/2-(top+bottom)/2));
  })).toBeLessThan(1.1);

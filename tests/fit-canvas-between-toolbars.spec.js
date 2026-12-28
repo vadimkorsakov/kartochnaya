@@ -5,14 +5,15 @@ test.use({viewport:{width:1360,height:900}});
 async function fitGeometry(page){
  return page.evaluate(()=>{
   const sc=document.querySelector('#stageScroller'),board=document.querySelector('#canvas');
-  const dock=document.querySelector('.floating-docks');
-  const s=sc.getBoundingClientRect(),b=board.getBoundingClientRect(),d=dock.getBoundingClientRect();
-  const top=s.top+document.querySelector("#rulerTop").getBoundingClientRect().height+8,bottom=Math.min(s.top+sc.clientHeight,d.top)-16;
+  const dock=document.querySelector('.floating-docks'),rail=document.querySelector('#desktopToolRail');
+  const s=sc.getBoundingClientRect(),b=board.getBoundingClientRect(),d=dock?.getBoundingClientRect(),r=rail?.getBoundingClientRect();
+  const dockHeight=d?.height||0,railRight=r?.width?r.right:0;
+  const top=s.top+document.querySelector("#rulerTop").getBoundingClientRect().height+8,bottom=Math.min(s.top+sc.clientHeight,dockHeight?d.top:Infinity)-16;
   const centerX=s.left+(sc.clientWidth+document.querySelector("#rulerLeft").getBoundingClientRect().width)/2,centerY=(top+bottom)/2;
   return {
    top,bottom,centerX,centerY,board:{top:b.top,bottom:b.bottom,left:b.left,right:b.right,
     centerX:b.left+b.width/2,centerY:b.top+b.height/2,width:b.width,height:b.height},
-   dockTop:d.top,stageTop:s.top,stageBottom:s.bottom,stageWidth:sc.clientWidth,
+   dockTop:dockHeight?d.top:Infinity,dockHeight,railRight,stageTop:s.top,stageBottom:s.bottom,stageWidth:sc.clientWidth,
   };
  });
 }
@@ -26,8 +27,9 @@ async function assertUnobstructedFit(page,width,height){
  const actual=g.board.width/width;
  expect(Math.abs(actual-expected),'fit zoom uses clear working area rather than dock-covered height').toBeLessThan(.005);
  expect(g.board.top,'canvas stays below upper stage controls').toBeGreaterThanOrEqual(g.top-3);
- expect(g.board.bottom,'canvas remains above the floating tools').toBeLessThanOrEqual(g.bottom+3);
- expect(g.board.bottom).toBeLessThan(g.dockTop);
+ expect(g.board.bottom,'canvas remains above the lower stage boundary').toBeLessThanOrEqual(g.bottom+3);
+ if(g.dockHeight>0)expect(g.board.bottom).toBeLessThan(g.dockTop);
+ else expect(g.board.left,'canvas stays to the right of the vertical tool rail').toBeGreaterThanOrEqual(g.railRight-1);
  return g;
 }
 

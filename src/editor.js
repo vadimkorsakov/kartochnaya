@@ -656,7 +656,7 @@ function syncInspectorFontFamily(){
  const menu=label.closest('.font-control')?.querySelector('.font-family-menu');
  if(menu&&!menu.classList.contains('hidden'))for(const opt of menu.querySelectorAll('[data-font-option]'))opt.classList.toggle('current',opt.dataset.fontOption===family);
 }
-function v41RefreshDesktopFonts(menu){if(!menu)return;const term=(menu.querySelector('[data-font-search]')?.value||'').toLowerCase().trim();const selected=inspectorFontFamily(active());menu.querySelector('.v41-font-list').innerHTML=v41FontOptions(v41FontsByCategory(v41DesktopFontCategory).filter(n=>fontFamilyLabel(n).toLowerCase().includes(term)),selected);menu.querySelector('[data-font-filter]').value=v41DesktopFontCategory;}
+function v41RefreshDesktopFonts(menu){if(!menu)return;const searchInput=menu.querySelector('[data-font-search]'),term=(searchInput?.value||'').toLowerCase().trim();const selected=inspectorFontFamily(active());menu.querySelector('.v41-font-list').innerHTML=v41FontOptions(v41FontsByCategory(v41DesktopFontCategory).filter(n=>fontFamilyLabel(n).toLowerCase().includes(term)),selected);menu.querySelector('[data-font-filter]').value=v41DesktopFontCategory;const uiSearch=$('#inspector [data-ui-font-search]'),uiFilter=$('#inspector [data-ui-font-filter]');if(uiSearch&&document.activeElement!==uiSearch&&uiSearch.value!==(searchInput?.value||''))uiSearch.value=searchInput?.value||'';if(uiFilter&&uiFilter.value!==v41DesktopFontCategory)uiFilter.value=v41DesktopFontCategory;}
 const fontResources=createFontResources({createFace:(...args)=>new FontFace(...args),fontSet:document.fonts});
 const systemFonts=createSystemFonts({
  findFile:face=>exactFileForFace(face,app.fonts),
@@ -7844,7 +7844,7 @@ function closeFillPopover(restoreFocus=false){const p=$('#fillPopover'),key=p.da
   else{cancelListPreview();listColorButton.setAttribute('aria-expanded','false');}
  }else app.wysiwyg?.finishPreview();
  if(fxColorAnchor){if(p.contains(document.activeElement))document.activeElement.blur();fxColorAnchor=null;p.classList.remove('fx-color-popover');p.style.removeProperty('max-height')}
- p.classList.add('hidden');p.classList.remove('fill-in-panel');p._uiOwner=null;delete p.dataset.moved;document.body.append(p);if(restoreFocus){const opener=p._uiOpener?.isConnected?p._uiOpener:document.querySelector('[data-fill-open="'+key+'"]');opener?.focus({preventScroll:true})}app.pipetteArmed=false;$('#stageScroller').classList.remove('pipette-mode');if(app.doc&&!scopedInkPicker(key))paint()}
+ p.classList.add('hidden');p.classList.remove('fill-in-panel');p.style.removeProperty('max-height');p._uiOwner=null;delete p.dataset.moved;document.body.append(p);if(restoreFocus){const opener=p._uiOpener?.isConnected?p._uiOpener:document.querySelector('[data-fill-open="'+key+'"]');opener?.focus({preventScroll:true})}app.pipetteArmed=false;$('#stageScroller').classList.remove('pipette-mode');if(app.doc&&!scopedInkPicker(key))paint()}
 function openFillPopover(key,btn){const p=$('#fillPopover'),oldKey=p.dataset.key;
  if(!p.classList.contains('hidden')&&oldKey===key){closeFillPopover();return}
  if(fxColorAnchor||scopedInkPicker(oldKey)||scopedInkPicker(key))closeFillPopover();
@@ -8818,6 +8818,7 @@ function renderDocumentTabs(){
  const home=$('#documentTabsHome'),list=$('#documentTabsScroll');if(!home||!list)return;
  home.classList.toggle('active',documentTabSession.activeId==='home');
  home.setAttribute('aria-current',documentTabSession.activeId==='home'?'page':'false');
+ $('#documentTabs')?.classList.toggle('is-home-view',documentTabSession.activeId==='home');
  const oldScroll=list.scrollLeft;
  list.innerHTML=documentTabSession.tabs.map(tab=>{
   const doc=tab.doc,active=tab.id===documentTabSession.activeId;

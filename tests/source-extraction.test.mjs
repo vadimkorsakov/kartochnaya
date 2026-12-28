@@ -168,7 +168,7 @@ async function assertHTMLContract(directory, js) {
 async function installLegacyIconFixture(sources){
  const names=(await readdir(resolve(sources,'assets/inline-icons'))).map(name=>name.replace('.png','').toUpperCase());
  const markers=[...names,...names.slice(0,7)].map(name=>'<img class="dock-image-icon" src="__KARTOCHNAYA_ICON_'+name+'__" alt="">').join('');
- const file=resolve(sources,'index.template.html');await writeFile(file,(await readFile(file,'utf8')).replace('</body>',markers+'</body>'));
+ const file=resolve(sources,'index.template.html');await writeFile(file,(await readFile(file,'utf8')).replace('<script>{{KARTOCHNAYA:EDITOR_JS}}</script>',markers+'<script>{{KARTOCHNAYA:EDITOR_JS}}</script>'));
 }
 
 test('legacy inline compiler: 19 fixture occurrences embed exact bytes of 12 source PNGs', async () => temporarySources(async sources => {

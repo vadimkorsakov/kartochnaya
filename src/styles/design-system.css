@@ -362,7 +362,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #layers{padding:0 8px 10px}
  #layers .layer-sort{min-height:38px;margin-bottom:2px;border-radius:8px;gap:6px;padding-top:3px;padding-bottom:3px}
  #layers .layer-thumb{width:26px;height:26px;flex-basis:26px;border:0;border-radius:5px}
- #layers .layer-actions{opacity:1;flex:none;display:flex;align-items:center}
+ #layers .layer-actions{flex:none;display:flex;align-items:center}
  #layers .layer-actions button{width:24px;height:28px;padding:4px}
  #layers .layer-name{font-size:12px}
  .compact-layers #layers .layer-sort{min-height:30px}
@@ -385,16 +385,21 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #fillPopover .popover-head{cursor:move;touch-action:none;padding:14px 16px;border-bottom:1px solid var(--d4-border);font-size:15px}
  #rightPanel>#fillPopover.fill-in-panel{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:100%;border:0;border-radius:0;box-shadow:none;z-index:10}
  #fillPopover.fill-in-panel .popover-head{cursor:default}
- #fillPopover .fill-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;background:var(--d4-surface-2);border:0;padding:3px;border-radius:8px}
- #fillPopover .fill-tabs button{min-width:0;padding:6px 2px;font-size:12px;border:0;border-radius:6px}
+ #fillPopover .fill-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;background:var(--d4-surface-2);border:0;padding:3px;border-radius:8px;align-items:stretch}
+ #fillPopover .fill-tabs button{min-width:0;padding:6px 4px;font-size:12px;line-height:1.2;border:0;border-radius:6px;display:flex;align-items:center;justify-content:center;text-align:center}
  #fillPopover .fill-tabs button.active{background:var(--d4-surface);color:var(--d4-accent)}
+ #fillPopover .cp-channels{grid-template-columns:72px minmax(0,1fr) 82px;gap:6px}
+ #fillPopover .cp-channels select,#fillPopover .cp-channels input{padding:6px 7px}
+ #fillPopover .cp-opacity{gap:3px;justify-content:flex-end}
+ #fillPopover .cp-opacity>.k-num-wrap{width:66px;flex:0 0 66px}
 }
 
 #desktopExportTrigger,#desktopSaveSlot{display:none}
 @media (not ((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape)))))) {
+ .document-tabs-bar.is-home-view :is(#desktopHistorySlot,#desktopSaveSlot,#desktopExportTrigger){display:none}
  #desktopSaveSlot{display:block;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--d4-ink-2);margin:0 10px}
  #desktopExportTrigger{display:inline-flex;flex:none}
- .document-tabs-scroll{flex:1 1 auto}
+ .document-tabs-scroll{flex:0 1 auto;min-width:0}
  #inspector{display:flex;flex-direction:column}
  #inspectorContent{order:0}
  #documentExport{order:1;flex:none}

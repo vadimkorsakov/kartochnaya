@@ -417,7 +417,7 @@ body.alt-held .layer-clip-hit:hover{background:var(--d4-hover);box-shadow:0 0 0 
 @media(not ((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape)))))){.app-body{grid-template-columns:var(--layers-width,248px) 56px minmax(0,1fr) 308px}}
 .left-panel{position:relative;min-width:0}
 .layer-panel-resize{position:absolute;right:-4px;top:0;bottom:0;width:8px;z-index:8;cursor:col-resize;background:transparent}
-.layer-panel-resize:hover,.layer-panel-resize.resizing{background:linear-gradient(90deg,transparent 35%,#9f87f8 35%,#9f87f8 65%,transparent 65%)}
+.layer-panel-resize:hover,.layer-panel-resize.resizing{background:linear-gradient(90deg,transparent 35%,var(--d4-accent) 35%,var(--d4-accent) 65%,transparent 65%)}
 .layer-sort{cursor:grab;user-select:none;touch-action:none;padding-left:5px!important}
 .layer-sort:active{cursor:grabbing}.layer-sort .grip{display:none!important}
 .layer-sort .clip-tag{left:8px!important;top:50%;transform:translateY(-50%)}
@@ -515,7 +515,7 @@ body.alt-held .fx-details input[type=number],.fx-details input[type=number].scru
 .dialog .project-thumb{background:var(--d4-surface)}.dialog .project-thumb img{width:100%;height:100%;object-fit:contain}.dialog .project-controls button{background:var(--d4-surface);color:var(--d4-accent-ink)}.dialog .project-controls .danger{background:#50303c;color:#ffd2db}
 .dialog .font-list .font-item{border-bottom-color:var(--d4-border)}.dialog .font-list small{display:block;color:var(--d4-ink);font-size:12px}
 .font-dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;width:100%;min-height:132px;margin:18px 0;border:1.5px dashed var(--d4-accent)!important;border-radius:16px;background:var(--d4-surface);color:var(--d4-ink);cursor:pointer}
-.font-dropzone:hover,.font-dropzone.dragover{background:var(--d4-accent-soft);border-color:var(--d4-accent)!important}.font-drop-plus{width:34px;height:34px;background:var(--d4-accent);border-radius:10px;font-size:26px;line-height:31px;font-weight:500}.font-dropzone small{font-size:12px;text-align:center;color:var(--d4-accent-ink)!important}
+.font-dropzone:hover,.font-dropzone.dragover{background:var(--d4-accent-soft);border-color:var(--d4-accent)!important}.font-drop-plus{width:34px;height:34px;background:var(--d4-accent);color:var(--d4-accent-fg);border-radius:10px;font-size:26px;line-height:31px;font-weight:500}.font-dropzone small{font-size:12px;text-align:center;color:var(--d4-accent-ink)!important}
 .project-hub{width:min(980px,calc(100vw - 28px));max-height:calc(100dvh - 35px);overflow:auto}
 .project-hub-top{background:var(--d4-surface);border:1px solid var(--d4-border);padding:13px;border-radius:14px;margin-bottom:17px}
 .project-chooser{display:flex;gap:10px;overflow-x:auto;min-height:84px;padding-bottom:6px}
@@ -555,16 +555,16 @@ body.alt-held .fx-details input[type=number],.fx-details input[type=number].scru
 }
 .ws-res-card.is-dragging,.ws-res-folder.is-dragging{opacity:.5}
 .ws-res-card.drop-insert-before,.ws-res-folder.drop-insert-before{
- box-shadow:-4px 0 0 0 #b898ff
+ box-shadow:-4px 0 0 0 var(--d4-accent)
 }
 .ws-res-card.drop-insert-after,.ws-res-folder.drop-insert-after{
- box-shadow:4px 0 0 0 #b898ff
+ box-shadow:4px 0 0 0 var(--d4-accent)
 }
 .list-view .ws-res-card.drop-insert-before,.list-view .ws-res-folder.drop-insert-before{
- box-shadow:0 -4px 0 0 #b898ff
+ box-shadow:0 -4px 0 0 var(--d4-accent)
 }
 .list-view .ws-res-card.drop-insert-after,.list-view .ws-res-folder.drop-insert-after{
- box-shadow:0 4px 0 0 #b898ff
+ box-shadow:0 4px 0 0 var(--d4-accent)
 }
 .ws-res-reorder{display:flex;gap:4px;margin-top:6px;align-items:center}
 .ws-reorder-btn{
@@ -1651,7 +1651,19 @@ html,body{background:var(--d4-surface)!important;}
 }
 
 
-/* Desktop actions stay visible in fixed columns (DESIGN-4A). */
+/* Layers: one consistent desktop hover/focus policy, including groups.
+   Touch screens retain visible actions because they have no reliable hover. */
+@media (not ((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape)))))) and (hover:hover) {
+  #layers .layer-sort>.layer-actions {
+    opacity:0!important;
+    /* Keep hit-testing enabled: hovering a currently transparent button must
+       also hover its parent row, revealing the actions before click. */
+    transition:opacity .12s ease;
+  }
+  #layers .layer-sort:is(:hover,:focus-within)>.layer-actions {
+    opacity:1!important;
+  }
+}
 /* The supplied layered-T symbol, vectorized for resolution-independent,
    theme-aware thumbnails; avoid unreadable text-preview rendering. */
 .layer-sort .layer-thumb.text-layer-thumb {

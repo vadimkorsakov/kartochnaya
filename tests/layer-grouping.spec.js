@@ -147,6 +147,34 @@ async function compact(page,root) {
 }
 const treeGroups=[folder('outer'),folder('middle',{parentId:'outer'}),folder('inner',{parentId:'middle'}),folder('deep',{parentId:'inner'})];
 const treeElements=[rect('A',{groupId:'deep',name:'Очень длинное название слоя, которое должно обрезаться многоточием'}),rect('B',{groupId:'outer'}),rect('C'),rect('D')];
+test('Compact layer icons keep action columns aligned through nesting and selection',async({page})=>{
+  await open(page,treeElements,treeGroups);
+  await page.locator('#layerDensityToggle').click();
+  await choose(page,['C','D']);
+  await expect(page.locator('#layers .layer-sort.selected')).toHaveCount(2);
+  await expect(page.locator('#layers .layer-thumb img')).toHaveCount(0);
+  await expect(page.locator('#layers .layer-thumb svg')).toHaveCount(8);
+  const columns=await page.locator('#layers .layer-sort').evaluateAll(rows=>rows.map(row=>{
+    const x=key=>row.querySelector('[data-layeract='+key+']').getBoundingClientRect().x;
+    return [row.getBoundingClientRect().height,x('lock'),x('visibility')];
+  }));
+  expect(columns[0][0]).toBe(32);
+  for(const column of columns)expect(column).toEqual(columns[0]);
+  await row(page,'A').locator('[data-layeract=lock]').click();
+  await page.mouse.move(0,0);
+  await expect(row(page,'A').locator('[data-layeract=lock]')).toHaveCSS('opacity','1');
+  await row(page,'A').locator('[data-layeract=lock]').click();
+  const from=await row(page,'D').locator('.layer-thumb').boundingBox();
+  const to=await row(page,'C').boundingBox();
+  await page.mouse.move(from.x+9,from.y+9);
+  await page.mouse.down();
+  await page.mouse.move(to.x+20,to.y+to.height-3,{steps:8});
+  await page.mouse.up();
+  expect((await saved(page)).elements.map(e=>e.id)).toEqual(['A','B','D','C']);
+  await page.locator('#layerDensityToggle').click();
+  await expect(page.locator('#layers .layer-thumb img')).toHaveCount(4);
+});
+
 test('desktop tree containers, SVGs, disclosure, narrow panel, controls, rename and drag',async({page},info)=>{
   await open(page,treeElements,treeGroups);
   await compact(page,'#layers'); await shot(page,info,'desktop-expanded');

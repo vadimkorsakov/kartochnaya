@@ -360,14 +360,46 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #layerDensityToggle{display:grid;place-items:center;border:0;background:transparent;color:var(--d4-ink);width:28px;height:28px;border-radius:6px}
  #layerDensityToggle[aria-pressed=true]{color:var(--d4-accent);background:var(--d4-accent-soft)}
  #layers{padding:0 8px 10px}
- #layers .layer-sort{min-height:38px;margin-bottom:2px;border-radius:8px;gap:6px;padding-top:3px;padding-bottom:3px}
+ #layers .layer-group,#layers .group-children{
+  margin:0;padding:0;border:0;background:transparent;
+ }
+ #layers .group-children:not([hidden]){display:block}
+ #layers .layer-sort{
+  --indent:calc(min(var(--depth),3) * 16px);
+  display:flex;min-height:38px;margin:0 0 2px;border:1px solid transparent;
+  border-radius:8px;gap:6px;padding-block:0;padding-right:3px;
+ }
+ #layers .folder-toggle{margin-left:var(--indent)}
+ #layers .layer-sort:not(.group-row)>.layer-thumb{margin-left:var(--indent)!important}
+ #layers .clip-tag{left:calc(var(--indent) - 6px)}
+ #layers .clipped-row{--indent:calc(12px + min(var(--depth),3) * 16px)}
+ #layers .layer-sort.selected{border-color:transparent}
  #layers .layer-thumb:not(.folder-icon){width:26px;height:26px;flex-basis:26px;border:0;border-radius:5px}
- #layers .layer-actions{flex:none;display:flex;align-items:center}
+ #layers .layer-actions{flex:none;display:flex;align-items:center;gap:2px}
  #layers .layer-actions button{width:28px;min-width:28px;height:28px}
- #layers .layer-name{font-size:12px}
- .compact-layers #layers .layer-sort{min-height:30px}
- .compact-layers #layers .layer-thumb{width:18px;height:18px;flex-basis:18px}
- .compact-layers #layers .layer-thumb img{width:14px;height:14px;object-fit:contain}
+ #layers .layer-name{font-size:12px;line-height:1.4;font-weight:550}
+ #layers .group-row .layer-name{font-weight:700}
+ #layers .layer-sort.tree-locked .layer-name{opacity:1}
+ #layers .tree-hidden .layer-name{color:var(--d4-ink-2);opacity:1}
+ .compact-layers #layers .layer-sort{min-height:32px}
+ .compact-layers #layers .layer-thumb{
+  width:18px;height:18px;flex-basis:18px;color:var(--d4-ink-2);background:transparent;box-shadow:none;
+ }
+ .compact-layers #layers .layer-thumb svg{width:17px;height:17px;stroke:currentColor}
+ .compact-layers #layers .selected .layer-thumb{color:var(--d4-accent-ink)}
+ .compact-layers #layers .layer-actions{opacity:1}
+ .compact-layers #layers .layer-actions button{color:var(--d4-ink-2)}
+ .compact-layers #layers :is(.tree-locked [data-layeract=lock],.tree-hidden [data-layeract=visibility]){
+  color:var(--d4-accent-ink);
+ }
+ @media(hover:hover){
+  .compact-layers #layers .layer-sort:not(:hover,:focus-within,.selected) .layer-title-button,
+  .compact-layers #layers .layer-sort:not(:hover,:focus-within,.selected,.tree-locked) [data-layeract=lock]{opacity:0}
+ }
+ @container(max-width:210px){
+  #layers .layer-sort{--indent:calc(min(var(--depth),2) * 8px)}
+  #layers .clipped-row{--indent:calc(12px + min(var(--depth),2) * 8px)}
+ }
  .right-panel .panel-head{height:48px;min-height:48px;padding:0 16px;font-size:13px}
  #inspector .ins-section-head{height:42px;font-weight:650}
  #inspector .ins-section{padding-bottom:12px}

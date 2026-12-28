@@ -414,7 +414,7 @@ body.alt-held .layer-clip-hit:hover{background:var(--d4-hover);box-shadow:0 0 0 
 
 
 /* v0.14 — native layer rows, adjustable panel and Photoshop-style area selection */
-@media(not ((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape)))))){.app-body{grid-template-columns:var(--layers-width,270px) minmax(0,1fr) 326px!important}}
+@media(not ((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape)))))){.app-body{grid-template-columns:var(--layers-width,248px) 56px minmax(0,1fr) 308px}}
 .left-panel{position:relative;min-width:0}
 .layer-panel-resize{position:absolute;right:-4px;top:0;bottom:0;width:8px;z-index:8;cursor:col-resize;background:transparent}
 .layer-panel-resize:hover,.layer-panel-resize.resizing{background:linear-gradient(90deg,transparent 35%,#9f87f8 35%,#9f87f8 65%,transparent 65%)}
@@ -1651,19 +1651,7 @@ html,body{background:var(--d4-surface)!important;}
 }
 
 
-/* Layers: one consistent desktop hover/focus policy, including groups.
-   Touch screens retain visible actions because they have no reliable hover. */
-@media (not ((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape)))))) and (hover:hover) {
-  #layers .layer-sort>.layer-actions {
-    opacity:0!important;
-    /* Keep hit-testing enabled: hovering a currently transparent button must
-       also hover its parent row, revealing the actions before click. */
-    transition:opacity .12s ease;
-  }
-  #layers .layer-sort:is(:hover,:focus-within)>.layer-actions {
-    opacity:1!important;
-  }
-}
+/* Desktop actions stay visible in fixed columns (DESIGN-4A). */
 /* The supplied layered-T symbol, vectorized for resolution-independent,
    theme-aware thumbnails; avoid unreadable text-preview rendering. */
 .layer-sort .layer-thumb.text-layer-thumb {

@@ -18,16 +18,17 @@
 <nav id="documentTabs" class="document-tabs-bar" aria-label="Открытые макеты">
   <button id="documentTabsHome" class="document-tabs-home active" type="button" title="Главная · Рабочее пространство" aria-label="Главная"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Главная</span></button>
   <button id="documentTabsMenuToggle" aria-describedby="mobileSaveStatus" class="document-tabs-menu-toggle" type="button" aria-haspopup="dialog" aria-controls="documentTabsMenu" aria-expanded="false"><span id="documentTabsMenuType" aria-hidden="true"></span><span class="document-tab-summary"><span id="documentTabsMenuLabel">Документы</span><span id="mobileSaveStatus" role="status"></span></span><span aria-hidden="true">▾</span></button>
-  <div id="documentTabsScroll" class="document-tabs-scroll" role="tablist" aria-label="Документы"></div><button id="documentTabsPlus" class="document-tabs-plus" type="button" aria-label="Открыть или создать макет" title="Открыть или создать макет">+</button><div class="document-tabs-end"></div>
+  <div id="documentTabsScroll" class="document-tabs-scroll" role="tablist" aria-label="Документы"></div><button id="documentTabsPlus" class="document-tabs-plus" type="button" aria-label="Открыть или создать макет" title="Открыть или создать макет">+</button><div class="document-tabs-end"></div><div id="desktopHistorySlot"></div><div id="desktopSaveSlot"></div><button id="desktopExportTrigger" type="button" class="ds-button ds-button--primary"><span class="ds-symbol" aria-hidden="true">&#xe6b8;</span>Экспорт</button>
 </nav>
 <section id="documentTabsMenu" class="document-tabs-menu hidden" role="dialog" aria-label="Открытые документы"><header><strong>Открытые документы</strong><button id="documentTabsMenuClose" type="button" aria-label="Закрыть список документов">×</button></header><ul id="documentTabsMenuList"></ul><button id="documentTabsMenuAdd" type="button">+ Открыть или создать документ</button><button id="documentTabsMenuExport" class="hidden" type="button">Экспорт документа</button><button id="documentTabsMenuSettings" type="button">Настройки</button></section>
 <div id="app">
   <div class="app-body">
     <aside class="left-panel">
       <section id="seriesSidebar" class="series-sidebar hidden"><div class="series-sidebar-head"><span>Холсты <small id="seriesSidebarCount">1</small></span><button id="seriesSidebarAdd" type="button" title="Добавить холст">+</button></div><div class="series-sidebar-list" id="seriesSidebarList"></div></section>
-      <div class="section-label layer-label"><span>СЛОИ ПРОЕКТА <span id="layerCount">0</span></span><button id="newPaintLayerBtn" type="button" title="Создать пустой растровый слой" aria-label="Новый слой">＋ Новый слой</button></div>
+      <div class="section-label layer-label"><span>Слои <span id="layerCount">0</span></span><button id="layerDensityToggle" type="button" aria-label="Компактные слои" title="Компактные слои" aria-pressed="false"><span class="ds-symbol" aria-hidden="true">&#xe241;</span></button><button id="newPaintLayerBtn" type="button" title="Создать пустой растровый слой" aria-label="Новый слой"><span class="ds-symbol" aria-hidden="true">&#xe145;</span></button></div>
       <div id="layers" class="layers"></div><div id="layerPanelResize" class="layer-panel-resize" title="Потяни для изменения ширины панели слоёв"></div>
     </aside>
+    <aside id="desktopToolRail" class="desktop-tool-rail" aria-label="Панель инструментов"></aside>
     <main class="stage-column">
       <div class="stage-toolbar">
         <div class="quick-tools">

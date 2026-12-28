@@ -417,3 +417,28 @@ test('R4 closing a background crop from Home preserves the previous screen with 
   await page.locator(`[data-tab-id="${second.id}"]`).click();
   await expect(page.locator('#cropActions')).toBeHidden();
 });
+
+for(const operation of ['duplicate','clipboard','confirmed clipboard'])test(`R4.1 ${operation} copies confirmed crop fields`,async({page})=>{
+  const before=await scene(page,true);
+  const changed=await draft(page);
+  if(operation==='confirmed clipboard')await page.locator('#cropDoneBtn').click();
+  await page.locator('#canvas').focus();
+  if(operation==='duplicate')await page.keyboard.press('Control+d');
+  else {
+    await page.keyboard.press('Control+c');
+    if(operation==='clipboard')await page.locator('#cropCancelBtn').click();
+    await page.locator('#canvas').focus();
+    await page.keyboard.press('Control+v');
+  }
+  const expected=operation==='confirmed clipboard'?changed:before;
+  const doc=await working(page),copy=doc.elements.find(e=>e.id!=='A'&&e.id!=='B');
+  expect(copy).toBeTruthy();
+  expect(cropFields(copy)).toEqual(expected);
+  expect(cropFields(photo(doc))).toEqual(expected);
+  expect(copy.pathNodes).toEqual(photo(doc).pathNodes);
+  await expect.poll(async()=>(await stored(page)).elements.length).toBe(3);
+  const persisted=await stored(page);
+  expect(cropFields(persisted.elements.find(e=>e.id===copy.id))).toEqual(expected);
+  const reopened=await reload(page);
+  expect(cropFields(reopened.elements.find(e=>e.id===copy.id))).toEqual(expected);
+});

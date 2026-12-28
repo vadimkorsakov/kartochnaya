@@ -841,7 +841,7 @@ function toggleGroup(){if(isOneGroup())ungroupSelected();else groupSelected()}
 function selectedCanvasGraph(elements=picked(),inferGroups=false){
  const groupIds=[...(app.selectedGroupIds||[])];
  if(inferGroups){const ids=new Set(elements.map(e=>e.id));for(const g of app.doc.groups||[]){const members=groupMembers(g.id);if(members.length&&members.every(e=>ids.has(e.id)))groupIds.push(g.id)}}
- return selectCanvasGraph(app.doc,elements.map(e=>e.id),groupIds);
+ return selectCanvasGraph(cropConfirmedDocument(app.doc),elements.map(e=>e.id),groupIds);
 }
 function appendCanvasGraph(source,offset=0,suffix=' копия',preserveExternal=true){
  const graph=remapCanvasGraph(source,uid,{selection:true,reservedIds:canvasGraphIds(app.doc),availableElementIds:preserveExternal?app.doc.elements.map(e=>e.id):[],availableGroupIds:preserveExternal?(app.doc.groups||[]).map(g=>g.id):[]});

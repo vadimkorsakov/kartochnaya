@@ -388,10 +388,10 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #fillPopover .fill-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;background:var(--d4-surface-2);border:0;padding:3px;border-radius:8px;align-items:stretch}
  #fillPopover .fill-tabs button{min-width:0;padding:6px 4px;font-size:12px;line-height:1.2;border:0;border-radius:6px;display:flex;align-items:center;justify-content:center;text-align:center}
  #fillPopover .fill-tabs button.active{background:var(--d4-surface);color:var(--d4-accent)}
- #fillPopover .cp-channels{grid-template-columns:72px minmax(0,1fr) 82px;gap:6px}
- #fillPopover .cp-channels select,#fillPopover .cp-channels input{padding:6px 7px}
- #fillPopover .cp-opacity{gap:3px;justify-content:flex-end}
- #fillPopover .cp-opacity>.k-num-wrap{width:66px;flex:0 0 66px}
+ #fillPopover .cp-channels{grid-template-columns:68px minmax(0,1fr) 86px;gap:5px}
+ #fillPopover .cp-channels select,#fillPopover .cp-channels input{padding:6px 6px}
+ #fillPopover .cp-opacity{gap:4px;justify-content:flex-end}
+ #fillPopover .cp-opacity>.k-num-wrap{width:68px;flex:0 0 68px}
 }
 
 #desktopExportTrigger,#desktopSaveSlot{display:none}
@@ -408,7 +408,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  .desktop-font-family-row{align-items:end}
  .desktop-font-family-row .font-control-label{display:none}
  .desktop-font-family-row .font-family-trigger{height:34px;background:var(--d4-surface-2);border:0;border-radius:8px}
- .desktop-font-metrics{gap:6px;align-items:start}
+ .desktop-font-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:start}
+ .desktop-font-metrics>:has(.line-height-control),.desktop-font-metrics>:has([data-key="lineHeight"]){grid-column:1/-1;order:3}
  .desktop-font-metrics label{font-size:10px}
  .desktop-font-metrics input{padding-left:6px;padding-right:6px}
  .desktop-font-metrics .line-height-control{min-width:0}

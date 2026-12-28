@@ -1,0 +1,886 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>КАРТОЧНАЯ · DESIGN-4M-R1</title>
+<style>
+:root{color-scheme:light dark;--ground:#e9ebf1;--panel:white;--ink:#21232e;--sub:#5b6071;--line:#e6e8ee;--active:#664dd2}
+@media(prefers-color-scheme:dark){:root{--ground:#15161d;--panel:#22232b;--ink:#f4f4fa;--sub:#b8bdcc;--line:#393b46;--active:#b7a4fa}}
+*{box-sizing:border-box}body{margin:0;background:var(--ground);color:var(--ink);font:500 14px/1.45 system-ui,sans-serif}
+header,main{max-width:1280px;margin:auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center}h1{font-size:20px;margin:0 auto 0 0}
+a{color:var(--active)}button,select{font:inherit;border:0;border-radius:8px;min-height:44px;background:var(--panel);color:inherit;padding:0 12px;cursor:pointer}
+nav{display:flex;flex-wrap:wrap;gap:6px;max-width:1248px;margin:auto;padding:0 16px}
+button[aria-pressed=true]{color:var(--active);box-shadow:inset 0 0 0 1px var(--active)}
+section{display:flex;align-items:center;gap:8px;padding:12px 0}
+section select{flex:1;min-width:0}figure{margin:0;min-width:0}
+figcaption{color:var(--sub);padding:8px;font-size:13px;font-weight:600}
+#frames{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+#frames.single{display:block;max-width:430px;margin:auto}#frames.desktop{display:block}
+#frames a{display:block;background:var(--panel);border-radius:14px;overflow:hidden}
+img{display:block;width:100%;height:auto}#frames img{max-width:100%;height:auto}
+aside{padding:16px 0;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+aside a{display:block;max-width:340px}
+@media(max-width:700px){#frames{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px}#frames figure{flex:0 0 90%;scroll-snap-align:start}header{gap:8px}nav{overflow-x:auto;flex-wrap:nowrap}nav button{white-space:nowrap}}
+</style>
+<header><h1>КАРТОЧНАЯ · DESIGN-4M-R1</h1><a href="mobile.html">Открыть редактор</a><a href="SURFACES.md">Покрытие</a><a href="TOKENS-4A.md">Токены</a></header>
+<nav aria-label="Разделы"></nav>
+<main>
+<section><button id="prev" aria-label="Предыдущий кадр">←</button><select aria-label="Сценарий"></select><button id="next" aria-label="Следующий кадр">→</button></section>
+<div id="frames"></div>
+<aside id="reference"></aside>
+</main>
+<script>
+const groups = [
+ [
+  "Редактор",
+  [
+   [
+    "canvas",
+    "Холст",
+    "all"
+   ],
+   [
+    "tabs",
+    "Открытые документы",
+    "all"
+   ],
+   [
+    "tabs-1",
+    "Одна вкладка",
+    "r1"
+   ],
+   [
+    "tabs-5",
+    "Пять вкладок",
+    "r1"
+   ],
+   [
+    "tabs-20",
+    "Двадцать вкладок",
+    "r1"
+   ],
+   [
+    "picker",
+    "Выбор проекта",
+    "r1"
+   ],
+   [
+    "series",
+    "Серия холстов",
+    "r1"
+   ],
+   [
+    "create",
+    "Добавить холст",
+    "all"
+   ],
+   [
+    "from-template",
+    "Из шаблона",
+    "r1"
+   ],
+   [
+    "shapes",
+    "Фигуры",
+    "all"
+   ],
+   [
+    "svg-import",
+    "Импорт SVG",
+    "r1"
+   ],
+   [
+    "shapes-empty",
+    "Пустой поиск",
+    "r1"
+   ],
+   [
+    "selection",
+    "Выделение",
+    "all"
+   ],
+   [
+    "modes",
+    "Режимы выделения",
+    "all"
+   ],
+   [
+    "magic",
+    "Волшебная палочка",
+    "all"
+   ],
+   [
+    "history",
+    "История",
+    "all"
+   ]
+  ]
+ ],
+ [
+  "Слои и свойства",
+  [
+   [
+    "layers",
+    "Слои",
+    "all"
+   ],
+   [
+    "expanded",
+    "Расширенная панель",
+    "r1"
+   ],
+   [
+    "nested",
+    "Вложенность · 109 строк",
+    "r1"
+   ],
+   [
+    "multi",
+    "Множественный выбор",
+    "r1"
+   ],
+   [
+    "layer-menu",
+    "Действия со слоем",
+    "all"
+   ],
+   [
+    "assets",
+    "Пустая папка",
+    "all"
+   ],
+   [
+    "filled",
+    "Ресурсы проекта",
+    "all"
+   ],
+   [
+    "folder",
+    "Вложенная папка",
+    "all"
+   ],
+   [
+    "insert-resource",
+    "Вставка изображения",
+    "r1"
+   ],
+   [
+    "export",
+    "Экспорт холста",
+    "all"
+   ],
+   [
+    "release",
+    "Выпуск карточки",
+    "all"
+   ],
+   [
+    "more",
+    "Ещё · фото",
+    "all"
+   ],
+   [
+    "more-end",
+    "Ещё · нижняя часть",
+    "all"
+   ],
+   [
+    "blend",
+    "Режимы наложения",
+    "r1"
+   ],
+   [
+    "more-text",
+    "Ещё · текст",
+    "all"
+   ],
+   [
+    "more-shape",
+    "Ещё · фигура",
+    "r1"
+   ],
+   [
+    "more-group",
+    "Ещё · группа",
+    "r1"
+   ],
+   [
+    "more-locked",
+    "Ещё · блокировка",
+    "r1"
+   ],
+   [
+    "more-multi",
+    "Ещё · несколько слоёв",
+    "r1"
+   ],
+   [
+    "image-modes",
+    "Заполнение изображения",
+    "all"
+   ],
+   [
+    "crop",
+    "Кадрирование",
+    "all"
+   ],
+   [
+    "vector-crop",
+    "Вектор с фото",
+    "r1"
+   ]
+  ]
+ ],
+ [
+  "Текст",
+  [
+   [
+    "text",
+    "Текстовый слой",
+    "all"
+   ],
+   [
+    "classic",
+    "Классический редактор",
+    "all"
+   ],
+   [
+    "classic-short",
+    "Классический · 490 px",
+    "all"
+   ],
+   [
+    "rich",
+    "Форматированный текст",
+    "all"
+   ],
+   [
+    "rich-menu",
+    "Меню редактора",
+    "all"
+   ],
+   [
+    "keyboard",
+    "Форматированный · 490 px",
+    "all"
+   ],
+   [
+    "text-layers",
+    "Выбор слоя",
+    "all"
+   ],
+   [
+    "clipboard",
+    "Буфер обмена",
+    "all"
+   ],
+   [
+    "rich-format",
+    "Форматирование фрагмента",
+    "r1"
+   ],
+   [
+    "format",
+    "Формат",
+    "all"
+   ],
+   [
+    "color",
+    "Цвет",
+    "all"
+   ],
+   [
+    "spacing",
+    "Интервалы",
+    "all"
+   ],
+   [
+    "geometry",
+    "Геометрия",
+    "all"
+   ],
+   [
+    "position",
+    "Расположение",
+    "all"
+   ],
+   [
+    "effects",
+    "Эффекты",
+    "all"
+   ],
+   [
+    "rich-font",
+    "Шрифт",
+    "all"
+   ],
+   [
+    "rich-size",
+    "Размер",
+    "all"
+   ],
+   [
+    "rich-color",
+    "Цвет текста",
+    "all"
+   ],
+   [
+    "rich-spacing",
+    "Интервалы текста",
+    "all"
+   ],
+   [
+    "rich-stroke",
+    "Обводка",
+    "all"
+   ],
+   [
+    "rich-opacity",
+    "Прозрачность",
+    "all"
+   ],
+   [
+    "rich-effects",
+    "Эффекты текста",
+    "all"
+   ]
+  ]
+ ],
+ [
+  "Главная",
+  [
+   [
+    "projects",
+    "Все проекты",
+    "r1"
+   ],
+   [
+    "projects-many",
+    "22 проекта",
+    "r1"
+   ],
+   [
+    "project-inside",
+    "Внутри проекта",
+    "r1"
+   ],
+   [
+    "home",
+    "Шаблоны · сетка",
+    "all"
+   ],
+   [
+    "list",
+    "Шаблоны · список",
+    "r1"
+   ],
+   [
+    "templates",
+    "20 шаблонов",
+    "r1"
+   ],
+   [
+    "new-project",
+    "Новый проект",
+    "r1"
+   ],
+   [
+    "empty-project",
+    "Пустой раздел карточек",
+    "r1"
+   ],
+   [
+    "cards",
+    "Карточки · пусто",
+    "r1"
+   ],
+   [
+    "card-saved",
+    "Карточки · заполнено",
+    "r1"
+   ],
+   [
+    "resources",
+    "Ресурсы на Главной",
+    "all"
+   ],
+   [
+    "fonts",
+    "Шрифты",
+    "all"
+   ],
+   [
+    "fonts-empty",
+    "Поиск шрифтов",
+    "all"
+   ],
+   [
+    "transfer",
+    "Экспорт и импорт",
+    "all"
+   ],
+   [
+    "transfer-doc",
+    "Выбранный документ",
+    "all"
+   ],
+   [
+    "backups",
+    "Резервные копии",
+    "all"
+   ],
+   [
+    "backup-create",
+    "Создание ZIP",
+    "all"
+   ],
+   [
+    "backup-restore",
+    "Восстановление",
+    "all"
+   ],
+   [
+    "backup-preflight",
+    "Подготовка копии",
+    "all"
+   ],
+   [
+    "settings",
+    "Настройки",
+    "all"
+   ],
+   [
+    "settings-end",
+    "Настройки · нижняя часть",
+    "all"
+   ]
+  ]
+ ],
+ [
+  "Каталог фигур",
+  [
+   [
+    "group-0",
+    "Группа 1",
+    "r1"
+   ],
+   [
+    "group-1",
+    "Группа 2",
+    "r1"
+   ],
+   [
+    "group-2",
+    "Группа 3",
+    "r1"
+   ],
+   [
+    "group-3",
+    "Группа 4",
+    "r1"
+   ],
+   [
+    "group-4",
+    "Группа 5",
+    "r1"
+   ],
+   [
+    "group-5",
+    "Группа 6",
+    "r1"
+   ],
+   [
+    "group-6",
+    "Группа 7",
+    "r1"
+   ],
+   [
+    "group-7",
+    "Группа 8",
+    "r1"
+   ],
+   [
+    "group-8",
+    "Группа 9",
+    "r1"
+   ],
+   [
+    "group-9",
+    "Группа 10",
+    "r1"
+   ],
+   [
+    "group-10",
+    "Группа 11",
+    "r1"
+   ],
+   [
+    "group-11",
+    "Группа 12",
+    "r1"
+   ],
+   [
+    "group-12",
+    "Группа 13",
+    "r1"
+   ],
+   [
+    "group-13",
+    "Группа 14",
+    "r1"
+   ],
+   [
+    "group-14",
+    "Группа 15",
+    "r1"
+   ]
+  ]
+ ],
+ [
+  "Размеры экрана",
+  [
+   [
+    "320x640-home",
+    "320×640 · Главная",
+    "r1"
+   ],
+   [
+    "320x640-canvas",
+    "320×640 · Холст",
+    "r1"
+   ],
+   [
+    "320x640-create",
+    "320×640 · Создание",
+    "r1"
+   ],
+   [
+    "320x640-shapes",
+    "320×640 · Фигуры",
+    "r1"
+   ],
+   [
+    "320x640-layers",
+    "320×640 · Слои",
+    "r1"
+   ],
+   [
+    "320x640-release",
+    "320×640 · Выпуск",
+    "r1"
+   ],
+   [
+    "320x640-text",
+    "320×640 · Текст",
+    "r1"
+   ],
+   [
+    "360x800-home",
+    "360×800 · Главная",
+    "r1"
+   ],
+   [
+    "360x800-canvas",
+    "360×800 · Холст",
+    "r1"
+   ],
+   [
+    "360x800-create",
+    "360×800 · Создание",
+    "r1"
+   ],
+   [
+    "360x800-shapes",
+    "360×800 · Фигуры",
+    "r1"
+   ],
+   [
+    "360x800-layers",
+    "360×800 · Слои",
+    "r1"
+   ],
+   [
+    "360x800-release",
+    "360×800 · Выпуск",
+    "r1"
+   ],
+   [
+    "360x800-text",
+    "360×800 · Текст",
+    "r1"
+   ],
+   [
+    "390x844-home",
+    "390×844 · Главная",
+    "r1"
+   ],
+   [
+    "390x844-canvas",
+    "390×844 · Холст",
+    "r1"
+   ],
+   [
+    "390x844-create",
+    "390×844 · Создание",
+    "r1"
+   ],
+   [
+    "390x844-shapes",
+    "390×844 · Фигуры",
+    "r1"
+   ],
+   [
+    "390x844-layers",
+    "390×844 · Слои",
+    "r1"
+   ],
+   [
+    "390x844-release",
+    "390×844 · Выпуск",
+    "r1"
+   ],
+   [
+    "390x844-text",
+    "390×844 · Текст",
+    "r1"
+   ],
+   [
+    "393x873-home",
+    "393×873 · Главная",
+    "r1"
+   ],
+   [
+    "393x873-canvas",
+    "393×873 · Холст",
+    "r1"
+   ],
+   [
+    "393x873-create",
+    "393×873 · Создание",
+    "r1"
+   ],
+   [
+    "393x873-shapes",
+    "393×873 · Фигуры",
+    "r1"
+   ],
+   [
+    "393x873-layers",
+    "393×873 · Слои",
+    "r1"
+   ],
+   [
+    "393x873-release",
+    "393×873 · Выпуск",
+    "r1"
+   ],
+   [
+    "393x873-text",
+    "393×873 · Текст",
+    "r1"
+   ],
+   [
+    "412x915-home",
+    "412×915 · Главная",
+    "r1"
+   ],
+   [
+    "412x915-canvas",
+    "412×915 · Холст",
+    "r1"
+   ],
+   [
+    "412x915-create",
+    "412×915 · Создание",
+    "r1"
+   ],
+   [
+    "412x915-shapes",
+    "412×915 · Фигуры",
+    "r1"
+   ],
+   [
+    "412x915-layers",
+    "412×915 · Слои",
+    "r1"
+   ],
+   [
+    "412x915-release",
+    "412×915 · Выпуск",
+    "r1"
+   ],
+   [
+    "412x915-text",
+    "412×915 · Текст",
+    "r1"
+   ],
+   [
+    "430x932-home",
+    "430×932 · Главная",
+    "r1"
+   ],
+   [
+    "430x932-canvas",
+    "430×932 · Холст",
+    "r1"
+   ],
+   [
+    "430x932-create",
+    "430×932 · Создание",
+    "r1"
+   ],
+   [
+    "430x932-shapes",
+    "430×932 · Фигуры",
+    "r1"
+   ],
+   [
+    "430x932-layers",
+    "430×932 · Слои",
+    "r1"
+   ],
+   [
+    "430x932-release",
+    "430×932 · Выпуск",
+    "r1"
+   ],
+   [
+    "430x932-text",
+    "430×932 · Текст",
+    "r1"
+   ]
+  ]
+ ],
+ [
+  "DESIGN-4A",
+  [
+   [
+    "kit",
+    "Компоненты",
+    "4a"
+   ],
+   [
+    "editor",
+    "Редактор",
+    "4a"
+   ],
+   [
+    "projects",
+    "Проекты",
+    "4a"
+   ],
+   [
+    "inside",
+    "Внутри проекта",
+    "4a"
+   ],
+   [
+    "menu",
+    "Меню",
+    "4a"
+   ],
+   [
+    "nested",
+    "Вложенность",
+    "4a"
+   ],
+   [
+    "settings",
+    "Светлая тема",
+    "4a"
+   ],
+   [
+    "darkSettings",
+    "Тёмная тема",
+    "4a"
+   ],
+   [
+    "gradient",
+    "Градиент",
+    "4a"
+   ],
+   [
+    "type",
+    "Типографика",
+    "4a"
+   ],
+   [
+    "photo",
+    "Фото",
+    "4a"
+   ],
+   [
+    "vector",
+    "Вектор",
+    "4a"
+   ],
+   [
+    "resourceMenu",
+    "Ресурсы",
+    "4a"
+   ]
+  ]
+ ]
+];
+const desktop = {canvas:'editor',layers:'nested',more:'menu',home:'inside',projects:'projects',settings:'darkSettings',color:'gradient',rich:'type',format:'type',filled:'resourceMenu',resources:'resourceMenu',crop:'photo','vector-crop':'vector',create:'kit',geometry:'kit',export:'kit','layer-menu':'menu'};
+const nav=document.querySelector('nav'), select=document.querySelector('select'), frames=document.querySelector('#frames'), ref=document.querySelector('#reference');
+const all=groups.flatMap(([group,items])=>items.map(([id,title,mode])=>({id,title,mode,group})));
+let current=0;
+function show(index){
+  current=(index+all.length)%all.length;
+  const {id,title,mode,group}=all[current];
+  select.value=String(current);
+  for(const btn of nav.children)btn.setAttribute('aria-pressed',String(btn.textContent===group));
+  frames.replaceChildren();
+  frames.className=mode==='all'?'':mode==='4a'?'desktop':'single';
+  const names=mode==='all'?['main','d4m','r1']:[mode];
+  for(const version of names){
+    const figure=document.createElement('figure');
+    const caption=document.createElement('figcaption');
+    caption.textContent=({main:'Production · a45e694',d4m:'DESIGN-4M · c9e0a02',r1:'DESIGN-4M-R1','4a':'DESIGN-4A · cccb9c8'})[version];
+    const a=document.createElement('a');
+    a.href='shots/'+version+'-'+id+'.jpg';
+    a.target='_blank';
+    const img=new Image();
+    img.alt=caption.textContent+' · '+title;
+    img.src=a.href;
+    a.append(img);
+    figure.append(caption,a);
+    frames.append(figure);
+  }
+  frames.scrollLeft=0;
+  ref.replaceChildren();
+  if(mode!=='4a' && desktop[id]){
+    const link=document.createElement('a');
+    link.textContent='DESIGN-4A · соответствующий экран';
+    link.href='#4a-'+desktop[id];
+    ref.append(link);
+  }
+  const key=(mode==='4a'?'4a-':'')+id;
+  if(location.hash!=='#'+key) history.replaceState(null,'','#'+key);
+}
+for(const [group,items] of groups){
+  const btn=document.createElement('button');
+  btn.textContent=group;
+  btn.onclick=()=>show(all.findIndex(x=>x.group===group));
+  nav.append(btn);
+  const opt=document.createElement('optgroup');
+  opt.label=group;
+  for(const [id,title,mode] of items){
+    const option=document.createElement('option');
+    option.textContent=title;
+    option.value=String(all.findIndex(x=>x.id===id&&x.mode===mode));
+    opt.append(option);
+  }
+  select.append(opt);
+}
+select.onchange=()=>show(Number(select.value));
+document.querySelector('#prev').onclick=()=>show(current-1);
+document.querySelector('#next').onclick=()=>show(current+1);
+document.onkeydown=e=>{if(e.target!==select&&['ArrowLeft','ArrowRight'].includes(e.key))show(current+(e.key==='ArrowRight'?1:-1))};
+function fromHash(){show(Math.max(0,all.findIndex(x=>(x.mode==='4a'?'4a-':'')+x.id===location.hash.slice(1))))}
+window.addEventListener('hashchange',fromHash);
+fromHash();
+</script>
+</html>

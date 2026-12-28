@@ -1,0 +1,608 @@
+{
+  "viewports": [
+    {
+      "width": 320,
+      "height": 640,
+      "homeOverflow": false,
+      "editorOverflow": false,
+      "textOverflow": false,
+      "barH": 50,
+      "dbs": [
+        "design4m_lab_v1"
+      ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          34,
+          36
+        ],
+        [
+          "undoBtn",
+          34,
+          36
+        ],
+        [
+          "redoBtn",
+          34,
+          36
+        ],
+        [
+          "historyToggle",
+          34,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          38,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          34,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          34,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 230.390625,
+        "visible": true,
+        "minWidth": 44
+      },
+      "releaseIcon": 20,
+      "lsKeysCount": 2,
+      "pass": true
+    },
+    {
+      "width": 360,
+      "height": 800,
+      "homeOverflow": false,
+      "editorOverflow": false,
+      "textOverflow": false,
+      "barH": 50,
+      "dbs": [
+        "design4m_lab_v1"
+      ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          34,
+          36
+        ],
+        [
+          "undoBtn",
+          34,
+          36
+        ],
+        [
+          "redoBtn",
+          34,
+          36
+        ],
+        [
+          "historyToggle",
+          34,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          38,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          34,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          34,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 288,
+        "visible": true,
+        "minWidth": 51
+      },
+      "releaseIcon": 20,
+      "lsKeysCount": 2,
+      "pass": true
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "homeOverflow": false,
+      "editorOverflow": false,
+      "textOverflow": false,
+      "barH": 50,
+      "dbs": [
+        "design4m_lab_v1"
+      ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          36,
+          36
+        ],
+        [
+          "undoBtn",
+          36,
+          36
+        ],
+        [
+          "redoBtn",
+          36,
+          36
+        ],
+        [
+          "historyToggle",
+          36,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          42,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          36,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          36,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 301,
+        "visible": true,
+        "minWidth": 55
+      },
+      "releaseIcon": 20,
+      "lsKeysCount": 2,
+      "pass": true
+    },
+    {
+      "width": 393,
+      "height": 873,
+      "homeOverflow": false,
+      "editorOverflow": false,
+      "textOverflow": false,
+      "barH": 50,
+      "dbs": [
+        "design4m_lab_v1"
+      ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          36,
+          36
+        ],
+        [
+          "undoBtn",
+          36,
+          36
+        ],
+        [
+          "redoBtn",
+          36,
+          36
+        ],
+        [
+          "historyToggle",
+          36,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          42,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          36,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          36,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 301,
+        "visible": true,
+        "minWidth": 56
+      },
+      "releaseIcon": 20,
+      "lsKeysCount": 2,
+      "pass": true
+    },
+    {
+      "width": 412,
+      "height": 915,
+      "homeOverflow": false,
+      "editorOverflow": false,
+      "textOverflow": false,
+      "barH": 50,
+      "dbs": [
+        "design4m_lab_v1"
+      ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          36,
+          36
+        ],
+        [
+          "undoBtn",
+          36,
+          36
+        ],
+        [
+          "redoBtn",
+          36,
+          36
+        ],
+        [
+          "historyToggle",
+          36,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          42,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          36,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          36,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 301,
+        "visible": true,
+        "minWidth": 59
+      },
+      "releaseIcon": 20,
+      "lsKeysCount": 2,
+      "pass": true
+    },
+    {
+      "width": 430,
+      "height": 932,
+      "homeOverflow": false,
+      "editorOverflow": false,
+      "textOverflow": false,
+      "barH": 50,
+      "dbs": [
+        "design4m_lab_v1"
+      ],
+      "controls": [
+        [
+          "mobileSeriesToggle",
+          36,
+          36
+        ],
+        [
+          "undoBtn",
+          36,
+          36
+        ],
+        [
+          "redoBtn",
+          36,
+          36
+        ],
+        [
+          "historyToggle",
+          36,
+          36
+        ],
+        [
+          "zoomOutBtn",
+          34,
+          36
+        ],
+        [
+          "zoomLabel",
+          42,
+          36
+        ],
+        [
+          "zoomInBtn",
+          34,
+          36
+        ],
+        [
+          "fitBtn",
+          36,
+          36
+        ],
+        [
+          "toggleRulersBtn",
+          36,
+          36
+        ]
+      ],
+      "geometry": {
+        "height": 301,
+        "visible": true,
+        "minWidth": 61
+      },
+      "releaseIcon": 20,
+      "lsKeysCount": 2,
+      "pass": true
+    }
+  ],
+  "functional": {
+    "seriesAndReload": {
+      "before": 2,
+      "after": 2,
+      "pass": true
+    },
+    "inlineTextAndSkinToggle": {
+      "selState": [
+        true,
+        0,
+        4,
+        "backward"
+      ],
+      "pass": true
+    },
+    "undoRedo": {
+      "undoEnabled": true,
+      "redoEnabled": true,
+      "pass": true
+    },
+    "keyboardBarContract": {
+      "pass": true
+    },
+    "vectorPhotoC82": {
+      "hasCropBtn": true,
+      "hasReplaceBtn": true,
+      "cropOpened": true,
+      "replacement": true,
+      "cropPersisted": true,
+      "pass": true
+    }
+  },
+  "contrast": [
+    {
+      "theme": "light",
+      "accent": "indigo",
+      "inkOnSurface": 15.62,
+      "ink2OnSurface": 6.26,
+      "ink3OnSurface2": 5.68,
+      "ink3OnSurface3": 5.11,
+      "accentInkOnSurface": 5.9,
+      "fgOnAccent": 5.9,
+      "pass": true
+    },
+    {
+      "theme": "light",
+      "accent": "teal",
+      "inkOnSurface": 15.62,
+      "ink2OnSurface": 6.26,
+      "ink3OnSurface2": 5.68,
+      "ink3OnSurface3": 5.11,
+      "accentInkOnSurface": 6.22,
+      "fgOnAccent": 6.22,
+      "pass": true
+    },
+    {
+      "theme": "light",
+      "accent": "rose",
+      "inkOnSurface": 15.62,
+      "ink2OnSurface": 6.26,
+      "ink3OnSurface2": 5.68,
+      "ink3OnSurface3": 5.11,
+      "accentInkOnSurface": 5.73,
+      "fgOnAccent": 5.73,
+      "pass": true
+    },
+    {
+      "theme": "light",
+      "accent": "blue",
+      "inkOnSurface": 15.62,
+      "ink2OnSurface": 6.26,
+      "ink3OnSurface2": 5.68,
+      "ink3OnSurface3": 5.11,
+      "accentInkOnSurface": 6.31,
+      "fgOnAccent": 6.31,
+      "pass": true
+    },
+    {
+      "theme": "dark",
+      "accent": "indigo",
+      "inkOnSurface": 14.27,
+      "ink2OnSurface": 8.33,
+      "ink3OnSurface2": 6.78,
+      "ink3OnSurface3": 5.93,
+      "accentInkOnSurface": 7.14,
+      "fgOnAccent": 8.53,
+      "pass": true
+    },
+    {
+      "theme": "dark",
+      "accent": "teal",
+      "inkOnSurface": 14.27,
+      "ink2OnSurface": 8.33,
+      "ink3OnSurface2": 6.78,
+      "ink3OnSurface3": 5.93,
+      "accentInkOnSurface": 6.8,
+      "fgOnAccent": 8.12,
+      "pass": true
+    },
+    {
+      "theme": "dark",
+      "accent": "rose",
+      "inkOnSurface": 14.27,
+      "ink2OnSurface": 8.33,
+      "ink3OnSurface2": 6.78,
+      "ink3OnSurface3": 5.93,
+      "accentInkOnSurface": 7.11,
+      "fgOnAccent": 8.49,
+      "pass": true
+    },
+    {
+      "theme": "dark",
+      "accent": "blue",
+      "inkOnSurface": 14.27,
+      "ink2OnSurface": 8.33,
+      "ink3OnSurface2": 6.78,
+      "ink3OnSurface3": 5.93,
+      "accentInkOnSurface": 7.14,
+      "fgOnAccent": 8.53,
+      "pass": true
+    }
+  ],
+  "firefox": {
+    "available": true,
+    "overflow": false,
+    "barH": 50,
+    "errors": [],
+    "pass": true
+  },
+  "errors": [],
+  "scenarios": {
+    "layers": {
+      "pass": true,
+      "overlaps": 0,
+      "rows": 109
+    },
+    "shapes": {
+      "pass": true,
+      "groups": 15,
+      "total": 130,
+      "svgImported": true
+    },
+    "rich": {
+      "pass": true,
+      "textRuns": 1,
+      "composition": "synthetic"
+    },
+    "documents": {
+      "pass": true,
+      "opened": 20,
+      "afterClose": 19
+    },
+    "projects": {
+      "pass": true,
+      "count": 22,
+      "isolated": true
+    },
+    "more": {
+      "pass": true,
+      "group": true,
+      "locked": true,
+      "multi": true
+    },
+    "tools": {
+      "pass": true,
+      "crop": true,
+      "selection": true
+    },
+    "projectStates": {
+      "pass": true,
+      "card": true
+    },
+    "resources": {
+      "pass": true,
+      "insert": true
+    },
+    "richTools": {
+      "pass": true,
+      "tools": 7
+    },
+    "classic": {
+      "pass": true,
+      "editor": "classic"
+    },
+    "duplicate": {
+      "pass": true,
+      "slides": 2
+    }
+  },
+  "regression": {
+    "base": "a45e694daeb9fe32abec0a777d26ceebe76a5a4e",
+    "runner": "Chromium · Windows · R1_ROUTE=1",
+    "passed": 220,
+    "failed": 11,
+    "baselineReproduced": [
+      "inline-wysiwyg:86",
+      "inline-wysiwyg:992",
+      "mobile-rich-text-app:1942",
+      "mobile-rich-text-app:2187 ×2",
+      "mobile-rich-text-app:2836",
+      "mobile-text-routing:128 ×2"
+    ],
+    "changedUI": [
+      "mobile-document-tabs:17 ×2",
+      "mobile-text-m16-android:337"
+    ],
+    "notes": "Проверки сняты до заключительных правок панели выделения, размеров верхних кнопок, подписей заполнения и перехода к созданному проекту. Повторный запуск verify.cjs и адресные проверки scenarios.cjs выполнены после правок."
+  }
+}

@@ -16,7 +16,7 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
   const backButton = root.querySelector('[data-property-back]');
   let child = null;
   let owner = null, position = null, drag = null, frame = 0, scrollTop = 0;
-  let kind = 'typography', surfaceTitle = 'Типографика', surfaceTrigger = trigger;
+  let kind = 'typography', surfaceTitle = 'Типографика', surfaceBackLabel = 'Назад к типографике', surfaceTrigger = trigger;
 
   function place() {
     frame = 0;
@@ -81,6 +81,7 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
     opener?.setAttribute('aria-expanded', 'false');
     kind = 'typography';
     surfaceTitle = 'Типографика';
+    surfaceBackLabel = 'Назад к типографике';
     surfaceTrigger = trigger;
     if (restoreFocus && opener?.isConnected && !opener.disabled) opener.focus({ preventScroll: true });
   }
@@ -98,6 +99,7 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
     if (owner) close();
     kind = options.kind || 'typography';
     surfaceTitle = options.title || 'Типографика';
+    surfaceBackLabel = options.backLabel || (kind === 'typography' ? 'Назад к типографике' : 'Назад');
     surfaceTrigger = options.trigger || trigger;
     owner = target;
     scrollTop = inspector.scrollTop;
@@ -149,7 +151,7 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
     body.hidden = true;
     childSlot.hidden = false;
     label.textContent = name;
-    backButton.title = 'Назад к ' + surfaceTitle.toLowerCase();
+    backButton.title = surfaceBackLabel;
     backButton.setAttribute('aria-label', backButton.title);
     schedulePlacement();
   }

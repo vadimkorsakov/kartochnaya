@@ -878,8 +878,10 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 @media (not ((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape)))))) {
   #inspector .ins-stroke-section{position:relative}
   #inspector .ins-stroke-section>.ins-section-head{padding-right:68px}
-  #inspector .ins-stroke-empty>.ins-section-head{display:flex;align-items:center;justify-content:space-between;height:38px;padding:0 12px 0 16px;font-size:13px;font-weight:600;color:var(--d4-ink)}
-  #inspector .ins-stroke-empty>.ins-section-head .ins-command{margin:0}
+  #inspector .ins-stroke-empty>.ins-section-body,
+  #inspector .ins-fx-empty>.ins-section-body{display:none}
+  #inspector .ins-stroke-empty>.ins-section-head{padding-right:48px}
+  #inspector .ins-fx-empty>.ins-section-head{padding-right:48px}
   #inspector .ins-stroke-section>.ins-section-actions{position:absolute;top:3px;right:12px;display:flex;align-items:center;gap:2px}
   #inspector .desktop-stroke-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center}
   #inspector .desktop-stroke-row .fill-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -919,4 +921,56 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
   .desktop-stroke-advanced{display:grid;gap:12px}
   .desktop-stroke-advanced .fill-row{width:100%}
   .desktop-stroke-advanced .fill-label{flex:1;text-align:left;font-size:12.5px}
+
+  /* Desktop Effects section & popovers (Checkpoint E) */
+  #inspector .ins-fx-section{position:relative}
+  #inspector .ins-fx-section>.ins-section-head{padding-right:48px}
+  #inspector .ins-fx-section .ins-section-arrow{margin-left:8px;margin-right:auto}
+  #inspector .ins-fx-section>.ins-section-actions{position:absolute;top:3px;right:12px;display:flex;align-items:center;gap:2px}
+  #inspector .ins-fx-section .fx-list{display:grid;gap:4px;min-width:0}
+  #inspector .ins-fx-section .fx-card{border:0;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);overflow:hidden}
+  #inspector .ins-fx-section .fx-card-head{height:36px;gap:2px;padding:0 4px}
+  #inspector .ins-fx-section .fx-card-head button{width:28px;height:28px;padding:0;border-radius:var(--d4-r-sm);display:inline-flex;align-items:center;justify-content:center;color:var(--d4-ink-2)}
+  #inspector .ins-fx-section .fx-card-head button .ds-symbol{font-size:17px}
+  #inspector .ins-fx-section .fx-card-head button.on{color:var(--d4-accent-ink)}
+  #inspector .ins-fx-section .fx-card-head button.fx-name{display:block;flex:1;min-width:0;width:auto;padding:0 6px;color:var(--d4-ink);font-size:12.5px;font-weight:500;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #inspector .ins-fx-section .fx-card-head button:hover,
+  #inspector .ins-fx-section .fx-card-head button[aria-expanded=true]{background:var(--d4-hover);color:var(--d4-ink)}
+  #inspector .ins-fx-section .fx-card-head button.fx-name[aria-expanded=true]{background:var(--d4-accent-soft);color:var(--d4-accent-ink)}
+  #inspector .ins-fx-section .fx-card.fx-disabled{opacity:.52}
+  #inspector .fx-selection-note{border:0;border-radius:var(--ds-radius-control);background:var(--d4-accent-soft);color:var(--d4-accent-ink);padding:8px 10px;font-size:11.5px;line-height:1.4}
+  #inspector .fx-add{border:0;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);color:var(--d4-ink);font-weight:550;height:34px;padding:0 10px;display:flex;align-items:center;gap:6px}
+  #inspector .fx-add:hover{background:var(--d4-hover)}
+
+  #fxChooser,#fxMenu{
+    border:1px solid var(--d4-border);border-radius:var(--d4-r-lg);
+    background:var(--d4-surface);color:var(--d4-ink);
+    box-shadow:var(--d4-shadow-pop);font-family:var(--ds-font);padding:6px;gap:2px;
+  }
+  #fxChooser{width:280px}
+  #fxChooser .fx-choice{height:34px;padding:0 10px;border-radius:var(--ds-radius-control);font-size:12.5px;font-weight:500;gap:10px}
+  #fxChooser .fx-choice:hover,#fxChooser .fx-choice:focus-visible{background:var(--d4-hover);outline:none}
+  #fxChooser .fx-choice:focus-visible{outline:2px solid var(--d4-accent);outline-offset:-2px}
+  #fxChooser .tf43-preview{width:28px;height:28px;flex:0 0 28px;font-size:19px}
+  #fxMenu{width:224px}
+  #fxMenu button{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border-radius:var(--ds-radius-control);font-size:12.5px;font-weight:500}
+  #fxMenu button .ds-symbol{font-size:18px;color:var(--d4-ink-2);flex:none}
+  #fxMenu button:hover:not(:disabled){background:var(--d4-hover)}
+  #fxMenu button:focus-visible{outline:2px solid var(--d4-accent);outline-offset:-2px}
+
+  #fxPopover{
+    width:322px;border:1px solid var(--d4-border);border-radius:var(--d4-r-xl);
+    background:var(--d4-surface);color:var(--d4-ink);
+    box-shadow:var(--d4-shadow-pop);font-family:var(--ds-font);
+  }
+  #fxPopover .fx-popover-head{padding:12px 12px 12px 16px;border-bottom:1px solid var(--d4-border);font-size:15px;font-weight:650;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  #fxPopover .fx-popover-head strong{font-size:15px;font-weight:650}
+  #fxPopover .fx-popover-head button{width:30px;height:30px;padding:0;border:0;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);color:var(--d4-ink);display:inline-flex;align-items:center;justify-content:center}
+  #fxPopover .fx-popover-head button .ds-symbol{font-size:18px}
+  #fxPopover .fx-popover-head button:hover{background:var(--d4-hover)}
+  #fxPopover .fx-details{border-top:0;padding:12px;display:grid;gap:10px}
+  #fxPopover .fx-helper{font-size:11px!important;line-height:1.45!important;color:var(--d4-ink-2)!important;margin:2px 0 0!important}
+  #fxPopover .tf43-color{display:grid;grid-template-columns:minmax(0,1fr) 36px 92px;align-items:center;gap:6px;margin:0;color:var(--d4-ink-2);font-size:12px;font-weight:500}
+  #fxPopover .tf43-color input[type=text]{height:32px;border:0;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);color:var(--d4-ink);padding:0 8px;font-family:var(--ds-font);font-variant-numeric:tabular-nums;font-size:12px}
+  #fxPopover .fx-details [data-unified-color]{height:32px;min-height:32px;border-radius:var(--d4-r-sm)!important;border:1px solid rgba(15,20,35,.15)!important}
 }

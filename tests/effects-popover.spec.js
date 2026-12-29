@@ -323,7 +323,8 @@ test('effect color uses right fallback and the least overlap when neither side f
   await open(page); await openEffectColor(page);
   // Move the actual parent without moving its color button independently.
   await popover(page).evaluate(p => p.style.left='30px');
-  await expect.poll(async () => (await colorPicker(page).boundingBox())?.x).toBe(380);
+  const parentBox = await popover(page).boundingBox();
+  await expect.poll(async () => (await colorPicker(page).boundingBox())?.x).toBe(Math.round(parentBox.x + parentBox.width + 10));
   await colorGeometry(page, 'right');
   await page.setViewportSize({ width: 800, height: 900 });
   const {color,effect} = await colorGeometry(page);

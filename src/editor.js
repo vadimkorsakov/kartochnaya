@@ -552,7 +552,8 @@ function desktopStrokeControls(e){
 function desktopStrokeSection(e){
  if(mobileV36Small())return propertySection('Обводка',e?.type==='text'?textStrokeControls(e):`${fillRow('Цвет обводки','stroke',e.stroke)}<div class="cols2">${numField('Толщина, px','strokeWidth',e.strokeWidth||0,{min:0,max:500})}${selectField('Вид','strokeStyle',e.strokeStyle||'solid',[['solid','Сплошная'],['dashed','Пунктирная'],['dotted','Точечная']])}</div>`,'stroke');
  if(!desktopHasStroke(e)){
-  return `<section class="ins-section ins-stroke-section ins-stroke-empty"><div class="ins-section-head"><strong>Обводка</strong><button type="button" class="ins-command" data-stroke-add aria-label="Добавить обводку" title="Добавить обводку">${inspectorSymbol('e145')}</button></div></section>`;
+  const expanded=!collapsedInspectorSections.has('Обводка');
+  return `<section class="ins-section ins-stroke-section ins-stroke-empty${expanded?'':' ins-section-collapsed'}"><button type="button" class="ins-section-head ins-section-toggle" data-ins-section="Обводка" aria-expanded="${expanded}"><strong>Обводка</strong><span class="ins-section-arrow" aria-hidden="true"></span></button><div class="ins-section-actions"><button type="button" class="ins-command" data-stroke-add aria-label="Добавить обводку" title="Добавить обводку">${inspectorSymbol('e145')}</button></div><div class="ins-section-body"${expanded?'':' hidden'}></div></section>`;
  }
  const expanded=!collapsedInspectorSections.has('Обводка');
  return `<section class="ins-section ins-stroke-section${expanded?'':' ins-section-collapsed'}"><button type="button" class="ins-section-head ins-section-toggle" data-ins-section="Обводка" aria-expanded="${expanded}"><strong>Обводка</strong><span class="ins-section-arrow" aria-hidden="true"></span></button><div class="ins-section-actions">${!app.editingId?`<button type="button" class="ins-command" data-stroke-remove aria-label="Убрать обводку" title="Убрать обводку">${inspectorSymbol('e15b')}</button>`:''}<button type="button" class="ins-command" data-ins-command="stroke" aria-label="Расширенные параметры обводки" title="Расширенные параметры обводки" aria-expanded="false" aria-controls="desktopPropertySurface">${inspectorSymbol('e429')}</button></div><div class="ins-section-body"${expanded?'':' hidden'}>${desktopStrokeControls(e)}</div></section>`;
@@ -1874,7 +1875,7 @@ function openDesktopStroke(pointer=false){
  if(!owner||modalOpen()||app.wysiwyg&&!app.wysiwyg.clean())return;
  rememberInlineCaret();
  if(!$('#fillPopover').classList.contains('hidden'))closeFillPopover();
- desktopPropertySurface.open(owner,desktopFillMode(),desktopAdvancedStroke(owner.layers[0]),pointer&&!app.editingId,{kind:'stroke',title:'Обводка',trigger:strokeSurfaceTrigger});
+ desktopPropertySurface.open(owner,desktopFillMode(),desktopAdvancedStroke(owner.layers[0]),pointer&&!app.editingId,{kind:'stroke',title:'Обводка',backLabel:'Назад к обводке',trigger:strokeSurfaceTrigger});
  syncSliderFills(propertySurfaceNode);
 }
 window.addEventListener('keydown',ev=>{
@@ -1967,7 +1968,7 @@ function refreshInspector(){
  if(!d){if(root)root.innerHTML='';return}
  if(es.length>1){
   const allText=es.every(x=>x.type==='text'),common=es[0],opts=fontFamilies().map(f=>[f,f]);
-  root.innerHTML=`<div class="ins-object-title">${uiIcon('layers')} ${isOneGroup()?'Группа':`Выбрано ${es.length} слоя`}</div>${propertySection('Выравнивание',alignBar(),'align')}${allText?(mobileV36Small()?propertySection('Типографика',`${fontSelectControl(common)}<div class="cols2">${fontVariantField(common)}${fontSizeField(common,'Размер')}</div><div class="cols2">${lineHeightField(common)}${letterSpacingField(common)}</div>${textDecorationControls()+alignBar('text')}`,'font'):desktopTypographySection(common))+inspectorFillSection('Заливка текста',common,common.fill)+desktopStrokeSection(common):''}${propertySection('Эффекты',fxInspectorContent(common),'settings')}${mobileV36Small()?propertySection('Действия',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="group">${uiIcon('layers')} ${isOneGroup()?'Разгруппировать':'Сгруппировать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'more'):''}`;finishDesktopInspector(root,es,e,d);return;
+  root.innerHTML=`<div class="ins-object-title">${uiIcon('layers')} ${isOneGroup()?'Группа':`Выбрано ${es.length} слоя`}</div>${propertySection('Выравнивание',alignBar(),'align')}${allText?(mobileV36Small()?propertySection('Типографика',`${fontSelectControl(common)}<div class="cols2">${fontVariantField(common)}${fontSizeField(common,'Размер')}</div><div class="cols2">${lineHeightField(common)}${letterSpacingField(common)}</div>${textDecorationControls()+alignBar('text')}`,'font'):desktopTypographySection(common))+inspectorFillSection('Заливка текста',common,common.fill)+desktopStrokeSection(common):''}${desktopFxSection(common)}${mobileV36Small()?propertySection('Действия',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="group">${uiIcon('layers')} ${isOneGroup()?'Разгруппировать':'Сгруппировать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'more'):''}`;finishDesktopInspector(root,es,e,d);return;
  }
  if(!e){root.innerHTML=`<div class="ins-object-title">${uiIcon('settings')} Холст</div>${propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label><div class="cols2">${numField('Ширина','_docWidth',d.width,{min:100,max:5000})}${numField('Высота','_docHeight',d.height,{min:100,max:5000})}</div>`,'position')}${propertySection('Фон',fillRow('Фон холста','_docBackground',d.background),'fill')}${app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):''}${cardReleaseSection(d)}`;finishDesktopInspector(root,es,e,d);return}
  const fontOpts=fontFamilies().map(n=>[n,n]);
@@ -1987,7 +1988,7 @@ function refreshInspector(){
  if(mobileV36Small()&&e.type==='text'&&e.textMode==='path')s+=propertySection('Текст по кривой',desktopTextPathFields(e),'align');
  s+=desktopStrokeSection(e);
  if(e.fillType==='image'&&e.type!=='text')s+=propertySection('Кадрирование',`${sliderField('Масштаб','cropZoom',e.cropZoom,.02,20,.01)}<div class="cols2">${numField('Смещение X %','cropX',e.cropX)}${numField('Смещение Y %','cropY',e.cropY)}</div>${numField('Поворот фото','cropRotation',e.cropRotation)}`,'crop');
-  s+=propertySection('Эффекты',fxInspectorContent(e),'settings');
+  s+=desktopFxSection(e);
   if(mobileV36Small())s+=propertySection('Слой',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="lock">${uiIcon(e.locked?'lock':'unlock')} ${e.locked?'Разблокировать':'Заблокировать'}</button><button class="linebtn" data-action="visibility">${uiIcon(e.visible?'eye':'eyeOff')} ${e.visible?'Скрыть':'Показать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'layers');
  root.innerHTML=s;
  finishDesktopInspector(root,es,e,d);
@@ -2838,6 +2839,24 @@ function textFxDefaults(type){
 const fxCanvas=(d)=>{const c=document.createElement('canvas');c.width=d.width;c.height=d.height;return c};
 function fxDefault(type){if(TEXT_FX_IDS.has(type))return textFxDefaults(type);return {id:uid(),type,enabled:true,radius:type==='backgroundBlur'?25:type==='layerBlur'?24:type==='gaussianBlur'?32:12, x:5,y:6,spread:0,color:'#000000',opacity:38,size:1,...(type==='pixelate'?{blockSize:32}:{}),density:85,amount:type==='texture'?65:38,frost:55,depth:55,light:65,refraction:55,dispersion:18,surfaceOpacity:type==='glass'?18:30,seed:Math.floor(Math.random()*99999),maskSrc:null}}
 function fxTarget(){return active()||picked()[0]||null}
+function desktopFxSection(e){
+ if(mobileV36Small())return propertySection('Эффекты',fxInspectorContent(e),'settings');
+ if(regionEffectsRequest()||(!e&&app.pixelSelection))return propertySection('Эффекты',fxInspectorContent(e),'settings');
+ if(!e)return '';
+ const items=e.effects||[];
+ const addBtn=`<button type="button" class="ins-command" data-fx-show="true" aria-label="Добавить эффект" title="Добавить эффект" aria-expanded="false" aria-controls="fxChooser" aria-haspopup="dialog">${inspectorSymbol('e145')}</button>`;
+ if(!items.length&&!app.pixelSelection){
+  const expanded=!collapsedInspectorSections.has('Эффекты');
+  return `<section class="ins-section ins-fx-section ins-fx-empty${expanded?'':' ins-section-collapsed'}"><button type="button" class="ins-section-head ins-section-toggle" data-ins-section="Эффекты" aria-expanded="${expanded}"><strong>Эффекты</strong><span class="ins-section-arrow" aria-hidden="true"></span></button><div class="ins-section-actions">${addBtn}</div><div class="ins-section-body"${expanded?'':' hidden'}></div></section>`;
+ }
+ const expanded=!collapsedInspectorSections.has('Эффекты');
+ const rows=items.map(f=>{
+  const key=html(f.id),name=html(FX_TYPES[f.type]||'Эффект'),on=f.enabled!==false;
+  return `<div class="fx-card ${on?'':'fx-disabled'}" data-fx-row="${key}"><div class="fx-card-head"><button type="button" title="Показать/скрыть эффект" aria-label="Видимость: ${name}" aria-pressed="${on}" data-fx-toggle="${key}" class="${on?'on':''}">${inspectorSymbol(on?'e8f4':'e8f5')}</button><button type="button" class="fx-name" data-fx-open="${key}" aria-expanded="false" aria-controls="fxPopover">${name}</button><button type="button" title="Удалить эффект" aria-label="Удалить: ${name}" data-fx-remove="${key}">${inspectorSymbol('e92e')}</button><button type="button" title="Действия с эффектом" aria-label="Действия: ${name}" data-fx-menu="${key}" aria-haspopup="menu" aria-expanded="false" aria-controls="fxMenu">${inspectorSymbol('e5d3')}</button></div></div>`;
+ }).join('');
+ const note=app.pixelSelection?'<div class="fx-selection-note">Новый эффект применится только внутри текущего выделения.</div>':'';
+ return `<section class="ins-section ins-fx-section${expanded?'':' ins-section-collapsed'}"><button type="button" class="ins-section-head ins-section-toggle" data-ins-section="Эффекты" aria-expanded="${expanded}"><strong>Эффекты</strong><span class="ins-section-arrow" aria-hidden="true"></span></button><div class="ins-section-actions">${addBtn}</div><div class="ins-section-body"${expanded?'':' hidden'}>${note}<div class="fx-list">${rows}</div></div></section>`;
+}
 function fxInspectorContent(e){if(regionEffectsRequest())e=null;if(!e&&app.pixelSelection)return `<div class="fx-selection-note">Эффект создаст отдельный корректируемый слой поверх композиции и будет ограничен выделенной областью.</div><button type="button" class="fx-add" data-fx-show="true" aria-expanded="false" aria-controls="fxChooser" aria-haspopup="dialog" data-fx-region="true">${uiIcon('plus')} Добавить эффект к области</button>`;
  if(!e)return '<div class="ins-caption">Выбери слой или выдели область на холсте, чтобы добавить эффект.</div>';
  const items=e.effects||[];
@@ -2897,8 +2916,8 @@ function fxOpenPopover(id,toggle=true){
  fxClosePopover();const state=fxSurfaceState(id),f=fxSurfaceEffect(state);if(!f||mobileV36Small())return;
  const section=$('#inspector [data-ins-section="Эффекты"]');if(section?.getAttribute('aria-expanded')==='false')section.click();
  fxPopoverState=state;const p=$('#fxPopover');
- p.innerHTML=`<div class="fx-popover-head"><strong id="fxPopoverTitle">${html(FX_TYPES[f.type]||'Эффект')}</strong><button type="button" data-fx-close aria-label="Закрыть настройки эффекта">×</button></div><div class="fx-details">${fxControls(f)}</div>`;
- p.classList.remove('hidden');fxSurfaceRow(state)?.scrollIntoView({block:'nearest'});fxSyncSurfaces();
+ p.innerHTML=`<div class="fx-popover-head"><strong id="fxPopoverTitle">${html(FX_TYPES[f.type]||'Эффект')}</strong><button type="button" data-fx-close aria-label="Закрыть настройки эффекта">${inspectorSymbol('e5cd')}</button></div><div class="fx-details">${fxControls(f)}</div>`;
+ p.classList.remove('hidden');syncSliderFills(p);fxSurfaceRow(state)?.scrollIntoView({block:'nearest'});fxSyncSurfaces();
  p.querySelector('[data-fx-close]')?.focus({preventScroll:true});
 }
 function fxOpenMenu(id){
@@ -2906,7 +2925,7 @@ function fxOpenMenu(id){
  if(fxMenuState?.effectId===id){fxCloseMenu();return}fxCloseMenu();
  const state=fxSurfaceState(id),list=fxTarget()?.effects||[],idx=list.findIndex(f=>f.id===id);if(idx<0)return;fxMenuState=state;
  const p=$('#fxMenu'),key=html(id);
- p.innerHTML=`<button type="button" role="menuitem" data-fx-move="${key}" data-dir="-1" ${idx===0?'disabled':''}>↑ Поднять эффект выше</button><button type="button" role="menuitem" data-fx-move="${key}" data-dir="1" ${idx===list.length-1?'disabled':''}>↓ Опустить эффект ниже</button>`;
+ p.innerHTML=`<button type="button" role="menuitem" data-fx-move="${key}" data-dir="-1" ${idx===0?'disabled':''}>${inspectorSymbol('e5d8')}<span>Поднять эффект выше</span></button><button type="button" role="menuitem" data-fx-move="${key}" data-dir="1" ${idx===list.length-1?'disabled':''}>${inspectorSymbol('e5db')}<span>Опустить эффект ниже</span></button>`;
  p.classList.remove('hidden');fxSyncSurfaces();p.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
 }
 new MutationObserver(()=>positionEffectColorPopover()).observe($('#fxPopover'),{attributes:true,attributeFilter:['style','class']});

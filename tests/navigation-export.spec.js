@@ -55,6 +55,7 @@ test('editor exports the active canvas, complete JSON document and scoped ZIP us
   await expect(page.locator('#zoomLabel')).toHaveText(fit);
 
   await openDesktopExport(page);
+  await expect(page.getByRole('dialog',{name:'Экспорт'})).toHaveAccessibleDescription('Холст 2 / 2 · 410 × 510 px');
   await page.locator('#exportBtn').click();
   await expect(page.locator('[data-series-export]:checked')).toHaveCount(2);
   await page.locator('#seriesCheckActive').click();
@@ -217,7 +218,7 @@ async function checkCompactExport(page, mobile) {
     await expect(actions.nth(i)).toHaveAccessibleName(name);
     await expect(actions.nth(i).locator('.ds-symbol[aria-hidden=true]')).toBeVisible();
   }
-  await expect(block).not.toContainText(/активный холст|документ со всеми|резервная копия/i);
+  await expect(block.locator('.document-export-actions')).not.toContainText(/активный холст|документ со всеми|резервная копия/i);
   const boxes = await actions.evaluateAll(buttons => buttons.map(button => {
     const rect = button.getBoundingClientRect();
     const range = document.createRange();

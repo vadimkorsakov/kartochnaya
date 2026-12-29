@@ -154,7 +154,7 @@ test('live index buttons preserve native backward selection, nominal size, histo
  expect(await selection(page)).toEqual({anchor:5,focus:4,row:0});
  await expect(indexButton(page,'super')).toHaveAttribute('aria-pressed','true');
  await press(page,'Home','Shift+End');
- await expect(page.locator('[data-baseline-shift-mixed]')).toHaveText('Mixed');
+ await expect(page.locator('[data-baseline-shift-mixed]')).toHaveText('Разные');
  for(const mode of ['normal','sub','super'])await expect(indexButton(page,mode)).toHaveAttribute('aria-pressed','false');
  const stage=await canvasPoint(page,610,440,width,height);await page.mouse.move(stage.x,stage.y);
  await evidence(info,'baseline-editor.png',await page.screenshot());
@@ -244,7 +244,7 @@ test('whole-layer mode clears only index overrides and normal overrides the inde
  const paint={underline:true,strikethrough:true,underlineDetails:{style:'dotted',opacity:83,thickness:3,offset:4,color:'#b01442'},strokeOpacity:100};
  await seed(page,{text:'H2O',textRuns:[{start:1,end:2,style:{...paint,baselineShift:'super'}}]});
  await edit(page);
- await expect(page.locator('[data-baseline-shift-mixed]')).toHaveText('Mixed');
+ await expect(page.locator('[data-baseline-shift-mixed]')).toHaveText('Разные');
  await choose(page,'sub');
  const layer=await model(page);expect(layer.baselineShift).toBe('sub');
  expect(layer.textRuns).toEqual([{start:1,end:2,style:paint}]);

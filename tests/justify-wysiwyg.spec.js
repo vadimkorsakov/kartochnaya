@@ -325,7 +325,7 @@ for(const [group,operations] of Object.entries(styleGroups))test(`justify full r
 
 for(const autoFontSize of [false,true])test(`justify range font size, cancellation and Mixed auto=${autoFontSize}`,async({page},info)=>{
  await seed(page,{text:'AVATAR   To WA more words',w:170,textAlign:'justify',autoFontSize,strokeWidth:1,textRuns:[{start:0,end:6,style:{fontFamily:'Georgia'}}]});await edit(page);
- const original=await model(page);await select(page,0,11);await expect(page.locator('#inspector [data-font-current]')).toHaveText('Mixed');
+ const original=await model(page);await select(page,0,11);await expect(page.locator('#inspector [data-font-current]')).toHaveText('Разные');
  await select(page,11,9);await rangeOperation(page,'fontSize',28);const changed=await model(page);
  expect(changed.autoFontSize).toBe(false);await expect(page.locator('#inspector [data-text-auto-font]')).not.toBeChecked();
  expect(effective(changed,9,'fontSize')*changed.fontSize/(changed.textRunsBaseFontSize||changed.fontSize)).toBeCloseTo(28,3);

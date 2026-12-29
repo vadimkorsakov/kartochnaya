@@ -1060,14 +1060,14 @@ test('font inspector shows effective range font and Mixed for heterogeneous laye
  await expect(page.locator('#inspector [data-font-current]')).toHaveText('Tahoma');
  await page.locator(surface).focus();
  await page.keyboard.press('Control+Enter');
- await expect(page.locator('#inspector [data-font-current]')).toHaveText('Mixed');
+ await expect(page.locator('#inspector [data-font-current]')).toHaveText('Разные');
  await edit(page);
  await selectRange(page,6,10);
  await expect(page.locator('#inspector [data-font-current]')).toHaveText('Georgia');
  await selectRange(page,0,5);
  await expect(page.locator('#inspector [data-font-current]')).toHaveText('Tahoma');
  await page.keyboard.press('Control+a');
- await expect(page.locator('#inspector [data-font-current]')).toHaveText('Mixed');
+ await expect(page.locator('#inspector [data-font-current]')).toHaveText('Разные');
  await page.keyboard.press('Control+Enter');
 });
 
@@ -1095,14 +1095,14 @@ test('font-size inspector reflects range size and Mixed across styles and sessio
  await expect(size).toHaveValue('48');
  await page.locator(surface).focus();await page.keyboard.press('Control+Enter');
  await expect(size).toHaveValue('');
- await expect(size).toHaveAttribute('placeholder','Mixed');
+ await expect(size).toHaveAttribute('placeholder','Разные');
  await edit(page);await selectRange(page,6,10);
  await expect(size).toHaveValue('36');
  await selectRange(page,0,5);
  await expect(size).toHaveValue('48');
  await page.keyboard.press('Control+a');
  await expect(size).toHaveValue('');
- await expect(size).toHaveAttribute('placeholder','Mixed');
+ await expect(size).toHaveAttribute('placeholder','Разные');
  await page.locator(surface).focus();await page.keyboard.press('Control+Enter');
 });
 
@@ -1143,7 +1143,7 @@ test('numeric steppers and font variant edit only the WYSIWYG selection without 
  expect(changed.textRuns[0]).toMatchObject({start:0,end:5,style:{fontSize:33,letterSpacing:0.5,fontWeight:'700'}});
  await page.locator(surface).focus();await page.keyboard.press('Control+Enter');
  await expect(page.locator('#inspector [data-key="fontVariant"]')).toHaveValue('');
- await expect(page.locator('#inspector [data-key="fontVariant"] option:checked')).toHaveText('Mixed');
+ await expect(page.locator('#inspector [data-key="fontVariant"] option:checked')).toHaveText('Разные');
  await edit(page);await selectRange(page,0,5);
  await expect(page.locator('#inspector [data-key="fontVariant"]')).toHaveValue('700:normal');
  await selectRange(page,6,10);

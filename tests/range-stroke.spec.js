@@ -113,7 +113,7 @@ test('word stroke is live, isolated, backward-selection safe, persisted and iden
 test('adjacent stroke widths, Mixed empty input and arrows, zero override and grouped picker undo',async({page},testInfo)=>{
  await seed(page,{text:'fiAV',fontSize:36,strokeWidth:4,stroke:'#333333'});await edit(page);
  await select(page,0,1);await field(page,'strokeWidth',0);await select(page,1,2);await field(page,'strokeWidth',2);
- await select(page,0,2);const width=page.locator('#inspector [data-key="strokeWidth"]');await expect(width).toHaveValue('');await expect(width).toHaveAttribute('placeholder','Mixed');
+ await select(page,0,2);const width=page.locator('#inspector [data-key="strokeWidth"]');await expect(width).toHaveValue('');await expect(width).toHaveAttribute('placeholder','Разные');
  const mixed=await model(page);await width.fill('');await width.press('Tab');expect(await model(page)).toEqual(mixed);
  await width.locator('..').locator('[data-num-direction="up"]').click();await expect(width).toHaveValue('1');
  await select(page,2,1);await color(page,'#dd2244',{close:false});await color(page,'#2266dd',{close:false});await color(page,'#228844',{close:false});
@@ -190,7 +190,7 @@ test('a caret requires a range; layer editing outside WYSIWYG still changes the 
 test('multiple text layers retain Mixed controls and whole-layer stroke updates',async({page})=>{
  await seed(page,{text:'fi AV',textRuns:[{start:0,end:1,style:{strokeWidth:2,stroke:'#dd2244'}}]},true);
  await page.locator('#layers [data-layer="title"] .layer-name').click();await page.locator('#layers [data-layer="second"] .layer-name').click({modifiers:['Control']});
- const width=page.locator('#inspector [data-key="strokeWidth"]');await expect(width).toHaveAttribute('placeholder','Mixed');
+ const width=page.locator('#inspector [data-key="strokeWidth"]');await expect(width).toHaveAttribute('placeholder','Разные');
  await width.locator('..').locator('[data-num-direction="up"]').click();await color(page,'#2266dd');
  const doc=await exportedDocument(page);for(const e of doc.elements){expect(e.strokeWidth).toBe(3);expect(e.stroke).toBe('#2266dd');expect(e.textRuns).toBeUndefined();}
 });
@@ -357,7 +357,7 @@ test('fill opacity zero reveals the lower image only inside the selected word an
 
 test('fill opacity Mixed preserves empty input, first-character stepping, backward selection and one preview Undo',async({page},testInfo)=>{
  await seed(page,{text:'fi AV',fontSize:36,fillOpacity:75,textRuns:[{start:0,end:1,style:{fillOpacity:50}}]});await edit(page);await select(page,2,0);
- await fillPicker(page);const input=page.locator('#cpAlphaInput');await expect(input).toHaveValue('');await expect(input).toHaveAttribute('placeholder','Mixed');await expect(page.locator('#cpAlpha')).toHaveAttribute('aria-valuetext','Mixed');
+ await fillPicker(page);const input=page.locator('#cpAlphaInput');await expect(input).toHaveValue('');await expect(input).toHaveAttribute('placeholder','Разные');await expect(page.locator('#cpAlpha')).toHaveAttribute('aria-valuetext','Разные');
  const mixed=await model(page);await input.fill('');await input.press('Tab');expect(await model(page)).toEqual(mixed);
  await input.focus();await input.press('ArrowUp');await expect(input).toHaveValue('51');
  await page.locator('[data-fill-close]').click();await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:2,focus:0});
@@ -423,7 +423,7 @@ async function strokeAlpha(page,value,slider=false){
 
 test('stroke opacity Mixed preserves empty input, first-character stepping, backward selection and one preview Undo',async({page},testInfo)=>{
  await seed(page,{text:'fi AV',fontSize:36,strokeWidth:3,strokeOpacity:75,textRuns:[{start:0,end:1,style:{strokeOpacity:50}}]});await edit(page);await select(page,2,0);
- await strokePicker(page);const input=page.locator('#cpAlphaInput');await expect(input).toHaveValue('');await expect(input).toHaveAttribute('placeholder','Mixed');await expect(page.locator('#cpAlpha')).toHaveAttribute('aria-valuetext','Mixed');
+ await strokePicker(page);const input=page.locator('#cpAlphaInput');await expect(input).toHaveValue('');await expect(input).toHaveAttribute('placeholder','Разные');await expect(page.locator('#cpAlpha')).toHaveAttribute('aria-valuetext','Разные');
  const mixed=await model(page);await input.fill('');await input.press('Tab');expect(await model(page)).toEqual(mixed);
  await input.focus();await input.press('ArrowUp');await expect(input).toHaveValue('51');
  await page.locator('[data-fill-close]').click();await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:2,focus:0});
@@ -520,7 +520,7 @@ test('range stroke style three words, Mixed, backward selection, history, caret 
  await select(page,11,14);await strokeStyleSelect(page).selectOption('dotted');
  const three=await model(page);expect(three.textRuns).toEqual([{start:6,end:10,style:{strokeStyle:'dashed'}},{start:11,end:14,style:{strokeStyle:'dotted'}}]);
  expect(three.strokeWidth).toBe(4);expect(three.strokeOpacity).toBe(75);expect(three.fillOpacity).toBe(50);expect(three.stroke).toBe('#2266dd');
- await select(page,14,0);await expect(strokeStyleSelect(page)).toHaveValue('');await expect(strokeStyleSelect(page).locator('option:checked')).toHaveText('Mixed');await expect(strokeStyleSelect(page).locator('option:checked')).toHaveAttribute('disabled','');
+ await select(page,14,0);await expect(strokeStyleSelect(page)).toHaveValue('');await expect(strokeStyleSelect(page).locator('option:checked')).toHaveText('Разные');await expect(strokeStyleSelect(page).locator('option:checked')).toHaveAttribute('disabled','');
  await strokeStyleSelect(page).selectOption('solid');await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:14,focus:0});
  expect((await model(page)).textRuns).toEqual([{start:0,end:14,style:{strokeStyle:'solid'}}]);
  await page.keyboard.press('Control+z');expect(await model(page)).toEqual(three);await page.keyboard.press('Control+Shift+z');expect((await model(page)).textRuns).toEqual([{start:0,end:14,style:{strokeStyle:'solid'}}]);await page.keyboard.press('Control+z');

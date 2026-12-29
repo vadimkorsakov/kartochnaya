@@ -113,7 +113,7 @@ test('five buttons, mixed native backward range, explicit original, history and 
  expect(await offsets(page)).toEqual([2,1]);
  expect((await model(page)).textRuns).toEqual([{start:1,end:2,style:{textCase:'original'}}]);
  await press(page,'Control+Home','Shift+ArrowRight','Shift+ArrowRight');
- await expect(page.locator('[data-text-case-mixed]')).toHaveText('Mixed');
+ await expect(page.locator('[data-text-case-mixed]')).toHaveText('Разные');
  for(const mode of ['original','upper','lower','title','sentence'])await expect(button(page,mode)).toHaveAttribute('aria-pressed','false');
  await button(page,'lower').click();
  expect(await offsets(page)).toEqual([0,2]);

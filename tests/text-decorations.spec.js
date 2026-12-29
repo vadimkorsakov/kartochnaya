@@ -92,7 +92,7 @@ for(const auto of [false,true])test(`U/S native selection, mixed, history, persi
  await expect(button(page,'strikethrough')).toHaveAttribute('aria-pressed','true');
  await button(page,'underline').click();await expect(button(page,'underline')).toHaveAttribute('aria-pressed','false');await expect(button(page,'strikethrough')).toHaveAttribute('aria-pressed','true');
  expect(await geometry(page)).toEqual(before);
- await select(page,0,75);await expect(button(page,'underline')).toHaveAttribute('aria-pressed','mixed');await expect(button(page,'underline')).toContainText('Mixed');
+ await select(page,0,75);await expect(button(page,'underline')).toHaveAttribute('aria-pressed','mixed');await expect(button(page,'underline')).toContainText('Разные');
  await button(page,'underline').click();await expect(button(page,'underline')).toHaveAttribute('aria-pressed','true');
  const decorated=await model(page);expect(decorated.autoFontSize).toBe(auto);expect(decorated.fontSize).toBe(original.fontSize);
  await page.keyboard.press('Control+z');await expect(button(page,'underline')).toHaveAttribute('aria-pressed','mixed');
@@ -270,7 +270,7 @@ test('advanced range: backward selection, Mixed, slider and color gestures, save
  const end=source.indexOf(' слово'),anchor=end,focus=0;
  await select(page,anchor,focus);
  await openUnderlineSettings(page,true);
- await expect(number(page,'offset')).toHaveAttribute('placeholder','Mixed');
+ await expect(number(page,'offset')).toHaveAttribute('placeholder','Разные');
  await styleControl(page,'dotted').press('Space');
  await expect(page.locator(host)).toBeVisible();
  await expect(page.locator(ink)).toBeVisible();

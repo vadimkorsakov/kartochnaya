@@ -369,7 +369,7 @@ test('C6.2 • desktop 2-device resource sync, folders, fonts, dedup, editor laz
     // Capture Screenshot 08 while online ("В облаке" badge), then verify offline font error preserves formatting
     const fontBeforeOffline = await page2.locator('#inspector [data-font-current="1"]').innerText();
     await fontOpen.click();
-    await page2.locator('#inspector [data-font-search="1"]').fill('DejaVu');
+    await page2.locator('#inspector [data-ui-font-search]').fill('DejaVu');
     await expect(page2.locator('#inspector .v41-font-list')).toContainText('DejaVu Sans');
     await captureC62(page2, captureDir, '08-editor-cloud-font-picker');
 
@@ -382,7 +382,7 @@ test('C6.2 • desktop 2-device resource sync, folders, fonts, dedup, editor laz
     await page2.context().setOffline(false);
     await page2.evaluate(() => { window.dispatchEvent(new Event('online')); });
     if (!(await page2.locator('#inspector .font-family-menu').isVisible())) await fontOpen.click();
-    await page2.locator('#inspector [data-font-search="1"]').fill('DejaVu');
+    await page2.locator('#inspector [data-ui-font-search]').fill('DejaVu');
     await page2.locator('#inspector .v41-font-list [data-font-option="DejaVu Sans"], #inspector .v41-font-list button', { hasText: 'DejaVu Sans' }).first().click();
     await expect(page2.locator('#inspector [data-font-current="1"]')).toContainText('DejaVu Sans', { timeout: 15_000 });
 

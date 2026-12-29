@@ -63,6 +63,13 @@ for (const mode of ['float', 'panel']) {
     const container = page.locator(surface);
     const opener = page.locator(launcher);
     const width = (await page.locator('#rightPanel').boundingBox()).width;
+    for (const field of await page.locator('#inspector :is(.desktop-metric,.ins-geometry-field,.desktop-font-search) input').all()) {
+      await field.focus();
+      expect(await field.evaluate(el => [
+        getComputedStyle(el).outlineStyle,
+        getComputedStyle(el.closest('.desktop-metric,.ins-geometry-field,.desktop-font-search')).outlineStyle,
+      ])).toEqual(['none','solid']);
+    }
     await opener.click();
     await expect(container).toHaveAttribute('data-mode', mode);
     await page.keyboard.down('Space');

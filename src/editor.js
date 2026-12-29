@@ -486,12 +486,12 @@ function inspectorStrokeStyleValue(e){
 }
 function inspectorStrokeStyleOptions(e){
  const value=inspectorStrokeStyleValue(e);
- return (value===null?'<option value="" disabled selected>Mixed</option>':'')+[['solid','Сплошная'],['dashed','Пунктирная'],['dotted','Точечная']].map(([key,label])=>`<option value="${key}" ${key===value?'selected':''}>${label}</option>`).join('');
+ return (value===null?'<option value="" disabled selected>Разные</option>':'')+[['solid','Сплошная'],['dashed','Пунктирная'],['dotted','Точечная']].map(([key,label])=>`<option value="${key}" ${key===value?'selected':''}>${label}</option>`).join('');
 }
 function textStrokeControls(e){
  const width=inspectorNumericTextStyle(e,'strokeWidth',0),color=inspectorStrokeColor(e);
  const row=fillRow('Цвет обводки','stroke',color||'#000000');
- return `${color===null?row.replace('>#000000<','>Mixed<'):row}<div class="cols2"><label>Толщина, px<input data-key="strokeWidth" type="number" min="0" max="500" step="1" value="${width===null?'':fmt(width)}"${width===null?' placeholder="Mixed"':''}></label><label>Вид обводки<select data-key="strokeStyle">${inspectorStrokeStyleOptions(e)}</select></label></div>`;
+ return `${color===null?row.replace('>#000000<','>Разные<'):row}<div class="cols2"><label>Толщина, px<input data-key="strokeWidth" type="number" min="0" max="500" step="1" value="${width===null?'':fmt(width)}"${width===null?' placeholder="Разные"':''}></label><label>Вид обводки<select data-key="strokeStyle">${inspectorStrokeStyleOptions(e)}</select></label></div>`;
 }
 function inspectorNumericTextStyle(e,key,fallback){
  if(!e||e.type!=='text')return e?.[key]??fallback;
@@ -513,18 +513,18 @@ function inspectorNumericTextStyle(e,key,fallback){
 }
 function fontSizeField(e,label='Размер, px',compact=false){
  const size=inspectorFontSize(e);
- const field=`<input data-key="fontSize" type="number" value="${size===null?'':fmt(size)}" min="1" max="100000" step="any" data-step-amount="1"${size===null?' placeholder="Mixed"':''} aria-label="${label}">`;
+ const field=`<input data-key="fontSize" type="number" value="${size===null?'':fmt(size)}" min="1" max="100000" step="any" data-step-amount="1"${size===null?' placeholder="Разные"':''} aria-label="${label}">`;
  return compact?desktopMetric(label,'e245',field,'<span class="desktop-metric-unit" aria-hidden="true">px</span>'):`<label>${label}${field}</label>`;
 }
 function letterSpacingField(e,compact=false){
  const spacing=inspectorLetterSpacing(e);
- const field=`<input data-key="letterSpacing" type="number" value="${spacing===null?'':fmt(spacing)}" step=".5"${spacing===null?' placeholder="Mixed"':''} aria-label="Трекинг">`;
+ const field=`<input data-key="letterSpacing" type="number" value="${spacing===null?'':fmt(spacing)}" step=".5"${spacing===null?' placeholder="Разные"':''} aria-label="Трекинг">`;
  return compact?desktopMetric('Трекинг','f773',field,'<span class="desktop-metric-unit" aria-hidden="true">px</span>'):`<label>Трекинг${field}</label>`;
 }
 function lineHeightField(e,compact=false){
  const value=inspectorLineHeight(e);
  if(supportsHorizontalTextLayout(e))return lineHeightControl(value,compact);
- const field=`<input data-key="lineHeight" type="number" value="${typeof value==='number'?fmt(value):''}" min=".05" step=".05"${value===null?' placeholder="Mixed"':value==='auto'?' placeholder="Авто"':''} aria-label="Интерлиньяж">`;
+ const field=`<input data-key="lineHeight" type="number" value="${typeof value==='number'?fmt(value):''}" min=".05" step=".05"${value===null?' placeholder="Разные"':value==='auto'?' placeholder="Авто"':''} aria-label="Интерлиньяж">`;
  return compact?desktopMetric('Интерлиньяж','e240',field):`<label>Интерлиньяж${field}</label>`;
 }
 function lineHeightUnit(value){return value==='auto'?'auto':isExplicitLineHeight(value)?value.unit:'legacy'}
@@ -535,7 +535,7 @@ function lineHeightUnitSelect(unit,compact=false){
 }
 function lineHeightControl(value,compact=false){
  const unit=lineHeightUnit(value),legacy=unit==='legacy';
- const field=`<input data-key="lineHeight" data-line-height-input type="number" min="${legacy?.05:lineHeightMinimum}" ${legacy?'':'max="'+(lineHeightLimits[unit]??lineHeightLimits.percent)+'"'} step="${legacy?.05:'any'}" inputmode="decimal" value="${lineHeightDisplay(value)}" placeholder="${value==null?'Mixed':unit==='auto'?'Авто':''}" ${unit==='auto'?'disabled':''} aria-label="Интерлиньяж">`;
+ const field=`<input data-key="lineHeight" data-line-height-input type="number" min="${legacy?.05:lineHeightMinimum}" ${legacy?'':'max="'+(lineHeightLimits[unit]??lineHeightLimits.percent)+'"'} step="${legacy?.05:'any'}" inputmode="decimal" value="${lineHeightDisplay(value)}" placeholder="${value==null?'Разные':unit==='auto'?'Авто':''}" ${unit==='auto'?'disabled':''} aria-label="Интерлиньяж">`;
  if(compact){
   const suffix=`<span class="desktop-metric-unit leading-units"><span aria-hidden="true" data-leading-unit-label>${{legacy:'×',px:'px',percent:'%',auto:'⌄'}[unit]}</span>${lineHeightUnitSelect(unit,true)}</span>`;
   return desktopMetric('Интерлиньяж','e240',field,suffix,'line-height-control');
@@ -553,7 +553,7 @@ function syncLineHeightControl(input,value){
  select.value=unit;
  input.min=legacy?(range?.5:.05):lineHeightMinimum;input.step=legacy&&(!input.dataset.mpKey||range)?.05:'any';
  input.disabled=unit==='auto';input.max=legacy?(range?4:''):(range?(unit==='px'?160:400):lineHeightLimits[unit]??lineHeightLimits.percent);
- input.value=lineHeightDisplay(value);input.placeholder=value==null?(input.dataset.mpKey?'Разные':'Mixed'):unit==='auto'?'Авто':'';
+ input.value=lineHeightDisplay(value);input.placeholder=value==null?'Разные':unit==='auto'?'Авто':'';
 }
 function readLineHeightInput(input){const unit=input.closest('.line-height-control').querySelector('[data-line-height-unit]').value;return unit==='legacy'?input.valueAsNumber:{unit,value:input.valueAsNumber}}
 function convertLineHeight(element,current,unit,size){
@@ -607,14 +607,14 @@ function inspectorVariantOptions(family,variant){
  if(variant&&!variants.some(([key])=>key===variant)){
   const [weight,style]=variant.split(':');variants.unshift([variant,weightLabel(weight,style)]);
  }
- return (variant===null?'<option value="" disabled selected>Mixed</option>':'')+
+ return (variant===null?'<option value="" disabled selected>Разные</option>':'')+
   variants.map(([key,label])=>`<option value="${html(key)}" ${key===variant?'selected':''}>${html(label)}</option>`).join('');
 }
 function fontVariantField(e){
  const family=inspectorFontFamily(e)||e?.fontFamily||'Arial',variant=inspectorFontVariant(e);
  return `<label>Начертание<select data-key="fontVariant" data-font-variant-family="${html(family)}">${inspectorVariantOptions(family,variant)}</select></label>`;
 }
-function fontSelectControl(e){const family=inspectorFontFamily(e),name=family?fontFamilyLabel(family):'Mixed';return `<div class="font-control"><span class="font-control-label">Семейство шрифта</span><button type="button" class="font-family-trigger" data-font-open="1" aria-label="Семейство шрифта" aria-haspopup="listbox" aria-expanded="false"><span data-font-current="1" title="${html(name)}" style="font-family:${family?html(JSON.stringify(family)):'inherit'}">${html(name)}</span><span>⌄</span></button><div class="font-family-menu hidden" role="listbox"><div class="v41-font-filters"><label>Категория: <select data-font-filter="1" aria-label="Категория шрифтов">${v41FontCategories.map(([id,name])=>`<option value="${id}" ${v41DesktopFontCategory===id?'selected':''}>${name}</option>`).join('')}</select></label></div><input class="v41-font-search" data-font-search="1" type="search" value="${html(v41DesktopFontQuery)}" placeholder="Поиск шрифта" aria-label="Поиск шрифта"><div class="v41-font-list"></div></div></div>`}
+function fontSelectControl(e){const family=inspectorFontFamily(e),name=family?fontFamilyLabel(family):'Разные';return `<div class="font-control"><span class="font-control-label">Семейство шрифта</span><button type="button" class="font-family-trigger" data-font-open="1" aria-label="Семейство шрифта" aria-haspopup="listbox" aria-expanded="false"><span data-font-current="1" title="${html(name)}" style="font-family:${family?html(JSON.stringify(family)):'inherit'}">${html(name)}</span>${inspectorSymbol('e5cf')}</button><div class="font-family-menu hidden" role="listbox">${mobileV36Small()?`<div class="v41-font-filters"><label>Категория: <select data-font-filter="1" aria-label="Категория шрифтов">${v41FontCategories.map(([id,name])=>`<option value="${id}" ${v41DesktopFontCategory===id?'selected':''}>${name}</option>`).join('')}</select></label></div><input class="v41-font-search" data-font-search="1" type="search" value="${html(v41DesktopFontQuery)}" placeholder="Поиск шрифта" aria-label="Поиск шрифта">`:''}<div class="v41-font-list"></div></div></div>`}
 // Avoid changing the value of a property control while its input/change
 // callback is applying that exact value to selected text.
 let inspectorEditingControl=null;
@@ -624,32 +624,32 @@ function syncInspectorFontFamily(){
  if(!label||e?.type!=='text')return;
  const strokeInput=$('#inspector [data-key="strokeWidth"]');
  if(strokeInput&&document.activeElement!==strokeInput&&strokeInput!==inspectorEditingControl){
-  const width=inspectorNumericTextStyle(e,'strokeWidth',0);strokeInput.value=width===null?'':fmt(width);strokeInput.placeholder=width===null?'Mixed':'';
+  const width=inspectorNumericTextStyle(e,'strokeWidth',0);strokeInput.value=width===null?'':fmt(width);strokeInput.placeholder=width===null?'Разные':'';
  }
  const strokeRow=$('#inspector [data-fill-open="stroke"]');
- if(strokeRow){const color=inspectorStrokeColor(e);strokeRow.querySelector('.fill-value').textContent=color?color.toUpperCase():'Mixed';strokeRow.querySelector('.fill-preview').style.background=color||'repeating-linear-gradient(45deg,#888 0 4px,#ddd 4px 8px)';}
+ if(strokeRow){const color=inspectorStrokeColor(e);strokeRow.querySelector('.fill-value').textContent=color?color.toUpperCase():'Разные';strokeRow.querySelector('.fill-preview').style.background=color||'repeating-linear-gradient(45deg,#888 0 4px,#ddd 4px 8px)';}
  const strokeStyle=$('#inspector [data-key="strokeStyle"]');if(strokeStyle&&strokeStyle!==inspectorEditingControl){const value=inspectorStrokeStyleValue(e);if(strokeStyle.value!==(value??'')||!!strokeStyle.querySelector('option[value=""]')!==(value===null))strokeStyle.innerHTML=inspectorStrokeStyleOptions(e);}
  const family=inspectorFontFamily(e);
- label.textContent=family?fontFamilyLabel(family):'Mixed';
+ label.textContent=family?fontFamilyLabel(family):'Разные';
  label.title=label.textContent;
  label.style.fontFamily=family?JSON.stringify(family):'inherit';
  const sizeInput=$('#inspector [data-key="fontSize"]');
  if(sizeInput&&document.activeElement!==sizeInput&&sizeInput!==inspectorEditingControl){
   const size=inspectorFontSize(e);
   sizeInput.value=size===null?'':fmt(size);
-  sizeInput.placeholder=size===null?'Mixed':'';
+  sizeInput.placeholder=size===null?'Разные':'';
  }
  const spacingInput=$('#inspector [data-key="letterSpacing"]');
  if(spacingInput&&document.activeElement!==spacingInput&&spacingInput!==inspectorEditingControl){
   const spacing=inspectorLetterSpacing(e);
   spacingInput.value=spacing===null?'':fmt(spacing);
-  spacingInput.placeholder=spacing===null?'Mixed':'';
+  spacingInput.placeholder=spacing===null?'Разные':'';
  }
  const heightInput=$('#inspector [data-key="lineHeight"]');
  if(heightInput&&document.activeElement!==heightInput&&heightInput!==inspectorEditingControl){
   const value=inspectorLineHeight(e);
   if(heightInput.hasAttribute('data-line-height-input'))syncLineHeightControl(heightInput,value);
-  else{heightInput.value=typeof value==='number'?fmt(value):'';heightInput.placeholder=value===null?'Mixed':value==='auto'?'Авто':''}
+  else{heightInput.value=typeof value==='number'?fmt(value):'';heightInput.placeholder=value===null?'Разные':value==='auto'?'Авто':''}
  }
  const variantSelect=$('#inspector select[data-key="fontVariant"]');
  if(variantSelect&&document.activeElement!==variantSelect&&variantSelect!==inspectorEditingControl){
@@ -659,7 +659,7 @@ function syncInspectorFontFamily(){
    variantSelect.dataset.fontVariantFamily=variantFamily;
   }else{
    const mixed=variantSelect.querySelector('option[value=""]');
-   if(variant===null&&!mixed){const option=new Option('Mixed','');option.disabled=true;variantSelect.insertBefore(option,variantSelect.firstChild);}
+   if(variant===null&&!mixed){const option=new Option('Разные','');option.disabled=true;variantSelect.insertBefore(option,variantSelect.firstChild);}
    if(variant!==null&&mixed)mixed.remove();
    if(variant!==null&&![...variantSelect.options].some(option=>option.value===variant)){
     const [weight,style]=variant.split(':');variantSelect.add(new Option(weightLabel(weight,style),variant));
@@ -671,7 +671,13 @@ function syncInspectorFontFamily(){
  if(menu&&!menu.classList.contains('hidden'))for(const opt of menu.querySelectorAll('[data-font-option]'))opt.classList.toggle('current',opt.dataset.fontOption===family);
 }
 let v41DesktopFontQuery='';
-function v41RefreshDesktopFonts(menu){if(!menu)return;const searchInput=menu.querySelector('[data-font-search]'),term=(searchInput?.value||'').toLowerCase().trim();v41DesktopFontQuery=searchInput?.value||'';const selected=inspectorFontFamily(active()||picked()[0]);menu.querySelector('.v41-font-list').innerHTML=v41FontOptions(v41FontsByCategory(v41DesktopFontCategory).filter(n=>fontFamilyLabel(n).toLowerCase().includes(term)),selected);menu.querySelector('[data-font-filter]').value=v41DesktopFontCategory;const uiSearch=$('#inspector [data-ui-font-search]'),uiFilter=$('#inspector [data-ui-font-filter]');if(uiSearch&&document.activeElement!==uiSearch&&uiSearch.value!==(searchInput?.value||''))uiSearch.value=searchInput?.value||'';if(uiFilter&&uiFilter.value!==v41DesktopFontCategory)uiFilter.value=v41DesktopFontCategory;}
+function v41RefreshDesktopFonts(menu){
+ if(!menu)return;
+ const term=v41DesktopFontQuery.toLowerCase().trim();
+ const selected=inspectorFontFamily(active()||picked()[0]);
+ const matches=v41FontsByCategory(v41DesktopFontCategory).filter(n=>fontFamilyLabel(n).toLowerCase().includes(term));
+ menu.querySelector('.v41-font-list').innerHTML=v41FontOptions(matches,selected);
+}
 const fontResources=createFontResources({createFace:(...args)=>new FontFace(...args),fontSet:document.fonts});
 const systemFonts=createSystemFonts({
  findFile:face=>exactFileForFace(face,app.fonts),
@@ -1523,9 +1529,12 @@ function desktopAdvancedTypography(e){
 function desktopGeometrySection(es){
  const selection=es.length>1||!!isOneGroup(),v=desktopGeometryValues(es),locked=desktopGeometryLocked(es);
  const num=(key,code,label,name,min,max)=>desktopGeometryNumber(key,code,label,v[key],min,max,selection,name);
+ const layer=es[0];
+ const corner=!selection&&(layer.type==='rect'||layer.type==='image'||layer.vectorRoundable)
+  ?desktopGeometryNumber('corner','e920','Радиус углов',layer.corner||0,0,100000):'';
  const alignCodes={left:'e00d',hcenter:'e00f',right:'e010',top:'e00c',vcenter:'e011',bottom:'e015'};
  const align=alignBar('all',(_icon,key)=>inspectorSymbol(alignCodes[key]));
- return propertySection('Положение',`<div class="compact-grid ins-geometry-grid">${num('x','e014','Положение X','X')}${num('y','e076','Положение Y','Y')}${num('w','f730',selection?'Ширина выделения · пропорционально':'Ширина',selection?'Ширина выделения':'W',1)}${num('h','ea16',selection?'Высота выделения · пропорционально':'Высота',selection?'Высота выделения':'H',1)}${isOneGroup()?'':num('rotation','e41a','Поворот, °',selection?'Поворот, °':'↻')}${num('opacity','e91c','Непрозрачность слоя, %','Непрозрачность %',0,100)}</div>${align}<details class="ins-transform-tools" ${desktopTransformExpanded?'open':''}><summary>Преобразование</summary><div class="ins-transform-row">${[['left','e5c4','влево'],['up','e5d8','вверх'],['down','e5db','вниз'],['right','e5c8','вправо']].map(([key,code,label])=>inspectorCommand('nudge-'+key,code,'Сдвинуть '+label+' · 1 px, Shift — 10 px',locked?'disabled':'')).join('')}</div>${selection?'<p class="ins-caption">Размеры выделения связаны. Пропорции и расположение слоёв сохраняются.</p>':''}</details>`);
+ return propertySection('Положение',`<div class="compact-grid ins-geometry-grid">${num('x','e014','Положение X','X')}${num('y','e076','Положение Y','Y')}${num('w','f730',selection?'Ширина выделения · пропорционально':'Ширина',selection?'Ширина выделения':'W',1)}${num('h','ea16',selection?'Высота выделения · пропорционально':'Высота',selection?'Высота выделения':'H',1)}${isOneGroup()?'':num('rotation','e41a','Поворот, °',selection?'Поворот, °':'↻')}${num('opacity','e91c','Непрозрачность слоя, %','Непрозрачность %',0,100)}${corner}</div>${align}<details class="ins-transform-tools" ${desktopTransformExpanded?'open':''}><summary>Преобразование</summary><div class="ins-transform-row">${[['left','e5c4','влево'],['up','e5d8','вверх'],['down','e5db','вниз'],['right','e5c8','вправо']].map(([key,code,label])=>inspectorCommand('nudge-'+key,code,'Сдвинуть '+label+' · 1 px, Shift — 10 px',locked?'disabled':'')).join('')}</div>${selection?'<p class="ins-caption">Размеры выделения связаны. Пропорции и расположение слоёв сохраняются.</p>':''}</details>`);
 }
 function syncDesktopGeometryFields(elements=picked(),force=false){
  const values=desktopGeometryValues(elements);
@@ -1589,13 +1598,6 @@ function finishDesktopInspector(root,es,e,d){
     'aria-haspopup="dialog" aria-controls="desktopPropertySurface" aria-expanded="'+!!desktopPropertySurface.owner+'"'+
     (es.some(layer=>isLayerLocked(layer))?' disabled':'')));
   }
-  if(e&&(e.type==='rect'||e.type==='image'||e.vectorRoundable)){
-   const geometry=root.querySelector('[data-ins-section="Положение"]').closest('.ins-section');
-   geometry.insertAdjacentHTML('afterend',propertySection('Фигура',desktopGeometryNumber('corner','e920','Радиус',e.corner||0,0,100000,false,'◜')));
-  }
-  const figure=root.querySelector('[data-ins-section="Фигура"]')?.closest('.ins-section');
-  const library=root.querySelector('[data-ins-section="Библиотека фигур"]')?.closest('.ins-section');
-  if(figure&&library){figure.querySelector('.ins-section-body').append(...library.querySelector('.ins-section-body').children);library.remove()}
   if(desktopGeometryLocked(es))root.querySelectorAll('[data-ins-geometry],[data-align-scope=all] button').forEach(control=>control.disabled=true);
  }
  if(e?.layerMaskSrc)root.insertAdjacentHTML('beforeend',propertySection('Маска',`<button type="button" class="linebtn wide" data-ins-command="mask">${inspectorSymbol('e3be')} Редактировать маску</button>`));
@@ -1753,7 +1755,7 @@ function refreshInspector(){
  if(mobileV36Small())s+=propertySection('Внешний вид',`<div class="cols2">${numField('Непрозрачность %','opacity',e.opacity,{min:0,max:100})}${selectField('Отражение','flipX',e.flipX?'true':'false',[['false','Обычное'],['true','По горизонтали']])}</div>${selectField('Режим наложения','blendMode',e.blendMode||'normal',BLEND_OPTIONS)}`,'opacity');
  if(e.type==='path')s+=propertySection('Векторный контур',`<div class="ins-caption">${e.pathNodes?.length||0} опорных точек · ${e.pathClosed?'Замкнутый':'Открытый'} контур</div><div class="action-row"><button class="linebtn" data-action="editPath">⌁ Редактировать узлы</button><button class="linebtn" data-action="togglePath">${e.pathClosed?'Разомкнуть':'Замкнуть'}</button><button class="linebtn" data-action="saveShape">♡ В Фигуры</button></div><div class="ins-caption">Двойной клик по контуру — узлы; по узлу — плавная/угловая точка; Alt + ручка — независимое управление. Ctrl+клик по новой точке — прямая после кривой.</div>`,'position');
  if(e.type==='raster')s+=propertySection('Растровый слой',`<label>Цвет заливки<input type="color" id="rasterFillColor" value="${html(e.rasterFillColor||'#7457ed')}"></label><button class="linebtn wide" type="button" id="rasterFillAction">Залить ${app.pixelSelection?'выделение':'растровый слой'} цветом</button><div class="ins-caption">Растровая заливка сохраняется в этом же слое. Последующие мазки кисти не создают новые слои.</div>`,'fill');
- if(e.type==='vector')s+=propertySection('Библиотека фигур','<button class="linebtn wide" data-action="saveShape">＋ Сохранить в Фигуры</button>','more');
+ if(e.type==='vector')s+=propertySection('Библиотека фигур',`<button class="linebtn wide" data-action="saveShape">${inspectorSymbol('e145')} Сохранить в Фигуры</button>`,'more');
  if(e.type==='text'){
   s+=mobileV36Small()?propertySection('Типографика',`${fontSelectControl(e)}<div class="cols2">${fontVariantField(e)}${fontSizeField(e)}</div><div class="cols2">${lineHeightField(e)}${letterSpacingField(e)}</div><details open><summary>Расширенная типографика</summary>${textDecorationControls(e)+alignBar('text')}</details>`,'font'):desktopTypographySection(e);
 
@@ -1847,8 +1849,20 @@ $('#inspector').addEventListener('click',ev=>{
  const trigger=ev.target.closest('[data-font-open]');if(trigger){ev.preventDefault();const menu=trigger.parentElement.querySelector('.font-family-menu');menu?.classList.toggle('hidden');trigger.setAttribute('aria-expanded',String(!menu.classList.contains('hidden')));if(!menu.classList.contains('hidden'))v41RefreshDesktopFonts(menu);return}
  const opt=ev.target.closest('[data-font-option]');if(opt){ev.preventDefault();applyFontFamily(opt.dataset.fontOption)}
 });
-$('#inspector').addEventListener('change',ev=>{if(ev.target.matches('[data-font-filter]')){v41DesktopFontCategory=ev.target.value;v41RefreshDesktopFonts(ev.target.closest('.font-family-menu'));}});
-$('#inspector').addEventListener('input',ev=>{if(ev.target.matches('[data-font-search]'))v41RefreshDesktopFonts(ev.target.closest('.font-family-menu'));});
+function updateFontFilter(event){
+ const field=event.target;
+ if(field.matches('[data-ui-font-search],[data-font-search]'))v41DesktopFontQuery=field.value;
+ else if(field.matches('[data-ui-font-filter],[data-font-filter]'))v41DesktopFontCategory=field.value;
+ else return;
+ const menu=$('#inspector .font-family-menu');
+ if(!menu)return;
+ clearFontPreview();
+ menu.classList.remove('hidden');
+ $('#inspector [data-font-open]').setAttribute('aria-expanded','true');
+ v41RefreshDesktopFonts(menu);
+}
+$('#inspector').addEventListener('change',updateFontFilter);
+$('#inspector').addEventListener('input',event=>{if(event.target.type==='search')updateFontFilter(event)});
 $('#inspector').addEventListener('mouseover',ev=>{const opt=ev.target.closest('[data-font-option]');if(opt&&(!ev.relatedTarget||!opt.contains(ev.relatedTarget)))previewFont(opt.dataset.fontOption)});
 $('#inspector').addEventListener('mouseout',ev=>{const menu=ev.target.closest('.font-family-menu');if(menu&&!menu.contains(ev.relatedTarget))clearFontPreview()});
 $('#inspector').addEventListener('click',e=>{const mf=e.target.closest('[data-mask-fill]');if(mf){maskFill(mf.dataset.maskFill==='white'?'#ffffff':'#000000');return}if(e.target.closest('[data-mask-exit]')){app.maskEditId=null;inkRefreshColor();refreshLayers();refreshInspector();return}if(e.target.closest('[data-underline-open]')){openUnderlinePanel();return}const baseline=e.target.closest('[data-baseline-shift]');if(baseline){changeTextBaselineShift(baseline.dataset.baselineShift);return}const casing=e.target.closest('[data-text-case]');if(casing){changeTextCase(casing.dataset.textCase);return}const decoration=e.target.closest('[data-text-decoration]');if(decoration){toggleTextDecoration(decoration.dataset.textDecoration);return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action,e1=active();if(action==='duplicate')duplicateElement();if(action==='group')toggleGroup();if(action==='delete')deleteElement();if(action==='up')moveLayer(1);if(action==='down')moveLayer(-1);if(action==='image'){app.pendingImage={kind:'fill',id:e1.id};$('#imageInput').click()}if(action==='fonts')showDialog('fontDialog');if(action==='resetCrop'){if(app.cropMode||app.cropSession)exitCrop(false);e1.cropX=0;e1.cropY=0;e1.cropZoom=1;commit();refreshInspector()}if(action==='toggleCrop'){if(app.cropMode)exitCrop(true);else enterCrop();refreshInspector()}if(action==='lock'||action==='visibility'){e1[action==='lock'?'locked':'visible']=!e1[action==='lock'?'locked':'visible'];commit();refreshLayers();refreshInspector()}if(action==='makeCard')makeCardFrom(app.doc);if(action==='editPath'&&e1?.type==='path'){setPenMode(true,e1.id)}if(action==='togglePath'&&e1?.type==='path'){e1.pathClosed=!e1.pathClosed;commit();refreshInspector()}if(action==='saveShape')openSaveSelectedShape();if(action==='resetAutoName')resetAutoCardName();if(action==='clearGuides'){app.doc.rulers=[];commit();refreshInspector();toast('Направляющие удалены')}})
@@ -3822,9 +3836,9 @@ function textDecorationState(key){
  return values.every(v=>v===values[0])?values[0]:'mixed';
 }
 function decorationButton(key,mobile=false){
- const mixed=mobile?'Разные':'Mixed';
+ const mixed='Разные';
  const state=textDecorationState(key),label=key==='underline'?'Подчёркивание':'Зачёркивание',letter=key==='underline'?'<u>U</u>':'<s>S</s>';
- return `<button type="button" class="${mobile?'mp-choice mp-format-btn':'linebtn text-decoration-btn'} ${state===true?'active':''} ${state==='mixed'?'mixed':''}" data-text-decoration="${key}" ${mobile?`data-mp-format="${key==='underline'?'underline':'strike'}"`:''} aria-label="${label}" aria-pressed="${state}" title="${label}${state==='mixed'?' · Mixed':''}">${letter}<span class="decoration-mixed" aria-hidden="true">${state==='mixed'?mixed:''}</span></button>`;
+ return `<button type="button" class="${mobile?'mp-choice mp-format-btn':'linebtn text-decoration-btn'} ${state===true?'active':''} ${state==='mixed'?'mixed':''}" data-text-decoration="${key}" ${mobile?`data-mp-format="${key==='underline'?'underline':'strike'}"`:''} aria-label="${label}" aria-pressed="${state}" title="${label}${state==='mixed'?' · Разные':''}">${letter}<span class="decoration-mixed" aria-hidden="true">${state==='mixed'?mixed:''}</span></button>`;
 }
 function syncTextAutoFontControls(e){
  const toggle=$('#inspector [data-text-auto-font]');
@@ -4093,31 +4107,31 @@ function syncUnderlinePanel(){
  const p=underlinePanelNode,state=underlineState(underlinePanel);
  const pressed=(el,value)=>{el.setAttribute('aria-pressed',String(value));el.classList.toggle('active',value===true);el.classList.toggle('mixed',value==='mixed');};
  const toggle=p.querySelector('[data-underline-toggle]');
- toggle.textContent=state.enabled==='mixed'?'Включить · Mixed':'Подчёркивание';
+ toggle.textContent=state.enabled==='mixed'?'Включить · Разные':'Подчёркивание';
  pressed(toggle,state.enabled);
  for(const button of p.querySelectorAll('[data-underline-style]')){
   const style=button.dataset.underlineStyle;
   pressed(button,state.style==='mixed'?'mixed':state.style===style);
-  button.title=underlineStyles[style]+(state.style==='mixed'?' · Mixed':'');
+  button.title=underlineStyles[style]+(state.style==='mixed'?' · Разные':'');
  }
  for(const key of ['thickness','offset']){
   const value=state[key],number=p.querySelector(`[data-underline-number="${key}"]`),slider=p.querySelector(`[data-underline-range="${key}"]`);
   pressed(p.querySelector(`[data-underline-auto="${key}"]`),value==='mixed'?'mixed':value==='auto');
-  number.placeholder=value==='mixed'?'Mixed':value==='auto'?'Auto':'';
+  number.placeholder=value==='mixed'?'Разные':value==='auto'?'Auto':'';
   if(document.activeElement!==number||!underlinePanel.draft)number.value=typeof value==='number'?value:'';
   const size=state.styles[0].fontSize;
   if(typeof value==='number'||document.activeElement!==slider)slider.value=typeof value==='number'?value:key==='thickness'?Math.max(1,size/19):size*.1;
-  slider.setAttribute('aria-valuetext',typeof value==='number'?`${value} px`:value==='mixed'?'Mixed':'Auto');
+  slider.setAttribute('aria-valuetext',typeof value==='number'?`${value} px`:value==='mixed'?'Разные':'Auto');
  }
  pressed(p.querySelector('[data-underline-inherit=color]'),state.color==='mixed'?'mixed':state.color==='inherit');
  const color=p.querySelector('[data-underline-color]');
  color.querySelector('span').style.background=state.inkColor==='mixed'?'':state.inkColor;
- color.querySelector('b').textContent=state.color==='mixed'?'Mixed':state.color==='inherit'?'Цвет текста':state.color.toUpperCase();
+ color.querySelector('b').textContent=state.color==='mixed'?'Разные':state.color==='inherit'?'Цвет текста':state.color.toUpperCase();
  const alpha=p.querySelector('[data-underline-inherit=opacity]');
  pressed(alpha,state.opacity==='mixed'?'mixed':state.opacity==='inherit');
- alpha.textContent='Как у текста'+(state.opacity==='mixed'?' · Mixed':'');
+ alpha.textContent='Как у текста'+(state.opacity==='mixed'?' · Разные':'');
  const opacity=p.querySelector('[data-underline-opacity]');
- opacity.textContent=state.opacity==='mixed'||state.inkOpacity==='mixed'?'Mixed':`${state.inkOpacity}%`;
+ opacity.textContent=state.opacity==='mixed'||state.inkOpacity==='mixed'?'Разные':`${state.inkOpacity}%`;
  const sampleKey=JSON.stringify(state.styles.map(s=>[s.underline,s.underlineDetails,s.textColor,s.fillOpacity]));
  if(underlinePanel.sampleKey!==sampleKey){underlinePanel.sampleKey=sampleKey;paintUnderlineSample(state);}
 }
@@ -4275,7 +4289,7 @@ function baselineShiftControls(e){
  const enabled=canChangeCharacterStyle(e),state=enabled?baselineShiftState(e):null;
  return `<div class="action-row baseline-shift-controls" role="group" aria-label="Положение символов">
   ${baselineShiftOptions.map(([mode,icon,label])=>`<button type="button" class="linebtn" data-baseline-shift="${mode}" aria-label="${label}" title="${label}" aria-pressed="${mode===state}" ${enabled?'':'disabled'}><span aria-hidden="true">${icon}</span></button>`).join('')}
-  <span data-baseline-shift-mixed role="status">${state==='mixed'?'Mixed':''}</span>
+  <span data-baseline-shift-mixed role="status">${state==='mixed'?'Разные':''}</span>
  </div>`;
 }
 function syncBaselineShiftControls(){
@@ -4284,7 +4298,7 @@ function syncBaselineShiftControls(){
  for(const button of root.querySelectorAll('[data-baseline-shift]')){
   button.disabled=!enabled;button.setAttribute('aria-pressed',String(button.dataset.baselineShift===state));
  }
- const mixed=root.querySelector('[data-baseline-shift-mixed]'),label=state==='mixed'?'Mixed':'';
+ const mixed=root.querySelector('[data-baseline-shift-mixed]'),label=state==='mixed'?'Разные':'';
  if(mixed.textContent!==label)mixed.textContent=label;
 }
 function changeTextBaselineShift(value){
@@ -4313,7 +4327,7 @@ function textCaseControls(e){
  const enabled=canChangeCharacterStyle(e),state=enabled?textCaseState(e):null;
  return `<div class="action-row text-case-controls" role="group" aria-label="Регистр текста">
   ${textCaseValues.map(mode=>{const [icon,label]=textCaseOptions[mode];return `<button type="button" class="linebtn" data-text-case="${mode}" aria-label="${label}" title="${label}" aria-pressed="${mode===state}" ${enabled?'':'disabled'}><span aria-hidden="true">${icon}</span></button>`}).join('')}
-  <span data-text-case-mixed role="status">${state==='mixed'?'Mixed':''}</span>
+  <span data-text-case-mixed role="status">${state==='mixed'?'Разные':''}</span>
  </div>`;
 }
 function syncTextCaseControls(){
@@ -4322,7 +4336,7 @@ function syncTextCaseControls(){
  for(const button of root.querySelectorAll('[data-text-case]')){
   button.disabled=!enabled;button.setAttribute('aria-pressed',String(button.dataset.textCase===state));
  }
- const mixed=root.querySelector('[data-text-case-mixed]'),label=state==='mixed'?'Mixed':'';
+ const mixed=root.querySelector('[data-text-case-mixed]'),label=state==='mixed'?'Разные':'';
  if(mixed.textContent!==label)mixed.textContent=label;
 }
 function changeTextCase(value){
@@ -4372,7 +4386,7 @@ function paragraphListControls(e){
   <button type="button" class="linebtn list-kind-button" data-list-settings aria-label="${listSettingsLabel}" title="${listSettingsLabel}"
    aria-haspopup="dialog" aria-controls="listStylePanel" aria-expanded="${!!listPanel?.existingModes}"
    ${state&&state.listKind!=='none'?'':'disabled'}>${listSettingsIcon}</button>
-  <span data-list-mixed role="status">${state?.listKind==='mixed'?'Mixed':''}</span>
+  <span data-list-mixed role="status">${state?.listKind==='mixed'?'Разные':''}</span>
  </div>`;
 }
 function syncParagraphListControls(){
@@ -4388,7 +4402,7 @@ function syncParagraphListControls(){
  const settings=root.querySelector('[data-list-settings]');
  settings.disabled=!state||state.listKind==='none';
  settings.setAttribute('aria-expanded',String(!!listPanel?.existingModes));
- const mixed=root.querySelector('[data-list-mixed]'),label=state?.listKind==='mixed'?'Mixed':'';
+ const mixed=root.querySelector('[data-list-mixed]'),label=state?.listKind==='mixed'?'Разные':'';
  if(mixed.textContent!==label)mixed.textContent=label;
 }
 function captureListOwner(){
@@ -4613,16 +4627,16 @@ function syncListStylePanel(force=null){
   if(document.activeElement===input&&input!==force)continue;
   const value=state[key],scale=key==='listMarkerScale',color=key==='listMarkerColor',opacity=key==='listMarkerOpacity';
   const effective=scale?(value===null?100:value):color?state.color:opacity?state.opacity:value;
-  input.placeholder=value==='mixed'?'Mixed':(scale&&value==='auto'||key==='listStart'&&value===null)?'Auto':'';
+  input.placeholder=value==='mixed'?'Разные':(scale&&value==='auto'||key==='listStart'&&value===null)?'Auto':'';
   input.value=input.disabled||effective==='mixed'||effective==='auto'||effective===null?'':color?effective.toUpperCase():effective;
  }
  if(document.activeElement!==listScaleSlider||force===listScaleSlider)listScaleSlider.value=state.listMarkerScale==='mixed'?100:listMarkerPercent(state);
- listScaleSlider.setAttribute('aria-valuetext',state.listMarkerScale==='mixed'?'Mixed':state.listMarkerScale==='auto'?
-  `Auto · ${state.listMarker==='mixed'&&bullet?'Mixed':listMarkerPercent(state)+'%'}`:`${listMarkerPercent(state)}%`);
+ listScaleSlider.setAttribute('aria-valuetext',state.listMarkerScale==='mixed'?'Разные':state.listMarkerScale==='auto'?
+  `Auto · ${state.listMarker==='mixed'&&bullet?'Разные':listMarkerPercent(state)+'%'}`:`${listMarkerPercent(state)}%`);
  for(const slider of listSpacingSliders){
   const key=slider.dataset.listSpacingRange,value=state[key];
   if(document.activeElement!==slider||force===slider)slider.value=value==='mixed'?paragraphListDefaults[key]:value;
-  slider.setAttribute('aria-valuetext',value==='mixed'?'Mixed':`${value} px`);
+  slider.setAttribute('aria-valuetext',value==='mixed'?'Разные':`${value} px`);
  }
  listScaleSlider.disabled=!state.hasTarget;
  for(const slider of listSpacingSliders)slider.disabled=!state.hasTarget;
@@ -4878,7 +4892,7 @@ function syncTextDecorationButtons(){
  for(const button of $$('[data-text-decoration]')){
   const state=textDecorationState(button.dataset.textDecoration);
   button.setAttribute('aria-pressed',String(state));button.classList.toggle('active',state===true);button.classList.toggle('mixed',state==='mixed');
-  const mixed=button.querySelector('.decoration-mixed');if(mixed)mixed.textContent=state==='mixed'?'Mixed':'';
+  const mixed=button.querySelector('.decoration-mixed');if(mixed)mixed.textContent=state==='mixed'?'Разные':'';
  }
 }
 function toggleTextDecoration(key){
@@ -8372,8 +8386,8 @@ function renderPickerChannels(){
 function refreshPickerVisual(updateChannels=true){const p=$('#fillPopover');if(p.classList.contains('hidden'))return;const col=cpCurrentHex(),[h,s,v]=rgbHSV(...hexRgb(col)),square=p.querySelector('#cpSquare'),pt=p.querySelector('#cpPoint');if(square){square.style.backgroundColor=`hsl(${h},100%,50%)`;pt.style.left=s+'%';pt.style.top=(100-v)+'%'}
  const hue=p.querySelector('#cpHue');if(hue)hue.value=h;
  const alphaValue=cpCurrentAlpha();
- const alpha=p.querySelector('#cpAlpha');if(alpha){alpha.disabled=false;alpha.value=alphaValue==='mixed'?(scopedInkPicker(currentPickerKey())?50:inlineSelectionStyle()[pickerAlphaKey()]):alphaValue;alpha.setAttribute('aria-valuetext',alphaValue==='mixed'?'Mixed':String(alphaValue));alpha.style.backgroundImage=`linear-gradient(to right,transparent,${col}),repeating-conic-gradient(#999 0 25%,#555 0 50%)`;alpha.style.backgroundSize='auto,12px 12px'}
- const aInput=p.querySelector('#cpAlphaInput');if(aInput){aInput.disabled=false;aInput.placeholder=alphaValue==='mixed'?'Mixed':'';if(updateChannels||document.activeElement!==aInput)aInput.value=alphaValue==='mixed'?'':Math.round(alphaValue);}
+ const alpha=p.querySelector('#cpAlpha');if(alpha){alpha.disabled=false;alpha.value=alphaValue==='mixed'?(scopedInkPicker(currentPickerKey())?50:inlineSelectionStyle()[pickerAlphaKey()]):alphaValue;alpha.setAttribute('aria-valuetext',alphaValue==='mixed'?'Разные':String(alphaValue));alpha.style.backgroundImage=`linear-gradient(to right,transparent,${col}),repeating-conic-gradient(#999 0 25%,#555 0 50%)`;alpha.style.backgroundSize='auto,12px 12px'}
+ const aInput=p.querySelector('#cpAlphaInput');if(aInput){aInput.disabled=false;aInput.placeholder=alphaValue==='mixed'?'Разные':'';if(updateChannels||document.activeElement!==aInput)aInput.value=alphaValue==='mixed'?'':Math.round(alphaValue);}
  if(updateChannels)renderPickerChannels();syncEffectColorSwatches();if(active()?.fillType==='gradient')paint();
  if(currentPickerKey()==='gradientStop'){
   const e=active(),stops=pickerGradientStops(e),selected=getGradientStop(stops);
@@ -12907,7 +12921,5 @@ window.addEventListener('keydown',event=>{
 window.addEventListener('resize',()=>{if(desktopExportMenu.matches(':popover-open'))placeDesktopExport()});
 mobileMediaQuery.addEventListener('change',relocateExportActions);
 relocateExportActions();
-$('#inspector').addEventListener('input',event=>{if(!event.target.matches('[data-ui-font-search]'))return;const menu=$('#inspector .font-family-menu');if(!menu)return;menu.querySelector('[data-font-search]').value=event.target.value;menu.classList.remove('hidden');$('#inspector [data-font-open]').setAttribute('aria-expanded','true');v41RefreshDesktopFonts(menu)});
-$('#inspector').addEventListener('change',event=>{if(!event.target.matches('[data-ui-font-filter]'))return;v41DesktopFontCategory=event.target.value;const menu=$('#inspector .font-family-menu');menu?.classList.remove('hidden');if(menu){$('#inspector [data-font-open]').setAttribute('aria-expanded','true');v41RefreshDesktopFonts(menu)}});
 
 })();

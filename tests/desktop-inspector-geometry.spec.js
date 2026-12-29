@@ -9,7 +9,15 @@ async function scene(page,{group=false,locked=false}={}){
 async function scrub(page,input,delta,cancel=false){const box=await input.boundingBox();await page.keyboard.down('Alt');await page.mouse.move(box.x+22,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+22+delta,box.y+box.height/2,{steps:6});if(cancel)await page.keyboard.press('Escape');await page.mouse.up();await page.keyboard.up('Alt')}
 test('UI-2.1 paired fields keep numeric editing, steppers, transforms, history, save/reopen and PNG',async({page})=>{
  await openHome(page);await createDocument(page,'Geometry single',600,400);await addShape(page);const before=(await exportedDocument(page)).elements;
- expect(await page.locator('#inspector .ins-geometry-grid [data-ins-geometry]').evaluateAll(nodes=>nodes.map(n=>n.dataset.key))).toEqual(['x','y','w','h','rotation','opacity']);
+ expect(await page.locator('#inspector .ins-geometry-grid [data-ins-geometry]').evaluateAll(nodes=>nodes.map(n=>n.dataset.key))).toEqual(['x','y','w','h','rotation','opacity','corner']);
+ await expect(page.locator('[data-ins-section="Фигура"]')).toHaveCount(0);
+ const radius=field(page,'corner'),rotation=await field(page,'rotation').boundingBox();
+ const box=await radius.boundingBox();
+ expect(box.x).toBeCloseTo(rotation.x);
+ expect(box.y).toBeGreaterThan(rotation.y);
+ await radius.fill('12');await radius.press('Enter');
+ expect((await exportedDocument(page)).elements[0].corner).toBe(12);
+ await page.locator('#undoBtn').click();
  await field(page,'x').fill('87.5');await field(page,'x').press('Enter');expect((await exportedDocument(page)).elements[0].x).toBe(87.5);
  await page.locator('#undoBtn').click();expect((await exportedDocument(page)).elements).toEqual(before);await page.locator('#redoBtn').click();
  await scrub(page,field(page,'y'),40);const scrubbed=(await exportedDocument(page)).elements[0];await page.locator('#undoBtn').click();expect((await exportedDocument(page)).elements[0].y).toBe(before[0].y);await page.locator('#redoBtn').click();

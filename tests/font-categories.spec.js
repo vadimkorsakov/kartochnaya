@@ -24,8 +24,10 @@ for (const mobile of [false, true]) test.describe(mobile ? 'font categories mobi
     const open = async () => { await toggle(); if (mobile) await page.locator('[data-mp-action=expand]').click(); };
     await open();
     const root = page.locator(mobile ? '.mp-font-sheet' : '.font-family-menu:not(.hidden)');
-    const category = root.getByRole('combobox', { name: 'Категория шрифтов' });
-    const search = root.locator('input[type=search]');
+    const filters = mobile ? root : page.locator('#inspector .desktop-font-search-row');
+    if (!mobile) await expect(root.locator('select,input')).toHaveCount(0);
+    const category = filters.getByRole('combobox', { name: 'Категория шрифтов' });
+    const search = filters.locator('input[type=search]');
     const rows = root.locator(mobile ? '[data-mp-font]' : '[data-font-option]');
     if (mobile) {
       const line = await root.locator('.mp-font-categories').evaluate(el => [...el.children].map(c => { const r=c.getBoundingClientRect();return {top:r.top,height:r.height}; }));
@@ -88,7 +90,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'font categories mobi
     await open();
     await expect(category).toHaveValue('project');
     await expect(category).toBeVisible();
-    expect(await root.locator(mobile ? '.mp-font-categories' : '.v41-font-filters').evaluate(el => {
+    expect(await (mobile ? root.locator('.mp-font-categories') : filters).evaluate(el => {
       const r = el.getBoundingClientRect();
       return el.scrollWidth <= el.clientWidth && r.left >= 0 && r.right <= innerWidth;
     })).toBe(true);

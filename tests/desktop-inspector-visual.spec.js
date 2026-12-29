@@ -29,7 +29,11 @@ test('UI-2.1 raster, vector and mask controls remain real; long names and hover 
  await page.setViewportSize({width:1024,height:768});await open(page);
  await choose(page,'raster');await expect(page.locator('#rasterFillAction')).toBeVisible();await choose(page,'path');await expect(page.locator('[data-action=editPath]')).toBeVisible();
  await choose(page,'shape');await page.locator('[data-ins-command=actions]').click();await page.locator('#contextMenu [data-menu=createMask]').click();await expect(page.locator('[data-mask-exit]')).toBeVisible();await page.locator('[data-mask-exit]').click();await page.locator('[data-ins-command=mask]').click();await expect(page.locator('[data-mask-exit]')).toBeVisible();await page.locator('[data-mask-exit]').click();
- const name=page.getByRole('textbox',{name:'Имя слоя',exact:true});const text='Длинное русское название фигуры, которое должно помещаться целиком';await name.fill(text);await name.press('Tab');expect(await name.evaluate(e=>e.scrollHeight<=e.clientHeight+1)).toBe(true);
+ const name=page.getByRole('textbox',{name:'Имя слоя',exact:true});const text='Длинное русское название фигуры, которое должно помещаться целиком';await name.fill(text);await name.press('Tab');await expect(name).toHaveValue(text);
+ expect(await name.evaluate(e=>e.offsetHeight)).toBeLessThanOrEqual(52);
+ await name.focus();await name.press('Control+End');
+ expect(await name.evaluate(e=>e.selectionEnd)).toBe(text.length);
+ await name.press('Tab');
  const button=page.locator('#inspector [data-align=left]').first(),before=await button.boundingBox();await button.hover();expect(await button.boundingBox()).toEqual(before);await button.focus();await expect(button).toBeFocused();await page.screenshot({path:info.outputPath('after-1024-mask.png')});
 });
 
@@ -144,8 +148,8 @@ test('UI-2A visual review of basic metrics and both property placements', async 
  for(const [name,bottom] of headers)expect(bottom,name).toBeLessThanOrEqual(720);
  const metrics=await page.locator('.desktop-metric').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()));
  expect(metrics).toHaveLength(3);
- await expect(page.locator('.desktop-metric [data-key=lineHeight]')).toHaveAttribute('placeholder','Mixed');
- await expect(page.locator('.desktop-metric [data-key=letterSpacing]')).toHaveAttribute('placeholder','Mixed');
+ await expect(page.locator('.desktop-metric [data-key=lineHeight]')).toHaveAttribute('placeholder','Разные');
+ await expect(page.locator('.desktop-metric [data-key=letterSpacing]')).toHaveAttribute('placeholder','Разные');
  for(const box of metrics){expect(box.height).toBe(32);expect(box.top).toBe(metrics[0].top);}
  await shot('1280-light-inspector');
 

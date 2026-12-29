@@ -31,7 +31,7 @@ async function select(page,anchor,focus=anchor){
  },{anchor,focus});await expect.poll(()=>selection(page)).toEqual([anchor,focus]);
 }
 async function checkRange(page,a,b){await page.locator(host).focus();expect(await selection(page)).toEqual([a,b]);await safe(page)}
-async function mixed(page){await expect(field(page)).toHaveValue('');await expect(field(page)).toHaveAttribute('placeholder','Mixed')}
+async function mixed(page){await expect(field(page)).toHaveValue('');await expect(field(page)).toHaveAttribute('placeholder','Разные')}
 async function close(page){await page.locator(host).focus();await page.keyboard.press('Control+Enter');await expect(page.locator(host)).toBeHidden()}
 async function set(page,value){await field(page).fill(String(value));await expect(field(page)).toBeFocused();await expect(field(page)).toHaveValue(String(value));await field(page).press('Tab');await safe(page)}
 async function geometry(page){return page.locator(host).evaluate(el=>{

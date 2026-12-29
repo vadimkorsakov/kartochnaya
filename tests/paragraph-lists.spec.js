@@ -143,7 +143,7 @@ test('Inspector icons, persistent gallery, Mixed, numeric controls, history and 
  await host(page).focus();expect(await selection(page)).toEqual([1,2]);
  await press(page,'Control+Home');
  for(let i=0;i<8;i++)await press(page,'Shift+ArrowRight');
- await expect(page.locator('[data-list-mixed]')).toHaveText('Mixed');
+ await expect(page.locator('[data-list-mixed]')).toHaveText('Разные');
  await expect(kind(page,'ordered')).toHaveAttribute('aria-pressed','mixed');
  await openAdvancedTypography(page);await kind(page,'ordered').click();
  await expect(panel(page).locator('[data-list-counter]')).toHaveText(['1. 2. 3.','1) 2) 3)','a. b. c.','A. B. C.','i. ii. iii.','I. II. III.','01. 02. 03.']);
@@ -412,8 +412,8 @@ test('settings retain the backward WYSIWYG range and isolate mixed list kinds an
  await expect(panel(page).locator('[data-list-target-note]')).toBeHidden();
  const mode=key=>panel(page).locator(`[data-list-mode=${key}]`);
  await openListSettings(page);await expect(mode('bullet')).toBeFocused();
- await expect(field(page,'listItemSpacing')).toHaveAttribute('placeholder','Mixed');
- await expect(spacingSlider(page,'listItemSpacing')).toHaveAttribute('aria-valuetext','Mixed');
+ await expect(field(page,'listItemSpacing')).toHaveAttribute('placeholder','Разные');
+ await expect(spacingSlider(page,'listItemSpacing')).toHaveAttribute('aria-valuetext','Разные');
  await mode('ordered').click();await expect(field(page,'listItemSpacing')).toHaveValue('30');
  await mode('bullet').click();expect((await model(page)).paragraphRuns).toEqual(original);
  await field(page,'listItemSpacing').fill('18');await press(page,'Enter');
@@ -446,7 +446,7 @@ test('custom Unicode markers stay reusable while the document owns its text and 
  await edit(page);await press(page,'Control+End','Control+Shift+Home');
  expect(await selection(page)).toEqual([text.length,0]);
  const before=await model(page);
- await expect(page.locator('[data-list-mixed]')).toHaveText('Mixed');
+ await expect(page.locator('[data-list-mixed]')).toHaveText('Разные');
  await openListSettings(page);
  const settings=panel(page),input=settings.locator('[data-list-marker-input]'),preview=settings.locator('[data-list-marker-preview]');
  const add=settings.getByRole('button',{name:'Добавить',exact:true});

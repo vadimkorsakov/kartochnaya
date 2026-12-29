@@ -2,10 +2,10 @@ const {test,expect,openHome,importPayload,records,openLibraryDocument,exportedDo
 const {seed,edit,model,selection}=require('./wysiwyg-fixture.cjs');
 const fixture=require('./fixtures/visual-text.json');
 
-const trigger=page=>page.locator('[data-typography-open]');
+const trigger=page=>page.locator('[data-ins-command=typography]');
 const panel=page=>page.locator('#typographyPanel');
 const host=page=>page.locator('#inlineWysiwyg');
-const openRules=async page=>{await openAdvancedTypography(page);await trigger(page).click();await expect(panel(page)).toBeVisible()};
+const openRules=async page=>{await openAdvancedTypography(page);await expect(panel(page)).toBeVisible()};
 const master=page=>panel(page).locator('[data-typography-master]');
 const rule=(page,key)=>panel(page).locator(`[data-typography-rule="${key}"]`);
 const layer=(page,id='title')=>page.locator(`#layers [data-layer="${id}"]`);
@@ -43,13 +43,11 @@ test('panel stays in place, targets one layer, preserves canonical runs and pers
   {start:source.indexOf('\n')+1,style:{listKind:'ordered',listCounterStyle:'decimal-paren',listStart:3}}];
  const before=await seed(page,{text:source,w:280,h:185,fontSize:23,textCase:'upper',textRuns,paragraphRuns,textAlign:'justify'});
  await selectLayer(page);
- await openAdvancedTypography(page);
- await expect(page.locator('.text-auto-font + [data-typography-open] svg')).toBeVisible();
- await expect(trigger(page)).toHaveAttribute('aria-expanded','false');
+ await expect(page.locator('[data-typography-open]')).toHaveCount(0);
  const buttonImage=info.outputPath('typography-button.png'),panelImage=info.outputPath('typography-panel.png');
  await trigger(page).screenshot({path:buttonImage});
- await trigger(page).focus();await press(page,'Space');
- await expect(master(page)).toBeFocused();
+ await trigger(page).press('Space');
+ await expect(panel(page)).toBeVisible();
  await expect(trigger(page)).toHaveAttribute('aria-expanded','true');
  expect(await model(page)).toEqual(before);
  await master(page).check();
@@ -58,8 +56,7 @@ test('panel stays in place, targets one layer, preserves canonical runs and pers
  await expect(rule(page,'timeColon')).not.toBeChecked();
  for(const key of ['multiply','marks','fractions'])await rule(page,key).check();
  await rule(page,'timeColon').check();
- await expect(trigger(page)).toHaveClass(/active/);
- await expect(trigger(page)).toHaveAttribute('title',/9$/);
+ await expect(panel(page).locator('[data-typography-rule]:checked')).toHaveCount(9);
  await panel(page).locator('summary').click();
  await expect(panel(page).locator('[data-typography-nbsp]:visible')).toHaveCount(7);
  await panel(page).screenshot({path:panelImage});
@@ -93,9 +90,7 @@ test('panel stays in place, targets one layer, preserves canonical runs and pers
  expect(await host(page).textContent()).toBe(source.toUpperCase());
  await master(page).check();
  expect(await host(page).textContent()).toBe(projected);
- await openAdvancedTypography(page);
- await trigger(page).click();
- await expect(panel(page)).toBeVisible();
+ await openRules(page);
  await finishEdit(page);
  await expect(panel(page)).toBeHidden();
  await openRules(page);
@@ -146,9 +141,7 @@ test('panel stays in place, targets one layer, preserves canonical runs and pers
  }).toBe(true);
  await page.reload();await openLibraryDocument(page,doc.id);await selectLayer(page);
  await openAdvancedTypography(page);
- await expect(trigger(page)).toHaveClass(/active/);
- await expect(panel(page)).toBeHidden();
- await trigger(page).click();
+ await expect(master(page)).toBeChecked();
  await expect(rule(page,'timeColon')).toBeChecked();
 });
 
@@ -185,7 +178,7 @@ test('contractions and expansions are atomic for arrows, backward drag, delete a
  expect(await host(page).textContent()).toBe('SS «WORD»\n«TEST»');
 
  await openAdvancedTypography(page);
- await trigger(page).click();await host(page).focus();
+ await host(page).focus();
  await host(page).dispatchEvent('compositionstart',{data:'x'});
  await expect(master(page)).toBeDisabled();
  await expect(panel(page)).toBeVisible();
@@ -266,7 +259,7 @@ test('glued text, custom list decoration and PNG agree at fixed size and auto-fi
  const fixed=await model(page);
  const originalPNG=(await exportPNG(page)).image.data;
  await openAdvancedTypography(page);
- await trigger(page).click();await master(page).uncheck();
+ await master(page).uncheck();
  expect((await exportPNG(page)).image.data.equals(originalPNG)).toBe(false);
  await master(page).check();
  expect((await exportPNG(page)).image.data.equals(originalPNG)).toBe(true);
@@ -315,7 +308,7 @@ test('mobile Canvas and PNG keep identical projection while native textarea edit
  const desktop=(await exportPNG(page)).image.data;
  await page.setViewportSize({width:390,height:844});
  await pause(page);
- await expect(trigger(page)).toHaveCount(0);
+ await expect(panel(page)).toBeHidden();
  const draws=await page.evaluate(()=>window.drawnText.join(''));
  for(const value of ['−25','™','½','⁷⁄₁₂','STRASSE','09:05','\u00a0'])expect(draws).toContain(value);
  expect((await exportPNG(page)).image.data.equals(desktop)).toBe(true);
@@ -336,13 +329,13 @@ test('desktop textarea fallback retains the source, blocks panel mutations and k
  const before=await seed(page,{text,typography:{enabled:true,rules:allRules}},'/?experimentalTextWysiwyg=0');
  await selectLayer(page);
  await openAdvancedTypography(page);
- await trigger(page).click();
+ await expect(panel(page)).toBeVisible();
  await edit(page,false);
  const textarea=page.locator('#inlineText');
  await expect(textarea).toHaveValue(text);
  await expect(panel(page)).toBeHidden();
  await openAdvancedTypography(page);
- await expect(trigger(page)).toBeDisabled();
+ await expect(master(page)).toBeDisabled();
  await textarea.press('Control+Enter');
  await expect(panel(page)).toBeHidden();
  await openRules(page);

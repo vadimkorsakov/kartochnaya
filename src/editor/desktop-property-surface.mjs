@@ -6,7 +6,7 @@ export function placePropertyWindow(root, {x,y}, top) {
   root.style.top = clamp(y, top, innerHeight - root.offsetHeight - margin) + 'px';
 }
 
-export function createDesktopPropertySurface({ root, inspectorContent, toolbar, trigger, valid, cancel, back, onPosition }) {
+export function createDesktopPropertySurface({ root, inspectorContent, toolbar, trigger, valid, cancel, back, onPosition, onMode }) {
   const title = root.querySelector('.property-surface-head');
   const body = root.querySelector('.property-surface-body');
   const childSlot = root.querySelector('.property-surface-child');
@@ -55,6 +55,7 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
       inspector.scrollTop = scrollTop;
     }
     root.dataset.mode = mode;
+    onMode?.(mode);
     const name = mode === 'panel' ? 'Открыть в окне' : 'Открыть в правой панели';
     modeButton.title = name;
     modeButton.setAttribute('aria-label', name);
@@ -71,6 +72,7 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
     endDrag();
     position = null;
     root.hidden = true;
+    onMode?.(null);
     body.replaceChildren();
     inspectorContent.hidden = false;
     if (wasPanel) inspector.scrollTop = scrollTop;

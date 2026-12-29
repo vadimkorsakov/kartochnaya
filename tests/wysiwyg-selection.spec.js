@@ -14,7 +14,10 @@ for(const textAlign of ['left','center','right','justify'])for(const rich of [fa
  await zoom(page,80);await select(page,7,0);
  await openAdvancedTypography(page);
  await page.locator(host).focus();
- for(const key of ['underline','strikethrough'])await page.locator(`#inspector [data-text-decoration=${key}]`).click();
+ for(const key of ['underline','strikethrough']){
+  await page.locator(`#inspector [data-text-decoration=${key}]`).click();
+  if(key==='underline'&&await page.locator('#underlinePanel').isVisible())await openAdvancedTypography(page);
+ }
  expect(await selection(page)).toEqual({anchor:7,focus:0});
  await page.locator('#inspector [data-fill-open=fill]').click();
  const hex=page.locator('#fillPopover [data-cp-part="0"]');await hex.fill('#b02030');await hex.press('Tab');

@@ -38,7 +38,10 @@ for(const [ref,url,live] of [['pr144','/?experimentalJustifyWysiwyg=1',true],['p
  await page.locator('#fillPopover [data-fill-close]').click();
  // The fixed historical builds expose these controls directly.
  if(ref==='current')await openAdvancedTypography(page);
- for(const key of ['underline','strikethrough'])await page.locator(`#inspector [data-text-decoration=${key}]`).click();
+ for(const key of ['underline','strikethrough']){
+  await page.locator(`#inspector [data-text-decoration=${key}]`).click();
+  if(key==='underline'&&await page.locator('#underlinePanel').isVisible())await openAdvancedTypography(page);
+ }
  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  const raw=await page.evaluate(()=>{window.__enabled=false;return {metrics:window.__metrics,events:window.__events,frames:window.__frames,longTasks:window.__longTasks,longTaskSupported:PerformanceObserver.supportedEntryTypes.includes('longtask')}});
  const result={ref,url,browserName,textLength:text.length,metrics:Object.fromEntries(Object.entries(raw.metrics).map(([k,v])=>[k,stats(v)])),events:stats(raw.events.map(e=>e.ms)),inputs:stats(raw.events.filter(e=>e.type==='input').map(e=>e.ms)),pointer:stats(raw.events.filter(e=>e.type.startsWith('pointer')).map(e=>e.ms)),nextAnimationFrame:stats(raw.frames),longTasks:raw.longTasks,longTaskSupported:raw.longTaskSupported,handlersOver50ms:raw.events.filter(e=>e.ms>=50).length,notes:'Inclusive timings; nested costs overlap. Next rAF is a frame opportunity, not a physical display timestamp. Firefox longtask API may be unavailable. Text=0 keeps legacy range-formatting refusal semantics.'};

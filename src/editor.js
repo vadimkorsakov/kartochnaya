@@ -1496,12 +1496,14 @@ function desktopTypographySection(e){
  const categoryOptions=v41FontCategories.map(([id,name])=>
   `<option value="${id}" ${v41DesktopFontCategory===id?'selected':''}>${name}</option>`).join('');
  return propertySection('Типографика',`
+  <div class="desktop-type-basic">
   <div class="desktop-font-search-row">
    <label class="desktop-font-search">${inspectorSymbol('ef7a')}<input type="search" data-ui-font-search aria-label="Поиск шрифта" placeholder="Поиск шрифта" value="${html(v41DesktopFontQuery)}"></label>
    <select data-ui-font-filter aria-label="Категория шрифтов">${categoryOptions}</select>
   </div>
   <div class="cols2 desktop-font-family-row">${fontSelectControl(e)}${fontVariantField(e)}</div>
-  <div class="desktop-font-metrics">${fontSizeField(e,'Размер, px',true)}${lineHeightField(e,true)}${letterSpacingField(e,true)}</div>`, 'font');
+  <div class="desktop-font-metrics">${fontSizeField(e,'Размер, px',true)}${lineHeightField(e,true)}${letterSpacingField(e,true)}</div>
+  </div>`, 'font');
 }
 function desktopTypographyGroup(title,inside){
  return inside?`<section class="property-group"><h3>${title}</h3>${inside}</section>`:'';
@@ -1509,6 +1511,10 @@ function desktopTypographyGroup(title,inside){
 function desktopTextPathFields(e){
  return numField('Смещение начала, %','textPathOffset',e.textPathOffset||0,{min:0,max:100})+
   selectField('Сторона кривой','textPathSide',e.textPathSide||'above',[['above','Над кривой'],['below','Снизу (Flip)']]);
+}
+function autoFontControl(e){
+ const label='Автоподбор размера текста под рамку';
+ return `<label class="linebtn text-auto-font" title="${label}"><input type="checkbox" data-text-auto-font aria-label="${label}" ${e.autoFontSize?'checked':''} ${!supportsHorizontalTextLayout(e)||isLayerLocked(e)?'disabled':''}>${inspectorSymbol('e262')}<span>Автоподбор кегля</span></label>`;
 }
 function desktopAdvancedTypography(e){
  const single=active(),fit=single&&supportsHorizontalTextLayout(single);
@@ -1520,8 +1526,11 @@ function desktopAdvancedTypography(e){
    left:'e00d',hcenter:'e00f',right:'e010',justify:'e235',top:'e00c',vcenter:'e011',bottom:'e015'
   }[key])))}
   ${desktopTypographyGroup('Списки и отступы',paragraphListControls(e))}
-  ${single?desktopTypographyGroup('Рамка текста',
-    `<button type="button" class="property-text-action" data-property-fit ${fit?'':'disabled'}>${inspectorSymbol('f77a')}Подогнать рамку по тексту</button>`):''}
+  ${single?desktopTypographyGroup('Рамка текста',`<div class="property-frame-actions">
+   ${autoFontControl(single)}
+   <button type="button" class="property-text-action" data-property-fit ${fit?'':'disabled'} title="Подогнать рамку по тексту" aria-label="Подогнать рамку по тексту">${inspectorSymbol('f77a')}<span>Подогнать рамку</span></button>
+  </div>`):''}
+  ${desktopTypographyGroup('Автотипографика','<div data-typography-rules></div>')}
   ${single?.textMode==='path'?desktopTypographyGroup('Текст по кривой',desktopTextPathFields(single)):''}
   ${desktopTypographyGroup('Текст вдоль границ',boundary)}
  </div>`;
@@ -1607,6 +1616,7 @@ function finishDesktopInspector(root,es,e,d){
   if(e&&!groupEffectiveLocked(groupInfo(e.groupId)))status.innerHTML+=inspectorCommand('unlock','e898','Разблокировать слой');
   title?.after(status);
  }
+ if(desktopPropertySurface.owner)placeBasicTypography(propertySurfaceNode.dataset.mode);
 }
 $('#inspector').addEventListener('toggle',ev=>{
  const details=ev.target;if(!details.isConnected||mobileV36Small())return;
@@ -1640,7 +1650,36 @@ function validDesktopTextOwner(owner){
  return !!now&&['doc','slide','focusGroup','isolated','active','editing','session','tab'].every(key=>now[key]===owner[key])&&
   ['layers','groupIds','groups','layerGroups'].every(key=>now[key].length===owner[key].length&&now[key].every((value,i)=>value===owner[key][i]));
 }
+// Move the live fields so selection, font filters and number handlers stay shared.
+function placeBasicTypography(mode){
+ const slot=propertySurfaceNode.querySelector('.property-surface-body');
+ const source=$('#inspectorContent .ins-type-section .ins-section-body');
+ if(!source||!slot)return;
+ const fresh=source.querySelector('.desktop-type-basic');
+ const mounted=slot.querySelector('.desktop-type-basic');
+ if(mode==='panel'&&fresh){
+  mounted?.remove();
+  slot.prepend(fresh);
+ }else if(mode!=='panel'&&mounted){
+  if(fresh)mounted.remove();
+  else source.prepend(mounted);
+ }
+}
+function mountTypography(mode){
+ placeBasicTypography(mode);
+ if(!mode){
+  typographyOwner=null;
+  typographyGesture=null;
+  typographyPanel.hidden=true;
+  document.body.append(typographyPanel);
+ }else if(!propertySurfaceNode.contains(typographyPanel)){
+  propertySurfaceNode.querySelector('[data-typography-rules]').append(typographyPanel);
+  typographyPanel.hidden=false;
+  syncTypographyPanel();
+ }
+}
 const desktopPropertySurface=createDesktopPropertySurface({
+ onMode:mountTypography,
  root:propertySurfaceNode,inspectorContent:$('#inspectorContent'),toolbar:$('.stage-toolbar'),trigger:propertySurfaceTrigger,
  valid:validDesktopTextOwner,cancel:closeDesktopTypographyChild,back:backDesktopTypography,
  onPosition(){if(desktopPropertySurface.child&&scopedInkPicker($('#fillPopover').dataset.key))repositionFillPopover();},
@@ -1668,7 +1707,6 @@ function closeDesktopTypographyChild(restoreFocus=false){
  const child=desktopPropertySurface.child;
  if(child===underlinePanelNode)closeUnderlinePanel(restoreFocus);
  if(child===listPanelNode)closeListStylePanel(restoreFocus,true);
- if(child===typographyPanel)closeTypographyPanel(restoreFocus);
 }
 function backDesktopTypography(){
  if(!desktopPropertySurface.child)return false;
@@ -1736,7 +1774,6 @@ function refreshInspector(){
   syncTextAlignmentButtons();
  }
  mobileListSettings.sync();mobileTextPaint.sync();
- if(typographyOpen)queueMicrotask(syncTypographyPanel);
  if(listPanel&&!listPanel.applying&&!listOwnerValid(listPanel))closeListStylePanel();
  if(underlinePanel&&!underlineOwnerValid())closeUnderlinePanel();
  if(app.maskEditId&&app.doc?.elements.find(e=>e.id===app.maskEditId)){const el=app.doc.elements.find(e=>e.id===app.maskEditId);$('#inspectorContent').innerHTML=`<div class="ins-object-title">◩ Маска · ${html(el.name)}</div><section class="ins-section"><p class="layer-mask-edit-note">Режим маски: кисть рисует только по непрозрачности слоя. Чёрный скрывает, белый проявляет. X переключает цвет независимо от раскладки.</p><div class="layer-mask-btns"><button class="linebtn" data-mask-fill="black">Залить чёрным</button><button class="linebtn" data-mask-fill="white">Залить белым</button></div><button class="linebtn wide" data-mask-exit="1">Редактировать изображение</button></section>`;return}
@@ -1839,7 +1876,12 @@ async function applyFontFamily(family){if(rejectMobileTextTarget('fontFamily'))r
   catch(err){toast(err?.message||'Не удалось загрузить шрифт');return}
   if(doc!==app.doc||selected!==app.selectedIds||homeVisible())return;
  }
- if(styleInlineSelection('fontFamily',family,true)){refreshInspector();refreshMobileTools();if(!app.wysiwyg)restoreInlineCaret();return}
+ if(styleInlineSelection('fontFamily',family,true)){
+  refreshInspector();refreshMobileTools();
+  if(app.wysiwyg)app.wysiwyg.focus();
+  else restoreInlineCaret();
+  return;
+ }
  if(app.wysiwyg?.applyLayerStyle({fontFamily:family,fontWeight:weight,fontStyle:style},{key:'fontFamily',final:true})){refreshInspector();refreshMobileTools();return;}
  if(app.wysiwyg&&!fallbackInlineWysiwyg('Шрифт слоя'))return;
  for(const e of es){e.fontFamily=family;e.fontWeight=weight;e.fontStyle=style;autoFitTextFont(e,{preserveSizeBase:true})}
@@ -1851,7 +1893,11 @@ $('#inspector').addEventListener('click',ev=>{
 });
 function updateFontFilter(event){
  const field=event.target;
- if(field.matches('[data-ui-font-search],[data-font-search]'))v41DesktopFontQuery=field.value;
+ if(field.matches('[data-ui-font-search],[data-font-search]')){
+  // The search change event on blur must not replace the option being clicked.
+  if(event.type!=='input')return;
+  v41DesktopFontQuery=field.value;
+ }
  else if(field.matches('[data-ui-font-filter],[data-font-filter]'))v41DesktopFontCategory=field.value;
  else return;
  const menu=$('#inspector .font-family-menu');
@@ -1865,7 +1911,7 @@ $('#inspector').addEventListener('change',updateFontFilter);
 $('#inspector').addEventListener('input',event=>{if(event.target.type==='search')updateFontFilter(event)});
 $('#inspector').addEventListener('mouseover',ev=>{const opt=ev.target.closest('[data-font-option]');if(opt&&(!ev.relatedTarget||!opt.contains(ev.relatedTarget)))previewFont(opt.dataset.fontOption)});
 $('#inspector').addEventListener('mouseout',ev=>{const menu=ev.target.closest('.font-family-menu');if(menu&&!menu.contains(ev.relatedTarget))clearFontPreview()});
-$('#inspector').addEventListener('click',e=>{const mf=e.target.closest('[data-mask-fill]');if(mf){maskFill(mf.dataset.maskFill==='white'?'#ffffff':'#000000');return}if(e.target.closest('[data-mask-exit]')){app.maskEditId=null;inkRefreshColor();refreshLayers();refreshInspector();return}if(e.target.closest('[data-underline-open]')){openUnderlinePanel();return}const baseline=e.target.closest('[data-baseline-shift]');if(baseline){changeTextBaselineShift(baseline.dataset.baselineShift);return}const casing=e.target.closest('[data-text-case]');if(casing){changeTextCase(casing.dataset.textCase);return}const decoration=e.target.closest('[data-text-decoration]');if(decoration){toggleTextDecoration(decoration.dataset.textDecoration);return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action,e1=active();if(action==='duplicate')duplicateElement();if(action==='group')toggleGroup();if(action==='delete')deleteElement();if(action==='up')moveLayer(1);if(action==='down')moveLayer(-1);if(action==='image'){app.pendingImage={kind:'fill',id:e1.id};$('#imageInput').click()}if(action==='fonts')showDialog('fontDialog');if(action==='resetCrop'){if(app.cropMode||app.cropSession)exitCrop(false);e1.cropX=0;e1.cropY=0;e1.cropZoom=1;commit();refreshInspector()}if(action==='toggleCrop'){if(app.cropMode)exitCrop(true);else enterCrop();refreshInspector()}if(action==='lock'||action==='visibility'){e1[action==='lock'?'locked':'visible']=!e1[action==='lock'?'locked':'visible'];commit();refreshLayers();refreshInspector()}if(action==='makeCard')makeCardFrom(app.doc);if(action==='editPath'&&e1?.type==='path'){setPenMode(true,e1.id)}if(action==='togglePath'&&e1?.type==='path'){e1.pathClosed=!e1.pathClosed;commit();refreshInspector()}if(action==='saveShape')openSaveSelectedShape();if(action==='resetAutoName')resetAutoCardName();if(action==='clearGuides'){app.doc.rulers=[];commit();refreshInspector();toast('Направляющие удалены')}})
+$('#inspector').addEventListener('click',e=>{const mf=e.target.closest('[data-mask-fill]');if(mf){maskFill(mf.dataset.maskFill==='white'?'#ffffff':'#000000');return}if(e.target.closest('[data-mask-exit]')){app.maskEditId=null;inkRefreshColor();refreshLayers();refreshInspector();return}const baseline=e.target.closest('[data-baseline-shift]');if(baseline){changeTextBaselineShift(baseline.dataset.baselineShift);return}const casing=e.target.closest('[data-text-case]');if(casing){changeTextCase(casing.dataset.textCase);return}const decoration=e.target.closest('[data-text-decoration]');if(decoration){activateDecoration(decoration.dataset.textDecoration);return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action,e1=active();if(action==='duplicate')duplicateElement();if(action==='group')toggleGroup();if(action==='delete')deleteElement();if(action==='up')moveLayer(1);if(action==='down')moveLayer(-1);if(action==='image'){app.pendingImage={kind:'fill',id:e1.id};$('#imageInput').click()}if(action==='fonts')showDialog('fontDialog');if(action==='resetCrop'){if(app.cropMode||app.cropSession)exitCrop(false);e1.cropX=0;e1.cropY=0;e1.cropZoom=1;commit();refreshInspector()}if(action==='toggleCrop'){if(app.cropMode)exitCrop(true);else enterCrop();refreshInspector()}if(action==='lock'||action==='visibility'){e1[action==='lock'?'locked':'visible']=!e1[action==='lock'?'locked':'visible'];commit();refreshLayers();refreshInspector()}if(action==='makeCard')makeCardFrom(app.doc);if(action==='editPath'&&e1?.type==='path'){setPenMode(true,e1.id)}if(action==='togglePath'&&e1?.type==='path'){e1.pathClosed=!e1.pathClosed;commit();refreshInspector()}if(action==='saveShape')openSaveSelectedShape();if(action==='resetAutoName')resetAutoCardName();if(action==='clearGuides'){app.doc.rulers=[];commit();refreshInspector();toast('Направляющие удалены')}})
 function renameLayerFromName(el){
  const id=el.dataset.rename,g=groupInfo(id),e=app.doc.elements.find(e=>e.id===id),obj=g||e;if(!obj)return;
  if(g?groupEffectiveLocked(g):isLayerLocked(e))return rejectLocked();
@@ -3334,7 +3380,7 @@ $('#wysiwygRecover').onclick=()=>{if(app.wysiwyg?.recover())$('#wysiwygRecovery'
 function routeWysiwygPanelAction(ev){
  if(!app.wysiwyg||!ev.target.closest(inlineFormattingRoots+',#fxPopover,#fxMenu,#fxChooser'))return;
  if(ev.target.closest('#documentExport,[data-line-height-unit],[data-line-height-reset],[data-property-navigation],[data-property-fit],[data-property-italic],.text-auto-font,[data-ins-command=typography],[data-ui-font-search],[data-ui-font-filter]'))return;
- if(ev.target.closest('[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-ins-section="Типографика"],[data-underline-open],[data-typography-open],#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]'))return;
+ if(ev.target.closest('[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-ins-section="Типографика"],#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]'))return;
  // Capture-phase synchronization must not rewrite a newly edited input/select
  // before its own bubble-phase changeProperty handler reads the new value.
  // The selection was already preserved at pointerdown/focusout; the formatting
@@ -3849,18 +3895,14 @@ function syncTextAutoFontControls(e){
  }
 }
 function textDecorationControls(e,advanced=false){
- const enabled=canOpenUnderline();
- const trigger=underlineDesktop()?`<button type="button" class="linebtn underline-settings" data-underline-open aria-label="Настройки подчёркивания" aria-haspopup="dialog" aria-expanded="${!!underlinePanel}" aria-controls="underlinePanel" ${enabled?'':'disabled'} title="${enabled?'Настройки подчёркивания':underlineUnavailable}">${uiIcon('chevronDown')}</button>`:'';
- const label='Автоподбор размера текста под рамку';
- const auto=e?`<label class="linebtn text-auto-font" title="${label}"><input type="checkbox" data-text-auto-font aria-label="${label}" ${e.autoFontSize?'checked':''} ${!supportsHorizontalTextLayout(e)||isLayerLocked(e)?'disabled':''}>${uiIcon('textFit')}</label>`:'';
+ const auto=!advanced&&e?autoFontControl(e):'';
  const italic=advanced?`<button type="button" class="linebtn" data-property-italic title="Курсив" aria-label="Курсив" aria-pressed="${desktopItalicState()}">${inspectorSymbol('e23f')}</button>`:'';
- return `<div class="action-row text-decoration-controls">${italic}${decorationButton('underline')}${trigger}${decorationButton('strikethrough')}${auto}${textTypographyButton(e)}</div>`;
+ return `<div class="action-row text-decoration-controls">${italic}${decorationButton('underline')}${decorationButton('strikethrough')}${auto}</div>`;
 }
 const typographyTitle='Автоматическая типографика';
 const typographyUnavailable='Выберите один незаблокированный слой горизонтального текста. При восстановлении ввода завершите редактирование.';
 const typographyPanel=$('#typographyPanel'),typographyControls=$('#typographyControls');
-const typographyTrigger=()=>$('#inspector [data-typography-open]');
-let typographyOpen=false,typographyOwner=null,typographyGesture=null;
+let typographyOwner=null,typographyGesture=null;
 const typographyLabels={
  quotes:['Кавычки-ёлочки','"текст" → «текст»'],
  nestedQuotes:['Вложенные кавычки','«Он сказал “да”» → «Он сказал „да“»'],
@@ -3894,31 +3936,10 @@ function typographyTarget(e){
 function typographyCount(config){
  return config?.enabled?Object.values(config.rules).filter(Boolean).length:0;
 }
-function textTypographyButton(e){
- if(!underlineDesktop())return '';
- const count=typographyCount(normalizeTypography(e?.typography));
- return `<button type="button" class="linebtn typography-trigger${count?' active':''}" data-typography-open
- aria-label="${typographyTitle}" aria-haspopup="dialog" aria-expanded="${typographyOpen}" aria-controls="typographyPanel"
- title="${typographyTitle} · Активных правил: ${count}" ${typographyTarget(e)?'':'disabled'}>${uiIcon('typography')}</button>`;
-}
-function positionTypographyPanel(){
- if(!typographyOpen||desktopPropertySurface.child===typographyPanel)return;
- const inspector=$('#rightPanel').getBoundingClientRect(),trigger=typographyTrigger()?.getBoundingClientRect();
- const stage=$('.stage-toolbar')?.getBoundingClientRect();
- const neighbour=(listPanel?listPanelNode:underlinePanel?underlinePanelNode:null)?.getBoundingClientRect();
- const left=neighbour?.left>typographyPanel.offsetWidth+20?neighbour.left:inspector.left;
- positionInspectorSurface(typographyPanel,{left},trigger?.top??inspector.top+48,Math.max(55,(stage?.bottom??0)+8));
-}
 function syncTypographyPanel(){
- const e=active(),valid=!!typographyTarget(e),trigger=typographyTrigger();
- const config=normalizeTypography(e?.typography),count=typographyCount(config);
- if(trigger){
-  trigger.disabled=!valid;
-  trigger.classList.toggle('active',count>0);
-  trigger.title=valid?`${typographyTitle} · Активных правил: ${count}`:typographyUnavailable;
-  trigger.setAttribute('aria-expanded',String(typographyOpen));
- }
- if(!typographyOpen)return;
+ if(typographyPanel.hidden)return;
+ const e=active(),valid=!!typographyTarget(e);
+ const config=normalizeTypography(e?.typography);
  if(!valid)typographyOwner=null;
  else if(typographyOwner?.doc!==app.doc||typographyOwner.element!==e||typographyOwner.session!==app.wysiwyg)
   typographyOwner={doc:app.doc,element:e,session:app.wysiwyg};
@@ -3926,7 +3947,6 @@ function syncTypographyPanel(){
  if(target.textContent!==label)target.textContent=label;
  typographyControls.disabled=!valid;
  syncTypographyFields(typographyPanel,config,valid);
- positionTypographyPanel();
 }
 function syncTypographyFields(root,config,valid){
  root.querySelector('[data-typography-master]').checked=config?.enabled===true&&valid;
@@ -3934,25 +3954,6 @@ function syncTypographyFields(root,config,valid){
   input.checked=valid&&(config?.rules??typographyDefaults)[input.dataset.typographyRule];
  for(const input of root.querySelectorAll('[data-typography-nbsp]'))
   input.checked=valid&&(config?.nbspRules??nbspDefaults)[input.dataset.typographyNbsp];
-}
-function openTypographyPanel(){
- if(!typographyTarget(active()))return;
- if(typographyOpen){closeTypographyPanel();return;}
- closeDesktopTypographyChild();
- desktopPropertySurface.enter(typographyPanel,typographyTitle);
- typographyOpen=true;typographyPanel.classList.remove('hidden');syncTypographyPanel();
- $('[data-typography-master]').focus({preventScroll:true});
-}
-function closeTypographyPanel(restoreFocus=true){
- const hadFocus=typographyPanel.contains(document.activeElement);
- typographyOpen=false;typographyOwner=null;typographyGesture=null;typographyPanel.classList.add('hidden');
- desktopPropertySurface.leave(typographyPanel);
- syncTypographyPanel();
- if(restoreFocus&&hadFocus){
-  const trigger=typographyTrigger();
-  if(trigger&&!trigger.disabled)trigger.focus({preventScroll:true});
-  else canvas.focus({preventScroll:true});
- }
 }
 function changedTypography(value,field){
  const current=normalizeTypography(value)??normalizeTypography({enabled:false});
@@ -3968,7 +3969,8 @@ function changedTypography(value,field){
 function changeTypography(field){
  const owner=typographyOwner,gesture=typographyGesture;
  typographyGesture=null;
- if(!owner||owner.doc!==app.doc||owner.session!==app.wysiwyg||!typographyTarget(owner.element)||
+ if(!owner||!desktopPropertySurface.owner||!validDesktopTextOwner(desktopPropertySurface.owner)||
+    owner.doc!==app.doc||owner.session!==app.wysiwyg||!typographyTarget(owner.element)||
     gesture?.field===field&&gesture.owner!==owner){syncTypographyPanel();return;}
  const e=owner.element,next=changedTypography(e.typography,field);
  if(next){
@@ -3990,30 +3992,19 @@ typographyPanel.addEventListener('keydown',()=>{typographyGesture=null;});
 typographyPanel.addEventListener('change',ev=>changeTypography(ev.target));
 typographyPanel.addEventListener('click',ev=>{
  const button=ev.target.closest('button');
- if(button?.hasAttribute('data-typography-close'))closeTypographyPanel();
  if(button?.hasAttribute('data-typography-reset'))changeTypography(button);
 });
-$('#inspector').addEventListener('click',ev=>{
- if(ev.target.closest('[data-typography-open]'))openTypographyPanel();
-});
-$('#inspector').addEventListener('scroll',positionTypographyPanel,{passive:true});
-typographyPanel.querySelector('details').addEventListener('toggle',positionTypographyPanel);
-window.addEventListener('resize',syncTypographyPanel);
-window.addEventListener('keydown',ev=>{
- if(systemKey(ev)||modalOpen()||!typographyOpen||ev.key!=='Escape'||ev.isComposing||app.wysiwyg?.composing||
-    ev.target.closest?.('#listStylePanel,#underlinePanel,#fillPopover'))return;
- ev.preventDefault();ev.stopImmediatePropagation();closeTypographyPanel();
-},true);
 
 let underlinePanel=null;
 const underlineStyles={solid:'Сплошное',dotted:'Точечное',wavy:'Волнистое'};
 const underlinePanelNode=$('#underlinePanel');
-const underlineTrigger=()=>$('#inspector [data-underline-open]');
-const underlineUnavailable='Доступно для одного незаблокированного горизонтального текста со сплошной заливкой и при поддерживаемом редактировании';
+const underlineTrigger=()=>$('#inspector [data-text-decoration=underline]');
 function syncUnderlineTrigger(){
  const trigger=underlineTrigger();if(!trigger)return;
- trigger.disabled=!canOpenUnderline();
- trigger.title=trigger.disabled?underlineUnavailable:trigger.getAttribute('aria-label');
+ const available=canOpenUnderline();
+ trigger.setAttribute('aria-haspopup',available?'dialog':'false');
+ trigger.setAttribute('aria-expanded',String(!!underlinePanel));
+ trigger.title=available?(textDecorationState('underline')===true?'Настройки подчёркивания':'Включить подчёркивание и открыть настройки'):trigger.getAttribute('aria-label');
 }
 for(const field of underlinePanelNode.querySelectorAll('input')){
  const {min,max,step}=underlineLimits[field.dataset.underlineNumber||field.dataset.underlineRange];
@@ -4069,7 +4060,7 @@ function positionUnderlinePanel(){
  const b=underlineTrigger()?.getBoundingClientRect();
  if(!b){closeUnderlinePanel();return;}
  const bounds=$('#rightPanel').getBoundingClientRect(),p=underlinePanelNode;
- positionInspectorSurface(p,bounds, b.top);positionTypographyPanel();
+ positionInspectorSurface(p,bounds, b.top);
 }
 function positionInspectorSurface(p,anchor,top,minTop=55){
  const margin=12,gap=8,width=p.offsetWidth,dock=$('.floating-docks').getBoundingClientRect();
@@ -4107,7 +4098,7 @@ function syncUnderlinePanel(){
  const p=underlinePanelNode,state=underlineState(underlinePanel);
  const pressed=(el,value)=>{el.setAttribute('aria-pressed',String(value));el.classList.toggle('active',value===true);el.classList.toggle('mixed',value==='mixed');};
  const toggle=p.querySelector('[data-underline-toggle]');
- toggle.textContent=state.enabled==='mixed'?'Включить · Разные':'Подчёркивание';
+ toggle.textContent=state.enabled===true?'Отключить':state.enabled==='mixed'?'Включить · Разные':'Включить';
  pressed(toggle,state.enabled);
  for(const button of p.querySelectorAll('[data-underline-style]')){
   const style=button.dataset.underlineStyle;
@@ -4155,17 +4146,17 @@ function closeUnderlinePanel(restoreFocus=false){
  underlinePanel=null;
  owner.session?.cancelUnderlinePreview();
  if($('#fillPopover').dataset.key==='_underline')closeFillPopover();
- underlinePanelNode.classList.add('hidden');desktopPropertySurface.leave(underlinePanelNode);underlineTrigger()?.setAttribute('aria-expanded','false');positionTypographyPanel();
+ underlinePanelNode.classList.add('hidden');desktopPropertySurface.leave(underlinePanelNode);underlineTrigger()?.setAttribute('aria-expanded','false');
  if(owner.draft&&!owner.session)paint();
  if(restoreFocus)underlineTrigger()?.focus({preventScroll:true});
 }
-function openUnderlinePanel(){
+function openUnderlinePanel(auto=false){
  if(underlinePanel){closeUnderlinePanel(true);return;}
  const owner=underlineTarget();if(!owner)return;
  closeDesktopTypographyChild();
  closeFillPopover();
  desktopPropertySurface.enter(underlinePanelNode,'Подчёркивание');
- underlinePanel={...owner,draft:null,gestureEpoch:0};
+ underlinePanel={...owner,draft:null,gestureEpoch:0,auto};
  underlineTrigger()?.setAttribute('aria-expanded','true');
  underlinePanelNode.classList.remove('hidden');syncUnderlinePanel();positionUnderlinePanel();
  underlinePanelNode.querySelector('[data-underline-toggle]').focus({preventScroll:true});
@@ -4255,10 +4246,13 @@ underlinePanelNode.addEventListener('click',ev=>{
   if(!$('#fillPopover').classList.contains('hidden')&&button.hasAttribute('data-underline-opacity'))$('#cpAlphaInput')?.focus({preventScroll:true});
  }
 });
+document.addEventListener('focusin',ev=>{
+ if(ev.target.id==='inlineWysiwyg'&&underlinePanel?.auto)closeUnderlinePanel();
+},true);
 document.addEventListener('compositionstart',ev=>{if(ev.target.id==='inlineWysiwyg'&&underlinePanel)closeUnderlinePanel();},true);
 window.addEventListener('resize',()=>{positionUnderlinePanel();if(currentPickerKey()==='_underline')repositionFillPopover();});
 document.addEventListener('pointerdown',ev=>{
- if(underlinePanel&&!ev.target.closest('#desktopPropertySurface,#underlinePanel,[data-underline-open],#fillPopover,#typographyPanel,[data-typography-open]'))closeUnderlinePanel();
+ if(underlinePanel&&!ev.target.closest('#desktopPropertySurface,#underlinePanel,#fillPopover'))closeUnderlinePanel();
 },true);
 window.addEventListener('keydown',ev=>{
  if(systemKey(ev)||modalOpen()||ev.key!=='Escape'||!underlinePanel||ev.isComposing)return;
@@ -4665,7 +4659,7 @@ function positionListStylePanel(){
  // accessible even while the user leaves this panel open for editing.
  const minLeft=(stage.left+stage.right)/2+8;
  const left=Math.max(bounds.left,minLeft+listPanelNode.offsetWidth+8);
- positionInspectorSurface(listPanelNode,{left},anchor.top,Math.max(55,stage.top+8));positionTypographyPanel();
+ positionInspectorSurface(listPanelNode,{left},anchor.top,Math.max(55,stage.top+8));
  if(currentPickerKey()==='_listMarker')repositionFillPopover();
 }
 function cancelListPreview(cancelGesture=true){
@@ -4686,7 +4680,7 @@ function closeListStylePanel(restoreFocus=false,force=false){
  owner.closing=true;
  if(currentPickerKey()==='_listMarker')closeFillPopover();
  cancelListPreview();
- listPanel=null;listPanelNode.classList.add('hidden');desktopPropertySurface.leave(listPanelNode);positionTypographyPanel();
+ listPanel=null;listPanelNode.classList.add('hidden');desktopPropertySurface.leave(listPanelNode);
  syncParagraphListControls();
  if(restoreFocus)listPanelTrigger(owner)?.focus({preventScroll:true});
 }
@@ -4894,7 +4888,18 @@ function syncTextDecorationButtons(){
   button.setAttribute('aria-pressed',String(state));button.classList.toggle('active',state===true);button.classList.toggle('mixed',state==='mixed');
   const mixed=button.querySelector('.decoration-mixed');if(mixed)mixed.textContent=state==='mixed'?'Разные':'';
  }
+ syncUnderlineTrigger();
 }
+function activateDecoration(key){
+ if(key!=='underline'||!canOpenUnderline()){toggleTextDecoration(key);return}
+ if(textDecorationState(key)!==true)toggleTextDecoration(key);
+ if(textDecorationState(key)===true&&desktopPropertySurface.owner)openUnderlinePanel(true);
+}
+propertySurfaceNode.addEventListener('keydown',ev=>{
+ if(ev.key!=='ArrowDown'||ev.target!==underlineTrigger()||!canOpenUnderline())return;
+ ev.preventDefault();
+ openUnderlinePanel();
+});
 function toggleTextDecoration(key){
  if(rejectMobileTextTarget(key))return;
  const value=textDecorationState(key)!==true;
@@ -6486,7 +6491,6 @@ function showHome(section='workspace'){
  if(blockMobileRichTextAction())return;
  const returning=section==='workspace'&&liveDocumentTab()&&cloudTab();
  cloudLibraryHost.indicate?.(null);
- if(typographyOpen)queueMicrotask(syncTypographyPanel);
  closeDocumentTabsMenu();
  if(documentTabSession.activeId!=='home')captureDocumentTab();else closeEditorTransientUI();documentTabSession.activeId='home';renderDocumentTabs();
  closeDialogs();$('#app').classList.add('hidden');$('#homeScreen').classList.remove('hidden');
@@ -8117,6 +8121,10 @@ window.addEventListener('keydown',event=>{
  const ctrl=event.ctrlKey||event.metaKey,code=event.code;
  const undoCombo=(ctrl&&code==='KeyZ')||(!ctrl&&event.altKey&&code==='KeyZ');
  const redoCombo=ctrl&&(code==='KeyY'||(code==='KeyZ'&&event.shiftKey));
+ if((undoCombo||redoCombo)&&underlinePanel?.auto&&app.wysiwyg&&target?.matches('[data-underline-toggle]')){
+  closeUnderlinePanel();
+  app.wysiwyg.focus();
+ }
  if((undoCombo||redoCombo)&&target?.closest?.('#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]')){event.preventDefault();event.stopImmediatePropagation();undo(redoCombo||event.shiftKey?1:-1);if(underlinePanel){syncUnderlinePanel();if(currentPickerKey()==='_underline')refreshPickerVisual();}return;}
  if((undoCombo||redoCombo)&&app.wysiwyg&&target?.closest?.(inlineFormattingRoots)&&['INPUT','TEXTAREA','SELECT'].includes(target?.tagName))return;
  if((undoCombo||redoCombo)&&app.wysiwyg){event.preventDefault();event.stopImmediatePropagation();closeListStylePanel();app.wysiwyg.travel(redoCombo||event.shiftKey?1:-1);return;}
@@ -8157,7 +8165,7 @@ window.addEventListener('keydown',e=>{
  if(app.inkTool==='brush'&&(e.code==='BracketLeft'||e.code==='BracketRight')){e.preventDefault();const sz=app.inkSettings.size,step=sz<20?1:sz<100?5:sz<400?10:sz<1200?25:50;app.inkSettings.size=clamp(sz+(e.code==='BracketRight'?step:-step),1,5000);inkRefreshUI();inkMoveCursor(lastInkPointer);inkPersist();return}if(e.code==='KeyX'&&app.maskEditId&&app.inkTool==='brush'&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();app.maskPaintColor=app.maskPaintColor==='#000000'?'#ffffff':'#000000';inkRefreshColor();return}
  if(e.key==='Escape'&&regionEffectsRequest()){e.preventDefault();cancelRegionEffects();if(mobileV36Small())mobileV36Close();refreshInspector();return}
 
- if(e.target.closest?.('.backup-dialog,[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-text-decoration],[data-text-auto-font],[data-align],[data-underline-open],[data-typography-open],#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]'))return;
+ if(e.target.closest?.('.backup-dialog,[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-text-decoration],[data-text-auto-font],[data-align],#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]'))return;
  if(e.code==='Space'){if(e.ctrlKey||e.altKey||e.metaKey||e.isComposing||e.defaultPrevented)return;
   if(e.target!==document.body&&e.target!==canvas&&e.target!==propertySurfaceNode&&!e.target.closest?.('#inspector,#stageScroller'))return;
   if(e.target!==propertySurfaceNode&&e.target.closest?.('a, [role], [data-layer], [contenteditable]'))return;

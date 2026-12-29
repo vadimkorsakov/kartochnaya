@@ -267,6 +267,7 @@ async function rangeOperation(page,key,value){
   await page.locator(`#inspector [data-key=${key}]`).selectOption(value);
  }else if(['underline','strikethrough'].includes(key)){
   await page.locator(`#inspector [data-text-decoration=${key}]`).click();
+  if(key==='underline'&&await page.locator('#underlinePanel').isVisible())await openAdvancedTypography(page);
  }else if(['textColor','stroke','fillOpacity','strokeOpacity'].includes(key)){
   await page.locator(`#inspector [data-fill-open=${key==='stroke'||key==='strokeOpacity'?'stroke':'fill'}]`).click();
   const input=page.locator(key.endsWith('Opacity')?'#cpAlphaInput':'#fillPopover [data-cp-part="0"]');

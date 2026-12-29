@@ -166,7 +166,9 @@ for(const autoFontSize of [false,true])test(`mixed typography, LF/soft wrap, emo
  await select(page,0,14);await field(page,'strokeWidth',2);await color(page,'#2266dd');
  expect((await model(page)).fontSize).toBe(size);expect((await model(page)).autoFontSize).toBe(autoFontSize);
  await openAdvancedTypography(page);
- await field(page,'lineHeight',1.8);await page.locator('#inspector [data-text-decoration="underline"]').click();await page.locator('#inspector [data-text-decoration="strikethrough"]').click();
+ await field(page,'lineHeight',1.8);await page.locator('#inspector [data-text-decoration="underline"]').click();
+ await openAdvancedTypography(page);
+ await page.locator('#inspector [data-text-decoration="strikethrough"]').click();
  await page.locator(surface).focus();const formatted=await model(page);
  await page.keyboard.press('ArrowRight');await page.keyboard.type('X');const typed=await model(page);
  expect(typed.text).toBe(text.slice(0,14)+'X'+text.slice(14));

@@ -72,6 +72,8 @@ for (const mode of ['float', 'panel']) {
     }
     await opener.click();
     await expect(container).toHaveAttribute('data-mode', mode);
+    await expect(container.locator('.desktop-type-basic')).toHaveCount(mode==='panel'?1:0);
+    await expect(page.locator('#inspector .desktop-type-basic')).toHaveCount(1);
     await page.keyboard.down('Space');
     await expect(page.locator('#stageScroller')).toHaveClass(/hand-mode/);
     await page.keyboard.up('Space');
@@ -101,6 +103,8 @@ for (const mode of ['float', 'panel']) {
     await opener.click();
     await container.locator('[data-text-decoration=underline]').click();
     await expect(page.locator(editor)).toBeVisible();
+    await expect(page.locator('#underlinePanel')).toBeVisible();
+    await container.locator('[data-property-back]').click();
     const edited = await model(page);
     expect(edited.text).toBe(original.text);
     expect(edited.textRuns).toEqual([...original.textRuns, {start: 6, end: 11, style: {underline: true}}]);
@@ -140,7 +144,7 @@ test('late underline input after switching documents cannot change either docume
   const second = await exportedDocument(page);
   await page.locator('#documentTabsScroll .document-tab').filter({hasText:'Visual fixed font'}).click();
   await page.locator(launcher).click();
-  await page.locator(surface+' [data-underline-open]').click();
+  await page.locator(surface+' [data-text-decoration=underline]').press('ArrowDown');
   const input = page.locator('#underlinePanel [data-underline-range=thickness]');
   await expect(input).toBeVisible();
   await input.evaluate(field=>{
@@ -189,6 +193,38 @@ test('layer row menu can duplicate and delete without inspector controls', async
   await page.locator(`#layers [data-layer="${copy.id}"] [data-layer-menu]`).click();
   await page.getByRole('menuitem',{name:/Удалить/}).click();
   expect((await exportedDocument(page)).elements).toEqual([original]);
+});
+
+test('panel shares live font controls across placement changes and keeps the selected range', async ({page}) => {
+  await setup(page, 'panel');
+  await page.locator('[data-ins-command=edit]').click();
+  await select(page, 11, 6);
+  await page.locator(launcher).click();
+  const container=page.locator(surface);
+  const search=container.locator('[data-ui-font-search]');
+  await search.fill('Georgia');
+  await search.press('Space');
+  await expect(search).toHaveValue('Georgia ');
+  await expect(page.locator('#stageScroller')).not.toHaveClass(/hand-mode/);
+  await search.press('Backspace');
+  await container.locator('[data-font-option="Georgia"]').click();
+  await expect.poll(()=>range(page)).toEqual([11,6]);
+  const size=container.locator('[data-key=fontSize]');
+  await size.fill('32');
+  await size.press('Enter');
+  await page.locator(editor).focus();
+  await expect.poll(()=>range(page)).toEqual([11,6]);
+  expect((await model(page)).textRuns).toContainEqual({start:6,end:11,style:{fontFamily:'Georgia',fontSize:32}});
+  await container.locator('[data-property-mode]').click();
+  await expect(container.locator('.desktop-type-basic')).toHaveCount(0);
+  await expect(page.locator('#inspectorContent [data-ui-font-search]')).toHaveValue('Georgia');
+  await container.locator('[data-property-mode]').click();
+  await expect(container.locator('[data-key=fontSize]')).toHaveValue('32');
+  await page.locator(editor).focus();
+  await page.keyboard.press('Control+z');
+  expect((await model(page)).textRuns).toContainEqual({start:6,end:11,style:{fontFamily:'Georgia'}});
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(()=>range(page)).toEqual([11,6]);
 });
 
 test('compact leading units, reset and precise values use the same document properties', async ({page}) => {

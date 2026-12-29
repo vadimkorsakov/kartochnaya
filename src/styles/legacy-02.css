@@ -52,13 +52,8 @@
 .zoom-input{position:absolute;inset:0;width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--d4-accent);border-radius:6px;background:var(--d4-surface-2);color:var(--d4-ink);padding:4px;text-align:center;font:inherit;outline-offset:2px}
 .zoom-input[aria-invalid="true"]{border-color:#ff9292}
 
-.typography-trigger { width:36px; min-height:30px; }
-.inspector .typography-trigger.active { background:var(--accent); color:var(--d4-accent-fg); }
-.inspector .typography-trigger.active:hover:not(:disabled) { background:var(--accent-dark); }
-.typography-trigger:disabled, .typography-panel fieldset:disabled { opacity:.5; }
-.typography-trigger:focus-visible, .typography-panel :focus-visible { outline:2px solid var(--d4-accent); outline-offset:2px; }
-.typography-panel { width:304px; max-width:calc(100vw - 24px); }
-.typography-panel .fx-details { padding-top:0; overscroll-behavior:contain; }
+.typography-panel fieldset:disabled { opacity:.5; }
+.typography-panel :focus-visible { outline:2px solid var(--d4-accent); outline-offset:2px; }
 .typography-panel p { margin:0 0 8px; color:var(--d4-ink); overflow-wrap:anywhere; }
 .typography-panel fieldset { border:0; min-width:0; margin:0; padding:0; }
 .typography-panel .typography-rule { display:flex; align-items:flex-start; gap:8px; padding:4px 2px; color:inherit; font-size:12px; cursor:pointer; }

@@ -41,7 +41,7 @@ async function measureTypography(page) {
  return page.locator('.desktop-type-actions').evaluate(root => {
   const box = element => element.getBoundingClientRect();
   const frame = box(root);
-  return [...root.querySelectorAll('.action-row button,.alignbar button,.paragraph-list-controls button,.text-auto-font')].map(control => {
+  return [...root.querySelectorAll('.action-row button,.alignbar button,.paragraph-list-controls button')].map(control => {
    const rect = box(control);
    const inner = control.querySelector('svg,u,s,span');
    const icon = inner && box(inner);
@@ -92,7 +92,14 @@ for (const [width, height] of [[1920,1080],[1280,720],[1024,768]]) {
    }
    const auto=details.getByRole('checkbox',{name:'Автоподбор размера текста под рамку'});
    const original=await auto.locator('..').boundingBox();
-   expect(original.width).toBe(36);
+   const fit=await details.locator('[data-property-fit]').boundingBox();
+   expect(original.width).toBeCloseTo(fit.width);
+   expect(original.y).toBeCloseTo(fit.y);
+   expect(original.height).toBeCloseTo(fit.height);
+   expect(original.x+original.width).toBeLessThan(fit.x);
+   for(const action of await details.locator('.property-frame-actions > *').all()){
+    expect(await action.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+   }
    await auto.hover();
    await auto.focus();
    await expect(auto).toBeFocused();
@@ -152,6 +159,15 @@ test('UI-2A visual review of basic metrics and both property placements', async 
  await expect(page.locator('.desktop-metric [data-key=letterSpacing]')).toHaveAttribute('placeholder','Разные');
  for(const box of metrics){expect(box.height).toBe(32);expect(box.top).toBe(metrics[0].top);}
  await shot('1280-light-inspector');
+ await page.locator('[data-ins-command=typography]').click();
+ await shot('1280-light-float');
+ await page.locator('[data-property-mode]').click();
+ await shot('1280-light-panel');
+ await page.locator('[data-property-back]').click();
+ await page.setViewportSize({width:1920,height:1080});
+ await page.locator('[data-ins-command=typography]').click();
+ await shot('1920-light-float');
+ await page.locator('[data-property-back]').click();
 
  await page.setViewportSize({width:1920,height:1080});
  await appearance('dark');
@@ -164,6 +180,11 @@ test('UI-2A visual review of basic metrics and both property placements', async 
  await expect(root).toHaveAttribute('data-mode','panel');
  expect((await page.locator('#rightPanel').boundingBox()).width).toBe(width);
  await shot('1920-dark-panel');
+ await page.setViewportSize({width:1280,height:720});
+ await shot('1280-dark-panel');
+ await root.locator('[data-property-mode]').click();
+ await shot('1280-dark-float');
+ await root.locator('[data-property-mode]').click();
 
  await page.setViewportSize({width:1024,height:768});
  await root.locator('[data-property-mode]').click();

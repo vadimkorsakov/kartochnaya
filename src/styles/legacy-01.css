@@ -2067,9 +2067,6 @@ html,body{background:var(--d4-surface)!important;}
  #mobilePropertyUI .mp-list-meta .mp-list-segmented button{padding-inline:4px}
 }
 
-.text-decoration-controls .underline-settings{flex:0 0 30px;min-width:30px;padding:4px;margin-left:-5px}
-.underline-settings svg{width:16px;height:16px;vertical-align:middle}
-.underline-settings:disabled{opacity:.45;cursor:default}
 .underline-panel{width:310px;max-width:calc(100vw - 24px)}
 .underline-panel .underline-panel-body{display:grid;gap:9px;padding-top:0}
 #underlineSample{display:block;width:100%;height:auto;aspect-ratio:270/152;background:var(--d4-surface);border-radius:6px}

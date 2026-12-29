@@ -464,7 +464,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  .desktop-font-family-row{align-items:end;grid-template-columns:repeat(2,minmax(0,1fr))}
  .desktop-font-family-row .font-control-label,.desktop-font-family-row>label>span{display:none}
  .desktop-font-family-row .font-control{margin-bottom:0}
- .desktop-font-family-row>label{font-size:0;gap:0}
+ .desktop-font-family-row>label{font-size:0;gap:0;margin:0}
  #inspector .desktop-font-family-row .font-family-trigger,
  #inspector .desktop-font-family-row select,
  #inspector [data-ui-font-filter]{
@@ -489,6 +489,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #inspector .desktop-metric:focus-within,#inspector .desktop-font-search:focus-within{
   outline:2px solid var(--d4-accent);outline-offset:-2px;
  }
+ #inspector .desktop-metric input::placeholder,#inspector .desktop-font-search input::placeholder{color:var(--d4-ink-2);opacity:1}
  #inspector .desktop-metric>.ds-symbol{font-size:16px;color:var(--d4-ink-2)}
  #inspector .desktop-metric>.k-num-wrap{flex:1;min-width:0}
  #inspector .desktop-metric :is(input,input[type=number]){
@@ -498,7 +499,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #inspector :is(.desktop-font-search,.desktop-metric,.ins-geometry-field,.text-auto-font) input:focus-visible{outline:0}
  #inspector :is(.desktop-metric,.ins-geometry-field,.desktop-font-search){border-radius:var(--ds-radius-control)}
  #inspector :is(.desktop-metric,.ins-geometry-field,.desktop-font-search):hover:not(:has(:disabled)){background:var(--d4-hover)}
- #inspector .desktop-font-family-row .font-family-menu{width:min(270px,calc(100vw - 48px));max-width:calc(100% + 118px)}
+ #inspector .desktop-font-family-row .font-family-menu{width:calc(200% + 8px);max-width:calc(100vw - 48px)}
  #inspector .font-family-trigger .ds-symbol{font-size:18px;flex:none}
  #inspector .desktop-metric .k-num-steps{
   right:auto;left:-19px;width:18px;border:0;background:var(--d4-surface-2);opacity:0;
@@ -649,8 +650,21 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 #inspector .ins-type-section>.ins-section-head{padding-right:52px}
 #inspector .ins-type-section>[data-ins-command=typography]{position:absolute;top:3px;right:12px}
 
-.desktop-type-actions{display:grid;gap:10px}
-.property-group{display:grid;gap:8px;padding:10px;border-radius:14px;background:var(--d4-surface-2);min-width:0}
+.desktop-type-basic,.desktop-type-actions{display:grid;gap:8px;min-width:0}
+.property-surface-body>.desktop-type-basic{margin-bottom:14px}
+.desktop-type-actions{gap:12px}
+.property-frame-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#inspector .property-frame-actions :is(.text-auto-font,.property-text-action){
+ display:flex;align-items:center;justify-content:center;gap:4px;padding:4px;
+ min-width:0;min-height:36px;height:auto;white-space:normal;line-height:1.2;
+ font-size:12px;font-weight:550;text-align:center;overflow-wrap:anywhere;
+ border:0;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);color:var(--d4-ink);
+}
+#inspector .property-frame-actions .ds-symbol{flex:none;font-size:18px}
+#inspector .property-frame-actions span:not(.ds-symbol){min-width:0;text-wrap:balance}
+#inspector .property-frame-actions :is(.text-auto-font,.property-text-action):hover:not(:disabled,:has(:disabled)){background:var(--d4-hover)}
+.property-group{display:grid;gap:6px;min-width:0}
+.property-group+.property-group{padding-top:10px;border-top:1px solid var(--d4-border)}
 .property-group h3{margin:0;color:var(--d4-ink-2);font-size:12px;font-weight:650}
 #inspector .property-group :is(.action-row,.alignbar){display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 #inspector .property-group .paragraph-list-controls{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
@@ -659,8 +673,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 #inspector .property-group .align-icon,
 .property-text-action{
   min-width:0;min-height:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;
-  padding:0 8px;gap:4px;border:0;border-radius:var(--d4-r-pill);box-shadow:none;
-  background:var(--d4-surface);color:var(--d4-ink);
+  padding:0 8px;gap:4px;border:0;border-radius:var(--ds-radius-control);box-shadow:none;
+  background:var(--d4-surface-2);color:var(--d4-ink);
 }
 #inspector .property-group :is(.action-row,.alignbar,.paragraph-list-controls) :is(.linebtn,.align-icon):hover:not(:disabled),
 .property-text-action:hover:not(:disabled){background:var(--d4-hover)}
@@ -675,7 +689,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 #inspector .property-group .text-decoration-btn[aria-pressed=mixed]{width:auto}
 #inspector .property-group .align-icon{flex:1;padding:0}
 #inspector .property-group .linebtn svg{width:18px;height:18px;display:block;flex:none}
-#inspector .property-group .text-auto-font{position:relative;margin:0}
+#inspector .property-group .text-auto-font{position:relative;margin:0;flex-direction:row}
 #inspector .property-group .text-auto-font input{width:100%;height:100%;cursor:inherit}
 #inspector .property-group .text-auto-font:has(input:focus-visible){outline:2px solid var(--d4-accent);outline-offset:-2px}
 .property-group :is([role=status],.decoration-mixed):empty{display:none}
@@ -712,5 +726,11 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 #contextMenu [aria-disabled=true]{opacity:.5;cursor:default}
 #contextMenu .context-command-label{font-weight:inherit}
 
-#inspector .property-group .underline-settings{margin-inline:0;flex-basis:36px}
+#inspector .property-group .typography-panel{width:auto;max-width:none;min-width:0}
+#inspector .typography-panel p{font-size:12px;color:var(--d4-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#inspector .typography-panel .typography-rule{flex-direction:row;align-items:center;min-height:32px;margin:0;font-weight:500;gap:8px}
+#inspector .typography-panel .typography-rule input{width:16px;height:16px;margin:0}
+#inspector .typography-panel .typography-rule small{color:var(--d4-ink-2)}
+#inspector .typography-panel summary{padding:6px 0}
+#inspector .typography-panel .linebtn{border:0;border-radius:var(--ds-radius-control)}
 #fillPopover.scoped-color-popover{z-index:70}

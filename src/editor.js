@@ -1464,16 +1464,16 @@ function desktopSelectionProjection(key,value,elements=picked()){
   return {...e,[key]:key==='opacity'?clamp(n,0,100):n};
  });
 }
-function desktopGeometryNumber(key,code,label,value,min=-100000,max=100000,selection=false){
- return `<label class="compact-field ins-geometry-field" title="${label}">${inspectorSymbol(code)}<input data-ins-geometry data-key="${key}" ${selection?'data-selection-geometry':''} type="number" value="${value===null?'':fmt(value??0)}" placeholder="Разные" min="${min}" max="${max}" step="1" data-step-amount="1" aria-label="${label}"></label>`;
+function desktopGeometryNumber(key,code,label,value,min=-100000,max=100000,selection=false,name=label){
+ return `<label class="compact-field ins-geometry-field" title="${label}">${inspectorSymbol(code)}<input data-ins-geometry data-key="${key}" ${selection?'data-selection-geometry':''} type="number" value="${value===null?'':fmt(value??0)}" placeholder="Разные" min="${min}" max="${max}" step="1" data-step-amount="1" aria-label="${name}"></label>`;
 }
 let desktopTransformExpanded=false;
 function desktopGeometrySection(es){
  const selection=es.length>1||!!isOneGroup(),v=desktopGeometryValues(es),locked=desktopGeometryLocked(es);
- const num=(key,code,label,min,max)=>desktopGeometryNumber(key,code,label,v[key],min,max,selection);
+ const num=(key,code,label,name,min,max)=>desktopGeometryNumber(key,code,label,v[key],min,max,selection,name);
  const alignCodes={left:'e00d',hcenter:'e00f',right:'e010',top:'e00c',vcenter:'e011',bottom:'e015'};
  const align=alignBar('all',(_icon,key)=>inspectorSymbol(alignCodes[key]));
- return propertySection('Положение',`<div class="compact-grid ins-geometry-grid">${num('x','e014','Положение X')}${num('y','e076','Положение Y')}${num('w','f730',selection?'Ширина выделения · пропорционально':'Ширина',1)}${num('h','ea16',selection?'Высота выделения · пропорционально':'Высота',1)}${isOneGroup()?'':num('rotation','e41a','Поворот, °')}${num('opacity','e91c','Непрозрачность слоя, %',0,100)}</div>${align}<details class="ins-transform-tools" ${desktopTransformExpanded?'open':''}><summary>Преобразование</summary><div class="ins-transform-row">${inspectorCommand('flipH','e3e8','Отразить по горизонтали',locked?'disabled':'')}${inspectorCommand('flipV','e3e8','Отразить по вертикали',locked?'disabled':'')}<span class="ins-transform-divider"></span>${[['left','e5c4','влево'],['up','e5d8','вверх'],['down','e5db','вниз'],['right','e5c8','вправо']].map(([key,code,label])=>inspectorCommand('nudge-'+key,code,'Сдвинуть '+label+' · 1 px, Shift — 10 px',locked?'disabled':'')).join('')}</div>${selection?'<p class="ins-caption">Размеры выделения связаны. Пропорции и расположение слоёв сохраняются.</p>':''}</details>`);
+ return propertySection('Положение',`<div class="compact-grid ins-geometry-grid">${num('x','e014','Положение X','X')}${num('y','e076','Положение Y','Y')}${num('w','f730',selection?'Ширина выделения · пропорционально':'Ширина',selection?'Ширина выделения':'W',1)}${num('h','ea16',selection?'Высота выделения · пропорционально':'Высота',selection?'Высота выделения':'H',1)}${isOneGroup()?'':num('rotation','e41a','Поворот, °',selection?'Поворот, °':'↻')}${num('opacity','e91c','Непрозрачность слоя, %','Непрозрачность %',0,100)}</div>${align}<details class="ins-transform-tools" ${desktopTransformExpanded?'open':''}><summary>Преобразование</summary><div class="ins-transform-row">${inspectorCommand('flipH','e3e8','Отразить по горизонтали',locked?'disabled':'')}${inspectorCommand('flipV','e3e8','Отразить по вертикали',locked?'disabled':'')}<span class="ins-transform-divider"></span>${[['left','e5c4','влево'],['up','e5d8','вверх'],['down','e5db','вниз'],['right','e5c8','вправо']].map(([key,code,label])=>inspectorCommand('nudge-'+key,code,'Сдвинуть '+label+' · 1 px, Shift — 10 px',locked?'disabled':'')).join('')}</div>${selection?'<p class="ins-caption">Размеры выделения связаны. Пропорции и расположение слоёв сохраняются.</p>':''}</details>`);
 }
 function syncDesktopGeometryFields(elements=picked(),force=false){
  const values=desktopGeometryValues(elements);
@@ -1519,7 +1519,7 @@ function finishDesktopInspector(root,es,e,d){
   title.innerHTML=`<span class="ins-type" title="${type}" role="img" aria-label="${type}">${inspectorSymbol(code)}</span>${name}${e?.type==='text'?inspectorCommand('edit','f097','Редактировать текст',isLayerLocked(e)?'disabled':''):''}${es.length?inspectorCommand('actions','e5d3','Действия с выделением','aria-haspopup="menu"'):''}`;
  }
  if(!es.length){
-  root.innerHTML=propertySection('Холст',`<div class="compact-grid">${desktopGeometryNumber('_docWidth','f730','Ширина холста',d.width,100,5000)}${desktopGeometryNumber('_docHeight','ea16','Высота холста',d.height,100,5000)}</div>${fillRow('Фон холста','_docBackground',d.background)}<button type="button" class="ins-view-action" data-ins-command="series">${inspectorSymbol('e8eb')}Холсты серии</button>`)+propertySection('Вид',`<button type="button" class="ins-view-action" data-ins-command="rulers" aria-pressed="${!!app.showRulers}">${inspectorSymbol('ea49')}Линейки</button><button type="button" class="ins-view-action" data-ins-command="fit">${inspectorSymbol('f1ce')}Вписать холст</button>`)+propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label>`)+(app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):'')+cardReleaseSection(d);
+  root.innerHTML=propertySection('Холст',`<div class="compact-grid">${desktopGeometryNumber('_docWidth','f730','Ширина холста',d.width,100,5000,false,'Ширина')}${desktopGeometryNumber('_docHeight','ea16','Высота холста',d.height,100,5000,false,'Высота')}</div>${fillRow('Фон холста','_docBackground',d.background)}<button type="button" class="ins-view-action" data-ins-command="series">${inspectorSymbol('e8eb')}Холсты серии</button>`)+propertySection('Вид',`<button type="button" class="ins-view-action" data-ins-command="rulers" aria-pressed="${!!app.showRulers}">${inspectorSymbol('ea49')}Линейки</button><button type="button" class="ins-view-action" data-ins-command="fit">${inspectorSymbol('f1ce')}Вписать холст</button>`)+propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label>`)+(app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):'')+cardReleaseSection(d);
  }
  if(es.length){
   const old=[...root.children].find(section=>section.querySelector('[data-ins-section="Положение и размеры"],[data-ins-section="Выравнивание"]'));
@@ -1534,7 +1534,7 @@ function finishDesktopInspector(root,es,e,d){
   opacity?.closest('label')?.remove();
   if(e&&(e.type==='rect'||e.type==='image'||e.vectorRoundable)){
    const geometry=root.querySelector('[data-ins-section="Положение"]').closest('.ins-section');
-   geometry.insertAdjacentHTML('afterend',propertySection('Фигура',desktopGeometryNumber('corner','e920','Радиус',e.corner||0,0)));
+   geometry.insertAdjacentHTML('afterend',propertySection('Фигура',desktopGeometryNumber('corner','e920','Радиус',e.corner||0,0,100000,false,'◜')));
   }
   const figure=root.querySelector('[data-ins-section="Фигура"]')?.closest('.ins-section');
   const library=root.querySelector('[data-ins-section="Библиотека фигур"]')?.closest('.ins-section');

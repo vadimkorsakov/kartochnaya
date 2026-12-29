@@ -526,6 +526,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #inspector .ins-section-body{gap:8px}
  #inspector .ins-section .action-row{display:flex;flex-wrap:wrap;gap:4px}
  #inspector .ins-section .action-row>.linebtn{flex:1 1 auto;min-width:0;min-height:32px;height:auto;white-space:normal;display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1.3}
+ #inspector .ins-section .text-decoration-controls>.text-auto-font{flex:0 0 36px}
  #inspector .ins-section .action-row>.linebtn svg{width:18px;height:18px;flex:none}
  #inspector .ins-view-action{display:flex;align-items:center;gap:8px;min-height:32px;padding:6px 8px;text-align:left;border:0;border-radius:8px;background:transparent;color:var(--d4-ink);font:inherit}
  #inspector .ins-view-action[aria-pressed=true]{background:var(--d4-accent-soft);color:var(--d4-accent-ink)}

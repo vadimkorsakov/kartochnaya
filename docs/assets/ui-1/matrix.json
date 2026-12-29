@@ -1,0 +1,506 @@
+[
+  {
+    "name": "desktop-1024",
+    "theme": "dark",
+    "accent": "#b4a4f7",
+    "viewportWidth": 1024,
+    "scrollWidth": 1024,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1024",
+    "theme": "dark",
+    "accent": "#7eb5b1",
+    "viewportWidth": 1024,
+    "scrollWidth": 1024,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1024",
+    "theme": "dark",
+    "accent": "#dc9eaf",
+    "viewportWidth": 1024,
+    "scrollWidth": 1024,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1024",
+    "theme": "dark",
+    "accent": "#98afe4",
+    "viewportWidth": 1024,
+    "scrollWidth": 1024,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1024",
+    "theme": "light",
+    "accent": "#664dd2",
+    "viewportWidth": 1024,
+    "scrollWidth": 1024,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1024",
+    "theme": "light",
+    "accent": "#006d65",
+    "viewportWidth": 1024,
+    "scrollWidth": 1024,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1024",
+    "theme": "light",
+    "accent": "#b73559",
+    "viewportWidth": 1024,
+    "scrollWidth": 1024,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1024",
+    "theme": "light",
+    "accent": "#2759c6",
+    "viewportWidth": 1024,
+    "scrollWidth": 1024,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1280",
+    "theme": "dark",
+    "accent": "#b4a4f7",
+    "viewportWidth": 1280,
+    "scrollWidth": 1280,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1280",
+    "theme": "dark",
+    "accent": "#7eb5b1",
+    "viewportWidth": 1280,
+    "scrollWidth": 1280,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1280",
+    "theme": "dark",
+    "accent": "#dc9eaf",
+    "viewportWidth": 1280,
+    "scrollWidth": 1280,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1280",
+    "theme": "dark",
+    "accent": "#98afe4",
+    "viewportWidth": 1280,
+    "scrollWidth": 1280,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1280",
+    "theme": "light",
+    "accent": "#664dd2",
+    "viewportWidth": 1280,
+    "scrollWidth": 1280,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1280",
+    "theme": "light",
+    "accent": "#006d65",
+    "viewportWidth": 1280,
+    "scrollWidth": 1280,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1280",
+    "theme": "light",
+    "accent": "#b73559",
+    "viewportWidth": 1280,
+    "scrollWidth": 1280,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1280",
+    "theme": "light",
+    "accent": "#2759c6",
+    "viewportWidth": 1280,
+    "scrollWidth": 1280,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1920",
+    "theme": "dark",
+    "accent": "#b4a4f7",
+    "viewportWidth": 1920,
+    "scrollWidth": 1920,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1920",
+    "theme": "dark",
+    "accent": "#7eb5b1",
+    "viewportWidth": 1920,
+    "scrollWidth": 1920,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1920",
+    "theme": "dark",
+    "accent": "#dc9eaf",
+    "viewportWidth": 1920,
+    "scrollWidth": 1920,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1920",
+    "theme": "dark",
+    "accent": "#98afe4",
+    "viewportWidth": 1920,
+    "scrollWidth": 1920,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1920",
+    "theme": "light",
+    "accent": "#664dd2",
+    "viewportWidth": 1920,
+    "scrollWidth": 1920,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1920",
+    "theme": "light",
+    "accent": "#006d65",
+    "viewportWidth": 1920,
+    "scrollWidth": 1920,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1920",
+    "theme": "light",
+    "accent": "#b73559",
+    "viewportWidth": 1920,
+    "scrollWidth": 1920,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "desktop-1920",
+    "theme": "light",
+    "accent": "#2759c6",
+    "viewportWidth": 1920,
+    "scrollWidth": 1920,
+    "settingsWidth": 740,
+    "settingsScrollWidth": 740
+  },
+  {
+    "name": "mobile-320",
+    "theme": "dark",
+    "accent": "#b4a4f7",
+    "viewportWidth": 320,
+    "scrollWidth": 320,
+    "settingsWidth": 294,
+    "settingsScrollWidth": 294
+  },
+  {
+    "name": "mobile-320",
+    "theme": "dark",
+    "accent": "#7eb5b1",
+    "viewportWidth": 320,
+    "scrollWidth": 320,
+    "settingsWidth": 294,
+    "settingsScrollWidth": 294
+  },
+  {
+    "name": "mobile-320",
+    "theme": "dark",
+    "accent": "#dc9eaf",
+    "viewportWidth": 320,
+    "scrollWidth": 320,
+    "settingsWidth": 294,
+    "settingsScrollWidth": 294
+  },
+  {
+    "name": "mobile-320",
+    "theme": "dark",
+    "accent": "#98afe4",
+    "viewportWidth": 320,
+    "scrollWidth": 320,
+    "settingsWidth": 294,
+    "settingsScrollWidth": 294
+  },
+  {
+    "name": "mobile-320",
+    "theme": "light",
+    "accent": "#664dd2",
+    "viewportWidth": 320,
+    "scrollWidth": 320,
+    "settingsWidth": 294,
+    "settingsScrollWidth": 294
+  },
+  {
+    "name": "mobile-320",
+    "theme": "light",
+    "accent": "#006d65",
+    "viewportWidth": 320,
+    "scrollWidth": 320,
+    "settingsWidth": 294,
+    "settingsScrollWidth": 294
+  },
+  {
+    "name": "mobile-320",
+    "theme": "light",
+    "accent": "#b73559",
+    "viewportWidth": 320,
+    "scrollWidth": 320,
+    "settingsWidth": 294,
+    "settingsScrollWidth": 294
+  },
+  {
+    "name": "mobile-320",
+    "theme": "light",
+    "accent": "#2759c6",
+    "viewportWidth": 320,
+    "scrollWidth": 320,
+    "settingsWidth": 294,
+    "settingsScrollWidth": 294
+  },
+  {
+    "name": "mobile-360",
+    "theme": "dark",
+    "accent": "#b4a4f7",
+    "viewportWidth": 360,
+    "scrollWidth": 360,
+    "settingsWidth": 334,
+    "settingsScrollWidth": 334
+  },
+  {
+    "name": "mobile-360",
+    "theme": "dark",
+    "accent": "#7eb5b1",
+    "viewportWidth": 360,
+    "scrollWidth": 360,
+    "settingsWidth": 334,
+    "settingsScrollWidth": 334
+  },
+  {
+    "name": "mobile-360",
+    "theme": "dark",
+    "accent": "#dc9eaf",
+    "viewportWidth": 360,
+    "scrollWidth": 360,
+    "settingsWidth": 334,
+    "settingsScrollWidth": 334
+  },
+  {
+    "name": "mobile-360",
+    "theme": "dark",
+    "accent": "#98afe4",
+    "viewportWidth": 360,
+    "scrollWidth": 360,
+    "settingsWidth": 334,
+    "settingsScrollWidth": 334
+  },
+  {
+    "name": "mobile-360",
+    "theme": "light",
+    "accent": "#664dd2",
+    "viewportWidth": 360,
+    "scrollWidth": 360,
+    "settingsWidth": 334,
+    "settingsScrollWidth": 334
+  },
+  {
+    "name": "mobile-360",
+    "theme": "light",
+    "accent": "#006d65",
+    "viewportWidth": 360,
+    "scrollWidth": 360,
+    "settingsWidth": 334,
+    "settingsScrollWidth": 334
+  },
+  {
+    "name": "mobile-360",
+    "theme": "light",
+    "accent": "#b73559",
+    "viewportWidth": 360,
+    "scrollWidth": 360,
+    "settingsWidth": 334,
+    "settingsScrollWidth": 334
+  },
+  {
+    "name": "mobile-360",
+    "theme": "light",
+    "accent": "#2759c6",
+    "viewportWidth": 360,
+    "scrollWidth": 360,
+    "settingsWidth": 334,
+    "settingsScrollWidth": 334
+  },
+  {
+    "name": "mobile-390",
+    "theme": "dark",
+    "accent": "#b4a4f7",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "settingsWidth": 364,
+    "settingsScrollWidth": 364
+  },
+  {
+    "name": "mobile-390",
+    "theme": "dark",
+    "accent": "#7eb5b1",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "settingsWidth": 364,
+    "settingsScrollWidth": 364
+  },
+  {
+    "name": "mobile-390",
+    "theme": "dark",
+    "accent": "#dc9eaf",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "settingsWidth": 364,
+    "settingsScrollWidth": 364
+  },
+  {
+    "name": "mobile-390",
+    "theme": "dark",
+    "accent": "#98afe4",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "settingsWidth": 364,
+    "settingsScrollWidth": 364
+  },
+  {
+    "name": "mobile-390",
+    "theme": "light",
+    "accent": "#664dd2",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "settingsWidth": 364,
+    "settingsScrollWidth": 364
+  },
+  {
+    "name": "mobile-390",
+    "theme": "light",
+    "accent": "#006d65",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "settingsWidth": 364,
+    "settingsScrollWidth": 364
+  },
+  {
+    "name": "mobile-390",
+    "theme": "light",
+    "accent": "#b73559",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "settingsWidth": 364,
+    "settingsScrollWidth": 364
+  },
+  {
+    "name": "mobile-390",
+    "theme": "light",
+    "accent": "#2759c6",
+    "viewportWidth": 390,
+    "scrollWidth": 390,
+    "settingsWidth": 364,
+    "settingsScrollWidth": 364
+  },
+  {
+    "name": "mobile-430",
+    "theme": "dark",
+    "accent": "#b4a4f7",
+    "viewportWidth": 430,
+    "scrollWidth": 430,
+    "settingsWidth": 404,
+    "settingsScrollWidth": 404
+  },
+  {
+    "name": "mobile-430",
+    "theme": "dark",
+    "accent": "#7eb5b1",
+    "viewportWidth": 430,
+    "scrollWidth": 430,
+    "settingsWidth": 404,
+    "settingsScrollWidth": 404
+  },
+  {
+    "name": "mobile-430",
+    "theme": "dark",
+    "accent": "#dc9eaf",
+    "viewportWidth": 430,
+    "scrollWidth": 430,
+    "settingsWidth": 404,
+    "settingsScrollWidth": 404
+  },
+  {
+    "name": "mobile-430",
+    "theme": "dark",
+    "accent": "#98afe4",
+    "viewportWidth": 430,
+    "scrollWidth": 430,
+    "settingsWidth": 404,
+    "settingsScrollWidth": 404
+  },
+  {
+    "name": "mobile-430",
+    "theme": "light",
+    "accent": "#664dd2",
+    "viewportWidth": 430,
+    "scrollWidth": 430,
+    "settingsWidth": 404,
+    "settingsScrollWidth": 404
+  },
+  {
+    "name": "mobile-430",
+    "theme": "light",
+    "accent": "#006d65",
+    "viewportWidth": 430,
+    "scrollWidth": 430,
+    "settingsWidth": 404,
+    "settingsScrollWidth": 404
+  },
+  {
+    "name": "mobile-430",
+    "theme": "light",
+    "accent": "#b73559",
+    "viewportWidth": 430,
+    "scrollWidth": 430,
+    "settingsWidth": 404,
+    "settingsScrollWidth": 404
+  },
+  {
+    "name": "mobile-430",
+    "theme": "light",
+    "accent": "#2759c6",
+    "viewportWidth": 430,
+    "scrollWidth": 430,
+    "settingsWidth": 404,
+    "settingsScrollWidth": 404
+  }
+]

@@ -359,9 +359,9 @@ test.describe('Android companion controls',()=>{
         const stroke=getComputedStyle(el.querySelector('path')).stroke;
         const background=getComputedStyle(el).backgroundColor;
         const ratio=(light(stroke)+.05)/(light(background)+.05);
-        return {stroke,background,reference:getComputedStyle(other).backgroundColor,ratio};
+        return {stroke,background,reference:getComputedStyle(other).backgroundColor,ink:getComputedStyle(other).color,ratio};
       },await reference.elementHandle());
-      expect(result.stroke).toBe('rgb(255, 255, 255)');
+      expect(result.stroke).toBe(result.ink);
       expect(result.background).toBe(result.reference);
       expect(result.ratio).toBeGreaterThan(4.5);
     };

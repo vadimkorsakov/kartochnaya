@@ -14,7 +14,7 @@ const primitiveNames = ['html', 'clamp', 'fmt'];
 const colorNames = ['rgbHex', 'hexRgb', 'hsvRGB', 'rgbHSV', 'rgbHSL', 'hslRGB', 'normalizeHex', 'cpFormatValues'];
 const gradientNames = ['gradientStops', 'gradientGeometry', 'gradientSample', 'addGradientStop'];
 // Required subsystem entry points, not an exhaustive inventory of the source tree.
-const inputs = ['index.template.html', 'styles/legacy-01.css', 'styles/legacy-02.css',
+const inputs = ['index.template.html', 'styles/legacy-01.css', 'styles/legacy-02.css', 'styles/design-system.css',
   'backup/archive.mjs', 'backup/instances.mjs', 'backup/replace.mjs', 'backup/storage.mjs', 'backup/ui.mjs', 'storage/indexeddb.mjs', 'model/project-integrity.mjs', 'editor.js', 'core/primitives.mjs', 'core/colors.mjs', 'core/gradient-model.mjs', 'core/shape-catalog.mjs', 'core/geometry.mjs'];
 
 async function temporarySources(run) {
@@ -135,7 +135,18 @@ async function assertHTMLContract(directory, js) {
         content = content.replace('__KARTOCHNAYA_FONT_' + marker + '__', 'data:font/woff2;base64,' + font.toString('base64'));
       }
     }
-    // Use a callback so CSS containing $& is embedded literally too.
+    if (file === 'styles/design-system.css') {
+      const licenses = await Promise.all(['Manrope-OFL.txt', 'Symbols-Apache-2.0.txt']
+        .map(name => readFile(resolve(directory, 'assets/design-system', name), 'utf8')));
+      content = '/*\n' + licenses.join('\n').replaceAll('*/', '* /') + '\n*/\n' + content;
+      for (const [marker, filename] of [['MANROPE_CYRILLIC', 'manrope-cyrillic.woff2'], ['MANROPE_LATIN', 'manrope-latin.woff2'], ['SYMBOLS', 'symbols.woff2']]) {
+        const font = await readFile(resolve(directory, 'assets/design-system', filename));
+        assert.equal(font.toString('ascii', 0, 4), 'wOF2');
+        content = content.replace('__KARTOCHNAYA_FONT_' + marker + '__', 'data:font/woff2;base64,' + font.toString('base64'));
+      }
+    }
+    // Use a callback so CSS containing     }
+    // Use a callback so CSS containing $& is embedded literally too. is embedded literally too.
     expected = expected.replace(marker, () => content);
     cursor = offset;
   }
@@ -152,19 +163,28 @@ async function assertHTMLContract(directory, js) {
   assert.doesNotMatch(html, /<script\b[^>]*(?:\bsrc\s*=|\btype\s*=\s*["']module)/i);
 }
 
-test('inline icons: all 19 occurrences embed the exact bytes of 12 shared source PNGs', async () => {
-  const template = await readFile(resolve(sourceRoot, 'index.template.html'), 'utf8');
+// Production tools now use local Material Symbols. Keep exercising the legacy
+// PNG compiler and corruption checks with explicit temporary source fixtures.
+async function installLegacyIconFixture(sources){
+ const names=(await readdir(resolve(sources,'assets/inline-icons'))).map(name=>name.replace('.png','').toUpperCase());
+ const markers=[...names,...names.slice(0,7)].map(name=>'<img class="dock-image-icon" src="__KARTOCHNAYA_ICON_'+name+'__" alt="">').join('');
+ const file=resolve(sources,'index.template.html');await writeFile(file,(await readFile(file,'utf8')).replace('<script>{{KARTOCHNAYA:EDITOR_JS}}</script>',markers+'<script>{{KARTOCHNAYA:EDITOR_JS}}</script>'));
+}
+
+test('legacy inline compiler: 19 fixture occurrences embed exact bytes of 12 source PNGs', async () => temporarySources(async sources => {
+  await installLegacyIconFixture(sources);
+  const template = await readFile(resolve(sources, 'index.template.html'), 'utf8');
   const markers = [...template.matchAll(/__KARTOCHNAYA_ICON_([A-Z]+)__/g)];
   assert.equal(markers.length, 19);
   assert.equal(new Set(markers.map(m => m[1])).size, 12);
   assert.doesNotMatch(template, /data:image\/png;base64,/);
-  const names = await readdir(resolve(sourceRoot, 'assets/inline-icons'));
+  const names = await readdir(resolve(sources, 'assets/inline-icons'));
   assert.deepEqual(names.sort(), [...new Set(markers.map(m => `${m[1].toLowerCase()}.png`))].sort());
-  const html = (await compileHTML()).toString();
+  const html = (await compileHTML(sources)).toString();
   const urls = [...html.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g)];
   assert.equal(urls.length, 19);
   for (const [index, marker] of markers.entries()) {
-    const original = await readFile(resolve(sourceRoot, 'assets/inline-icons', `${marker[1].toLowerCase()}.png`));
+    const original = await readFile(resolve(sources, 'assets/inline-icons', `${marker[1].toLowerCase()}.png`));
     assert.equal(original.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
     const decoded = PNG.sync.read(original, { checkCRC: true });
     assert.ok(decoded.width > 0 && decoded.height > 0);
@@ -179,10 +199,11 @@ test('inline icons: all 19 occurrences embed the exact bytes of 12 shared source
   for (const tag of builtImages.filter(tag => tag.includes('dock-image-icon'))) {
     assert.match(tag, /src="data:image\/png;base64,/,'Icons require no HTTP requests');
   }
-});
+}));
 
 test('inline icons: missing and corrupt PNGs reject the actual build in temporary sources', async () => {
   await temporarySources(async (sources, outputDirectory) => {
+    await installLegacyIconFixture(sources);
     const file = resolve(sources, 'assets/inline-icons/text.png'), original = await readFile(file);
     await rm(file);
     await assert.rejects(build('all', { sourceDirectory: sources, outputDirectory }), /Invalid inline icon text:.*ENOENT/);
@@ -198,6 +219,7 @@ test('inline icons: missing and corrupt PNGs reject the actual build in temporar
 
 test('inline icons: unknown, malformed and unresolved markers reject compilation', async () => {
   await temporarySources(async sources => {
+    await installLegacyIconFixture(sources);
     const file = resolve(sources, 'index.template.html'), template = await readFile(file, 'utf8');
     for (const marker of ['__KARTOCHNAYA_ICON_UNKNOWN__', '__KARTOCHNAYA_ICON_text__',
       '__KARTOCHNAYA_ICON_TEXT_', '__KARTOCHNAYA_ICON_', '__KARTOCHNAYA_ICON_../TEXT__']) {

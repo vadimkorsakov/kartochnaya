@@ -2,16 +2,17 @@ const { test, expect, openHome, importPayload, records, openLibraryDocument, exp
 
 test.use({ serviceWorkers: 'block' });
 const rect = (id, extra = {}) => ({ id, name: `Слой ${id}`, type: 'rect', x: 15 + id.charCodeAt(0) % 8 * 35, y: 30, w: 24, h: 30, rotation: 0, visible: true, locked: false, opacity: 100, fillType: 'solid', fill: '#ab92fb', fillOpacity: 100, strokeWidth: 0, ...extra });
-async function open(page, elements = ['A','B','C','D'].map(id => rect(id)), groups = []) {
+async function open(page, elements = ['A','B','C','D'].map(id => rect(id)), groups = [], documentFields = {}) {
   await page.addInitScript(() => {
     window.groupWrites = 0;
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function(...args) { if (this.name === 'docs') this.transaction.addEventListener('complete', () => window.groupWrites++); return put.apply(this, args); };
   });
   await openHome(page);
-  await importPayload(page, { format: 'kartochnaya-project-v1', project: { id: 'group-project', name: 'Grouping', resources: [], resourceFolders: [] }, documents: [{ id: 'group-doc', projectId: 'group-project', title: 'Grouping', type: 'template', width: 320, height: 240, background: '#ffffff', backgroundAlpha: 100, createdAt: 1, updatedAt: 1, elements, groups }], fonts: [] });
+  await importPayload(page, { format: 'kartochnaya-project-v1', project: { id: 'group-project', name: 'Grouping', resources: [], resourceFolders: [] }, documents: [{ id: 'group-doc', projectId: 'group-project', title: 'Grouping', type: 'template', width: 320, height: 240, background: '#ffffff', backgroundAlpha: 100, createdAt: 1, updatedAt: 1, elements, groups, ...documentFields }], fonts: [] });
   await expect(page.locator('#toast')).toContainText('Импортировано проектов');
   const doc = (await records(page, 'docs')).find(d => d.title === 'Grouping');
+  if(doc.type==='card')await page.locator('[data-filter=card]').click();
   await openLibraryDocument(page, doc.id);
   await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
   return doc;
@@ -143,10 +144,108 @@ async function shot(page,info,name,root='#layers') {
 async function compact(page,root) {
   const measures=await page.locator(root).evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,rows:[...el.querySelectorAll('.layer-sort')].map(r=>{const b=r.getBoundingClientRect(),name=r.querySelector('.layer-name'),n=name.getBoundingClientRect(),thumb=r.querySelector('.layer-thumb').getBoundingClientRect();return {inset:parseFloat(getComputedStyle(r).paddingLeft),left:b.left,right:b.right,nameRight:n.right,actionsRight:r.querySelector('.layer-actions')?.getBoundingClientRect().right||b.right,folder:!!r.querySelector('.folder-icon'),thumb:thumb.width,height:b.height};})}));
   expect(measures.scroll).toBeLessThanOrEqual(measures.width);
-  for(const r of measures.rows){expect(r.inset).toBeLessThanOrEqual(6);expect(r.nameRight).toBeLessThanOrEqual(r.right);expect(r.actionsRight).toBeLessThanOrEqual(r.right);expect(r.thumb).toBe(r.folder?18:root==='#layers'?38:32);expect(r.height).toBeGreaterThanOrEqual(30);}
+  for(const r of measures.rows){expect(r.inset).toBeLessThanOrEqual(6);expect(r.nameRight).toBeLessThanOrEqual(r.right);expect(r.actionsRight).toBeLessThanOrEqual(r.right);expect(r.thumb).toBe(r.folder?18:root==='#layers'?26:32);expect(r.height).toBeGreaterThanOrEqual(30);}
 }
 const treeGroups=[folder('outer'),folder('middle',{parentId:'outer'}),folder('inner',{parentId:'middle'}),folder('deep',{parentId:'inner'})];
 const treeElements=[rect('A',{groupId:'deep',name:'Очень длинное название слоя, которое должно обрезаться многоточием'}),rect('B',{groupId:'outer'}),rect('C'),rect('D')];
+test('Compact layer icons keep action columns aligned through nesting and selection',async({page})=>{
+  await open(page,treeElements,treeGroups);
+  await page.locator('#layerDensityToggle').click();
+  await choose(page,['C','D']);
+  await expect(page.locator('#layers .layer-sort.selected')).toHaveCount(2);
+  await expect(page.locator('#layers .layer-thumb img')).toHaveCount(0);
+  await expect(page.locator('#layers .layer-thumb svg')).toHaveCount(8);
+  const columns=await page.locator('#layers .layer-sort').evaluateAll(rows=>rows.map(row=>{
+    const x=key=>row.querySelector('[data-layeract='+key+']').getBoundingClientRect().x;
+    return [row.getBoundingClientRect().height,x('lock'),x('visibility')];
+  }));
+  expect(columns[0][0]).toBe(32);
+  for(const column of columns)expect(column).toEqual(columns[0]);
+  await row(page,'A').locator('[data-layeract=lock]').click();
+  await page.mouse.move(0,0);
+  await expect(row(page,'A').locator('[data-layeract=lock]')).toHaveCSS('opacity','1');
+  await row(page,'A').locator('[data-layeract=lock]').click();
+  const from=await row(page,'D').locator('.layer-thumb').boundingBox();
+  const to=await row(page,'C').boundingBox();
+  await page.mouse.move(from.x+9,from.y+9);
+  await page.mouse.down();
+  await page.mouse.move(to.x+20,to.y+to.height-3,{steps:8});
+  await page.mouse.up();
+  expect((await saved(page)).elements.map(e=>e.id)).toEqual(['A','B','D','C']);
+  await page.locator('#layerDensityToggle').click();
+  await expect(page.locator('#layers .layer-thumb img')).toHaveCount(4);
+});
+
+test('a deeply nested masked title keeps its name and action columns at the minimum desktop width', async ({page},info)=>{
+  const {PNG}=require('pngjs');
+  const mask=new PNG({width:1,height:1});
+  mask.data.fill(255);
+  const maskSource='data:image/png;base64,'+PNG.sync.write(mask).toString('base64');
+  const groups=Array.from({length:7},(_,i)=>folder('depth-'+i,{name:'Группа '+(i+1),parentId:i?'depth-'+(i-1):null}));
+  const name='Название глубоко вложенного текстового слоя с маской';
+  const text=rect('masked',{type:'text',name,text:name,w:240,h:52,fontSize:18,
+    groupId:'depth-6',layerMaskSrc:maskSource,isTitleLayer:true});
+  await open(page,[text,rect('root')],groups,{type:'card',hasCustomName:true});
+  const masked=row(page,'masked');
+  await page.locator('#layerDensityToggle').click();
+  await expect(masked.locator('.layer-thumb svg')).toBeVisible();
+  await expect(masked.locator('.layer-name')).toHaveAttribute('title',name+' · Двойной клик — переименовать');
+
+  for(const density of ['compact','preview']){
+    if(density==='preview')await page.locator('#layerDensityToggle').click();
+    for(const width of [244,190]){
+      const resizer=await page.locator('#layerPanelResize').boundingBox();
+      const leftPanel=page.locator('.left-panel');
+      const panel=await leftPanel.boundingBox();
+      const x=resizer.x+resizer.width/2,y=resizer.y+115;
+      await page.mouse.move(x,y);
+      await page.mouse.down();
+      await page.mouse.move(x+width-panel.width,y,{steps:5});
+      await page.mouse.up();
+      await expect.poll(async()=>Math.round((await leftPanel.boundingBox()).width)).toBe(width);
+      await leftPanel.screenshot({path:info.outputPath(`layers-${density}-${width}.png`)});
+      if(density==='compact'&&width===190){
+        await masked.hover();
+        await leftPanel.screenshot({path:info.outputPath('layers-compact-190-hover.png')});
+        await page.mouse.move(0,0);
+      }
+      const geometry=await page.locator('#layers').evaluate(root=>{
+        const text=root.querySelector('[data-layer="masked"]');
+        const plain=root.querySelector('[data-layer="root"]');
+        const name=text.querySelector('.layer-name');
+        const box=name.getBoundingClientRect();
+        const actions=row=>['lock','visibility'].map(key=>{
+          const button=row.querySelector(`[data-layeract="${key}"]`);
+          const rect=button.getBoundingClientRect();
+          return {left:rect.left,right:rect.right,
+            hit:document.elementFromPoint(rect.right-2,rect.y+rect.height/2)?.closest('button')===button};
+        });
+        return {nameWidth:box.width,nameScrollWidth:name.scrollWidth,ellipsis:getComputedStyle(name).textOverflow,
+          panelRight:root.getBoundingClientRect().right,masked:actions(text),plain:actions(plain)};
+      });
+      await info.attach(`geometry-${density}-${width}`,{body:JSON.stringify(geometry),contentType:'application/json'});
+      expect.soft(geometry.nameWidth).toBeGreaterThanOrEqual(28);
+      expect.soft(geometry.nameScrollWidth).toBeGreaterThan(geometry.nameWidth);
+      expect.soft(geometry.ellipsis).toBe('ellipsis');
+      for(const [index,action] of geometry.masked.entries()){
+        expect.soft(action.right).toBeLessThan(geometry.panelRight);
+        expect.soft(action.left).toBeCloseTo(geometry.plain[index].left,1);
+        expect.soft(action.hit).toBe(true);
+      }
+    }
+  }
+
+  await masked.locator('[data-layeract="visibility"]').click();
+  await expect(masked).toHaveClass(/tree-hidden/);
+  await masked.locator('[data-layeract="visibility"]').click();
+  await masked.locator('[data-layeract="lock"]').click();
+  await expect(masked).toHaveClass(/tree-locked/);
+  await masked.locator('[data-layeract="lock"]').click();
+  await masked.locator('[data-select-mask]').click({button:'right'});
+  await expect(page.locator('#maskContextMenu')).toBeVisible();
+  expect((await saved(page)).elements.find(element=>element.id==='masked').layerMaskSrc).toBe(maskSource);
+});
+
 test('desktop tree containers, SVGs, disclosure, narrow panel, controls, rename and drag',async({page},info)=>{
   await open(page,treeElements,treeGroups);
   await compact(page,'#layers'); await shot(page,info,'desktop-expanded');

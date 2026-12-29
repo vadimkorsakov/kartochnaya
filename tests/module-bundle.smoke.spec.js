@@ -11,10 +11,10 @@ test('module bundle smoke: color, modular gradient, PNG and IndexedDB reopening'
   page.on('request', r => { if (r.resourceType() === 'script') scriptRequests.push(r.url()); });
   page.on('request', r => { if (/^https?:.*\.png(?:$|[?#])/i.test(r.url())) pngRequests.push(r.url()); });
   await openHome(page);
-  const icons = page.locator('img.dock-image-icon');
+  const icons = page.locator('span.ds-symbol[role="img"]');
   await expect(icons).toHaveCount(19);
-  await expect.poll(() => icons.evaluateAll(images => images.every(image =>
-    image.src.startsWith('data:image/png;base64,') && image.complete && image.naturalWidth > 0))).toBe(true);
+  await expect.poll(() => icons.evaluateAll(nodes => nodes.every(node =>
+    getComputedStyle(node).fontFamily.includes('Kartochnaya Symbols') && node.textContent.trim().length > 0))).toBe(true);
   const leaked = await page.evaluate(() => [
     'app', 'uid', 'html', 'clamp', 'fmt', 'rgbHex', 'hexRgb', 'hsvRGB', 'rgbHSV',
     'rgbHSL', 'hslRGB', 'normalizeHex', 'cpFormatValues', 'createGradientModel',

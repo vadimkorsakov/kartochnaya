@@ -323,19 +323,37 @@ test('switching the selected legacy gradient keeps its first stop drag functiona
   const d=documentFixture();d.elements=[d.elements[0]];
   Object.assign(d.elements[0],{w:100,h:80,fillType:'gradient'});
   d.elements.push({...structuredClone(d.elements[0]),id:'second-gradient',x:20,y:140,gradientStops:[{pos:100,color:'#ffffff'},{pos:50,color:'#000000'}]});
-  await openHome(page);await importDocument(page,d);
+  await openHome(page);const id=await importDocument(page,d);
   await page.locator('#layers [data-layer="shape-original"] .layer-name').click();
+  const before=await exportedDocument(page);
   await page.locator('#inspector [data-fill-open="fill"]').click();
   const center=await canvasPoint(page,70,180),to=await canvasPoint(page,80,180);
   // Selecting another gradient on Canvas keeps the existing gradient editor open.
   await page.mouse.click(center.x,center.y);
   await expect(page.locator('#layers [data-layer="second-gradient"]')).toHaveClass(/selected/);
+  await expect(page.locator('#fillPopover')).toBeVisible();
+  await expect(page.locator('#fillPopover [data-stop-position]').first()).toHaveValue('50');
   await page.mouse.move(center.x,center.y);await page.mouse.down();await page.mouse.move(to.x,to.y,{steps:3});await page.mouse.up();
-  const e=(await exportedDocument(page)).elements[1];
+  const after=await exportedDocument(page);
+  const e=after.elements[1];
   expect(e).toMatchObject({x:20,y:140,w:100,h:80});
   expect(e.gradientStart).toBeTruthy();expect(e.gradientEnd).toBeTruthy();
   expect(e.gradientStops.map(s=>s.pos)).toEqual([58,100]);expect(new Set(e.gradientStops.map(s=>s.id)).size).toBe(2);
   expect(e.gradientStops.every(s=>!!s.id)).toBe(true);
+  expect(after.elements[0]).toMatchObject(before.elements[0]);
+  const half=Math.hypot(e.w,e.h)/2;
+  expect(e.gradientStart.x).toBeCloseTo(.5-half/e.w);
+  expect(e.gradientEnd.x).toBeCloseTo(.5+half/e.w);
+  expect(e.gradientStart.y).toBeCloseTo(.5);
+  expect(e.gradientEnd.y).toBeCloseTo(.5);
+  await savedElements(page,id,after.elements);
+  await page.locator('#undoBtn').click();
+  expect((await exportedDocument(page)).elements).toEqual(before.elements);
+  await page.locator('#redoBtn').click();
+  expect((await exportedDocument(page)).elements).toEqual(after.elements);
+  await savedElements(page,id,after.elements);
+  await page.reload();await openLibraryDocument(page,id);
+  expect((await exportedDocument(page)).elements).toEqual(after.elements);
 });
 
 test('absent slide defaults stay independent of the active slide through preview, switching and save',async({page})=>{

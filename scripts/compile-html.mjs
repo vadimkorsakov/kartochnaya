@@ -11,6 +11,7 @@ export const slots = [
   { marker: '{{KARTOCHNAYA:LEGACY_02_CSS}}', file: 'styles/legacy-02.css', opening: '<style id="v044-fixes">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:MOBILE_RICH_TEXT_CSS}}', file: 'editor/mobile-rich-text/view.css', opening: '<style id="mobile-rich-text-style">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:ROBOTO_CSS}}', file: 'styles/roboto.css', opening: '<style id="roboto-style">', closing: '</style>' },
+  { marker: '{{KARTOCHNAYA:DESIGN_SYSTEM_CSS}}', file: 'styles/design-system.css', opening: '<style id="design-system-style">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:EDITOR_JS}}', file: 'editor.js', opening: '<script>', closing: '</script>' },
 ];
 
@@ -75,6 +76,25 @@ async function embedRoboto(css, directory) {
   return Buffer.from('/*\n' + license.trim() + '\n*/\n' + content);
 }
 
+
+async function embedDesignSystem(css, directory) {
+  let content = css.toString('utf8');
+  const fonts = [['MANROPE_CYRILLIC', 'manrope-cyrillic.woff2'],['MANROPE_LATIN', 'manrope-latin.woff2'],['SYMBOLS', 'symbols.woff2']];
+  for (const [marker, name] of fonts) {
+    const token = '__KARTOCHNAYA_FONT_' + marker + '__';
+    if (content.split(token).length !== 2) throw Error('Missing or repeated font marker: ' + token);
+    const bytes = await readFile(resolve(directory, 'assets/design-system', name));
+    if (bytes.toString('ascii', 0, 4) !== 'wOF2') throw Error('Invalid WOFF2 font ' + name);
+    content = content.replace(token, 'data:font/woff2;base64,' + bytes.toString('base64'));
+  }
+  const glyphs = await readFile(resolve(directory, 'assets/design-system/symbols.codepoints'), 'utf8');
+  for (const [name, code] of [['add','e145'],['remove','e15b'],['fit_screen','ea10'],['image','e3f4'],['ios_share','e6b8'],['code','e86f'],['archive','e149'],['light_mode','e518'],['dark_mode','e51c'],['check','e668'],['settings','e8b8']]) {
+    if (!glyphs.split(/\r?\n/).includes(name + ' ' + code)) throw Error('Unexpected Material Symbols codepoint: ' + name);
+  }
+  const licenses = await Promise.all(['Manrope-OFL.txt', 'Symbols-Apache-2.0.txt'].map(name => readFile(resolve(directory, 'assets/design-system', name), 'utf8')));
+  return Buffer.from('/*\n' + licenses.join('\n').replaceAll('*/', '* /') + '\n*/\n' + content);
+}
+
 export async function compileHTML(directory = sourceRoot, options = {}) {
   const template = await embedIcons(await readFile(resolve(directory, 'index.template.html')), directory);
   const chunks = [];
@@ -82,7 +102,7 @@ export async function compileHTML(directory = sourceRoot, options = {}) {
   // The pinned pre-M2.2.1 profiling snapshots predate the mobile editor CSS slot.
   // Normal builds always require every current slot; unexpected legacy markers still fail closed.
   const templateSlots = options.historicalProfile === true
-    ? slots.filter(slot => !['editor/mobile-rich-text/view.css', 'styles/roboto.css'].includes(slot.file)) : slots;
+    ? slots.filter(slot => !['editor/mobile-rich-text/view.css', 'styles/roboto.css', 'styles/design-system.css'].includes(slot.file)) : slots;
   for (const { marker, file, opening, closing } of templateSlots) {
     const token = Buffer.from(marker);
     const offset = template.indexOf(token);
@@ -97,6 +117,7 @@ export async function compileHTML(directory = sourceRoot, options = {}) {
     if (literal.includes(Buffer.from('{{KARTOCHNAYA:'))) throw new Error('Unexpected source marker');
     let content = file === 'editor.js' ? await compileJavaScript(directory, options) : await readFile(resolve(directory, file));
     if (file === 'styles/roboto.css') content = await embedRoboto(content, directory);
+    if (file === 'styles/design-system.css') content = await embedDesignSystem(content, directory);
     chunks.push(literal, content);
     cursor = offset + token.length;
   }

@@ -48,7 +48,7 @@ test('single canvases fit at open and after resize, including the 4% floor', asy
   expect((await assertFit(page,5000,5000)).width).toBe(200);
 });
 
-test('same square in 1, 2, 6, 12 and 20 boards fits equally, even with raised tools', async ({page}) => {
+test('same square in 1, 2, 6, 12 and 20 boards fits equally with the vertical tool rail', async ({page}) => {
   await openHome(page);
   let first;
   for (const n of [1,2,6,12,20]) {
@@ -59,12 +59,11 @@ test('same square in 1, 2, 6, 12 and 20 boards fits equally, even with raised to
     expect(box.width).toBeCloseTo(first.width, 2);
     expect(box.y).toBeCloseTo(first.y, 2);
     if (n === 1) {
-      const dock = page.locator('.floating-docks');
-      await dock.evaluate(el => el.style.bottom = '84px');
-      await page.locator('#fitBtn').click();
-      const raised = await assertFit(page,1080,1080);
-      expect(raised.bottom).toBeLessThan((await dock.boundingBox()).y);
-      await dock.evaluate(el => el.style.bottom = '');
+      const rail = await page.locator('#desktopToolRail').boundingBox();
+      const left = await page.locator('.left-panel').boundingBox();
+      expect(rail.x).toBeCloseTo(left.x+left.width,1);
+      expect(box.x).toBeGreaterThanOrEqual(rail.x+rail.width);
+      await expect(page.locator('#desktopToolRail #dockSelect')).toBeVisible();
     }
   }
 });

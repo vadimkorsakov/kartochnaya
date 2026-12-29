@@ -530,3 +530,24 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #inspector .ins-lock-status{display:flex;align-items:center;gap:8px;padding:8px 16px;color:var(--d4-ink-2);background:var(--d4-surface-2);font-size:12px}
  #inspector .ins-lock-status>span:not(.ds-symbol){flex:1;min-width:0}
 }
+@media (not ((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape)))))) {
+ #inspector .ins-geometry-grid{gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #inspector .ins-geometry-field{height:32px;gap:6px;min-width:0;padding:0 8px;overflow:visible}
+ #inspector .ins-geometry-field>.ds-symbol{flex:none;width:18px;font-size:18px;line-height:20px;text-align:center;color:var(--d4-ink-2)}
+ #inspector .ins-geometry-field>.k-num-wrap{min-width:0;flex:1}
+ #inspector .ins-geometry-field input{width:100%;height:30px;padding:0 26px 0 0!important;border:0!important;background:transparent!important;box-shadow:none!important;font-variant-numeric:tabular-nums}
+ #inspector .ins-geometry-field:focus-within{outline:2px solid var(--d4-accent);outline-offset:-2px}
+ #inspector .ins-geometry-field:has(input:disabled){opacity:.5}
+ #inspector .ins-geometry-field:has(input:placeholder-shown){color:var(--d4-ink-2)}
+ #inspector .ins-geometry-field:has([data-key=opacity]):last-child:nth-child(odd){grid-column:1/-1}
+ #inspector .alignbar[data-align-scope=all]{gap:4px}
+ #inspector .alignbar[data-align-scope=all] .align-icon{height:32px;padding:0;display:flex;align-items:center;justify-content:center}
+ #inspector .alignbar[data-align-scope=all] .ds-symbol{width:20px;height:20px;font-size:19px;line-height:20px;text-align:center}
+ #inspector .ins-transform-tools{font-size:12px;color:var(--d4-ink-2)}
+ #inspector .ins-transform-tools>summary{cursor:pointer;min-height:24px;align-content:center;border-radius:4px}
+ #inspector .ins-transform-tools>summary:focus-visible{outline:2px solid var(--d4-accent);outline-offset:2px}
+ #inspector .ins-transform-row{display:flex;align-items:center;gap:4px;padding-top:4px}
+ #inspector .ins-transform-row .ins-command{flex:1;min-width:0;width:auto}
+ #inspector [data-ins-command=flipV]>.ds-symbol{transform:rotate(90deg)}
+ #inspector .ins-transform-divider{height:20px;border-left:1px solid var(--d4-border);margin-inline:2px}
+}

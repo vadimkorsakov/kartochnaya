@@ -59,7 +59,7 @@ test('popover switches, is anchored on the left and closes outside without losin
   expect(b.x + b.width).toBeLessThan(a.x);
   await show(page, 'fx-1'); await expect(page.locator('#fxPopoverTitle')).toHaveText('Внешняя тень');
   await expect(page.locator('#fxPopover')).toHaveCount(1); await expect(popover(page).locator('[data-fx-field="fx-0"]')).toHaveCount(0);
-  await page.locator('#rightPanel .panel-head').click(); await expect(popover(page)).toBeHidden();
+  await page.locator('#inspector .ins-object-title').click(); await expect(popover(page)).toBeHidden();
   await expect(page.locator('#layers [data-layer="text"]')).toHaveClass(/selected/);
 });
 
@@ -214,7 +214,7 @@ test('chooser floats outside inspector without resizing sections; closing is rea
   expect(await chooser.evaluate(p => p.scrollHeight > p.clientHeight)).toBe(true);
   await add.click(); await expect(chooser).toBeHidden();
   await add.click(); await page.keyboard.press('Escape'); await expect(chooser).toBeHidden(); await expect(add).toBeFocused();
-  await add.click(); await page.locator('#rightPanel .panel-head').click(); await expect(chooser).toBeHidden();
+  await add.click(); await page.locator('#inspector .ins-object-title').click(); await expect(chooser).toBeHidden();
   expect(await exportedDocument(page)).toEqual(before); expect(await history(page)).toBe(h);
   await page.setViewportSize({ width: 800, height: 420 });
   await add.click(); await expect(chooser).toBeVisible(); await contained(page, chooser);

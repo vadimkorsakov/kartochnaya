@@ -1426,7 +1426,8 @@ function setImageFit(e,mode){
 // Rebuilding the inspector here would replace controls and interfere with focus,
 // delegated listeners, the numeric stepper and the single Undo commit on release.
 function syncInspectorTransformDuringDrag(){
- if(app.selectedIds.length!==1||!['move','resize','rotate'].includes(app.drag?.type))return;
+ if(!['move','resize','rotate'].includes(app.drag?.type))return;
+ if(!mobileV36Small()&&(app.selectedIds.length>1||isOneGroup())){syncDesktopGeometryFields();return}
  const e=active(),panel=$('#inspector');
  if(!e||!panel)return;
  for(const key of ['x','y','w','h','rotation']){
@@ -1441,6 +1442,69 @@ const cardReleaseSection=doc=>doc.type==='template'
 // Desktop composition only; keep mobile panes and existing property handlers intact.
 const inspectorSymbol=code=>`<span class="ds-symbol" aria-hidden="true">&#x${code};</span>`;
 const inspectorCommand=(action,code,label,extra='')=>`<button type="button" class="ins-command" data-ins-command="${action}" title="${label}" aria-label="${label}" ${extra}>${inspectorSymbol(code)}</button>`;
+// A multi-selection is resized proportionally around its visible top-left bound.
+// This preserves rotations and spacing without introducing skew into the model.
+function desktopGeometryValues(elements=picked()){
+ if(elements.length===1&&!isOneGroup())return {...elements[0],opacity:elements[0].opacity??100};
+ const b=selectionBounds(elements);if(!b)return {};
+ const common=key=>elements.every(e=>(e[key]??(key==='opacity'?100:0))===(elements[0][key]??(key==='opacity'?100:0)))?(elements[0][key]??(key==='opacity'?100:0)):null;
+ return {x:b.x,y:b.y,w:b.right-b.x,h:b.bottom-b.y,rotation:common('rotation'),opacity:common('opacity')};
+}
+const desktopGeometryLocked=elements=>elements.some(layer=>isLayerLocked(layer))||(app.selectedGroupIds||[]).some(id=>protectedGroup(id));
+function desktopSelectionProjection(key,value,elements=picked()){
+ const n=Number(value);if(!Number.isFinite(n)||!elements.length||desktopGeometryLocked(elements))return null;
+ const b=selectionBounds(elements),axis=key==='w'?'x':'y';
+ const scale=['w','h'].includes(key)?Math.max(...elements.flatMap(e=>[1/e.w,1/e.h]),Math.max(1,n)/Math.max(.000001,axis==='x'?b.right-b.x:b.bottom-b.y)):1;
+ return elements.map(e=>{
+  if(key==='x'||key==='y')return {...e,[key]:e[key]+n-b[key]};
+  if(key==='w'||key==='h'){
+   const w=e.w*scale,h=e.h*scale;
+   return {...e,w,h,x:b.x+(e.x+e.w/2-b.x)*scale-w/2,y:b.y+(e.y+e.h/2-b.y)*scale-h/2};
+  }
+  return {...e,[key]:key==='opacity'?clamp(n,0,100):n};
+ });
+}
+function desktopGeometryNumber(key,code,label,value,min=-100000,max=100000,selection=false){
+ return `<label class="compact-field ins-geometry-field" title="${label}">${inspectorSymbol(code)}<input data-ins-geometry data-key="${key}" ${selection?'data-selection-geometry':''} type="number" value="${value===null?'':fmt(value??0)}" placeholder="Разные" min="${min}" max="${max}" step="1" data-step-amount="1" aria-label="${label}"></label>`;
+}
+let desktopTransformExpanded=false;
+function desktopGeometrySection(es){
+ const selection=es.length>1||!!isOneGroup(),v=desktopGeometryValues(es),locked=desktopGeometryLocked(es);
+ const num=(key,code,label,min,max)=>desktopGeometryNumber(key,code,label,v[key],min,max,selection);
+ const alignCodes={left:'e00d',hcenter:'e00f',right:'e010',top:'e00c',vcenter:'e011',bottom:'e015'};
+ const align=alignBar().replace(/<svg[\s\S]*?<\/svg>/g,(svg,offset,whole)=>{const key=[...whole.slice(0,offset).matchAll(/data-align="([^"]+)"/g)].at(-1)?.[1];return inspectorSymbol(alignCodes[key]||'e00f')});
+ return propertySection('Положение',`<div class="compact-grid ins-geometry-grid">${num('x','e014','Положение X')}${num('y','e076','Положение Y')}${num('w','f730',selection?'Ширина выделения · пропорционально':'Ширина',1)}${num('h','ea16',selection?'Высота выделения · пропорционально':'Высота',1)}${isOneGroup()?'':num('rotation','e41a','Поворот, °')}${num('opacity','e91c','Непрозрачность слоя, %',0,100)}</div>${align}<details class="ins-transform-tools" ${desktopTransformExpanded?'open':''}><summary>Преобразование</summary><div class="ins-transform-row">${inspectorCommand('flipH','e3e8','Отразить по горизонтали',locked?'disabled':'')}${inspectorCommand('flipV','e3e8','Отразить по вертикали',locked?'disabled':'')}<span class="ins-transform-divider"></span>${[['left','e5c4','влево'],['up','e5d8','вверх'],['down','e5db','вниз'],['right','e5c8','вправо']].map(([key,code,label])=>inspectorCommand('nudge-'+key,code,'Сдвинуть '+label+' · 1 px, Shift — 10 px',locked?'disabled':'')).join('')}</div>${selection?'<p class="ins-caption">Размеры выделения связаны. Пропорции и расположение слоёв сохраняются.</p>':''}</details>`);
+}
+function syncDesktopGeometryFields(elements=picked()){
+ const values=desktopGeometryValues(elements);
+ for(const field of $('#inspector').querySelectorAll('[data-ins-geometry]')){
+  if(document.activeElement===field)continue;
+  const value=values[field.dataset.key];field.value=value===null?'':String(fmt(value??0));
+ }
+}
+function cancelDesktopGeometryPreview(){
+ const draft=app.desktopGeometryPreview;if(!draft)return;
+ app.desktopGeometryPreview=null;
+ if(draft.field.isConnected){draft.field.dataset.geometryCanceled='1';draft.field.value=draft.initial}
+ paint();
+}
+function changeDesktopSelectionGeometry(field,final){
+ if(field.dataset.geometryCanceled){delete field.dataset.geometryCanceled;return}
+ const previous=app.desktopGeometryPreview;
+ if(previous&&(previous.doc!==app.doc||previous.selection!==app.selectedIds)){cancelDesktopGeometryPreview();return}
+ const originals=previous?.originals||picked().map(e=>clone(e));
+ const projected=desktopSelectionProjection(field.dataset.key,field.value,originals);if(!projected)return;
+ if(!final){app.desktopGeometryPreview={doc:app.doc,selection:app.selectedIds,originals,elements:projected,field,initial:previous?.initial??(desktopGeometryValues(originals)[field.dataset.key]??'')};paint();return}
+ app.desktopGeometryPreview=null;
+ for(const layer of projected){const target=app.doc.elements.find(e=>e.id===layer.id);if(target){Object.assign(target,layer);if(['w','h'].includes(field.dataset.key))autoFitTextFont(target,{preserveSizeBase:true})}}
+ commit();syncDesktopGeometryFields();
+}
+$('#inspector').addEventListener('keydown',ev=>{
+ if(ev.key!=='Escape'||!ev.target.matches('[data-selection-geometry]')||!app.desktopGeometryPreview)return;
+ ev.preventDefault();ev.stopImmediatePropagation();cancelDesktopGeometryPreview();ev.target.blur();syncDesktopGeometryFields();canvas.focus({preventScroll:true});
+},true);
+window.addEventListener('blur',cancelDesktopGeometryPreview);
+
 function finishDesktopInspector(root,es,e,d){
  if(mobileV36Small())return;
  const group=isOneGroup()?groupInfo(app.selectedGroupIds?.[0]||es[0]?.groupId):null;
@@ -1449,25 +1513,40 @@ function finishDesktopInspector(root,es,e,d){
  root.dataset.inspectorKind=group?'group':es.length>1?'multiple':e?.type||'document';
  const title=root.querySelector('.ins-object-title');
  if(title){
-  const name=e?`<input class="ins-object-name" data-key="name" aria-label="Имя слоя" title="${html(e.name)}" value="${html(e.name)}">`:`<strong class="ins-selection-name">${html(group?.name|| (es.length>1?`Выбрано ${es.length} слоя`:'Холст'))}</strong>`;
+  const name=group?`<input class="ins-object-name" data-ins-group-name="${html(group.id)}" aria-label="Имя группы" title="${html(group.name)}" value="${html(group.name)}" ${groupEffectiveLocked(group)?'disabled':''}>`:e?`<input class="ins-object-name" data-key="name" aria-label="Имя слоя" title="${html(e.name)}" value="${html(e.name)}">`:`<strong class="ins-selection-name">${html(group?.name|| (es.length>1?`Выбрано ${es.length} слоя`:'Холст'))}</strong>`;
   title.innerHTML=`<span class="ins-type" title="${type}" role="img" aria-label="${type}">${inspectorSymbol(code)}</span>${name}${e?.type==='text'?inspectorCommand('edit','f097','Редактировать текст',isLayerLocked(e)?'disabled':''):''}${es.length?inspectorCommand('actions','e5d3','Действия с выделением','aria-haspopup="menu"'):''}`;
  }
  if(!es.length){
   root.innerHTML=propertySection('Холст',`<div class="compact-grid">${compactNum('W','_docWidth',d.width,{min:100,max:5000})}${compactNum('H','_docHeight',d.height,{min:100,max:5000})}</div>${fillRow('Фон холста','_docBackground',d.background)}<button type="button" class="ins-view-action" data-ins-command="series">${inspectorSymbol('e8eb')}Холсты серии</button>`)+propertySection('Вид',`<button type="button" class="ins-view-action" data-ins-command="rulers" aria-pressed="${!!app.showRulers}">${inspectorSymbol('ea49')}Линейки</button><button type="button" class="ins-view-action" data-ins-command="fit">${inspectorSymbol('f1ce')}Вписать холст</button>`)+propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label>`)+(app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):'')+cardReleaseSection(d);
  }
+ if(es.length){
+  const old=[...root.children].find(section=>section.querySelector('[data-ins-section="Положение и размеры"],[data-ins-section="Выравнивание"]'));
+  if(old){old.insertAdjacentHTML('beforebegin',desktopGeometrySection(es));old.remove()}
+  const opacity=root.querySelector('[data-ins-section="Внешний вид"]')?.parentElement.querySelector('[data-key="opacity"]');
+  opacity?.closest('label')?.remove();
+  if(e&&(e.type==='rect'||e.type==='image'||e.vectorRoundable)){
+   const geometry=root.querySelector('[data-ins-section="Положение"]').closest('.ins-section');
+   geometry.insertAdjacentHTML('afterend',propertySection('Фигура',desktopGeometryNumber('corner','e920','Радиус',e.corner||0,0)));
+  }
+  if(desktopGeometryLocked(es))root.querySelectorAll('[data-ins-geometry],[data-align-scope=all] button').forEach(control=>control.disabled=true);
+ }
  if(e?.layerMaskSrc)root.insertAdjacentHTML('beforeend',propertySection('Маска',`<button type="button" class="linebtn wide" data-ins-command="mask">${inspectorSymbol('e3be')} Редактировать маску</button>`));
  const appearance=[...root.children].find(section=>section.querySelector('[data-ins-section="Внешний вид"]'));
  if(appearance){const layer=[...root.children].find(section=>section.querySelector('[data-ins-section="Слой"]'));root.insertBefore(appearance,layer||null)}
- if(es.some(isLayerLocked)){
+ if(es.some(layer=>isLayerLocked(layer))){
   const status=document.createElement('div');status.className='ins-lock-status';
-  status.innerHTML=`${inspectorSymbol('e899')}<span>${es.every(isLayerLocked)?'Выделение заблокировано':'Есть заблокированные слои'}</span>`;
+  status.innerHTML=`${inspectorSymbol('e899')}<span>${es.every(layer=>isLayerLocked(layer))?'Выделение заблокировано':'Есть заблокированные слои'}</span>`;
   if(e&&!groupEffectiveLocked(groupInfo(e.groupId)))status.innerHTML+=inspectorCommand('unlock','e898','Разблокировать слой');
   title?.after(status);
  }
 }
+$('#inspector').addEventListener('toggle',ev=>{if(ev.target.matches('.ins-transform-tools')&&ev.target.isConnected)desktopTransformExpanded=ev.target.open},true);
+$('#inspector').addEventListener('change',ev=>{const id=ev.target.dataset.insGroupName;if(!id)return;const group=groupInfo(id);if(group&&!groupEffectiveLocked(group)&&ev.target.value.trim()){group.name=ev.target.value.trim();commit();refreshLayers()}});
 $('#inspector').addEventListener('click',ev=>{
  const button=ev.target.closest('[data-ins-command]');if(!button||button.disabled)return;
  const command=button.dataset.insCommand;
+ if(command==='flipH'||command==='flipV'){contextAction(command);refreshInspector()}
+ if(command.startsWith('nudge-')){const dir=command.slice(6),step=ev.shiftKey?10:1;for(const layer of picked().filter(e=>!isLayerLocked(e))){if(dir==='left')layer.x-=step;if(dir==='right')layer.x+=step;if(dir==='up')layer.y-=step;if(dir==='down')layer.y+=step}commit();syncDesktopGeometryFields()}
  if(command==='actions'){const r=button.getBoundingClientRect();app.contextGuide=-1;prepareLayerMenu(null,r.right,r.bottom)}
  if(command==='edit')openInlineText();
  if(command==='rulers'){toggleRulers();button.setAttribute('aria-pressed',String(app.showRulers))}
@@ -1478,6 +1557,7 @@ $('#inspector').addEventListener('click',ev=>{
 });
 
 function refreshInspector(){
+ if(app.desktopGeometryPreview)cancelDesktopGeometryPreview();
  const openPicker=$('#fillPopover');if(openPicker?._uiOwner&&!desktopFillOwnerValid())closeFillPopover();
  mobileListSettings.sync();mobileTextPaint.sync();
  if(typographyOpen)queueMicrotask(syncTypographyPanel);
@@ -1557,7 +1637,7 @@ function relocateMobileHistory(){
 function showInspector(mode='settings'){if(mobileV36Small()&&mode!=='document'&&app.selectedIds.length&&typeof mobileV36Open==='function'){mobileV36Open(mode);return}if(mobileV36Small()){closeMobileOverlays('inspector');app.mobilePane=mode;app.panelOpen=true;$('#rightPanel').classList.add('open');refreshInspector();syncMobileOverlayState()}}
 function hideInspector(){closeListStylePanel();closeUnderlinePanel();cancelRegionEffects();if(mobileV36Small()&&typeof mobileV36Close==='function')mobileV36Close();app.panelOpen=false;app.mobilePane='';$('#rightPanel').classList.remove('open');syncMobileOverlayState()}
 function changeProperty(key,val,final=false){if(app.mobileRichText)return;if(rejectMobileTextTarget(key))return;if(styleInlineSelection(key,val,final)||styleInlineLayer(key,val,final))return;if(app.wysiwyg&&!fallbackInlineWysiwyg('Форматирование'))return;const d=app.doc;const e=active()||(app.selectedIds.length>1?picked()[0]:null);if(!key.startsWith('_doc')&&picked().some(layer=>isLayerLocked(layer)))return rejectLocked();if(key.startsWith('_doc')){if(key==='_docWidth'||key==='_docHeight'){const n=clamp(Number(val)||100,100,5000);d[key==='_docWidth'?'width':'height']=Math.round(n);fitCanvas()}else if(key==='_docBackground')d.background=val}else if(e){const multiText=app.selectedIds.length>1&&picked().every(x=>x.type==='text')&&['fontFamily','fontWeight','fontVariant','fontSize','textColor','textAlign','lineHeight','letterSpacing','opacity','strokeWidth','stroke','strokeStyle','strokeOpacity'].includes(key);if(key==='lineHeight'&&isLineHeight(val))e.lineHeight=val;else if(['x','y','w','h','rotation','opacity','fontSize','lineHeight','letterSpacing','strokeWidth','corner','gradientAngle','cropZoom','cropX','cropY','cropRotation','textPathOffset','fillAlpha1','fillAlpha2'].includes(key)){let n=Number(val);if(!Number.isFinite(n))return;if(key==='w'||key==='h'||key==='fontSize')n=Math.max(1,n);if(key==='opacity')n=clamp(n,0,100);if(key==='strokeWidth')n=Math.max(0,n);if(key==='cropZoom')n=clamp(n,.02,20);if(key==='fontSize'&&e.type==='text'){retainRichTextSizeBase(e);e.autoFontSize=false;document.querySelectorAll('[data-text-auto-font]').forEach(box=>box.checked=false)}e[key]=n;if(['cropZoom','cropX','cropY','cropRotation'].includes(key))e.imageFit='crop'}else if(['flipX','flipY'].includes(key))e[key]=(val==='true'||val===true);else if(key==='imageFit')setImageFit(e,val);else if(key==='fontVariant'){const [weight,style]=String(val).split(':');e.fontWeight=weight||'400';e.fontStyle=style||'normal'}else if(key==='text')setTextValue(e,val);else e[key]=val;if(e.type==='text'&&['strokeWidth','stroke'].includes(key))restoreTextRuns(e,applyTextStyle(e,0,e.text.length,{[key]:null}).textRuns);if(multiText)for(const other of picked())if(other.id!==e.id){if(key==='fontVariant'){other.fontWeight=e.fontWeight;other.fontStyle=e.fontStyle}else{if(key==='fontSize')retainRichTextSizeBase(other);other[key]=e[key]}if(['strokeWidth','stroke'].includes(key))restoreTextRuns(other,applyTextStyle(other,0,other.text.length,{[key]:null}).textRuns);if(key==='fontSize')other.autoFontSize=false}if(e.type==='text'&&['w','h','fontFamily','fontWeight','fontVariant','fontStyle','lineHeight','letterSpacing'].includes(key)){const targets=multiText?picked():[e];for(const text of targets)if(autoFitTextFont(text,{preserveSizeBase:true})&&app.editingId===text.id)positionInlineText();if(!multiText)syncTextAutoFontControls(e)}if(key==='fillType'&&e.type==='text'&&val!=='solid'&&(e.fillType==='solid'||!e.fill)){e.fill=e.textColor||'#000000'}if(key==='fillType'&&val==='gradient'){gradientGeometry(e);gradientStops(e)}if(key==='fillType'&&val==='image'&&!e.imageSrc){app.pendingImage={kind:'fill',id:e.id};$('#imageInput').click()}}else if(key==='title'||key.startsWith('doc')){d.title=val}if(key==='title')markCardNameManual(d);if(key==='title'||key==='name'){renderDocumentTabs();refreshLayers()}if(final)commit();else{paint();saveSoon()}}
-function handleInspectorChange(ev,final=false){const t=ev.target;if(t.dataset.hex){const color=String(t.value).trim();if(/^#[0-9a-f]{6}$/i.test(color)){changeProperty(t.dataset.hex,color,final);const other=$('#inspector [data-key="'+t.dataset.hex+'"]');if(other)other.value=color}else if(final){t.value=active()?.[t.dataset.hex]||app.doc.background||'#ffffff';toast('Укажи цвет в формате #RRGGBB')}return}if(t.dataset.doc){app.doc[t.dataset.doc]=t.value;if(t.dataset.doc==='title')markCardNameManual();renderDocumentTabs();if(final)commit();else saveSoon();return}if(!t.dataset.key)return;if(['fontSize','letterSpacing','lineHeight','strokeWidth'].includes(t.dataset.key)&&String(t.value).trim()==='')return;const editedValue=t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.value;
+function handleInspectorChange(ev,final=false){const t=ev.target;if(t.hasAttribute('data-selection-geometry')){changeDesktopSelectionGeometry(t,final);return}if(t.dataset.hex){const color=String(t.value).trim();if(/^#[0-9a-f]{6}$/i.test(color)){changeProperty(t.dataset.hex,color,final);const other=$('#inspector [data-key="'+t.dataset.hex+'"]');if(other)other.value=color}else if(final){t.value=active()?.[t.dataset.hex]||app.doc.background||'#ffffff';toast('Укажи цвет в формате #RRGGBB')}return}if(t.dataset.doc){app.doc[t.dataset.doc]=t.value;if(t.dataset.doc==='title')markCardNameManual();renderDocumentTabs();if(final)commit();else saveSoon();return}if(!t.dataset.key)return;if(['fontSize','letterSpacing','lineHeight','strokeWidth'].includes(t.dataset.key)&&String(t.value).trim()==='')return;const editedValue=t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.value;
  if(t.dataset.key==='fontVariant'){const fam=t.dataset.fontVariantFamily||inspectorFontFamily(active())||active()?.fontFamily||'';const [w,st]=String(editedValue).split(':');if(fam&&cloudLibraryHost.fontsUI?.needsLoad(fam,w,st)){const doc=app.doc,sel=app.selectedIds;toast('Загружаем начертание шрифта…');void cloudLibraryHost.fontsUI.ensureFamilyReady(fam,w,st).then(()=>{if(doc===app.doc&&sel===app.selectedIds&&!homeVisible()){changeProperty('fontVariant',editedValue,true);refreshInspector();if(app.editingId)restoreInlineCaret()}}).catch(err=>{toast(err?.message||'Не удалось загрузить начертание');refreshInspector()});return}}
  inspectorEditingControl=t;try{changeProperty(t.dataset.key,editedValue,final)}finally{inspectorEditingControl=null}if(final&&['lineHeight','strokeWidth','strokeStyle'].includes(t.dataset.key))syncInspectorFontFamily();if(t.type==='range')t.parentElement.querySelector('.range-value').textContent=t.value;if(t.type==='color'){const v=$('#inspector [data-hex="'+t.dataset.key+'"]');if(v)v.value=t.value;}if(final&&(['fillType','fontFamily','fontVariant','imageFit'].includes(t.dataset.key))){refreshInspector();if(t.dataset.key==='fontVariant'&&app.editingId)restoreInlineCaret()}}
 bindLineHeightControl($('#inspector'));
@@ -2910,9 +2990,10 @@ $('#maskFromSelection').onclick=applySelectionMask;$('#clearPixelSelection').onc
 
 function paintDocument(c,d,withSelection=false,previewScope=null){const model=d;
  if(withSelection&&app.scrub?.doc===model&&app.scrub.preview){
-  const {layer,preview}=app.scrub;
-  d={...model,elements:model.elements.map(e=>e===layer?preview:e)};
+  const {layer,preview,previewElements}=app.scrub;
+  d={...model,elements:previewElements?model.elements.map(e=>previewElements.find(p=>p.id===e.id)||e):model.elements.map(e=>e===layer?preview:e)};
  }
+ if(withSelection&&app.desktopGeometryPreview?.doc===model&&app.desktopGeometryPreview.selection===app.selectedIds){const elements=app.desktopGeometryPreview.elements;d={...model,elements:model.elements.map(e=>elements.find(p=>p.id===e.id)||e)}}
  d=boundaryRenderDoc(d);
  if(!pngRendering)for(const e of d.elements)if(e.type==='text'){
   if(isSystemFont(e.fontFamily))void prepareSystemFace(e.fontFamily,e.fontWeight,e.fontStyle,withSelection);
@@ -7670,7 +7751,7 @@ function bindInspectorNumericEvents(root){
   const field=ev.target.closest('input[type="number"]');
   if(!field||field.disabled||!ev.altKey||ev.button!==0||app.scrub)return;
   ev.preventDefault();
-  const base=Number(field.value),step=Number(field.getAttribute('data-step-amount'))||Number(field.step)||1;
+  const base=field.hasAttribute('data-selection-geometry')&&field.value===''?Number(picked()[0]?.[field.dataset.key]??0):Number(field.value),step=Number(field.getAttribute('data-step-amount'))||Number(field.step)||1;
   if(!Number.isFinite(base))return;
   field.setPointerCapture(ev.pointerId);
   app.scrub={field,x:ev.clientX,base,step,initial:field.value,pointerId:ev.pointerId,
@@ -7689,6 +7770,7 @@ function bindInspectorNumericEvents(root){
   field.value=fmt(n);
   // Only direct numeric properties are projected. Formatting sessions and
   // document dimensions have their own side effects and settle on release.
+  if(field.hasAttribute('data-selection-geometry')){const projected=desktopSelectionProjection(field.dataset.key,field.value);if(projected){a.previewElements=projected;a.preview=true;paint()}return}
   if(!layer||isLayerLocked(layer)||app.editingId)return;
   const {key,fxField,fxKey}=field.dataset;
   if(fxField&&layer.effects){

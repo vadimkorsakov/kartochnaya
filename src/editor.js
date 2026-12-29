@@ -160,10 +160,10 @@ function makeVectorShape(id){
 function shapeSvg(spec){
  if(spec.mode==='line'){
   const dashed=spec.lineStyle==='dashed'?'stroke-dasharray="9 6"':spec.lineStyle==='dotted'?'stroke-dasharray="1 6"':'';
-  const capShape=(kind,x,left)=>{if(!kind||kind==='none')return '';const a=left?-1:1;let out='';if(kind==='arrow')out=`<path d="M ${x-a*2} 38 L ${x+a*11} 50 L ${x-a*2} 62 Z"/>`;else if(kind==='circle')out=`<circle cx="${x}" cy="50" r="7"/>`;else if(kind==='square')out=`<rect x="${x-7}" y="43" width="14" height="14"/>`;else if(kind==='diamond')out=`<path d="M ${x-10} 50 L ${x} 40 L ${x+10} 50 L ${x} 60 Z"/>`;else if(kind==='bar')out=`<rect x="${x-2}" y="37" width="4" height="26"/>`;return `<g ${spec.outlineCaps?'fill="#24242b" stroke="currentColor" stroke-width="3"':'fill="currentColor"'}>${out}</g>`};
-  return `<svg viewBox="0 0 100 100" aria-hidden="true" style="color:#ffffff;fill:currentColor"><path d="${spec.d}" stroke="currentColor" stroke-width="3.5" fill="none" stroke-linecap="round" ${dashed}/>${capShape(spec.capStart,7,true)}${capShape(spec.capEnd,93,false)}</svg>`;
+  const capShape=(kind,x,left)=>{if(!kind||kind==='none')return '';const a=left?-1:1;let out='';if(kind==='arrow')out=`<path d="M ${x-a*2} 38 L ${x+a*11} 50 L ${x-a*2} 62 Z"/>`;else if(kind==='circle')out=`<circle cx="${x}" cy="50" r="7"/>`;else if(kind==='square')out=`<rect x="${x-7}" y="43" width="14" height="14"/>`;else if(kind==='diamond')out=`<path d="M ${x-10} 50 L ${x} 40 L ${x+10} 50 L ${x} 60 Z"/>`;else if(kind==='bar')out=`<rect x="${x-2}" y="37" width="4" height="26"/>`;return `<g ${spec.outlineCaps?'fill="var(--d4-surface-2)" stroke="currentColor" stroke-width="3"':'fill="currentColor"'}>${out}</g>`};
+  return `<svg viewBox="0 0 100 100" aria-hidden="true" style="color:currentColor;fill:currentColor"><path d="${spec.d}" stroke="currentColor" stroke-width="3.5" fill="none" stroke-linecap="round" ${dashed}/>${capShape(spec.capStart,7,true)}${capShape(spec.capEnd,93,false)}</svg>`;
  }
- return `<svg viewBox="0 0 100 100" aria-hidden="true" style="color:#ffffff;fill:currentColor">${spec.parts?.length?spec.parts.map(part=>`<path d="${html(part.d)}" transform="matrix(${part.matrix.join(' ')})"/>`).join(''):`<path d="${html(spec.d)}"/>`}</svg>`;
+ return `<svg viewBox="0 0 100 100" aria-hidden="true" style="color:currentColor;fill:currentColor">${spec.parts?.length?spec.parts.map(part=>`<path d="${html(part.d)}" transform="matrix(${part.matrix.join(' ')})"/>`).join(''):`<path d="${html(spec.d)}"/>`}</svg>`;
 }
 function shapeSectionsHtml(query=''){
  const q=query.trim().toLocaleLowerCase('ru');let found=0;

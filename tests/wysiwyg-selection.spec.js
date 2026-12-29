@@ -16,7 +16,7 @@ for(const textAlign of ['left','center','right','justify'])for(const rich of [fa
  await page.locator(host).focus();
  for(const key of ['underline','strikethrough']){
   await page.locator(`#inspector [data-text-decoration=${key}]`).click();
-  if(key==='underline'&&await page.locator('#underlinePanel').isVisible())await openAdvancedTypography(page);
+  if(key==='underline'&&await page.locator('#underlinePanel').isVisible()){await openAdvancedTypography(page);await page.locator(host).focus();}
  }
  expect(await selection(page)).toEqual({anchor:7,focus:0});
  await page.locator('#inspector [data-fill-open=fill]').click();

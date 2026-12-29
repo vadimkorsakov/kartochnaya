@@ -216,7 +216,12 @@ test('typing, list settings, frame resize and the compact toggle retain source a
  const toggle=page.getByRole('checkbox',{name:'Автоподбор размера текста под рамку'});
  await expect(toggle).toBeChecked();
  await expect(toggle.locator('..')).toHaveAttribute('title','Автоподбор размера текста под рамку');
- expect((await toggle.locator('..').boundingBox()).width).toBe(36);
+ const toggleBox = await toggle.locator('..').boundingBox();
+ const fitBox = await page.locator('#desktopPropertySurface [data-property-fit]').boundingBox();
+ expect(toggleBox.y).toBeCloseTo(fitBox.y, 1);
+ expect(toggleBox.width).toBeCloseTo(fitBox.width, 1);
+ expect(toggleBox.height).toBeCloseTo(fitBox.height, 1);
+ expect(await toggle.locator('..').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
  await expect(page.locator('#inspector [data-action=fonts]')).toHaveCount(0);
  await editor.focus();
  expect(await nativeSelection(editor)).toEqual(range);

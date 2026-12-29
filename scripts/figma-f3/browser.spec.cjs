@@ -2,7 +2,7 @@ const { readFile, mkdir, writeFile } = require('node:fs/promises');
 const { join } = require('node:path');
 const { PNG } = require('pngjs');
 const {
-  test, expect, openHome, importPayload, savedDocument, openLibraryDocument, exportedDocument,
+  test, expect, openHome, importPayload, savedDocument, openLibraryDocument, exportedDocument, openDesktopExport,
 } = require('../../tests/helpers');
 
 const harnessURL = 'http://127.0.0.1:4174/figma-f3-harness.html';
@@ -19,6 +19,7 @@ async function editorPng(page, document, index) {
   const multiple = (document.slides?.length ?? 0) > 1;
   let pending;
   if (multiple) {
+    await openDesktopExport(page);
     await page.locator('#exportBtn').click();
     await expect(page.locator('#seriesExportDialog')).toBeVisible();
     await page.locator('#seriesCheckNone').click();
@@ -27,6 +28,7 @@ async function editorPng(page, document, index) {
     await page.locator('#seriesExportConfirm').click();
   } else {
     pending = page.waitForEvent('download');
+    await openDesktopExport(page);
     await page.locator('#exportBtn').click();
   }
   const download = await pending;

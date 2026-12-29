@@ -1,4 +1,4 @@
-const {test,expect,openHome,importPayload,records,openLibraryDocument,canvasPoint,exportPNG,exportedDocument}=require('./helpers');
+const {test,expect,openHome,importPayload,records,openLibraryDocument,canvasPoint,exportPNG,exportedDocument, openAdvancedTypography }=require('./helpers');
 const {model}=require('./support/text-interaction');
 const {PNG}=require('pngjs');
 const {writeFile}=require('node:fs/promises');
@@ -46,6 +46,8 @@ async function edit(page){
  const p=await canvasPoint(page,origin.x+50,origin.y+20,width,height);
  await page.mouse.dblclick(p.x,p.y);
  await expect(page.locator(surface)).toBeFocused();
+ await openAdvancedTypography(page);
+ await page.locator(surface).focus();
  await expect(page.locator('#inlineText')).toBeHidden();
  await expect(page.locator('#wysiwygRecovery')).toBeHidden();
 }
@@ -288,6 +290,7 @@ for(const [name,patch] of [
  const runs=[{start:1,end:2,style:{baselineShift:'sub'}}];
  await seed(page,{...patch,textRuns:runs});
  await page.locator('#layers .layer-name').filter({hasText:'Indices'}).click();
+ await openAdvancedTypography(page);
  const before=await model(page),button=indexButton(page,'super');
  await expect(button).toBeDisabled();
  await button.dispatchEvent('click');

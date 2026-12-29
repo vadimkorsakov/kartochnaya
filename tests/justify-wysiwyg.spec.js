@@ -1,4 +1,4 @@
-const {test,expect,openHome,importPayload,records,openLibraryDocument,exportPNG,canvasPoint}=require('./helpers');
+const {test,expect,openHome,importPayload,records,openLibraryDocument,exportPNG,canvasPoint, openAdvancedTypography }=require('./helpers');
 const {PNG}=require('pngjs');
 const fixture=require('./fixtures/canvas-graph.json');
 const surface='#inlineWysiwyg';
@@ -17,7 +17,7 @@ async function seed(page,patch={},url='/',docPatch={}){
  await expect(page.locator('#zoomLabel')).toHaveText('100%');return stored.elements[0];
 }
 async function edit(page,live=true){
- await page.locator('#layers [data-layer="title"] .layer-name').click();const p=await canvasPoint(page,55,57);await page.mouse.dblclick(p.x,p.y);
+ await page.locator('#layers [data-layer="title"] .layer-name').click();await openAdvancedTypography(page);const p=await canvasPoint(page,55,57);await page.mouse.dblclick(p.x,p.y);
  await expect(page.locator(live?surface:'#inlineText')).toBeFocused();await expect(page.locator(live?'#inlineText':surface)).toBeHidden();
 }
 async function model(page){return page.evaluate(async()=>{
@@ -239,6 +239,7 @@ test('typography multi-select alignment changes no frame coordinates',async({pag
  await page.locator('#layers [data-layer=title] .layer-name').click();
  await page.locator('#inspector [data-action=duplicate]').click();
  await page.locator('#layers [data-layer=title] .layer-name').click({modifiers:['Control']});
+ await openAdvancedTypography(page);
  await expect(page.locator('#inspector .ins-object-title')).toContainText('2 слоя');
  const exportLayers=()=>page.evaluate(async()=>{const click=HTMLAnchorElement.prototype.click;let url;HTMLAnchorElement.prototype.click=function(...args){if(this.download?.endsWith('.json'))url=this.href;else return click.apply(this,args)};try{document.querySelector('#jsonExportBtn').click();return (await(await fetch(url)).json()).document.elements}finally{HTMLAnchorElement.prototype.click=click}});
  const before=await exportLayers();

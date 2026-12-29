@@ -48,6 +48,19 @@ async function createDocument(page, title = 'Baseline smoke', width = 320, heigh
   await expect(page.locator(mobile ? '#documentTabsMenuLabel' : '#documentTabsScroll .document-tab.active .document-tab-label')).toContainText(title);
 }
 
+async function openAdvancedTypography(page) {
+  const details = page.locator('#inspector .desktop-type-advanced');
+  await expect(details).toBeVisible();
+  if (!await details.evaluate(element => element.open)) await details.locator('summary').click();
+  await expect(details).toHaveAttribute('open', '');
+}
+
+async function openDesktopExport(page) {
+  const trigger = page.locator('#desktopExportTrigger');
+  if (!await page.locator('#desktopExportMenu').isVisible()) await trigger.click();
+  await expect(page.getByRole('dialog', { name: 'Экспорт', exact: true })).toBeVisible();
+}
+
 async function downloadBytes(page, selector) {
   const openMobileExport = selector === '#exportBtn' && !await page.locator(selector).isVisible() &&
     await page.locator('#documentTabsMenuToggle').isVisible();
@@ -55,6 +68,8 @@ async function downloadBytes(page, selector) {
     await page.locator('#documentTabsMenuToggle').click();
     await page.locator('#documentTabsMenuExport').click();
   }
+  if (['#exportBtn', '#documentJsonExportBtn', '#documentNativeExportBtn'].includes(selector) &&
+      await page.locator('#desktopExportTrigger').isVisible()) await openDesktopExport(page);
   const pending = page.waitForEvent('download');
   if (selector === '#jsonExportBtn') await page.locator(selector).evaluate(button => button.click());
   else await page.locator(selector).click();
@@ -169,6 +184,6 @@ async function emulateAndroidBrowserBrand(page, userAgent, brand = 'Google Chrom
 }
 
 module.exports = {
-  test, expect, fixturePath, openHome, createDocument, exportedDocument, exportPNG, downloadBytes,
+  test, expect, fixturePath, openHome, createDocument, exportedDocument, exportPNG, downloadBytes, openDesktopExport, openAdvancedTypography,
   canvasPoint, createText, addShape, importPayload, openLibraryDocument, records, savedDocument, emulateAndroidBrowserBrand,
 };

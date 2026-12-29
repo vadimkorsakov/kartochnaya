@@ -74,6 +74,8 @@ async function render(bundle, fixture, title) {
     await page.locator('#createTemplateBtn').waitFor({ state: 'visible' });
     await page.locator('#jsonInput').setInputFiles({ name: 'leading.json', mimeType: 'application/json', buffer: fixture });
     await page.locator('#projectGrid article').filter({ hasText: title }).locator('[data-projectact=open]').click();
+    const exportTrigger = page.locator('#desktopExportTrigger');
+    if (await exportTrigger.isVisible()) await exportTrigger.click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#exportBtn').click()]);
     return await readFile(await download.path());
   } finally { await page.close(); }

@@ -1,4 +1,4 @@
-const {test,expect,openHome,createDocument,canvasPoint,exportPNG,records,openLibraryDocument}=require('./helpers');
+const {test,expect,openHome,createDocument,canvasPoint,exportPNG,records,openLibraryDocument, openAdvancedTypography }=require('./helpers');
 const text='Поэтому после выбора шрифта редактор переходит в обычное текстовое поле. Там выделенный текст отображается без индивидуального оформления, хотя после выхода из редактирования Canvas показывает выбранный шрифт и красный цвет. При повторном входе происходит то же самое.';
 const surface='#inlineWysiwyg';
 
@@ -50,6 +50,7 @@ async function createLayer(page,auto){
  // real clipboard paste exercises the user's scenario and trusted beforeinput.
  await page.evaluate(value=>navigator.clipboard.writeText(value),text);await page.keyboard.press('Control+v');await live(page);
  await page.keyboard.press('Control+Enter');
+ await openAdvancedTypography(page);
  await page.locator('#inspector [data-text-auto-font]').setChecked(auto);
  if(!auto)await field(page,'fontSize',49);
  // This scenario measures native pointer selection with distinct row bands.
@@ -134,7 +135,8 @@ for(const auto of [false,true])test(`real Cyrillic UI repeated styling auto=${au
   await expect.poll(async()=>((await records(page,'docs')).find(d=>d.id===stored.id)).elements[0]).toEqual(final);
   await page.reload();await openLibraryDocument(page,stored.id);expect(await model(page)).toEqual(final);await reopen(page);await verifyClosed(page,evidence,'reload and reopen');
   // Resize the persisted layer, repeat formatting on already styled content.
-  await page.locator('#inspector [data-text-auto-font]').setChecked(auto);await field(page,'w',680);await field(page,'h',600);await reopen(page);
+ await openAdvancedTypography(page);
+ await page.locator('#inspector [data-text-auto-font]').setChecked(auto);await field(page,'w',680);await field(page,'h',600);await reopen(page);
   await select(page,0,text.length);await font(page,'Tahoma');await color(page,'#cc2244');const resized=await verifyClosed(page,evidence,'resize and reformat');expect(resized.autoFontSize).toBe(auto);
   await reopen(page);await select(page,20,90);await page.keyboard.type('XY');expect((await model(page)).text).toBe(text.slice(0,20)+'XY'+text.slice(90));await page.keyboard.press('Control+z');expect((await model(page)).text).toBe(text.slice(0,20)+'X'+text.slice(90));await page.keyboard.press('Control+z');expect(await model(page)).toEqual(resized);await page.keyboard.press('Escape');expect(await model(page)).toEqual(resized);
   await page.screenshot({path:info.outputPath('canvas-after.png')});

@@ -1,7 +1,7 @@
 const { readFile } = require('node:fs/promises');
 const { PNG } = require('pngjs');
 const { test, expect, openHome, createDocument, addShape, exportedDocument, importPayload,
-  openLibraryDocument, records, savedDocument } = require('./helpers');
+  openLibraryDocument, records, savedDocument, openDesktopExport } = require('./helpers');
 const graph = require('./fixtures/canvas-graph.json');
 
 const sidebar = '#seriesSidebarList';
@@ -60,7 +60,7 @@ test('a new template can add, switch, duplicate, reorder, undo, delete and reope
 
   const downloads = [];
   page.on('download', download => downloads.push(download));
-  await page.locator('#exportBtn').click();
+  await openDesktopExport(page); await page.locator('#exportBtn').click();
   await expect(page.locator('[data-series-export]:checked')).toHaveCount(2);
   await page.locator('#seriesExportConfirm').click();
   await expect.poll(() => downloads.length).toBe(2);

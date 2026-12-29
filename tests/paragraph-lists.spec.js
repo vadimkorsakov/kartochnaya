@@ -1,4 +1,4 @@
-const {test,expect,openHome,createDocument,importPayload,records,openLibraryDocument,exportedDocument,canvasPoint,exportPNG}=require('./helpers');
+const {test,expect,openHome,createDocument,importPayload,records,openLibraryDocument,exportedDocument,canvasPoint,exportPNG, openAdvancedTypography }=require('./helpers');
 const {model}=require('./support/text-interaction');
 const {PNG}=require('pngjs');
 const {readFile}=require('node:fs/promises');
@@ -48,7 +48,7 @@ async function seed(page,patch={},docPatch={}){
  await openLibraryDocument(page,doc.id);
  return doc.id;
 }
-async function edit(page){
+async function edit(page,{advanced=true}={}){
  await page.locator('#fitBtn').click();
  await page.locator('#zoomLabel').click();
  await page.locator('#zoomInput').fill('100');
@@ -57,6 +57,7 @@ async function edit(page){
  const point=await canvasPoint(page,origin.x+20,origin.y+15,width,height);
  await page.mouse.dblclick(point.x,point.y);
  await expect(host(page)).toBeFocused();
+ if(advanced){await openAdvancedTypography(page);await host(page).focus()}
 }
 const selection=page=>host(page).evaluate(el=>{
  const s=getSelection();
@@ -99,11 +100,11 @@ test('Inspector icons, persistent gallery, Mixed, numeric controls, history and 
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
  const section=page.locator('[data-ins-section="Типографика"]');
  const advanced=page.locator('#inspector .desktop-type-advanced');
- await advanced.locator('summary').click();
+ await expect(advanced).not.toHaveAttribute('open');
  await expect(kind(page,'bullet')).toBeHidden();
  await section.click();
  await expect(section).toHaveAttribute('aria-expanded','false');
- await edit(page);
+ await edit(page,{advanced:false});
  await section.click();
  await expect(section).toHaveAttribute('aria-expanded','true');
  if(!await advanced.evaluate(el=>el.open))await advanced.locator('summary').click();
@@ -179,6 +180,7 @@ test('whole-layer settings edit only list items, with one undo per spacing drag'
  const paragraphRuns=starts.map(start=>run(start,{listKind:'bullet'}));
  const id=await seed(page,{text,w:540,paragraphRuns});
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
+ await openAdvancedTypography(page);
  const initial=await model(page);
  const settings=configure(page),mode=key=>panel(page).locator(`[data-list-mode=${key}]`);
  await expect(settings).toHaveAttribute('title','Настроить существующий список');
@@ -277,7 +279,7 @@ test('switching the layer or document discards an unconfirmed spacing gesture',a
  const copy=page.locator('#layers').getByText('List sample — копия',{exact:true});
  const before=(await exportedDocument(page)).elements;
  const begin=async()=>{
-  await layer.click();await configure(page).click();
+  await layer.click();await openAdvancedTypography(page);await configure(page).click();
   const slider=spacingSlider(page,'listItemSpacing');
   await slider.scrollIntoViewIfNeeded();
   const {x,y,width,height}=await slider.boundingBox();
@@ -301,6 +303,7 @@ test('list settings stay visible when the selected layer enters and exits WYSIWY
  const first=text.indexOf('First'),second=text.indexOf('Second');
  await seed(page,{text,paragraphRuns:[run(first,{listKind:'bullet'}),run(second,{listKind:'bullet'})]});
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
+ await openAdvancedTypography(page);
  await configure(page).click();
  const settings=panel(page);
  await expect(settings).toBeVisible();
@@ -534,6 +537,7 @@ test('an aborted gallery transaction reports failure without changing the docume
  });
  await seed(page,{paragraphRuns:[run(0,{listKind:'bullet',listMarker:'<svg>',listIndent:10})]});
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
+ await openAdvancedTypography(page);
  const before=await model(page);
  expect(before.paragraphRuns).toEqual([run(0,{listKind:'bullet',listIndent:10})]);
  await configure(page).click();
@@ -845,6 +849,7 @@ test('capture ordinary, smaller and recolored bullets on the canvas',async({page
    run('Обычный маркер\nУменьшенный маркер\n'.length,{listKind:'bullet',listMarker:'◆',listMarkerScale:72,listMarkerColor:'#ce2355'}),
   ]});
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
+ await openAdvancedTypography(page);
  await kind(page,'bullet').click();
  await expect(panel(page)).toBeVisible();
  const path=info.outputPath('list-marker-examples.png');
@@ -935,6 +940,7 @@ test('whole-layer list participates in auto-fit and document undo',async({page})
  const text='Straße one two three four';
  await seed(page,{text,w:140,h:48,autoFontSize:true});
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
+ await openAdvancedTypography(page);
  const plain=await model(page);
  await kind(page,'bullet').click();
  const bullet=await model(page);
@@ -956,6 +962,7 @@ test('vertical text retains imported paragraph runs with list commands disabled'
  const paragraphRuns=[run(0,{listKind:'ordered'})];
  await seed(page,{textMode:'vertical',paragraphRuns});
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
+ await openAdvancedTypography(page);
  await expect(kind(page,'bullet')).toBeDisabled();
  await expect(configure(page)).toBeDisabled();
  await kind(page,'bullet').dispatchEvent('click');

@@ -20,7 +20,7 @@ web
 
 ## Brand Commitments
 
-Для редактора ПК утверждён DESIGN-4A, PR #263, `cccb9c80250c6eb6234c18249a57664251df86e2`. Эталон в `research/redesign/design-4a/` содержит автономный прототип, стили и снимки. UI-1-R1 требует доработки.
+Для редактора ПК утверждён DESIGN-4A, PR #263, `cccb9c80250c6eb6234c18249a57664251df86e2`. Эталон в `research/redesign/design-4a/` содержит автономный прототип, стили и снимки. UI-1 и UI-1-R2.1 приняты владельцем; PR #265 объединён с main (`612da4a5e824823fd71aadf5d856f7da2ff749ff`).
 
 ## Product Principles
 

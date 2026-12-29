@@ -1,4 +1,4 @@
-const { test, expect, openHome, createDocument, canvasPoint, exportedDocument, exportPNG } = require('./helpers');
+const { test, expect, openHome, createDocument, canvasPoint, exportedDocument, exportPNG, openAdvancedTypography } = require('./helpers');
 
 // Three native editing/PNG/zoom round trips run in each layout case.
 test.describe.configure({ timeout: 60_000 });
@@ -29,6 +29,7 @@ async function setup(page, text, auto, spacing = 0) {
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y); await page.mouse.up();
   const editor = page.locator('#inlineText');
   await editor.fill(text); await editor.press('ControlOrMeta+Enter');
+  await openAdvancedTypography(page);
   await page.locator('#inspector [data-text-auto-font]').uncheck();
   for (const [key, value] of [['fontSize', 18], ['w', 175], ['letterSpacing', spacing]]) {
     const input = page.locator(`#inspector [data-key="${key}"]`);
@@ -145,6 +146,7 @@ test('live auto sizing keeps native row breaks and caret; actual overflow scroll
     const p = await canvasPoint(page, 60, 45); await page.mouse.dblclick(p.x, p.y);
   }
   await editor.press('ControlOrMeta+Enter');
+  await openAdvancedTypography(page);
   await page.locator('#inspector [data-text-auto-font]').uncheck();
   const size = page.locator('#inspector [data-key="fontSize"]'); await size.fill('24'); await size.press('Enter');
   const p = await canvasPoint(page, 60, 45); await page.mouse.dblclick(p.x, p.y);

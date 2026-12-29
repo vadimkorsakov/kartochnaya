@@ -2,7 +2,7 @@ const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const { resolve, join } = require('node:path');
 const { PNG } = require('pngjs');
 const {
-  test, expect, openHome, createDocument, canvasPoint, exportedDocument, exportPNG, records, openLibraryDocument, fixturePath,
+  test, expect, openHome, createDocument, canvasPoint, exportedDocument, exportPNG, records, openLibraryDocument, fixturePath, openDesktopExport, openAdvancedTypography,
 } = require('../../tests/helpers');
 
 const shapes = [
@@ -42,6 +42,7 @@ async function inspectorNumber(page, key, value) {
 }
 
 async function openExport(page) {
+  await openDesktopExport(page);
   await page.locator('#figmaExportBtn').click();
 }
 
@@ -219,6 +220,7 @@ test('active card canvas round-trips a UI-created list, photo and group', async 
   await expect(textBox).toBeHidden();
   await page.locator('#inspector [data-font-open]').click();
   await page.locator('#inspector [data-font-option="Nimbus Sans"]').click();
+  await openAdvancedTypography(page);
   await page.locator('#inspector [data-list-kind="bullet"]').click();
   // The list gallery opens after applying the standard marker.
   await page.locator('#listStylePanel').press('Escape');
@@ -269,6 +271,7 @@ test('active card canvas round-trips a UI-created list, photo and group', async 
     await page.locator('#inspector [data-fill-open="fill"]').click();
     await page.locator('#fillPopover [data-fill-mode="gradient"]').click();
     await page.locator('#fillPopover [data-fill-close]').click();
+    await openDesktopExport(page);
     await page.locator('#exportBtn').click();
     await page.locator('#seriesCheckNone').click();
     await page.locator('[data-series-export="1"]').check();

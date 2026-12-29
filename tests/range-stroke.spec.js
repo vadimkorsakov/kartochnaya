@@ -1,4 +1,4 @@
-const {test,expect,openHome,importPayload,records,openLibraryDocument,exportedDocument,exportPNG,canvasPoint}=require('./helpers');
+const {test,expect,openHome,importPayload,records,openLibraryDocument,exportedDocument,exportPNG,canvasPoint, openAdvancedTypography }=require('./helpers');
 const {PNG}=require('pngjs');
 const fs=require('node:fs'),path=require('node:path');
 const fixture=require('./fixtures/canvas-graph.json'),surface='#inlineWysiwyg',overlay='[data-text-stroke-overlay]';
@@ -165,6 +165,7 @@ for(const autoFontSize of [false,true])test(`mixed typography, LF/soft wrap, emo
  await edit(page);const size=(await model(page)).fontSize;
  await select(page,0,14);await field(page,'strokeWidth',2);await color(page,'#2266dd');
  expect((await model(page)).fontSize).toBe(size);expect((await model(page)).autoFontSize).toBe(autoFontSize);
+ await openAdvancedTypography(page);
  await field(page,'lineHeight',1.8);await page.locator('#inspector [data-text-decoration="underline"]').click();await page.locator('#inspector [data-text-decoration="strikethrough"]').click();
  await page.locator(surface).focus();const formatted=await model(page);
  await page.keyboard.press('ArrowRight');await page.keyboard.type('X');const typed=await model(page);

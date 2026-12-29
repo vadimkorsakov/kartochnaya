@@ -1,4 +1,4 @@
-const {test,expect}=require('./helpers');
+const {test,expect, openAdvancedTypography }=require('./helpers');
 const {seed,edit,select,zoom,model}=require('./wysiwyg-fixture.cjs');
 const {instrumentPage}=require('./wysiwyg-profile.cjs');
 test.use({serviceWorkers:'block'});
@@ -9,6 +9,8 @@ for(const [ref,url,live] of [['pr144','/?experimentalJustifyWysiwyg=1',true],['p
  test.setTimeout(120000);await instrumentPage(page,ref);
  await seed(page,{text,w:600,h:1100,fontSize:20,textAlign:'justify',strokeWidth:1,textRuns:[{start:0,end:7,style:{textColor:'#b02030'}},{start:50,end:90,style:{fontWeight:'700'}},{start:140,end:170,style:{fontSize:22}}]},url,{width:640,height:1200});
  await edit(page,live);await zoom(page,80);
+ // The fixed historical builds expose these controls directly.
+ if(ref==='current')await openAdvancedTypography(page);
  if(live)await select(page,7,0);else await page.locator('#inlineText').evaluate(e=>e.setSelectionRange(0,7,'backward'));
  await page.locator('#inspector [data-fill-open=fill]').click();
  await page.evaluate(()=>{
@@ -83,6 +85,7 @@ test('baseline cache invalidates on metric and font lifecycle changes',async({pa
   if(['fontSize','letterSpacing','lineHeight'].includes(key))expect(m.baselineProbe.length).toBeGreaterThan(0);
   await expect(page.locator('#wysiwygRecovery')).toBeHidden();
  }
+ await openAdvancedTypography(page);
  await page.locator('#inlineWysiwyg').focus();await select(page,7,0);
  await page.evaluate(()=>{document.fonts.dispatchEvent(new Event('loadingdone'));window.__metrics={};window.__enabled=true});
  await page.locator('#inspector [data-text-decoration=underline]').click();

@@ -1,7 +1,7 @@
 const path = require('node:path');
 const { readFile } = require('node:fs/promises');
 const { test: browserTest } = require('@playwright/test');
-const { test, expect, openHome, records, openLibraryDocument, importPayload, canvasPoint, exportPNG, addShape } = require('../../tests/helpers');
+const { test, expect, openHome, records, openLibraryDocument, importPayload, canvasPoint, exportPNG, addShape, openDesktopExport } = require('../../tests/helpers');
 
 const root = path.resolve(__dirname, '../..');
 const incoming = 'Правки из Figma';
@@ -236,6 +236,7 @@ test('a Figma series imports as one template and exports all canvases for a seco
   await page.locator('#seriesSidebarList [data-side-slide="1"]').click();
   await expect(page.locator('#sizeLabel')).toHaveText('420 × 300 px');
 
+  await openDesktopExport(page);
   await page.locator('#figmaExportBtn').click();
   const scope = page.locator('#figmaExchangeScopeSelect');
   await expect(scope).toBeEnabled();
@@ -380,6 +381,7 @@ test('library imports into another project, persists and edits a clipped native 
   await expect.poll(async () => (await records(page, 'docs')).find(doc => doc.id === copy.id).elements[1].text).toContain(change);
   const edited = await exportPNG(page);
   expect(darkPixels(edited.image, 61, 110)).toBe(0);
+  await openDesktopExport(page);
   await page.locator('#figmaExportBtn').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#figmaExchangeConfirm').click()]);
   expect(download.suggestedFilename()).toMatch(/\.kartofx$/);

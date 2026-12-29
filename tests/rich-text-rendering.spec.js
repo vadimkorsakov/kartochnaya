@@ -1,4 +1,4 @@
-const {test,expect,openHome,importPayload,records,openLibraryDocument,exportedDocument,exportPNG,canvasPoint}=require('./helpers');
+const {test,expect,openHome,importPayload,records,openLibraryDocument,exportedDocument,exportPNG,canvasPoint, openAdvancedTypography }=require('./helpers');
 const fixture=require('./fixtures/visual-text.json');
 const {PNG}=require('pngjs');
 
@@ -117,7 +117,8 @@ test('width/height changes, clipping and vertical alignment use the current mixe
 test('auto fit scales nominal and index glyph sizes without rewriting runs, stays stable and survives save/reopen',async({page})=>{
  const runs=[{start:2,end:4,style:{fontSize:60,textColor:'#0000ff',underline:true,baselineShift:'super',fontFeatures:{liga:0}}}];
  const doc=await seed(page,{text:'aaBB cc dd',fontSize:20,w:140,h:55,textRuns:runs});
- await select(page);await page.locator('#inspector [data-text-auto-font]').check();
+ await select(page); await openAdvancedTypography(page);
+await page.locator('#inspector [data-text-auto-font]').check();
  const small=await layer(page);expect(small.textRuns).toEqual(runs);expect(small.textRunsBaseFontSize).toBe(20);
  const checkSizes=async fitted=>{
   const draws=await frame(page),size=d=>parseFloat(d.font.match(/([\d.]+)px/)[1]);

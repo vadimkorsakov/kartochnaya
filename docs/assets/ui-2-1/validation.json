@@ -1,0 +1,67 @@
+{
+  "base": "612da4a5e824823fd71aadf5d856f7da2ff749ff",
+  "reference": "cccb9c80250c6eb6234c18249a57664251df86e2",
+  "environment": "Windows, local Playwright Chromium, deviceScaleFactor 1",
+  "source": {
+    "passed": 17,
+    "failed": 0
+  },
+  "unit": {
+    "passed": 828,
+    "failed": 0
+  },
+  "c82Live1": {
+    "passed": 10,
+    "failed": 0
+  },
+  "browserRegression": {
+    "passed": 264,
+    "failed": 1,
+    "total": 265
+  },
+  "finalComponents": {
+    "passed": 26,
+    "failed": 0
+  },
+  "visualMatrix": {
+    "viewports": [
+      "1920x1080",
+      "1280x720",
+      "1024x768"
+    ],
+    "themes": [
+      "light",
+      "dark",
+      "system"
+    ],
+    "accents": [
+      "indigo",
+      "teal",
+      "rose",
+      "blue"
+    ],
+    "states": 252,
+    "reviewed": true
+  },
+  "baselineFailure": {
+    "test": "inline-wysiwyg.spec.js: plain native metrics guard explicitly records the Nimbus 32 Firefox exception",
+    "expectedMaximumDelta": 0.5,
+    "actualDelta": 10.671875,
+    "reproducedOnUnmodifiedMain": true,
+    "testUnchanged": true
+  },
+  "build": "PASS",
+  "buildVerify": "PASS",
+  "historicalFilesUnchanged": 19,
+  "pwaAssetsUnchanged": 17,
+  "impeccableDetector": [],
+  "impeccableAlign": {
+    "elements": 0,
+    "conclusive": false
+  },
+  "limits": [
+    "Canonical Linux PNG comparison belongs to CI",
+    "Physical Android and real IME not tested",
+    "Owner acceptance pending"
+  ]
+}

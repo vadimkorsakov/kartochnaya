@@ -103,7 +103,9 @@ test('C: delayed old document cannot mark the new document saved; both tabs pers
   await page.evaluate(() => Object.assign(idbControl, { enabled: true, hold: true }));
   await addShape(page);
   await expect.poll(() => page.evaluate(() => idbControl.successes.length)).toBeGreaterThan(0);
-  await page.locator(`[data-tab-id="${second.id}"]`).click(); await createText(page, 'Второй документ');
+  await page.locator(`[data-tab-id="${second.id}"]`).click();
+  await page.locator('#canvas').focus();
+  await createText(page, 'Второй документ');
   await expect(page.locator('#saveStatus')).toHaveText('Сохраняем…');
   await release(page);
   await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');

@@ -1,4 +1,4 @@
-const { test, expect, openHome, createDocument, canvasPoint, exportedDocument, exportPNG, openLibraryDocument, savedDocument } = require('./helpers');
+const { test, expect, openHome, createDocument, canvasPoint, exportedDocument, exportPNG, openLibraryDocument, savedDocument, openAdvancedTypography } = require('./helpers');
 
 const editor = '#inlineText';
 async function frame(page,url='/?experimentalTextWysiwyg=0') {
@@ -42,6 +42,7 @@ test('creating a frame returns to Move while accepting input, then moves and res
 test('empty frame survives deselection, exports invisibly and accepts text on double click', async ({ page }) => {
   await openHome(page,'/?experimentalTextWysiwyg=0'); await createDocument(page);
   const blank = (await exportPNG(page)).image.data;
+  await page.locator('#canvas').focus();
   await page.keyboard.press('t');
   const a = await canvasPoint(page, 30, 40), b = await canvasPoint(page, 270, 130);
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y); await page.mouse.up();
@@ -71,6 +72,7 @@ test('textarea fallback Canvas metrics fit without scrollbars and overflow scrol
   await frame(page,'/?experimentalTextWysiwyg=0');
   // The legacy overflow contract concerns fixed-size text, not the new auto-fit mode.
   await finish(page);
+  await openAdvancedTypography(page);
   await page.locator('#inspector [data-text-auto-font]').uncheck();
   await reopen(page);
   // A full-width line at the Canvas wrap boundary catches border-induced reflow.

@@ -1,5 +1,5 @@
 const { readFile } = require('node:fs/promises');
-const { test, expect, openHome, createDocument, addShape, records, exportedDocument } = require('./helpers');
+const { test, expect, openHome, createDocument, addShape, records, exportedDocument, openDesktopExport } = require('./helpers');
 
 async function noJSONControls(page) {
   await expect(page.locator('button:visible, a:visible, input:visible').filter({ hasText: /JSON/i })).toHaveCount(0);
@@ -68,7 +68,7 @@ test('home backup navigation saves editor edits and retains the open document', 
   await expect(page.locator('#homeDataPane')).toBeVisible();
   await expect.poll(async () => (await records(page, 'docs')).find(d => d.id === document.id)?.elements).toEqual(document.elements);
   await page.locator('#homeEditorBtn').click();
-  await expect(page.locator('#exportBtn')).toBeVisible();
+  await expect(page.locator('#desktopExportTrigger')).toBeVisible();
   expect((await exportedDocument(page)).elements).toEqual(document.elements);
 });
 
@@ -86,12 +86,12 @@ test('failed save prevents creation of a ZIP from the editor properties', async 
   const before = await records(page, 'docs');
   await page.evaluate(() => { window.failBackupSave = true; });
   await addShape(page);
-  await page.locator('#documentZipExportBtn').click();
+  await openDesktopExport(page); await page.locator('#documentZipExportBtn').click();
   await expect(page.locator('#zipStatus')).toContainText('Сохранение и создание копии не подтверждены');
   await expect(page.locator('#zipConfirm')).toBeDisabled();
   await page.locator('#zipCancel').click();
   await expect(page.locator('#homeScreen')).toBeHidden();
-  await expect(page.locator('#exportBtn')).toBeVisible();
+  await expect(page.locator('#desktopExportTrigger')).toBeVisible();
   expect(await records(page, 'docs')).toEqual(before);
 });
 

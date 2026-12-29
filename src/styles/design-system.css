@@ -374,6 +374,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
   grid-template-columns:repeat(2,28px);
  }
  #layers .layer-actions button{width:28px;min-width:28px;height:28px}
+ #layers .layer-actions:has([data-reset-autoname]){--layer-actions-layout:grid}
  #layers .layer-actions [data-layeract=lock]{grid-area:1 / 1}
  #layers .layer-actions [data-layeract=visibility]{grid-area:1 / 2}
  #layers .layer-actions [data-title-toggle]{grid-area:2 / 1}
@@ -414,11 +415,15 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  @container(max-width:260px){
   #layers .group-children>.layer-sort:has(.layer-title-button),
   #layers .clipped-row:has(.layer-title-button){--layer-actions-layout:grid}
+  #layers .layer-actions{grid-template-columns:repeat(2,24px)}
+  #layers .layer-actions button{width:24px;min-width:24px}
+ }
+ @container(max-width:218px){
+  #layers .layer-sort:has(.layer-title-button){--layer-actions-layout:grid}
  }
  @container(max-width:210px){
-  #layers .layer-sort{--indent:calc(min(var(--depth),2) * 8px)}
-  #layers .clipped-row{--indent:calc(12px + min(var(--depth),2) * 8px)}
-  #layers .layer-sort:has(.layer-title-button){--layer-actions-layout:grid}
+  #layers .layer-sort{--indent:calc(min(var(--depth),2) * 4px)}
+  #layers .clipped-row{--indent:calc(12px + min(var(--depth),2) * 4px)}
  }
  .right-panel .panel-head{height:48px;min-height:48px;padding:0 16px;font-size:13px}
  #inspector .ins-section-head{height:42px;font-weight:650}

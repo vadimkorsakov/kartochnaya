@@ -330,6 +330,8 @@ for(const autoFontSize of [false,true])test(`justify range font size, cancellati
  await page.locator(surface).focus();await page.keyboard.press('Control+z');expect(await model(page)).toEqual(original);await page.keyboard.press('Control+Shift+z');expect(await model(page)).toEqual(changed);
  // Repeated changes of the same property remain independent confirmed actions.
  await rangeOperation(page,'fontSize',30);await page.locator(surface).focus();await page.keyboard.press('Control+z');expect(await model(page)).toEqual(changed);
+ await page.keyboard.press('Escape');
+ await expect(page.locator('#desktopPropertySurface')).toBeHidden();
  await page.keyboard.press('Escape');expect(await model(page)).toEqual(original);await edit(page);await select(page,0,0);
  const before=await model(page);await rangeOperation(page,'strokeWidth',4);await expect(page.locator('#toast')).toContainText('Выделите фрагмент');expect(await model(page)).toEqual(before);
  await rangeOperation(page,'fontSize',26);expect((await model(page)).fontSize).toBe(26);expect((await model(page)).autoFontSize).toBe(false);
@@ -349,7 +351,8 @@ for(const kind of ['spaces','unicode cross rows'])test(`justify exact source ran
 
 test('justify styled JSON export/import preserves the document and editing',async({page,browser})=>{
  await seed(page,{text:'AVATAR   To WA more words',w:170,textAlign:'justify',strokeWidth:1});await edit(page);await select(page,9,11);
- await rangeOperation(page,'fontVariant','700:italic');await rangeOperation(page,'fillOpacity',60);await alignmentButton(page,'right').click();await alignmentButton(page,'justify').click();
+ await rangeOperation(page,'fontVariant','700:italic');await rangeOperation(page,'fillOpacity',60);
+ await openAdvancedTypography(page);await alignmentButton(page,'right').click();await alignmentButton(page,'justify').click();
  const changed=await model(page);await page.keyboard.press('Control+Enter');
  const pending=page.waitForEvent('download');await page.locator('#jsonExportBtn').evaluate(el=>el.click());const download=await pending;
  const payload=JSON.parse(require('node:fs').readFileSync(await download.path(),'utf8'));

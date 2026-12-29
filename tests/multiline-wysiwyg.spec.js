@@ -36,6 +36,8 @@ async function select(page,a,b){
  expect(await selection(page)).toEqual({anchor:a,focus:b});
 }
 async function reopen(page){
+ const properties=page.locator('#desktopPropertySurface');
+ if(await properties.isVisible())await properties.locator('[data-property-back]').click();
  const e=await model(page);await page.locator('#fitBtn').click();
  // Fit changes pan/scroll on the next frame; click the settled canvas.
  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -113,11 +115,14 @@ for(const auto of [false,true])test(`real Cyrillic UI repeated styling auto=${au
    if(auto&&family==='Georgia')expect(state.fontSize).not.toBe(initial.fontSize);
    await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:0,focus:text.length});
   }
+  await openAdvancedTypography(page);
   await page.locator('#inspector [data-text-auto-font]').setChecked(!auto);await live(page);await page.locator('#inspector [data-text-auto-font]').setChecked(auto);await live(page);
   await field(page,'w',720);await live(page);await field(page,'w',738);await field(page,'lineHeight',140);await live(page);await field(page,'lineHeight',130);
   await color(page,'#cc2244');states.push(await model(page));
   await page.locator('#inspector [data-key=fontVariant]').selectOption('700:normal');states.push(await model(page));await live(page);
-  await field(page,'fontSize',42);await live(page);expect((await model(page)).autoFontSize).toBe(false);await expect(page.locator('#inspector [data-text-auto-font]')).not.toBeChecked();states.push(await model(page));
+  await field(page,'fontSize',42);await live(page);expect((await model(page)).autoFontSize).toBe(false);
+  await openAdvancedTypography(page);
+  await expect(page.locator('#inspector [data-text-auto-font]')).not.toBeChecked();states.push(await model(page));
   // Individual completed operations remain separate while editing.
   await page.locator(surface).focus();await page.keyboard.press('Control+z');expect(await model(page)).toEqual(states.at(-2));await page.keyboard.press('Control+Shift+z');expect(await model(page)).toEqual(states.at(-1));
   const full=await verifyClosed(page,evidence,'full selection');await reopen(page);

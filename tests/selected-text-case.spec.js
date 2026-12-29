@@ -283,10 +283,12 @@ test('whole-layer case auto-fits and rejects unconfirmed DOM and composition',as
 for(const patch of [{locked:true},{textMode:'vertical'},{rotation:12}])test(`case command is disabled and leaves the layer intact for ${Object.keys(patch)[0]}`,async({page})=>{
  await seed(page,{...patch,textCase:'lower',textRuns:[{start:4,end:5,style:{textCase:'original'}}]});
  await page.locator('#layers .layer-name').filter({hasText:'Case sample'}).click();
- await openAdvancedTypography(page);
  const before=await model(page);
- await expect(button(page,'upper')).toBeDisabled();
- await button(page,'upper').dispatchEvent('click');
+ const command=patch.locked?page.locator('[data-ins-command=typography]'):button(page,'upper');
+ if(!patch.locked)await openAdvancedTypography(page);
+ await expect(command).toBeDisabled();
+ await command.dispatchEvent('click');
+ if(patch.locked)await expect(page.locator('#desktopPropertySurface')).toBeHidden();
  expect(await model(page)).toEqual(before);
 });
 

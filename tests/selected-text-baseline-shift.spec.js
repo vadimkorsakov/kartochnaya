@@ -256,6 +256,7 @@ test('whole-layer mode clears only index overrides and normal overrides the inde
  expect((await model(page)).textRuns).toEqual([{start:1,end:2,style:{...paint,baselineShift:'super',fontSize:57}}]);
  expect(await size.inputValue()).toBe('57');
  await done(page);
+ await openAdvancedTypography(page);
  await indexButton(page,'normal').press('Enter');
  const reset=await model(page);expect(reset.baselineShift).toBeUndefined();expect(reset.textRuns).toEqual([{start:1,end:2,style:{...paint,fontSize:57}}]);
  await page.locator('#undoBtn').click();
@@ -290,10 +291,12 @@ for(const [name,patch] of [
  const runs=[{start:1,end:2,style:{baselineShift:'sub'}}];
  await seed(page,{...patch,textRuns:runs});
  await page.locator('#layers .layer-name').filter({hasText:'Indices'}).click();
- await openAdvancedTypography(page);
- const before=await model(page),button=indexButton(page,'super');
+ const before=await model(page);
+ const button=patch.locked?page.locator('[data-ins-command=typography]'):indexButton(page,'super');
+ if(!patch.locked)await openAdvancedTypography(page);
  await expect(button).toBeDisabled();
  await button.dispatchEvent('click');
+ if(patch.locked)await expect(page.locator('#desktopPropertySurface')).toBeHidden();
  expect(await model(page)).toEqual(before);
  expect(before.textRuns).toEqual(runs);
  const png=await exportPNG(page,width,height);

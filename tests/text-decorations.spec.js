@@ -414,12 +414,16 @@ test('advanced layer command clears one override and keeps stored details throug
  await page.locator('#desktopPropertySurface [data-property-back]').click();
  await page.locator('#inspector [data-fill-open=fill]').click();
  await page.locator(`${picker} [data-fill-mode=gradient]`).click();
+ await page.locator(`${picker} [data-fill-close]`).click();
+ await openAdvancedTypography(page);
  await expect(page.locator(settings)).toBeDisabled();
  expect((await model(page)).underlineDetails).toEqual(e.underlineDetails);
+ await page.locator('#inspector [data-fill-open=fill]').click();
  await page.locator(`${picker} [data-fill-mode=solid]`).click();
+ await page.locator(`${picker} [data-fill-close]`).click();
+ await openAdvancedTypography(page);
  await expect(page.locator(settings)).toBeEnabled();
  expect((await model(page)).textRuns).toEqual(e.textRuns);
- await page.locator(`${picker} [data-fill-close]`).click();
  await reopen(page);await expect(page.locator(ink)).toBeVisible();
 });
 

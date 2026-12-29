@@ -488,6 +488,93 @@ function inspectorStrokeStyleOptions(e){
  const value=inspectorStrokeStyleValue(e);
  return (value===null?'<option value="" disabled selected>Разные</option>':'')+[['solid','Сплошная'],['dashed','Пунктирная'],['dotted','Точечная']].map(([key,label])=>`<option value="${key}" ${key===value?'selected':''}>${label}</option>`).join('');
 }
+const strokeStyleMeta={
+ solid:['Сплошная','Сплошная линия'],
+ dashed:['Пунктирная','Пунктирная линия'],
+ dotted:['Точечная','Точечная линия'],
+};
+function strokeStyleSvg(style){
+ if(style==='dashed')return '<svg class="ds-stroke-sample" viewBox="0 0 64 12" aria-hidden="true"><line x1="2" y1="6" x2="62" y2="6" stroke="currentColor" stroke-width="2.2" stroke-dasharray="10 6" stroke-linecap="butt"/></svg>';
+ if(style==='dotted')return '<svg class="ds-stroke-sample" viewBox="0 0 64 12" aria-hidden="true"><line x1="3" y1="6" x2="61" y2="6" stroke="currentColor" stroke-width="2.6" stroke-dasharray="0.5 7.5" stroke-linecap="round"/></svg>';
+ if(style==='solid')return '<svg class="ds-stroke-sample" viewBox="0 0 64 12" aria-hidden="true"><line x1="2" y1="6" x2="62" y2="6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+ return '<span class="ds-stroke-mixed">Разные</span>';
+}
+function strokeStylePicker(value,disabled=false){
+ const meta=value&&strokeStyleMeta[value];
+ const label=meta?meta[0]:'Разные';
+ const items=Object.entries(strokeStyleMeta).map(([key,[shortLabel,fullTitle]])=>
+  `<button type="button" role="option" class="ds-stroke-style-option" data-stroke-style-option="${key}" aria-selected="${key===value}" aria-label="${shortLabel}" title="${fullTitle}">${strokeStyleSvg(key)}<span>${shortLabel}</span>${key===value?inspectorSymbol('e668'):''}</button>`).join('');
+ return `<div class="ds-stroke-style-picker"><button type="button" class="ds-stroke-style-trigger" data-stroke-style-trigger data-stroke-style-value="${value??'mixed'}" aria-haspopup="listbox" aria-expanded="false" aria-label="Вид обводки: ${label}" title="Вид обводки: ${meta?meta[1]:'Разные'}" ${disabled?'disabled':''}>${strokeStyleSvg(value)}${inspectorSymbol('e5cf')}</button><div class="ds-stroke-style-menu hidden" data-stroke-style-menu role="listbox" aria-label="Вид обводки">${items}</div></div>`;
+}
+function syncStrokeStylePickers(value){
+ const next=value??'mixed';
+ const meta=value&&strokeStyleMeta[value];
+ const label=meta?meta[0]:'Разные';
+ for(const picker of document.querySelectorAll('#inspector .ds-stroke-style-picker')){
+  const trigger=picker.querySelector('[data-stroke-style-trigger]');
+  if(trigger&&trigger.dataset.strokeStyleValue!==next){
+   trigger.dataset.strokeStyleValue=next;
+   trigger.setAttribute('aria-label',`Вид обводки: ${label}`);
+   trigger.title=`Вид обводки: ${meta?meta[1]:'Разные'}`;
+   trigger.innerHTML=`${strokeStyleSvg(value)}${inspectorSymbol('e5cf')}`;
+  }
+  for(const opt of picker.querySelectorAll('[data-stroke-style-option]')){
+   const activeOpt=opt.dataset.strokeStyleOption===value;
+   if(opt.getAttribute('aria-selected')===String(activeOpt))continue;
+   opt.setAttribute('aria-selected',String(activeOpt));
+   const shortLabel=strokeStyleMeta[opt.dataset.strokeStyleOption][0];
+   opt.innerHTML=`${strokeStyleSvg(opt.dataset.strokeStyleOption)}<span>${shortLabel}</span>${activeOpt?inspectorSymbol('e668'):''}`;
+  }
+ }
+}
+function closeStrokeStyleMenus(except=null){
+ for(const menu of document.querySelectorAll('.ds-stroke-style-menu:not(.hidden)')){
+  if(menu===except)continue;
+  menu.classList.add('hidden');
+  menu.parentElement?.querySelector('[data-stroke-style-trigger]')?.setAttribute('aria-expanded','false');
+ }
+}
+function desktopHasStroke(e){
+ if(app.editingId&&active()?.type==='text')return true;
+ const layers=app.selectedIds.length>1?picked():e?[e]:[];
+ return layers.some(layer=>Number(layer?.strokeWidth)>0||(layer?.textRuns||[]).some(run=>Number(run?.style?.strokeWidth)>0));
+}
+function desktopStrokeControls(e){
+ const isText=e?.type==='text';
+ const width=isText?inspectorNumericTextStyle(e,'strokeWidth',0):Number(e?.strokeWidth??0);
+ const color=isText?inspectorStrokeColor(e):(e?.stroke||'#000000');
+ const style=isText?inspectorStrokeStyleValue(e):(e?.strokeStyle||'solid');
+ const row=fillRow('Цвет обводки','stroke',color||'#000000');
+ const colorBtn=color===null?row.replace('>#000000<','>Разные<'):row;
+ const widthField=desktopMetric('Толщина, px','e91a',`<input data-key="strokeWidth" type="number" min="0" max="500" step="1" value="${width===null?'':fmt(width)}"${width===null?' placeholder="Разные"':''} aria-label="Толщина, px">`,'<span class="desktop-metric-unit" aria-hidden="true">px</span>');
+ return `<div class="desktop-stroke-row">${colorBtn}${widthField}</div>${strokeStylePicker(style)}`;
+}
+function desktopStrokeSection(e){
+ if(mobileV36Small())return propertySection('Обводка',e?.type==='text'?textStrokeControls(e):`${fillRow('Цвет обводки','stroke',e.stroke)}<div class="cols2">${numField('Толщина, px','strokeWidth',e.strokeWidth||0,{min:0,max:500})}${selectField('Вид','strokeStyle',e.strokeStyle||'solid',[['solid','Сплошная'],['dashed','Пунктирная'],['dotted','Точечная']])}</div>`,'stroke');
+ if(!desktopHasStroke(e)){
+  return `<section class="ins-section ins-stroke-section ins-stroke-empty"><div class="ins-section-head"><strong>Обводка</strong><button type="button" class="ins-command" data-stroke-add aria-label="Добавить обводку" title="Добавить обводку">${inspectorSymbol('e145')}</button></div></section>`;
+ }
+ const expanded=!collapsedInspectorSections.has('Обводка');
+ return `<section class="ins-section ins-stroke-section${expanded?'':' ins-section-collapsed'}"><button type="button" class="ins-section-head ins-section-toggle" data-ins-section="Обводка" aria-expanded="${expanded}"><strong>Обводка</strong><span class="ins-section-arrow" aria-hidden="true"></span></button><div class="ins-section-actions">${!app.editingId?`<button type="button" class="ins-command" data-stroke-remove aria-label="Убрать обводку" title="Убрать обводку">${inspectorSymbol('e15b')}</button>`:''}<button type="button" class="ins-command" data-ins-command="stroke" aria-label="Расширенные параметры обводки" title="Расширенные параметры обводки" aria-expanded="false" aria-controls="desktopPropertySurface">${inspectorSymbol('e429')}</button></div><div class="ins-section-body"${expanded?'':' hidden'}>${desktopStrokeControls(e)}</div></section>`;
+}
+function desktopAdvancedStroke(e){
+ const isText=e?.type==='text';
+ const width=isText?inspectorNumericTextStyle(e,'strokeWidth',0):Number(e?.strokeWidth??0);
+ const color=isText?inspectorStrokeColor(e):(e?.stroke||'#000000');
+ const style=isText?inspectorStrokeStyleValue(e):(e?.strokeStyle||'solid');
+ const alphaRaw=fillRowAlpha('stroke');
+ const alpha=alphaRaw==='mixed'?'':Math.round(alphaRaw);
+ const row=fillRow('Цвет обводки','stroke',color||'#000000');
+ const colorBtn=color===null?row.replace('>#000000<','>Разные<'):row;
+ const widthVal=width===null?'':fmt(width);
+ const styleRow=strokeStylePicker(style);
+ return `<div class="desktop-stroke-advanced">
+  ${colorBtn}
+  <div class="ds-num-slider"><span class="ds-num-slider-label">Толщина</span><div class="ds-num-slider-row"><input class="ds-slider" data-key="strokeWidth" type="range" min="0" max="100" step="1" value="${widthVal===''?0:clamp(Number(widthVal),0,100)}" aria-label="Толщина, px"><span class="ds-num-field has-unit"><input data-key="strokeWidth" type="number" min="0" max="500" step="1" value="${widthVal}"${width===null?' placeholder="Разные"':''} aria-label="Толщина, px"><span class="ds-num-unit" aria-hidden="true">px</span></span></div></div>
+  <div class="ds-num-slider"><span class="ds-num-slider-label">Непрозрачность обводки</span><div class="ds-num-slider-row"><input class="ds-slider" data-key="strokeOpacity" type="range" min="0" max="100" step="1" value="${alpha===''?100:alpha}" aria-label="Непрозрачность обводки, %"><span class="ds-num-field has-unit"><input data-key="strokeOpacity" type="number" min="0" max="100" step="1" value="${alpha}"${alphaRaw==='mixed'?' placeholder="Разные"':''} aria-label="Непрозрачность обводки, %"><span class="ds-num-unit" aria-hidden="true">%</span></span></div></div>
+  <div class="property-group"><h3>Вид линии</h3>${styleRow}</div>
+ </div>`;
+}
 function textStrokeControls(e){
  const width=inspectorNumericTextStyle(e,'strokeWidth',0),color=inspectorStrokeColor(e);
  const row=fillRow('Цвет обводки','stroke',color||'#000000');
@@ -623,12 +710,25 @@ function syncInspectorFontFamily(){
  const label=$('#inspector [data-font-current]'),e=active()||picked()[0];
  if(!label||e?.type!=='text')return;
  const strokeInput=$('#inspector [data-key="strokeWidth"]');
- if(strokeInput&&document.activeElement!==strokeInput&&strokeInput!==inspectorEditingControl){
-  const width=inspectorNumericTextStyle(e,'strokeWidth',0);strokeInput.value=width===null?'':fmt(width);strokeInput.placeholder=width===null?'Разные':'';
+ for(const input of document.querySelectorAll('#inspector [data-key="strokeWidth"]')){
+  if(document.activeElement!==input&&input!==inspectorEditingControl){
+   const width=inspectorNumericTextStyle(e,'strokeWidth',0);
+   if(input.type==='range')input.value=width===null?0:clamp(Number(width),0,100);
+   else{input.value=width===null?'':fmt(width);input.placeholder=width===null?'Разные':'';}
+  }
  }
- const strokeRow=$('#inspector [data-fill-open="stroke"]');
- if(strokeRow){const color=inspectorStrokeColor(e);strokeRow.querySelector('.fill-value').textContent=color?color.toUpperCase():'Разные';strokeRow.querySelector('.fill-preview').style.background=color||'repeating-linear-gradient(45deg,#888 0 4px,#ddd 4px 8px)';}
- const strokeStyle=$('#inspector [data-key="strokeStyle"]');if(strokeStyle&&strokeStyle!==inspectorEditingControl){const value=inspectorStrokeStyleValue(e);if(strokeStyle.value!==(value??'')||!!strokeStyle.querySelector('option[value=""]')!==(value===null))strokeStyle.innerHTML=inspectorStrokeStyleOptions(e);}
+ const strokeAlpha=fillRowAlpha('stroke');
+ for(const input of document.querySelectorAll('#inspector [data-key="strokeOpacity"]')){
+  if(document.activeElement!==input&&input!==inspectorEditingControl){
+   if(input.type==='range')input.value=strokeAlpha==='mixed'?100:Math.round(strokeAlpha);
+   else{input.value=strokeAlpha==='mixed'?'':Math.round(strokeAlpha);input.placeholder=strokeAlpha==='mixed'?'Разные':'';}
+  }
+ }
+ syncSliderFills(propertySurfaceNode);
+ for(const strokeRow of document.querySelectorAll('#inspector [data-fill-open="stroke"]')){const color=inspectorStrokeColor(e);strokeRow.querySelector('.fill-value').textContent=color?color.toUpperCase():'Разные';strokeRow.querySelector('.fill-preview').style.background=color?fillSwatchStyle(color,'solid',strokeAlpha):'repeating-linear-gradient(45deg,#888 0 4px,#ddd 4px 8px)';}
+ const strokeStyleVal=inspectorStrokeStyleValue(e);
+ syncStrokeStylePickers(strokeStyleVal);
+ const strokeStyle=$('#inspector select[data-key="strokeStyle"]');if(strokeStyle&&strokeStyle!==inspectorEditingControl){const value=strokeStyleVal;if(strokeStyle.value!==(value??'')||!!strokeStyle.querySelector('option[value=""]')!==(value===null))strokeStyle.innerHTML=inspectorStrokeStyleOptions(e);}
  const family=inspectorFontFamily(e);
  label.textContent=family?fontFamilyLabel(family):'Разные';
  label.title=label.textContent;
@@ -1456,16 +1556,17 @@ const alignBar=(which='all',renderIcon=uiIcon)=>`<div class="alignbar" data-alig
 const fillRowAlpha=(key)=>{
  if(key==='_docBackground')return Number(app.doc?.backgroundAlpha??100);
  const e=active();if(!e)return 100;
+ const c=app.wysiwyg&&app.editingId===e.id&&app.inlineCaret&&app.inlineCaret.end>app.inlineCaret.start?app.inlineCaret:null;
  if(key==='stroke'){
-  if(app.wysiwyg&&inlineStyleRange()){
-   const c=inlineStyleRange(),vals=richTextSpans(e).filter(p=>p.start<c.end&&p.end>c.start).map(p=>p.style.strokeOpacity??100);
+  if(c){
+   const vals=richTextSpans(e).filter(p=>p.start<c.end&&p.end>c.start).map(p=>p.style.strokeOpacity??100);
    return vals.length&&vals.every(v=>v===vals[0])?Number(vals[0]):'mixed';
   }
   return Number(e.strokeOpacity??100);
  }
  if(key==='fill'){
-  if(app.wysiwyg&&inlineStyleRange()&&(e.fillType||'solid')==='solid'){
-   const c=inlineStyleRange(),vals=richTextSpans(e).filter(p=>p.start<c.end&&p.end>c.start).map(p=>p.style.fillOpacity??100);
+  if(c&&(e.fillType||'solid')==='solid'){
+   const vals=richTextSpans(e).filter(p=>p.start<c.end&&p.end>c.start).map(p=>p.style.fillOpacity??100);
    return vals.length&&vals.every(v=>v===vals[0])?Number(vals[0]):'mixed';
   }
   return Number(e.fillOpacity??100);
@@ -1690,6 +1791,7 @@ $('#inspector').addEventListener('click',ev=>{
  if(command==='actions'){const r=button.getBoundingClientRect();app.contextGuide=-1;prepareLayerMenu(null,r.right,r.bottom,button)}
  if(command==='edit')openInlineText();
  if(command==='typography')openDesktopTypography(ev.detail>0);
+ if(command==='stroke')openDesktopStroke(ev.detail>0);
  if(command==='series'){$('#seriesSidebar').scrollIntoView({block:'nearest'});$('#seriesSidebarAdd').focus()}
  if(command==='mask'&&active())addLayerMask(active().id);
  if(command==='unlock'&&active()&&!groupEffectiveLocked(groupInfo(active().groupId))){active().locked=false;commit();refreshLayers();refreshInspector()}
@@ -1697,21 +1799,29 @@ $('#inspector').addEventListener('click',ev=>{
 
 const propertySurfaceNode=$('#desktopPropertySurface');
 const propertySurfaceTrigger=()=>$('#inspectorContent [data-ins-command=typography]');
-function captureDesktopTextOwner(){
+const strokeSurfaceTrigger=()=>$('#inspectorContent [data-ins-command=stroke]');
+function captureDesktopLayerOwner(){
  const layers=picked();
  if(mobileV36Small()||!activeDocumentVisible()||app.maskEditId||!layers.length||
-    layers.some(e=>e.type!=='text'||isLayerLocked(e)))return null;
+    layers.some(e=>isLayerLocked(e)))return null;
  return {doc:app.doc,slide:app.doc.activeSlideIndex,layers,groupIds:[...app.selectedGroupIds],
   groups:app.selectedGroupIds.map(groupInfo),layerGroups:layers.flatMap(e=>ancestorGroups(e.groupId)),focusGroup:app.focusGroupId,isolated:app.groupIsolation,
   active:app.selected,editing:app.editingId,session:app.wysiwyg||app.inlineSession,tab:liveDocumentTab()};
 }
-function validDesktopTextOwner(owner){
- const now=captureDesktopTextOwner();
+function captureDesktopTextOwner(){
+ const owner=captureDesktopLayerOwner();
+ if(!owner||owner.layers.some(e=>e.type!=='text'))return null;
+ return owner;
+}
+function sameDesktopOwner(owner,now){
  return !!now&&['doc','slide','focusGroup','isolated','active','editing','session','tab'].every(key=>now[key]===owner[key])&&
   ['layers','groupIds','groups','layerGroups'].every(key=>now[key].length===owner[key].length&&now[key].every((value,i)=>value===owner[key][i]));
 }
+function validDesktopTextOwner(owner){return sameDesktopOwner(owner,captureDesktopTextOwner());}
+function validDesktopLayerOwner(owner){return sameDesktopOwner(owner,captureDesktopLayerOwner());}
 // Move the live fields so selection, font filters and number handlers stay shared.
 function placeBasicTypography(mode){
+ if(desktopPropertySurface.kind!=='typography')return;
  const slot=propertySurfaceNode.querySelector('.property-surface-body');
  const source=$('#inspectorContent .ins-type-section .ins-section-body');
  if(!source||!slot)return;
@@ -1726,14 +1836,18 @@ function placeBasicTypography(mode){
  }
 }
 function mountTypography(mode){
- placeBasicTypography(mode);
  if(!mode){
+  placeBasicTypography(null);
   typographyOwner=null;
   typographyGesture=null;
   typographyPanel.hidden=true;
   document.body.append(typographyPanel);
- }else if(!propertySurfaceNode.contains(typographyPanel)){
-  propertySurfaceNode.querySelector('[data-typography-rules]').append(typographyPanel);
+  return;
+ }
+ if(desktopPropertySurface.kind!=='typography')return;
+ placeBasicTypography(mode);
+ if(!propertySurfaceNode.contains(typographyPanel)){
+  propertySurfaceNode.querySelector('[data-typography-rules]')?.append(typographyPanel);
   typographyPanel.hidden=false;
   syncTypographyPanel();
  }
@@ -1741,22 +1855,32 @@ function mountTypography(mode){
 const desktopPropertySurface=createDesktopPropertySurface({
  onMode:mountTypography,
  root:propertySurfaceNode,inspectorContent:$('#inspectorContent'),toolbar:$('.stage-toolbar'),trigger:propertySurfaceTrigger,
- valid:validDesktopTextOwner,cancel:closeDesktopTypographyChild,back:backDesktopTypography,
+ valid:owner=>desktopPropertySurface.kind==='typography'?validDesktopTextOwner(owner):validDesktopLayerOwner(owner),
+ cancel:closeDesktopTypographyChild,back:backDesktopTypography,
  onPosition(){if(desktopPropertySurface.child&&scopedInkPicker($('#fillPopover').dataset.key))repositionFillPopover();},
-
 });
 function openDesktopTypography(pointer=false){
- if(desktopPropertySurface.owner){desktopPropertySurface.close(true);return;}
+ if(desktopPropertySurface.owner&&desktopPropertySurface.kind==='typography'){desktopPropertySurface.close(true);return;}
  const owner=captureDesktopTextOwner();
  if(!owner||modalOpen()||app.wysiwyg&&!app.wysiwyg.clean())return;
  rememberInlineCaret();
  if(!$('#fillPopover').classList.contains('hidden'))closeFillPopover();
- desktopPropertySurface.open(owner,desktopFillMode(),desktopAdvancedTypography(owner.layers[0]),pointer&&!app.editingId);
+ desktopPropertySurface.open(owner,desktopFillMode(),desktopAdvancedTypography(owner.layers[0]),pointer&&!app.editingId,{kind:'typography',title:'Типографика',trigger:propertySurfaceTrigger});
  syncInspectorFontFamily();
+}
+function openDesktopStroke(pointer=false){
+ if(desktopPropertySurface.owner&&desktopPropertySurface.kind==='stroke'){desktopPropertySurface.close(true);return;}
+ const owner=captureDesktopLayerOwner();
+ if(!owner||modalOpen()||app.wysiwyg&&!app.wysiwyg.clean())return;
+ rememberInlineCaret();
+ if(!$('#fillPopover').classList.contains('hidden'))closeFillPopover();
+ desktopPropertySurface.open(owner,desktopFillMode(),desktopAdvancedStroke(owner.layers[0]),pointer&&!app.editingId,{kind:'stroke',title:'Обводка',trigger:strokeSurfaceTrigger});
+ syncSliderFills(propertySurfaceNode);
 }
 window.addEventListener('keydown',ev=>{
  if(ev.key!=='Escape'||systemKey(ev)||modalOpen()||!desktopPropertySurface.owner||app.wysiwyg?.composing)return;
  if($('#desktopExportMenu').matches(':popover-open')||ev.target.closest('#contextMenu,#maskContextMenu,[data-list-gallery][open]'))return;
+ if(ev.target.closest('.ds-stroke-style-picker')?.querySelector('.ds-stroke-style-menu:not(.hidden)'))return;
  if(app.scrub||app.desktopGeometryPreview&&ev.target.matches('[data-selection-geometry]'))return;
  const details=ev.target.closest('#desktopPropertySurface details[open]');
  ev.preventDefault();ev.stopImmediatePropagation();
@@ -1829,7 +1953,7 @@ function refreshInspector(){
  desktopPropertySurface.sync();
  if(app.desktopGeometryPreview)cancelDesktopGeometryPreview();
  const openPicker=$('#fillPopover');if(openPicker?._uiOwner&&!desktopFillOwnerValid())closeFillPopover();
- if(desktopPropertySurface.owner){
+ if(desktopPropertySurface.owner&&desktopPropertySurface.kind==='typography'){
   syncInspectorFontFamily();
   syncTextAlignmentButtons();
  }
@@ -1843,7 +1967,7 @@ function refreshInspector(){
  if(!d){if(root)root.innerHTML='';return}
  if(es.length>1){
   const allText=es.every(x=>x.type==='text'),common=es[0],opts=fontFamilies().map(f=>[f,f]);
-  root.innerHTML=`<div class="ins-object-title">${uiIcon('layers')} ${isOneGroup()?'Группа':`Выбрано ${es.length} слоя`}</div>${propertySection('Выравнивание',alignBar(),'align')}${allText?(mobileV36Small()?propertySection('Типографика',`${fontSelectControl(common)}<div class="cols2">${fontVariantField(common)}${fontSizeField(common,'Размер')}</div><div class="cols2">${lineHeightField(common)}${letterSpacingField(common)}</div>${textDecorationControls()+alignBar('text')}`,'font'):desktopTypographySection(common))+inspectorFillSection('Заливка текста',common,common.fill)+propertySection('Обводка',textStrokeControls(common),'stroke'):''}${propertySection('Эффекты',fxInspectorContent(common),'settings')}${mobileV36Small()?propertySection('Действия',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="group">${uiIcon('layers')} ${isOneGroup()?'Разгруппировать':'Сгруппировать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'more'):''}`;finishDesktopInspector(root,es,e,d);return;
+  root.innerHTML=`<div class="ins-object-title">${uiIcon('layers')} ${isOneGroup()?'Группа':`Выбрано ${es.length} слоя`}</div>${propertySection('Выравнивание',alignBar(),'align')}${allText?(mobileV36Small()?propertySection('Типографика',`${fontSelectControl(common)}<div class="cols2">${fontVariantField(common)}${fontSizeField(common,'Размер')}</div><div class="cols2">${lineHeightField(common)}${letterSpacingField(common)}</div>${textDecorationControls()+alignBar('text')}`,'font'):desktopTypographySection(common))+inspectorFillSection('Заливка текста',common,common.fill)+desktopStrokeSection(common):''}${propertySection('Эффекты',fxInspectorContent(common),'settings')}${mobileV36Small()?propertySection('Действия',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="group">${uiIcon('layers')} ${isOneGroup()?'Разгруппировать':'Сгруппировать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'more'):''}`;finishDesktopInspector(root,es,e,d);return;
  }
  if(!e){root.innerHTML=`<div class="ins-object-title">${uiIcon('settings')} Холст</div>${propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label><div class="cols2">${numField('Ширина','_docWidth',d.width,{min:100,max:5000})}${numField('Высота','_docHeight',d.height,{min:100,max:5000})}</div>`,'position')}${propertySection('Фон',fillRow('Фон холста','_docBackground',d.background),'fill')}${app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):''}${cardReleaseSection(d)}`;finishDesktopInspector(root,es,e,d);return}
  const fontOpts=fontFamilies().map(n=>[n,n]);
@@ -1861,7 +1985,7 @@ function refreshInspector(){
   s+=inspectorFillSection('Заливка',e,e.fill,e.fillType==='image'?imageModeControls(e):'');
  }
  if(mobileV36Small()&&e.type==='text'&&e.textMode==='path')s+=propertySection('Текст по кривой',desktopTextPathFields(e),'align');
- s+=propertySection('Обводка',e.type==='text'?textStrokeControls(e):`${fillRow('Цвет обводки','stroke',e.stroke)}<div class="cols2">${numField('Толщина, px','strokeWidth',e.strokeWidth||0,{min:0,max:500})}${selectField('Вид','strokeStyle',e.strokeStyle||'solid',[['solid','Сплошная'],['dashed','Пунктирная'],['dotted','Точечная']])}</div>`,'stroke');
+ s+=desktopStrokeSection(e);
  if(e.fillType==='image'&&e.type!=='text')s+=propertySection('Кадрирование',`${sliderField('Масштаб','cropZoom',e.cropZoom,.02,20,.01)}<div class="cols2">${numField('Смещение X %','cropX',e.cropX)}${numField('Смещение Y %','cropY',e.cropY)}</div>${numField('Поворот фото','cropRotation',e.cropRotation)}`,'crop');
   s+=propertySection('Эффекты',fxInspectorContent(e),'settings');
   if(mobileV36Small())s+=propertySection('Слой',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="lock">${uiIcon(e.locked?'lock':'unlock')} ${e.locked?'Разблокировать':'Заблокировать'}</button><button class="linebtn" data-action="visibility">${uiIcon(e.visible?'eye':'eyeOff')} ${e.visible?'Скрыть':'Показать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'layers');
@@ -1909,7 +2033,7 @@ function relocateMobileHistory(){
 
 function showInspector(mode='settings'){if(mobileV36Small()&&mode!=='document'&&app.selectedIds.length&&typeof mobileV36Open==='function'){mobileV36Open(mode);return}if(mobileV36Small()){closeMobileOverlays('inspector');app.mobilePane=mode;app.panelOpen=true;$('#rightPanel').classList.add('open');refreshInspector();syncMobileOverlayState()}}
 function hideInspector(){desktopPropertySurface.close();closeListStylePanel();closeUnderlinePanel();cancelRegionEffects();if(mobileV36Small()&&typeof mobileV36Close==='function')mobileV36Close();app.panelOpen=false;app.mobilePane='';$('#rightPanel').classList.remove('open');syncMobileOverlayState()}
-function changeProperty(key,val,final=false){if(app.mobileRichText)return;if(rejectMobileTextTarget(key))return;if(styleInlineSelection(key,val,final)||styleInlineLayer(key,val,final))return;if(app.wysiwyg&&!fallbackInlineWysiwyg('Форматирование'))return;const d=app.doc;const e=active()||(app.selectedIds.length>1?picked()[0]:null);if(!key.startsWith('_doc')&&picked().some(layer=>isLayerLocked(layer)))return rejectLocked();if(key.startsWith('_doc')){if(key==='_docWidth'||key==='_docHeight'){const n=clamp(Number(val)||100,100,5000);d[key==='_docWidth'?'width':'height']=Math.round(n);fitCanvas()}else if(key==='_docBackground')d.background=val}else if(e){const multiText=app.selectedIds.length>1&&picked().every(x=>x.type==='text')&&['fontFamily','fontWeight','fontVariant','fontSize','textColor','textAlign','lineHeight','letterSpacing','opacity','strokeWidth','stroke','strokeStyle','strokeOpacity'].includes(key);if(key==='lineHeight'&&isLineHeight(val))e.lineHeight=val;else if(['x','y','w','h','rotation','opacity','fontSize','lineHeight','letterSpacing','strokeWidth','corner','gradientAngle','cropZoom','cropX','cropY','cropRotation','textPathOffset','fillAlpha1','fillAlpha2'].includes(key)){let n=Number(val);if(!Number.isFinite(n))return;if(key==='w'||key==='h'||key==='fontSize')n=Math.max(1,n);if(key==='opacity')n=clamp(n,0,100);if(key==='strokeWidth')n=Math.max(0,n);if(key==='cropZoom')n=clamp(n,.02,20);if(key==='fontSize'&&e.type==='text'){retainRichTextSizeBase(e);e.autoFontSize=false;document.querySelectorAll('[data-text-auto-font]').forEach(box=>box.checked=false)}e[key]=n;if(['cropZoom','cropX','cropY','cropRotation'].includes(key))e.imageFit='crop'}else if(['flipX','flipY'].includes(key))e[key]=(val==='true'||val===true);else if(key==='imageFit')setImageFit(e,val);else if(key==='fontVariant'){const [weight,style]=String(val).split(':');e.fontWeight=weight||'400';e.fontStyle=style||'normal'}else if(key==='text')setTextValue(e,val);else e[key]=val;if(e.type==='text'&&['strokeWidth','stroke'].includes(key))restoreTextRuns(e,applyTextStyle(e,0,e.text.length,{[key]:null}).textRuns);if(multiText)for(const other of picked())if(other.id!==e.id){if(key==='fontVariant'){other.fontWeight=e.fontWeight;other.fontStyle=e.fontStyle}else{if(key==='fontSize')retainRichTextSizeBase(other);other[key]=e[key]}if(['strokeWidth','stroke'].includes(key))restoreTextRuns(other,applyTextStyle(other,0,other.text.length,{[key]:null}).textRuns);if(key==='fontSize')other.autoFontSize=false}if(e.type==='text'&&['w','h','fontFamily','fontWeight','fontVariant','fontStyle','lineHeight','letterSpacing'].includes(key)){const targets=multiText?picked():[e];for(const text of targets)if(autoFitTextFont(text,{preserveSizeBase:true})&&app.editingId===text.id)positionInlineText();if(!multiText)syncTextAutoFontControls(e)}if(key==='fillType'&&e.type==='text'&&val!=='solid'&&(e.fillType==='solid'||!e.fill)){e.fill=e.textColor||'#000000'}if(key==='fillType'&&val==='gradient'){gradientGeometry(e);gradientStops(e)}if(key==='fillType'&&val==='image'&&!e.imageSrc){app.pendingImage={kind:'fill',id:e.id};$('#imageInput').click()}}else if(key==='title'||key.startsWith('doc')){d.title=val}if(key==='title')markCardNameManual(d);if(key==='title'||key==='name'){renderDocumentTabs();refreshLayers()}if(final)commit();else{paint();saveSoon()}}
+function changeProperty(key,val,final=false){if(app.mobileRichText)return;if(rejectMobileTextTarget(key))return;if(styleInlineSelection(key,val,final)||styleInlineLayer(key,val,final))return;if(app.wysiwyg&&!fallbackInlineWysiwyg('Форматирование'))return;const d=app.doc;const e=active()||(app.selectedIds.length>1?picked()[0]:null);if(!key.startsWith('_doc')&&picked().some(layer=>isLayerLocked(layer)))return rejectLocked();if(key.startsWith('_doc')){if(key==='_docWidth'||key==='_docHeight'){const n=clamp(Number(val)||100,100,5000);d[key==='_docWidth'?'width':'height']=Math.round(n);fitCanvas()}else if(key==='_docBackground')d.background=val}else if(e){const multiText=app.selectedIds.length>1&&picked().every(x=>x.type==='text')&&['fontFamily','fontWeight','fontVariant','fontSize','textColor','textAlign','lineHeight','letterSpacing','opacity','strokeWidth','stroke','strokeStyle','strokeOpacity'].includes(key);if(key==='lineHeight'&&isLineHeight(val))e.lineHeight=val;else if(['x','y','w','h','rotation','opacity','fontSize','lineHeight','letterSpacing','strokeWidth','strokeOpacity','corner','gradientAngle','cropZoom','cropX','cropY','cropRotation','textPathOffset','fillAlpha1','fillAlpha2'].includes(key)){let n=Number(val);if(!Number.isFinite(n))return;if(key==='w'||key==='h'||key==='fontSize')n=Math.max(1,n);if(key==='opacity'||key==='strokeOpacity')n=clamp(n,0,100);if(key==='strokeWidth')n=Math.max(0,n);if(key==='cropZoom')n=clamp(n,.02,20);if(key==='fontSize'&&e.type==='text'){retainRichTextSizeBase(e);e.autoFontSize=false;document.querySelectorAll('[data-text-auto-font]').forEach(box=>box.checked=false)}e[key]=n;if(['cropZoom','cropX','cropY','cropRotation'].includes(key))e.imageFit='crop'}else if(['flipX','flipY'].includes(key))e[key]=(val==='true'||val===true);else if(key==='imageFit')setImageFit(e,val);else if(key==='fontVariant'){const [weight,style]=String(val).split(':');e.fontWeight=weight||'400';e.fontStyle=style||'normal'}else if(key==='text')setTextValue(e,val);else e[key]=val;if(e.type==='text'&&['strokeWidth','stroke'].includes(key))restoreTextRuns(e,applyTextStyle(e,0,e.text.length,{[key]:null}).textRuns);if(multiText)for(const other of picked())if(other.id!==e.id){if(key==='fontVariant'){other.fontWeight=e.fontWeight;other.fontStyle=e.fontStyle}else{if(key==='fontSize')retainRichTextSizeBase(other);other[key]=e[key]}if(['strokeWidth','stroke'].includes(key))restoreTextRuns(other,applyTextStyle(other,0,other.text.length,{[key]:null}).textRuns);if(key==='fontSize')other.autoFontSize=false}if(e.type==='text'&&['w','h','fontFamily','fontWeight','fontVariant','fontStyle','lineHeight','letterSpacing'].includes(key)){const targets=multiText?picked():[e];for(const text of targets)if(autoFitTextFont(text,{preserveSizeBase:true})&&app.editingId===text.id)positionInlineText();if(!multiText)syncTextAutoFontControls(e)}if(key==='fillType'&&e.type==='text'&&val!=='solid'&&(e.fillType==='solid'||!e.fill)){e.fill=e.textColor||'#000000'}if(key==='fillType'&&val==='gradient'){gradientGeometry(e);gradientStops(e)}if(key==='fillType'&&val==='image'&&!e.imageSrc){app.pendingImage={kind:'fill',id:e.id};$('#imageInput').click()}}else if(key==='title'||key.startsWith('doc')){d.title=val}if(key==='title')markCardNameManual(d);if(key==='title'||key==='name'){renderDocumentTabs();refreshLayers()}if(final)commit();else{paint();saveSoon()}}
 function handleInspectorChange(ev,final=false){const t=ev.target;
  if(t.hasAttribute('data-object-blend')){if(final)changeObjectBlend(t);return;}
  if(t.closest('#desktopPropertySurface')&&['textPathOffset','textPathSide'].includes(t.dataset.key)&&!final)return;
@@ -1948,9 +2072,73 @@ async function applyFontFamily(family){if(rejectMobileTextTarget('fontFamily'))r
  commit();refreshInspector();refreshMobileTools();if(app.editingId)restoreInlineCaret();toast('Шрифт: '+fontFamilyLabel(family));
 }
 $('#inspector').addEventListener('click',ev=>{
+ const addStroke=ev.target.closest('[data-stroke-add]');
+ if(addStroke&&!addStroke.disabled){
+  ev.preventDefault();
+  changeProperty('strokeWidth',1,true);
+  refreshInspector();
+  $('#inspectorContent [data-key="strokeWidth"]')?.focus({preventScroll:true});
+  return;
+ }
+ const remStroke=ev.target.closest('[data-stroke-remove]');
+ if(remStroke&&!remStroke.disabled){
+  ev.preventDefault();
+  if(desktopPropertySurface.owner&&desktopPropertySurface.kind==='stroke')desktopPropertySurface.close(false);
+  changeProperty('strokeWidth',0,true);
+  refreshInspector();
+  $('#inspectorContent [data-stroke-add]')?.focus({preventScroll:true});
+  return;
+ }
+ const strokeTrigger=ev.target.closest('[data-stroke-style-trigger]');
+ if(strokeTrigger&&!strokeTrigger.disabled){
+  ev.preventDefault();
+  const menu=strokeTrigger.parentElement?.querySelector('[data-stroke-style-menu]');
+  if(!menu)return;
+  const open=menu.classList.contains('hidden');
+  closeStrokeStyleMenus(open?menu:null);
+  menu.classList.toggle('hidden',!open);
+  if(open){const tr=strokeTrigger.getBoundingClientRect();menu.classList.toggle('open-up',innerHeight-tr.bottom<140&&tr.top>140);}
+  strokeTrigger.setAttribute('aria-expanded',String(open));
+  if(open)(menu.querySelector('[aria-selected="true"]')||menu.querySelector('[data-stroke-style-option]'))?.focus({preventScroll:true});
+  return;
+ }
+ const strokeOpt=ev.target.closest('[data-stroke-style-option]');
+ if(strokeOpt&&!strokeOpt.disabled){
+  ev.preventDefault();
+  const value=strokeOpt.dataset.strokeStyleOption;
+  const picker=strokeOpt.closest('.ds-stroke-style-picker');
+  const trigger=picker?.querySelector('[data-stroke-style-trigger]');
+  closeStrokeStyleMenus();
+  inspectorEditingControl=trigger||null;
+  try{changeProperty('strokeStyle',value,true);}finally{inspectorEditingControl=null;}
+  const e=active()||picked()[0];
+  syncStrokeStylePickers(e?.type==='text'?inspectorStrokeStyleValue(e):(e?.strokeStyle||'solid'));
+  if(!app.wysiwyg)trigger?.focus({preventScroll:true});
+  return;
+ }
  const trigger=ev.target.closest('[data-font-open]');if(trigger){ev.preventDefault();const menu=trigger.parentElement.querySelector('.font-family-menu');menu?.classList.toggle('hidden');trigger.setAttribute('aria-expanded',String(!menu.classList.contains('hidden')));if(!menu.classList.contains('hidden'))v41RefreshDesktopFonts(menu);return}
  const opt=ev.target.closest('[data-font-option]');if(opt){ev.preventDefault();applyFontFamily(opt.dataset.fontOption)}
 });
+$('#inspector').addEventListener('keydown',ev=>{
+ const picker=ev.target.closest('.ds-stroke-style-picker');
+ if(!picker)return;
+ const menu=picker.querySelector('[data-stroke-style-menu]');
+ const trigger=picker.querySelector('[data-stroke-style-trigger]');
+ if(ev.target===trigger&&(ev.key==='ArrowDown'||ev.key==='ArrowUp')){
+  ev.preventDefault();ev.stopPropagation();
+  if(menu.classList.contains('hidden')){trigger.click();return;}
+ }
+ if(menu.classList.contains('hidden'))return;
+ if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();closeStrokeStyleMenus();trigger?.focus({preventScroll:true});return;}
+ if(['ArrowDown','ArrowUp','Home','End'].includes(ev.key)){
+  ev.preventDefault();ev.stopPropagation();
+  const opts=[...menu.querySelectorAll('[data-stroke-style-option]')];
+  const i=opts.indexOf(document.activeElement);
+  const next=ev.key==='Home'?0:ev.key==='End'?opts.length-1:(i+(ev.key==='ArrowDown'?1:-1)+opts.length)%opts.length;
+  opts[next]?.focus({preventScroll:true});
+ }
+});
+document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('.ds-stroke-style-picker'))closeStrokeStyleMenus()},true);
 function updateFontFilter(event){
  const field=event.target;
  if(field.matches('[data-ui-font-search],[data-font-search]')){
@@ -3446,7 +3634,7 @@ $('#wysiwygRecover').onclick=()=>{if(app.wysiwyg?.recover())$('#wysiwygRecovery'
 // Controls outside changeProperty still hand off before mutating the layer.
 function routeWysiwygPanelAction(ev){
  if(!app.wysiwyg||!ev.target.closest(inlineFormattingRoots+',#fxPopover,#fxMenu,#fxChooser'))return;
- if(ev.target.closest('#documentExport,[data-line-height-unit],[data-line-height-reset],[data-property-navigation],[data-property-fit],[data-property-italic],.text-auto-font,[data-ins-command=typography],[data-ui-font-search],[data-ui-font-filter]'))return;
+ if(ev.target.closest('#documentExport,[data-line-height-unit],[data-line-height-reset],[data-property-navigation],[data-property-fit],[data-property-italic],.text-auto-font,[data-ins-command=typography],[data-ins-command=stroke],[data-stroke-add],[data-stroke-remove],[data-stroke-style-trigger],[data-stroke-style-option],.ds-stroke-style-picker,[data-ui-font-search],[data-ui-font-filter]'))return;
  if(ev.target.closest('[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-ins-section="Типографика"],#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]'))return;
  // Capture-phase synchronization must not rewrite a newly edited input/select
  // before its own bubble-phase changeProperty handler reads the new value.
@@ -3596,7 +3784,7 @@ function openInlineText(){const e=active();if(!e||e.type!=='text'||isLayerLocked
   if(!reason){startMobileRichText(e);return}
   toast('Классический редактор: '+reason);
  }
- hideInspector();if(app.mobileLayersOpen)toggleMobileLayers(false);app.editingId=e.id;app.editorBefore=e.text;app.editorRunsBefore=e.textRuns===undefined?undefined:clone(e.textRuns);app.editorParagraphRunsBefore=e.paragraphRuns===undefined?undefined:clone(e.paragraphRuns);app.inlineRichHistory=e.textRuns||e.paragraphRuns?createTextEditHistory(e):null;app.inlineInputSelection=null;app.editorFontSizeBefore=e.fontSize;app.inlineModelBefore=JSON.stringify({elements:app.doc.elements,groups:app.doc.groups});app.inlineCaret=null;mobileTextSession=mobileV36Small()?{doc:app.doc,element:e,text:e.text,revision:0,caret:null,composing:false,formatting:false}:null;const live=eligibleWysiwyg(e,isLayerLocked(e),family=>!v41FontUnavailable(family),supportsWysiwygProjection);app.inlineSession=(!e.textMode||e.textMode==='horizontal')&&!e.mobileArcRadius&&(e.textAlign!=='justify'||live||mobileV36Small())?createInlineHistory(e):null;if(app.inlineSession&&e.paragraphRuns?.length)app.inlineSession.formatted=true;app.editorTitleBefore=app.doc.title;const editor=$('#inlineText');editor.readOnly=false;editor.removeAttribute('inputmode');editor.style.setProperty('--v41-text-color',e.textColor||e.fill||'#f3f2fc');editor.value=e.text;if(live){startInlineWysiwyg(e);positionInlineText();syncTypographyPanel();syncParagraphListControls();syncListStylePanel();paint();updateQuickBubble();return;}syncUnderlineTrigger();syncTypographyPanel();editor.classList.remove('hidden');positionInlineText();requestAnimationFrame(positionInlineText);paint();updateQuickBubble();requestAnimationFrame(()=>{if(app.editingId!==e.id||mobileTextSession?.formatting)return;
+ hideInspector();if(app.mobileLayersOpen)toggleMobileLayers(false);app.editingId=e.id;app.editorBefore=e.text;app.editorRunsBefore=e.textRuns===undefined?undefined:clone(e.textRuns);app.editorParagraphRunsBefore=e.paragraphRuns===undefined?undefined:clone(e.paragraphRuns);app.inlineRichHistory=e.textRuns||e.paragraphRuns?createTextEditHistory(e):null;app.inlineInputSelection=null;app.editorFontSizeBefore=e.fontSize;app.inlineModelBefore=JSON.stringify({elements:app.doc.elements,groups:app.doc.groups});app.inlineCaret=null;mobileTextSession=mobileV36Small()?{doc:app.doc,element:e,text:e.text,revision:0,caret:null,composing:false,formatting:false}:null;const live=eligibleWysiwyg(e,isLayerLocked(e),family=>!v41FontUnavailable(family),supportsWysiwygProjection);app.inlineSession=(!e.textMode||e.textMode==='horizontal')&&!e.mobileArcRadius&&(e.textAlign!=='justify'||live||mobileV36Small())?createInlineHistory(e):null;if(app.inlineSession&&e.paragraphRuns?.length)app.inlineSession.formatted=true;app.editorTitleBefore=app.doc.title;const editor=$('#inlineText');editor.readOnly=false;editor.removeAttribute('inputmode');editor.style.setProperty('--v41-text-color',e.textColor||e.fill||'#f3f2fc');editor.value=e.text;if(!mobileV36Small()&&$('#inspectorContent .ins-stroke-empty'))$('#inspectorContent .ins-stroke-empty').outerHTML=desktopStrokeSection(e);if(live){startInlineWysiwyg(e);positionInlineText();syncTypographyPanel();syncParagraphListControls();syncListStylePanel();paint();updateQuickBubble();return;}syncUnderlineTrigger();syncTypographyPanel();editor.classList.remove('hidden');positionInlineText();requestAnimationFrame(positionInlineText);paint();updateQuickBubble();requestAnimationFrame(()=>{if(app.editingId!==e.id||mobileTextSession?.formatting)return;
  // A user or Playwright may already have focused the editor and selected text
  // for replacement. Never collapse that selection in this deferred open frame.
  if(document.activeElement!==editor){editor.focus();editor.setSelectionRange(editor.value.length,editor.value.length)}
@@ -4036,7 +4224,7 @@ function changedTypography(value,field){
 function changeTypography(field){
  const owner=typographyOwner,gesture=typographyGesture;
  typographyGesture=null;
- if(!owner||!desktopPropertySurface.owner||!validDesktopTextOwner(desktopPropertySurface.owner)||
+ if(!owner||!desktopPropertySurface.owner||desktopPropertySurface.kind!=='typography'||!validDesktopTextOwner(desktopPropertySurface.owner)||
     owner.doc!==app.doc||owner.session!==app.wysiwyg||!typographyTarget(owner.element)||
     gesture?.field===field&&gesture.owner!==owner){syncTypographyPanel();return;}
  const e=owner.element,next=changedTypography(e.typography,field);
@@ -5081,7 +5269,7 @@ document.addEventListener('mousedown',ev=>{
  }
  // Buttons can operate on the focused selection. Inputs/selects must retain
  // native focus, keyboard and text-selection behavior on desktop and Android.
- if((!mobileV36Small()&&document.activeElement===$('#inlineText')||app.wysiwyg&&(active()?.textAlign==='justify'&&ev.target.closest('[data-fill-open]')||ev.target.closest('[data-baseline-shift],[data-text-case],[data-list-kind],[data-list-settings],[data-list-marker],[data-text-decoration],[data-align=left],[data-align=hcenter],[data-align=right],[data-align=justify],[data-align=top],[data-align=vcenter],[data-align=bottom]')))&&ev.target.closest('button'))ev.preventDefault();
+ if((!mobileV36Small()&&document.activeElement===$('#inlineText')||app.wysiwyg&&(active()?.textAlign==='justify'&&ev.target.closest('[data-fill-open]')||ev.target.closest('[data-stroke-style-trigger],[data-stroke-style-option],[data-baseline-shift],[data-text-case],[data-list-kind],[data-list-settings],[data-list-marker],[data-text-decoration],[data-align=left],[data-align=hcenter],[data-align=right],[data-align=justify],[data-align=top],[data-align=vcenter],[data-align=bottom]')))&&ev.target.closest('button'))ev.preventDefault();
 },true);
 document.addEventListener('keydown',ev=>{
  if(ev.key!=='Escape')return;

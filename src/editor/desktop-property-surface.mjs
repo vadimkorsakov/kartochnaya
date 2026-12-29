@@ -16,12 +16,13 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
   const backButton = root.querySelector('[data-property-back]');
   let child = null;
   let owner = null, position = null, drag = null, frame = 0, scrollTop = 0;
+  let kind = 'typography', surfaceTitle = 'Типографика', surfaceTrigger = trigger;
 
   function place() {
     frame = 0;
     if (!owner) return;
     if (root.dataset.mode !== 'float') { onPosition(); return; }
-    const anchor = trigger()?.getBoundingClientRect() ?? inspector.getBoundingClientRect();
+    const anchor = surfaceTrigger()?.getBoundingClientRect() ?? inspector.getBoundingClientRect();
     const inspectorRect = inspector.getBoundingClientRect();
     const minimumTop = Math.max(inspectorRect.top, toolbar.getBoundingClientRect().bottom) + 8;
     root.style.maxHeight = Math.max(0, innerHeight - minimumTop - 8) + 'px';
@@ -76,28 +77,38 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
     body.replaceChildren();
     inspectorContent.hidden = false;
     if (wasPanel) inspector.scrollTop = scrollTop;
-    const opener = trigger();
+    const opener = surfaceTrigger();
     opener?.setAttribute('aria-expanded', 'false');
+    kind = 'typography';
+    surfaceTitle = 'Типографика';
+    surfaceTrigger = trigger;
     if (restoreFocus && opener?.isConnected && !opener.disabled) opener.focus({ preventScroll: true });
   }
 
   function sync() {
     if (owner && !valid(owner)) close();
     if (owner) {
-      trigger()?.setAttribute('aria-expanded', 'true');
+      surfaceTrigger()?.setAttribute('aria-expanded', 'true');
       schedulePlacement();
     }
     return !!owner;
   }
 
-  function open(target, mode, html, pointer = false) {
+  function open(target, mode, html, pointer = false, options = {}) {
     if (owner) close();
+    kind = options.kind || 'typography';
+    surfaceTitle = options.title || 'Типографика';
+    surfaceTrigger = options.trigger || trigger;
     owner = target;
     scrollTop = inspector.scrollTop;
+    label.textContent = surfaceTitle;
+    backButton.title = 'Назад к свойствам';
+    backButton.setAttribute('aria-label', backButton.title);
     body.innerHTML = html;
     body.scrollTop = 0;
     root.hidden = false;
-    trigger()?.setAttribute('aria-expanded', 'true');
+    root.dataset.kind = kind;
+    surfaceTrigger()?.setAttribute('aria-expanded', 'true');
     setMode(mode);
     (pointer ? root : backButton).focus({ preventScroll: true });
   }
@@ -138,7 +149,7 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
     body.hidden = true;
     childSlot.hidden = false;
     label.textContent = name;
-    backButton.title = 'Назад к типографике';
+    backButton.title = 'Назад к ' + surfaceTitle.toLowerCase();
     backButton.setAttribute('aria-label', backButton.title);
     schedulePlacement();
   }
@@ -149,7 +160,7 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
     document.body.append(node);
     childSlot.hidden = true;
     body.hidden = false;
-    label.textContent = 'Типографика';
+    label.textContent = surfaceTitle;
     backButton.title = 'Назад к свойствам';
     backButton.setAttribute('aria-label', backButton.title);
     schedulePlacement();
@@ -161,5 +172,5 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
   }
 
   return { open, close, sync, goBack, enter, leave, schedulePlacement,
-    get owner() { return owner; }, get child() { return child; } };
+    get owner() { return owner; }, get child() { return child; }, get kind() { return kind; } };
 }

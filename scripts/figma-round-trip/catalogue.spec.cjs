@@ -36,6 +36,9 @@ async function insert(page, id) {
 }
 
 async function inspectorNumber(page, key, value) {
+  if (key === 'strokeWidth' && await page.locator('#inspector [data-stroke-add]').isVisible()) {
+    await page.locator('#inspector [data-stroke-add]').click();
+  }
   const field = page.locator(`#inspector input[data-key="${key}"]`);
   await field.fill(String(value));
   await field.press('Enter');

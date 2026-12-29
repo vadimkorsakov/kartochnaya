@@ -263,8 +263,11 @@ test('alignment invalidates held post-click work from a session opened left',asy
 async function rangeOperation(page,key,value){
  if(key==='fontFamily'){
   await page.locator('#inspector [data-font-open]').click();await page.locator(`#inspector [data-font-option="${value}"]`).click();
- }else if(key==='fontVariant'||key==='strokeStyle'){
+ }else if(key==='fontVariant'){
   await page.locator(`#inspector [data-key=${key}]`).selectOption(value);
+ }else if(key==='strokeStyle'){
+  await page.locator('#inspector [data-stroke-style-trigger]').click();
+  await page.locator(`#inspector [data-stroke-style-option="${value}"]`).click();
  }else if(['underline','strikethrough'].includes(key)){
   await page.locator(`#inspector [data-text-decoration=${key}]`).click();
   if(key==='underline'&&await page.locator('#underlinePanel').isVisible())await openAdvancedTypography(page);

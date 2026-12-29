@@ -1429,7 +1429,42 @@ function syncTextAlignmentButtons(){
  document.querySelectorAll('[data-align-scope="text"] [data-align]').forEach(b=>b.setAttribute('aria-pressed',String(textAlignmentPressed(b.dataset.align))));
 }
 const alignBar=(which='all',renderIcon=uiIcon)=>`<div class="alignbar" data-align-scope="${which}">${[['left','alignLeft','По левому краю'],['hcenter','alignCenter','По центру горизонтали'],['right','alignRight','По правому краю'],...(which==='text'?[['justify','alignJustify','По ширине']]:[]),['top','alignTop','По верхнему краю'],['vcenter','alignMiddle','По центру вертикали'],['bottom','alignBottom','По нижнему краю']].filter((a,i)=>which==='all'||(which==='text'?true:i<3)).map(([key,icon,title],i)=>`<button type="button" class="align-icon" data-align="${key}" title="${title}" aria-label="${title}"${which==='text'?` aria-pressed="${textAlignmentPressed(key)}"`:''}>${renderIcon(icon,key)}</button>`).join('')}</div>`;
-const fillRow=(label,key,value,kind='solid')=>`<button type="button" class="fill-row" data-fill-open="${key}"><span class="fill-preview" style="background:${kind==='gradient'?`linear-gradient(90deg,${html(active()?.fill||'#888')},${html(active()?.fill2||'#ccc')})`:kind==='image'?'repeating-conic-gradient(#999 0 25%,#555 0 50%) 0 / 12px 12px':kind==='none'?'linear-gradient(135deg,transparent 45%,#ed5a70 46%,#ed5a70 54%,transparent 55%)':html(value||'#ffffff')}"></span><span class="fill-label">${label}</span><span class="fill-value">${kind==='image'?'Изображение':kind==='gradient'?(active()?.gradientMode==='radial'?'Радиальный':'Линейный'):kind==='none'?'Без заливки':String(value||'#ffffff').toUpperCase()}</span>${uiIcon('settings')}</button>`;
+const fillRowAlpha=(key)=>{
+ if(key==='_docBackground')return Number(app.doc?.backgroundAlpha??100);
+ const e=active();if(!e)return 100;
+ if(key==='stroke'){
+  if(app.wysiwyg&&inlineStyleRange()){
+   const c=inlineStyleRange(),vals=richTextSpans(e).filter(p=>p.start<c.end&&p.end>c.start).map(p=>p.style.strokeOpacity??100);
+   return vals.length&&vals.every(v=>v===vals[0])?Number(vals[0]):'mixed';
+  }
+  return Number(e.strokeOpacity??100);
+ }
+ if(key==='fill'){
+  if(app.wysiwyg&&inlineStyleRange()&&(e.fillType||'solid')==='solid'){
+   const c=inlineStyleRange(),vals=richTextSpans(e).filter(p=>p.start<c.end&&p.end>c.start).map(p=>p.style.fillOpacity??100);
+   return vals.length&&vals.every(v=>v===vals[0])?Number(vals[0]):'mixed';
+  }
+  return Number(e.fillOpacity??100);
+ }
+ return 100;
+};
+const fillSwatchStyle=(value,kind,alpha)=>{
+ if(kind==='gradient'){const e=active();return e?gradientCSS(e)+',repeating-conic-gradient(var(--d4-border-strong) 0 25%,var(--d4-surface) 0 50%) 0 / 8px 8px':`linear-gradient(90deg,${html(value||'#888')},${html('#ccc')})`;}
+ if(kind==='image')return 'repeating-conic-gradient(#999 0 25%,#555 0 50%) 0 / 10px 10px';
+ if(kind==='none')return 'linear-gradient(135deg,transparent 44%,var(--d4-danger) 45%,var(--d4-danger) 55%,transparent 56%)';
+ const hex=normalizeHex(value)||value||'#ffffff';
+ if(alpha!=='mixed'&&Number.isFinite(Number(alpha))&&Number(alpha)<100){
+  const tint=hexAlpha(normalizeHex(value)||'#ffffff',clamp(Number(alpha),0,100));
+  return `linear-gradient(${tint},${tint}),repeating-conic-gradient(var(--d4-border-strong) 0 25%,var(--d4-surface) 0 50%) 0 / 8px 8px`;
+ }
+ return html(hex);
+};
+const fillRow=(label,key,value,kind='solid')=>{
+ const alpha=kind==='solid'?fillRowAlpha(key):100;
+ const showAlpha=kind==='solid'&&alpha!=='mixed'&&Number.isFinite(alpha)&&alpha<100;
+ const valueLabel=kind==='image'?'Изображение':kind==='gradient'?(active()?.gradientMode==='radial'?'Радиальный':'Линейный'):kind==='none'?'Без заливки':String(value||'#ffffff').toUpperCase();
+ return `<button type="button" class="fill-row" data-fill-open="${key}" aria-label="${html(label)}: ${html(valueLabel)}${showAlpha?`, непрозрачность ${Math.round(alpha)}%`:''}"><span class="fill-preview" style="background:${fillSwatchStyle(value,kind,alpha)}"></span><span class="fill-label">${label}</span><span class="fill-value">${valueLabel}</span>${showAlpha?`<span class="fill-alpha" title="Непрозрачность заливки">${Math.round(alpha)}%</span>`:''}${mobileV36Small()?uiIcon('settings'):''}</button>`;
+};
 function imageModeControls(e){
  return `<div class="image-fit-modes"><label>Размещение фото<select data-key="imageFit" aria-label="Режим заполнения изображения"><option value="fill" ${(!e.imageFit||e.imageFit==='fill')?'selected':''}>Fill · Заполнить</option><option value="fit" ${e.imageFit==='fit'?'selected':''}>Fit · Целиком</option><option value="crop" ${e.imageFit==='crop'?'selected':''}>Crop · Вручную</option></select></label><div class="action-row"><button type="button" class="linebtn" data-action="toggleCrop">${uiIcon('crop')} Кадрировать</button><button type="button" class="linebtn" data-action="image">${uiIcon('image')} Заменить</button></div><div class="ins-caption">Fit показывает фото целиком без обрезки. Fill заполняет рамку. Crop позволяет двигать, менять размер и поворачивать изображение внутри рамки.</div></div>`;
 }
@@ -2049,7 +2084,7 @@ function gradientStopsUI(e){
  const stops=pickerGradientStops(e),current=getGradientStop(stops);
  return `<div class="cp-gradient-editor"><div class="cp-gradient-mode"><label>Тип градиента<select id="cpGradientMode"><option value="linear" ${(e.gradientMode||'linear')==='linear'?'selected':''}>↗ Линейный</option><option value="radial" ${e.gradientMode==='radial'?'selected':''}>◉ Радиальный</option></select></label><button type="button" class="cp-grad-add" data-gstop-add title="Добавить точку" aria-label="Добавить точку градиента">+</button></div>
  <div class="cp-gradient-preview" id="cpGradientPreview" aria-label="Шкала градиента: клик добавляет точку"><div class="cp-gradient-paint" style="background:${gradientCSS(e)}"></div>${stops.map(st=>`<button type="button" class="cp-gstop ${st.id===current?.id?'active':''}" data-gstop="${st.id}" title="${Math.round(st.pos)}%" style="left:${st.pos}%;--stop:${hexAlpha(st.color,st.alpha)}"></button>`).join('')}</div>
- <div class="cp-stop-top"><strong>Точки · ${stops.length}</strong><span style="color:#aeb0b8;font-size:10px">0–100%</span></div><div class="cp-stop-list">${stops.map(st=>`<div class="cp-stop-row ${st.id===current?.id?'active':''}" data-stop-row="${st.id}"><span class="stop-swatch" style="background:${hexAlpha(st.color,st.alpha)}"></span><input data-stop-position="${st.id}" type="number" min="0" max="100" step="1" value="${Math.round(st.pos)}" title="Позиция, %"><input data-stop-hex="${st.id}" value="${st.color.toUpperCase()}" aria-label="HEX точки"><input data-stop-alpha="${st.id}" type="number" min="0" max="100" value="${Math.round(st.alpha)}" title="Непрозрачность, %"><button class="stop-remove" data-gstop-remove="${st.id}" title="Удалить точку" ${stops.length<=2?'disabled':''}>×</button></div>`).join('')}</div><div class="cp-hint">Перетаскивай точки на шкале или ручки прямо на холсте. Двойной клик по линии на холсте добавляет точку. У каждого цвета своя прозрачность.</div></div>`;
+ <div class="cp-stop-top"><strong>Точки · ${stops.length}</strong><span class="cp-stop-range">0–100%</span></div><div class="cp-stop-list">${stops.map(st=>`<div class="cp-stop-row ${st.id===current?.id?'active':''}" data-stop-row="${st.id}"><span class="stop-swatch" style="background:${hexAlpha(st.color,st.alpha)}"></span><input data-stop-position="${st.id}" type="number" min="0" max="100" step="1" value="${Math.round(st.pos)}" title="Позиция, %"><input data-stop-hex="${st.id}" value="${st.color.toUpperCase()}" aria-label="HEX точки"><input data-stop-alpha="${st.id}" type="number" min="0" max="100" value="${Math.round(st.alpha)}" title="Непрозрачность, %"><button type="button" class="stop-remove" data-gstop-remove="${st.id}" title="Удалить точку" aria-label="Удалить точку" ${stops.length<=2?'disabled':''}>${inspectorSymbol('e5cd')}</button></div>`).join('')}</div><div class="cp-hint">Перетаскивай точки на шкале или ручки прямо на холсте. Двойной клик по линии на холсте добавляет точку. У каждого цвета своя прозрачность.</div></div>`;
 }
 function gradientScreenPosition(e,stop){const g=readGradientGeometry(e);return {x:g.a.x+(g.b.x-g.a.x)*stop.pos/100,y:g.a.y+(g.b.y-g.a.y)*stop.pos/100}}
 function selectedGradientVisible(){return !!(active()&&active().fillType==='gradient'&&!$('#fillPopover').classList.contains('hidden')&&$('#fillPopover').dataset.key==='fill'&&!app.cropMode)}
@@ -8303,6 +8338,8 @@ function positionEffectColorPopover(){
  p.style.left=x+'px';p.style.top=clamp(r.top,margin,Math.max(margin,bottom-height))+'px';
 }
 const scopedInkPicker=key=>key==='_underline'||key==='_listMarker';
+let fillSurfaceModeOverride=null;
+function captureFillOwner(){return {doc:app.doc,slide:app.doc?.activeSlideIndex,selection:app.selectedIds.join('|'),groups:app.selectedGroupIds.join('|'),focusGroup:app.focusGroupId,isolated:app.groupIsolation,editing:app.editingId,session:app.wysiwyg||app.inlineSession};}
 function closeFillPopover(restoreFocus=false){const p=$('#fillPopover'),key=p.dataset.key;
  if(p.classList.contains('hidden')){if(!underlinePanel&&!listPanel)app.wysiwyg?.finishPreview();return;}
  if(scopedInkPicker(key)){
@@ -8311,15 +8348,17 @@ function closeFillPopover(restoreFocus=false){const p=$('#fillPopover'),key=p.da
   else{cancelListPreview();listColorButton.setAttribute('aria-expanded','false');}
  }else app.wysiwyg?.finishPreview();
  if(fxColorAnchor){if(p.contains(document.activeElement))document.activeElement.blur();fxColorAnchor=null;p.classList.remove('fx-color-popover');p.style.removeProperty('max-height')}
+ fillSurfaceModeOverride=null;
  p.classList.add('hidden');p.classList.remove('fill-in-panel');p.style.removeProperty('max-height');p._uiOwner=null;delete p.dataset.moved;document.body.append(p);if(restoreFocus){const opener=p._uiOpener?.isConnected?p._uiOpener:document.querySelector('[data-fill-open="'+key+'"]');opener?.focus({preventScroll:true})}app.pipetteArmed=false;$('#stageScroller').classList.remove('pipette-mode');if(app.doc&&!scopedInkPicker(key))paint()}
 function openFillPopover(key,btn){if(!scopedInkPicker(key))desktopPropertySurface.close();const p=$('#fillPopover'),oldKey=p.dataset.key;
  if(!p.classList.contains('hidden')&&oldKey===key){closeFillPopover();return}
  if(fxColorAnchor||scopedInkPicker(oldKey)||scopedInkPicker(key))closeFillPopover();
+ fillSurfaceModeOverride=null;
  fxColorAnchor=key==='_effect'&&btn.closest('#fxPopover')?{surface:fxPopoverState,button:btn}:null;
  p.classList.toggle('fx-color-popover',!!fxColorAnchor);
  p.classList.toggle('scoped-color-popover',scopedInkPicker(key));
  p.setAttribute('aria-label',key==='_underline'?'Палитра подчёркивания':key==='_listMarker'?'Палитра списка':'Настроить заливку');
- p._uiOpener=btn;p._uiOwner={doc:app.doc,slide:app.doc?.activeSlideIndex,selection:app.selectedIds.join('|')};delete p.dataset.moved;p.dataset.key=key;if(key!=='_effect')p.dataset.effectType='';p.dataset.format='HEX';p.dataset.paletteEdit='0';p.dataset.stopId=key==='fill'&&active()?.fillType==='gradient'?pickerGradientStops(active())[0].id:'';renderFillPopover();p.classList.remove('hidden');
+ p._uiOpener=btn;p._uiOwner=captureFillOwner();delete p.dataset.moved;p.dataset.key=key;if(key!=='_effect')p.dataset.effectType='';p.dataset.format='HEX';p.dataset.paletteEdit='0';p.dataset.stopId=key==='fill'&&active()?.fillType==='gradient'?pickerGradientStops(active())[0].id:'';renderFillPopover();p.classList.remove('hidden');
  refreshPickerVisual();if(scopedInkPicker(key)){if(key==='_listMarker')listColorButton.setAttribute('aria-expanded','true');repositionFillPopover();return}paint();if(fxColorAnchor){positionEffectColorPopover();return}if(positionDesktopFill())return;
  const b=btn.getBoundingClientRect();
  p.style.left=Math.max(12,b.left-375)+'px';
@@ -8363,10 +8402,10 @@ function updatePickerAlpha(alpha,final=false){if(String(alpha).trim()===''||!Num
  if(final&&currentPickerKey()==='_listMarker')cancelListPreview();
  return;}if(currentPickerKey()==='_listMarker'){
  if(!$('#fillPopover').classList.contains('hidden'))changeParagraphList(listPanel,{listMarkerOpacity:clamp(Number(alpha),0,100)},final);
- return;}if(currentPickerKey()==='_underline'){if(!$('#fillPopover').classList.contains('hidden'))changeUnderline('opacity',clamp(Number(alpha),0,100),final);return;}if(pickerRangeAlpha()){styleInlineSelection(pickerAlphaKey(),clamp(Number(alpha),0,100),final);return;}if(app.wysiwyg&&!fallbackInlineWysiwyg('Непрозрачность'))return;const e=active()||(app.selectedIds.length>1?picked()[0]:null);const val=clamp(Number(alpha),0,100);if($('#fillPopover').dataset.key==='_effect')return;if($('#fillPopover').dataset.key==='_ink'){app.inkSettings.alpha=val;inkRefreshColor();inkPersist();return}if($('#fillPopover').dataset.key==='_docBackground'){app.doc.backgroundAlpha=val;if(final)commit();else{paint();saveSoon()}return}if(!e)return;
+ return;}if(currentPickerKey()==='_underline'){if(!$('#fillPopover').classList.contains('hidden'))changeUnderline('opacity',clamp(Number(alpha),0,100),final);return;}if(pickerRangeAlpha()){styleInlineSelection(pickerAlphaKey(),clamp(Number(alpha),0,100),final);if(!final)refreshColorRowOnly();return;}if(app.wysiwyg&&!fallbackInlineWysiwyg('Непрозрачность'))return;const e=active()||(app.selectedIds.length>1?picked()[0]:null);const val=clamp(Number(alpha),0,100);if($('#fillPopover').dataset.key==='_effect')return;if($('#fillPopover').dataset.key==='_ink'){app.inkSettings.alpha=val;inkRefreshColor();inkPersist();return}if($('#fillPopover').dataset.key==='_docBackground'){app.doc.backgroundAlpha=val;if(final){commit();refreshInspector();}else{paint();saveSoon();refreshColorRowOnly();}return}if(!e)return;
  if(currentPickerKey()==='gradientStop'){getGradientStop(editPickerGradientStops(e)).alpha=val;if(final)commit();else{paint();saveSoon()}}
  else{const k=pickerAlphaKey();if(app.selectedIds.length>1){for(const p of picked())p[k]=val;if(final)commit();else{paint();saveSoon()}}else changeProperty(k,val,final)}
- if(final)refreshInspector();
+ if(final)refreshInspector();else refreshColorRowOnly();
 }
 function syncEffectColorSwatches(){
  const p=$('#fillPopover');if(p.dataset.key!=='_effect')return;
@@ -8379,7 +8418,27 @@ function syncEffectColorSwatches(){
   }
  }
 }
-function refreshColorRowOnly(){const b=$('#inspector [data-fill-open="'+$('#fillPopover').dataset.key+'"]');if(!b)return;const prev=b.querySelector('.fill-preview'),val=b.querySelector('.fill-value'),col=cpCurrentHex();if(prev)prev.style.background=col;if(val)val.textContent=col.toUpperCase();syncEffectColorSwatches()}
+function refreshColorRowOnly(){
+ const key=$('#fillPopover').dataset.key;
+ const b=$('#inspector [data-fill-open="'+key+'"]');if(!b){syncEffectColorSwatches();return;}
+ const prev=b.querySelector('.fill-preview'),val=b.querySelector('.fill-value');
+ if(currentPickerKey()==='gradientStop'){
+  const e=active();
+  if(prev&&e)prev.style.background=fillSwatchStyle(e.fill,'gradient',100);
+  if(val&&e)val.textContent=e.gradientMode==='radial'?'Радиальный':'Линейный';
+  b.querySelector('.fill-alpha')?.remove();
+  syncEffectColorSwatches();return;
+ }
+ const col=cpCurrentHex(),alpha=cpCurrentAlpha();
+ if(prev)prev.style.background=fillSwatchStyle(col,'solid',alpha);
+ if(val)val.textContent=col.toUpperCase();
+ let badge=b.querySelector('.fill-alpha');
+ if(alpha!=='mixed'&&Number.isFinite(Number(alpha))&&Number(alpha)<100){
+  if(!badge){badge=document.createElement('span');badge.className='fill-alpha';badge.title='Непрозрачность заливки';val?.after(badge);}
+  badge.textContent=Math.round(alpha)+'%';
+ }else badge?.remove();
+ syncEffectColorSwatches();
+}
 function renderPickerChannels(){
  const p=$('#fillPopover'),fmt=p.dataset.format||'HEX',vals=cpFormatValues(cpCurrentHex(),fmt),wrap=p.querySelector('#cpChannels');
  if(!wrap)return;
@@ -8437,15 +8496,23 @@ function renderFillPopover(){const p=$('#fillPopover'),key=p.dataset.key,e=activ
   : `<button type="button" data-fill-palette="${color}" aria-label="Выбрать цвет ${color}" title="${color}" style="background:${color}"></button>`;
  const labels={_underline:'Цвет подчёркивания',_listMarker:listPanel?.mode==='ordered'?'Цвет номера':'Цвет маркера',_effect:'Цвет эффекта',_ink:'Цвет кисти / карандаша',_docBackground:'Фон холста',stroke:'Обводка',fill:'Заливка',textColor:'Цвет текста'};
  const stopPicker=type==='gradient'&&key==='fill'?gradientStopsUI(e):'';
- p.classList.toggle('cp-gradient-active',type==='gradient');p.innerHTML=`<div class="popover-head"><strong>${labels[key]||'Заливка'}</strong><button data-fill-close aria-label="Закрыть">✕</button></div><div class="cp-body">
- ${key==='stroke'||key==='_docBackground'||key==='_ink'||key==='_effect'||scopedInkPicker(key)?'':`<div class="fill-tabs">${[['solid','Цвет'],['gradient','Градиент'],['image','Фото'],['none','Без заливки']].map(([k,t])=>`<button data-fill-mode="${k}" class="${k===type?'active':''}">${t}</button>`).join('')}</div>`}
+ const desktopSurface=!mobileV36Small()&&!scopedInkPicker(key)&&!fxColorAnchor;
+ const inPanel=desktopSurface&&activeDesktopFillMode()==='panel';
+ const modeTitle=inPanel?'Открыть в окне':'Открыть в правой панели';
+ const header=desktopSurface
+  ? (inPanel
+   ? `<div class="popover-head fill-surface-head"><button type="button" class="ds-icon-button" data-fill-close aria-label="Закрыть" title="Назад к свойствам">${inspectorSymbol('e5c4')}</button><strong>${labels[key]||'Заливка'}</strong><button type="button" class="ds-icon-button" data-fill-surface-mode aria-label="${modeTitle}" title="${modeTitle}">${inspectorSymbol('e89e')}</button></div>`
+   : `<div class="popover-head fill-surface-head"><span class="fill-head-title">${inspectorSymbol('e945')}<strong>${labels[key]||'Заливка'}</strong></span><span class="fill-head-actions"><button type="button" class="ds-icon-button" data-fill-surface-mode aria-label="${modeTitle}" title="${modeTitle}">${inspectorSymbol('f7e4')}</button><button type="button" class="ds-icon-button" data-fill-close aria-label="Закрыть" title="Закрыть">${inspectorSymbol('e5cd')}</button></span></div>`)
+  : `<div class="popover-head"><strong>${labels[key]||'Заливка'}</strong><button type="button" data-fill-close aria-label="Закрыть">${inspectorSymbol('e5cd')}</button></div>`;
+ p.classList.toggle('cp-gradient-active',type==='gradient');p.innerHTML=`${header}<div class="cp-body">
+ ${key==='stroke'||key==='_docBackground'||key==='_ink'||key==='_effect'||scopedInkPicker(key)?'':`<div class="fill-tabs">${[['solid','Цвет'],['gradient','Градиент'],['image','Фото'],['none','Нет']].map(([k,t])=>`<button type="button" data-fill-mode="${k}" class="${k===type?'active':''}">${t}</button>`).join('')}</div>`}
  ${stopPicker}
- ${type==='image'?`<div class="picker-box">${e&&e.fillType==='image'?imageModeControls(e):''}<button data-fill-image class="btn btn-primary">${uiIcon('image')} ${e?.imageSrc?'Заменить фото':'Выбрать фото'}</button></div><p class="cp-picker-help">Заменённое изображение автоматически вписывается целиком (Fit). Ручная кадрировка не удаляет исходное фото.</p>`:type==='none'?`<p class="cp-picker-help">Заливка отключена. Обводка остаётся видимой.</p>`:
+ ${type==='image'?`<div class="picker-box">${e&&e.fillType==='image'?imageModeControls(e):''}<button type="button" data-fill-image class="btn btn-primary">${inspectorSymbol('e43e')} ${e?.imageSrc?'Заменить фото':'Выбрать фото'}</button></div><p class="cp-picker-help">Заменённое изображение автоматически вписывается целиком (Fit). Ручная кадрировка не удаляет исходное фото.</p>`:type==='none'?`<p class="cp-picker-help">Заливка отключена. Обводка остаётся видимой.</p>`:
  `<div id="cpSquare" class="cp-square" role="slider" aria-label="Насыщенность и яркость" tabindex="0"><span id="cpPoint" class="cp-point"></span></div>
- <div class="cp-slider-row">${scopedInkPicker(key)?'':`<button class="cp-eyedropper" title="Пипетка: взять цвет с холста" data-cp-eyedrop>${uiIcon('pipette')}</button>`}<div class="cp-sliders"><input id="cpHue" class="cp-hue" type="range" min="0" max="360" step="1" aria-label="Цветовой тон"><input id="cpAlpha" class="cp-alpha" type="range" min="0" max="100" step="1" aria-label="Непрозрачность"></div></div>
- <div class="cp-channels"><select id="cpFormat" aria-label="Цветовая модель">${['HEX','RGB','CSS','HSL','HSB'].map(v=>`<option ${v===p.dataset.format?'selected':''}>${v}</option>`).join('')}</select><div id="cpChannels" class="cp-channel-values"></div><label class="cp-opacity"><input id="cpAlphaInput" type="number" min="0" max="100" aria-label="Прозрачность в процентах">%</label></div>
+ <div class="cp-slider-row">${scopedInkPicker(key)?'':`<button type="button" class="cp-eyedropper" title="Пипетка: взять цвет с холста" aria-label="Пипетка" data-cp-eyedrop>${inspectorSymbol('e3b8')}</button>`}<div class="cp-sliders"><input id="cpHue" class="cp-hue" type="range" min="0" max="360" step="1" aria-label="Цветовой тон"><input id="cpAlpha" class="cp-alpha" type="range" min="0" max="100" step="1" aria-label="Непрозрачность"></div></div>
+ <div class="cp-channels"><select id="cpFormat" aria-label="Цветовая модель">${['HEX','RGB','CSS','HSL','HSB'].map(v=>`<option ${v===p.dataset.format?'selected':''}>${v}</option>`).join('')}</select><div id="cpChannels" class="cp-channel-values"></div><label class="cp-opacity"><input id="cpAlphaInput" type="number" min="0" max="100" aria-label="Прозрачность в процентах"><span class="cp-opacity-unit" aria-hidden="true">%</span></label></div>
  `}
- </div><div class="cp-palette"><div class="cp-palette-head"><span>Цвета проекта</span>${scopedInkPicker(key)?'':`<div class="cp-palette-actions"><button type="button" data-cp-manage class="cp-plus cp-manage ${managing?'active':''}" aria-label="${managing?'Завершить редактирование цветов':'Редактировать сохранённые цвета'}" aria-pressed="${managing}" title="${managing?'Готово':'Редактировать сохранённые цвета'}">${managing?'✓':uiIcon('edit')}</button><button type="button" data-cp-add class="cp-plus" title="Сохранить свой цвет" aria-label="Сохранить цвет в палитру">+</button></div>`}</div>${scopedInkPicker(key)?'':`<div class="cp-add-row"><input data-cp-savehex aria-label="HEX для добавления в палитру" value="${cpCurrentHex().toUpperCase()}"><span>HEX</span></div>`}
+ </div><div class="cp-palette"><div class="cp-palette-head"><span>Цвета проекта</span>${scopedInkPicker(key)?'':`<div class="cp-palette-actions"><button type="button" data-cp-manage class="cp-plus cp-manage ${managing?'active':''}" aria-label="${managing?'Завершить редактирование цветов':'Редактировать сохранённые цвета'}" aria-pressed="${managing}" title="${managing?'Готово':'Редактировать сохранённые цвета'}">${managing?inspectorSymbol('e668'):inspectorSymbol('f097')}</button><button type="button" data-cp-add class="cp-plus" title="Сохранить свой цвет" aria-label="Сохранить цвет в палитру">${inspectorSymbol('e145')}</button></div>`}</div>${scopedInkPicker(key)?'':`<div class="cp-add-row"><input data-cp-savehex aria-label="HEX для добавления в палитру" value="${cpCurrentHex().toUpperCase()}"><span>HEX</span></div>`}
  <div class="cp-palette-caption">Сохранённые цвета</div><div class="cp-palette-grid cp-palette-saved">${savedColors.map(c=>paletteSwatch(c,true)).join('')||'<span class="cp-palette-empty">Пока нет сохранённых цветов</span>'}</div>
  ${usedColors.length?`<div class="cp-palette-caption cp-palette-used-caption">Цвета на карточке</div><div class="cp-palette-grid cp-palette-used">${usedColors.map(c=>paletteSwatch(c,false)).join('')}</div>`:''}</div>`;
  refreshPickerVisual();requestAnimationFrame(repositionFillPopover);
@@ -8584,7 +8651,15 @@ $('#fillPopover').addEventListener('keydown',ev=>{
 });
 
 $('#fillPopover').addEventListener('click',async ev=>{
- const p=$('#fillPopover'),b=ev.target.closest('[data-fill-mode],[data-fill-close],[data-fill-image],[data-cp-eyedrop],[data-fill-palette],[data-cp-add],[data-cp-manage],[data-cp-remove]');if(!b)return;
+ const p=$('#fillPopover'),b=ev.target.closest('[data-fill-surface-mode],[data-fill-mode],[data-fill-close],[data-fill-image],[data-cp-eyedrop],[data-fill-palette],[data-cp-add],[data-cp-manage],[data-cp-remove]');if(!b)return;
+ if(b.hasAttribute('data-fill-surface-mode')){
+  if(mobileV36Small()||scopedInkPicker(p.dataset.key)||fxColorAnchor)return;
+  fillSurfaceModeOverride=activeDesktopFillMode()==='panel'?'float':'panel';
+  delete p.dataset.moved;
+  renderFillPopover();positionDesktopFill();
+  p.querySelector('[data-fill-surface-mode]')?.focus({preventScroll:true});
+  return;
+ }
  if(b.hasAttribute('data-fill-close')){const key=p.dataset.key;closeFillPopover(true);if(key==='_underline')underlinePanelNode.querySelector('[data-underline-color]').focus({preventScroll:true});else if(key==='_listMarker')listColorButton.focus({preventScroll:true});else resumeInlineTextFromButton();return}
  if(b.hasAttribute('data-fill-mode')){setFillMode(b.dataset.fillMode);return}
  if(b.hasAttribute('data-cp-manage')){p.dataset.paletteEdit=p.dataset.paletteEdit==='1'?'0':'1';renderFillPopover();return}
@@ -12771,7 +12846,14 @@ window.addEventListener('resize',()=>{for(const [surface,trigger] of railSurface
 
 
 function desktopFillMode(){try{return localStorage.getItem('kartochnaya-ui-fill-mode-v1')==='panel'?'panel':'float'}catch{return 'float'}}
-function desktopFillOwnerValid(){const owner=$('#fillPopover')._uiOwner;return !owner||owner.doc===app.doc&&owner.slide===app.doc?.activeSlideIndex&&owner.selection===app.selectedIds.join('|')}
+function activeDesktopFillMode(){return fillSurfaceModeOverride||desktopFillMode()}
+function desktopFillOwnerValid(){
+ const owner=$('#fillPopover')._uiOwner;
+ if(!owner)return true;
+ return owner.doc===app.doc&&owner.slide===app.doc?.activeSlideIndex&&owner.selection===app.selectedIds.join('|')&&
+  owner.groups===app.selectedGroupIds.join('|')&&owner.focusGroup===app.focusGroupId&&
+  owner.isolated===app.groupIsolation&&owner.editing===app.editingId&&owner.session===(app.wysiwyg||app.inlineSession);
+}
 function rectOverlapArea(a,b){
  return Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*
   Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));
@@ -12832,7 +12914,7 @@ function positionDesktopFill(){
  const p=$('#fillPopover');
  if(mobileV36Small()||p.classList.contains('hidden')||scopedInkPicker(p.dataset.key)||fxColorAnchor)return false;
  if(!desktopFillOwnerValid()){closeFillPopover();return true}
- const panel=desktopFillMode()==='panel';p.classList.toggle('fill-in-panel',panel);
+ const panel=activeDesktopFillMode()==='panel';p.classList.toggle('fill-in-panel',panel);
  if(panel){if(p.parentElement!==$('#rightPanel'))$('#rightPanel').append(p);p.style.left='0px';p.style.top='0px';p.style.maxHeight='100%';return true}
  if(p.parentElement!==document.body)document.body.append(p);
  if(p.dataset.moving)return true;
@@ -12867,7 +12949,7 @@ for(const type of ['pointerdown','input','change','click'])$('#fillPopover').add
 window.addEventListener('resize',positionDesktopFill);
 let gradientPickerPlacementFrame=0;
 function scheduleGradientPickerPlacement(){
- if(gradientPickerPlacementFrame||!selectedGradientVisible()||mobileV36Small()||desktopFillMode()==='panel')return;
+ if(gradientPickerPlacementFrame||!selectedGradientVisible()||mobileV36Small()||activeDesktopFillMode()==='panel')return;
  gradientPickerPlacementFrame=requestAnimationFrame(()=>{
   gradientPickerPlacementFrame=0;
   if(selectedGradientVisible())positionDesktopFill();

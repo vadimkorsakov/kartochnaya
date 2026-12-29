@@ -1407,7 +1407,7 @@ function textAlignmentPressed(action){
 function syncTextAlignmentButtons(){
  document.querySelectorAll('[data-align-scope="text"] [data-align]').forEach(b=>b.setAttribute('aria-pressed',String(textAlignmentPressed(b.dataset.align))));
 }
-const alignBar=(which='all')=>`<div class="alignbar" data-align-scope="${which}">${[['left','alignLeft','По левому краю'],['hcenter','alignCenter','По центру горизонтали'],['right','alignRight','По правому краю'],...(which==='text'?[['justify','alignJustify','По ширине']]:[]),['top','alignTop','По верхнему краю'],['vcenter','alignMiddle','По центру вертикали'],['bottom','alignBottom','По нижнему краю']].filter((a,i)=>which==='all'||(which==='text'?true:i<3)).map(([key,icon,title],i)=>`<button type="button" class="align-icon" data-align="${key}" title="${title}" aria-label="${title}"${which==='text'?` aria-pressed="${textAlignmentPressed(key)}"`:''}>${uiIcon(icon)}</button>`).join('')}</div>`;
+const alignBar=(which='all',renderIcon=uiIcon)=>`<div class="alignbar" data-align-scope="${which}">${[['left','alignLeft','По левому краю'],['hcenter','alignCenter','По центру горизонтали'],['right','alignRight','По правому краю'],...(which==='text'?[['justify','alignJustify','По ширине']]:[]),['top','alignTop','По верхнему краю'],['vcenter','alignMiddle','По центру вертикали'],['bottom','alignBottom','По нижнему краю']].filter((a,i)=>which==='all'||(which==='text'?true:i<3)).map(([key,icon,title],i)=>`<button type="button" class="align-icon" data-align="${key}" title="${title}" aria-label="${title}"${which==='text'?` aria-pressed="${textAlignmentPressed(key)}"`:''}>${renderIcon(icon,key)}</button>`).join('')}</div>`;
 const fillRow=(label,key,value,kind='solid')=>`<button type="button" class="fill-row" data-fill-open="${key}"><span class="fill-preview" style="background:${kind==='gradient'?`linear-gradient(90deg,${html(active()?.fill||'#888')},${html(active()?.fill2||'#ccc')})`:kind==='image'?'repeating-conic-gradient(#999 0 25%,#555 0 50%) 0 / 12px 12px':kind==='none'?'linear-gradient(135deg,transparent 45%,#ed5a70 46%,#ed5a70 54%,transparent 55%)':html(value||'#ffffff')}"></span><span class="fill-label">${label}</span><span class="fill-value">${kind==='image'?'Изображение':kind==='gradient'?(active()?.gradientMode==='radial'?'Радиальный':'Линейный'):kind==='none'?'Без заливки':String(value||'#ffffff').toUpperCase()}</span>${uiIcon('settings')}</button>`;
 function imageModeControls(e){
  return `<div class="image-fit-modes"><label>Размещение фото<select data-key="imageFit" aria-label="Режим заполнения изображения"><option value="fill" ${(!e.imageFit||e.imageFit==='fill')?'selected':''}>Fill · Заполнить</option><option value="fit" ${e.imageFit==='fit'?'selected':''}>Fit · Целиком</option><option value="crop" ${e.imageFit==='crop'?'selected':''}>Crop · Вручную</option></select></label><div class="action-row"><button type="button" class="linebtn" data-action="toggleCrop">${uiIcon('crop')} Кадрировать</button><button type="button" class="linebtn" data-action="image">${uiIcon('image')} Заменить</button></div><div class="ins-caption">Fit показывает фото целиком без обрезки. Fill заполняет рамку. Crop позволяет двигать, менять размер и поворачивать изображение внутри рамки.</div></div>`;
@@ -1472,13 +1472,13 @@ function desktopGeometrySection(es){
  const selection=es.length>1||!!isOneGroup(),v=desktopGeometryValues(es),locked=desktopGeometryLocked(es);
  const num=(key,code,label,min,max)=>desktopGeometryNumber(key,code,label,v[key],min,max,selection);
  const alignCodes={left:'e00d',hcenter:'e00f',right:'e010',top:'e00c',vcenter:'e011',bottom:'e015'};
- const align=alignBar().replace(/<svg[\s\S]*?<\/svg>/g,(svg,offset,whole)=>{const key=[...whole.slice(0,offset).matchAll(/data-align="([^"]+)"/g)].at(-1)?.[1];return inspectorSymbol(alignCodes[key]||'e00f')});
+ const align=alignBar('all',(_icon,key)=>inspectorSymbol(alignCodes[key]));
  return propertySection('Положение',`<div class="compact-grid ins-geometry-grid">${num('x','e014','Положение X')}${num('y','e076','Положение Y')}${num('w','f730',selection?'Ширина выделения · пропорционально':'Ширина',1)}${num('h','ea16',selection?'Высота выделения · пропорционально':'Высота',1)}${isOneGroup()?'':num('rotation','e41a','Поворот, °')}${num('opacity','e91c','Непрозрачность слоя, %',0,100)}</div>${align}<details class="ins-transform-tools" ${desktopTransformExpanded?'open':''}><summary>Преобразование</summary><div class="ins-transform-row">${inspectorCommand('flipH','e3e8','Отразить по горизонтали',locked?'disabled':'')}${inspectorCommand('flipV','e3e8','Отразить по вертикали',locked?'disabled':'')}<span class="ins-transform-divider"></span>${[['left','e5c4','влево'],['up','e5d8','вверх'],['down','e5db','вниз'],['right','e5c8','вправо']].map(([key,code,label])=>inspectorCommand('nudge-'+key,code,'Сдвинуть '+label+' · 1 px, Shift — 10 px',locked?'disabled':'')).join('')}</div>${selection?'<p class="ins-caption">Размеры выделения связаны. Пропорции и расположение слоёв сохраняются.</p>':''}</details>`);
 }
-function syncDesktopGeometryFields(elements=picked()){
+function syncDesktopGeometryFields(elements=picked(),force=false){
  const values=desktopGeometryValues(elements);
  for(const field of $('#inspector').querySelectorAll('[data-ins-geometry]')){
-  if(document.activeElement===field)continue;
+  if(!force&&document.activeElement===field)continue;
   const value=values[field.dataset.key];field.value=value===null?'':String(fmt(value??0));
  }
 }
@@ -1490,16 +1490,18 @@ function cancelDesktopGeometryPreview(){
 }
 function changeDesktopSelectionGeometry(field,final){
  if(field.dataset.geometryCanceled){delete field.dataset.geometryCanceled;return}
+ if(field.value.trim()===''){if(final)cancelDesktopGeometryPreview();return}
  const previous=app.desktopGeometryPreview;
  if(previous&&(previous.doc!==app.doc||previous.selection!==app.selectedIds)){cancelDesktopGeometryPreview();return}
  const originals=previous?.originals||picked().map(e=>clone(e));
  const projected=desktopSelectionProjection(field.dataset.key,field.value,originals);if(!projected)return;
  if(!final){app.desktopGeometryPreview={doc:app.doc,selection:app.selectedIds,originals,elements:projected,field,initial:previous?.initial??(desktopGeometryValues(originals)[field.dataset.key]??'')};paint();return}
  app.desktopGeometryPreview=null;
- for(const layer of projected){const target=app.doc.elements.find(e=>e.id===layer.id);if(target){Object.assign(target,layer);if(['w','h'].includes(field.dataset.key))autoFitTextFont(target,{preserveSizeBase:true})}}
- commit();syncDesktopGeometryFields();
+ for(const layer of projected){const target=app.doc.elements.find(e=>e.id===layer.id);if(target){const keys=['w','h'].includes(field.dataset.key)?['x','y','w','h']:[field.dataset.key];for(const key of keys)target[key]=layer[key];if(['w','h'].includes(field.dataset.key))autoFitTextFont(target,{preserveSizeBase:true})}}
+ commit();syncDesktopGeometryFields(picked(),true);
 }
 $('#inspector').addEventListener('keydown',ev=>{
+ if(ev.target.matches('textarea.ins-object-name')&&ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();ev.stopPropagation();ev.target.blur();canvas.focus({preventScroll:true});return}
  if(ev.key!=='Escape'||!ev.target.matches('[data-selection-geometry]')||!app.desktopGeometryPreview)return;
  ev.preventDefault();ev.stopImmediatePropagation();cancelDesktopGeometryPreview();ev.target.blur();syncDesktopGeometryFields();canvas.focus({preventScroll:true});
 },true);
@@ -1508,26 +1510,35 @@ window.addEventListener('blur',cancelDesktopGeometryPreview);
 function finishDesktopInspector(root,es,e,d){
  if(mobileV36Small())return;
  const group=isOneGroup()?groupInfo(app.selectedGroupIds?.[0]||es[0]?.groupId):null;
- const types={text:['Текст','e264'],image:['Фотография','e3f4'],raster:['Растр','e3ae'],path:['Векторный контур','e155'],vector:['Фигура','eb54'],rect:['Прямоугольник','eb54'],ellipse:['Эллипс','eb54']};
- const [type,code]=group?['Группа','e2c7']:es.length>1?['Множественное выделение','e53b']:types[e?.type]||['Холст','e25e'];
+ const types={text:['Текст','e264'],image:['Фотография','e3f4'],raster:['Растр','e3ae'],path:['Векторный контур','e155'],vector:['Фигура','eb54'],rect:['Прямоугольник','eb54'],circle:['Эллипс','ef4a']};
+ const [type,code]=group?['Группа','e2c7']:es.length>1?['Множественное выделение','e53b']:types[e?.type]||[e?'Фигура':'Холст','e25e'];
  root.dataset.inspectorKind=group?'group':es.length>1?'multiple':e?.type||'document';
  const title=root.querySelector('.ins-object-title');
  if(title){
-  const name=group?`<input class="ins-object-name" data-ins-group-name="${html(group.id)}" aria-label="Имя группы" title="${html(group.name)}" value="${html(group.name)}" ${groupEffectiveLocked(group)?'disabled':''}>`:e?`<input class="ins-object-name" data-key="name" aria-label="Имя слоя" title="${html(e.name)}" value="${html(e.name)}">`:`<strong class="ins-selection-name">${html(group?.name|| (es.length>1?`Выбрано ${es.length} слоя`:'Холст'))}</strong>`;
+  const name=group?`<input class="ins-object-name" data-ins-group-name="${html(group.id)}" aria-label="Имя группы" title="${html(group.name)}" value="${html(group.name)}" ${groupEffectiveLocked(group)?'disabled':''}>`:e?`<textarea class="ins-object-name" data-key="name" aria-label="Имя слоя" title="${html(e.name)}" rows="1">${html(e.name)}</textarea>`:`<strong class="ins-selection-name">${html(group?.name|| (es.length>1?`Выбрано ${es.length} слоя`:'Холст'))}</strong>`;
   title.innerHTML=`<span class="ins-type" title="${type}" role="img" aria-label="${type}">${inspectorSymbol(code)}</span>${name}${e?.type==='text'?inspectorCommand('edit','f097','Редактировать текст',isLayerLocked(e)?'disabled':''):''}${es.length?inspectorCommand('actions','e5d3','Действия с выделением','aria-haspopup="menu"'):''}`;
  }
  if(!es.length){
-  root.innerHTML=propertySection('Холст',`<div class="compact-grid">${compactNum('W','_docWidth',d.width,{min:100,max:5000})}${compactNum('H','_docHeight',d.height,{min:100,max:5000})}</div>${fillRow('Фон холста','_docBackground',d.background)}<button type="button" class="ins-view-action" data-ins-command="series">${inspectorSymbol('e8eb')}Холсты серии</button>`)+propertySection('Вид',`<button type="button" class="ins-view-action" data-ins-command="rulers" aria-pressed="${!!app.showRulers}">${inspectorSymbol('ea49')}Линейки</button><button type="button" class="ins-view-action" data-ins-command="fit">${inspectorSymbol('f1ce')}Вписать холст</button>`)+propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label>`)+(app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):'')+cardReleaseSection(d);
+  root.innerHTML=propertySection('Холст',`<div class="compact-grid">${desktopGeometryNumber('_docWidth','f730','Ширина холста',d.width,100,5000)}${desktopGeometryNumber('_docHeight','ea16','Высота холста',d.height,100,5000)}</div>${fillRow('Фон холста','_docBackground',d.background)}<button type="button" class="ins-view-action" data-ins-command="series">${inspectorSymbol('e8eb')}Холсты серии</button>`)+propertySection('Вид',`<button type="button" class="ins-view-action" data-ins-command="rulers" aria-pressed="${!!app.showRulers}">${inspectorSymbol('ea49')}Линейки</button><button type="button" class="ins-view-action" data-ins-command="fit">${inspectorSymbol('f1ce')}Вписать холст</button>`)+propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label>`)+(app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):'')+cardReleaseSection(d);
  }
  if(es.length){
   const old=[...root.children].find(section=>section.querySelector('[data-ins-section="Положение и размеры"],[data-ins-section="Выравнивание"]'));
   if(old){old.insertAdjacentHTML('beforebegin',desktopGeometrySection(es));old.remove()}
+  const geometry=root.querySelector('[data-ins-section="Положение"]')?.closest('.ins-section');
+  const tools=geometry?.querySelector('.ins-transform-tools');
+  if(tools){
+   geometry.classList.add('ins-geometry-section');geometry.append(tools);
+   const summary=tools.querySelector('summary');summary.innerHTML=inspectorSymbol('e429');summary.title='Преобразование';summary.setAttribute('aria-label','Преобразование');
+  }
   const opacity=root.querySelector('[data-ins-section="Внешний вид"]')?.parentElement.querySelector('[data-key="opacity"]');
   opacity?.closest('label')?.remove();
   if(e&&(e.type==='rect'||e.type==='image'||e.vectorRoundable)){
    const geometry=root.querySelector('[data-ins-section="Положение"]').closest('.ins-section');
    geometry.insertAdjacentHTML('afterend',propertySection('Фигура',desktopGeometryNumber('corner','e920','Радиус',e.corner||0,0)));
   }
+  const figure=root.querySelector('[data-ins-section="Фигура"]')?.closest('.ins-section');
+  const library=root.querySelector('[data-ins-section="Библиотека фигур"]')?.closest('.ins-section');
+  if(figure&&library){figure.querySelector('.ins-section-body').append(...library.querySelector('.ins-section-body').children);library.remove()}
   if(desktopGeometryLocked(es))root.querySelectorAll('[data-ins-geometry],[data-align-scope=all] button').forEach(control=>control.disabled=true);
  }
  if(e?.layerMaskSrc)root.insertAdjacentHTML('beforeend',propertySection('Маска',`<button type="button" class="linebtn wide" data-ins-command="mask">${inspectorSymbol('e3be')} Редактировать маску</button>`));
@@ -1551,7 +1562,7 @@ $('#inspector').addEventListener('click',ev=>{
  if(command==='edit')openInlineText();
  if(command==='rulers'){toggleRulers();button.setAttribute('aria-pressed',String(app.showRulers))}
  if(command==='fit')fitCanvas();
- if(command==='series')$('#seriesSidebarAdd').focus();
+ if(command==='series'){$('#seriesSidebar').scrollIntoView({block:'nearest'});$('#seriesSidebarAdd').focus()}
  if(command==='mask'&&active())addLayerMask(active().id);
  if(command==='unlock'&&active()&&!groupEffectiveLocked(groupInfo(active().groupId))){active().locked=false;commit();refreshLayers();refreshInspector()}
 });

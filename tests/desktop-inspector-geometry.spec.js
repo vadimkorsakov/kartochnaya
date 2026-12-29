@@ -21,6 +21,7 @@ test('UI-2.1 paired fields keep numeric editing, steppers, transforms, history, 
 });
 test('UI-2.1 mixed selection preview cancels without a write, commits one history step and syncs during drag',async({page})=>{
  await scene(page);await expect(field(page,'opacity')).toHaveValue('');await expect(field(page,'opacity')).toHaveAttribute('placeholder','Разные');const before=(await exportedDocument(page)).elements;
+ await field(page,'opacity').focus();await field(page,'opacity').press('Tab');expect((await exportedDocument(page)).elements).toEqual(before);
  await field(page,'opacity').fill('64');expect((await exportedDocument(page)).elements).toEqual(before);await field(page,'opacity').press('Escape');expect((await exportedDocument(page)).elements).toEqual(before);await expect(field(page,'opacity')).toHaveValue('');
  await field(page,'x').fill('95');await field(page,'x').press('Enter');const after=(await exportedDocument(page)).elements;expect(after[0].x-before[0].x).toBe(35);expect(after[1].x-before[1].x).toBe(35);await page.locator('#undoBtn').click();expect((await exportedDocument(page)).elements).toEqual(before);await page.locator('#redoBtn').click();
  await scrub(page,field(page,'y'),40,true);expect((await exportedDocument(page)).elements).toEqual(after);
@@ -34,4 +35,7 @@ test('UI-2.1 group proportional sizing preserves ratios and name; inherited lock
 });
 test('UI-2.1 selection containing a locked member disables geometry without changing alignment scope',async({page})=>{
  await scene(page,{locked:true});await expect(field(page,'w')).toBeDisabled();await expect(page.locator('#inspector [data-align-scope=all] button')).toHaveCount(6);for(const b of await page.locator('#inspector [data-align-scope=all] button').all())await expect(b).toBeDisabled();
+});
+test('UI-2.1 minimum group size keeps each frame valid and reports the applied bound',async({page})=>{
+ await scene(page,{group:true});await field(page,'w').fill('1');await field(page,'w').press('Enter');const es=(await exportedDocument(page)).elements;for(const e of es){expect(e.w).toBeGreaterThanOrEqual(1);expect(e.h).toBeGreaterThanOrEqual(1)}const actual=Math.max(...es.map(e=>e.x+e.w))-Math.min(...es.map(e=>e.x));expect(Number(await field(page,'w').inputValue())).toBeCloseTo(actual,2);
 });

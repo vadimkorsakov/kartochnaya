@@ -508,17 +508,19 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 /* UI-2.1 — desktop inspector, within the accepted UI-1 token system. */
 @media (not ((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape)))))) {
  #rightPanel>.panel-head{display:none}
- #inspector{min-height:0;scrollbar-gutter:stable}
+ #inspector{min-height:0;scrollbar-gutter:auto}
  #inspector .ins-object-title{min-height:52px;gap:8px;font-weight:650}
  #inspector .ins-type{display:flex;flex:none;color:var(--d4-ink)}
- #inspector .ins-object-name{min-width:0;flex:1;font-weight:650!important;border-color:transparent!important;background:transparent!important}
+ #inspector .ins-object-name{min-width:0;flex:1;font-weight:650!important;border-color:transparent!important;background:transparent!important;field-sizing:content;resize:none;min-height:32px;max-height:88px;height:auto;line-height:20px;overflow-y:auto;overflow-wrap:anywhere;padding-block:5px!important}
  #inspector .ins-selection-name{min-width:0;flex:1;overflow-wrap:anywhere;font-weight:650}
  #inspector .ins-command{display:inline-flex;flex:none;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:var(--d4-r-sm);background:transparent;color:var(--d4-ink)}
+ #inspector .ins-geometry-field .k-num-steps{opacity:0;transition:opacity 120ms}
+ #inspector .ins-geometry-field:is(:hover,:focus-within) .k-num-steps{opacity:1}
  #inspector .ins-command .ds-symbol{width:20px;height:20px;font-size:19px;line-height:20px;text-align:center}
  #inspector :is(.ins-command,.ins-view-action):hover{background:var(--d4-hover)}
  #inspector :is(.ins-command,.ins-view-action):focus-visible{outline:2px solid var(--d4-accent);outline-offset:-2px}
  #inspector button:disabled{opacity:.45;cursor:default}
- #inspector .ins-section-head{font-weight:600}
+ #inspector .ins-section-head{height:49px;font-weight:600}
  #inspector .ins-section-head strong{font-weight:600;overflow-wrap:anywhere}
  #inspector .ins-section-collapsed{padding-bottom:0}
  #inspector .ins-section-body{gap:8px}
@@ -535,7 +537,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #inspector .ins-geometry-field{height:32px;gap:6px;min-width:0;padding:0 8px;overflow:visible}
  #inspector .ins-geometry-field>.ds-symbol{flex:none;width:18px;font-size:18px;line-height:20px;text-align:center;color:var(--d4-ink-2)}
  #inspector .ins-geometry-field>.k-num-wrap{min-width:0;flex:1}
- #inspector .ins-geometry-field input{width:100%;height:30px;padding:0 26px 0 0!important;border:0!important;background:transparent!important;box-shadow:none!important;font-variant-numeric:tabular-nums}
+ #inspector .ins-geometry-field input{width:100%;height:30px;padding:0 30px 0 0!important;border:0!important;background:transparent!important;box-shadow:none!important;font-variant-numeric:tabular-nums}
  #inspector .ins-geometry-field:focus-within{outline:2px solid var(--d4-accent);outline-offset:-2px}
  #inspector .ins-geometry-field:has(input:disabled){opacity:.5}
  #inspector .ins-geometry-field:has(input:placeholder-shown){color:var(--d4-ink-2)}
@@ -544,10 +546,19 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #inspector .alignbar[data-align-scope=all] .align-icon{height:32px;padding:0;display:flex;align-items:center;justify-content:center}
  #inspector .alignbar[data-align-scope=all] .ds-symbol{width:20px;height:20px;font-size:19px;line-height:20px;text-align:center}
  #inspector .ins-transform-tools{font-size:12px;color:var(--d4-ink-2)}
- #inspector .ins-transform-tools>summary{cursor:pointer;min-height:24px;align-content:center;border-radius:4px}
+ #inspector .ins-geometry-section{position:relative}
+ #inspector .ins-geometry-section>.ins-section-head{padding-right:40px}
+ #inspector .ins-geometry-section .ins-section-arrow{margin-left:8px;margin-right:auto}
+ #inspector .ins-transform-tools>summary{position:absolute;right:12px;top:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;width:32px;height:32px;border-radius:8px;color:var(--d4-ink)}
+ #inspector .ins-transform-tools>summary::marker{content:""}
+ #inspector .ins-transform-tools>summary::-webkit-details-marker{display:none}
+ #inspector .ins-transform-tools>summary:hover{background:var(--d4-hover)}
+ #inspector .ins-transform-tools[open]>summary{background:var(--d4-accent-soft);color:var(--d4-accent-ink)}
+ #inspector .ins-section-collapsed>.ins-transform-tools{display:none}
  #inspector .ins-transform-tools>summary:focus-visible{outline:2px solid var(--d4-accent);outline-offset:2px}
- #inspector .ins-transform-row{display:flex;align-items:center;gap:4px;padding-top:4px}
+ #inspector .ins-transform-row{display:flex;align-items:center;gap:4px;padding-top:8px}
  #inspector .ins-transform-row .ins-command{flex:1;min-width:0;width:auto}
  #inspector [data-ins-command=flipV]>.ds-symbol{transform:rotate(90deg)}
+ #inspector .fill-row{min-height:32px;gap:8px;padding:4px 8px}
  #inspector .ins-transform-divider{height:20px;border-left:1px solid var(--d4-border);margin-inline:2px}
 }

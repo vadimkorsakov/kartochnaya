@@ -79,7 +79,7 @@ async function embedRoboto(css, directory) {
 
 async function embedDesignSystem(css, directory) {
   let content = css.toString('utf8');
-  const fonts = [['MANROPE_CYRILLIC', 'manrope-cyrillic.woff2'],['MANROPE_LATIN', 'manrope-latin.woff2'],['SYMBOLS', 'symbols.woff2']];
+  const fonts = [['GOOGLE_SANS', 'google-sans-v14.000.woff2'],['SYMBOLS', 'symbols.woff2']];
   for (const [marker, name] of fonts) {
     const token = '__KARTOCHNAYA_FONT_' + marker + '__';
     if (content.split(token).length !== 2) throw Error('Missing or repeated font marker: ' + token);
@@ -88,10 +88,12 @@ async function embedDesignSystem(css, directory) {
     content = content.replace(token, 'data:font/woff2;base64,' + bytes.toString('base64'));
   }
   const glyphs = await readFile(resolve(directory, 'assets/design-system/symbols.codepoints'), 'utf8');
-  for (const [name, code] of [['add','e145'],['remove','e15b'],['fit_screen','ea10'],['image','e3f4'],['ios_share','e6b8'],['code','e86f'],['archive','e149'],['light_mode','e518'],['dark_mode','e51c'],['check','e668'],['settings','e8b8']]) {
+  for (const [name, code] of [['add','e145'],['remove','e15b'],['fit_screen','ea10'],['image','e3f4'],['ios_share','e6b8'],['code','e86f'],['archive','e149'],['light_mode','e518'],['dark_mode','e51c'],['check','e668'],['settings','e8b8'],
+    ['format_size','e245'],['format_line_spacing','e240'],['format_letter_spacing','f773'],['format_italic','e23f'],
+    ['format_align_justify','e235'],['tune','e429'],['dock_to_right','f7e4'],['open_in_new','e89e'],['fit_page','f77a']]) {
     if (!glyphs.split(/\r?\n/).includes(name + ' ' + code)) throw Error('Unexpected Material Symbols codepoint: ' + name);
   }
-  const licenses = await Promise.all(['Manrope-OFL.txt', 'Symbols-Apache-2.0.txt'].map(name => readFile(resolve(directory, 'assets/design-system', name), 'utf8')));
+  const licenses = await Promise.all(['GoogleSans-OFL.txt', 'Symbols-Apache-2.0.txt'].map(name => readFile(resolve(directory, 'assets/design-system', name), 'utf8')));
   return Buffer.from('/*\n' + licenses.join('\n').replaceAll('*/', '* /') + '\n*/\n' + content);
 }
 

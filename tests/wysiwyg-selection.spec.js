@@ -33,6 +33,8 @@ for(const textAlign of ['left','center','right','justify'])for(const rich of [fa
   }).filter(r=>r.w>0);
  });
  expect(rects.length).toBeGreaterThanOrEqual(2);
+ await page.locator('#desktopPropertySurface [data-property-back]').click();
+ await page.locator(host).focus();
  const png=PNG.sync.read(await page.locator(host).screenshot());
  for(const r of rects){let dark=0,total=0;for(let y=Math.max(0,Math.floor(r.y));y<Math.min(png.height,Math.ceil(r.y+r.h));y++)for(let x=Math.ceil(r.x+1);x<Math.min(png.width,Math.floor(r.x+r.w-1));x++){const i=(y*png.width+x)*4;if(png.data[i]>png.data[i+2]&&png.data[i]<215&&png.data[i+1]<175&&png.data[i+2]<200)dark++;total++}expect(dark/total).toBeGreaterThan(.25)}
  // Extend the native range by words, then refine the final boundary by character.

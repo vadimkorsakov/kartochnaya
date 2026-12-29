@@ -70,6 +70,15 @@
         </details>
         <button type="button" class="linebtn ds-button" id="documentNativeExportBtn" title="Нативный исходник КАРТОЧНОЙ">Скачать .kartodoc</button>
         <div id="inspectorContent"></div>
+        <section id="desktopPropertySurface" class="property-surface" role="dialog" aria-labelledby="desktopPropertyTitle" hidden>
+          <header class="property-surface-head" data-property-navigation>
+            <button type="button" class="ds-icon-button" data-property-back aria-label="Назад к свойствам" title="Назад к свойствам"><span class="ds-symbol" aria-hidden="true">&#xe5c4;</span></button>
+            <strong id="desktopPropertyTitle">Типографика</strong>
+            <button type="button" class="ds-icon-button" data-property-mode aria-label="Открыть в правой панели"><span class="ds-symbol" aria-hidden="true">&#xf7e4;</span></button>
+          </header>
+          <div class="property-surface-body"></div>
+          <div class="property-surface-child" hidden></div>
+        </section>
       </div>
     </aside>
   </div>
@@ -203,7 +212,7 @@
 <div id="fillPopover" class="fill-popover hidden" role="dialog" aria-label="Настроить заливку"></div>
 <div id="contextMenu" class="context-menu hidden" role="menu" aria-label="Действия со слоем"><button type="button" id="contextSaveShape" class="hidden" data-menu="saveShape">＋ Сохранить в Фигуры</button><div class="context-item hidden" id="contextReplaceImage" data-menu="replaceImage"><span>▧</span>Заменить изображение</div><div class="context-item hidden" id="contextTitleLayer" data-menu="titleLayer"><span>H1</span><span id="contextTitleLayerText" style="width:auto;text-align:left;color:inherit;font-size:13px">Сделать заголовком</span></div>
 <div class="context-item hidden" id="contextCreateMask" data-menu="createMask"><span>◩</span>Создать маску</div>
-<div class="context-item" data-menu="copy"><span>⧉</span>Копировать<kbd>Ctrl+C</kbd></div><div class="context-item" data-menu="paste"><span>▣</span>Вставить<kbd>Ctrl+V</kbd></div><div class="context-item" data-menu="delete"><span>⌫</span>Удалить<kbd>Del</kbd></div><div class="context-item hidden" id="deleteGuideAction" data-menu="delete-guide"><span>✕</span>Удалить направляющую</div><div class="menu-separator"></div>
+<div class="context-item" data-menu="copy"><span>⧉</span>Копировать<kbd>Ctrl+C</kbd></div><div class="context-item" data-menu="duplicate"><span>⧉</span>Дублировать<kbd>Ctrl+D</kbd></div><div class="context-item hidden" data-menu="group"><span>▣</span><strong class="context-command-label">Сгруппировать</strong><kbd>Ctrl+G</kbd></div><div class="context-item" data-menu="paste"><span>▣</span>Вставить<kbd>Ctrl+V</kbd></div><div class="context-item" data-menu="delete"><span>⌫</span>Удалить<kbd>Del</kbd></div><div class="context-item hidden" id="deleteGuideAction" data-menu="delete-guide"><span>✕</span>Удалить направляющую</div><div class="menu-separator"></div>
 <div class="context-item submenu-trigger"><span>☷</span>Слой <b>›</b><div class="context-submenu"><div class="context-item" data-menu="front"><span>⇈</span>На передний план</div><div class="context-item" data-menu="forward"><span>↑</span>На слой вперёд</div><div class="context-item" data-menu="backward"><span>↓</span>На слой назад</div><div class="context-item" data-menu="back"><span>⇊</span>На задний план</div></div></div>
 <div class="context-item submenu-trigger"><span>≡</span>Выровнять <b>›</b><div class="context-submenu"><div class="context-item" data-menu="left"><span>⇤</span>Слева</div><div class="context-item" data-menu="hcenter"><span>↔</span>По центру горизонтали</div><div class="context-item" data-menu="right"><span>⇥</span>Справа</div><div class="context-item" data-menu="top"><span>⇡</span>Сверху</div><div class="context-item" data-menu="vcenter"><span>↕</span>По центру вертикали</div><div class="context-item" data-menu="bottom"><span>⇣</span>Снизу</div></div></div>
 <div class="menu-separator"></div><div class="context-item" data-menu="lock"><span>♙</span>Блокировка</div><div class="context-item" data-menu="flipH"><span>⇋</span>Отразить по горизонтали</div><div class="context-item" data-menu="flipV"><span>⇅</span>Отразить по вертикали</div>

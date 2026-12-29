@@ -126,7 +126,7 @@ test('five buttons, mixed native backward range, explicit original, history and 
  expect(await model(page)).toEqual(saved);
  await press(page,'Control+Home');
  await choose(page,'original',text);
- await press(page,'Escape');await expect(host(page)).toBeHidden();expect(await model(page)).toEqual(saved);
+ await press(page,'Escape','Escape');await expect(host(page)).toBeHidden();expect(await model(page)).toEqual(saved);
 });
 
 test('native clicks and backward drag snap expansion; arrows, delete, clipboard and typing use source',async({page},info)=>{

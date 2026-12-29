@@ -17,8 +17,9 @@ async function seed(page,patch={},url='/',docPatch={}){
  await expect(page.locator('#zoomLabel')).toHaveText('100%');return stored.elements[0];
 }
 async function edit(page,live=true){
- await page.locator('#layers [data-layer="title"] .layer-name').click();await openAdvancedTypography(page);const p=await canvasPoint(page,55,57);await page.mouse.dblclick(p.x,p.y);
+ await page.locator('#layers [data-layer="title"] .layer-name').click();const p=await canvasPoint(page,55,57);await page.mouse.dblclick(p.x,p.y);
  await expect(page.locator(live?surface:'#inlineText')).toBeFocused();await expect(page.locator(live?'#inlineText':surface)).toBeHidden();
+ await openAdvancedTypography(page);await page.locator(live?surface:'#inlineText').focus();
 }
 async function model(page){return page.evaluate(async()=>{
  const click=HTMLAnchorElement.prototype.click;let url;
@@ -237,7 +238,8 @@ test('justify button keyboard activation and explicit opt-out session fallback',
 test('typography multi-select alignment changes no frame coordinates',async({page})=>{
  await seed(page,{text:'AVATAR   To WA',w:170});
  await page.locator('#layers [data-layer=title] .layer-name').click();
- await page.locator('#inspector [data-action=duplicate]').click();
+ await page.locator('#layers [data-layer=title] [data-layer-menu]').click();
+ await page.locator('#contextMenu [data-menu=duplicate]').click();
  await page.locator('#layers [data-layer=title] .layer-name').click({modifiers:['Control']});
  await openAdvancedTypography(page);
  await expect(page.locator('#inspector .ins-object-title')).toContainText('2 слоя');

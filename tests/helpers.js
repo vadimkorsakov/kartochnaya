@@ -49,10 +49,13 @@ async function createDocument(page, title = 'Baseline smoke', width = 320, heigh
 }
 
 async function openAdvancedTypography(page) {
-  const details = page.locator('#inspector .desktop-type-advanced');
-  await expect(details).toBeVisible();
-  if (!await details.evaluate(element => element.open)) await details.locator('summary').click();
-  await expect(details).toHaveAttribute('open', '');
+  const surface = page.locator('#desktopPropertySurface');
+  if (!await surface.isVisible()) await page.locator('[data-ins-command=typography]').click();
+  if (await surface.locator('.property-surface-child').isVisible()) {
+    await surface.locator('[data-property-back]').click();
+  }
+  await expect(surface.locator('.desktop-type-actions')).toBeVisible();
+  return surface;
 }
 
 async function openDesktopExport(page) {

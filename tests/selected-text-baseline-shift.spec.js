@@ -236,7 +236,7 @@ test('real pointer and keyboard put a native caret on shifted glyphs and edit th
  await press(page,'4');
  expect((await model(page)).textRuns[0]).toEqual({start:1,end:3,style:{baselineShift:'sub'}});
  expect(await page.locator(surface).textContent()).toBe('H24Ox2\nH2Ox2\n');
- await press(page,'Escape');await expect(page.locator(surface)).toBeHidden();
+ await press(page,'Escape','Escape');await expect(page.locator(surface)).toBeHidden();
  expect((await model(page)).text).toBe(source);
 });
 

@@ -15,8 +15,8 @@ test('UI-2.1 paired fields keep numeric editing, steppers, transforms, history, 
  await scrub(page,field(page,'y'),40);const scrubbed=(await exportedDocument(page)).elements[0];await page.locator('#undoBtn').click();expect((await exportedDocument(page)).elements[0].y).toBe(before[0].y);await page.locator('#redoBtn').click();
  await scrub(page,field(page,'w'),32,true);expect((await exportedDocument(page)).elements[0].w).toBe(scrubbed.w);
  await field(page,'opacity').fill('37');await field(page,'opacity').press('Enter');expect((await exportedDocument(page)).elements[0].opacity).toBe(37);
- await page.locator('.ins-transform-tools summary').click();await page.locator('[data-ins-command=flipV]').click();expect((await exportedDocument(page)).elements[0].flipY).toBe(true);
- const x=(await exportedDocument(page)).elements[0].x;await page.locator('[data-ins-command=nudge-right]').click({modifiers:['Shift']});expect((await exportedDocument(page)).elements[0].x).toBe(x+10);
+ await page.locator('[data-ins-command=actions]').click();await page.locator('#contextMenu [data-menu=flipV]').click();expect((await exportedDocument(page)).elements[0].flipY).toBe(true);
+ const x=(await exportedDocument(page)).elements[0].x;await page.locator('.ins-transform-tools summary').click();await page.locator('[data-ins-command=nudge-right]').click({modifiers:['Shift']});expect((await exportedDocument(page)).elements[0].x).toBe(x+10);
  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');const saved=(await records(page,'docs')).find(d=>d.title==='Geometry single');await page.reload();await openLibraryDocument(page,saved.id);await page.locator('#layers [data-layer] .layer-name').first().click();expect((await exportedDocument(page)).elements).toEqual(saved.elements);await exportPNG(page,600,400);
 });
 test('UI-2.1 mixed selection preview cancels without a write, commits one history step and syncs during drag',async({page})=>{

@@ -7,7 +7,7 @@ const fixture=require('./fixtures/visual-text.json');
 const width=640,height=480,origin={x:40,y:38};
 const host=page=>page.locator('#inlineWysiwyg');
 const kind=(page,value)=>page.locator('[data-list-kind='+value+']');
-const configure=page=>page.getByRole('button',{name:'Настроить существующий список'});
+const configure=page=>page.locator('[data-list-settings]');
 const field=(page,value)=>page.locator('[data-list-field='+value+']');
 const spacingSlider=(page,value)=>page.locator('[data-list-spacing-range='+value+']');
 const panel=page=>page.locator('#listStylePanel');
@@ -99,15 +99,15 @@ test('Inspector icons, persistent gallery, Mixed, numeric controls, history and 
  const text='Alpha\nBeta\nGamma',id=await seed(page,{text});
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
  const section=page.locator('[data-ins-section="Типографика"]');
- const advanced=page.locator('#inspector .desktop-type-advanced');
- await expect(advanced).not.toHaveAttribute('open');
+ const advanced=page.locator('#desktopPropertySurface');
+ await expect(advanced).toBeHidden();
  await expect(kind(page,'bullet')).toBeHidden();
  await section.click();
  await expect(section).toHaveAttribute('aria-expanded','false');
  await edit(page,{advanced:false});
  await section.click();
  await expect(section).toHaveAttribute('aria-expanded','true');
- if(!await advanced.evaluate(el=>el.open))await advanced.locator('summary').click();
+ await openAdvancedTypography(page);
  await expect(advanced.getByRole('group',{name:'Тип списка'})).toBeVisible();
  await expect(host(page)).toBeVisible();
  await expect(page.locator('[data-list-kind] svg')).toHaveCount(3);
@@ -141,7 +141,7 @@ test('Inspector icons, persistent gallery, Mixed, numeric controls, history and 
  for(let i=0;i<8;i++)await press(page,'Shift+ArrowRight');
  await expect(page.locator('[data-list-mixed]')).toHaveText('Mixed');
  await expect(kind(page,'ordered')).toHaveAttribute('aria-pressed','mixed');
- await kind(page,'ordered').click();
+ await openAdvancedTypography(page);await kind(page,'ordered').click();
  await expect(panel(page).locator('[data-list-counter]')).toHaveText(['1. 2. 3.','1) 2) 3)','a. b. c.','A. B. C.','i. ii. iii.','I. II. III.','01. 02. 03.']);
  await counter(page,'decimal-paren').click();
  await counter(page,'roman-lower-dot').click();
@@ -161,16 +161,16 @@ test('Inspector icons, persistent gallery, Mixed, numeric controls, history and 
  await expect.poll(async()=>(await records(page,'docs')).find(d=>d.id===id)?.elements[0]).toEqual(expected);
  await page.reload();await openLibraryDocument(page,id);await edit(page);
  await press(page,'Control+Home');
- // Reload starts with the panel closed. Once explicitly opened, removing the
- // list must not dismiss the panel.
+ // Reload starts with the settings closed; Back returns to the list kind controls.
  await expect(panel(page)).toBeHidden();
  await configure(page).click();
  await expect(panel(page)).toBeVisible();
+ await openAdvancedTypography(page);
  await kind(page,'none').click();
- await expect(panel(page)).toBeVisible();
- await panel(page).locator('[data-list-close]').click();
  await expect(panel(page)).toBeHidden();
- await host(page).focus();await press(page,'Escape');
+ await expect(kind(page,'none')).toHaveAttribute('aria-pressed','true');
+ await host(page).focus();await press(page,'Escape','Escape');
+ await expect(host(page)).toBeHidden();
  expect(await model(page)).toEqual(expected);
 });
 
@@ -183,8 +183,14 @@ test('whole-layer settings edit only list items, with one undo per spacing drag'
  await openAdvancedTypography(page);
  const initial=await model(page);
  const settings=configure(page),mode=key=>panel(page).locator(`[data-list-mode=${key}]`);
+ await expect(settings).toHaveAccessibleName('Настроить существующий список');
  await expect(settings).toHaveAttribute('title','Настроить существующий список');
- await settings.click();await expect(settings).toHaveAttribute('aria-expanded','true');
+ const reopenSettings=async()=>{
+  if(await panel(page).isVisible())return;
+  await openAdvancedTypography(page);await settings.click();
+  await expect(panel(page)).toBeVisible();
+ };
+ await reopenSettings();await expect(settings).toHaveAttribute('aria-expanded','true');
  await expect(page.locator('.paragraph-list-controls svg')).toHaveCount(4);
  await expect(mode('ordered')).toBeDisabled();
  await expect(field(page,'listGap')).toHaveValue('8');
@@ -222,7 +228,8 @@ test('whole-layer settings edit only list items, with one undo per spacing drag'
   expect(changed.paragraphRuns).toEqual(before.paragraphRuns.map(({start,style})=>run(start,{...style,[key]:value})));
   await press(page,'Control+z');expect(await model(page)).toEqual(before);
   await press(page,'Control+Shift+z');expect(await model(page)).toEqual(changed);
-  await settings.click();await slider.scrollIntoViewIfNeeded();
+  await reopenSettings()
+  await slider.scrollIntoViewIfNeeded();
   await page.mouse.move(x+w*.3,mid);await page.mouse.down();
   await page.mouse.move(x+w*.8,mid,{steps:5});
   await slider.dispatchEvent(index===1?'lostpointercapture':'pointercancel',{pointerId:Number(await slider.getAttribute('data-pointer-id'))});
@@ -242,13 +249,15 @@ test('whole-layer settings edit only list items, with one undo per spacing drag'
   if(index===0){
    await press(page,'Control+Shift+z');
    expect((await model(page)).paragraphRuns[0].style[key]).toBe(900.5);
+   await reopenSettings();
    await numeric.fill('-1');await press(page,'Enter');
    await expect(numeric).toHaveValue('900.5');
    expect((await model(page)).paragraphRuns[0].style[key]).toBe(900.5);
    await numeric.fill('16');await numeric.blur();
    expect((await model(page)).paragraphRuns[0].style[key]).toBe(16);
   }else{
-   await settings.click();await numeric.fill(String(16+index*4));await press(page,'Enter');
+   await reopenSettings()
+   await numeric.fill(String(16+index*4));await press(page,'Enter');
   }
   expect(await panel(page).boundingBox()).toEqual(anchor);
  }
@@ -263,6 +272,9 @@ test('whole-layer settings edit only list items, with one undo per spacing drag'
  const spacing=spacingSlider(page,'listItemSpacing'),box=await spacing.boundingBox();
  await page.mouse.move(box.x+box.width*.55,box.y+box.height/2);await page.mouse.down();
  await press(page,'Escape');await page.mouse.up();
+ await expect(panel(page)).toBeVisible();
+ expect(await model(page)).toEqual(after);
+ await press(page,'Escape');
  await expect(panel(page)).toBeHidden();await expect(settings).toBeFocused();
  expect(await model(page)).toEqual(after);
 });
@@ -275,7 +287,8 @@ test('switching the layer or document discards an unconfirmed spacing gesture',a
  const tab=page.locator(`[data-tab-id="${id}"]`);
  await tab.click();
  const layer=page.locator('#layers').getByText('List sample',{exact:true});
- await layer.click();await page.locator('#inspector [data-action=duplicate]').click();
+ await layer.click();await page.locator('#layers .layer-sort.selected [data-layer-menu]').click();
+ await page.locator('#contextMenu [data-menu=duplicate]').click();
  const copy=page.locator('#layers').getByText('List sample — копия',{exact:true});
  const before=(await exportedDocument(page)).elements;
  const begin=async()=>{
@@ -288,17 +301,17 @@ test('switching the layer or document discards an unconfirmed spacing gesture',a
  };
  await begin();
  await copy.evaluate(button=>button.click());
- await page.mouse.up();await expect(panel(page)).toBeVisible();
+ await page.mouse.up();await expect(panel(page)).toBeHidden();
  expect((await exportedDocument(page)).elements).toEqual(before);
  await begin();
- // Switching documents must cancel drafts, but the settings panel stays visible.
+ // Switching documents releases the old document and cancels its preview.
  await page.locator(`[data-tab-id="${otherId}"]`).evaluate(button=>button.click());
- await page.mouse.up();await expect(panel(page)).toBeVisible();
+ await page.mouse.up();await expect(panel(page)).toBeHidden();
  expect((await exportedDocument(page)).id).toBe(otherId);
  await tab.click();expect((await exportedDocument(page)).elements).toEqual(before);
 });
 
-test('list settings stay visible when the selected layer enters and exits WYSIWYG',async({page})=>{
+test('list settings reopen for the active WYSIWYG session and close when ownership ends',async({page})=>{
  const text='Title\nFirst\nSecond';
  const first=text.indexOf('First'),second=text.indexOf('Second');
  await seed(page,{text,paragraphRuns:[run(first,{listKind:'bullet'}),run(second,{listKind:'bullet'})]});
@@ -307,22 +320,25 @@ test('list settings stay visible when the selected layer enters and exits WYSIWY
  await configure(page).click();
  const settings=panel(page);
  await expect(settings).toBeVisible();
- // This used to close the floating menu through openInlineText -> hideInspector.
- await edit(page);
- await expect(settings).toBeVisible();
+ await edit(page,{advanced:false});
+ await expect(settings).toBeHidden();
+ await openAdvancedTypography(page);
+ await host(page).focus();
  await press(page,'Control+Home','ArrowDown','Home');
+ await configure(page).click();
+ await expect(settings).toBeVisible();
  await expect(settings.locator('[data-list-target-note]')).toBeHidden();
  await preset(page,'◆').click();
  expect((await model(page)).paragraphRuns).toEqual([
   autoRun(first,{listKind:'bullet',listMarker:'◆'}),run(second,{listKind:'bullet'}),
  ]);
  await done(page);
+ await expect(settings).toBeHidden();
+ await openAdvancedTypography(page);
+ await configure(page).click();
  await expect(settings).toBeVisible();
- // Even leaving the entire text layer selected must not implicitly dismiss it.
  const empty=await canvasPoint(page,5,430,width,height);
  await page.mouse.click(empty.x,empty.y);
- await expect(settings).toBeVisible();
- await settings.locator('[data-list-close]').click();
  await expect(settings).toBeHidden();
 });
 
@@ -411,7 +427,7 @@ test('settings retain the backward WYSIWYG range and isolate mixed list kinds an
  await press(page,'Escape');await expect(colorButton(page)).toBeFocused();
  await press(page,'Escape');await expect(configure(page)).toBeFocused();
  await host(page).focus();expect(await selection(page)).toEqual([text.length,0]);
- await kind(page,'ordered').click();
+ await openAdvancedTypography(page);await kind(page,'ordered').click();
  expect((await model(page)).paragraphRuns.every(p=>p.style.listKind==='ordered')).toBe(true);
  expect((await model(page)).paragraphRuns).toHaveLength(7);
 });
@@ -562,7 +578,7 @@ test('list panel keeps its owner, scroll and focus through sizing, palette and m
  await press(page,'Control+Home','ArrowDown','End');
  for(let i=0;i<8;i++)await press(page,'Shift+ArrowLeft');
  expect(await selection(page)).toEqual([10,2]);
- await kind(page,'bullet').click();
+ await openAdvancedTypography(page);await kind(page,'bullet').click();
  const settings=panel(page),body=settings.locator('.list-style-body');
  await expect(settings).toBeVisible();
  await expect(settings.locator('[data-list-mode=bullet]')).toBeFocused();
@@ -619,7 +635,7 @@ test('list panel keeps its owner, scroll and focus through sizing, palette and m
  expect(sized.paragraphRuns[1].style.listMarkerScale).toBe(sized.paragraphRuns[0].style.listMarkerScale);
  await press(page,'Control+z');expect(await model(page)).toEqual(initial);
  await press(page,'Control+Shift+z');expect(await model(page)).toEqual(sized);
- await kind(page,'bullet').click();
+ await openAdvancedTypography(page);await kind(page,'bullet').click();
  await settings.locator('[data-list-reset=listMarkerScale]').click();
  await expect(field(page,'listMarkerScale')).toHaveAttribute('placeholder','Auto');
  await field(page,'listMarkerScale').fill('56');await press(page,'Enter');
@@ -641,7 +657,7 @@ test('list panel keeps its owner, scroll and focus through sizing, palette and m
  await page.mouse.up();
  expect(await model(page)).not.toEqual(beforePickerDrag);
  await press(page,'Control+z');expect(await model(page)).toEqual(beforePickerDrag);
- await kind(page,'bullet').click();await colorButton(page).click();
+ await openAdvancedTypography(page);await kind(page,'bullet').click();await colorButton(page).click();
  await press(page,'Escape');await expect(picker).toBeHidden();await expect(settings).toBeVisible();
  await expect(colorButton(page)).toBeFocused();
  await field(page,'listMarkerOpacity').fill('0');await press(page,'Enter');
@@ -666,7 +682,7 @@ test('list settings survive caret moves but reject composing and locked targets 
  const original=[autoRun(0,{listKind:'bullet'})];
  await seed(page,{paragraphRuns:original});
  await edit(page);await press(page,'Control+Home');
- await kind(page,'bullet').click();
+ await openAdvancedTypography(page);await kind(page,'bullet').click();
  const slider=panel(page).locator('[data-list-scale-range]');
  await slider.evaluate(el=>el.addEventListener('pointerdown',ev=>el.dataset.pointerId=ev.pointerId,{once:true}));
  await slider.scrollIntoViewIfNeeded();
@@ -683,7 +699,7 @@ test('list settings survive caret moves but reject composing and locked targets 
  await expect(preset(page,'◆')).toBeDisabled();
  await preset(page,'◆').dispatchEvent('click');
  expect((await model(page)).paragraphRuns).toEqual(original);
- await kind(page,'bullet').click();
+ await openAdvancedTypography(page);await kind(page,'bullet').click();
  const custom=panel(page).locator('[data-list-marker-input]'),apply=panel(page).locator('[data-list-marker-apply]');
  await custom.fill('🇳🇱');
  await custom.dispatchEvent('compositionstart');await expect(apply).toBeDisabled();
@@ -699,13 +715,14 @@ test('list settings survive caret moves but reject composing and locked targets 
  await host(page).dispatchEvent('compositionend');
  await page.locator('#wysiwygRecover').click();
  await done(page);
- await kind(page,'bullet').click();
- const lock=page.locator('#inspector [data-action=lock]');
+ await openAdvancedTypography(page);await kind(page,'bullet').click();
+ const lock=page.locator('#layers .layer-sort.selected [data-layeract=lock]');
+ const stale=await kind(page,'ordered').elementHandle();
  await lock.click();
- await expect(panel(page)).toBeVisible();await expect(kind(page,'ordered')).toBeDisabled();
- await expect(configure(page)).toBeDisabled();
+ await expect(panel(page)).toBeHidden();
+ await expect(page.locator('[data-ins-command=typography]')).toBeDisabled();
  const locked=await model(page);
- await kind(page,'ordered').dispatchEvent('click');
+ await stale.dispatchEvent('click');
  expect(await model(page)).toEqual(locked);
 });
 
@@ -850,7 +867,7 @@ test('capture ordinary, smaller and recolored bullets on the canvas',async({page
   ]});
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
  await openAdvancedTypography(page);
- await kind(page,'bullet').click();
+ await openAdvancedTypography(page);await kind(page,'bullet').click();
  await expect(panel(page)).toBeVisible();
  const path=info.outputPath('list-marker-examples.png');
  await page.screenshot({path,animations:'disabled'});
@@ -942,7 +959,7 @@ test('whole-layer list participates in auto-fit and document undo',async({page})
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
  await openAdvancedTypography(page);
  const plain=await model(page);
- await kind(page,'bullet').click();
+ await openAdvancedTypography(page);await kind(page,'bullet').click();
  const bullet=await model(page);
  expect(bullet.text).toBe(text);
  expect(bullet.fontSize).toBeLessThan(plain.fontSize);

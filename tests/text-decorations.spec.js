@@ -97,7 +97,7 @@ for(const auto of [false,true])test(`U/S native selection, mixed, history, persi
  const decorated=await model(page);expect(decorated.autoFontSize).toBe(auto);expect(decorated.fontSize).toBe(original.fontSize);
  await page.keyboard.press('Control+z');await expect(button(page,'underline')).toHaveAttribute('aria-pressed','mixed');
  await page.keyboard.press('Control+Shift+z');expect(await model(page)).toEqual(decorated);
- await page.keyboard.press('Escape');expect(await model(page)).toEqual(original);await expect(page.locator(host)).toBeHidden();
+ await page.keyboard.press('Escape');await page.keyboard.press('Escape');expect(await model(page)).toEqual(original);await expect(page.locator(host)).toBeHidden();
  await reopen(page);await select(page,0,110);await button(page,'underline').click();
  // LF and surrogate pair are retained, with both flags on the complete emoji.
  const emoji=text.indexOf('😀');await select(page,emoji,emoji+2);await button(page,'strikethrough').click();
@@ -124,6 +124,8 @@ test('shared DOM/Canvas/real PNG lines: range color/size, wraps, legacy inherita
  expect(await page.locator(host).textContent()).toBe(text);expect(await page.locator(host).locator('[contenteditable=false]').count()).toBe(0);
  // Remove selection highlight and sample real DOM raster at decoration centers.
  await select(page,text.length,text.length);
+ await page.locator('#desktopPropertySurface [data-property-back]').click();
+ await page.locator(host).focus();
  const shot=await page.locator(host).screenshot();await info.attach('live-decoration-lines.png',{body:shot,contentType:'image/png'});const screenshot=PNG.sync.read(shot);
  const domWidth=await page.locator(host).evaluate(el=>el.getBoundingClientRect().width),scale=domWidth/old.w;
  const pixelNear=(image,x,y,color)=>{const rgb=color.match(/../g).map(s=>parseInt(s,16));for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=Math.round(x)+dx,yy=Math.round(y)+dy;if(xx<0||yy<0||xx>=image.width||yy>=image.height)continue;const p=(yy*image.width+xx)*4;if(rgb.every((v,k)=>Math.abs(image.data[p+k]-v)<50))return true}return false};
@@ -194,9 +196,12 @@ test('collapsed desktop caret formats the whole layer and remains one history ac
 });
 
 test('desktop multi-layer typography buttons format all selected text layers',async({page})=>{
- await setup(page);await close(page);await page.locator('#inspector [data-action=duplicate]').click();
+ await setup(page);await close(page);
+ await page.locator('#layers .layer-sort.selected [data-layer-menu]').click();
+ await page.locator('#contextMenu [data-menu=duplicate]').click();
  await page.locator('#layers .layer-name').filter({hasText:/^Decorations$/}).click({modifiers:['Shift']});
  await expect(page.locator('#inspector .ins-object-title')).toContainText('Выбрано 2');
+ await openAdvancedTypography(page);
  await expect(page.locator('[data-underline-open]')).toBeDisabled();
  await button(page,'underline').click();await expect(button(page,'underline')).toHaveAttribute('aria-pressed','true');
  const {exportedDocument}=require('./helpers');const doc=await exportedDocument(page);
@@ -212,6 +217,7 @@ async function setUnderlineNumber(page,key,value){
  await number(page,key).fill(String(value));await number(page,key).press('Enter');
 }
 async function openUnderlineSettings(page,keyboard=false){
+ await openAdvancedTypography(page);
  const trigger=page.locator(settings);
  if(keyboard){await trigger.focus();await trigger.press('Space');}else await trigger.click();
  await expect(page.locator(panel)).toBeVisible();
@@ -319,7 +325,7 @@ test('advanced range: backward selection, Mixed, slider and color gestures, save
  await expect(page.locator(`${panel} [data-underline-toggle]`)).toHaveAttribute('aria-pressed','false');
  await page.locator(`${panel} [data-underline-toggle]`).click();expect(await model(page)).toEqual(colored);
  await underlineEvidence(info,'underline-panel.png',await page.screenshot(),'image/png');
- await page.locator(`${panel} [data-underline-close]`).click();
+ await page.locator('#desktopPropertySurface [data-property-back]').click();
  await page.locator(host).focus();expect(await selection(page)).toEqual({anchor,focus});
  expect(await page.locator(host).textContent()).toBe(source);
  await expectMeasuredGeometry(page,glyphs);
@@ -345,7 +351,8 @@ for(const [textAlign,verticalAlign,kind] of [
  await hex.fill('#cf184a');await hex.press('Enter');
  const alpha=page.locator('#cpAlphaInput');await alpha.fill('84');await alpha.press('Enter');
  await page.locator(`${picker} [data-fill-close]`).click();
- await page.locator(`${panel} [data-underline-close]`).click();
+ await page.locator('#desktopPropertySurface [data-property-back]').click();
+ await page.locator('#desktopPropertySurface [data-property-back]').click();
  await select(page,0,0);
  await expect(page.locator(ink)).toBeVisible();
  const live=await liveUnderlinePixels(page);
@@ -404,7 +411,7 @@ test('advanced layer command clears one override and keeps stored details throug
  const e=await model(page);
  expect(e.underlineDetails).toEqual({style:'wavy',color:'#235487',thickness:7});
  expect(e.textRuns[0].style).toEqual({underlineDetails:{style:'dotted',opacity:0},strikethrough:true});
- await page.locator(`${panel} [data-underline-close]`).click();
+ await page.locator('#desktopPropertySurface [data-property-back]').click();
  await page.locator('#inspector [data-fill-open=fill]').click();
  await page.locator(`${picker} [data-fill-mode=gradient]`).click();
  await expect(page.locator(settings)).toBeDisabled();

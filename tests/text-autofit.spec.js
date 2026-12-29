@@ -212,6 +212,7 @@ test('typing, list settings, frame resize and the compact toggle retain source a
  const listed=await model(page);
  expect(listed.paragraphRuns).toHaveLength(3);
  expect(listed.fontSize).toBeLessThanOrEqual(initial.fontSize);
+ await openAdvancedTypography(page);
  const toggle=page.getByRole('checkbox',{name:'Автоподбор размера текста под рамку'});
  await expect(toggle).toBeChecked();
  await expect(toggle.locator('..')).toHaveAttribute('title','Автоподбор размера текста под рамку');
@@ -221,15 +222,14 @@ test('typing, list settings, frame resize and the compact toggle retain source a
  expect(await nativeSelection(editor)).toEqual(range);
  await toggle.click();
  await expect(toggle).not.toBeChecked();
- await expect(panel).toBeVisible();
+ await expect(panel).toBeHidden();
  expect(await nativeSelection(editor)).toEqual(range);
  await toggle.focus();await toggle.press('Space');
  await expect(toggle).toBeChecked();
  await expect(toggle).toBeFocused();
- await expect(panel).toBeVisible();
+ await expect(panel).toBeHidden();
  await editor.focus();
  expect(await nativeSelection(editor)).toEqual(range);
- await panel.locator('[data-list-close]').click();
  const width=page.locator('#inspector [data-key=w]');
  await width.fill('118');await width.press('Enter');
  const narrow=await model(page);
@@ -244,12 +244,13 @@ test('typing, list settings, frame resize and the compact toggle retain source a
  await editor.focus();await page.keyboard.press('ControlOrMeta+Enter');
  const size=page.locator('#inspector [data-key=fontSize]');
  await size.fill('14.5');await size.press('Enter');
+ await openAdvancedTypography(page);
  await expect(toggle).not.toBeChecked();
  expect((await model(page)).fontSize).toBe(14.5);
- await page.locator('#undoBtn').click();await expect(toggle).toBeChecked();
- await page.locator('#redoBtn').click();await expect(toggle).not.toBeChecked();
- await page.locator('#inspector [data-action=lock]').click();
- await expect(toggle).toBeDisabled();
+ await page.locator('#undoBtn').click();await openAdvancedTypography(page);await expect(toggle).toBeChecked();
+ await page.locator('#redoBtn').click();await openAdvancedTypography(page);await expect(toggle).not.toBeChecked();
+ await page.locator('#layers .layer-sort.selected [data-layeract=lock]').click();
+ await expect(page.locator('[data-ins-command=typography]')).toBeDisabled();
 });
 
 test('large Russian paste fits in ink geometry and hidden spaces retain native offsets and paint parity',async({page})=>{

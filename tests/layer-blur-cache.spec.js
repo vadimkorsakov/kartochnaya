@@ -1,9 +1,9 @@
 const { readFile } = require('node:fs/promises');
 const { PNG } = require('pngjs');
-const { test, expect, openHome, importPayload, records, openLibraryDocument } = require('./helpers');
+const { test, expect, openHome, importPayload, records, openLibraryDocument, openDesktopExport } = require('./helpers');
 
 async function exportActiveBoard(page) {
-  await page.locator('#exportBtn').click();
+  await openDesktopExport(page); await page.locator('#exportBtn').click();
   await page.locator('#seriesCheckNone').click();
   await page.locator('[data-series-export="0"]').check();
   const download = page.waitForEvent('download');

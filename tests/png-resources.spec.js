@@ -1,6 +1,6 @@
 const { readFile } = require('node:fs/promises');
 const { PNG } = require('pngjs');
-const { test, expect, openHome, importPayload, records, openLibraryDocument, exportedDocument } = require('./helpers');
+const { test, expect, openHome, importPayload, records, openLibraryDocument, exportedDocument, openDesktopExport } = require('./helpers');
 
 test.use({serviceWorkers:'block'});
 const url = name => `http://127.0.0.1:4173/png-resources/${name}.png`;
@@ -23,7 +23,7 @@ async function gate(page,name,kind='red',delayed=true) {
 }
 async function image(download) {return PNG.sync.read(await readFile(await download.path()));}
 function pixels(p,points=[[80,120],[240,120]]) {return points.map(([x,y])=>[...p.data.subarray((y*p.width+x)*4,(y*p.width+x)*4+4)]);}
-async function start(page,selector='#exportBtn') {const downloads=[];page.on('download',d=>downloads.push(d));await page.locator(selector).click();return downloads;}
+async function start(page,selector='#exportBtn') {const downloads=[];page.on('download',d=>downloads.push(d));if(selector==='#exportBtn')await openDesktopExport(page);await page.locator(selector).click();return downloads;}
 async function finish(downloads,n=1) {await expect.poll(()=>downloads.length).toBe(n);return image(downloads[n-1]);}
 async function evidence(info,name,value){await info.attach(name,{body:JSON.stringify(value),contentType:'application/json'});}
 
@@ -110,7 +110,7 @@ test('known failed custom font cannot silently export fallback glyphs',async({pa
   await expect(page.locator('#toast')).toContainText('Не удалось прочитать шрифт для PNG');
 
   await page.reload();await openLibraryDocument(page,saved.id);
-  await page.locator('#exportBtn').click();
+  await openDesktopExport(page); await page.locator('#exportBtn').click();
   await expect(page.locator('#toast')).toContainText('Не удалось прочитать шрифт для PNG');
   expect(downloads).toHaveLength(0);
 });
@@ -138,7 +138,7 @@ test('preparation and repeated exports preserve model, docs, history and PNG num
   const g=await gate(page,'readonly');const [saved]=await seed(page,[doc('Readonly',[layer({type:'raster',rasterSrc:url('readonly'),fillType:'none'})])]);await openLibraryDocument(page,saved.id);
   await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');const before=await exportedDocument(page),stored=await records(page,'docs'),history=await page.locator('#historyEntries').innerHTML();
   const downloads=await start(page);await page.waitForTimeout(120);g.release();expect(pixels(await finish(downloads))).toEqual([red,red]);
-  await page.locator('#exportBtn').click();await finish(downloads,2);await page.locator('#exportBtn').click();await finish(downloads,3);
+  await openDesktopExport(page); await page.locator('#exportBtn').click();await finish(downloads,2);await openDesktopExport(page); await page.locator('#exportBtn').click();await finish(downloads,3);
   expect(downloads.map(d=>d.suggestedFilename())).toEqual(['Readonly (PNG resources (импорт)).png','Readonly (PNG resources (импорт)) 1.png','Readonly (PNG resources (импорт)) 2.png']);
   expect(await exportedDocument(page)).toEqual(before);expect(await records(page,'docs')).toEqual(stored);expect(await page.locator('#historyEntries').innerHTML()).toBe(history);
 });
@@ -146,7 +146,7 @@ test('preparation and repeated exports preserve model, docs, history and PNG num
 test('series prepares each slide sequentially; failure retains successful count and numbering',async({page},info)=>{
   const first=await gate(page,'series-first'),second=await gate(page,'series-second','broken');const d=doc('Series');d.type='card';d.hasCustomName=true;d.activeSlideIndex=0;d.elements=[layer({type:'raster',fillType:'none',rasterSrc:url('series-first')})];
   d.slides=[{...doc('first',d.elements)},{...doc('second',[layer({type:'raster',fillType:'none',rasterSrc:url('series-second')})])}];
-  const [saved]=await seed(page,[d]);await page.locator('[data-filter="card"]').click();await openLibraryDocument(page,saved.id);await page.locator('#exportBtn').click();const downloads=await start(page,'#seriesExportConfirm');
+  const [saved]=await seed(page,[d]);await page.locator('[data-filter="card"]').click();await openLibraryDocument(page,saved.id);await openDesktopExport(page); await page.locator('#exportBtn').click();const downloads=await start(page,'#seriesExportConfirm');
   await page.waitForTimeout(180);const early=downloads.length;first.release();expect(pixels(await finish(downloads))).toEqual([red,red]);second.release();
   await expect(page.locator('#toast')).toContainText(/Экспортировано холстов: 1/);await evidence(info,'series-downloads',{early,names:downloads.map(d=>d.suggestedFilename())});expect(early).toBe(0);expect(downloads.map(d=>d.suggestedFilename())).toEqual(['Series (PNG resources (импорт)) 1.png']);
   expect(Object.values((await records(page,'projects')).find(p=>p.name.startsWith('PNG resources')).exportCounters||{})).toEqual([1]);
@@ -164,13 +164,13 @@ test('timeout refuses PNG, allows UI interaction and a successful retry using th
   const g=await gate(page,'stalled');const [saved]=await seed(page,[doc('Timeout',[layer({type:'raster',fillType:'none',rasterSrc:url('stalled')})])]);await openLibraryDocument(page,saved.id);
   const downloads=await start(page);await page.locator('#zoomOutBtn').click();await page.locator('#zoomInBtn').click();
   await expect(page.locator('#toast')).toContainText('таймаут подготовки',{timeout:17000});expect(downloads).toHaveLength(0);
-  g.release();await page.locator('#exportBtn').click();expect(pixels(await finish(downloads))).toEqual([red,red]);expect(g.count()).toBe(1);
+  g.release();await openDesktopExport(page); await page.locator('#exportBtn').click();expect(pixels(await finish(downloads))).toEqual([red,red]);expect(g.count()).toBe(1);
 });
 
 test('repeat click and opening another project during image preparation cannot mix content or counters',async({page})=>{
   const g=await gate(page,'project');const [saved]=await seed(page,[doc('Original project',[layer({fillType:'image',imageSrc:url('project')})])]);await openLibraryDocument(page,saved.id);await g.requested();
   const before=await records(page,'projects'),owner=before.find(p=>p.id===saved.projectId),other=before.find(p=>p.id!==saved.projectId);
-  const downloads=await start(page);await page.locator('#exportBtn').click();await expect(page.locator('#toast')).toContainText('PNG уже подготавливается');
+  const downloads=await start(page);await openDesktopExport(page); await page.locator('#exportBtn').click();await expect(page.locator('#toast')).toContainText('PNG уже подготавливается');
   await page.locator('#documentTabsHome').click();await page.locator(`[data-switch-project="${other.id}"]`).click();
   const otherDoc=(await records(page,'docs')).find(d=>d.projectId===other.id);await openLibraryDocument(page,otherDoc.id);g.release();
   expect(pixels(await finish(downloads))).toEqual([red,red]);await expect.poll(async()=>{const p=(await records(page,'projects')).find(p=>p.id===owner.id);return Object.values(p.exportCounters||{});}).toEqual([1]);
@@ -184,14 +184,14 @@ test('series dialog close discards selection; confirmed snapshot survives slide 
   await gate(page,'unselected','broken',false);
   const [saved]=await seed(page,[d]);await page.locator('[data-filter="card"]').click();await openLibraryDocument(page,saved.id);
   const downloads=await start(page);await page.locator('#seriesExportCancel').click();first.release();await page.waitForTimeout(100);expect(downloads).toHaveLength(0);
-  await page.locator('#exportBtn').click();await page.locator('[data-series-export="1"]').uncheck();await page.locator('#seriesExportConfirm').click();
+  await openDesktopExport(page); await page.locator('#exportBtn').click();await page.locator('[data-series-export="1"]').uncheck();await page.locator('#seriesExportConfirm').click();
   expect(pixels(await finish(downloads))).toEqual([red,red]);
   await page.locator('#seriesSidebarList [data-side-slide="2"]').click();await page.locator('#layers [data-select-layer-thumb]').first().click();await page.keyboard.press('Delete');
-  await page.locator('#exportBtn').click();await expect(page.locator('#toast')).toContainText('PNG уже подготавливается');last.release();
+  await openDesktopExport(page); await page.locator('#exportBtn').click();await expect(page.locator('#toast')).toContainText('PNG уже подготавливается');last.release();
   expect(pixels(await finish(downloads,2))).toEqual([white,[0,0,255,255]]);await expect(page.locator('#toast')).toContainText('Экспортировано холстов: 2');
   expect(downloads.map(d=>d.suggestedFilename())).toEqual(['Selected series (PNG resources (импорт)) 1.png','Selected series (PNG resources (импорт)) 2.png']);
   // Active-root edits are reflected only in the next operation.
-  await page.locator('#exportBtn').click();await page.locator('[data-series-export="1"]').uncheck();await page.locator('#seriesExportConfirm').click();await finish(downloads,4);
+  await openDesktopExport(page); await page.locator('#exportBtn').click();await page.locator('[data-series-export="1"]').uncheck();await page.locator('#seriesExportConfirm').click();await finish(downloads,4);
   expect(pixels(await image(downloads[3]))).toEqual([white,white]);expect(downloads[3].suggestedFilename()).toBe('Selected series (PNG resources (импорт)) 4.png');
 });
 

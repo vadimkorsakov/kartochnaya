@@ -1519,7 +1519,7 @@ function finishDesktopInspector(root,es,e,d){
   title.innerHTML=`<span class="ins-type" title="${type}" role="img" aria-label="${type}">${inspectorSymbol(code)}</span>${name}${e?.type==='text'?inspectorCommand('edit','f097','Редактировать текст',isLayerLocked(e)?'disabled':''):''}${es.length?inspectorCommand('actions','e5d3','Действия с выделением','aria-haspopup="menu"'):''}`;
  }
  if(!es.length){
-  root.innerHTML=propertySection('Холст',`<div class="compact-grid">${desktopGeometryNumber('_docWidth','f730','Ширина холста',d.width,100,5000,false,'Ширина')}${desktopGeometryNumber('_docHeight','ea16','Высота холста',d.height,100,5000,false,'Высота')}</div>${fillRow('Фон холста','_docBackground',d.background)}<button type="button" class="ins-view-action" data-ins-command="series">${inspectorSymbol('e8eb')}Холсты серии</button>`)+propertySection('Вид',`<button type="button" class="ins-view-action" data-ins-command="rulers" aria-pressed="${!!app.showRulers}">${inspectorSymbol('ea49')}Линейки</button><button type="button" class="ins-view-action" data-ins-command="fit">${inspectorSymbol('f1ce')}Вписать холст</button>`)+propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label>`)+(app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):'')+cardReleaseSection(d);
+  root.innerHTML=propertySection('Холст',`<div class="compact-grid">${desktopGeometryNumber('_docWidth','f730','Ширина холста',d.width,100,5000,false,'Ширина')}${desktopGeometryNumber('_docHeight','ea16','Высота холста',d.height,100,5000,false,'Высота')}</div>${fillRow('Фон холста','_docBackground',d.background)}<button type="button" class="ins-view-action" data-ins-command="series">${inspectorSymbol('e8eb')}Холсты серии</button>`)+propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label>`)+(app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):'')+cardReleaseSection(d);
  }
  if(es.length){
   const old=[...root.children].find(section=>section.querySelector('[data-ins-section="Положение и размеры"],[data-ins-section="Выравнивание"]'));
@@ -1560,8 +1560,6 @@ $('#inspector').addEventListener('click',ev=>{
  if(command.startsWith('nudge-')){const dir=command.slice(6),step=ev.shiftKey?10:1;for(const layer of picked().filter(e=>!isLayerLocked(e))){if(dir==='left')layer.x-=step;if(dir==='right')layer.x+=step;if(dir==='up')layer.y-=step;if(dir==='down')layer.y+=step}commit();syncDesktopGeometryFields()}
  if(command==='actions'){const r=button.getBoundingClientRect();app.contextGuide=-1;prepareLayerMenu(null,r.right,r.bottom)}
  if(command==='edit')openInlineText();
- if(command==='rulers'){toggleRulers();button.setAttribute('aria-pressed',String(app.showRulers))}
- if(command==='fit')fitCanvas();
  if(command==='series'){$('#seriesSidebar').scrollIntoView({block:'nearest'});$('#seriesSidebarAdd').focus()}
  if(command==='mask'&&active())addLayerMask(active().id);
  if(command==='unlock'&&active()&&!groupEffectiveLocked(groupInfo(active().groupId))){active().locked=false;commit();refreshLayers();refreshInspector()}
@@ -8928,6 +8926,7 @@ function unfinishedCropMessage(tab,action='выполнить это дейст�
 }
 // These surfaces belong to the current editor visit, not a saved document view.
 function closeEditorTransientUI(){
+ closeDesktopExport();
  hideContextMenu();maskMenuId=null;$('#maskContextMenu').classList.add('hidden');
  cancelCanvasGesture();
  app.altDown=false;app.shiftSelectionDown=false;app.spaceDown=app.handTool;
@@ -9016,13 +9015,18 @@ function renderDocumentTabs(){
  home.classList.toggle('active',documentTabSession.activeId==='home');
  home.setAttribute('aria-current',documentTabSession.activeId==='home'?'page':'false');
  $('#documentTabs')?.classList.toggle('is-home-view',documentTabSession.activeId==='home');
- const oldScroll=list.scrollLeft;
+ const oldScroll=list.scrollLeft,focused=document.activeElement;
+ const focusedTab=focused?.closest('#documentTabsScroll [data-tab-id]');
  list.innerHTML=documentTabSession.tabs.map(tab=>{
   const doc=tab.doc,active=tab.id===documentTabSession.activeId;
   const project=cloudTab(doc.id)?.project||app.projects.find(p=>p.id===doc.projectId);
   return `<div class="document-tab ${active?'active':''}" role="tab" aria-selected="${active}" data-tab-id="${html(tab.id)}" tabindex="${active?'0':'-1'}" title="${html((project?.name||'Проект')+' · '+doc.title)}"><span class="document-tab-type" aria-hidden="true">${tabSymbol(doc)}</span><span class="document-tab-label">${html(doc.title||'Без названия')}</span><span class="document-tab-close" role="button" tabindex="0" aria-label="Закрыть ${html(doc.title||'документ')}" title="Закрыть вкладку">×</span></div>`;
  }).join('');
  list.scrollLeft=oldScroll;
+ if(focusedTab){
+  const restored=list.querySelector(`[data-tab-id="${CSS.escape(focusedTab.dataset.tabId)}"]`);
+  (focused.classList.contains('document-tab-close')?restored?.querySelector('.document-tab-close'):restored)?.focus({preventScroll:true});
+ }
  renderMobileDocumentTabs();
  requestAnimationFrame(ensureActiveTabOnScreen);
 }
@@ -9051,9 +9055,11 @@ function activateDocumentTab(id){
  }
  const tab=documentTabSession.tabs.find(t=>t.id===id);if(!tab||removalTargets(id,tab.doc.projectId))return;
  if(documentTabSession.activeId===id){if(homeVisible())openEditor();return}
+ const focusTab=$('#documentTabsScroll').contains(document.activeElement);
  if(documentTabSession.activeId!=='home')captureDocumentTab();
  documentTabSession.activeId=id;documentTabSession.lastDocumentId=id;
  restoreDocumentTab(tab);renderDocumentTabs();
+ if(focusTab)$('#documentTabsScroll [aria-selected=true]')?.focus({preventScroll:true});
 }
 const DOCUMENT_CLOSE_TIMEOUT=6000;
 let closingDocument=false;
@@ -9156,7 +9162,7 @@ function closeDocumentTabsMenu(restoreFocus=false){
 }
 function renderMobileDocumentTabs(){
  const tab=liveDocumentTab(),toggle=$('#documentTabsMenuToggle');
- $('#documentTabsMenuExport').classList.toggle('hidden',!tab);
+ $('#documentTabsMenuExport').classList.toggle('hidden',!tab||!mobileV36Small());
  $('#documentTabsMenuLabel').textContent=tab?(tab.doc.title||'Без названия'):'Документы'+(documentTabSession.tabs.length?' · '+documentTabSession.tabs.length:'');
  $('#documentTabsMenuType').textContent=tab?tabSymbol(tab.doc):'';
  toggle.setAttribute('aria-label','Открытые документы: '+$('#documentTabsMenuLabel').textContent);
@@ -9194,7 +9200,7 @@ $('#documentTabsMenuSettings').onclick=()=>{
 };
 $('#documentTabsMenuAdd').onclick=()=>{closeDocumentTabsMenu(true);openTabPicker()};
 $('#documentTabsMenuExport').onclick=()=>{
- if(blockMobileRichTextAction())return;
+ if(!mobileV36Small()||blockMobileRichTextAction())return;
  closeDocumentTabsMenu(true);showInspector('document');
  $('#documentExport').open=true;$('#documentExport').scrollIntoView({block:'nearest'});
 };
@@ -9217,7 +9223,10 @@ $('#documentTabsScroll').addEventListener('click',ev=>{
  if(v41TabGesture?.moved){v41TabGesture=null;ev.preventDefault();return;}v41TabGesture=null;
  const item=ev.target.closest('[data-tab-id]');if(!item)return;
  if(ev.target.closest('.document-tab-close'))closeDocumentTab(item.dataset.tabId);
- else activateDocumentTab(item.dataset.tabId);
+ else {
+  activateDocumentTab(item.dataset.tabId);
+  $('#documentTabsScroll [aria-selected=true]')?.focus({preventScroll:true});
+ }
 });
 $('#documentTabsScroll').addEventListener('keydown',ev=>{
  if(systemKey(ev)||ev.repeat||ev.key!=='Enter'&&ev.key!==' ')return;
@@ -12443,7 +12452,8 @@ const zipBackupUI=installBackupUI({
 
 $('#documentZipExportBtn').onclick=event=>{
  const projectId=app.doc?.projectId;
- if(projectId)return zipBackupUI.openCreate({opener:event.currentTarget,projectId});
+ const opener=mobileV36Small()?event.currentTarget:desktopExportTrigger;
+ if(projectId)return zipBackupUI.openCreate({opener,projectId});
 };
 $('#homeZipExportBtn').onclick=event=>zipBackupUI.openCreate({opener:event.currentTarget});
 $('#homeZipImportBtn').onclick=event=>zipBackupUI.openRestore(event.currentTarget);
@@ -12580,7 +12590,48 @@ function scheduleGradientPickerPlacement(){
 $('#stageScroller').addEventListener('scroll',scheduleGradientPickerPlacement,{passive:true});
 
 
-$('#desktopExportTrigger').addEventListener('click',()=>{const section=$('#documentExport');section.open=true;section.scrollIntoView({block:'nearest'});$('#exportBtn').focus({preventScroll:true})});
+const desktopExportTrigger=$('#desktopExportTrigger'),desktopExportMenu=$('#desktopExportMenu');
+const exportActions=$('#documentExport .document-export-actions'),nativeExportButton=$('#documentNativeExportBtn');
+function closeDesktopExport(restoreFocus=false){
+ if(!$('#desktopExportMenu').matches(':popover-open'))return;
+ desktopExportMenu.hidePopover();
+ desktopExportTrigger.setAttribute('aria-expanded','false');
+ if(restoreFocus)desktopExportTrigger.focus({preventScroll:true});
+}
+function placeDesktopExport(){
+ const anchor=desktopExportTrigger.getBoundingClientRect();
+ desktopExportMenu.style.setProperty('--export-top',`${anchor.bottom+8}px`);
+ desktopExportMenu.style.right=`${Math.max(8,innerWidth-anchor.right)}px`;
+}
+function relocateExportActions(){
+ if(mobileV36Small()){
+  closeDesktopExport();
+  $('#documentExport .ins-section-body').append(exportActions);
+  $('#documentExport').after(nativeExportButton);
+ }else desktopExportMenu.append(exportActions,nativeExportButton);
+}
+desktopExportTrigger.addEventListener('click',()=>{
+ if(!editorSurface()||mobileV36Small())return;
+ if(desktopExportMenu.matches(':popover-open')){closeDesktopExport(true);return}
+ placeDesktopExport();
+ desktopExportMenu.showPopover();
+ desktopExportTrigger.setAttribute('aria-expanded','true');
+ $('#exportBtn').focus({preventScroll:true});
+});
+// Return to the top bar before a format handler opens its own confirmation.
+desktopExportMenu.addEventListener('click',event=>{if(event.target.closest('button'))closeDesktopExport(true)},true);
+for(const type of ['pointerdown','focusin'])document.addEventListener(type,event=>{
+ if(!desktopExportMenu.contains(event.target)&&!desktopExportTrigger.contains(event.target))closeDesktopExport();
+},true);
+window.addEventListener('keydown',event=>{
+ if(event.key!=='Escape'||systemKey(event)||!desktopExportMenu.matches(':popover-open'))return;
+ event.preventDefault();
+ event.stopImmediatePropagation();
+ closeDesktopExport(true);
+},true);
+window.addEventListener('resize',()=>{if(desktopExportMenu.matches(':popover-open'))placeDesktopExport()});
+mobileMediaQuery.addEventListener('change',relocateExportActions);
+relocateExportActions();
 $('#inspector').addEventListener('input',event=>{if(!event.target.matches('[data-ui-font-search]'))return;const menu=$('#inspector .font-family-menu');if(!menu)return;menu.querySelector('[data-font-search]').value=event.target.value;menu.classList.remove('hidden');$('#inspector [data-font-open]').setAttribute('aria-expanded','true');v41RefreshDesktopFonts(menu)});
 $('#inspector').addEventListener('change',event=>{if(!event.target.matches('[data-ui-font-filter]'))return;v41DesktopFontCategory=event.target.value;const menu=$('#inspector .font-family-menu');menu?.classList.remove('hidden');if(menu){$('#inspector [data-font-open]').setAttribute('aria-expanded','true');v41RefreshDesktopFonts(menu)}});
 

@@ -1,8 +1,7 @@
 const { PNG } = require('pngjs');
 const {
   test, expect, openHome, importPayload, records, openLibraryDocument,
-  exportedDocument, exportPNG, canvasPoint, createDocument,
-} = require('./helpers');
+  exportedDocument, exportPNG, canvasPoint, createDocument,, openDesktopExport } = require('./helpers');
 const linked = require('./fixtures/linked-document.json');
 
 function documentFixture() {
@@ -203,7 +202,7 @@ for(const defaults of [false,true]) test(`R7: previews, slide changes, history a
   await page.locator('#seriesSidebarList [data-side-slide="0"]').click();
   expect((await exportedDocument(page)).elements).toEqual(d.elements);
   const before=await exportedDocument(page),downloads=[];page.on('download',d=>downloads.push(d));
-  await page.locator('#exportBtn').click();await page.locator('#seriesExportConfirm').click();
+  await openDesktopExport(page); await page.locator('#exportBtn').click();await page.locator('#seriesExportConfirm').click();
   await expect.poll(()=>downloads.length).toBe(2);
   const {readFile}=require('node:fs/promises');
   const images=await Promise.all(downloads.map(async d=>PNG.sync.read(await readFile(await d.path()))));

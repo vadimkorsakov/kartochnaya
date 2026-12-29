@@ -1,5 +1,5 @@
 const { readFile } = require('node:fs/promises');
-const { test, expect, openHome, createDocument, records, downloadBytes } = require('./helpers');
+const { test, expect, openHome, createDocument, records, downloadBytes, addShape, openDesktopExport } = require('./helpers');
 const { PNG } = require('pngjs');
 
 const section = (page, name) => page.locator(`[data-home-nav="${name}"]`);
@@ -33,9 +33,28 @@ test('editor exports the active canvas, complete JSON document and scoped ZIP us
   await makeSeries(page);
   expect(await checkLayout(page)).toBeCloseTo(0);
   await expect(page.locator('#app .topbar')).toHaveCount(0);
-  await expect(page.locator('#inspector > :first-child')).toHaveAttribute('id', 'documentExport');
+  await expect(page.locator('#inspector #documentExport')).toBeHidden();
+  await expect(page.locator('#inspector .document-export-actions')).toHaveCount(0);
+  await expect(page.locator('#exportBtn')).toBeHidden();
   await expect(page.locator('#saveStatus')).toBeVisible();
+  await expect(page.locator('#inspector [data-ins-section="Вид"]')).toHaveCount(0);
+  await expect(page.locator('#toggleRulersBtn')).toBeVisible();
+  const rulers = page.locator('#rulerTop');
+  const wereVisible = await rulers.isVisible();
+  await page.locator('#canvas').focus();
+  await page.keyboard.press('Control+h');
+  expect(await rulers.isVisible()).toBe(!wereVisible);
+  await page.locator('#toggleRulersBtn').click();
+  expect(await rulers.isVisible()).toBe(wereVisible);
+  const fit = await page.locator('#zoomLabel').textContent();
+  await page.locator('#zoomLabel').click();
+  await page.locator('#zoomInput').fill('50');
+  await page.locator('#zoomInput').press('Enter');
+  await expect(page.locator('#zoomLabel')).toHaveText('50%');
+  await page.getByRole('button', { name: 'Вписать холст', exact: true }).click();
+  await expect(page.locator('#zoomLabel')).toHaveText(fit);
 
+  await openDesktopExport(page);
   await page.locator('#exportBtn').click();
   await expect(page.locator('[data-series-export]:checked')).toHaveCount(2);
   await page.locator('#seriesCheckActive').click();
@@ -43,6 +62,7 @@ test('editor exports the active canvas, complete JSON document and scoped ZIP us
   const png = PNG.sync.read((await downloadBytes(page, '#seriesExportConfirm')).bytes);
   expect([png.width, png.height]).toEqual([410, 510]);
 
+  await openDesktopExport(page);
   await page.locator('#figmaExportBtn').click();
   await expect(page.locator('#figmaExchangeItems li')).toHaveCount(1);
   await expect(page.locator('#figmaExchangeItems')).toContainText('410 × 510');
@@ -55,6 +75,13 @@ test('editor exports the active canvas, complete JSON document and scoped ZIP us
   expect(json.document.activeSlideIndex).toBe(1);
   expect(json.document.slides.map(slide => slide.width)).toEqual([320, 410]);
 
+  const { bytes: nativeBytes, name } = await downloadBytes(page, '#documentNativeExportBtn');
+  expect(name).toMatch(/\.kartodoc$/);
+  const { unpackDocumentPackage } = await import('../src/cloud/package.mjs');
+  const native = await unpackDocumentPackage(nativeBytes);
+  expect(native.doc.slides.map(slide => slide.width)).toEqual([320, 410]);
+
+  await openDesktopExport(page);
   await page.locator('#documentZipExportBtn').click();
   await expect(page.locator('[name=zipScope][value=selected]')).toBeChecked();
   await expect(page.locator('[data-zip-project]:checked')).toHaveAttribute('data-zip-project', json.document.projectId);
@@ -181,9 +208,9 @@ test.describe('mobile navigation', () => {
   });
 });
 
-async function checkCompactExport(page) {
-  const block = page.locator('#documentExport');
-  const actions = block.getByRole('button');
+async function checkCompactExport(page, mobile) {
+  const block = page.locator(mobile ? '#documentExport' : '#desktopExportMenu');
+  const actions = block.locator('.document-export-actions').getByRole('button');
   const formats = ['PNG','.kartofx','JSON','ZIP'];
   await expect(actions.locator('.export-label')).toHaveText(formats);
   for (const [i,name] of formats.entries()) {
@@ -208,7 +235,11 @@ async function checkCompactExport(page) {
     expect(b.height).toBe(46);
     expect(b.icon).toBe(18);
   }
-  // W7 measured 212.8px desktop and 184.4px mobile.
+  if (!mobile) {
+    expect((await block.boundingBox()).height).toBeLessThanOrEqual(152);
+    await expect(actions.first()).toBeFocused();
+    return;
+  }
   expect((await block.boundingBox()).height).toBeLessThanOrEqual(112);
   await block.locator('summary').click();
   await expect(page.locator('#exportBtn')).toBeHidden();
@@ -228,8 +259,44 @@ for (const viewport of [{width:1366,height:768},{width:1024,height:768},{width:3
         await page.locator('#documentTabsMenuToggle').tap();
         await page.locator('#documentTabsMenuExport').tap();
         await expect(page.locator('#exportBtn')).toBeVisible();
+      } else {
+        await page.locator('#desktopExportTrigger').press('Enter');
       }
-      await checkCompactExport(page);
+      await checkCompactExport(page, viewport.width<500);
     });
   });
 }
+
+test('desktop export returns focus and discards the menu when leaving a document', async ({ page }) => {
+  await openHome(page);
+  await createDocument(page, 'Первый');
+  await page.locator('#documentTabsHome').click();
+  await createDocument(page, 'Второй');
+  await addShape(page);
+  await expect(page.locator('#inspector [data-key=x]')).toBeVisible();
+
+  const trigger = page.locator('#desktopExportTrigger');
+  const menu = page.locator('#desktopExportMenu');
+  await openDesktopExport(page);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#exportBtn')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(page.locator('#inspector [data-key=x]')).toBeVisible();
+
+  await trigger.press('Space');
+  await menu.getByRole('button', { name: 'Закрыть экспорт' }).click();
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await openDesktopExport(page);
+  const first = page.getByRole('tab', { name: /Первый/ });
+  await first.click();
+  await expect(menu).toBeHidden();
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await expect(first).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  const { name } = await downloadBytes(page, '#exportBtn');
+  expect(name).toMatch(/^Первый.*\.png$/);
+});

@@ -12,6 +12,7 @@ const {
   openLibraryDocument,
   importPayload,
   canvasPoint,
+  openDesktopExport,
 } = require("./helpers");
 
 async function observe(page) {
@@ -767,6 +768,7 @@ test('emergency action disappears after the failed document saves normally', asy
   await page.evaluate(() => saveAudit.fail = true);
   await addShape(page);
   await expect(page.locator('#emergencyExportBtn')).toBeVisible();
+  await openDesktopExport(page);
   await page.locator('#documentZipExportBtn').click();
   await expect(page.locator('#zipStatus')).toContainText('Сохранение и создание копии не подтверждены');
   await page.locator('#zipCancel').click();

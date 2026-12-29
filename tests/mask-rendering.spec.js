@@ -1,5 +1,5 @@
 const { PNG } = require('pngjs');
-const { test, expect, openHome, importPayload, records, openLibraryDocument, exportPNG, exportedDocument, canvasPoint } = require('./helpers');
+const { test, expect, openHome, importPayload, records, openLibraryDocument, exportPNG, exportedDocument, canvasPoint, openDesktopExport } = require('./helpers');
 
 function maskPNG(kind) {
   const png = new PNG({width: 32, height: 24});
@@ -80,7 +80,7 @@ test('same historical ID and source at two sizes: thumbnails, switching, reopen 
     await page.locator(`#seriesSidebarList [data-side-slide="${i}"]`).click();await live(page,[red,red]);
     for(const j of [0,1])await expect.poll(()=>pixels(page.locator(`#seriesSidebarList [data-side-slide="${j}"] canvas`))).toEqual([red,red]);
   }
-  const downloads=[];page.on('download',d=>downloads.push(d));await page.locator('#exportBtn').click();await page.locator('#seriesExportConfirm').click();await expect.poll(()=>downloads.length).toBe(2);
+  const downloads=[];page.on('download',d=>downloads.push(d));await openDesktopExport(page); await page.locator('#exportBtn').click();await page.locator('#seriesExportConfirm').click();await expect.poll(()=>downloads.length).toBe(2);
   const {readFile}=require('node:fs/promises');
   for(const d of downloads)expect(pngPixels(PNG.sync.read(await readFile(await d.path())))).toEqual([red,red]);
   await page.reload();await expect(page.locator('#homeScreen')).toBeVisible();await page.locator('[data-filter="card"]').click();await openLibraryDocument(page,saved.id);await live(page,[red,red]);
@@ -126,7 +126,7 @@ test('PNG waits for its layer mask, including when another document becomes acti
   const gate=await imageGate(page,'split',true);await imageGate(page,'white');
   const docs=await seed(page,[doc('Export pending'),doc('Export other','white',160,120)]);
   await openLibraryDocument(page,docs.find(d=>d.title==='Export pending').id);await gate.requested();
-  const downloads=[];page.on('download',d=>downloads.push(d));await page.locator('#exportBtn').click();
+  const downloads=[];page.on('download',d=>downloads.push(d));await openDesktopExport(page); await page.locator('#exportBtn').click();
   // Switching the editor completes while the PNG operation awaits the old mask.
   await page.locator('#documentTabsHome').click();await openLibraryDocument(page,docs.find(d=>d.title==='Export other').id);await live(page,[red,red]);
   expect(downloads).toHaveLength(0);gate.release();await expect.poll(()=>downloads.length).toBe(1);
@@ -137,7 +137,7 @@ test('PNG waits for its layer mask, including when another document becomes acti
 test('failed layer mask keeps layer hidden and reports PNG error without an unmasked download',async({page})=>{
   await page.route(source('broken'),route=>route.fulfill({contentType:'image/png',body:Buffer.from('invalid PNG')}));
   const [saved]=await seed(page,[doc('Failed mask','broken')]);await openLibraryDocument(page,saved.id);await live(page,[white,white]);
-  const downloads=[];page.on('download',d=>downloads.push(d));await page.locator('#exportBtn').click();
+  const downloads=[];page.on('download',d=>downloads.push(d));await openDesktopExport(page); await page.locator('#exportBtn').click();
   await expect(page.locator('#toast')).toContainText('Не удалось прочитать маску для PNG');expect(downloads).toHaveLength(0);
 });
 

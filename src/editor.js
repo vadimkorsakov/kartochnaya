@@ -12849,7 +12849,7 @@ refreshMobileTools=function(...args){const result=boundaryOldMobileRefresh(...ar
  }else if(e&&boundarySupported(e)&&bar&&!bar.querySelector('[data-boundary-create]')){bar.insertAdjacentHTML('beforeend','<button data-boundary-create="1"><b>⌁</b>Текст по границе</button>');}return result};
 // Dedicated menu commands use existing layer selection and undo/redo.
 const boundaryMenu=$('#contextMenu');
-const boundaryAction=document.createElement('div');boundaryAction.id='contextBoundaryText';boundaryAction.className='context-item hidden';boundaryAction.dataset.menu='boundaryText';boundaryAction.textContent='⌁  Текст вдоль границ';boundaryMenu.prepend(boundaryAction);
+const boundaryAction=document.createElement('div');boundaryAction.id='contextBoundaryText';boundaryAction.className='context-item hidden';boundaryAction.dataset.menu='boundaryText';boundaryAction.innerHTML='<span class="ds-symbol" aria-hidden="true">&#xe262;</span>Текст вдоль границ';boundaryMenu.prepend(boundaryAction);
 const boundarySelectionButton=document.createElement('button');boundarySelectionButton.id='selectionBoundaryText';boundarySelectionButton.textContent='⌁ Текст вдоль границ';boundarySelectionButton.type='button';$('#selectionMenu').appendChild(boundarySelectionButton);
 boundarySelectionButton.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation();boundaryCreate(true);$('#selectionMenu').classList.add('hidden')});
 const boundaryOldSelectionToolbar=updateSelectionToolbar;

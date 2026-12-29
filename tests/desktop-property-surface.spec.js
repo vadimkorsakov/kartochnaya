@@ -204,3 +204,16 @@ test('compact leading units, reset and precise values use the same document prop
   expect((await model(page)).lineHeight).toBeGreaterThan(0);
   expect((await model(page)).textRuns).toEqual(initial.textRuns);
 });
+
+test('Escape dismisses the active export menu before the typography surface', async ({page}) => {
+  await setup(page, 'float');
+  await page.locator(launcher).click();
+  await page.locator('#desktopExportTrigger').click();
+  await expect(page.locator('#desktopExportMenu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#desktopExportMenu')).toBeHidden();
+  await expect(page.locator(surface)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator(surface)).toBeHidden();
+  await expect(page.locator(launcher)).toBeFocused();
+});

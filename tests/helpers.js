@@ -51,6 +51,9 @@ async function createDocument(page, title = 'Baseline smoke', width = 320, heigh
 async function openAdvancedTypography(page) {
   const surface = page.locator('#desktopPropertySurface');
   if (!await surface.isVisible()) await page.locator('[data-ins-command=typography]').click();
+  if (await page.locator('#fillPopover.scoped-color-popover').isVisible()) {
+    await surface.locator('[data-property-back]').click();
+  }
   if (await surface.locator('.property-surface-child').isVisible()) {
     await surface.locator('[data-property-back]').click();
   }

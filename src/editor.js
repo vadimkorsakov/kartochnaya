@@ -1654,8 +1654,13 @@ function openDesktopTypography(){
  syncInspectorFontFamily();
 }
 window.addEventListener('keydown',ev=>{
- if(ev.key!=='Escape'||systemKey(ev)||modalOpen()||!desktopPropertySurface.owner)return;
- ev.preventDefault();ev.stopImmediatePropagation();desktopPropertySurface.goBack();
+ if(ev.key!=='Escape'||systemKey(ev)||modalOpen()||!desktopPropertySurface.owner||app.wysiwyg?.composing)return;
+ if($('#desktopExportMenu').matches(':popover-open')||ev.target.closest('#contextMenu,#maskContextMenu,[data-list-gallery][open]'))return;
+ if(app.scrub||app.desktopGeometryPreview&&ev.target.matches('[data-selection-geometry]'))return;
+ const details=ev.target.closest('#desktopPropertySurface details[open]');
+ ev.preventDefault();ev.stopImmediatePropagation();
+ if(details){details.open=false;details.querySelector('summary')?.focus({preventScroll:true});}
+ else desktopPropertySurface.goBack();
 },true);
 function closeDesktopTypographyChild(restoreFocus=false){
  const child=desktopPropertySurface.child;
@@ -1724,7 +1729,10 @@ function refreshInspector(){
  desktopPropertySurface.sync();
  if(app.desktopGeometryPreview)cancelDesktopGeometryPreview();
  const openPicker=$('#fillPopover');if(openPicker?._uiOwner&&!desktopFillOwnerValid())closeFillPopover();
- if(desktopPropertySurface.owner)syncInspectorFontFamily();
+ if(desktopPropertySurface.owner){
+  syncInspectorFontFamily();
+  syncTextAlignmentButtons();
+ }
  mobileListSettings.sync();mobileTextPaint.sync();
  if(typographyOpen)queueMicrotask(syncTypographyPanel);
  if(listPanel&&!listPanel.applying&&!listOwnerValid(listPanel))closeListStylePanel();

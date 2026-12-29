@@ -8,6 +8,10 @@ const width=640,height=480,origin={x:40,y:38};
 const host=page=>page.locator('#inlineWysiwyg');
 const kind=(page,value)=>page.locator('[data-list-kind='+value+']');
 const configure=page=>page.locator('[data-list-settings]');
+async function openListSettings(page){
+ await openAdvancedTypography(page);
+ await configure(page).click();
+}
 const field=(page,value)=>page.locator('[data-list-field='+value+']');
 const spacingSlider=(page,value)=>page.locator('[data-list-spacing-range='+value+']');
 const panel=page=>page.locator('#listStylePanel');
@@ -163,7 +167,7 @@ test('Inspector icons, persistent gallery, Mixed, numeric controls, history and 
  await press(page,'Control+Home');
  // Reload starts with the settings closed; Back returns to the list kind controls.
  await expect(panel(page)).toBeHidden();
- await configure(page).click();
+ await openListSettings(page);
  await expect(panel(page)).toBeVisible();
  await openAdvancedTypography(page);
  await kind(page,'none').click();
@@ -292,7 +296,7 @@ test('switching the layer or document discards an unconfirmed spacing gesture',a
  const copy=page.locator('#layers').getByText('List sample — копия',{exact:true});
  const before=(await exportedDocument(page)).elements;
  const begin=async()=>{
-  await layer.click();await openAdvancedTypography(page);await configure(page).click();
+  await layer.click();await openAdvancedTypography(page);await openListSettings(page);
   const slider=spacingSlider(page,'listItemSpacing');
   await slider.scrollIntoViewIfNeeded();
   const {x,y,width,height}=await slider.boundingBox();
@@ -317,7 +321,7 @@ test('list settings reopen for the active WYSIWYG session and close when ownersh
  await seed(page,{text,paragraphRuns:[run(first,{listKind:'bullet'}),run(second,{listKind:'bullet'})]});
  await page.locator('#layers .layer-name').filter({hasText:'List sample'}).click();
  await openAdvancedTypography(page);
- await configure(page).click();
+ await openListSettings(page);
  const settings=panel(page);
  await expect(settings).toBeVisible();
  await edit(page,{advanced:false});
@@ -325,7 +329,7 @@ test('list settings reopen for the active WYSIWYG session and close when ownersh
  await openAdvancedTypography(page);
  await host(page).focus();
  await press(page,'Control+Home','ArrowDown','Home');
- await configure(page).click();
+ await openListSettings(page);
  await expect(settings).toBeVisible();
  await expect(settings.locator('[data-list-target-note]')).toBeHidden();
  await preset(page,'◆').click();
@@ -335,7 +339,7 @@ test('list settings reopen for the active WYSIWYG session and close when ownersh
  await done(page);
  await expect(settings).toBeHidden();
  await openAdvancedTypography(page);
- await configure(page).click();
+ await openListSettings(page);
  await expect(settings).toBeVisible();
  const empty=await canvasPoint(page,5,430,width,height);
  await page.mouse.click(empty.x,empty.y);
@@ -348,7 +352,7 @@ test('list settings stay open across real caret clicks and retarget only existin
  const original=[run(alpha,{listKind:'bullet'}),run(beta,{listKind:'bullet'})];
  await seed(page,{text,paragraphRuns:original});
  await edit(page);await press(page,'Control+Home','ArrowDown','Home');
- await configure(page).click();
+ await openListSettings(page);
  await expect(panel(page)).toBeVisible();
 
  const clickRow=async index=>{
@@ -391,7 +395,7 @@ test('settings retain the backward WYSIWYG range and isolate mixed list kinds an
  await edit(page);await press(page,'Control+Home');
  await expect(configure(page)).toBeDisabled();
  await press(page,'ArrowDown','Home');
- await configure(page).click();
+ await openListSettings(page);
  await expect(panel(page).locator('[data-list-mode=ordered]')).toBeDisabled();
  await expect(field(page,'listItemSpacing')).toHaveValue('0');
  const slider=spacingSlider(page,'listIndent');
@@ -407,7 +411,7 @@ test('settings retain the backward WYSIWYG range and isolate mixed list kinds an
  await press(page,'Control+Shift+Home');expect(await selection(page)).toEqual([text.length,0]);
  await expect(panel(page).locator('[data-list-target-note]')).toBeHidden();
  const mode=key=>panel(page).locator(`[data-list-mode=${key}]`);
- await configure(page).click();await expect(mode('bullet')).toBeFocused();
+ await openListSettings(page);await expect(mode('bullet')).toBeFocused();
  await expect(field(page,'listItemSpacing')).toHaveAttribute('placeholder','Mixed');
  await expect(spacingSlider(page,'listItemSpacing')).toHaveAttribute('aria-valuetext','Mixed');
  await mode('ordered').click();await expect(field(page,'listItemSpacing')).toHaveValue('30');
@@ -420,7 +424,7 @@ test('settings retain the backward WYSIWYG range and isolate mixed list kinds an
  await host(page).focus();expect(await selection(page)).toEqual([text.length,0]);
  await press(page,'Control+z');expect((await model(page)).paragraphRuns).toEqual(original);
  await press(page,'Control+Shift+z');expect((await model(page)).paragraphRuns).toEqual(changed);
- await configure(page).click();await mode('ordered').click();
+ await openListSettings(page);await mode('ordered').click();
  await field(page,'listGap').fill('15');await press(page,'Enter');
  expect((await model(page)).paragraphRuns).toEqual(changed.map(({start,style})=>run(start,style.listKind==='ordered'?{...style,listGap:15}:style)));
  await colorButton(page).click();await expect(page.locator('#fillPopover')).toBeVisible();
@@ -443,7 +447,7 @@ test('custom Unicode markers stay reusable while the document owns its text and 
  expect(await selection(page)).toEqual([text.length,0]);
  const before=await model(page);
  await expect(page.locator('[data-list-mixed]')).toHaveText('Mixed');
- await configure(page).click();
+ await openListSettings(page);
  const settings=panel(page),input=settings.locator('[data-list-marker-input]'),preview=settings.locator('[data-list-marker-preview]');
  const add=settings.getByRole('button',{name:'Добавить',exact:true});
  const apply=settings.getByRole('button',{name:'Применить',exact:true});
@@ -498,7 +502,7 @@ test('custom Unicode markers stay reusable while the document owns its text and 
  await host(page).focus();expect(await selection(page)).toEqual([text.length,0]);
  await press(page,'Control+z');expect(await model(page)).toEqual(before);
  await press(page,'Control+Shift+z');expect(await model(page)).toEqual(featured);
- await configure(page).click();await expect(saved(family)).toHaveAttribute('aria-pressed','true');
+ await openListSettings(page);await expect(saved(family)).toHaveAttribute('aria-pressed','true');
  await saved(arrow).click();await expect(saved(arrow)).toHaveAttribute('aria-pressed','true');
  await expect(colorButton(page)).toBeEnabled();
  const originalArrow=(await markerDraws(page,/^➤$/u))[0];
@@ -529,7 +533,7 @@ test('custom Unicode markers stay reusable while the document owns its text and 
  await page.reload();await openLibraryDocument(page,id);await edit(page);
  await expect.poll(async()=>await model(page)).toEqual(decorated);
  expect(await pngWithoutFocusChange(page)).toEqual(png);
- await press(page,'Control+End','Control+Shift+Home');await configure(page).click();
+ await press(page,'Control+End','Control+Shift+Home');await openListSettings(page);
  await expect(saved(flag)).toBeVisible();
  await expect(settings.locator('[data-list-unsaved-marker] bdi')).toHaveText(arrow);
  await settings.locator('[data-list-mode=ordered]').click();
@@ -556,7 +560,7 @@ test('an aborted gallery transaction reports failure without changing the docume
  await openAdvancedTypography(page);
  const before=await model(page);
  expect(before.paragraphRuns).toEqual([run(0,{listKind:'bullet',listIndent:10})]);
- await configure(page).click();
+ await openListSettings(page);
  const settings=panel(page);
  const add=settings.getByRole('button',{name:'Добавить',exact:true});
  await settings.locator('[data-list-marker-input]').fill('🧑‍💻');
@@ -578,7 +582,11 @@ test('list panel keeps its owner, scroll and focus through sizing, palette and m
  await press(page,'Control+Home','ArrowDown','End');
  for(let i=0;i<8;i++)await press(page,'Shift+ArrowLeft');
  expect(await selection(page)).toEqual([10,2]);
- await openAdvancedTypography(page);await kind(page,'bullet').click();
+ await openAdvancedTypography(page);
+ const compactControls=info.outputPath('list-compact-controls.png');
+ await page.locator('#desktopPropertySurface .paragraph-list-controls').screenshot({path:compactControls,animations:'disabled'});
+ await info.attach('list-compact-controls',{path:compactControls,contentType:'image/png'});
+ await kind(page,'bullet').click();
  const settings=panel(page),body=settings.locator('.list-style-body');
  await expect(settings).toBeVisible();
  await expect(settings.locator('[data-list-mode=bullet]')).toBeFocused();
@@ -592,7 +600,6 @@ test('list panel keeps its owner, scroll and focus through sizing, palette and m
   await (locator||page).screenshot({path,animations:'disabled'});
   await info.attach(name,{path,contentType:'image/png'});
  };
- await capture('list-compact-controls',page.locator('#inspector').getByRole('group',{name:'Тип списка'}));
  await capture('list-bullet-panel',settings);
  const bulletDefault=(await markerDraws(page,/^•$/u))[0];
  await page.setViewportSize({width:1210,height:690});

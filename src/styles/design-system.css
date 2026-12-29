@@ -617,7 +617,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .property-surface[data-mode=float]{
   position:fixed;
   z-index:69;
-  width:min(340px,calc(100vw - 16px));
+  width:min(322px,calc(100vw - 16px));
   border:1px solid var(--d4-border);
   border-radius:var(--d4-r-xl);
   box-shadow:var(--d4-shadow-pop);

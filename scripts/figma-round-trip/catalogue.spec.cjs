@@ -77,7 +77,8 @@ for (const shape of shapes) {
     await inspectorNumber(page, 'w', 150);
     await inspectorNumber(page, 'rotation', 23);
     await inspectorNumber(page, 'strokeWidth', 6);
-    await page.locator('#inspector select[data-key="flipX"]').selectOption('true');
+    await page.locator('[data-ins-command=actions]').click();
+    await page.locator('#contextMenu [data-menu=flipH]').click();
     if (shape.id === 'basic1') await inspectorNumber(page, 'corner', 19);
     const source = await exportedDocument(page);
     expect(source.elements[0]).toMatchObject({ type: 'vector', vectorId: shape.id, w: 150, rotation: 23, flipX: true });
@@ -361,7 +362,8 @@ test('gradient stops, opacity and hole survive a compound vector round-trip', as
   await insert(page, 'abstract7');
   await inspectorNumber(page, 'w', 170);
   await inspectorNumber(page, 'rotation', 17);
-  await page.locator('#inspector select[data-key="flipX"]').selectOption('true');
+  await page.locator('[data-ins-command=actions]').click();
+  await page.locator('#contextMenu [data-menu=flipH]').click();
   await page.locator('#inspector [data-fill-open="fill"]').click();
   await page.locator('#fillPopover [data-fill-mode="gradient"]').click();
   await page.locator('#cpGradientMode').selectOption('radial');

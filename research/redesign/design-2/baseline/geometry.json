@@ -1,0 +1,1087 @@
+{
+  "browser": "156.0.8078.4",
+  "states": {
+    "empty": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "row": [
+        0,
+        795,
+        390,
+        50
+      ],
+      "contentWidth": 412,
+      "tools": "text shapes marquee layers assets settings image"
+    },
+    "text": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "bubble": [
+        123,
+        251,
+        144,
+        32
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more"
+    },
+    "edit": {
+      "stage": [
+        10,
+        274,
+        370,
+        514
+      ],
+      "paper": [
+        5,
+        52,
+        336,
+        336
+      ],
+      "confirm": [
+        336,
+        794,
+        44,
+        44
+      ],
+      "row": [
+        10,
+        794,
+        370,
+        44
+      ],
+      "contentWidth": 370,
+      "tools": "font size color format spacing stroke opacity effects"
+    },
+    "range": {
+      "stage": [
+        10,
+        274,
+        370,
+        273
+      ],
+      "paper": [
+        5,
+        52,
+        336,
+        336
+      ],
+      "confirm": [
+        336,
+        794,
+        44,
+        44
+      ],
+      "row": [
+        10,
+        794,
+        370,
+        44
+      ],
+      "contentWidth": 370,
+      "tools": "font size color format spacing stroke opacity effects",
+      "sheet": [
+        10,
+        547,
+        370,
+        241
+      ]
+    },
+    "fonts": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        10,
+        744,
+        370,
+        48
+      ]
+    },
+    "families": {
+      "stage": [
+        0,
+        88,
+        390,
+        426
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        0,
+        514,
+        390,
+        280
+      ]
+    },
+    "size": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "bubble": [
+        123,
+        251,
+        144,
+        32
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        10,
+        738,
+        370,
+        54
+      ]
+    },
+    "palette": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "bubble": [
+        123,
+        251,
+        144,
+        32
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        10,
+        740,
+        370,
+        52
+      ]
+    },
+    "color": {
+      "stage": [
+        0,
+        88,
+        390,
+        326
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        0,
+        414,
+        390,
+        380
+      ]
+    },
+    "picker": {
+      "stage": [
+        0,
+        88,
+        390,
+        428
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        0,
+        516,
+        390,
+        278
+      ]
+    },
+    "format": {
+      "stage": [
+        0,
+        88,
+        390,
+        413
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        0,
+        501,
+        390,
+        293
+      ]
+    },
+    "rules": {
+      "stage": [
+        0,
+        88,
+        390,
+        292
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        0,
+        380,
+        390,
+        414
+      ]
+    },
+    "lists": {
+      "stage": [
+        0,
+        88,
+        390,
+        428
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        0,
+        516,
+        390,
+        278
+      ]
+    },
+    "spacing": {
+      "stage": [
+        0,
+        88,
+        390,
+        508
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        0,
+        596,
+        390,
+        198
+      ]
+    },
+    "paint": {
+      "stage": [
+        0,
+        88,
+        390,
+        602
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        0,
+        690,
+        390,
+        104
+      ]
+    },
+    "position": {
+      "stage": [
+        0,
+        88,
+        390,
+        504
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        0,
+        592,
+        390,
+        202
+      ]
+    },
+    "more": {
+      "stage": [
+        0,
+        88,
+        390,
+        426
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more",
+      "sheet": [
+        0,
+        514,
+        390,
+        280
+      ]
+    },
+    "layers": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more"
+    },
+    "layer-menu": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 651,
+      "tools": "edit font size color format spacing paint effects position layers more"
+    },
+    "photo": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "bubble": [
+        123,
+        227,
+        144,
+        32
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 613,
+      "tools": "replace crop effects opacity layers position more"
+    },
+    "effects": {
+      "stage": [
+        0,
+        88,
+        390,
+        396
+      ],
+      "paper": [
+        8,
+        112,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 613,
+      "tools": "replace crop effects opacity layers position more",
+      "sheet": [
+        0,
+        485,
+        390,
+        309
+      ]
+    },
+    "opacity": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "bubble": [
+        123,
+        227,
+        144,
+        32
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 613,
+      "tools": "replace crop effects opacity layers position more",
+      "sheet": [
+        10,
+        744,
+        370,
+        48
+      ]
+    },
+    "fit": {
+      "stage": [
+        0,
+        88,
+        390,
+        597
+      ],
+      "paper": [
+        8,
+        213,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 613,
+      "tools": "replace crop effects opacity layers position more",
+      "sheet": [
+        0,
+        685,
+        390,
+        109
+      ]
+    },
+    "crop": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        254,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 613,
+      "tools": "replace crop effects opacity layers position more"
+    },
+    "series": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        254,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 613,
+      "tools": "replace crop effects opacity layers position more"
+    },
+    "shape": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "bubble": [
+        8,
+        511,
+        144,
+        32
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 608,
+      "tools": "color stroke effects opacity layers position more"
+    },
+    "stroke": {
+      "stage": [
+        0,
+        88,
+        390,
+        521
+      ],
+      "paper": [
+        8,
+        175,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 608,
+      "tools": "color stroke effects opacity layers position more",
+      "sheet": [
+        0,
+        609,
+        390,
+        185
+      ]
+    },
+    "multiple": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 608,
+      "tools": "color stroke effects opacity layers position more"
+    },
+    "group-layers": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 608,
+      "tools": "color stroke effects opacity layers position more"
+    },
+    "group": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "bubble": [
+        46,
+        511,
+        144,
+        32
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 608,
+      "tools": "color stroke effects opacity layers position more"
+    },
+    "history": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "bubble": [
+        46,
+        511,
+        144,
+        32
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 608,
+      "tools": "color stroke effects opacity layers position more"
+    },
+    "documents": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "bubble": [
+        46,
+        511,
+        144,
+        32
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 608,
+      "tools": "color stroke effects opacity layers position more"
+    },
+    "export": {
+      "stage": [
+        0,
+        88,
+        390,
+        706
+      ],
+      "paper": [
+        8,
+        267,
+        374,
+        374
+      ],
+      "confirm": [
+        340,
+        798,
+        44,
+        44
+      ],
+      "row": [
+        0,
+        795,
+        340,
+        50
+      ],
+      "contentWidth": 608,
+      "tools": "color stroke effects opacity layers position more"
+    },
+    "import": {},
+    "backup": {}
+  }
+}

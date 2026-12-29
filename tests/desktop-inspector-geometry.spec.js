@@ -24,7 +24,7 @@ test('UI-2.1 paired fields keep numeric editing, steppers, transforms, history, 
  await scrub(page,field(page,'w'),32,true);expect((await exportedDocument(page)).elements[0].w).toBe(scrubbed.w);
  await field(page,'opacity').fill('37');await field(page,'opacity').press('Enter');expect((await exportedDocument(page)).elements[0].opacity).toBe(37);
  await page.locator('[data-ins-command=actions]').click();await page.locator('#contextMenu [data-menu=flipV]').click();expect((await exportedDocument(page)).elements[0].flipY).toBe(true);
- const x=(await exportedDocument(page)).elements[0].x;await page.locator('.ins-transform-tools summary').click();await page.locator('[data-ins-command=nudge-right]').click({modifiers:['Shift']});expect((await exportedDocument(page)).elements[0].x).toBe(x+10);
+ const x=(await exportedDocument(page)).elements[0].x;await page.locator('[data-ins-command=geometry]').click();await page.locator('[data-ins-command=nudge-right]').click({modifiers:['Shift']});expect((await exportedDocument(page)).elements[0].x).toBe(x+10);await page.keyboard.press('Escape');
  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');const saved=(await records(page,'docs')).find(d=>d.title==='Geometry single');await page.reload();await openLibraryDocument(page,saved.id);await page.locator('#layers [data-layer] .layer-name').first().click();expect((await exportedDocument(page)).elements).toEqual(saved.elements);await exportPNG(page,600,400);
 });
 test('UI-2.1 mixed selection preview cancels without a write, commits one history step and syncs during drag',async({page})=>{
@@ -46,4 +46,37 @@ test('UI-2.1 selection containing a locked member disables geometry without chan
 });
 test('UI-2.1 minimum group size keeps each frame valid and reports the applied bound',async({page})=>{
  await scene(page,{group:true});await field(page,'w').fill('1');await field(page,'w').press('Enter');const es=(await exportedDocument(page)).elements;for(const e of es){expect(e.w).toBeGreaterThanOrEqual(1);expect(e.h).toBeGreaterThanOrEqual(1)}const actual=Math.max(...es.map(e=>e.x+e.w))-Math.min(...es.map(e=>e.x));expect(Number(await field(page,'w').inputValue())).toBeCloseTo(actual,2);
+});
+test('UI-3 extended geometry supports float and panel modes, flip, nudge, and preserves zoom/scroll',async({page})=>{
+ await scene(page);
+ const trigger=page.locator('[data-ins-command=geometry]'),surface=page.locator('#desktopPropertySurface');
+ const zoomBefore=await page.locator('#zoomLabel').textContent();
+ const scrollBefore=await page.locator('#stageScroller').evaluate(el=>({l:el.scrollLeft,t:el.scrollTop}));
+ await trigger.click();
+ await expect(surface).toBeVisible();
+ await expect(surface).toHaveAttribute('data-kind','geometry');
+ await expect(surface).toHaveAttribute('data-mode','float');
+ await expect(surface.getByText('Размеры выделения связаны.')).toBeVisible();
+ await expect(trigger).toHaveAttribute('aria-expanded','true');
+ expect(await page.locator('#zoomLabel').textContent()).toBe(zoomBefore);
+ expect(await page.locator('#stageScroller').evaluate(el=>({l:el.scrollLeft,t:el.scrollTop}))).toEqual(scrollBefore);
+ await surface.locator('[data-property-mode]').click();
+ await expect(surface).toHaveAttribute('data-mode','panel');
+ await expect(page.locator('[data-ins-geometry]')).toHaveCount(6);
+ await expect(surface.locator('[data-ins-geometry]')).toHaveCount(6);
+ const before=(await exportedDocument(page)).elements;
+ await surface.locator('[data-ins-command=nudge-right]').click();
+ expect((await exportedDocument(page)).elements[0].x).toBe(before[0].x+1);
+ await surface.locator('[data-ins-command=flipH]').click();
+ const flipped=(await exportedDocument(page)).elements;
+ expect(flipped.map(e=>e.flipX)).toEqual([true,true]);
+ await page.keyboard.press('Escape');
+ await expect(surface).toBeHidden();
+ await expect(trigger).toBeFocused();
+ await expect(page.locator('#inspector [data-ins-geometry]')).toHaveCount(6);
+ await page.keyboard.press('Control+z');
+ expect((await exportedDocument(page)).elements.map(e=>!!e.flipX)).toEqual([false,false]);
+ expect((await exportedDocument(page)).elements[0].x).toBe(before[0].x+1);
+ await page.keyboard.press('Control+z');
+ expect((await exportedDocument(page)).elements).toEqual(before);
 });

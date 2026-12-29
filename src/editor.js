@@ -1649,7 +1649,6 @@ function desktopSelectionProjection(key,value,elements=picked()){
 function desktopGeometryNumber(key,code,label,value,min=-100000,max=100000,selection=false,name=label){
  return `<label class="compact-field ins-geometry-field" title="${label}">${inspectorSymbol(code)}<input data-ins-geometry data-key="${key}" ${selection?'data-selection-geometry':''} type="number" value="${value===null?'':fmt(value??0)}" placeholder="Разные" min="${min}" max="${max}" step="1" data-step-amount="1" aria-label="${name}"></label>`;
 }
-let desktopTransformExpanded=false;
 function desktopMetric(label,code,field,suffix='',extra=''){
  return `<div class="desktop-metric ${extra}" title="${label}">${inspectorSymbol(code)}${field}${suffix}</div>`;
 }
@@ -1696,15 +1695,31 @@ function desktopAdvancedTypography(e){
   ${desktopTypographyGroup('Текст вдоль границ',boundary)}
  </div>`;
 }
+function desktopAdvancedGeometry(es){
+ const selection=es.length>1||!!isOneGroup(),locked=desktopGeometryLocked(es),single=!selection?es[0]:null;
+ const dis=locked?'disabled':'';
+ const nudges=[['left','e5c4','влево'],['up','e5d8','вверх'],['down','e5db','вниз'],['right','e5c8','вправо']]
+  .map(([key,code,label])=>inspectorCommand('nudge-'+key,code,'Сдвинуть '+label+' · 1 px, Shift — 10 px',dis)).join('');
+ const flips=`<button type="button" class="linebtn" data-ins-command="flipH" aria-pressed="${!!single?.flipX}" title="Отразить по горизонтали" ${dis}>${inspectorSymbol('e3e8')}<span>По горизонтали</span></button>`+
+  `<button type="button" class="linebtn" data-ins-command="flipV" aria-pressed="${!!single?.flipY}" title="Отразить по вертикали" ${dis}>${inspectorSymbol('e3e8')}<span>По вертикали</span></button>`;
+ const arrange=[['front','e883','На передний план','На передний'],['forward','e5d8','На слой вперёд','Вперёд'],['backward','e5db','На слой назад','Назад'],['back','e882','На задний план','На задний']]
+  .map(([key,code,title,label])=>`<button type="button" class="linebtn" data-ins-command="arrange-${key}" title="${title}" ${dis}>${inspectorSymbol(code)}<span>${label}</span></button>`).join('');
+ return `<div class="desktop-geometry-advanced">`+
+  `<div class="property-group"><h3>Точный сдвиг</h3><div class="ins-transform-row">${nudges}</div><p class="ins-caption">1 px по клику · Shift + клик — 10 px</p></div>`+
+  `<div class="property-group"><h3>Отражение</h3><div class="action-row">${flips}</div></div>`+
+  `<div class="property-group"><h3>Порядок слоёв</h3><div class="action-row desktop-geometry-arrange">${arrange}</div></div>`+
+  (selection?`<div class="property-group"><h3>Связанные размеры</h3><p class="ins-caption">Размеры выделения связаны. Пропорции и расположение слоёв сохраняются.</p></div>`:'')+
+ `</div>`;
+}
 function desktopGeometrySection(es){
- const selection=es.length>1||!!isOneGroup(),v=desktopGeometryValues(es),locked=desktopGeometryLocked(es);
+ const selection=es.length>1||!!isOneGroup(),v=desktopGeometryValues(es);
  const num=(key,code,label,name,min,max)=>desktopGeometryNumber(key,code,label,v[key],min,max,selection,name);
  const layer=es[0];
  const corner=!selection&&(layer.type==='rect'||layer.type==='image'||layer.vectorRoundable)
   ?desktopGeometryNumber('corner','e920','Радиус углов',layer.corner||0,0,100000):'';
  const alignCodes={left:'e00d',hcenter:'e00f',right:'e010',top:'e00c',vcenter:'e011',bottom:'e015'};
  const align=alignBar('all',(_icon,key)=>inspectorSymbol(alignCodes[key]));
- return propertySection('Положение',`<div class="compact-grid ins-geometry-grid">${num('x','e014','Положение X','X')}${num('y','e076','Положение Y','Y')}${num('w','f730',selection?'Ширина выделения · пропорционально':'Ширина',selection?'Ширина выделения':'W',1)}${num('h','ea16',selection?'Высота выделения · пропорционально':'Высота',selection?'Высота выделения':'H',1)}${isOneGroup()?'':num('rotation','e41a','Поворот, °',selection?'Поворот, °':'↻')}${num('opacity','e91c','Непрозрачность слоя, %','Непрозрачность %',0,100)}${corner}</div>${align}<details class="ins-transform-tools" ${desktopTransformExpanded?'open':''}><summary>Преобразование</summary><div class="ins-transform-row">${[['left','e5c4','влево'],['up','e5d8','вверх'],['down','e5db','вниз'],['right','e5c8','вправо']].map(([key,code,label])=>inspectorCommand('nudge-'+key,code,'Сдвинуть '+label+' · 1 px, Shift — 10 px',locked?'disabled':'')).join('')}</div>${selection?'<p class="ins-caption">Размеры выделения связаны. Пропорции и расположение слоёв сохраняются.</p>':''}</details>`);
+ return propertySection('Положение',`<div class="desktop-geometry-basic"><div class="compact-grid ins-geometry-grid">${num('x','e014','Положение X','X')}${num('y','e076','Положение Y','Y')}${num('w','f730',selection?'Ширина выделения · пропорционально':'Ширина',selection?'Ширина выделения':'W',1)}${num('h','ea16',selection?'Высота выделения · пропорционально':'Высота',selection?'Высота выделения':'H',1)}${isOneGroup()?'':num('rotation','e41a','Поворот, °',selection?'Поворот, °':'↻')}${num('opacity','e91c','Непрозрачность слоя, %','Непрозрачность %',0,100)}${corner}</div>${align}</div>`);
 }
 function syncDesktopGeometryFields(elements=picked(),force=false){
  const values=desktopGeometryValues(elements);
@@ -1756,16 +1771,17 @@ function finishDesktopInspector(root,es,e,d){
   const old=[...root.children].find(section=>section.querySelector('[data-ins-section="Положение и размеры"],[data-ins-section="Выравнивание"]'));
   if(old){old.insertAdjacentHTML('beforebegin',desktopGeometrySection(es));old.remove()}
   const geometry=root.querySelector('[data-ins-section="Положение"]')?.closest('.ins-section');
-  const tools=geometry?.querySelector('.ins-transform-tools');
-  if(tools){
-   geometry.classList.add('ins-geometry-section');geometry.append(tools);
-   const summary=tools.querySelector('summary');summary.innerHTML=inspectorSymbol('e429');summary.title='Преобразование';summary.setAttribute('aria-label','Преобразование');
+  if(geometry){
+   geometry.classList.add('ins-geometry-section');
+   geometry.insertAdjacentHTML('beforeend',inspectorCommand('geometry','e429','Расширенные параметры положения',
+    'aria-haspopup="dialog" aria-controls="desktopPropertySurface" aria-expanded="'+(!!desktopPropertySurface.owner&&desktopPropertySurface.kind==='geometry')+'"'+
+    (desktopGeometryLocked(es)?' disabled':'')));
   }
   const typeSection=root.querySelector('[data-ins-section="Типографика"]')?.closest('.ins-section');
   if(typeSection){
    typeSection.classList.add('ins-type-section');
    typeSection.insertAdjacentHTML('beforeend',inspectorCommand('typography','e429','Расширенная типографика',
-    'aria-haspopup="dialog" aria-controls="desktopPropertySurface" aria-expanded="'+!!desktopPropertySurface.owner+'"'+
+    'aria-haspopup="dialog" aria-controls="desktopPropertySurface" aria-expanded="'+(!!desktopPropertySurface.owner&&desktopPropertySurface.kind==='typography')+'"'+
     (es.some(layer=>isLayerLocked(layer))?' disabled':'')));
   }
   if(desktopGeometryLocked(es))root.querySelectorAll('[data-ins-geometry],[data-align-scope=all] button').forEach(control=>control.disabled=true);
@@ -1777,20 +1793,22 @@ function finishDesktopInspector(root,es,e,d){
   if(e&&!groupEffectiveLocked(groupInfo(e.groupId)))status.innerHTML+=inspectorCommand('unlock','e898','Разблокировать слой');
   title?.after(status);
  }
- if(desktopPropertySurface.owner)placeBasicTypography(propertySurfaceNode.dataset.mode);
+ if(desktopPropertySurface.owner){
+  placeBasicTypography(propertySurfaceNode.dataset.mode);
+  placeBasicGeometry(propertySurfaceNode.dataset.mode);
+ }
  syncSliderFills(root);
 }
-$('#inspector').addEventListener('toggle',ev=>{
- const details=ev.target;if(!details.isConnected||mobileV36Small())return;
- if(details.matches('.ins-transform-tools'))desktopTransformExpanded=details.open;
-},true);
 $('#inspector').addEventListener('change',ev=>{const id=ev.target.dataset.insGroupName;if(!id)return;const group=groupInfo(id);if(group&&!groupEffectiveLocked(group)&&ev.target.value.trim()){group.name=ev.target.value.trim();commit();refreshLayers()}});
 $('#inspector').addEventListener('click',ev=>{
  const button=ev.target.closest('[data-ins-command]');if(!button||button.disabled)return;
  const command=button.dataset.insCommand;
  if(command.startsWith('nudge-')){const dir=command.slice(6),step=ev.shiftKey?10:1;for(const layer of picked().filter(e=>!isLayerLocked(e))){if(dir==='left')layer.x-=step;if(dir==='right')layer.x+=step;if(dir==='up')layer.y-=step;if(dir==='down')layer.y+=step}commit();syncDesktopGeometryFields()}
+ if(command==='flipH'||command==='flipV'){const editable=picked().filter(e=>!isLayerLocked(e));if(!editable.length)return rejectLocked();const key=command==='flipH'?'flipX':'flipY';for(const layer of editable)layer[key]=!layer[key];commit();const single=editable.length===1&&!isOneGroup()?editable[0]:null;button.setAttribute('aria-pressed',String(!!single?.[key]))}
+ if(command.startsWith('arrange-'))arrangeLayer(command.slice(8));
  if(command==='actions'){const r=button.getBoundingClientRect();app.contextGuide=-1;prepareLayerMenu(null,r.right,r.bottom,button)}
  if(command==='edit')openInlineText();
+ if(command==='geometry')openDesktopGeometry(ev.detail>0);
  if(command==='typography')openDesktopTypography(ev.detail>0);
  if(command==='stroke')openDesktopStroke(ev.detail>0);
  if(command==='series'){$('#seriesSidebar').scrollIntoView({block:'nearest'});$('#seriesSidebarAdd').focus()}
@@ -1801,6 +1819,7 @@ $('#inspector').addEventListener('click',ev=>{
 const propertySurfaceNode=$('#desktopPropertySurface');
 const propertySurfaceTrigger=()=>$('#inspectorContent [data-ins-command=typography]');
 const strokeSurfaceTrigger=()=>$('#inspectorContent [data-ins-command=stroke]');
+const geometrySurfaceTrigger=()=>$('#inspectorContent [data-ins-command=geometry]');
 function captureDesktopLayerOwner(){
  const layers=picked();
  if(mobileV36Small()||!activeDocumentVisible()||app.maskEditId||!layers.length||
@@ -1822,7 +1841,7 @@ function validDesktopTextOwner(owner){return sameDesktopOwner(owner,captureDeskt
 function validDesktopLayerOwner(owner){return sameDesktopOwner(owner,captureDesktopLayerOwner());}
 // Move the live fields so selection, font filters and number handlers stay shared.
 function placeBasicTypography(mode){
- if(desktopPropertySurface.kind!=='typography')return;
+ if(mode&&desktopPropertySurface.kind!=='typography')return;
  const slot=propertySurfaceNode.querySelector('.property-surface-body');
  const source=$('#inspectorContent .ins-type-section .ins-section-body');
  if(!source||!slot)return;
@@ -1836,15 +1855,32 @@ function placeBasicTypography(mode){
   else source.prepend(mounted);
  }
 }
+function placeBasicGeometry(mode){
+ if(mode&&desktopPropertySurface.kind!=='geometry')return;
+ const slot=propertySurfaceNode.querySelector('.property-surface-body');
+ const source=$('#inspectorContent .ins-geometry-section .ins-section-body');
+ if(!source||!slot)return;
+ const fresh=source.querySelector('.desktop-geometry-basic');
+ const mounted=slot.querySelector('.desktop-geometry-basic');
+ if(mode==='panel'&&fresh){
+  mounted?.remove();
+  slot.prepend(fresh);
+ }else if(mode!=='panel'&&mounted){
+  if(fresh)mounted.remove();
+  else source.prepend(mounted);
+ }
+}
 function mountTypography(mode){
  if(!mode){
   placeBasicTypography(null);
+  placeBasicGeometry(null);
   typographyOwner=null;
   typographyGesture=null;
   typographyPanel.hidden=true;
   document.body.append(typographyPanel);
   return;
  }
+ if(desktopPropertySurface.kind==='geometry'){placeBasicGeometry(mode);return;}
  if(desktopPropertySurface.kind!=='typography')return;
  placeBasicTypography(mode);
  if(!propertySurfaceNode.contains(typographyPanel)){
@@ -1860,6 +1896,14 @@ const desktopPropertySurface=createDesktopPropertySurface({
  cancel:closeDesktopTypographyChild,back:backDesktopTypography,
  onPosition(){if(desktopPropertySurface.child&&scopedInkPicker($('#fillPopover').dataset.key))repositionFillPopover();},
 });
+function openDesktopGeometry(pointer=false){
+ if(desktopPropertySurface.owner&&desktopPropertySurface.kind==='geometry'){desktopPropertySurface.close(true);return;}
+ const owner=captureDesktopLayerOwner();
+ if(!owner||modalOpen()||app.wysiwyg&&!app.wysiwyg.clean())return;
+ rememberInlineCaret();
+ if(!$('#fillPopover').classList.contains('hidden'))closeFillPopover();
+ desktopPropertySurface.open(owner,desktopFillMode(),desktopAdvancedGeometry(owner.layers),pointer&&!app.editingId,{kind:'geometry',title:'Положение',backLabel:'Назад к положению',trigger:geometrySurfaceTrigger});
+}
 function openDesktopTypography(pointer=false){
  if(desktopPropertySurface.owner&&desktopPropertySurface.kind==='typography'){desktopPropertySurface.close(true);return;}
  const owner=captureDesktopTextOwner();

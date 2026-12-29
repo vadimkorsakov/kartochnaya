@@ -1,5 +1,5 @@
 const {test,expect, openAdvancedTypography }=require('./helpers');
-const {seed,edit,selection,select,zoom}=require('./wysiwyg-fixture.cjs');
+const {seed,edit,selection,select,zoom,model}=require('./wysiwyg-fixture.cjs');
 const {PNG}=require('pngjs');
 const {applicationHTML}=require('./wysiwyg-profile.cjs');
 test.use({serviceWorkers:'block'});
@@ -35,10 +35,47 @@ for(const textAlign of ['left','center','right','justify'])for(const rich of [fa
  expect(rects.length).toBeGreaterThanOrEqual(2);
  const png=PNG.sync.read(await page.locator(host).screenshot());
  for(const r of rects){let dark=0,total=0;for(let y=Math.max(0,Math.floor(r.y));y<Math.min(png.height,Math.ceil(r.y+r.h));y++)for(let x=Math.ceil(r.x+1);x<Math.min(png.width,Math.floor(r.x+r.w-1));x++){const i=(y*png.width+x)*4;if(png.data[i]>png.data[i+2]&&png.data[i]<215&&png.data[i+1]<175&&png.data[i+2]<200)dark++;total++}expect(dark/total).toBeGreaterThan(.25)}
- await select(page,0,70);await info.attach('selected-multiline.png',{body:await page.screenshot(),contentType:'image/png'});
+ // Extend the native range by words, then refine the final boundary by character.
+ await page.keyboard.press('Control+Home');
+ let end=0;
+ while(end<70){
+  await page.keyboard.press('Control+Shift+ArrowRight');
+  const next=(await selection(page)).focus;
+  expect(next).toBeGreaterThan(end);
+  end=next;
+ }
+ for(;end>70;end--)await page.keyboard.press('Shift+ArrowLeft');
+ await info.attach('selected-multiline.png',{body:await page.screenshot(),contentType:'image/png'});
  expect(await selection(page)).toEqual({anchor:0,focus:70});
- await select(page,70,0);await page.keyboard.press('ArrowRight');expect(await selection(page)).toEqual({anchor:70,focus:70});
+ // Reverse the same multiline range using native keyboard navigation.
+ await page.keyboard.press('ArrowRight');expect(await selection(page)).toEqual({anchor:70,focus:70});
+ await page.keyboard.press('Control+Shift+Home');expect(await selection(page)).toEqual({anchor:70,focus:0});
+ await page.keyboard.press('ArrowRight');expect(await selection(page)).toEqual({anchor:70,focus:70});
  await page.keyboard.type('X');await expect(page.locator(host)).toHaveText(text.slice(0,70)+'X'+text.slice(70));
+});
+
+for(const textAlign of ['left','center','right','justify'])for(const rich of [false,true])test(`typography preserves a forward range and undo/redo ${textAlign} rich=${rich}`,async({page})=>{
+ const text='Команда проверяет оформление.';
+ const textRuns=rich?[{start:0,end:7,style:{textColor:'#b02030'}},{start:18,end:22,style:{fontWeight:'700'}}]:[];
+ await seed(page,{text,textAlign,textRuns});
+ await edit(page);
+ await select(page,0,7);
+ const initial=await model(page);
+ await openAdvancedTypography(page);
+ expect(await selection(page)).toEqual({anchor:0,focus:7});
+ await expect(page.locator(host)).toBeFocused();
+ expect(await model(page)).toEqual(initial);
+ await page.locator('#inspector [data-text-decoration=underline]').click();
+ expect(await selection(page)).toEqual({anchor:0,focus:7});
+ const styled=await model(page);
+ expect(styled.text).toBe(initial.text);
+ expect(styled.textRuns[0]).toMatchObject({start:0,end:7,style:{underline:true}});
+ await page.keyboard.press('Control+z');
+ expect(await model(page)).toEqual(initial);
+ expect(await selection(page)).toEqual({anchor:0,focus:7});
+ await page.keyboard.press('Control+Shift+z');
+ expect(await model(page)).toEqual(styled);
+ expect(await selection(page)).toEqual({anchor:0,focus:7});
 });
 
 test('native word selection and CSS canvas ink selection',async({page},info)=>{

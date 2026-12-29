@@ -4773,7 +4773,10 @@ document.addEventListener('pointerdown',ev=>{
 document.addEventListener('mousedown',ev=>{
  if(!app.editingId||ev.button!==0||!ev.target.closest(inlineFormattingRoots))return;
  app.inlineToolPointer=true;rememberInlineCaret();
- if(document.activeElement===$('#inlineWysiwyg')&&ev.target.matches('#inspector [data-text-auto-font]')){ev.preventDefault();return;}
+ if(document.activeElement===$('#inlineWysiwyg')&&ev.target.closest('#inspector [data-text-auto-font],#inspector .desktop-type-advanced>summary')){
+  // Pointer activation keeps the native text range. Keyboard users can still tab to the disclosure.
+  ev.preventDefault();return;
+ }
  // Buttons can operate on the focused selection. Inputs/selects must retain
  // native focus, keyboard and text-selection behavior on desktop and Android.
  if((!mobileV36Small()&&document.activeElement===$('#inlineText')||app.wysiwyg&&(active()?.textAlign==='justify'&&ev.target.closest('[data-fill-open]')||ev.target.closest('[data-baseline-shift],[data-text-case],[data-list-kind],[data-list-settings],[data-list-marker],[data-text-decoration],[data-align=left],[data-align=hcenter],[data-align=right],[data-align=justify],[data-align=top],[data-align=vcenter],[data-align=bottom]')))&&ev.target.closest('button'))ev.preventDefault();

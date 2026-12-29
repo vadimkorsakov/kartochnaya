@@ -1,4 +1,4 @@
-const {test,expect,openHome,importPayload,records,openLibraryDocument,exportedDocument,exportPNG,canvasPoint}=require('./helpers');
+const {test,expect,openHome,importPayload,records,openLibraryDocument,exportedDocument,exportPNG,canvasPoint,openAdvancedTypography}=require('./helpers');
 const fs=require('node:fs/promises'),path=require('node:path');
 const fixture=require('./fixtures/canvas-graph.json');
 test.use({serviceWorkers:'block'});
@@ -221,6 +221,7 @@ test('list spacing has shared desktop and mobile Canvas/PNG geometry with pixel-
  },e);
  expect(zero).toBe(true);
  await page.locator('#layers .layer-name').first().click();
+ await openAdvancedTypography(page);
  await page.getByRole('button',{name:'Настроить существующий список'}).click();
  const field=page.locator('[data-list-field=listItemSpacing]');
  await field.fill('23.5');await field.press('Enter');

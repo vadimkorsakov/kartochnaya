@@ -1,7 +1,7 @@
 const { PNG } = require('pngjs');
 const {
   test, expect, openHome, importPayload, records, openLibraryDocument,
-  exportedDocument, exportPNG, canvasPoint, createDocument,, openDesktopExport } = require('./helpers');
+  exportedDocument, exportPNG, canvasPoint, createDocument, openDesktopExport } = require('./helpers');
 const linked = require('./fixtures/linked-document.json');
 
 function documentFixture() {

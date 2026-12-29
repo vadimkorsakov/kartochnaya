@@ -431,7 +431,6 @@ test('mobile file chooser handles bad packages, cancellation, repeat template im
   await page.getByRole('button', { name: 'Открыть документ' }).click();
   await page.locator('#documentTabsMenuToggle').click();
   await page.locator('#documentTabsMenuExport').click();
-  await openDesktopExport(page);
   await page.locator('#figmaExportBtn').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать .kartofx' }).click()]);
   const { decodeExchange } = await import('../../src/exchange/index.mjs');
@@ -463,7 +462,6 @@ test('mobile import and re-export use bundled Roboto offline', async ({ page, co
   await page.getByRole('button', { name: 'Открыть документ' }).click();
   await page.locator('#documentTabsMenuToggle').click();
   await page.locator('#documentTabsMenuExport').click();
-  await openDesktopExport(page);
   await page.locator('#figmaExportBtn').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать .kartofx' }).click()]);
   const output = decodeExchange(await readFile(await download.path())).value;

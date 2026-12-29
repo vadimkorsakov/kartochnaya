@@ -9,6 +9,8 @@ for(const [ref,url,live] of [['pr144','/?experimentalJustifyWysiwyg=1',true],['p
  test.setTimeout(120000);await instrumentPage(page,ref);
  await seed(page,{text,w:600,h:1100,fontSize:20,textAlign:'justify',strokeWidth:1,textRuns:[{start:0,end:7,style:{textColor:'#b02030'}},{start:50,end:90,style:{fontWeight:'700'}},{start:140,end:170,style:{fontSize:22}}]},url,{width:640,height:1200});
  await edit(page,live);await zoom(page,80);
+ // The fixed historical builds expose these controls directly.
+ if(ref==='current')await openAdvancedTypography(page);
  if(live)await select(page,7,0);else await page.locator('#inlineText').evaluate(e=>e.setSelectionRange(0,7,'backward'));
  await page.locator('#inspector [data-fill-open=fill]').click();
  await page.evaluate(()=>{
@@ -36,7 +38,6 @@ for(const [ref,url,live] of [['pr144','/?experimentalJustifyWysiwyg=1',true],['p
  // Also profile a trusted high-frequency pointer gesture in the actual palette.
  const square=await page.locator('#cpSquare').boundingBox();await page.mouse.move(square.x+10,square.y+10);await page.mouse.down();await page.mouse.move(square.x+square.width-10,square.y+square.height-10,{steps:12});await page.mouse.up();
  await page.locator('#fillPopover [data-fill-close]').click();
- await openAdvancedTypography(page);
  for(const key of ['underline','strikethrough'])await page.locator(`#inspector [data-text-decoration=${key}]`).click();
  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  const raw=await page.evaluate(()=>{window.__enabled=false;return {metrics:window.__metrics,events:window.__events,frames:window.__frames,longTasks:window.__longTasks,longTaskSupported:PerformanceObserver.supportedEntryTypes.includes('longtask')}});

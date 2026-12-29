@@ -1,6 +1,6 @@
 const {readFile} = require('node:fs/promises');
 const {PNG} = require('pngjs');
-const {test, expect, openHome, importPayload, records, openLibraryDocument, exportedDocument, exportPNG} = require('./helpers');
+const {test, expect, openHome, importPayload, records, openLibraryDocument, exportedDocument, exportPNG, openAdvancedTypography} = require('./helpers');
 const fixture = require('./fixtures/visual-text.json');
 
 const text = 'Первый пункт\nОбычный текст\nЕщё один пункт\nПервая строка\nВторая строка\nПоследний пункт\n';
@@ -582,6 +582,7 @@ for(const viewport of [{width:360,height:640},{width:390,height:844}]) test.desc
       expect(await desktopPage.evaluate(()=>matchMedia('(pointer:fine)').matches)).toBe(true);
       await openLibraryDocument(desktopPage,id);
       await desktopPage.locator('#layers .layer-name').filter({hasText:'M1.4'}).click();
+      await openAdvancedTypography(desktopPage);
       await desktopPage.locator('[data-list-settings]').click();
       await expect(desktopPage.locator('#listStylePanel [data-list-library] [data-list-marker]')).toHaveText([joiner,'<']);
       await desktopPage.locator('#listStylePanel [data-list-close]').click();

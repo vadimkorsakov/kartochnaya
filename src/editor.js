@@ -1389,7 +1389,31 @@ function refreshLayers(){const box=$('#layers');if(!app.doc)return;
 }
 const numField=(label,key,v,{min=-100000,max=100000,step=1}={})=>`<label>${label}<input data-key="${key}" type="number" value="${fmt(v)}" min="${min}" max="${max}" step="${step}"></label>`;
 const colorField=(label,key,v)=>`<label>${label}<span class="color-control"><input data-key="${key}" type="color" value="${html(v||'#ffffff')}"><input data-hex="${key}" type="text" spellcheck="false" maxlength="7" value="${html(v||'#ffffff')}" placeholder="#RRGGBB"></span></label>`;
-const sliderField=(label,key,v,min,max,step=1)=>`<label>${label} <span class="range-value">${fmt(v)}</span><input data-key="${key}" type="range" value="${v}" min="${min}" max="${max}" step="${step}"></label>`;
+function splitControlUnit(raw){
+ const m=String(raw||'').match(/^(.*?),\s*(%|px|°|×)\s*$/);
+ return m?{text:m[1].trim(),unit:m[2]}:{text:String(raw||''),unit:''};
+}
+function syncSliderFill(range){
+ if(!range||range.type!=='range'||!range.classList.contains('ds-slider'))return;
+ const min=Number(range.min===''?0:range.min),max=Number(range.max===''?100:range.max),val=Number(range.value);
+ if(!Number.isFinite(min)||!Number.isFinite(max)||max<=min||!Number.isFinite(val)||range.value===''){
+  range.style.setProperty('--slider-fill','0%');return;
+ }
+ const pct=clamp((val-min)/(max-min)*100,0,100);
+ range.style.setProperty('--slider-fill',pct.toFixed(2)+'%');
+}
+function syncSliderFills(root=document){
+ if(!root||root.nodeType!==1&&root!==document)return;
+ if(root.matches?.('input[type="range"].ds-slider'))syncSliderFill(root);
+ root.querySelectorAll?.('input[type="range"].ds-slider').forEach(syncSliderFill);
+}
+document.addEventListener('input',ev=>{if(ev.target?.matches?.('input[type="range"].ds-slider'))syncSliderFill(ev.target)},true);
+document.addEventListener('change',ev=>{if(ev.target?.matches?.('input[type="range"].ds-slider'))syncSliderFill(ev.target)},true);
+const sliderField=(label,key,v,min,max,step=1)=>{
+ const {text,unit}=splitControlUnit(label);
+ const val=fmt(v);
+ return `<div class="ds-num-slider"><span class="ds-num-slider-label">${html(text)}${unit?` <span class="sr-only">${html(unit)}</span>`:''}</span><div class="ds-num-slider-row"><input class="ds-slider" data-key="${key}" type="range" value="${val}" min="${min}" max="${max}" step="${step}" aria-label="${html(label)}"><span class="ds-num-field${unit?' has-unit':''}"><input data-key="${key}" type="number" value="${val}" min="${min}" max="${max}" step="${step}" aria-label="${html(label)}">${unit?`<span class="ds-num-unit" aria-hidden="true">${html(unit)}</span>`:''}</span></div></div>`;
+};
 const selectField=(label,key,v,opts)=>`<label>${label}<select data-key="${key}">${opts.map(([key,txt])=>`<option value="${html(key)}" ${String(v)===String(key)?'selected':''}>${html(txt)}</option>`).join('')}</select></label>`;
 
 const inspectorSectionsStorageKey='kartochnaya-ui-inspector-sections-v1';
@@ -1652,6 +1676,7 @@ function finishDesktopInspector(root,es,e,d){
   title?.after(status);
  }
  if(desktopPropertySurface.owner)placeBasicTypography(propertySurfaceNode.dataset.mode);
+ syncSliderFills(root);
 }
 $('#inspector').addEventListener('toggle',ev=>{
  const details=ev.target;if(!details.isConnected||mobileV36Small())return;
@@ -1890,7 +1915,7 @@ function handleInspectorChange(ev,final=false){const t=ev.target;
  if(t.closest('#desktopPropertySurface')&&['textPathOffset','textPathSide'].includes(t.dataset.key)&&!final)return;
 if(t.hasAttribute('data-selection-geometry')){changeDesktopSelectionGeometry(t,final);return}if(t.dataset.hex){const color=String(t.value).trim();if(/^#[0-9a-f]{6}$/i.test(color)){changeProperty(t.dataset.hex,color,final);const other=$('#inspector [data-key="'+t.dataset.hex+'"]');if(other)other.value=color}else if(final){t.value=active()?.[t.dataset.hex]||app.doc.background||'#ffffff';toast('Укажи цвет в формате #RRGGBB')}return}if(t.dataset.doc){app.doc[t.dataset.doc]=t.value;if(t.dataset.doc==='title')markCardNameManual();renderDocumentTabs();if(final)commit();else saveSoon();return}if(!t.dataset.key)return;if(['fontSize','letterSpacing','lineHeight','strokeWidth'].includes(t.dataset.key)&&String(t.value).trim()==='')return;const editedValue=t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.value;
  if(t.dataset.key==='fontVariant'){const fam=t.dataset.fontVariantFamily||inspectorFontFamily(active())||active()?.fontFamily||'';const [w,st]=String(editedValue).split(':');if(fam&&cloudLibraryHost.fontsUI?.needsLoad(fam,w,st)){const doc=app.doc,sel=app.selectedIds;toast('Загружаем начертание шрифта…');void cloudLibraryHost.fontsUI.ensureFamilyReady(fam,w,st).then(()=>{if(doc===app.doc&&sel===app.selectedIds&&!homeVisible()){changeProperty('fontVariant',editedValue,true);refreshInspector();if(app.editingId)restoreInlineCaret()}}).catch(err=>{toast(err?.message||'Не удалось загрузить начертание');refreshInspector()});return}}
- inspectorEditingControl=t;try{changeProperty(t.dataset.key,editedValue,final)}finally{inspectorEditingControl=null}if(final&&['lineHeight','strokeWidth','strokeStyle'].includes(t.dataset.key))syncInspectorFontFamily();if(t.type==='range')t.parentElement.querySelector('.range-value').textContent=t.value;if(t.type==='color'){const v=$('#inspector [data-hex="'+t.dataset.key+'"]');if(v)v.value=t.value;}if(final&&(['fillType','fontFamily','fontVariant','imageFit'].includes(t.dataset.key))){refreshInspector();if(t.dataset.key==='fontVariant'&&app.editingId)restoreInlineCaret()}}
+ inspectorEditingControl=t;try{changeProperty(t.dataset.key,editedValue,final)}finally{inspectorEditingControl=null}if(final&&['lineHeight','strokeWidth','strokeStyle'].includes(t.dataset.key))syncInspectorFontFamily();const pair=t.closest('.ds-num-slider');if(pair&&(t.type==='range'||t.type==='number')){const other=pair.querySelector(`input[data-key="${t.dataset.key}"][type="${t.type==='range'?'number':'range'}"]`);if(other&&other!==document.activeElement){other.value=t.value;syncSliderFill(other);}if(t.type==='range')syncSliderFill(t);}else if(t.type==='range'){const rv=t.parentElement?.querySelector('.range-value');if(rv)rv.textContent=t.value;}if(t.type==='color'){const v=$('#inspector [data-hex="'+t.dataset.key+'"]');if(v)v.value=t.value;}if(final&&(['fillType','fontFamily','fontVariant','imageFit'].includes(t.dataset.key))){refreshInspector();if(t.dataset.key==='fontVariant'&&app.editingId)restoreInlineCaret()}}
 bindLineHeightControl($('#inspector'));
 $('#inspector').addEventListener('change',e=>{if(e.target.dataset.clipCheckbox){const elem=app.doc.elements.find(x=>x.id===e.target.dataset.clipCheckbox);if(elem){elem.clipped=!e.target.checked;toggleClip(elem.id)}refreshInspector()}});
 $('#inspector').addEventListener('change',ev=>{if(ev.target.matches('[data-text-auto-font]'))setTextAutoFont(ev.target.checked)});
@@ -2673,6 +2698,7 @@ function fxSyncSurfaces(reconcile=false){
  if(fxPopoverState){const f=fxSurfaceEffect(fxPopoverState);
   if(!desktop||!f||!fxPositionSurface($('#fxPopover'),fxPopoverState))fxClosePopover();
   else {for(const field of $('#fxPopover').querySelectorAll('[data-fx-field]'))if(reconcile===true||document.activeElement!==field)field.value=f[field.dataset.fxKey]??0;
+   syncSliderFills($('#fxPopover'));
    for(const field of $('#fxPopover').querySelectorAll('input[type=color]')){const b=field.parentElement.querySelector('[data-unified-color]');if(b)b.style.background=field.value;}}
  }
  if(fxMenuState&&(!desktop||!fxSurfaceEffect(fxMenuState)||!fxPositionSurface($('#fxMenu'),fxMenuState)))fxCloseMenu();
@@ -2721,16 +2747,21 @@ window.addEventListener('keydown',ev=>{
  }
 },true);
 $('#fxPopover').addEventListener('click',ev=>{if(ev.target.closest('[data-fx-close]'))fxClosePopover(true)});
-function fxControls(f){const id=html(f.id);const n=(label,key,min,max,step=1)=>`<label class="tf43-slider">${label}<span class="tf43-pair"><input data-fx-field="${id}" data-fx-key="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${fmt(f[key]??0)}"><input data-fx-field="${id}" data-fx-key="${key}" type="number" min="${min}" max="${max}" step="${step}" value="${fmt(f[key]??0)}"></span></label>`;
+function fxControls(f){
+ const id=html(f.id);
+ const n=(label,key,min,max,step=1)=>{
+  const {text,unit}=splitControlUnit(label);
+  const val=fmt(f[key]??0);
+  return `<div class="ds-num-slider tf43-slider"><span class="ds-num-slider-label">${html(text)}</span><div class="ds-num-slider-row tf43-pair"><input class="ds-slider" data-fx-field="${id}" data-fx-key="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${val}" aria-label="${html(label)}"><span class="ds-num-field${unit?' has-unit':''}"><input data-fx-field="${id}" data-fx-key="${key}" type="number" min="${min}" max="${max}" step="${step}" value="${val}" aria-label="${html(label)}">${unit?`<span class="ds-num-unit" aria-hidden="true">${html(unit)}</span>`:''}</span></div></div>`;
+ };
  const color=`<label>Цвет тени<input data-fx-field="${id}" data-fx-key="color" type="color" value="${html(f.color||'#000000')}"></label>`;
  if(TEXT_FX_IDS.has(f.type)){
-  const slider=(title,key,min,max,step=1)=>`<label class="tf43-slider">${title}<span class="tf43-pair"><input type="range" data-fx-field="${id}" data-fx-key="${key}" min="${min}" max="${max}" step="${step}" value="${html(f[key]??0)}"><input type="number" data-fx-field="${id}" data-fx-key="${key}" min="${min}" max="${max}" step="${step}" value="${html(f[key]??0)}"></span></label>`;
   const colour=(title,key)=>`<label class="tf43-color">${title}<input type="color" data-fx-field="${id}" data-fx-key="${key}" value="${html(f[key]||'#7857de')}"><input type="text" data-fx-field="${id}" data-fx-key="${key}" maxlength="7" value="${html(f[key]||'#7857de')}" aria-label="Цвет HEX"></label>`;
-  if(f.type==='textGlow')return slider('Интенсивность, %','intensity',0,100)+slider('Радиус, px','radius',1,90)+colour('Цвет свечения','color');
-  if(f.type==='textEcho')return slider('Направление, °','direction',-180,180)+slider('Смещение, px','distance',0,160)+colour('Цвет следа','color');
-  if(f.type==='textBackdrop')return slider('Округлость, %','roundness',0,100)+slider('Распространение, px','spread',0,90)+slider('Непрозрачность, %','opacity',0,100)+colour('Цвет подложки','color');
-  if(f.type==='textCombine')return slider('Толщина, px','thickness',0,30)+slider('Смещение, px','distance',0,100)+slider('Направление, °','direction',-180,180)+colour('Цвет контура','color');
-  if(f.type==='textGlitch')return slider('Направление, °','direction',-180,180)+slider('Смещение, px','distance',0,100)+colour('Первый цвет','color')+colour('Второй цвет','color2');
+  if(f.type==='textGlow')return n('Интенсивность, %','intensity',0,100)+n('Радиус, px','radius',1,90)+colour('Цвет свечения','color');
+  if(f.type==='textEcho')return n('Направление, °','direction',-180,180)+n('Смещение, px','distance',0,160)+colour('Цвет следа','color');
+  if(f.type==='textBackdrop')return n('Округлость, %','roundness',0,100)+n('Распространение, px','spread',0,90)+n('Непрозрачность, %','opacity',0,100)+colour('Цвет подложки','color');
+  if(f.type==='textCombine')return n('Толщина, px','thickness',0,30)+n('Смещение, px','distance',0,100)+n('Направление, °','direction',-180,180)+colour('Цвет контура','color');
+  if(f.type==='textGlitch')return n('Направление, °','direction',-180,180)+n('Смещение, px','distance',0,100)+colour('Первый цвет','color')+colour('Второй цвет','color2');
  }
  if(f.type==='pixelate')return n('Размер блока, px','blockSize',2,160);
  if(f.type==='layerBlur'||f.type==='backgroundBlur'||f.type==='gaussianBlur')return n(f.type==='gaussianBlur'?'Радиус по Гауссу, px':'Радиус размытия, px','radius',0,300,.5)+(f.type==='backgroundBlur'?n('Видимость слоя, %','surfaceOpacity',0,100):'')+(f.type==='gaussianBlur'?'<p class="fx-helper">Для цензуры выдели область инструментом M, затем добавь этот эффект. Без выделения размывается весь выбранный слой.</p>':'<p class="fx-helper">Размытие фона действует на нижележащие слои.</p>');
@@ -2780,7 +2811,8 @@ function fxModify(id,callback,done){const e=fxTarget();if(isLayerLocked(e))retur
 }
 function fxUpdateField(field,done=false){if(!field?.dataset?.fxField)return false;
  if(field.closest('#fxPopover')&&!fxSurfaceEffect(fxPopoverState))return true;
- const siblings=[...document.querySelectorAll('[data-fx-field]')].filter(x=>x!==field&&x.dataset.fxField===field.dataset.fxField&&x.dataset.fxKey===field.dataset.fxKey);for(const other of siblings)if(other!==document.activeElement)other.value=field.value;
+ const siblings=[...document.querySelectorAll('[data-fx-field]')].filter(x=>x!==field&&x.dataset.fxField===field.dataset.fxField&&x.dataset.fxKey===field.dataset.fxKey);for(const other of siblings){if(other!==document.activeElement)other.value=field.value;syncSliderFill(other);}
+ syncSliderFill(field);
  fxModify(field.dataset.fxField,f=>{const k=field.dataset.fxKey;const num=(k==='color'||k==='color2')?field.value:Number(field.value);if((k==='color'||k==='color2')?(/^#[0-9a-fA-F]{6}$/.test(num)):Number.isFinite(num))f[k]=num},done);
  return true;
 }
@@ -4160,6 +4192,7 @@ function syncUnderlinePanel(){
  opacity.textContent=state.opacity==='mixed'||state.inkOpacity==='mixed'?'Разные':`${state.inkOpacity}%`;
  const sampleKey=JSON.stringify(state.styles.map(s=>[s.underline,s.underlineDetails,s.textColor,s.fillOpacity]));
  if(underlinePanel.sampleKey!==sampleKey){underlinePanel.sampleKey=sampleKey;paintUnderlineSample(state);}
+ syncSliderFills(p);
 }
 function cancelUnderlineGesture(){
  if(underlinePanel){
@@ -4669,6 +4702,7 @@ function syncListStylePanel(force=null){
  }
  listScaleSlider.disabled=!state.hasTarget;
  for(const slider of listSpacingSliders)slider.disabled=!state.hasTarget;
+ syncSliderFills(listPanelNode);
  listMarkerApply.disabled ||= !state.hasTarget;
  listPanelNode.querySelector('[data-list-target-note]').hidden=state.hasTarget;
  listPanelNode.querySelector('[data-list-size-label]').textContent=bullet?'Размер маркера':'Размер номера';
@@ -12000,6 +12034,7 @@ function enhanceNumericFields(node){
  if(node.nodeType!==1)return;
  if(node.matches('input[type="number"]'))enhanceNumericField(node);
  node.querySelectorAll('input[type="number"]').forEach(enhanceNumericField);
+ syncSliderFills(node);
 }
 const numericControlsObserver=new MutationObserver(records=>{
  for(const record of records)for(const node of record.addedNodes)enhanceNumericFields(node);

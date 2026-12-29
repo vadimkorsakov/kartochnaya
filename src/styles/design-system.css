@@ -811,3 +811,65 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 #inspector .typography-panel summary{padding:6px 0}
 #inspector .typography-panel .linebtn{border:0;border-radius:var(--ds-radius-control)}
 #fillPopover.scoped-color-popover{z-index:70}
+
+/* Shared numeric + slider compound control (DESIGN-4A / UI-2B Checkpoint C) */
+.ds-slider{
+  -webkit-appearance:none;appearance:none;width:100%;height:6px;margin:0;padding:0!important;
+  border:0!important;border-radius:var(--d4-r-pill)!important;cursor:pointer;
+  background:linear-gradient(to right,var(--d4-accent) 0%,var(--d4-accent) var(--slider-fill,0%),var(--d4-surface-3) var(--slider-fill,0%),var(--d4-surface-3) 100%)!important;
+  outline:none;accent-color:var(--d4-accent);
+}
+.ds-slider:disabled{opacity:.45;cursor:default}
+.ds-slider::-webkit-slider-runnable-track{height:6px;border-radius:var(--d4-r-pill);background:transparent}
+.ds-slider::-moz-range-track{height:6px;border-radius:var(--d4-r-pill);background:var(--d4-surface-3)}
+.ds-slider::-moz-range-progress{height:6px;border-radius:var(--d4-r-pill);background:var(--d4-accent)}
+.ds-slider::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;width:16px;height:16px;margin-top:-5px;
+  border-radius:var(--d4-r-pill);background:var(--d4-surface);
+  border:2.5px solid var(--d4-accent);box-shadow:var(--d4-shadow-sm);cursor:pointer;
+  transition:transform 100ms ease,box-shadow 100ms ease;
+}
+.ds-slider::-moz-range-thumb{
+  width:11px;height:11px;border-radius:var(--d4-r-pill);background:var(--d4-surface);
+  border:2.5px solid var(--d4-accent);box-shadow:var(--d4-shadow-sm);cursor:pointer;
+}
+.ds-slider:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--d4-accent-ring),var(--d4-shadow-sm)}
+.ds-slider:focus-visible::-moz-range-thumb{box-shadow:0 0 0 3px var(--d4-accent-ring),var(--d4-shadow-sm)}
+.ds-slider:focus-visible{outline:2px solid var(--d4-accent);outline-offset:4px}
+
+.ds-num-slider{display:grid;gap:5px;min-width:0;margin:0;color:var(--d4-ink);font-size:12px;font-weight:500}
+.ds-num-slider-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.ds-num-slider-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--d4-ink-2);font-size:12px;font-weight:500}
+.ds-num-slider-row{display:flex;align-items:center;gap:10px;min-width:0}
+.ds-num-slider-row>.ds-slider{flex:1;min-width:0}
+.ds-num-field{
+  position:relative;display:flex;align-items:center;flex:0 0 92px;width:92px;height:32px;
+  border-radius:var(--ds-radius-control);background:var(--d4-surface-2);overflow:hidden;
+  transition:background-color 120ms ease;
+}
+.ds-num-field:hover:not(:has(:disabled)){background:var(--d4-hover)}
+.ds-num-field:focus-within{outline:2px solid var(--d4-accent);outline-offset:-2px}
+.ds-num-field>.k-num-wrap{flex:1;min-width:0;width:100%;position:relative}
+.ds-num-field input[type=number]{
+  width:100%;height:32px!important;min-height:32px;padding:0 22px 0 8px!important;
+  border:0!important;background:transparent!important;box-shadow:none!important;
+  outline:0!important;border-radius:0!important;color:var(--d4-ink);
+  font-size:12.5px;font-family:var(--ds-font);font-variant-numeric:tabular-nums;text-align:right;
+}
+.ds-num-field.has-unit input[type=number]{padding-right:38px!important}
+.ds-num-field .k-num-steps{
+  opacity:0;right:0;left:auto;height:30px;width:18px;border:0;
+  border-left:1px solid var(--d4-border);background:var(--d4-surface-2);transition:opacity 120ms;
+}
+.ds-num-field:is(:hover,:focus-within) .k-num-steps{opacity:1}
+.ds-num-field .k-num-step{width:18px}
+.ds-num-unit{
+  position:absolute;right:21px;top:50%;transform:translateY(-50%);
+  font-size:11px;font-weight:500;color:var(--d4-ink-2);pointer-events:none;line-height:1;
+}
+.ds-num-field:not(:hover):not(:focus-within) .ds-num-unit{right:8px}
+.ds-num-field:not(:hover):not(:focus-within).has-unit input[type=number]{padding-right:24px!important}
+@media (max-width:760px){
+  .ds-num-field{flex-basis:72px;width:72px}
+  .ds-num-field input[type=number]{padding-left:6px!important}
+}

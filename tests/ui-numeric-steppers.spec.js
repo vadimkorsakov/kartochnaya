@@ -1,4 +1,4 @@
-const {test,expect,openHome,createDocument}=require('./helpers');
+const {test,expect,openHome,createDocument,createText}=require('./helpers');
 
 test.use({viewport:{width:1280,height:850}});
 
@@ -82,4 +82,27 @@ test('popover alpha number has the same chevrons and updates linked slider',asyn
  await stepButton(alpha,'down').click();
  await expect(alpha).toHaveValue(String(before-1));
  await expect(page.locator('#cpAlpha')).toHaveValue(String(before-1));
+});
+
+test('shared slider-number control keeps proportional fill across negative and fractional values with single Undo',async({page})=>{
+ await openHome(page);
+ await createDocument(page,'Slider sync',500,400);
+ await createText(page,'Слайдер');
+ await page.locator('#inspector [data-fx-show]').click();
+ await page.locator('#fxChooser [data-fx-add="textEcho"]').click();
+ const dirRange=page.locator('#fxPopover input[type="range"][data-fx-key="direction"]');
+ const dirNum=page.locator('#fxPopover input[type="number"][data-fx-key="direction"]');
+ await expect(dirRange).toHaveClass(/ds-slider/);
+ await dirNum.fill('-65');await dirNum.press('Tab');
+ await expect(dirNum).toHaveValue('-65');
+ const pct=await dirRange.evaluate(el=>parseFloat(el.style.getPropertyValue('--slider-fill')));
+ expect(pct).toBeCloseTo((-65+180)/360*100,1);
+ await dirNum.fill('0');await dirNum.press('Tab');
+ expect(await dirRange.evaluate(el=>parseFloat(el.style.getPropertyValue('--slider-fill')))).toBeCloseTo(50,1);
+ await expect(dirRange).toHaveValue('0');
+ await dirRange.focus();await page.keyboard.press('ArrowRight');
+ await expect(dirNum).toHaveValue('1');
+ await dirNum.press('ControlOrMeta+z');
+ await expect(dirNum).toHaveValue('0');
+ expect(await dirRange.evaluate(el=>parseFloat(el.style.getPropertyValue('--slider-fill')))).toBeCloseTo(50,1);
 });

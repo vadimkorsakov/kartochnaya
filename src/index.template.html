@@ -113,12 +113,12 @@
     </div>
     <div class="underline-row underline-measure">
       <label for="underlineThickness">Толщина</label><button type="button" class="linebtn" data-underline-auto="thickness" aria-label="Толщина Auto">Auto</button>
-      <input type="range" data-underline-range="thickness" aria-label="Толщина, ползунок">
+      <input type="range" class="ds-slider" data-underline-range="thickness" aria-label="Толщина, ползунок">
       <input type="number" id="underlineThickness" data-underline-number="thickness" inputmode="decimal" aria-label="Толщина, px">
     </div>
     <div class="underline-row underline-measure">
       <label for="underlineOffset">Отступ</label><button type="button" class="linebtn" data-underline-auto="offset" aria-label="Отступ Auto">Auto</button>
-      <input type="range" data-underline-range="offset" aria-label="Отступ, ползунок">
+      <input type="range" class="ds-slider" data-underline-range="offset" aria-label="Отступ, ползунок">
       <input type="number" id="underlineOffset" data-underline-number="offset" inputmode="decimal" aria-label="Отступ, px">
     </div>
     <div class="underline-row">
@@ -172,7 +172,7 @@
         <button type="button" class="linebtn" data-list-reset="listMarkerScale" aria-label="Автоматический размер">Auto</button>
         <label class="list-style-unit"><input id="listMarkerScale" type="number" data-list-field="listMarkerScale" inputmode="numeric">%</label>
       </div>
-      <input data-list-scale-range type="range" aria-label="Размер, ползунок">
+      <input class="ds-slider" data-list-scale-range type="range" aria-label="Размер, ползунок">
     </section>
     <section class="list-style-options list-style-divider">
       <div class="list-style-row"><span data-list-color-label>Цвет маркера</span><button type="button" class="linebtn" data-list-reset="listMarkerColor" aria-label="Наследовать цвет текста">Как у текста</button></div>
@@ -192,17 +192,17 @@
         <label for="listIndent">Отступ слева</label>
         <span class="list-style-unit"><input id="listIndent" type="number" data-list-field="listIndent" inputmode="decimal" aria-label="Отступ слева, px"><span aria-hidden="true">px</span></span>
       </div>
-      <input type="range" data-list-spacing-range="listIndent" aria-label="Отступ слева, ползунок">
+      <input type="range" class="ds-slider" data-list-spacing-range="listIndent" aria-label="Отступ слева, ползунок">
       <div class="list-style-row">
         <label for="listGap">Маркер → текст</label>
         <span class="list-style-unit"><input id="listGap" type="number" data-list-field="listGap" inputmode="decimal" aria-label="Маркер → текст, px"><span aria-hidden="true">px</span></span>
       </div>
-      <input type="range" data-list-spacing-range="listGap" aria-label="Маркер → текст, ползунок">
+      <input type="range" class="ds-slider" data-list-spacing-range="listGap" aria-label="Маркер → текст, ползунок">
       <div class="list-style-row">
         <label for="listItemSpacing">Между пунктами</label>
         <span class="list-style-unit"><input id="listItemSpacing" type="number" data-list-field="listItemSpacing" inputmode="decimal" aria-label="Между пунктами, px"><span aria-hidden="true">px</span></span>
       </div>
-      <input type="range" data-list-spacing-range="listItemSpacing" aria-label="Между пунктами, ползунок">
+      <input type="range" class="ds-slider" data-list-spacing-range="listItemSpacing" aria-label="Между пунктами, ползунок">
     </section>
   </div>
 </div>

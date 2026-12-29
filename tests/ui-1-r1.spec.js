@@ -59,6 +59,7 @@ test('UI-1-R1 extended desktop matrix: home, typography contrast, compact layers
   await page.screenshot({path:path.join('docs/assets/ui-1-r1',`home-1280-${theme}.png`)});
 
   await page.locator('#homeEditorBtn').click();
+  await openAdvancedTypography(page);
   const style=await underline.evaluate(el=>{const s=getComputedStyle(el);return {color:s.color,bg:s.backgroundColor}});
   expect(style.color,'active typography button icon must contrast with accent background').not.toBe(style.bg);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);

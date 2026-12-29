@@ -1,4 +1,4 @@
-const {test,expect,openHome,importPayload,records,openLibraryDocument,exportPNG,canvasPoint}=require('./helpers');
+const {test,expect,openHome,importPayload,records,openLibraryDocument,exportPNG,canvasPoint,openAdvancedTypography}=require('./helpers');
 const {PNG}=require('pngjs');
 const fixture=require('./fixtures/canvas-graph.json');
 const surface='#inlineWysiwyg';
@@ -46,7 +46,9 @@ async function select(page,anchor,focus){
  expect(await selection(page)).toEqual({anchor,focus});
 }
 async function align(page,value){
- await page.locator(`#inspector [data-align="${value==='center'?'hcenter':value}"]`).first().click();
+ const properties=await openAdvancedTypography(page);
+ await page.locator(surface).focus();
+ await properties.locator(`[data-align-scope=text] [data-align="${value==='center'?'hcenter':value}"]`).click();
  await expect(page.locator(surface)).toBeFocused();await expect(page.locator('#wysiwygRecovery')).toBeHidden();
  expect((await model(page)).textAlign).toBe(value);
 }
@@ -218,7 +220,9 @@ test.describe('coarse pointer',()=>{
 });
 
 async function vertical(page,value){
- await page.locator(`#inspector [data-align="${value==='middle'?'vcenter':value}"]`).first().click();
+ const properties=await openAdvancedTypography(page);
+ await page.locator(surface).focus();
+ await properties.locator(`[data-align-scope=text] [data-align="${value==='middle'?'vcenter':value}"]`).click();
  await expect(page.locator(surface)).toBeFocused();await expect(page.locator('#inlineText')).toBeHidden();await expect(page.locator('#wysiwygRecovery')).toBeHidden();
  expect((await model(page)).verticalAlign).toBe(value);
 }

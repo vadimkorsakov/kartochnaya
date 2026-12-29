@@ -88,7 +88,7 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
     return !!owner;
   }
 
-  function open(target, mode, html) {
+  function open(target, mode, html, pointer = false) {
     if (owner) close();
     owner = target;
     scrollTop = inspector.scrollTop;
@@ -97,7 +97,7 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
     root.hidden = false;
     trigger()?.setAttribute('aria-expanded', 'true');
     setMode(mode);
-    backButton.focus({ preventScroll: true });
+    (pointer ? root : backButton).focus({ preventScroll: true });
   }
 
   title.addEventListener('pointerdown', event => {

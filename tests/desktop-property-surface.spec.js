@@ -65,6 +65,10 @@ for (const mode of ['float', 'panel']) {
     const width = (await page.locator('#rightPanel').boundingBox()).width;
     await opener.click();
     await expect(container).toHaveAttribute('data-mode', mode);
+    await page.keyboard.down('Space');
+    await expect(page.locator('#stageScroller')).toHaveClass(/hand-mode/);
+    await page.keyboard.up('Space');
+    await expect(page.locator('#stageScroller')).not.toHaveClass(/hand-mode/);
     if (mode === 'float') {
       const start = await container.boundingBox();
       const head = await container.locator('header').boundingBox();

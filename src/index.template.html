@@ -56,7 +56,7 @@
     </main>
     <aside class="right-panel" id="rightPanel">
       <div class="panel-head"><span>Свойства</span><button class="iconbtn mobile-close" id="closePanelBtn">×</button></div>
-      <div id="inspector" class="inspector">
+      <div id="inspector" class="inspector" tabindex="-1">
         <details id="documentExport" class="ins-section" open>
           <summary class="ins-section-head">Экспорт<span class="ins-section-arrow" aria-hidden="true"></span></summary>
           <div class="ins-section-body">
@@ -70,7 +70,7 @@
         </details>
         <button type="button" class="linebtn ds-button" id="documentNativeExportBtn" title="Нативный исходник КАРТОЧНОЙ">Скачать .kartodoc</button>
         <div id="inspectorContent"></div>
-        <section id="desktopPropertySurface" class="property-surface" role="dialog" aria-labelledby="desktopPropertyTitle" hidden>
+        <section id="desktopPropertySurface" tabindex="-1" class="property-surface" role="dialog" aria-labelledby="desktopPropertyTitle" hidden>
           <header class="property-surface-head" data-property-navigation>
             <button type="button" class="ds-icon-button" data-property-back aria-label="Назад к свойствам" title="Назад к свойствам"><span class="ds-symbol" aria-hidden="true">&#xe5c4;</span></button>
             <strong id="desktopPropertyTitle">Типографика</strong>

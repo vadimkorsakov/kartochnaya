@@ -55,8 +55,9 @@ async function align(page,value){
 async function geometry(page){return page.locator(surface).evaluate(host=>{
  const h=host.getBoundingClientRect(),scale=h.width/parseFloat(host.style.width);
  const ctx=document.createElement('canvas').getContext('2d');
+ // Compare document coordinates even when focus has scrolled the text frame.
  return [...host.querySelectorAll('[data-wysiwyg-row]')].map(row=>({
-  y:(row.getBoundingClientRect().y-h.y)/scale,
+  y:(row.getBoundingClientRect().y-h.y)/scale+host.scrollTop,
   parts:[...row.querySelectorAll('[data-wysiwyg-fragment]')].map(span=>{
    const r=span.getBoundingClientRect(),text=span.textContent.replace(/\n$/,'');
    // Independently measure the browser's inline alphabetic baseline; a Range
@@ -70,7 +71,7 @@ async function geometry(page){return page.locator(surface).evaluate(host=>{
    ctx.font=[css.fontStyle,css.fontWeight,css.fontSize,css.fontFamily].join(' ');
    ctx.fontKerning='normal';ctx.letterSpacing=css.letterSpacing==='normal'?'0px':css.letterSpacing;
    const m=ctx.measureText(text);
-   return {text,x:(r.x-h.x)/scale,y:(r.y-h.y)/scale+baseline,width:r.width/scale,
+   return {text,x:(r.x-h.x)/scale,y:(r.y-h.y)/scale+host.scrollTop+baseline,width:r.width/scale,
     advance:m.width,inkLeft:m.actualBoundingBoxLeft,inkRight:m.actualBoundingBoxRight};
   })
  }));

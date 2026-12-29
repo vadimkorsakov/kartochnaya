@@ -1627,7 +1627,7 @@ const propertySurfaceNode=$('#desktopPropertySurface');
 const propertySurfaceTrigger=()=>$('#inspectorContent [data-ins-command=typography]');
 function captureDesktopTextOwner(){
  const layers=picked();
- if(!underlineDesktop()||!activeDocumentVisible()||app.maskEditId||!layers.length||
+ if(mobileV36Small()||!activeDocumentVisible()||app.maskEditId||!layers.length||
     layers.some(e=>e.type!=='text'||isLayerLocked(e)))return null;
  return {doc:app.doc,slide:app.doc.activeSlideIndex,layers,groupIds:[...app.selectedGroupIds],
   groups:app.selectedGroupIds.map(groupInfo),layerGroups:layers.flatMap(e=>ancestorGroups(e.groupId)),focusGroup:app.focusGroupId,isolated:app.groupIsolation,

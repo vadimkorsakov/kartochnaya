@@ -110,6 +110,7 @@ test('real word formatting, inspector focus, reprojection, history and saved doc
  expect((await model(page)).textRuns).toEqual([{start:0,end:6,style:{textColor:'#ff0000'}}]);
  expect(await page.locator(surface).evaluate(h=>getComputedStyle(h.querySelector('[data-wysiwyg-fragment]')).color)).toBe('rgb(255, 0, 0)');
  await page.locator('#fillPopover [data-fill-close]').click();
+ await openAdvancedTypography(page);await page.locator(surface).focus();
  await page.locator('#inspector [data-text-decoration=underline]').click();
  const formatted=await model(page);expect(formatted.textRuns).toEqual([{start:0,end:6,style:{textColor:'#ff0000',underline:true}}]);expect(formatted.textColor).toBe('#111111');expect(formatted.underline).toBeFalsy();
  expect(await page.locator(surface+' [data-wysiwyg-row]').first().evaluate(e=>e.style.backgroundImage)).toContain('linear-gradient');
@@ -130,6 +131,7 @@ for(const url of [optOut,'/?experimentalTextWysiwyg=0','/?experimentalJustifyWys
  await page.locator('#inspector [data-fill-open=fill]').click();await page.locator('#fillPopover [data-fill-palette="#ff0000"]').click();expect(await model(page)).toEqual(before);
  await page.locator('#fillPopover [data-fill-close]').click();
  for(const kind of ['fill','stroke'])for(const action of ['HEX','RGB','hue','alpha input','preset']){await paletteAction(page,kind,action);expect(await model(page)).toEqual(before)}
+ await openAdvancedTypography(page);
  await page.locator('#inlineText').focus();await page.locator('#inlineText').evaluate(e=>e.setSelectionRange(0,0));
  await page.locator('#inspector [data-text-decoration=underline]').click();expect((await model(page)).underline).toBe(true);
 });

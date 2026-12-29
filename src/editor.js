@@ -1438,6 +1438,45 @@ function syncInspectorTransformDuringDrag(){
 }
 const cardReleaseSection=doc=>doc.type==='template'
  ?propertySection('Выпуск карточки','<button class="btn btn-primary full" data-action="makeCard">'+(cloudTab(doc.id)?'Создать карточку на устройстве':'Создать карточку из шаблона')+'</button>','duplicate'):'';
+// Desktop composition only; keep mobile panes and existing property handlers intact.
+const inspectorSymbol=code=>`<span class="ds-symbol" aria-hidden="true">&#x${code};</span>`;
+const inspectorCommand=(action,code,label,extra='')=>`<button type="button" class="ins-command" data-ins-command="${action}" title="${label}" aria-label="${label}" ${extra}>${inspectorSymbol(code)}</button>`;
+function finishDesktopInspector(root,es,e,d){
+ if(mobileV36Small())return;
+ const group=isOneGroup()?groupInfo(app.selectedGroupIds?.[0]||es[0]?.groupId):null;
+ const types={text:['Текст','e264'],image:['Фотография','e3f4'],raster:['Растр','e3ae'],path:['Векторный контур','e155'],vector:['Фигура','eb54'],rect:['Прямоугольник','eb54'],ellipse:['Эллипс','eb54']};
+ const [type,code]=group?['Группа','e2c7']:es.length>1?['Множественное выделение','e53b']:types[e?.type]||['Холст','e25e'];
+ root.dataset.inspectorKind=group?'group':es.length>1?'multiple':e?.type||'document';
+ const title=root.querySelector('.ins-object-title');
+ if(title){
+  const name=e?`<input class="ins-object-name" data-key="name" aria-label="Имя слоя" title="${html(e.name)}" value="${html(e.name)}">`:`<strong class="ins-selection-name">${html(group?.name|| (es.length>1?`Выбрано ${es.length} слоя`:'Холст'))}</strong>`;
+  title.innerHTML=`<span class="ins-type" title="${type}" role="img" aria-label="${type}">${inspectorSymbol(code)}</span>${name}${e?.type==='text'?inspectorCommand('edit','f097','Редактировать текст',isLayerLocked(e)?'disabled':''):''}${es.length?inspectorCommand('actions','e5d3','Действия с выделением','aria-haspopup="menu"'):''}`;
+ }
+ if(!es.length){
+  root.innerHTML=propertySection('Холст',`<div class="compact-grid">${compactNum('W','_docWidth',d.width,{min:100,max:5000})}${compactNum('H','_docHeight',d.height,{min:100,max:5000})}</div>${fillRow('Фон холста','_docBackground',d.background)}<button type="button" class="ins-view-action" data-ins-command="series">${inspectorSymbol('e8eb')}Холсты серии</button>`)+propertySection('Вид',`<button type="button" class="ins-view-action" data-ins-command="rulers" aria-pressed="${!!app.showRulers}">${inspectorSymbol('ea49')}Линейки</button><button type="button" class="ins-view-action" data-ins-command="fit">${inspectorSymbol('f1ce')}Вписать холст</button>`)+propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label>`)+(app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):'')+cardReleaseSection(d);
+ }
+ if(e?.layerMaskSrc)root.insertAdjacentHTML('beforeend',propertySection('Маска',`<button type="button" class="linebtn wide" data-ins-command="mask">${inspectorSymbol('e3be')} Редактировать маску</button>`));
+ const appearance=[...root.children].find(section=>section.querySelector('[data-ins-section="Внешний вид"]'));
+ if(appearance){const layer=[...root.children].find(section=>section.querySelector('[data-ins-section="Слой"]'));root.insertBefore(appearance,layer||null)}
+ if(es.some(isLayerLocked)){
+  const status=document.createElement('div');status.className='ins-lock-status';
+  status.innerHTML=`${inspectorSymbol('e899')}<span>${es.every(isLayerLocked)?'Выделение заблокировано':'Есть заблокированные слои'}</span>`;
+  if(e&&!groupEffectiveLocked(groupInfo(e.groupId)))status.innerHTML+=inspectorCommand('unlock','e898','Разблокировать слой');
+  title?.after(status);
+ }
+}
+$('#inspector').addEventListener('click',ev=>{
+ const button=ev.target.closest('[data-ins-command]');if(!button||button.disabled)return;
+ const command=button.dataset.insCommand;
+ if(command==='actions'){const r=button.getBoundingClientRect();app.contextGuide=-1;prepareLayerMenu(null,r.right,r.bottom)}
+ if(command==='edit')openInlineText();
+ if(command==='rulers'){toggleRulers();button.setAttribute('aria-pressed',String(app.showRulers))}
+ if(command==='fit')fitCanvas();
+ if(command==='series')$('#seriesSidebarAdd').focus();
+ if(command==='mask'&&active())addLayerMask(active().id);
+ if(command==='unlock'&&active()&&!groupEffectiveLocked(groupInfo(active().groupId))){active().locked=false;commit();refreshLayers();refreshInspector()}
+});
+
 function refreshInspector(){
  const openPicker=$('#fillPopover');if(openPicker?._uiOwner&&!desktopFillOwnerValid())closeFillPopover();
  mobileListSettings.sync();mobileTextPaint.sync();
@@ -1451,9 +1490,9 @@ function refreshInspector(){
  if(!d){if(root)root.innerHTML='';return}
  if(es.length>1){
   const allText=es.every(x=>x.type==='text'),common=es[0],opts=fontFamilies().map(f=>[f,f]);
-  root.innerHTML=`<div class="ins-object-title">${uiIcon('layers')} ${isOneGroup()?'Группа':`Выбрано ${es.length} слоя`}</div>${propertySection('Выравнивание',alignBar(),'align')}${allText?propertySection('Типографика',`${fontSelectControl(common)}<div class="cols2">${fontVariantField(common)}${fontSizeField(common,'Размер')}</div><div class="cols2">${lineHeightField(common)}${letterSpacingField(common)}</div>${textDecorationControls()}${alignBar('text')}`,'font')+propertySection('Заливка',fillRow('Заливка текста','fill',common.fill,common.fillType||'solid'),'fill')+propertySection('Обводка',textStrokeControls(common),'stroke'):''}${propertySection('Эффекты',fxInspectorContent(common),'settings')}${propertySection('Действия',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="group">${uiIcon('layers')} ${isOneGroup()?'Разгруппировать':'Сгруппировать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'more')}`;return;
+  root.innerHTML=`<div class="ins-object-title">${uiIcon('layers')} ${isOneGroup()?'Группа':`Выбрано ${es.length} слоя`}</div>${propertySection('Выравнивание',alignBar(),'align')}${allText?propertySection('Типографика',`${fontSelectControl(common)}<div class="cols2">${fontVariantField(common)}${fontSizeField(common,'Размер')}</div><div class="cols2">${lineHeightField(common)}${letterSpacingField(common)}</div>${textDecorationControls()}${alignBar('text')}`,'font')+propertySection('Заливка',fillRow('Заливка текста','fill',common.fill,common.fillType||'solid'),'fill')+propertySection('Обводка',textStrokeControls(common),'stroke'):''}${propertySection('Эффекты',fxInspectorContent(common),'settings')}${propertySection('Действия',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="group">${uiIcon('layers')} ${isOneGroup()?'Разгруппировать':'Сгруппировать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'more')}`;finishDesktopInspector(root,es,e,d);return;
  }
- if(!e){root.innerHTML=`<div class="ins-object-title">${uiIcon('settings')} Холст</div>${propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label><div class="cols2">${numField('Ширина','_docWidth',d.width,{min:100,max:5000})}${numField('Высота','_docHeight',d.height,{min:100,max:5000})}</div>`,'position')}${propertySection('Фон',fillRow('Фон холста','_docBackground',d.background),'fill')}${app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):''}${cardReleaseSection(d)}`;return}
+ if(!e){root.innerHTML=`<div class="ins-object-title">${uiIcon('settings')} Холст</div>${propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label><div class="cols2">${numField('Ширина','_docWidth',d.width,{min:100,max:5000})}${numField('Высота','_docHeight',d.height,{min:100,max:5000})}</div>`,'position')}${propertySection('Фон',fillRow('Фон холста','_docBackground',d.background),'fill')}${app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):''}${cardReleaseSection(d)}`;finishDesktopInspector(root,es,e,d);return}
  const fontOpts=fontFamilies().map(n=>[n,n]);
  let s=`<div class="ins-object-title">${uiIcon(e.type)} <input class="ins-object-name" data-key="name" aria-label="Имя слоя" value="${html(e.name)}"></div>`;
  s+=propertySection('Положение и размеры',`${alignBar()}<div class="compact-grid">${compactNum('X','x',e.x)}${compactNum('Y','y',e.y)}${compactNum('W','w',e.w,{min:1})}${compactNum('H','h',e.h,{min:1})}${compactNum('↻','rotation',e.rotation,{step:1})}${e.type==='rect'||e.type==='image'||e.vectorRoundable?compactNum('◜','corner',e.corner||0,{min:0}):'<span class=compact-placeholder></span>'}</div><div class="ins-caption">${e.groupId?'<span class="isolated-pill">В группе · Ctrl+клик для выбора объекта</span>':''} Alt + протягивание числа — изменение значения</div>`,'position');
@@ -1474,9 +1513,10 @@ function refreshInspector(){
   s+=propertySection('Эффекты',fxInspectorContent(e),'settings');
   s+=propertySection('Слой',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="lock">${uiIcon(e.locked?'lock':'unlock')} ${e.locked?'Разблокировать':'Заблокировать'}</button><button class="linebtn" data-action="visibility">${uiIcon(e.visible?'eye':'eyeOff')} ${e.visible?'Скрыть':'Показать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'layers');
  root.innerHTML=s;
+ finishDesktopInspector(root,es,e,d);
  if(isLayerLocked(e)){
   for(const control of root.querySelectorAll('input,select,textarea,button')){
-   if(control.dataset.action==='visibility'||control.dataset.action==='lock'&&!groupEffectiveLocked(groupInfo(e.groupId))||control.closest('summary'))continue;
+   if(control.matches('[data-ins-section],[data-ins-command=actions],[data-ins-command=unlock]')||control.dataset.action==='visibility'||control.dataset.action==='lock'&&!groupEffectiveLocked(groupInfo(e.groupId))||control.closest('summary'))continue;
    control.disabled=true;
   }
  }

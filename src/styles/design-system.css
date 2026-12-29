@@ -461,10 +461,11 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #inspector{display:flex;flex-direction:column}
  #inspectorContent{order:0}
  #documentExport{display:none}
- .desktop-font-search-row{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:8px}
+ .desktop-font-search-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,145px);gap:8px}
  .desktop-font-family-row{align-items:end}
  .desktop-font-family-row .font-control-label{display:none}
- .desktop-font-family-row .font-family-trigger{height:34px;background:var(--d4-surface-2);border:0;border-radius:8px}
+ .desktop-font-family-row .font-control{margin-bottom:0}
+ .desktop-font-family-row .font-family-trigger{height:34px;min-height:34px;background:var(--d4-surface-2);border-radius:8px}
  .desktop-font-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:start}
  .desktop-font-metrics>:has(.line-height-control),.desktop-font-metrics>:has([data-key="lineHeight"]){grid-column:1/-1;order:3}
  .desktop-font-metrics label{font-size:10px}
@@ -499,8 +500,35 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #inspector .k-num-steps{height:30px}
  #inspector .k-num-step+.k-num-step{border-top:0!important;box-shadow:inset 0 1px var(--d4-border)}
  .desktop-type-advanced{font-size:12px;color:var(--d4-ink-2)}
- .desktop-type-advanced>summary{cursor:pointer;padding:8px 0}
- .desktop-type-advanced[open]{display:grid;gap:8px}
+ .desktop-type-advanced>summary{
+  display:flex;align-items:center;min-height:32px;gap:8px;padding:4px 8px;cursor:pointer;
+  border-radius:var(--d4-r-sm);color:var(--d4-ink);list-style:none;
+ }
+ .desktop-type-advanced>summary::-webkit-details-marker{display:none}
+ .desktop-type-advanced>summary:hover{background:var(--d4-hover)}
+ #inspector .desktop-type-advanced:not([open]) .ins-section-arrow{transform:rotate(-45deg)}
+ .desktop-type-actions{display:grid;gap:8px;padding-top:8px}
+ #inspector .desktop-type-actions>:is(.action-row,.paragraph-list-controls){
+  display:flex;flex-wrap:wrap;align-items:center;gap:4px;
+ }
+ #inspector .desktop-type-actions .linebtn{
+  flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;flex-direction:row;
+  width:36px;min-width:36px;height:32px;min-height:32px;margin:0;padding:0 4px;gap:3px;
+  line-height:1.2;white-space:nowrap;
+ }
+ #inspector .desktop-type-actions .linebtn:hover:not(:disabled,:has(:disabled)){border-color:var(--d4-accent)}
+ #inspector .desktop-type-actions .linebtn svg{display:block;width:18px;height:18px;flex:none}
+ #inspector .desktop-type-actions .text-auto-font input{width:100%;height:100%;cursor:inherit}
+ #inspector .desktop-type-actions .text-auto-font:has(input:enabled){cursor:pointer}
+ #inspector .desktop-type-actions .text-case-controls .linebtn{width:48px}
+ #inspector .desktop-type-actions .text-decoration-btn[aria-pressed=mixed]{width:auto}
+ .desktop-type-actions :is(.decoration-mixed,[role=status]):empty{display:none}
+ .desktop-type-actions [role=status]{flex-basis:100%}
+ #inspector .desktop-type-actions .alignbar{gap:4px}
+ #inspector .desktop-type-actions .align-icon{height:32px;padding:0}
+ #inspector .desktop-type-advanced :focus-visible{outline:2px solid var(--d4-accent);outline-offset:-2px}
+ #inspector .desktop-type-advanced > summary:focus-visible,
+ #inspector .desktop-type-actions .text-auto-font:has(input:focus-visible){outline:2px solid var(--d4-accent);outline-offset:-2px}
 }
 
 /* UI-2.1 — desktop inspector, within the accepted UI-1 token system. */
@@ -523,9 +551,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #inspector .ins-section-collapsed{padding-bottom:0}
  #inspector .ins-section-body{gap:8px}
  #inspector .ins-section .action-row{display:flex;flex-wrap:wrap;gap:4px}
- #inspector .ins-section .action-row>.linebtn{flex:1 1 auto;min-width:0;min-height:32px;height:auto;white-space:normal;display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1.3}
- #inspector .ins-section .text-decoration-controls>.text-auto-font{flex:0 0 36px}
- #inspector .ins-section .action-row>.linebtn svg{width:18px;height:18px;flex:none}
+ #inspector .ins-section .action-row:not(.desktop-type-actions > *)>.linebtn{flex:1 1 auto;min-width:0;min-height:32px;height:auto;white-space:normal;display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1.3}
+ #inspector .ins-section .action-row:not(.desktop-type-actions > *)>.linebtn svg{width:18px;height:18px;flex:none}
  #inspector .ins-view-action{display:flex;align-items:center;gap:8px;min-height:32px;padding:6px 8px;text-align:left;border:0;border-radius:8px;background:transparent;color:var(--d4-ink);font:inherit}
  #inspector .ins-lock-status{display:flex;align-items:center;gap:8px;padding:8px 16px;color:var(--d4-ink-2);background:var(--d4-surface-2);font-size:12px}
  #inspector .ins-lock-status>span:not(.ds-symbol){flex:1;min-width:0}
@@ -570,7 +597,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  box-shadow:0 12px 32px #14141e30;
 }
 #desktopExportMenu:popover-open{display:grid;gap:8px}
-#desktopExportMenu > header{display:flex;align-items:center;justify-content:space-between}
+#desktopExportMenu > header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#desktopExportScope{display:block;color:var(--d4-ink-2);font-size:11px}
 #desktopExportMenu .linebtn{
  background:var(--d4-surface-2);color:var(--d4-ink);border:1px solid var(--d4-border);
  border-radius:var(--ds-radius-control);

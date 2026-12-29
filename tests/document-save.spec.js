@@ -1063,10 +1063,20 @@ test('FIX-UX-1-R3 P1: ZIP blocks unfinished crop in active and background tabs w
   let downloads = 0;
   page.on('download', () => { downloads++; });
 
-  // Active tab crop blocks ZIP triggered while Doc A is active.
+  // The actual desktop entry must not download or commit an unfinished crop.
   const dragged1 = await openCropAndDrag(page, 48, 28);
   downloads = 0;
-  await page.evaluate(() => document.querySelector('#zipStorage').click());
+  for (const id of ['exportBtn', 'documentJsonExportBtn', 'figmaExportBtn']) {
+    await openDesktopExport(page);
+    await page.locator('#' + id).click();
+    await expect(page.locator('#toast')).toContainText('Завершите или отмените кадрирование');
+    await expect(page.locator('#cropActions')).toBeVisible();
+  }
+  await openDesktopExport(page);
+  await page.locator('#documentNativeExportBtn').click();
+  await expect(page.locator('#toast')).toContainText('Заверши правку');
+  await openDesktopExport(page);
+  await page.locator('#documentZipExportBtn').click();
   await expect(page.locator('#zipBackupDialog')).toBeVisible();
   await expect(page.locator('#zipStatus')).toContainText('Doc A Crop');
   await expect(page.locator('#zipStatus')).toContainText('кадрирование');

@@ -1,4 +1,4 @@
-const {test,expect,openHome,importPayload,records,openLibraryDocument,canvasPoint,exportPNG}=require('./helpers');
+const {test,expect,openHome,importPayload,records,openLibraryDocument,canvasPoint,exportPNG, openAdvancedTypography }=require('./helpers');
 const {PNG}=require('pngjs');
 const fixture=require('./fixtures/visual-text.json');
 const editor='#inlineText';
@@ -88,6 +88,7 @@ test('UTF-16 emoji boundaries and reference sizes with auto-fit',async({page})=>
  const doc=await seed(page,{fontSize:10,textRunsBaseFontSize:20,textRuns:[{start:0,end:6,style:{fontSize:30}}]});
  await select(page,12,13);await field(page,'fontSize',24);await caret(page,12,13);
  let e=await layer(page);expect(e.textRuns).toContainEqual({start:11,end:13,style:{fontSize:48}});expect(e.textRuns[0].style.fontSize).toBe(30);
+ await openAdvancedTypography(page);
  await page.locator('#inspector [data-text-auto-font]').check();e=await layer(page);const scale=e.fontSize/e.textRunsBaseFontSize;
  await select(page,7,9);await field(page,'fontSize',40);e=await layer(page);expect(e.autoFontSize).toBe(false);expect(e.textRuns.find(r=>r.start===7).style.fontSize).toBeCloseTo(40/scale,6);expect(e.textRuns[0].style.fontSize).toBe(30);
  await finish(page);expect((await layer(page)).textRuns).toEqual(e.textRuns);

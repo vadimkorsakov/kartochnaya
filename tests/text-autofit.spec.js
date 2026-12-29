@@ -1,4 +1,4 @@
-const { test, expect, openHome, createDocument, canvasPoint, exportedDocument, importPayload, openLibraryDocument, records, exportPNG, fixturePath } = require('./helpers');
+const { test, expect, openHome, createDocument, canvasPoint, exportedDocument, importPayload, openLibraryDocument, records, exportPNG, fixturePath, openAdvancedTypography } = require('./helpers');
 const {model} = require('./support/text-interaction');
 const fixture = require('./fixtures/canvas-graph.json');
 
@@ -14,6 +14,7 @@ async function drawTextFrame(page, value = 'Текст') {
   await page.locator('#inlineText').fill(value);
   await page.locator('#inlineText').press('ControlOrMeta+Enter');
   await expect(page.locator('#inlineText')).toBeHidden();
+  await openAdvancedTypography(page);
   return (await exportedDocument(page)).elements[0];
 }
 const historyCount = page => page.locator('#historyEntries [data-history-index]').count();
@@ -204,6 +205,7 @@ test('typing, list settings, frame resize and the compact toggle retain source a
  expect((await fragments.allTextContents()).some(value=>value.includes('автоматического'))).toBe(true);
  const range=[text.length,text.indexOf('Пункт 1')];
  expect(await nativeSelection(editor,range)).toEqual(range);
+ await openAdvancedTypography(page);
  await page.locator('[data-list-kind=ordered]').click();
  const panel=page.locator('#listStylePanel');
  await expect(panel).toBeVisible();
@@ -380,6 +382,7 @@ test('auto rows project T3 expansion, a hidden run of spaces, a tab and a compou
  },text);
  expect(await editor.textContent()).toBe(text);
  await nativeSelection(editor,[text.length,0]);
+ await openAdvancedTypography(page);
  await page.locator('#inspector [data-text-case=upper]').click();
  expect(await editor.textContent()).toBe(text.toUpperCase());
  expect((await model(page)).text).toBe(text);

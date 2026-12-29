@@ -1,4 +1,4 @@
-const {test,expect}=require('./helpers');
+const {test,expect, openAdvancedTypography }=require('./helpers');
 const {seed,edit,selection,select,zoom}=require('./wysiwyg-fixture.cjs');
 const {PNG}=require('pngjs');
 const {applicationHTML}=require('./wysiwyg-profile.cjs');
@@ -12,6 +12,7 @@ for(const textAlign of ['left','center','right','justify'])for(const rich of [fa
  // Entering edit creates an end caret, never a blanket selection.
  expect(await selection(page)).toEqual({anchor:text.length,focus:text.length});
  await zoom(page,80);await select(page,7,0);
+ await openAdvancedTypography(page);
  for(const key of ['underline','strikethrough'])await page.locator(`#inspector [data-text-decoration=${key}]`).click();
  expect(await selection(page)).toEqual({anchor:7,focus:0});
  await page.locator('#inspector [data-fill-open=fill]').click();

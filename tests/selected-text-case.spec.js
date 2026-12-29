@@ -1,4 +1,4 @@
-const {test,expect,openHome,importPayload,records,openLibraryDocument,canvasPoint,exportPNG}=require('./helpers');
+const {test,expect,openHome,importPayload,records,openLibraryDocument,canvasPoint,exportPNG, openAdvancedTypography }=require('./helpers');
 const {model}=require('./support/text-interaction');
 const {PNG}=require('pngjs');
 const {writeFile}=require('node:fs/promises');
@@ -47,6 +47,8 @@ async function edit(page){
  const p=await canvasPoint(page,origin.x+30,origin.y+25,width,height);
  await page.mouse.dblclick(p.x,p.y);
  await expect(host(page)).toBeFocused();
+ await openAdvancedTypography(page);
+ await host(page).focus();
  await expect(page.locator('#inlineText')).toBeHidden();
  await expect(page.locator('#wysiwygRecovery')).toBeHidden();
 }
@@ -250,6 +252,7 @@ test('whole-layer case auto-fits and rejects unconfirmed DOM and composition',as
  const text='ßßß i i';
  await seed(page,{text,w:200,h:40,autoFontSize:true});
  await page.locator('#layers .layer-name').filter({hasText:'Case sample'}).click();
+ await openAdvancedTypography(page);
  const initial=await model(page);
  await button(page,'upper').click();
  const fitted=await model(page);
@@ -280,6 +283,7 @@ test('whole-layer case auto-fits and rejects unconfirmed DOM and composition',as
 for(const patch of [{locked:true},{textMode:'vertical'},{rotation:12}])test(`case command is disabled and leaves the layer intact for ${Object.keys(patch)[0]}`,async({page})=>{
  await seed(page,{...patch,textCase:'lower',textRuns:[{start:4,end:5,style:{textCase:'original'}}]});
  await page.locator('#layers .layer-name').filter({hasText:'Case sample'}).click();
+ await openAdvancedTypography(page);
  const before=await model(page);
  await expect(button(page,'upper')).toBeDisabled();
  await button(page,'upper').dispatchEvent('click');

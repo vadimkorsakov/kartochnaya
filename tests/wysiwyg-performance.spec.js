@@ -1,4 +1,4 @@
-const {test,expect}=require('./helpers');
+const {test,expect, openAdvancedTypography }=require('./helpers');
 const {seed,edit,select,zoom,model}=require('./wysiwyg-fixture.cjs');
 const {instrumentPage}=require('./wysiwyg-profile.cjs');
 test.use({serviceWorkers:'block'});
@@ -36,6 +36,7 @@ for(const [ref,url,live] of [['pr144','/?experimentalJustifyWysiwyg=1',true],['p
  // Also profile a trusted high-frequency pointer gesture in the actual palette.
  const square=await page.locator('#cpSquare').boundingBox();await page.mouse.move(square.x+10,square.y+10);await page.mouse.down();await page.mouse.move(square.x+square.width-10,square.y+square.height-10,{steps:12});await page.mouse.up();
  await page.locator('#fillPopover [data-fill-close]').click();
+ await openAdvancedTypography(page);
  for(const key of ['underline','strikethrough'])await page.locator(`#inspector [data-text-decoration=${key}]`).click();
  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  const raw=await page.evaluate(()=>{window.__enabled=false;return {metrics:window.__metrics,events:window.__events,frames:window.__frames,longTasks:window.__longTasks,longTaskSupported:PerformanceObserver.supportedEntryTypes.includes('longtask')}});
@@ -83,6 +84,7 @@ test('baseline cache invalidates on metric and font lifecycle changes',async({pa
   if(['fontSize','letterSpacing','lineHeight'].includes(key))expect(m.baselineProbe.length).toBeGreaterThan(0);
   await expect(page.locator('#wysiwygRecovery')).toBeHidden();
  }
+ await openAdvancedTypography(page);
  await page.locator('#inlineWysiwyg').focus();await select(page,7,0);
  await page.evaluate(()=>{document.fonts.dispatchEvent(new Event('loadingdone'));window.__metrics={};window.__enabled=true});
  await page.locator('#inspector [data-text-decoration=underline]').click();

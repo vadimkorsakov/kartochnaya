@@ -7,8 +7,9 @@ test('UI-2.1 canvas keeps document, background, release and view actions',async(
  await expect(page.locator('#inspector [data-key=_docWidth]')).toHaveValue('320');
  await expect(page.locator('#inspector [data-fill-open=_docBackground]')).toBeVisible();
  await expect(page.locator('#inspector [data-action=makeCard]')).toBeVisible();
- const rulers=page.locator('[data-ins-command=rulers]');await rulers.click();await expect(rulers).toHaveAttribute('aria-pressed','false');
- await page.locator('[data-ins-command=fit]').click();await expect(page.locator('#canvas')).toBeVisible();
+ await expect(page.locator('#inspector [data-ins-section="Вид"],#inspector [data-ins-command=rulers],#inspector [data-ins-command=fit]')).toHaveCount(0);
+ const rulers=page.locator('#toggleRulersBtn');await rulers.click();await expect(rulers).toHaveAttribute('aria-pressed','false');
+ await page.locator('#fitBtn').click();await expect(page.locator('#canvas')).toBeVisible();
 });
 test('UI-2.1 object header renames, opens existing menu and unlocks',async({page})=>{
  await openHome(page);await createDocument(page);await addShape(page);

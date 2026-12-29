@@ -236,7 +236,8 @@ async function checkCompactExport(page, mobile) {
     expect(b.icon).toBe(18);
   }
   if (!mobile) {
-    expect((await block.boundingBox()).height).toBeLessThanOrEqual(152);
+    // Two rows of format actions plus the heading with the active canvas context.
+    expect((await block.boundingBox()).height).toBeLessThanOrEqual(160);
     await expect(actions.first()).toBeFocused();
     return;
   }

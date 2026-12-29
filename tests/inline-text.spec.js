@@ -1,4 +1,4 @@
-const { test, expect, openHome, createDocument, canvasPoint, exportedDocument, exportPNG, openLibraryDocument, savedDocument } = require('./helpers');
+const { test, expect, openHome, createDocument, canvasPoint, exportedDocument, exportPNG, openLibraryDocument, savedDocument, openAdvancedTypography } = require('./helpers');
 
 const editor = '#inlineText';
 async function frame(page,url='/?experimentalTextWysiwyg=0') {
@@ -71,6 +71,7 @@ test('textarea fallback Canvas metrics fit without scrollbars and overflow scrol
   await frame(page,'/?experimentalTextWysiwyg=0');
   // The legacy overflow contract concerns fixed-size text, not the new auto-fit mode.
   await finish(page);
+  await openAdvancedTypography(page);
   await page.locator('#inspector [data-text-auto-font]').uncheck();
   await reopen(page);
   // A full-width line at the Canvas wrap boundary catches border-induced reflow.

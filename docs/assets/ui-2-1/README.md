@@ -29,3 +29,13 @@ All product captures are real built distributions in local Chromium on Windows, 
 The reports retain 84 theme/accent/state results per size and representative geometry, including actual icon ink bounds. Passing tests alone is not the visual comparison: the captures were inspected, and changes/intentional differences are described in [the implementation report](../../ui-2-1-desktop-inspector.md).
 
 The `a-*` and initial `before-*1280.png` files are checkpoint history; matched comparisons above are the final review set. No test PNG baselines were changed.
+
+## UI-2.1-R1 · Codex Cloud / Chromium
+
+Одинаковый синтетический документ на исходном HEAD `55cdee4` и сборке R1. На сравнениях слева показано исходное состояние, справа — исправленное.
+
+- [Холст без выделения при 1280 × 720](r1/canvas-before-after.png). Линейки и вписывание доступны над холстом. Экспорт открывается из верхней панели.
+- [Расширенная типографика при 1280 × 720](r1/typography-before-after.png). Во всех восьми сочетаниях темы и акцента высота кнопок составляет 32 px, интервал в ряду — 4 px. В исходной сборке между подчёркиванием и его настройками измерено пересечение 1 px, а автоподбор занимал 53,8125 px. После исправления его ширина составляет 36 px.
+- [Экспорт при 1024 × 768 в тёмной теме](r1/export-1024-dark.png). Все пять маршрутов доступны при выделенном объекте. Ширина окна составляет 308 px.
+
+Проверены 1920 × 1080, 1280 × 720 и 1024 × 768, обе темы, системный режим и четыре акцента. Поля геометрии сохранили размер 133,5 × 32 px. Проверка типографики и экспорта добавляет 24 сочетания разрешения, темы и акцента. Результаты сборок и визуальных тестов записываются в каталоги артефактов Playwright.

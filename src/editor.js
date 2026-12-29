@@ -1467,7 +1467,13 @@ function desktopSelectionProjection(key,value,elements=picked()){
 function desktopGeometryNumber(key,code,label,value,min=-100000,max=100000,selection=false,name=label){
  return `<label class="compact-field ins-geometry-field" title="${label}">${inspectorSymbol(code)}<input data-ins-geometry data-key="${key}" ${selection?'data-selection-geometry':''} type="number" value="${value===null?'':fmt(value??0)}" placeholder="Разные" min="${min}" max="${max}" step="1" data-step-amount="1" aria-label="${name}"></label>`;
 }
-let desktopTransformExpanded=false;
+let desktopTransformExpanded=false,desktopTypographyExpanded=false;
+function desktopTypographyDetails(content){
+ if(mobileV36Small())return `<details class="desktop-type-advanced" open><summary>Расширенная типографика</summary>${content}</details>`;
+ return `<details class="desktop-type-advanced"${desktopTypographyExpanded?' open':''}>
+ <summary>Расширенная типографика<span class="ins-section-arrow" aria-hidden="true"></span></summary>
+ <div class="desktop-type-actions">${content}</div></details>`;
+}
 function desktopGeometrySection(es){
  const selection=es.length>1||!!isOneGroup(),v=desktopGeometryValues(es),locked=desktopGeometryLocked(es);
  const num=(key,code,label,name,min,max)=>desktopGeometryNumber(key,code,label,v[key],min,max,selection,name);
@@ -1551,7 +1557,11 @@ function finishDesktopInspector(root,es,e,d){
   title?.after(status);
  }
 }
-$('#inspector').addEventListener('toggle',ev=>{if(ev.target.matches('.ins-transform-tools')&&ev.target.isConnected)desktopTransformExpanded=ev.target.open},true);
+$('#inspector').addEventListener('toggle',ev=>{
+ const details=ev.target;if(!details.isConnected||mobileV36Small())return;
+ if(details.matches('.ins-transform-tools'))desktopTransformExpanded=details.open;
+ if(details.matches('.desktop-type-advanced')&&details.querySelector('.desktop-type-actions'))desktopTypographyExpanded=details.open;
+},true);
 $('#inspector').addEventListener('change',ev=>{const id=ev.target.dataset.insGroupName;if(!id)return;const group=groupInfo(id);if(group&&!groupEffectiveLocked(group)&&ev.target.value.trim()){group.name=ev.target.value.trim();commit();refreshLayers()}});
 $('#inspector').addEventListener('click',ev=>{
  const button=ev.target.closest('[data-ins-command]');if(!button||button.disabled)return;
@@ -1576,10 +1586,12 @@ function refreshInspector(){
 
  if(mobileV36Small()&&app.panelOpen&&app.mobilePane){renderMobilePane();return}
  const root=$('#inspectorContent'),es=picked(),e=active(),d=app.doc;
+ const advanced=root.querySelector('.desktop-type-advanced:has(.desktop-type-actions)');
+ if(advanced&&!mobileV36Small())desktopTypographyExpanded=advanced.open;
  if(!d){if(root)root.innerHTML='';return}
  if(es.length>1){
   const allText=es.every(x=>x.type==='text'),common=es[0],opts=fontFamilies().map(f=>[f,f]);
-  root.innerHTML=`<div class="ins-object-title">${uiIcon('layers')} ${isOneGroup()?'Группа':`Выбрано ${es.length} слоя`}</div>${propertySection('Выравнивание',alignBar(),'align')}${allText?propertySection('Типографика',`${fontSelectControl(common)}<div class="cols2">${fontVariantField(common)}${fontSizeField(common,'Размер')}</div><div class="cols2">${lineHeightField(common)}${letterSpacingField(common)}</div>${textDecorationControls()}${alignBar('text')}`,'font')+propertySection('Заливка',fillRow('Заливка текста','fill',common.fill,common.fillType||'solid'),'fill')+propertySection('Обводка',textStrokeControls(common),'stroke'):''}${propertySection('Эффекты',fxInspectorContent(common),'settings')}${propertySection('Действия',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="group">${uiIcon('layers')} ${isOneGroup()?'Разгруппировать':'Сгруппировать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'more')}`;finishDesktopInspector(root,es,e,d);return;
+  root.innerHTML=`<div class="ins-object-title">${uiIcon('layers')} ${isOneGroup()?'Группа':`Выбрано ${es.length} слоя`}</div>${propertySection('Выравнивание',alignBar(),'align')}${allText?propertySection('Типографика',`${fontSelectControl(common)}<div class="cols2">${fontVariantField(common)}${fontSizeField(common,'Размер')}</div><div class="cols2">${lineHeightField(common)}${letterSpacingField(common)}</div>${mobileV36Small()?textDecorationControls()+alignBar('text'):desktopTypographyDetails(textDecorationControls()+alignBar('text'))}`,'font')+propertySection('Заливка',fillRow('Заливка текста','fill',common.fill,common.fillType||'solid'),'fill')+propertySection('Обводка',textStrokeControls(common),'stroke'):''}${propertySection('Эффекты',fxInspectorContent(common),'settings')}${propertySection('Действия',`<div class="action-row"><button class="linebtn" data-action="duplicate">${uiIcon('duplicate')} Копия</button><button class="linebtn" data-action="group">${uiIcon('layers')} ${isOneGroup()?'Разгруппировать':'Сгруппировать'}</button><button class="linebtn" data-action="delete">${uiIcon('delete')} Удалить</button></div>`,'more')}`;finishDesktopInspector(root,es,e,d);return;
  }
  if(!e){root.innerHTML=`<div class="ins-object-title">${uiIcon('settings')} Холст</div>${propertySection('Документ',`<label>Название<input data-doc="title" value="${html(d.title)}"></label><div class="cols2">${numField('Ширина','_docWidth',d.width,{min:100,max:5000})}${numField('Высота','_docHeight',d.height,{min:100,max:5000})}</div>`,'position')}${propertySection('Фон',fillRow('Фон холста','_docBackground',d.background),'fill')}${app.pixelSelection?propertySection('Эффекты',fxInspectorContent(null),'settings'):''}${cardReleaseSection(d)}`;finishDesktopInspector(root,es,e,d);return}
  const fontOpts=fontFamilies().map(n=>[n,n]);
@@ -1590,7 +1602,7 @@ function refreshInspector(){
  if(e.type==='raster')s+=propertySection('Растровый слой',`<label>Цвет заливки<input type="color" id="rasterFillColor" value="${html(e.rasterFillColor||'#7457ed')}"></label><button class="linebtn wide" type="button" id="rasterFillAction">Залить ${app.pixelSelection?'выделение':'растровый слой'} цветом</button><div class="ins-caption">Растровая заливка сохраняется в этом же слое. Последующие мазки кисти не создают новые слои.</div>`,'fill');
  if(e.type==='vector')s+=propertySection('Библиотека фигур','<button class="linebtn wide" data-action="saveShape">＋ Сохранить в Фигуры</button>','more');
  if(e.type==='text'){
-  s+=propertySection('Типографика',`<div class="desktop-font-search-row"><input type="search" data-ui-font-search aria-label="Поиск шрифта" placeholder="Поиск шрифта"><select data-ui-font-filter aria-label="Категория шрифтов">${v41FontCategories.map(([id,name])=>'<option value="'+id+'" '+(v41DesktopFontCategory===id?'selected':'')+'>'+name+'</option>').join('')}</select></div><div class="cols2 desktop-font-family-row">${fontSelectControl(e)}${fontVariantField(e)}</div><div class="cols3 desktop-font-metrics">${fontSizeField(e)}${lineHeightField(e)}${letterSpacingField(e)}</div><details class="desktop-type-advanced" open><summary>Расширенная типографика</summary>${textDecorationControls(e)}${baselineShiftControls(e)}${textCaseControls(e)}${alignBar('text')}${underlineDesktop()?paragraphListControls(e):''}</details>`,'font');
+  s+=propertySection('Типографика',`<div class="desktop-font-search-row"><input type="search" data-ui-font-search aria-label="Поиск шрифта" placeholder="Поиск шрифта"><select data-ui-font-filter aria-label="Категория шрифтов">${v41FontCategories.map(([id,name])=>'<option value="'+id+'" '+(v41DesktopFontCategory===id?'selected':'')+'>'+name+'</option>').join('')}</select></div><div class="cols2 desktop-font-family-row">${fontSelectControl(e)}${fontVariantField(e)}</div><div class="cols3 desktop-font-metrics">${fontSizeField(e)}${lineHeightField(e)}${letterSpacingField(e)}</div>${desktopTypographyDetails(textDecorationControls(e)+baselineShiftControls(e)+textCaseControls(e)+alignBar('text')+(underlineDesktop()?paragraphListControls(e):''))}`,'font');
 
   s+=propertySection('Заливка',fillRow('Заливка текста','fill',e.fillType==='solid'?e.textColor:e.fill,e.fillType||'solid'),'fill');
  }else{
@@ -12613,13 +12625,24 @@ function relocateExportActions(){
 desktopExportTrigger.addEventListener('click',()=>{
  if(!editorSurface()||mobileV36Small())return;
  if(desktopExportMenu.matches(':popover-open')){closeDesktopExport(true);return}
+ const {width,height,slides,activeSlideIndex}=app.doc;
+ const canvasName=slides?.length>1?`Холст ${(activeSlideIndex??0)+1} / ${slides.length}`:'Активный холст';
+ $('#desktopExportScope').textContent=`${canvasName} · ${width} × ${height} px`;
  placeDesktopExport();
  desktopExportMenu.showPopover();
  desktopExportTrigger.setAttribute('aria-expanded','true');
  $('#exportBtn').focus({preventScroll:true});
 });
 // Return to the top bar before a format handler opens its own confirmation.
-desktopExportMenu.addEventListener('click',event=>{if(event.target.closest('button'))closeDesktopExport(true)},true);
+desktopExportMenu.addEventListener('click',event=>{
+ const format=event.target.closest('button');if(!format)return;
+ closeDesktopExport(true);
+ // ZIP and the native package have their own snapshot and draft checks.
+ if(format.matches('#exportBtn,#documentJsonExportBtn,#figmaExportBtn')&&tabHasUnfinishedCrop(liveDocumentTab())){
+  event.stopImmediatePropagation();
+  toast(unfinishedCropMessage(liveDocumentTab(),'экспортировать документ'));
+ }
+},true);
 for(const type of ['pointerdown','focusin'])document.addEventListener(type,event=>{
  if(!desktopExportMenu.contains(event.target)&&!desktopExportTrigger.contains(event.target))closeDesktopExport();
 },true);

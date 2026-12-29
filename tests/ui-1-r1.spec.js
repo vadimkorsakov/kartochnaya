@@ -1,4 +1,4 @@
-const { test, expect, openHome, createDocument, createText, addShape }=require('./helpers');
+const { test, expect, openHome, createDocument, createText, addShape, openAdvancedTypography }=require('./helpers');
 const path=require('node:path');
 const colors={light:{surface:'rgb(255, 255, 255)',ink:'rgb(33, 35, 46)',indigo:'rgb(102, 77, 210)',teal:'rgb(0, 109, 101)',rose:'rgb(183, 53, 89)',blue:'rgb(39, 89, 198)'},dark:{surface:'rgb(34, 35, 43)',ink:'rgb(244, 244, 250)',indigo:'rgb(180, 164, 247)',teal:'rgb(126, 181, 177)',rose:'rgb(220, 158, 175)',blue:'rgb(152, 175, 228)'}};
 
@@ -43,6 +43,7 @@ test('UI-1-R1 extended desktop matrix: home, typography contrast, compact layers
  await page.locator('#seriesSidebarList [data-side-slide="0"]').click();
  await page.locator('#layers [data-layer] .layer-name').first().click();
 
+ await openAdvancedTypography(page);
  const underline=page.locator('#inspector [data-text-decoration="underline"]');
  await expect(underline).toBeVisible();
  await underline.click();

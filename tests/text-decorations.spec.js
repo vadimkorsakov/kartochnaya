@@ -1,4 +1,4 @@
-const {test,expect,openHome,importPayload,records,openLibraryDocument,canvasPoint,exportPNG}=require('./helpers');
+const {test,expect,openHome,importPayload,records,openLibraryDocument,canvasPoint,exportPNG, openAdvancedTypography }=require('./helpers');
 const {model}=require('./support/text-interaction');
 const {PNG}=require('pngjs');
 const {writeFile}=require('node:fs/promises');
@@ -28,6 +28,8 @@ async function setup(page,patch={},mobile=false,nativeSize=false){
 async function reopen(page,x=60,y=40,nativeSize=false){
  await page.locator('#fitBtn').click();if(nativeSize)await actualSize(page);await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  const p=await canvasPoint(page,x,y,640,480);await page.mouse.dblclick(p.x,p.y);
+ await openAdvancedTypography(page);
+ await page.locator(host).focus();
  await expect(page.locator(host)).toBeFocused();await expect(page.locator('#inlineText')).toBeHidden();await expect(page.locator('#wysiwygRecovery')).toBeHidden();
 }
 async function selection(page){return page.locator(host).evaluate(el=>{

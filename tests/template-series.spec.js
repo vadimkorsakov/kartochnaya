@@ -6,7 +6,13 @@ const graph = require('./fixtures/canvas-graph.json');
 
 const sidebar = '#seriesSidebarList';
 const switchSlide = (page, index, list = sidebar) => page.locator(`${list} [data-side-slide="${index}"]`).click();
-const action = (page, index, value, list = sidebar) => page.locator(`${list} [data-slide-actions="${index}"]`).selectOption(value);
+const action = async (page, index, value, list = sidebar) => {
+  const trigger = page.locator(`${list} [data-slide-actions="${index}"]`);
+  const tag = await trigger.evaluate(el => el.tagName);
+  if (tag === 'SELECT') return trigger.selectOption(value);
+  await trigger.click();
+  await page.locator(`#artboardContextMenu [data-artboard-action="${value}"]`).click();
+};
 const byId = async (page, id) => (await records(page, 'docs')).find(doc => doc.id === id);
 const canvasData = slides => slides.map(({ width, height, background, elements }) => [width, height, background, elements.length]);
 
@@ -85,7 +91,7 @@ test('release from the editor and wizard creates independent graphs for every ca
   const before = new Set((await records(page, 'docs')).map(d => d.id));
   await openLibraryDocument(page, original.id);
   await page.locator('#inspector [data-action=makeCard]').click();
-  await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-type')).toHaveText('▣');
+  await expect(page.locator('#documentTabsScroll .document-tab.active')).toHaveAttribute('data-doc-type', 'card');
   const first = await exportedDocument(page);
   expect(first.activeSlideIndex).toBe(0);
   await switchSlide(page, 1);

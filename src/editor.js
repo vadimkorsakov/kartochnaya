@@ -2140,6 +2140,8 @@ function relocateMobileHistory(){
  const ink=$('#inkPopover'),inkParent=mobileV36Small()?$('#app'):toolbar;
  if(ink.parentNode!==inkParent)inkParent.append(ink);
  const status=$('#saveStatus'),statusParent=mobileV36Small()?$('.stage-status'):$('#desktopSaveSlot');if(status.parentNode!==statusParent)statusParent.append(status);
+ const stageOpts=$('.stage-options'),stageOptsParent=mobileV36Small()?$('.stage-toolbar'):$('.stage-status');
+ if(stageOpts&&stageOptsParent&&stageOpts.parentNode!==stageOptsParent)stageOptsParent.append(stageOpts);
  syncMobileOverlayState();
 }
 
@@ -2768,10 +2770,10 @@ function drawGuideEdgeMeasurements(c){
  c.restore();
 }
 function toggleRulers(){app.showRulers=!app.showRulers;$('#toggleRulersBtn').classList.toggle('on',app.showRulers);$('#toggleRulersBtn').setAttribute('aria-pressed',String(app.showRulers));$('#rulerTop').hidden=!app.showRulers;$('#rulerLeft').hidden=!app.showRulers;paint();renderRulers()}
-function renderRulers(){if(!app.doc||!app.showRulers)return;const sc=$('#stageScroller').getBoundingClientRect(),cr=canvas.getBoundingClientRect(),top=$('#rulerTop'),left=$('#rulerLeft');const factor=devicePixelRatio||1;top.style.top=(sc.top-$('#stageScroller').parentElement.getBoundingClientRect().top)+'px';left.style.top=top.style.top;
- for(const [el,w,h] of [[top,sc.width,23],[left,23,sc.height]]){el.style.width=w+'px';el.style.height=h+'px';el.width=Math.max(1,Math.round(w*factor));el.height=Math.max(1,Math.round(h*factor))}
- for(const [el,axis] of [[top,'x'],[left,'y']]){const c=el.getContext('2d');c.setTransform(factor,0,0,factor,0,0);const length=axis==='x'?sc.width:sc.height,offset=(axis==='x'?cr.left-sc.left:cr.top-sc.top),step=app.zoom>=1?50:app.zoom>=.35?100:200;
-  c.fillStyle=uiChromeColor('surface');c.fillRect(0,0,axis==='x'?sc.width:23,axis==='x'?23:sc.height);c.strokeStyle=uiChromeColor('border-strong');c.fillStyle=uiChromeColor('ink-2');c.lineWidth=1;c.font='10px system-ui';
+function renderRulers(){if(!app.doc||!app.showRulers)return;const sc=$('#stageScroller').getBoundingClientRect(),cr=canvas.getBoundingClientRect(),top=$('#rulerTop'),left=$('#rulerLeft');const factor=devicePixelRatio||1,topY=sc.top-$('#stageScroller').parentElement.getBoundingClientRect().top,leftTop=mobileV36Small()?topY:topY+23,leftH=mobileV36Small()?sc.height:Math.max(0,sc.height-23);top.style.top=topY+'px';left.style.top=leftTop+'px';
+ for(const [el,w,h] of [[top,sc.width,23],[left,23,leftH]]){el.style.width=w+'px';el.style.height=h+'px';el.width=Math.max(1,Math.round(w*factor));el.height=Math.max(1,Math.round(h*factor))}
+ for(const [el,axis] of [[top,'x'],[left,'y']]){const c=el.getContext('2d');c.setTransform(factor,0,0,factor,0,0);const length=axis==='x'?sc.width:leftH,offset=(axis==='x'?cr.left-sc.left:cr.top-(sc.top+(mobileV36Small()?0:23))),step=app.zoom>=1?50:app.zoom>=.35?100:200;
+  c.fillStyle=uiChromeColor('surface');c.fillRect(0,0,axis==='x'?sc.width:23,axis==='x'?23:leftH);c.strokeStyle=uiChromeColor('border-strong');c.fillStyle=uiChromeColor('ink-2');c.lineWidth=1;c.font='10px system-ui';
   const docLength=axis==='x'?app.doc.width:app.doc.height;
   for(let n=0;n<=docLength;n+=step/2){const p=offset+n*app.zoom;if(p<0||p>length)continue;const big=n%step===0; c.beginPath();if(axis==='x'){c.moveTo(p,23);c.lineTo(p,big?9:16);if(big)c.fillText(String(n),p+3,10)}else{c.moveTo(23,p);c.lineTo(big?9:16,p);if(big){c.save();c.translate(2,p+4);c.rotate(-Math.PI/2);c.fillText(String(n),0,9);c.restore()}}c.stroke()}
  }
@@ -9381,7 +9383,7 @@ function paintNextSeriesPreview(){
   else{
    const other=entry.canvasTargets.find(node=>node!==target&&node.classList.contains('series-mini')&&node.querySelector('canvas'))?.querySelector('canvas');
    if(other){canvas.width=other.width;canvas.height=other.height;canvas.getContext('2d').drawImage(other,0,0)}
-   else drawBoardCanvas(canvas,sd,120,entry.slide.id);
+   else drawBoardCanvas(canvas,sd,200,entry.slide.id);
   }
   target.prepend(canvas);
  }catch(error){visibleSeriesPreviews.delete(job);releaseSeriesCanvas(canvas);console.warn('Preview error',error)}
@@ -9425,7 +9427,7 @@ function redrawSeriesWorkspace(){
    const board=document.createElement('div'),label=document.createElement('div');
    board.className='series-board';label.className='series-board-label';board.append(label);
    const desktop=document.createElement('div');desktop.className='series-sidebar-row';
-   desktop.innerHTML='<button type="button" class="series-switch"><span class="series-mini"><span class="series-slide-num" aria-hidden="true"></span></span><small class="series-slide-size"></small></button><select class="series-actions"><option value="">⋯</option><option value="duplicate">Дублировать</option><option value="earlier">Переместить раньше</option><option value="later">Переместить позже</option><option value="delete">Удалить</option></select>';
+   desktop.innerHTML='<button type="button" class="series-switch"><span class="series-mini"><span class="series-slide-num" aria-hidden="true"></span></span><small class="series-slide-size"></small></button><button type="button" class="series-actions" aria-haspopup="menu" aria-expanded="false" title="Действия с холстом"><span class="ds-symbol" aria-hidden="true">&#xe5d3;</span></button>';
    const mobile=document.createElement('div');mobile.className='series-sidebar-row';
    mobile.innerHTML='<button type="button" class="series-switch"><span class="series-mini"></span><span class="series-sidebar-info"><strong></strong><small></small></span></button><select class="series-actions"><option value="">⋯</option><option value="duplicate">Дублировать</option><option value="earlier">Переместить раньше</option><option value="later">Переместить позже</option><option value="delete">Удалить</option></select>';
    entry={board,label,desktop,mobile,jobs:[],canvasTargets:[]};seriesBoards.set(slide.id,entry);
@@ -9464,9 +9466,11 @@ function redrawSeriesWorkspace(){
     const actions=row.querySelector('.series-actions');
     actions.dataset.slideActions=String(index);
     actions.setAttribute('aria-label',`Действия с холстом ${index+1}`);
-    actions.querySelector('[value=earlier]').disabled=index===0;
-    actions.querySelector('[value=later]').disabled=index===d.slides.length-1;
-    actions.querySelector('[value=delete]').disabled=d.slides.length===1;
+    if(actions.tagName==='SELECT'){
+     actions.querySelector('[value=earlier]').disabled=index===0;
+     actions.querySelector('[value=later]').disabled=index===d.slides.length-1;
+     actions.querySelector('[value=delete]').disabled=d.slides.length===1;
+    }
    }
   }
   entry.desktop.classList.toggle('active',active);entry.mobile.classList.toggle('active',active);
@@ -9481,7 +9485,7 @@ function renderSlideStrip(){
  let single=$('#seriesSinglePreview');
  if(!single){single=document.createElement('button');single.id='seriesSinglePreview';single.type='button';single.className='series-single-preview';single.setAttribute('aria-label','Текущий холст');single.innerHTML='<canvas aria-hidden="true"></canvas><span>1</span>';single.onclick=()=>fitCanvas();$('#seriesSidebar').append(single)}
  single.hidden=!d||hasSlides(d);
- if(d&&!hasSlides(d))drawBoardCanvas(single.querySelector('canvas'),d,180);
+ if(d&&!hasSlides(d))drawBoardCanvas(single.querySelector('canvas'),d,240);
  if(d)$('#seriesSidebarCount').textContent=String(d.slides?.length||1);
  else $('#mobileSeriesSheet').classList.add('hidden');
  redrawSeriesWorkspace();
@@ -9582,6 +9586,17 @@ function canvasFitRegion({ignoreLayers=false,ignoreProperties=false}={}){
    if(!panel)continue;
    const box=panel.getBoundingClientRect();
    if(box.height&&box.right>left&&box.left<right)bottom=Math.min(bottom,box.top);
+  }
+ }else{
+  for(const bar of [$('#selectionToolbar:not(.hidden)'),$('#penHint:not(.hidden)')]){
+   if(!bar)continue;
+   const box=bar.getBoundingClientRect();
+   if(box.height&&box.top>top&&box.top<bottom)bottom=Math.min(bottom,box.top-6);
+  }
+  const crop=$('#cropActions:not(.hidden)');
+  if(crop){
+   const box=crop.getBoundingClientRect();
+   if(box.height&&box.bottom>top&&box.bottom<bottom)top=Math.max(top,box.bottom+6);
   }
  }
  if(isArtboardSeries())top+=parseFloat(getComputedStyle(stage).getPropertyValue('--series-caption-space'));
@@ -9768,13 +9783,20 @@ $('#mobileSeriesClose').addEventListener('click',()=>{$('#mobileSeriesSheet').cl
 $('#mobileSeriesAdd').addEventListener('click',()=>{$('#mobileSeriesSheet').classList.add('hidden');syncMobileOverlayState();openSeriesCreator()});
 for(const list of [$('#seriesSidebarList'),$('#mobileSeriesList')]){
  list.addEventListener('click',event=>{
+  const actionBtn=event.target.closest('button[data-slide-actions]');
+  if(actionBtn){
+   event.preventDefault();event.stopPropagation();
+   openArtboardContextMenu(Number(actionBtn.dataset.slideActions),actionBtn);
+   return;
+  }
   const row=event.target.closest('[data-side-slide]');
   if(!row)return;
+  closeArtboardContextMenu(false);
   $('#mobileSeriesSheet').classList.add('hidden');syncMobileOverlayState();
   changeSlide(Number(row.dataset.sideSlide),true);
  });
  list.addEventListener('change',event=>{
-  const select=event.target.closest('[data-slide-actions]');
+  const select=event.target.closest('select[data-slide-actions]');
   if(!select)return;
   const index=Number(select.dataset.slideActions),action=select.value;
   select.value='';
@@ -9782,6 +9804,62 @@ for(const list of [$('#seriesSidebarList'),$('#mobileSeriesList')]){
   else if(action)editSeriesOrder(index,action);
  });
 }
+let artboardMenuTrigger=null,artboardMenuIndex=-1;
+function closeArtboardContextMenu(restoreFocus=false){
+ const menu=$('#artboardContextMenu');
+ if(!menu||menu.classList.contains('hidden'))return;
+ menu.classList.add('hidden');
+ const trigger=artboardMenuTrigger;
+ artboardMenuTrigger=null;artboardMenuIndex=-1;
+ if(trigger){
+  trigger.setAttribute('aria-expanded','false');
+  if(restoreFocus&&trigger.isConnected)trigger.focus({preventScroll:true});
+ }
+}
+function openArtboardContextMenu(index,trigger){
+ const menu=$('#artboardContextMenu'),d=app.doc;
+ if(!menu||!d?.slides?.[index])return;
+ if(artboardMenuTrigger===trigger&&!menu.classList.contains('hidden')){closeArtboardContextMenu(true);return;}
+ closeArtboardContextMenu(false);
+ artboardMenuTrigger=trigger;artboardMenuIndex=index;
+ trigger.setAttribute('aria-expanded','true');
+ menu.querySelector('[data-artboard-action="earlier"]').disabled=index===0;
+ menu.querySelector('[data-artboard-action="later"]').disabled=index===d.slides.length-1;
+ menu.querySelector('[data-artboard-action="delete"]').disabled=d.slides.length<=1;
+ menu.classList.remove('hidden');
+ const r=trigger.getBoundingClientRect(),mw=menu.offsetWidth||220,mh=menu.offsetHeight||180,pad=8;
+ const left=clamp(r.left,pad,Math.max(pad,innerWidth-mw-pad));
+ const below=r.bottom+6;
+ const top=(below+mh<=innerHeight-pad)?below:clamp(r.top-mh-6,pad,Math.max(pad,innerHeight-mh-pad));
+ menu.style.left=left+'px';menu.style.top=top+'px';
+ const first=menu.querySelector('button:not(:disabled)');
+ first?.focus({preventScroll:true});
+}
+$('#artboardContextMenu')?.addEventListener('click',ev=>{
+ const btn=ev.target.closest('[data-artboard-action]');
+ if(!btn||btn.disabled)return;
+ const index=artboardMenuIndex,action=btn.dataset.artboardAction;
+ closeArtboardContextMenu(true);
+ if(index<0)return;
+ if(action==='duplicate')duplicateSeriesSlide(index);
+ else if(action)editSeriesOrder(index,action);
+});
+$('#artboardContextMenu')?.addEventListener('keydown',ev=>{
+ const items=[...ev.currentTarget.querySelectorAll('button:not(:disabled)')];
+ if(!items.length)return;
+ const cur=items.indexOf(document.activeElement);
+ if(ev.key==='ArrowDown'){ev.preventDefault();items[(cur+1)%items.length].focus();}
+ else if(ev.key==='ArrowUp'){ev.preventDefault();items[(cur-1+items.length)%items.length].focus();}
+ else if(ev.key==='Home'){ev.preventDefault();items[0].focus();}
+ else if(ev.key==='End'){ev.preventDefault();items[items.length-1].focus();}
+ else if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();closeArtboardContextMenu(true);}
+});
+document.addEventListener('pointerdown',ev=>{
+ const menu=$('#artboardContextMenu');
+ if(menu&&!menu.classList.contains('hidden')&&!ev.target.closest('#artboardContextMenu,button[data-slide-actions]'))closeArtboardContextMenu(false);
+},true);
+window.addEventListener('resize',()=>closeArtboardContextMenu(false));
+$('#seriesSidebarList')?.addEventListener('scroll',()=>closeArtboardContextMenu(false),{passive:true});
 $('#artboardSiblings').addEventListener('pointerdown',ev=>{const b=ev.target.closest('[data-board-index]');if(!b||app.handTool||app.spaceDown)return;ev.preventDefault();ev.stopPropagation();const index=Number(b.dataset.boardIndex),rect=b.getBoundingClientRect(),p={x:(ev.clientX-rect.left)/app.zoom,y:(ev.clientY-rect.top)/app.zoom};changeSlide(index,false);const hit=hitElement(p);if(hit)setSelected([hit.id],true);else setSelected([]);});
 
 const uiThemeStorageKey='kartochnaya-ui-theme-v1';
@@ -9986,7 +10064,7 @@ function renderDocumentTabs(){
  list.innerHTML=documentTabSession.tabs.map(tab=>{
   const doc=tab.doc,active=tab.id===documentTabSession.activeId;
   const project=cloudTab(doc.id)?.project||app.projects.find(p=>p.id===doc.projectId);
-  return `<div class="document-tab ${active?'active':''}" role="tab" aria-selected="${active}" data-tab-id="${html(tab.id)}" tabindex="${active?'0':'-1'}" title="${html((project?.name||'Проект')+' · '+doc.title)}"><span class="document-tab-type" aria-hidden="true">${tabSymbol(doc)}</span><span class="document-tab-label">${html(doc.title||'Без названия')}</span><span class="document-tab-close" role="button" tabindex="0" aria-label="Закрыть ${html(doc.title||'документ')}" title="Закрыть вкладку">×</span></div>`;
+  return `<div class="document-tab ${active?'active':''}" role="tab" aria-selected="${active}" data-tab-id="${html(tab.id)}" data-doc-type="${html(doc.type)}" tabindex="${active?'0':'-1'}" title="${html((project?.name||'Проект')+' · '+doc.title)}"><span class="document-tab-label">${html(doc.title||'Без названия')}</span><span class="document-tab-close" role="button" tabindex="0" aria-label="Закрыть ${html(doc.title||'документ')}" title="Закрыть вкладку">×</span></div>`;
  }).join('');
  list.scrollLeft=oldScroll;
  if(focusedTab){

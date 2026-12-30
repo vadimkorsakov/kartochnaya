@@ -1395,7 +1395,8 @@ input[type=number].scrubbing{cursor:ew-resize!important}
   outline:2px solid var(--d4-accent);outline-offset:-2px;
 }
 
-/* Phase 6 (E1-E4): Redesigned Brush, Shapes, Resources & Selection tool menus */
+/* Phase 6 (E1-E4): Redesigned Brush, Shapes, Resources & Selection tool menus (desktop only) */
+@media (not ((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape)))))) {
 /* E1: Brush popover & quick context */
 #inkPopover{
   width:296px!important;padding:0!important;border-radius:var(--d4-r-xl)!important;
@@ -1646,3 +1647,4 @@ input[type=number].scrubbing{cursor:ew-resize!important}
 #selectionToolbar .magic-tolerance-controls .ds-num-field{flex:0 0 56px;width:56px;height:28px;background:var(--d4-surface)}
 #selectionToolbar .magic-tolerance-controls .ds-num-field input[type=number]{height:28px!important;min-height:28px;padding:0 6px!important;text-align:center}
 #selectionToolbar .selection-hint{font-size:10.5px;color:var(--d4-ink-2);padding:0 6px 0 4px}
+}

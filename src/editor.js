@@ -3035,7 +3035,7 @@ function fxPositionSurface(surface,state){
  const left=clamp(r.left-width-gap,margin,Math.max(margin,innerWidth-width-margin));
  // Keep the existing canvas tools and Undo dock reachable below the surface.
  const dock=$('.floating-docks'),dockRect=dock?.getBoundingClientRect();
- let bottom=innerHeight-margin;
+ let bottom=desktopStageBottomLimit(margin);
  if(dock?.getClientRects().length&&left<dockRect.right&&left+width>dockRect.left)bottom=Math.min(bottom,dockRect.top-gap);
  surface.style.maxHeight=Math.min(state?.chooser?400:Infinity,Math.max(0,bottom-margin))+'px';surface.style.left=left+'px';
  surface.style.top=clamp(r.top,margin,Math.max(margin,bottom-surface.offsetHeight))+'px';return true;
@@ -8953,7 +8953,7 @@ function positionEffectColorPopover(){
  // the viewport edge with the smallest horizontal overlap with the parent.
  const overlap=x=>Math.max(0,Math.min(x+width,r.right)-Math.max(x,r.left));
  const x=left>=margin?left:right<=maxLeft?right:candidates.sort((a,b)=>overlap(a)-overlap(b))[0];
- const dock=$('.floating-docks'),d=dock?.getBoundingClientRect();let bottom=innerHeight-margin;
+ const dock=$('.floating-docks'),d=dock?.getBoundingClientRect();let bottom=desktopStageBottomLimit(margin);
  if(dock?.getClientRects().length&&x<d.right&&x+width>d.left)bottom=Math.min(bottom,d.top-gap);
  p.style.maxHeight=Math.max(0,Math.min(innerHeight*.83,780,bottom-margin))+'px';
  const height=p.getBoundingClientRect().height;
@@ -13541,12 +13541,17 @@ new ResizeObserver(()=>{if(app.doc){renderRulers();positionInlineText();updateQu
 
 
 // Keep existing tool surfaces beside their rail initiator, with viewport clamping.
+function desktopStageBottomLimit(margin=8){
+ const status=document.querySelector('.stage-status');
+ const r=status?.getClientRects().length?status.getBoundingClientRect():null;
+ return r?Math.min(innerHeight-margin,r.top-margin):innerHeight-margin;
+}
 function positionRailSurface(surface,trigger){
  if(mobileV36Small()||surface.classList.contains('hidden'))return;
- const r=trigger.getBoundingClientRect();
- Object.assign(surface.style,{position:'fixed',transform:'none',bottom:'auto',maxHeight:(innerHeight-80)+'px'});
+ const r=trigger.getBoundingClientRect(),bottomLimit=desktopStageBottomLimit(8);
+ Object.assign(surface.style,{position:'fixed',transform:'none',bottom:'auto',maxHeight:Math.max(120,bottomLimit-64)+'px'});
  surface.style.left=clamp(r.right+10,8,Math.max(8,innerWidth-surface.offsetWidth-8))+'px';
- surface.style.top=clamp(r.top,64,Math.max(64,innerHeight-surface.offsetHeight-8))+'px';
+ surface.style.top=clamp(r.top,64,Math.max(64,bottomLimit-surface.offsetHeight))+'px';
 }
 const railSurfaces=[['#shapeTray','#dockShapes'],['#assetsPopover','#dockAssets'],['#inkPopover','#dockBrush'],['#textModeMenu','#dockText'],['#selectionMenu','#dockMarquee']];
 for(const [surface,trigger] of railSurfaces){const node=$(surface);new MutationObserver(()=>positionRailSurface(node,$(trigger))).observe(node,{attributes:true,attributeFilter:['class']})}
@@ -13635,16 +13640,17 @@ function positionDesktopFill(){
   placeFloatingGradientPicker(p,active(),anchor);
   return true;
  }
- p.style.maxHeight=Math.max(100,innerHeight-76)+'px';
+ const bottomLimit=desktopStageBottomLimit(8);
+ p.style.maxHeight=Math.max(100,bottomLimit-64)+'px';
  const x=p.dataset.moved?anchor.x:anchor.x-p.offsetWidth-10;
- placePropertyWindow(p,{x,y:anchor.y},64);return true;
+ placePropertyWindow(p,{x,y:anchor.y},64,bottomLimit);return true;
 }
 $('#homeSettingsContent').addEventListener('click',event=>{const b=event.target.closest('[data-ui-fill-mode]');if(!b)return;try{localStorage.setItem('kartochnaya-ui-fill-mode-v1',b.dataset.uiFillMode);closeFillPopover();renderHomeSettings();$('#homeSettingsContent [data-ui-fill-mode='+b.dataset.uiFillMode+']')?.focus()}catch{toast('Не удалось сохранить режим свойств')}});
 $('#fillPopover').addEventListener('pointerdown',event=>{
  const p=event.currentTarget;if(mobileV36Small()||p.classList.contains('fill-in-panel')||!event.target.closest('.popover-head')||event.target.closest('button')||event.button!==0)return;
  event.preventDefault();const start=p.getBoundingClientRect(),x=event.clientX,y=event.clientY,owner=p._uiOwner;
  p.dataset.moving='1';p.setPointerCapture(event.pointerId);
- const move=e=>{if(e.pointerId!==event.pointerId||p._uiOwner!==owner)return;p.dataset.moved='1';placePropertyWindow(p,{x:start.left+e.clientX-x,y:start.top+e.clientY-y},64)};
+ const move=e=>{if(e.pointerId!==event.pointerId||p._uiOwner!==owner)return;p.dataset.moved='1';placePropertyWindow(p,{x:start.left+e.clientX-x,y:start.top+e.clientY-y},64,desktopStageBottomLimit(8))};
  const end=e=>{
   if(e.pointerId!==event.pointerId)return;
   p.removeEventListener('pointermove',move);

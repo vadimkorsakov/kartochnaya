@@ -1,9 +1,9 @@
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 
-export function placePropertyWindow(root, {x,y}, top) {
+export function placePropertyWindow(root, {x,y}, top, maxBottom = innerHeight - 8) {
   const margin = 8;
-  root.style.left = clamp(x, margin, innerWidth - root.offsetWidth - margin) + 'px';
-  root.style.top = clamp(y, top, innerHeight - root.offsetHeight - margin) + 'px';
+  root.style.left = clamp(x, margin, Math.max(margin, innerWidth - root.offsetWidth - margin)) + 'px';
+  root.style.top = clamp(y, top, Math.max(top, maxBottom - root.offsetHeight)) + 'px';
 }
 
 export function createDesktopPropertySurface({ root, inspectorContent, toolbar, trigger, valid, cancel, back, onPosition, onMode }) {
@@ -25,10 +25,13 @@ export function createDesktopPropertySurface({ root, inspectorContent, toolbar, 
     const anchor = surfaceTrigger()?.getBoundingClientRect() ?? inspector.getBoundingClientRect();
     const inspectorRect = inspector.getBoundingClientRect();
     const minimumTop = Math.max(inspectorRect.top, toolbar.getBoundingClientRect().bottom) + 8;
-    root.style.maxHeight = Math.max(0, innerHeight - minimumTop - 8) + 'px';
+    const status = document.querySelector('.stage-status');
+    const statusRect = status?.getClientRects().length ? status.getBoundingClientRect() : null;
+    const bottomLimit = statusRect ? Math.min(innerHeight - 8, statusRect.top - 8) : innerHeight - 8;
+    root.style.maxHeight = Math.max(120, bottomLimit - minimumTop) + 'px';
     const x = position?.x ?? Math.min(anchor.left, inspectorRect.left) - root.offsetWidth - 10;
     const y = position?.y ?? Math.max(minimumTop, anchor.top - 8);
-    placePropertyWindow(root, {x,y}, minimumTop);
+    placePropertyWindow(root, {x,y}, minimumTop, bottomLimit);
     onPosition();
   }
 

@@ -637,14 +637,17 @@ export function mergeShapeCatalogs(existingRecord, archiveSections, documents = 
     const groupKey = group.name.trim().toLowerCase();
     let targetGroup = sectionByName.get(groupKey);
     if (!targetGroup) {
-      if (!group.shapes.length) continue;
+      if (!group.shapes.length && !group.id) continue;
       if (baseSections.length >= 300) {
         skippedLimit += group.shapes.length;
         continue;
       }
       targetGroup = { name: group.name, shapes: [] };
+      if (group.id) targetGroup.id = group.id;
+      if (group.collapsed === true) targetGroup.collapsed = true;
       baseSections.push(targetGroup);
       sectionByName.set(groupKey, targetGroup);
+      if (!group.shapes.length) addedCount++;
     }
 
     for (const shape of group.shapes) {

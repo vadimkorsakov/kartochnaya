@@ -565,3 +565,22 @@ test('estimateJsonBytes matches serialized JSON UTF-8 size closely without JSON.
   const estimated = estimateJsonBytes(sample);
   assert.ok(Math.abs(actual - estimated) / actual < 0.05, `actual=${actual}, estimated=${estimated}`);
 });
+
+test('mergeShapeCatalogs preserves empty group with explicit id, collapsed state, and group order into clean catalog', () => {
+  const archiveSections = [
+    { id: 'grp-custom-empty', name: 'Пустая группа', shapes: [], collapsed: true },
+    { id: 'grp-icons', name: 'Значки', shapes: [{ id: 's-1', name: 'Ромб', d: 'M 50 10 L 90 50 L 50 90 L 10 50 Z' }], collapsed: true },
+    ...structuredClone(BUILTIN_SHAPE_SECTIONS),
+  ];
+  const merged = mergeShapeCatalogs(null, archiveSections, []);
+  const emptyGroup = merged.sections.find(g => g.id === 'grp-custom-empty');
+  assert.ok(emptyGroup, 'empty group with explicit id must be preserved');
+  assert.equal(emptyGroup.name, 'Пустая группа');
+  assert.equal(emptyGroup.collapsed, true);
+  assert.deepEqual(emptyGroup.shapes, []);
+  const iconsGroup = merged.sections.find(g => g.id === 'grp-icons');
+  assert.ok(iconsGroup);
+  assert.equal(iconsGroup.collapsed, true);
+  assert.ok(merged.sections.indexOf(emptyGroup) < merged.sections.indexOf(iconsGroup));
+  assert.equal(merged.changed, true);
+});

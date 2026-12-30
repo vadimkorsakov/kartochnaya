@@ -1801,6 +1801,11 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
         clearNonPermanentThumbFailures();
         void host.openResourceFolder(f.id, projectId);
       };
+      tile.oncontextmenu = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        detailsFolder(projectId, f, tile, tile);
+      };
       frag.append(tile);
     }
 
@@ -1860,6 +1865,11 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
           choice.classList.remove('is-loading');
           previewBtn.disabled = false;
         }
+      };
+      choice.oncontextmenu = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        detailsResource(projectId, res, choice, choice);
       };
       frag.append(choice);
     }

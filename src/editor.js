@@ -170,19 +170,38 @@ function shapeSectionsHtml(query=''){
  const out=SHAPE_SECTIONS.map((section,index)=>{
   const shapes=section.shapes.filter(s=>!q||(s.name+' '+section.name).toLocaleLowerCase('ru').includes(q));found+=shapes.length;
   if(q&&!shapes.length)return '';
-  return `<section class="shape-section"><div class="shape-section-title"><span class="shape-category-name">${html(section.name)} <span class="shape-cat-count">${shapes.length}</span></span><div class="shape-cat-actions"><button type="button" class="shape-cat-btn" data-cat-move="${index}" data-dir="-1" title="Переместить выше" aria-label="Переместить категорию выше" ${index===0?'disabled':''}><span class="ds-symbol" aria-hidden="true">&#xe5d8;</span></button><button type="button" class="shape-cat-btn" data-cat-move="${index}" data-dir="1" title="Переместить ниже" aria-label="Переместить категорию ниже" ${index===SHAPE_SECTIONS.length-1?'disabled':''}><span class="ds-symbol" aria-hidden="true">&#xe5db;</span></button><button type="button" class="shape-cat-btn danger" data-cat-remove="${index}" title="Удалить категорию" aria-label="Удалить категорию"><span class="ds-symbol" aria-hidden="true">&#xe92e;</span></button></div></div><div class="shape-items">${shapes.map(s=>`<div class="shape-choice"><button class="shape-preview-btn" type="button" data-tray-shape="${html(s.id)}" title="${html(s.name)}" aria-label="Добавить: ${html(s.name)}">${shapeSvg(s)}</button><button type="button" class="shape-remove" data-shape-remove="${html(s.id)}" title="Удалить фигуру" aria-label="Удалить фигуру"><span class="ds-symbol" aria-hidden="true">&#xe5cd;</span></button></div>`).join('')}</div>${section.shapes.length?'':'<p class="shape-empty">Пустая категория. Добавь фигуру через импорт SVG или «Перо».</p>'}</section>`;
+  const collapsed=!q&&section.collapsed===true;
+  const gid=html(section.id||'idx-'+index);
+  return `<section class="shape-section${collapsed?' is-collapsed':''}" data-cat-index="${index}" data-cat-id="${gid}"><div class="shape-section-title" data-cat-drag="${index}"><button type="button" class="shape-cat-toggle" data-cat-toggle="${index}" aria-expanded="${!collapsed}" title="${collapsed?'Развернуть группу':'Свернуть группу'}" aria-label="${collapsed?'Развернуть':'Свернуть'} группу «${html(section.name)}»"><span class="ds-symbol" aria-hidden="true">${collapsed?'&#xe5cc;':'&#xe5cf;'}</span></button><span class="shape-category-name" data-cat-label="${index}" title="Переименовать: кнопка карандаш или двойной клик">${html(section.name)}</span><span class="shape-cat-count">${shapes.length}</span><div class="shape-cat-actions"><button type="button" class="shape-cat-btn" data-cat-rename="${index}" title="Переименовать группу" aria-label="Переименовать группу «${html(section.name)}»"><span class="ds-symbol" aria-hidden="true">&#xe3c9;</span></button><button type="button" class="shape-cat-btn" data-cat-move="${index}" data-dir="-1" title="Переместить выше" aria-label="Переместить категорию выше" ${index===0?'disabled':''}><span class="ds-symbol" aria-hidden="true">&#xe5d8;</span></button><button type="button" class="shape-cat-btn" data-cat-move="${index}" data-dir="1" title="Переместить ниже" aria-label="Переместить категорию ниже" ${index===SHAPE_SECTIONS.length-1?'disabled':''}><span class="ds-symbol" aria-hidden="true">&#xe5db;</span></button><button type="button" class="shape-cat-btn danger" data-cat-remove="${index}" title="Удалить категорию" aria-label="Удалить категорию"><span class="ds-symbol" aria-hidden="true">&#xe92e;</span></button></div></div><div class="shape-section-body"${collapsed?' hidden':''}><div class="shape-items">${shapes.map(s=>`<div class="shape-choice"><button class="shape-preview-btn" type="button" data-tray-shape="${html(s.id)}" title="${html(s.name)}" aria-label="Добавить: ${html(s.name)}">${shapeSvg(s)}</button><button type="button" class="shape-remove" data-shape-remove="${html(s.id)}" title="Удалить фигуру" aria-label="Удалить фигуру"><span class="ds-symbol" aria-hidden="true">&#xe5cd;</span></button></div>`).join('')}</div>${section.shapes.length?'':'<p class="shape-empty">Пустая группа. Добавь фигуру через импорт SVG или «Перо».</p>'}</div></section>`;
  }).join('');const count=$('#shapeFoundCount');if(count)count.textContent=found+' фигур';return out||'<div class="shape-no-results">Ничего не найдено</div>';
 }
 
 // v0.26: persisted mutable shape library. Built-in shapes are used only for first-run initialization.
 function shapeCatalogSnapshot(){return JSON.parse(JSON.stringify(SHAPE_SECTIONS))}
+function restoreShapeCatalogSnapshot(snapshot){SHAPE_SECTIONS=snapshot;SHAPE_INDEX.clear();for(const group of SHAPE_SECTIONS)for(const s of group.shapes)SHAPE_INDEX.set(s.id,s);}
+async function mutateShapeCatalog(fn){
+ const backup=shapeCatalogSnapshot();
+ try{
+  const result=fn();
+  if(result===false)return false;
+  await persistShapeCatalog();
+  refreshShapeTray();
+  return true;
+ }catch(err){
+  console.warn('Изменения каталога не сохранены, выполнен откат:',err);
+  restoreShapeCatalogSnapshot(backup);
+  refreshShapeTray();
+  toast('Ошибка сохранения каталога фигур · изменения отменены');
+  return false;
+ }
+}
 function applyShapeCatalog(data){const newCatalog=validateShapeCatalog(data);SHAPE_SECTIONS=newCatalog;SHAPE_INDEX.clear();for(const group of SHAPE_SECTIONS)for(const s of group.shapes)SHAPE_INDEX.set(s.id,s);if(!$('#shapeTray').classList.contains('hidden'))refreshShapeTray();}
 async function persistShapeCatalog(){const sections=shapeCatalogSnapshot();try{if(app.db)await dbOp('settings','readwrite',s=>s.put({key:'shapes-v1',sections}));else {localStorage.setItem('kartochnaya-shapes-v1',JSON.stringify(sections));toast('Фигуры сохранены в localStorage; документы — только в памяти')}}catch(err){console.warn(err);toast('Ошибка сохранения фигур · сохранение не подтверждено');throw err}}
 async function loadShapeCatalog(){let data=null;try{const r=await dbOp('settings','readonly',s=>s.get('shapes-v1'));data=r?.sections;if(!data){const local=localStorage.getItem('kartochnaya-shapes-v1');if(local)data=JSON.parse(local)}}catch(err){console.warn('Каталог из памяти не прочитан',err)}if(data)try{applyShapeCatalog(data)}catch(err){console.warn('Используется базовый каталог',err)}}
 function refreshShapeTray(){if($('#shapeSections'))$('#shapeSections').innerHTML=shapeSectionsHtml($('#shapeSearch')?.value||'');}
 function shapeCategoryOptions(){return SHAPE_SECTIONS.map((g,i)=>`<option value="${i}">${html(g.name)}</option>`).join('')+'<option value="new">＋ Создать новую категорию…</option>'}
 function chosenShapeCategory(){const sel=$('#shapeSaveCategory');if(sel.value==='new'){
- const name=$('#shapeNewCategory').value.trim();if(!name)throw Error('Укажи название категории');const existing=SHAPE_SECTIONS.findIndex(g=>g.name.toLocaleLowerCase()===name.toLocaleLowerCase());if(existing>=0)return existing;SHAPE_SECTIONS.push({name:name.slice(0,100),shapes:[]});return SHAPE_SECTIONS.length-1}
+ const name=$('#shapeNewCategory').value.trim();if(!name)throw Error('Укажи название категории');const existing=SHAPE_SECTIONS.findIndex(g=>g.name.toLocaleLowerCase()===name.toLocaleLowerCase());if(existing>=0)return existing;SHAPE_SECTIONS.push({id:'grp-'+uid(),name:name.slice(0,100),shapes:[]});return SHAPE_SECTIONS.length-1}
  const i=Number(sel.value);if(!Number.isInteger(i)||i<0||i>=SHAPE_SECTIONS.length)throw Error('Категория не выбрана');return i;
 }
 // Dialogs implemented with divs need the focus and inert behavior supplied by
@@ -6090,12 +6109,13 @@ function closeToolPopovers(except=''){
  }
  if(except!=='shapes')document.querySelector('#dockShapes')?.setAttribute('aria-expanded','false');
  if(except!=='history')document.querySelector('#historyToggle')?.setAttribute('aria-expanded','false');
+ if(except!=='resources')closeAssetsContextMenu(false);
 }
 function openToolPopover(which){if(mobileV36Small())closeMobileOverlays(which);closeToolPopovers(which);syncMobileOverlayState()}
 // Close floating tool menus when interacting with the canvas, sidebars or empty space.
 document.addEventListener('pointerdown',ev=>{
  if(mobileV36Small()&&ev.pointerType==='touch'&&ev.target.closest('#stageScroller'))return;
- if(!ev.target.closest('#dockText,#textModeMenu'))$('#textModeMenu').classList.add('hidden');if(ev.target.closest('#shapeTray,#selectionMenu,#assetsPopover,#historyPopover,#inkPopover,#textModeMenu'))return;if(!ev.target.closest('#dockBrush,[data-mobile=brushSettings]'))$('#inkPopover').classList.add('hidden');
+ if(!ev.target.closest('#dockText,#textModeMenu'))$('#textModeMenu').classList.add('hidden');if(ev.target.closest('#shapeTray,#selectionMenu,#assetsPopover,#assetsContextMenu,#historyPopover,#inkPopover,#textModeMenu'))return;if(!ev.target.closest('#dockBrush,[data-mobile=brushSettings]'))$('#inkPopover').classList.add('hidden');
  // Buttons on the dock must handle their own toggle on click, including mobile controls.
  if(ev.target.closest('#dockShapes,#mobileShapeBtn,#dockAssets,#assetsBtn,#historyToggle,#selectKindBtn,#dockMarquee,[data-mobile="shapes"],[data-mobile="assets"]'))return;
  closeToolPopovers();
@@ -7438,16 +7458,147 @@ async function renameLibraryItem(label){
 }
 
 
+let assetsMenuTrigger=null;
+function assetsContextMenuEl(){
+ let menu=$('#assetsContextMenu');
+ if(menu)return menu;
+ menu=document.createElement('div');
+ menu.id='assetsContextMenu';
+ menu.className='context-menu hidden';
+ menu.setAttribute('role','menu');
+ menu.setAttribute('aria-label','Действия с ресурсом');
+ menu.addEventListener('keydown',ev=>{
+  const items=[...menu.querySelectorAll('button:not(:disabled)')];
+  if(!items.length)return;
+  const cur=items.indexOf(document.activeElement);
+  if(ev.key==='ArrowDown'){ev.preventDefault();items[(cur+1)%items.length].focus();}
+  else if(ev.key==='ArrowUp'){ev.preventDefault();items[(cur-1+items.length)%items.length].focus();}
+  else if(ev.key==='Home'){ev.preventDefault();items[0].focus();}
+  else if(ev.key==='End'){ev.preventDefault();items[items.length-1].focus();}
+  else if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();closeAssetsContextMenu(true);}
+ });
+ document.body.append(menu);
+ return menu;
+}
+function closeAssetsContextMenu(restoreFocus=false){
+ const menu=$('#assetsContextMenu');
+ if(!menu||menu.classList.contains('hidden'))return;
+ menu.classList.add('hidden');
+ menu.replaceChildren();
+ const trigger=assetsMenuTrigger;
+ assetsMenuTrigger=null;
+ if(restoreFocus&&trigger?.isConnected)trigger.focus({preventScroll:true});
+}
+function addAssetsMenuItem(menu,symbolCode,label,handler,{danger=false,disabled=false,checked=false}={}){
+ const btn=document.createElement('button');
+ btn.type='button';
+ btn.className='context-item'+(danger?' context-item-danger':'');
+ btn.setAttribute('role','menuitem');
+ btn.disabled=disabled;
+ if(checked)btn.setAttribute('aria-current','true');
+ btn.innerHTML=`<span class="ds-symbol" aria-hidden="true">${symbolCode}</span><span>${html(label)}</span>`;
+ btn.onclick=ev=>{ev.preventDefault();ev.stopPropagation();closeAssetsContextMenu(false);void handler();};
+ menu.append(btn);
+ return btn;
+}
+function addAssetsMenuSeparator(menu){
+ const sep=document.createElement('div');
+ sep.className='menu-separator';sep.setAttribute('role','separator');
+ menu.append(sep);
+}
+function openAssetsContextMenu(kind,targetId,coords,triggerEl){
+ const p=currentProject();if(!p)return;
+ const menu=assetsContextMenuEl();
+ menu.replaceChildren();
+ if(kind==='asset'){
+  const asset=p.resources?.find(x=>x.id===targetId);if(!asset)return;
+  menu.setAttribute('aria-label',`Ресурс «${asset.name}»`);
+  addAssetsMenuItem(menu,'&#xe145;','Добавить на холст',async()=>{
+   $('#assetsPopover').classList.add('hidden');
+   await insertResourceAsset(asset);
+  });
+  addAssetsMenuItem(menu,'&#xe3c9;','Переименовать',async()=>{
+   const name=prompt('Название ресурса',asset.name)?.trim();
+   if(!name||name===asset.name)return;
+   const next=clone(p);
+   const entry=next.resources?.find(x=>x.id===asset.id);
+   if(!entry)return;
+   entry.name=name.slice(0,180);
+   if(!await persistProjectForUI(next))return;
+   Object.assign(p,next);renderLibrary();renderAssetsPopover();toast('Название сохранено');
+  });
+  const folders=resourceFolders(p);
+  const moveTrigger=document.createElement('div');
+  moveTrigger.className='context-item submenu-trigger';
+  moveTrigger.setAttribute('role','menuitem');
+  moveTrigger.setAttribute('aria-haspopup','menu');
+  moveTrigger.tabIndex=0;
+  moveTrigger.innerHTML=`<span class="ds-symbol" aria-hidden="true">&#xe2c7;</span><span>Переместить в папку</span><span class="ds-symbol context-chevron" aria-hidden="true">&#xe5cc;</span>`;
+  const sub=document.createElement('div');
+  sub.className='context-submenu';sub.setAttribute('role','menu');
+  const rootTarget=document.createElement('button');
+  rootTarget.type='button';rootTarget.className='context-item';rootTarget.setAttribute('role','menuitem');
+  rootTarget.disabled=!asset.folderId;
+  rootTarget.innerHTML=`<span class="ds-symbol" aria-hidden="true">&#xe88a;</span><span>Корень</span>`;
+  rootTarget.onclick=ev=>{ev.preventDefault();ev.stopPropagation();closeAssetsContextMenu(false);void moveAssetToFolder(asset.id,'');};
+  sub.append(rootTarget);
+  for(const folder of folders){
+   const depth=Math.max(0,resourceFolderPath(folder.id,p).length-1);
+   const item=document.createElement('button');
+   item.type='button';item.className='context-item';item.setAttribute('role','menuitem');
+   item.disabled=folder.id===asset.folderId;
+   item.innerHTML=`<span class="ds-symbol" aria-hidden="true">&#xe2c7;</span><span>${html('· '.repeat(depth)+folder.name)}</span>`;
+   item.onclick=ev=>{ev.preventDefault();ev.stopPropagation();closeAssetsContextMenu(false);void moveAssetToFolder(asset.id,folder.id);};
+   sub.append(item);
+  }
+  moveTrigger.append(sub);
+  menu.append(moveTrigger);
+  addAssetsMenuSeparator(menu);
+  addAssetsMenuItem(menu,'&#xe92e;','Удалить',async()=>{
+   if(!confirm('Удалить ресурс «'+asset.name+'» из библиотеки на устройстве? Отменить удаление нельзя. Вставленные в документы изображения останутся.'))return;
+   const next={...clone(p),resources:p.resources.filter(a=>a.id!==asset.id)};
+   if(!await persistProjectForUI(next))return;
+   Object.assign(p,next);renderLibrary();renderAssetsPopover();toast('Ресурс удалён');
+  },{danger:true});
+ }else if(kind==='folder'){
+  const folder=resourceFolders(p).find(x=>x.id===targetId);if(!folder)return;
+  menu.setAttribute('aria-label',`Папка «${folder.name}»`);
+  addAssetsMenuItem(menu,'&#xe2c8;','Открыть папку',()=>openResourceFolder(folder.id));
+  addAssetsMenuItem(menu,'&#xe3c9;','Переименовать',()=>renameResourceFolder(folder.id));
+  addAssetsMenuSeparator(menu);
+  addAssetsMenuItem(menu,'&#xe92e;','Удалить папку',()=>deleteResourceFolder(folder.id),{danger:true});
+ }else return;
+ assetsMenuTrigger=triggerEl||null;
+ menu.classList.remove('hidden');
+ const mw=menu.offsetWidth||220,mh=menu.offsetHeight||160,pad=8;
+ const left=clamp(coords.x,pad,Math.max(pad,innerWidth-mw-pad));
+ const top=clamp(coords.y,pad,Math.max(pad,innerHeight-mh-pad));
+ menu.classList.toggle('menu-left',left+mw+220>innerWidth-pad);
+ menu.style.left=left+'px';menu.style.top=top+'px';
+ menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+}
 function renderAssetsPopover(){if(cloudLibraryHost.resourcesUI){cloudLibraryHost.resourcesUI.renderAssetsPopover();return}const list=$('#assetsPopoverGrid'),p=currentProject();if(!p)return;const assets=(p.resources||[]).filter(a=>(a.folderId||null)===(app.resourceFolderId||null)),folders=resourceFolders(p).filter(f=>(f.parentId||null)===(app.resourceFolderId||null));
  $('#assetsPopoverBreadcrumbs').innerHTML=folderBreadcrumbHTML();
  list.innerHTML=folders.map(f=>folderHTML(f,true)).join('')+assets.map(a=>`<div class="assets-choice" draggable="true" data-asset-pop-id="${html(a.id)}" title="Добавить на холст: ${html(a.name)}"><button type="button" data-insert-pop-id="${html(a.id)}" class="assets-preview"><img src="${html(a.src)}" alt="" loading="lazy"></button><span class="assets-name">${html(a.name)}</span>${resourceMoveSelect(a)}</div>`).join('')||'<div class="assets-empty">Папка пуста. Нажми «+», чтобы добавить изображение, или создай папку.</div>';
 }
-function showAssets(){const root=$('#assetsPopover');if(!root.classList.contains('hidden')){root.classList.add('hidden');return}openToolPopover('resources');root.classList.remove('hidden');renderAssetsPopover();const btn=mobileV36Small()?document.querySelector('[data-mobile="assets"]'):$('#dockAssets');if(!mobileV36Small()){const r=btn.getBoundingClientRect();root.style.left=Math.max(10,Math.min(innerWidth-root.offsetWidth-10,r.left+r.width/2-root.offsetWidth/2))+'px';root.style.bottom=Math.max(12,innerHeight-r.top+10)+'px'}else{root.style.removeProperty('left');root.style.removeProperty('bottom');syncMobileOverlayState()}}
-$('#assetsPopoverClose').onclick=()=>$('#assetsPopover').classList.add('hidden');
+function showAssets(){const root=$('#assetsPopover');if(!root.classList.contains('hidden')){closeAssetsContextMenu(false);root.classList.add('hidden');return}openToolPopover('resources');root.classList.remove('hidden');renderAssetsPopover();const btn=mobileV36Small()?document.querySelector('[data-mobile="assets"]'):$('#dockAssets');if(!mobileV36Small()){const r=btn.getBoundingClientRect();root.style.left=Math.max(10,Math.min(innerWidth-root.offsetWidth-10,r.left+r.width/2-root.offsetWidth/2))+'px';root.style.bottom=Math.max(12,innerHeight-r.top+10)+'px'}else{root.style.removeProperty('left');root.style.removeProperty('bottom');syncMobileOverlayState()}}
+$('#assetsPopoverClose').onclick=()=>{closeAssetsContextMenu(false);$('#assetsPopover').classList.add('hidden')};
 $('#assetsPopoverAdd').onclick=()=>{if(!resolveResourceMutationProject())return toast('Сначала выбери проект');$('#resourceInput').click()};$('#assetsFolderAdd').onclick=createResourceFolder;$('#resourceNewFolder').onclick=createResourceFolder;
 $('#assetsPopoverGrid').addEventListener('dblclick',ev=>{const label=ev.target.closest('[data-rename-folder]');if(label){ev.preventDefault();ev.stopPropagation();renameResourceFolder(label.dataset.renameFolder)}});
-$('#assetsPopoverGrid').addEventListener('click',async ev=>{if(cloudLibraryHost.resourcesUI&&ev.target.closest('.asset-pop-folder'))return;const folder=ev.target.closest('[data-folder-open]');if(folder){await openResourceFolder(folder.dataset.folderOpen,folder.dataset.projectId||null);return}if(cloudLibraryHost.resourcesUI)return;if(ev.target.closest('select'))return;const card=ev.target.closest('[data-asset-pop-id]');if(!card)return;const a=currentProject()?.resources?.find(x=>x.id===card.dataset.assetPopId);if(!a)return;$('#assetsPopover').classList.add('hidden');await insertResourceAsset(a)});
-document.addEventListener('pointerdown',ev=>{if(!$('#assetsPopover').classList.contains('hidden')&&!ev.target.closest('#assetsPopover,#dockAssets,#assetsBtn,[data-mobile="assets"]'))$('#assetsPopover').classList.add('hidden')});
+$('#assetsPopoverGrid').addEventListener('contextmenu',ev=>{
+ if(cloudLibraryHost.resourcesUI)return;
+ const folder=ev.target.closest('.asset-pop-folder[data-drop-folder]');
+ if(folder){ev.preventDefault();ev.stopPropagation();openAssetsContextMenu('folder',folder.dataset.dropFolder,{x:ev.clientX,y:ev.clientY},folder.querySelector('button')||folder);return;}
+ const card=ev.target.closest('.assets-choice[data-asset-pop-id]');
+ if(card){ev.preventDefault();ev.stopPropagation();openAssetsContextMenu('asset',card.dataset.assetPopId,{x:ev.clientX,y:ev.clientY},card.querySelector('button')||card);}
+});
+$('#assetsPopoverGrid').addEventListener('click',async ev=>{if(cloudLibraryHost.resourcesUI&&ev.target.closest('.asset-pop-folder'))return;const folder=ev.target.closest('[data-folder-open]');if(folder){await openResourceFolder(folder.dataset.folderOpen,folder.dataset.projectId||null);return}if(cloudLibraryHost.resourcesUI)return;if(ev.target.closest('select'))return;const card=ev.target.closest('[data-asset-pop-id]');if(!card)return;const a=currentProject()?.resources?.find(x=>x.id===card.dataset.assetPopId);if(!a)return;closeAssetsContextMenu(false);$('#assetsPopover').classList.add('hidden');await insertResourceAsset(a)});
+$('#assetsPopoverGrid').addEventListener('scroll',()=>closeAssetsContextMenu(false),{passive:true});
+window.addEventListener('resize',()=>closeAssetsContextMenu(false));
+document.addEventListener('pointerdown',ev=>{
+ if($('#assetsContextMenu')&&!$('#assetsContextMenu').classList.contains('hidden')&&!ev.target.closest('#assetsContextMenu'))closeAssetsContextMenu(false);
+ if(!$('#assetsPopover').classList.contains('hidden')&&!ev.target.closest('#assetsPopover,#assetsContextMenu,#dockAssets,#assetsBtn,[data-mobile="assets"]'))$('#assetsPopover').classList.add('hidden');
+});
 
 async function zipOriginal_insertResourceAsset(asset){if(!asset)return;if(documentTabSession.activeId==='home'){const target=app.doc?.projectId===app.currentProjectId?app.doc:(projectDocs()[0]||newDoc());openDocumentTab(target)}if(!app.doc)return;const im=new Image();im.src=asset.src;try{await im.decode()}catch{toast('Ресурс не удалось открыть');return}
  const e=defaultElement('image');positionNewImage(e,{width:im.naturalWidth,height:im.naturalHeight});e.name=asset.name;e.imageSrc=asset.src;e.fillType='image';e.imageFit='fill';app.doc.elements.push(e);setSelected([e.id],true);commit();refreshLayers();refreshInspector();refreshMobileTools();closeDialogs();openEditor();toast('Ресурс добавлен на холст');
@@ -9341,21 +9492,126 @@ window.addEventListener('pagehide',flushOnHide);
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 
 
+let shapeCatDrag=null,shapeCatJustDragged=false;
+function beginShapeGroupCreate(){
+ let form=$('#shapeNewGroupForm');
+ if(form){form.querySelector('input')?.focus();return;}
+ form=document.createElement('form');
+ form.id='shapeNewGroupForm';form.className='shape-new-group-form';
+ form.innerHTML='<input type="text" maxlength="100" placeholder="Название новой группы…" aria-label="Название новой группы"><button type="submit" class="shape-group-submit" title="Создать">Создать</button><button type="button" class="shape-group-cancel" title="Отмена" aria-label="Отмена">×</button>';
+ const sections=$('#shapeSections');
+ sections?.prepend(form);
+ const input=form.querySelector('input');
+ input.focus();
+ form.querySelector('.shape-group-cancel').onclick=()=>form.remove();
+ input.addEventListener('keydown',ev=>{if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();form.remove();}});
+ form.onsubmit=async ev=>{
+  ev.preventDefault();
+  const name=input.value.trim().slice(0,100);
+  if(!name){input.focus();return;}
+  const ok=await mutateShapeCatalog(()=>{
+   SHAPE_SECTIONS.unshift({id:'grp-'+uid(),name,shapes:[]});
+  });
+  if(ok)toast('Создана группа «'+name+'»');
+ };
+}
+function beginShapeGroupRename(index){
+ const g=SHAPE_SECTIONS[index];if(!g)return;
+ const label=$(`#shapeSections [data-cat-label="${index}"]`);if(!label)return;
+ const input=document.createElement('input');
+ input.type='text';input.className='shape-cat-rename-input';input.value=g.name;input.maxLength=100;
+ input.setAttribute('aria-label','Новое название группы');
+ label.replaceWith(input);
+ input.focus();input.select();
+ let settled=false;
+ const finish=async commitRename=>{
+  if(settled)return;settled=true;
+  const next=input.value.trim().slice(0,100);
+  if(!commitRename||!next||next===g.name){refreshShapeTray();return;}
+  await mutateShapeCatalog(()=>{
+   if(!g.id)g.id='grp-'+uid();
+   g.name=next;
+  });
+ };
+ input.addEventListener('keydown',ev=>{
+  if(ev.key==='Enter'){ev.preventDefault();ev.stopPropagation();void finish(true);}
+  else if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();void finish(false);}
+ });
+ input.addEventListener('blur',()=>void finish(true));
+}
 function showShapeTray(forceOpen=false){
  const tray=$('#shapeTray'),open=!!forceOpen||tray.classList.contains('hidden');closeFillPopover();if(open)openToolPopover('shapes');
  tray.classList.toggle('hidden',!open);$('#dockShapes').setAttribute('aria-expanded',String(open));
- if(open){tray.innerHTML=`<div class="shape-cat-head"><strong>Фигуры</strong><span class="shape-count" id="shapeFoundCount">Фигуры</span><button class="shape-import-btn" id="shapeImportBtn" type="button"><span class="ds-symbol" aria-hidden="true">&#xe145;</span><span>Импорт SVG</span></button><button type="button" class="shape-back" id="shapeTrayClose" title="Закрыть" aria-label="Закрыть"><span class="ds-symbol" aria-hidden="true">&#xe5cd;</span></button></div><label class="shape-search-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input class="shape-search" id="shapeSearch" type="search" placeholder="Поиск фигур…" autocomplete="off" aria-label="Поиск фигур"></label><div class="shape-sections" id="shapeSections"></div>`;
-  $('#shapeSections').innerHTML=shapeSectionsHtml();$('#shapeImportBtn').onclick=()=>$('#shapeSvgInput').click();$('#shapeTrayClose').onclick=()=>{tray.classList.add('hidden');$('#dockShapes').setAttribute('aria-expanded','false')};
+ if(open){tray.innerHTML=`<div class="shape-cat-head"><strong>Фигуры</strong><span class="shape-count" id="shapeFoundCount">Фигуры</span><button class="shape-add-group-btn" id="shapeAddGroupBtn" type="button" title="Создать новую группу"><span class="ds-symbol" aria-hidden="true">&#xe2cc;</span><span>Группа</span></button><button class="shape-import-btn" id="shapeImportBtn" type="button"><span class="ds-symbol" aria-hidden="true">&#xe145;</span><span>SVG</span></button><button type="button" class="shape-back" id="shapeTrayClose" title="Закрыть" aria-label="Закрыть"><span class="ds-symbol" aria-hidden="true">&#xe5cd;</span></button></div><label class="shape-search-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input class="shape-search" id="shapeSearch" type="search" placeholder="Поиск фигур…" autocomplete="off" aria-label="Поиск фигур"></label><div class="shape-sections" id="shapeSections"></div>`;
+  $('#shapeSections').innerHTML=shapeSectionsHtml();
+  $('#shapeAddGroupBtn').onclick=beginShapeGroupCreate;
+  $('#shapeImportBtn').onclick=()=>$('#shapeSvgInput').click();
+  $('#shapeTrayClose').onclick=()=>{tray.classList.add('hidden');$('#dockShapes').setAttribute('aria-expanded','false')};
   $('#shapeSearch').addEventListener('input',ev=>{$('#shapeSections').innerHTML=shapeSectionsHtml(ev.target.value)});
  }
 }
 $('#dockShapes').onclick=()=>showShapeTray();
+$('#shapeTray').addEventListener('pointerdown',ev=>{
+ if(ev.button!==0||ev.target.closest('button,input,form'))return;
+ const head=ev.target.closest('[data-cat-drag]');if(!head)return;
+ const from=Number(head.dataset.catDrag);if(!Number.isInteger(from))return;
+ shapeCatDrag={from,startY:ev.clientY,moved:false,target:null,edge:'before',pointerId:ev.pointerId};
+});
+document.addEventListener('pointermove',ev=>{
+ const dr=shapeCatDrag;if(!dr||ev.pointerId!==dr.pointerId)return;
+ if(!dr.moved&&Math.abs(ev.clientY-dr.startY)<5)return;
+ if(!dr.moved){dr.moved=true;$('#shapeTray').classList.add('shape-reordering');}
+ const sections=[...$('#shapeSections')?.querySelectorAll('.shape-section')||[]];
+ sections.forEach(s=>s.classList.remove('shape-drop-before','shape-drop-after'));
+ dr.target=null;
+ for(const sec of sections){
+  const r=sec.getBoundingClientRect();
+  if(ev.clientY>=r.top&&ev.clientY<=r.bottom){
+   dr.target=Number(sec.dataset.catIndex);
+   dr.edge=ev.clientY<r.top+r.height/2?'before':'after';
+   sec.classList.add(dr.edge==='before'?'shape-drop-before':'shape-drop-after');
+   break;
+  }
+ }
+});
+document.addEventListener('pointerup',async ev=>{
+ const dr=shapeCatDrag;if(!dr||ev.pointerId!==dr.pointerId)return;
+ shapeCatDrag=null;
+ $('#shapeTray')?.classList.remove('shape-reordering');
+ $('#shapeSections')?.querySelectorAll('.shape-section').forEach(s=>s.classList.remove('shape-drop-before','shape-drop-after'));
+ if(!dr.moved)return;
+ shapeCatJustDragged=true;setTimeout(()=>{shapeCatJustDragged=false;},60);
+ if(dr.target==null||dr.target===dr.from)return;
+ await mutateShapeCatalog(()=>{
+  let to=dr.target+(dr.edge==='after'?1:0);
+  const [item]=SHAPE_SECTIONS.splice(dr.from,1);
+  if(dr.from<to)to--;
+  SHAPE_SECTIONS.splice(clamp(to,0,SHAPE_SECTIONS.length),0,item);
+ });
+});
+document.addEventListener('pointercancel',ev=>{
+ if(shapeCatDrag?.pointerId===ev.pointerId){
+  shapeCatDrag=null;
+  $('#shapeTray')?.classList.remove('shape-reordering');
+  $('#shapeSections')?.querySelectorAll('.shape-section').forEach(s=>s.classList.remove('shape-drop-before','shape-drop-after'));
+ }
+});
+$('#shapeTray').addEventListener('dblclick',ev=>{
+ const label=ev.target.closest('[data-cat-label]');
+ if(label)beginShapeGroupRename(Number(label.dataset.catLabel));
+});
 $('#shapeTray').addEventListener('click',async ev=>{
- try{
- const move=ev.target.closest('[data-cat-move]');if(move){const i=Number(move.dataset.catMove),j=i+Number(move.dataset.dir);if(j<0||j>=SHAPE_SECTIONS.length)return;[SHAPE_SECTIONS[i],SHAPE_SECTIONS[j]]=[SHAPE_SECTIONS[j],SHAPE_SECTIONS[i]];await persistShapeCatalog();refreshShapeTray();return}
- const group=ev.target.closest('[data-cat-remove]');if(group){const i=Number(group.dataset.catRemove),g=SHAPE_SECTIONS[i];if(!confirm(`Удалить категорию «${g.name}» и её ${g.shapes.length} фигур?`))return;SHAPE_SECTIONS.splice(i,1);SHAPE_INDEX.clear();SHAPE_SECTIONS.forEach(g=>g.shapes.forEach(s=>SHAPE_INDEX.set(s.id,s)));await persistShapeCatalog();refreshShapeTray();return}
- const del=ev.target.closest('[data-shape-remove]');if(del){const id=del.dataset.shapeRemove,group=SHAPE_SECTIONS.find(g=>g.shapes.some(s=>s.id===id)),shape=group?.shapes.find(s=>s.id===id);if(!shape||!confirm('Удалить фигуру «'+shape.name+'» из библиотеки?'))return;group.shapes=group.shapes.filter(s=>s.id!==id);SHAPE_INDEX.delete(id);await persistShapeCatalog();refreshShapeTray();return}
- }catch(err){console.warn('Изменения каталога не сохранены:',err);refreshShapeTray();toast('Изменения фигур только в памяти · сохранение не подтверждено');return}
+ if(shapeCatJustDragged){ev.preventDefault();ev.stopPropagation();return;}
+ const toggle=ev.target.closest('[data-cat-toggle]');
+ if(toggle){const i=Number(toggle.dataset.catToggle),g=SHAPE_SECTIONS[i];if(!g)return;await mutateShapeCatalog(()=>{if(!g.id)g.id='grp-'+uid();if(g.collapsed)delete g.collapsed;else g.collapsed=true;});return;}
+ const ren=ev.target.closest('[data-cat-rename]');
+ if(ren){beginShapeGroupRename(Number(ren.dataset.catRename));return;}
+ const move=ev.target.closest('[data-cat-move]');
+ if(move){const i=Number(move.dataset.catMove),j=i+Number(move.dataset.dir);if(j<0||j>=SHAPE_SECTIONS.length)return;await mutateShapeCatalog(()=>{[SHAPE_SECTIONS[i],SHAPE_SECTIONS[j]]=[SHAPE_SECTIONS[j],SHAPE_SECTIONS[i]];});return;}
+ const group=ev.target.closest('[data-cat-remove]');
+ if(group){const i=Number(group.dataset.catRemove),g=SHAPE_SECTIONS[i];if(!g||!confirm(`Удалить категорию «${g.name}» и её ${g.shapes.length} фигур?`))return;await mutateShapeCatalog(()=>{SHAPE_SECTIONS.splice(i,1);SHAPE_INDEX.clear();SHAPE_SECTIONS.forEach(gg=>gg.shapes.forEach(s=>SHAPE_INDEX.set(s.id,s)));});return;}
+ const del=ev.target.closest('[data-shape-remove]');
+ if(del){const id=del.dataset.shapeRemove,group=SHAPE_SECTIONS.find(g=>g.shapes.some(s=>s.id===id)),shape=group?.shapes.find(s=>s.id===id);if(!shape||!confirm('Удалить фигуру «'+shape.name+'» из библиотеки?'))return;await mutateShapeCatalog(()=>{group.shapes=group.shapes.filter(s=>s.id!==id);SHAPE_INDEX.delete(id);});return;}
  const b=ev.target.closest('[data-tray-shape]');if(!b)return;$('#shapeTray').classList.add('hidden');$('#dockShapes').setAttribute('aria-expanded','false');
  syncMobileOverlayState();makeVectorShape(b.dataset.trayShape)
 });

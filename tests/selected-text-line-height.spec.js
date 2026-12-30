@@ -235,15 +235,17 @@ test('whole-layer Mixed arrow starts from the base and retains explicit override
 test('explicit percent and pixel leading overlap, preserve baseline distance on conversion and survive PNG export',async({page})=>{
  const id=await setup(page,{text:'Мир\nДень\nНочь',fontSize:48,lineHeight:1.15});
  await select(page,0);
- const units=page.locator('#inspector [data-line-height-unit]');
+ const unitBtn=page.locator('#inspector [data-line-height-unit-trigger]');
  const before=await geometry(page);
- await units.selectOption('percent');
+ await unitBtn.click();
+ await page.locator('#lineHeightUnitMenu [data-lh-option="percent"]').click();
  expect(gaps(await geometry(page))[0]).toBeCloseTo(gaps(before)[0],1);
  await set(page,20);
  const dense=await geometry(page);
  expect(gaps(dense)[0]).toBeCloseTo(9.6,1);
  expect(gaps(dense)[1]).toBeCloseTo(9.6,1);
- await units.selectOption('px');
+ await unitBtn.click();
+ await page.locator('#lineHeightUnitMenu [data-lh-option="px"]').click();
  expect(gaps(await geometry(page))[0]).toBeCloseTo(9.6,1);
  await set(page,4.125);
  const overlapping=await geometry(page);

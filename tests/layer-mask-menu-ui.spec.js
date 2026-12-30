@@ -55,9 +55,8 @@ test('desktop group and ordinary layer actions are hidden until hover or focus; 
 
  for(const id of ['title','text-original']){
   const thumb=page.locator('#layers [data-layer="'+id+'"] .text-layer-thumb');
-  await expect(thumb.locator('svg.text-layer-glyph')).toBeVisible();
+  await expect(thumb.locator('.text-layer-glyph')).toBeVisible();
   await expect(thumb.locator('img')).toHaveCount(0);
-  expect(await thumb.locator('svg.text-layer-glyph path').getAttribute('d')).toContain('M224 160');
  }
  await expect(independent(page).locator('.layer-thumb img')).toHaveCount(1);
  await expect(independent(page).locator('[data-create-mask]')).toHaveCount(0);
@@ -100,7 +99,7 @@ test.describe('mobile layer list',()=>{
   await openLayerFixture(page);
   await page.locator('#mobileToolbars [data-mobile="layers"]:visible').tap();
   const text=page.locator('#mobileLayerList [data-layer="title"] .text-layer-thumb');
-  await expect(text.locator('svg.text-layer-glyph')).toBeVisible();
+  await expect(text.locator('.text-layer-glyph')).toBeVisible();
   const row=page.locator('#mobileLayerList [data-layer="independent"]');
   const more=row.locator('[data-mobile-layer-menu]');
   await more.tap();

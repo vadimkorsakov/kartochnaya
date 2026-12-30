@@ -630,13 +630,14 @@ function lineHeightUnit(value){return value==='auto'?'auto':isExplicitLineHeight
 function lineHeightDisplay(value){return isExplicitLineHeight(value)?value.value:typeof value==='number'?value:''}
 function resetLineHeight(value){return lineHeightUnit(value)==='legacy'?resolveRichTextStyle({}).lineHeight:'auto'}
 function lineHeightUnitSelect(unit,compact=false){
- return `<select data-line-height-unit ${compact?'data-line-height-compact':''} aria-label="Единицы интерлиньяжа">${[...(compact||unit==='legacy'?[['legacy','×']]:[]),['auto','Авто'],['percent','%'],['px','px'],...(compact?[['reset','Сбросить интерлиньяж']]:[])].map(([key,label])=>`<option value="${key}" ${unit===key?'selected':''}>${label}</option>`).join('')}</select>`;
+ return `<select data-line-height-unit ${compact?'data-line-height-compact hidden tabindex="-1" aria-hidden="true"':''} aria-label="Единицы интерлиньяжа">${[...(compact||unit==='legacy'?[['legacy','×']]:[]),['auto','Авто'],['percent','%'],['px','px'],...(compact?[['reset','Сбросить интерлиньяж']]:[])].map(([key,label])=>`<option value="${key}" ${unit===key?'selected':''}>${label}</option>`).join('')}</select>`;
 }
 function lineHeightControl(value,compact=false){
  const unit=lineHeightUnit(value),legacy=unit==='legacy';
  const field=`<input data-key="lineHeight" data-line-height-input type="number" min="${legacy?.05:lineHeightMinimum}" ${legacy?'':'max="'+(lineHeightLimits[unit]??lineHeightLimits.percent)+'"'} step="${legacy?.05:'any'}" inputmode="decimal" value="${lineHeightDisplay(value)}" placeholder="${value==null?'Разные':unit==='auto'?'Авто':''}" ${unit==='auto'?'disabled':''} aria-label="Интерлиньяж">`;
  if(compact){
-  const suffix=`<span class="desktop-metric-unit leading-units"><span aria-hidden="true" data-leading-unit-label>${{legacy:'×',px:'px',percent:'%',auto:'⌄'}[unit]}</span>${lineHeightUnitSelect(unit,true)}</span>`;
+  const label={legacy:'×',px:'px',percent:'%',auto:'⌄'}[unit]||'×';
+  const suffix=`<span class="desktop-metric-unit leading-units"><button type="button" class="leading-unit-trigger" data-line-height-unit-trigger aria-haspopup="menu" aria-expanded="false" aria-label="Единицы интерлиньяжа" title="Единицы интерлиньяжа"><span aria-hidden="true" data-leading-unit-label>${label}</span></button>${lineHeightUnitSelect(unit,true)}</span>`;
   return desktopMetric('Интерлиньяж','e240',field,suffix,'line-height-control');
  }
  return `<div class="line-height-control"><label>Интерлиньяж${field}</label>
@@ -644,12 +645,16 @@ function lineHeightControl(value,compact=false){
 }
 function syncLineHeightControl(input,value){
  const unit=lineHeightUnit(value),legacy=unit==='legacy',range=input.type==='range';
- const select=input.closest('.line-height-control').querySelector('[data-line-height-unit]');
- if(legacy&&!select.querySelector('[value=legacy]'))select.prepend(new Option('×','legacy'));
- if(!legacy&&!select.hasAttribute('data-line-height-compact'))select.querySelector('[value=legacy]')?.remove();
- const unitLabel=select.parentElement.querySelector('[data-leading-unit-label]');
- if(unitLabel)unitLabel.textContent=unit==='auto'?'⌄':unit==='percent'?'%':unit==='legacy'?'×':'px';
- select.value=unit;
+ const control=input.closest('.line-height-control');
+ const select=control?.querySelector('[data-line-height-unit]');
+ if(select){
+  if(legacy&&!select.querySelector('[value=legacy]'))select.prepend(new Option('×','legacy'));
+  if(!legacy&&!select.hasAttribute('data-line-height-compact'))select.querySelector('[value=legacy]')?.remove();
+  const unitLabel=control.querySelector('[data-leading-unit-label]');
+  if(unitLabel)unitLabel.textContent=unit==='auto'?'⌄':unit==='percent'?'%':unit==='legacy'?'×':'px';
+  select.value=unit;
+ }
+ if(control)control.dataset.lineHeightUnit=unit;
  input.min=legacy?(range?.5:.05):lineHeightMinimum;input.step=legacy&&(!input.dataset.mpKey||range)?.05:'any';
  input.disabled=unit==='auto';input.max=legacy?(range?4:''):(range?(unit==='px'?160:400):lineHeightLimits[unit]??lineHeightLimits.percent);
  input.value=lineHeightDisplay(value);input.placeholder=value==null?'Разные':unit==='auto'?'Авто':'';
@@ -663,6 +668,74 @@ function convertLineHeight(element,current,unit,size){
  if(unit==='legacy')return Math.max(.05,distance/size);
  return {unit,value:clamp(unit==='px'?distance:100*distance/size,lineHeightMinimum,lineHeightLimits[unit])};
 }
+let lineHeightMenuTrigger=null,lineHeightMenuApply=null;
+function ensureLineHeightUnitMenu(){
+ let menu=document.getElementById('lineHeightUnitMenu');
+ if(menu)return menu;
+ menu=document.createElement('div');
+ menu.id='lineHeightUnitMenu';
+ menu.className='context-menu line-height-unit-menu hidden';
+ menu.setAttribute('role','menu');
+ menu.setAttribute('aria-label','Единицы интерлиньяжа');
+ menu.innerHTML=`
+  <button type="button" class="context-item" role="menuitemradio" data-lh-option="legacy"><span class="lh-opt-mark" aria-hidden="true">×</span><span>Множитель</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe5ca;</span></button>
+  <button type="button" class="context-item" role="menuitemradio" data-lh-option="auto"><span class="lh-opt-mark" aria-hidden="true">⌄</span><span>Авто</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe5ca;</span></button>
+  <button type="button" class="context-item" role="menuitemradio" data-lh-option="percent"><span class="lh-opt-mark" aria-hidden="true">%</span><span>Проценты</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe5ca;</span></button>
+  <button type="button" class="context-item" role="menuitemradio" data-lh-option="px"><span class="lh-opt-mark" aria-hidden="true">px</span><span>Пиксели</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe5ca;</span></button>
+  <div class="menu-separator" role="separator"></div>
+  <button type="button" class="context-item" role="menuitem" data-lh-option="reset"><span class="ds-symbol lh-opt-reset" aria-hidden="true">&#xe5d5;</span><span>Сбросить интерлиньяж</span></button>`;
+ document.body.append(menu);
+ menu.addEventListener('click',ev=>{
+  const opt=ev.target.closest('[data-lh-option]');if(!opt)return;
+  ev.stopPropagation();
+  const choice=opt.dataset.lhOption,applyFn=lineHeightMenuApply,trigger=lineHeightMenuTrigger;
+  closeLineHeightUnitMenu(false);
+  if(applyFn)applyFn(choice);
+  if(trigger?.isConnected)trigger.focus({preventScroll:true});
+ });
+ menu.addEventListener('keydown',ev=>{
+  const items=[...menu.querySelectorAll('button:not(:disabled)')];if(!items.length)return;
+  const i=items.indexOf(document.activeElement);
+  if(ev.key==='ArrowDown'){ev.preventDefault();items[(i+1)%items.length].focus();}
+  else if(ev.key==='ArrowUp'){ev.preventDefault();items[(i-1+items.length)%items.length].focus();}
+  else if(ev.key==='Home'){ev.preventDefault();items[0].focus();}
+  else if(ev.key==='End'){ev.preventDefault();items[items.length-1].focus();}
+  else if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();closeLineHeightUnitMenu(true);}
+ });
+ document.addEventListener('pointerdown',ev=>{
+  if(!menu.classList.contains('hidden')&&!ev.target.closest('#lineHeightUnitMenu,[data-line-height-unit-trigger]'))closeLineHeightUnitMenu(false);
+ },true);
+ window.addEventListener('resize',()=>closeLineHeightUnitMenu(false));
+ return menu;
+}
+function closeLineHeightUnitMenu(restoreFocus=false){
+ const menu=document.getElementById('lineHeightUnitMenu');
+ if(!menu||menu.classList.contains('hidden'))return;
+ menu.classList.add('hidden');
+ const trigger=lineHeightMenuTrigger;
+ lineHeightMenuTrigger=null;lineHeightMenuApply=null;
+ if(trigger){trigger.setAttribute('aria-expanded','false');if(restoreFocus&&trigger.isConnected)trigger.focus({preventScroll:true});}
+}
+function openLineHeightUnitMenu(trigger,currentUnit,applyChoice){
+ const menu=ensureLineHeightUnitMenu();
+ if(lineHeightMenuTrigger===trigger&&!menu.classList.contains('hidden')){closeLineHeightUnitMenu(true);return;}
+ closeLineHeightUnitMenu(false);
+ lineHeightMenuTrigger=trigger;lineHeightMenuApply=applyChoice;
+ trigger.setAttribute('aria-expanded','true');
+ menu.querySelectorAll('[role="menuitemradio"]').forEach(btn=>{
+  const act=btn.dataset.lhOption===currentUnit;
+  btn.setAttribute('aria-checked',String(act));
+  btn.classList.toggle('active',act);
+ });
+ menu.classList.remove('hidden');
+ const r=trigger.getBoundingClientRect(),mw=menu.offsetWidth||196,mh=menu.offsetHeight||210,pad=8;
+ const bottomLimit=desktopStageBottomLimit(pad);
+ menu.style.left=clamp(r.right-mw,pad,Math.max(pad,innerWidth-mw-pad))+'px';
+ const below=r.bottom+6;
+ menu.style.top=((below+mh<=bottomLimit)?below:clamp(r.top-mh-6,pad,Math.max(pad,bottomLimit-mh)))+'px';
+ const activeItem=menu.querySelector('[aria-checked="true"]')||menu.querySelector('button');
+ activeItem?.focus({preventScroll:true});
+}
 function bindLineHeightControl(root,mobile=false){
  const apply=value=>{
   if(mobile){
@@ -671,15 +744,26 @@ function bindLineHeightControl(root,mobile=false){
    mobileV36Property('lineHeight',value,true);mobileV36SyncTextStyle();
   }else{changeProperty('lineHeight',value,true);syncInspectorFontFamily()}
  };
+ const applyChoice=choice=>{
+  const e=mobile?mobilePanelElement():active()||picked()[0];if(!e)return;
+  const current=mobile?mobileV36Style('lineHeight').value:inspectorLineHeight(e);
+  apply(choice==='reset'?resetLineHeight(current):
+   convertLineHeight(e,current,choice,mobile?mobileV36Style('fontSize').value:inspectorFontSize(e)));
+ };
  root.addEventListener('change',event=>{
   const field=event.target;
   if(!field.matches('[data-line-height-unit]'))return;
-  const e=mobile?mobilePanelElement():active()||picked()[0];if(!e)return;
-  const current=mobile?mobileV36Style('lineHeight').value:inspectorLineHeight(e);
-  apply(field.value==='reset'?resetLineHeight(current):
-   convertLineHeight(e,current,field.value,mobile?mobileV36Style('fontSize').value:inspectorFontSize(e)));
+  applyChoice(field.value);
  });
  root.addEventListener('click',event=>{
+  const trigger=event.target.closest('[data-line-height-unit-trigger]');
+  if(trigger){
+   event.preventDefault();event.stopPropagation();
+   const e=mobile?mobilePanelElement():active()||picked()[0];if(!e)return;
+   const current=mobile?mobileV36Style('lineHeight').value:inspectorLineHeight(e);
+   openLineHeightUnitMenu(trigger,lineHeightUnit(current),applyChoice);
+   return;
+  }
   if(event.target.closest('[data-line-height-reset]'))apply(resetLineHeight(inspectorLineHeight(active()||picked()[0])));
  });
 }
@@ -1029,9 +1113,8 @@ function layerRows(){
  }
  walk(null,0);return out;
 }
-// Exact silhouette of the two overlapping T glyphs supplied for text layers.
-// The vector follows the reference bitmap contours, but inherits the UI color.
-const textLayerIcon='<svg class="text-layer-glyph" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><path d="M0 32H351V127H320V64H191V447H255V479H96V448H160V64H32V127H0Z M224 160H511V223H480V192H383V447H447V479H288V448H352V192H256V223H224Z"/></svg>';
+// Standard Material Symbols text glyph shared across normal, compact, and mobile layer rows.
+const textLayerIcon='<span class="ds-symbol text-layer-glyph" aria-hidden="true">&#xe264;</span>';
 const layerThumbCache=new Map();
 const layerSrcIds=new Map();
 let layerSrcNextId=1;
@@ -1090,7 +1173,7 @@ function renderLayerTree(renderRow){
 }
 function folderToggle(g){return `<button type="button" class="folder-toggle" data-folder-toggle="${g.id}" aria-expanded="${!g.collapsed}" aria-label="${g.collapsed?'Развернуть':'Свернуть'} группу" title="${g.collapsed?'Развернуть':'Свернуть'}">${uiIcon(g.collapsed?'chevronRight':'chevronDown')}</button>`}
 function compactLayerIcon(e){
- return uiIcon(Object.hasOwn(iconPaths,e.type)?e.type:'rect');
+ return e.type==='text'?textLayerIcon:uiIcon(Object.hasOwn(iconPaths,e.type)?e.type:'rect');
 }
 function layerHTML(mobile=false){if(mobile)return mobileLayerHTML();
  const compact=document.body.classList.contains('compact-layers');
@@ -1771,8 +1854,8 @@ function desktopTypographySection(e){
   <div class="desktop-font-metrics">${fontSizeField(e,'Размер, px',true)}${lineHeightField(e,true)}${letterSpacingField(e,true)}</div>
   </div>`, 'font');
 }
-function desktopTypographyGroup(title,inside){
- return inside?`<section class="property-group"><h3>${title}</h3>${inside}</section>`:'';
+function desktopTypographyGroup(title,inside,className=''){
+ return inside?`<section class="property-group${className?' '+className:''}"><h3>${title}</h3>${inside}</section>`:'';
 }
 function desktopTextPathFields(e){
  return numField('Смещение начала, %','textPathOffset',e.textPathOffset||0,{min:0,max:100})+
@@ -1796,7 +1879,7 @@ function desktopAdvancedTypography(e){
    ${autoFontControl(single)}
    <button type="button" class="property-text-action" data-property-fit ${fit?'':'disabled'} title="Подогнать рамку по тексту" aria-label="Подогнать рамку по тексту">${inspectorSymbol('f77a')}<span>Подогнать рамку</span></button>
   </div>`):''}
-  ${desktopTypographyGroup('Автотипографика','<div data-typography-rules></div>')}
+  ${desktopTypographyGroup('Автотипографика','<div data-typography-rules></div>','typography-auto-group')}
   ${single?.textMode==='path'?desktopTypographyGroup('Текст по кривой',desktopTextPathFields(single)):''}
   ${desktopTypographyGroup('Текст вдоль границ',boundary)}
  </div>`;
@@ -2296,18 +2379,21 @@ $('#inspector').addEventListener('keydown',ev=>{
 document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('.ds-stroke-style-picker'))closeStrokeStyleMenus()},true);
 function updateFontFilter(event){
  const field=event.target;
+ let isFilter=false;
  if(field.matches('[data-ui-font-search],[data-font-search]')){
   // The search change event on blur must not replace the option being clicked.
   if(event.type!=='input')return;
   v41DesktopFontQuery=field.value;
  }
- else if(field.matches('[data-ui-font-filter],[data-font-filter]'))v41DesktopFontCategory=field.value;
+ else if(field.matches('[data-ui-font-filter],[data-font-filter]')){v41DesktopFontCategory=field.value;isFilter=true;}
  else return;
  const menu=$('#inspector .font-family-menu');
  if(!menu)return;
  clearFontPreview();
+ // Changing font category must NOT auto-open a closed family dropdown.
+ if(isFilter&&menu.classList.contains('hidden'))return;
  menu.classList.remove('hidden');
- $('#inspector [data-font-open]').setAttribute('aria-expanded','true');
+ $('#inspector [data-font-open]')?.setAttribute('aria-expanded','true');
  v41RefreshDesktopFonts(menu);
 }
 $('#inspector').addEventListener('change',updateFontFilter);
@@ -3991,8 +4077,8 @@ $('#wysiwygRecover').onclick=()=>{if(app.wysiwyg?.recover())$('#wysiwygRecovery'
 // Controls outside changeProperty still hand off before mutating the layer.
 function routeWysiwygPanelAction(ev){
  if(!app.wysiwyg||!ev.target.closest(inlineFormattingRoots+',#fxPopover,#fxMenu,#fxChooser'))return;
- if(ev.target.closest('#documentExport,[data-line-height-unit],[data-line-height-reset],[data-property-navigation],[data-property-fit],[data-property-italic],.text-auto-font,[data-ins-command=typography],[data-ins-command=stroke],[data-stroke-add],[data-stroke-remove],[data-stroke-style-trigger],[data-stroke-style-option],.ds-stroke-style-picker,[data-ui-font-search],[data-ui-font-filter]'))return;
- if(ev.target.closest('[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-ins-section="Типографика"],#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]'))return;
+ if(ev.target.closest('#documentExport,[data-line-height-unit],[data-line-height-unit-trigger],#lineHeightUnitMenu,[data-line-height-reset],[data-property-navigation],[data-property-fit],[data-property-italic],.text-auto-font,[data-ins-command=typography],[data-ins-command=stroke],[data-stroke-add],[data-stroke-remove],[data-stroke-style-trigger],[data-stroke-style-option],.ds-stroke-style-picker,[data-ui-font-search],[data-ui-font-filter]'))return;
+ if(ev.target.closest('[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-ins-section="Типографика"],#typographyPanel,#underlinePanel,#listStylePanel,#lineHeightUnitMenu,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]'))return;
  // Capture-phase synchronization must not rewrite a newly edited input/select
  // before its own bubble-phase changeProperty handler reads the new value.
  // The selection was already preserved at pointerdown/focusout; the formatting
@@ -4206,7 +4292,7 @@ $('#inlineText').addEventListener('blur',ev=>{
 $('#inlineText').addEventListener('keydown',ev=>{if(systemKey(ev)||!app.editingId)return;if(app.inlineSession?.formatted&&(ev.ctrlKey||ev.metaKey)&&['z','y'].includes(ev.key.toLowerCase())){ev.preventDefault();ev.stopPropagation();inlineHistoryGo(ev.key.toLowerCase()==='y'||ev.shiftKey?1:-1);return}if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();closeInlineText(!mobileV36Small());canvas.focus()}if((ev.ctrlKey||ev.metaKey)&&ev.key==='Enter'){ev.preventDefault();closeInlineText()}});
 // Formatting tools may take focus (including Android numeric inputs) without
 // releasing the textarea session. Inputs/selects keep native focus behavior.
-const inlineFormattingRoots='#inspector,#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover,#fontDialog,#mobileToolbars,#mobilePropertyUI,#undoBtn,#redoBtn';
+const inlineFormattingRoots='#inspector,#typographyPanel,#underlinePanel,#listStylePanel,#lineHeightUnitMenu,#fillPopover,#fontDialog,#mobileToolbars,#mobilePropertyUI,#undoBtn,#redoBtn';
 function restoreInlineElement(e,value){for(const key of Object.keys(e))delete e[key];Object.assign(e,clone(value))}
 function recordInlineSession(inputType){
  if(mobileTextGesture)return;
@@ -4532,11 +4618,12 @@ const typographyGroupLabels={
  shortWords:'Предлоги и союзы',particles:'Частицы',units:'Числа с единицами, валютой и %',
  initials:'Инициалы',dates:'Даты и сокращения',designations:'Номера и обозначения',dash:'Перед тире',
 };
-const typographyRuleRows=Object.entries(typographyLabels).map(([key,[label,example,hint]])=>
- `<label class="typography-rule"${hint?' title="'+html(hint)+'"':''}><input type="checkbox" data-typography-rule="${key}"><span>${label}<small aria-hidden="true">${html(example)}</small></span></label>`
-).join('');
+const typographyRuleRows=Object.entries(typographyLabels).map(([key,[label,example,hint]])=>{
+ const tip=hint?`${example} · ${hint}`:example;
+ return `<label class="typography-rule typography-switch-row" title="${html(tip)}"><span class="typography-rule-label">${label}</span><input class="ds-switch" type="checkbox" role="switch" data-typography-rule="${key}" aria-label="${html(label)}" aria-description="${html(tip)}"></label>`;
+}).join('');
 const typographyGroupRows=Object.entries(typographyGroupLabels).map(([key,label])=>
- `<label class="typography-rule"><input type="checkbox" data-typography-nbsp="${key}"><span>${label}</span></label>`
+ `<label class="typography-rule typography-switch-row"><span class="typography-rule-label">${label}</span><input class="ds-switch" type="checkbox" role="switch" data-typography-nbsp="${key}" aria-label="${html(label)}"></label>`
 ).join('');
 $('#typographyRules').innerHTML=typographyRuleRows;
 $('#typographyNbspRules').innerHTML=typographyGroupRows;

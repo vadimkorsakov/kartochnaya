@@ -1057,7 +1057,12 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
   #fxPopover .tf43-color input[type=text]{height:32px;border:0;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);color:var(--d4-ink);padding:0 8px;font-family:var(--ds-font);font-variant-numeric:tabular-nums;font-size:12px}
   #fxPopover .fx-details [data-unified-color]{height:32px;min-height:32px;border-radius:var(--d4-r-sm)!important;border:1px solid rgba(15,20,35,.15)!important}
 
-  /* Desktop tool popovers & history popover (UI-3 Checkpoint G3) */
+#inspector input[type=number],#fxPopover input[type=number],#inkPopover input[type=number],#brushContext input[type=number],#selectionMenu input[type=number],#selectionToolbar input[type=number],#underlinePanel input[type=number],#listStylePanel input[type=number],#fillPopover input[type=number]{cursor:text}
+body.alt-held :is(#inspector,#desktopPropertySurface,#fxPopover,#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover) input[type=number]:not(:disabled):not(.zoom-input),
+body.alt-held :is(#inspector,#desktopPropertySurface,#fxPopover,#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover) :is(.ins-geometry-field,.desktop-metric,.ds-num-field,.compact-field):not(:has(input:disabled)),
+input[type=number].scrubbing{cursor:ew-resize!important}
+
+/* Desktop tool popovers & history popover (UI-3 Checkpoint G3) */
   #shapeTray,#assetsPopover,#inkPopover,#brushContext{
     background:var(--d4-surface);color:var(--d4-ink);border:1px solid var(--d4-border);
     border-radius:var(--d4-r-xl);box-shadow:var(--d4-shadow-pop);font-family:var(--ds-font);

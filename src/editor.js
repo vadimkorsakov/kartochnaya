@@ -8329,8 +8329,70 @@ document.addEventListener('contextmenu',ev=>{if(!editorSurface()||ownsInput(ev.t
  if(overCanvas){const p=clientDocPoint(ev),e=hitElement(p);app.contextGuide=hitSavedGuide(p);if(e&&app.contextGuide<0&&!app.selectedIds.includes(e.id))select(e.id)}else app.contextGuide=-1;
  prepareLayerMenu(layer,ev.clientX,ev.clientY);
 });
-// Keep provisional values out of the model. The same document can be saved
-// by an earlier debounce or exported while the pointer is still down.
+// Unified Alt+drag & Alt+wheel numeric scrub across editor panels and popovers.
+const SCRUB_ROOTS='#inspector,#fxPopover,#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover';
+function scrubSupportedField(target){
+ const field=target?.closest?.('input[type="number"]');
+ if(!field||field.disabled||field.readOnly||field.classList.contains('zoom-input'))return null;
+ if(!field.closest(SCRUB_ROOTS))return null;
+ return field;
+}
+function scrubStep(field){
+ const raw=field.getAttribute('data-step-amount')||field.step;
+ const parsed=Number(raw);
+ return Number.isFinite(parsed)&&parsed>0?parsed:1;
+}
+function scrubClampFormat(field,n,step){
+ if(field.min!=='')n=Math.max(Number(field.min),n);
+ if(field.max!=='')n=Math.min(Number(field.max),n);
+ const s=String(step);
+ const dec=s.includes('.')?Math.min(4,s.split('.')[1].length):0;
+ return dec>0?String(Number(n.toFixed(dec))):String(fmt(n));
+}
+function syncPairedSlider(field){
+ const pair=field.closest('.ds-num-slider');
+ if(!pair)return;
+ const slider=pair.querySelector('input[type="range"].ds-slider');
+ if(slider){slider.value=field.value;syncSliderFill(slider);}
+}
+function applyScrubPreview(field,a){
+ syncPairedSlider(field);
+ const {key,fxField,fxKey}=field.dataset;
+ if(field.hasAttribute('data-selection-geometry')){
+  const projected=desktopSelectionProjection(key,field.value);
+  if(projected){a.previewElements=projected;a.preview=true;paint();}
+  return;
+ }
+ if(fxField){
+  const layer=a.layer;
+  if(layer?.effects){a.preview={...layer,effects:layer.effects.map(f=>f.id===fxField?{...f,[fxKey]:Number(field.value)}:f)};paint();}
+  return;
+ }
+ if(field.closest('#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover')){
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+  return;
+ }
+ const layer=a.layer;
+ if(!layer||isLayerLocked(layer)||app.editingId)return;
+ if(['x','y','w','h','rotation','opacity','strokeWidth','strokeOpacity','corner','fontSize','letterSpacing','cropZoom','cropX','cropY','cropRotation'].includes(key)){
+  a.preview={...layer,[key]:Number(field.value)};
+  paint();
+ }
+}
+function commitScrubField(field){
+ if(field.dataset.fxField)fxUpdateField(field,true);
+ else if(field.dataset.underlineNumber)field.dispatchEvent(new Event('change',{bubbles:true}));
+ else if(field.closest('#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#listStylePanel,#fillPopover'))field.dispatchEvent(new Event('change',{bubbles:true}));
+ else handleInspectorChange({target:field},true);
+}
+let wheelScrubState=null,wheelScrubTimer=0;
+function flushWheelScrub(){
+ clearTimeout(wheelScrubTimer);wheelScrubTimer=0;
+ const st=wheelScrubState;wheelScrubState=null;
+ if(!st||!st.field.isConnected||homeVisible())return;
+ if(st.doc!==app.doc||st.selection!==app.selectedIds||st.layer!==active())return;
+ if(st.field.value!==st.initial)commitScrubField(st.field);
+}
 function endNumericScrub(apply=false){
  const a=app.scrub;if(!a)return;
  app.scrub=null;
@@ -8339,56 +8401,140 @@ function endNumericScrub(apply=false){
  if(field.hasPointerCapture(a.pointerId))field.releasePointerCapture(a.pointerId);
  if(apply&&field.isConnected&&a.doc===app.doc&&a.selection===app.selectedIds&&
     a.layer===active()&&field.value!==a.initial&&!homeVisible()){
-  if(!fxUpdateField(field,true))handleInspectorChange({target:field},true);
- }else field.value=a.initial;
+  commitScrubField(field);
+ }else if(!apply){
+  field.value=a.initial;
+  syncPairedSlider(field);
+  if(field.closest('#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover')){
+   field.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+ }
  if(a.preview)paint();
 }
 for(const type of ['pointercancel','lostpointercapture']){
  document.addEventListener(type,ev=>{if(app.scrub?.pointerId===ev.pointerId)endNumericScrub()},true);
 }
-window.addEventListener('blur',()=>endNumericScrub());
+function setAltHeld(down){
+ const next=!!down;
+ if(!!app.altDown===next)return;
+ app.altDown=next;
+ document.body.classList.toggle('alt-held',next);
+ if(app.doc&&editorSurface())paint();
+}
+function releaseSpacePan(){
+ if(!app.spaceDown||app.handTool)return;
+ app.spaceDown=false;app.handDrag=null;
+ $('#stageScroller').classList.remove('hand-mode');
+ toolDockState();
+ canvas.style.cursor=app.handTool?'grab':(app.inkTool||app.marqueeTool||app.insertTool||app.penTool?'crosshair':'default');
+}
+let lastInputWasKeyboard=false,pointerFocusTarget=null,pointerFocusTime=0;
+const pointerFocusedControls=new WeakSet();
+const SPACE_INTERACTIVE='button,summary,[role=button],a,[role=tab],[role=menuitem],[role=option],input[type=checkbox],input[type=radio]';
+document.addEventListener('pointerdown',ev=>{
+ lastInputWasKeyboard=false;
+ pointerFocusTarget=ev.target?.closest?.(SPACE_INTERACTIVE)||null;
+ pointerFocusTime=performance.now();
+ if(pointerFocusTarget)pointerFocusedControls.add(pointerFocusTarget);
+},true);
+document.addEventListener('focusin',ev=>{
+ const ctrl=ev.target?.closest?.(SPACE_INTERACTIVE);
+ if(!ctrl)return;
+ if(ctrl===pointerFocusTarget&&performance.now()-pointerFocusTime<300)pointerFocusedControls.add(ctrl);
+ else if(lastInputWasKeyboard)pointerFocusedControls.delete(ctrl);
+},true);
+document.addEventListener('keydown',ev=>{
+ if(['Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(ev.key)){
+  lastInputWasKeyboard=true;
+  pointerFocusTarget=null;
+ }
+ if(ev.key==='Alt'&&editorSurface()&&!modalOpen())setAltHeld(true);
+},true);
+document.addEventListener('keyup',ev=>{
+ if(ev.key==='Alt'){flushWheelScrub();setAltHeld(false);}
+},true);
+document.addEventListener('pointermove',ev=>{
+ if(editorSurface()&&!modalOpen()&&!app.scrub&&!!ev.altKey!==!!app.altDown)setAltHeld(ev.altKey);
+},true);
+function handleSpacePanKeydown(e){
+ if(!editorKey(e)||e.code!=='Space'||e.ctrlKey||e.altKey||e.metaKey||e.isComposing||e.defaultPrevented)return false;
+ if(ownsInput(e.target)||ownsInput(document.activeElement)||app.editingId)return false;
+ if(modalOpen()||!$('#documentTabsMenu')?.classList.contains('hidden')||$('#desktopExportMenu')?.matches(':popover-open'))return false;
+ const interactive=e.target.closest?.(SPACE_INTERACTIVE);
+ if(interactive&&(interactive.closest?.('[role=menu],[role=listbox]')||(!pointerFocusedControls.has(interactive))))return false;
+ e.preventDefault();
+ e.stopPropagation();
+ if(!e.repeat&&!app.spaceDown){
+  closeToolPopovers();
+  app.spaceDown=true;
+  $('#stageScroller').classList.add('hand-mode');
+  toolDockState();
+  canvas.style.cursor='grab';
+ }
+ return true;
+}
+window.addEventListener('keydown',ev=>{handleSpacePanKeydown(ev);},true);
+window.addEventListener('keyup',ev=>{if(ev.code==='Space'&&app.spaceDown&&!app.handTool)releaseSpacePan();},true);
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){flushWheelScrub();endNumericScrub();setAltHeld(false);releaseSpacePan();}
+});
+window.addEventListener('blur',()=>{flushWheelScrub();endNumericScrub();setAltHeld(false);releaseSpacePan();});
 window.addEventListener('keydown',ev=>{
  if(!app.scrub||ev.isComposing||ev.keyCode===229||ev.defaultPrevented)return;
  if(ev.key==='Escape'){ev.preventDefault();ev.stopImmediatePropagation()}
  endNumericScrub();
 },true);
+document.addEventListener('pointerdown',ev=>{
+ const field=scrubSupportedField(ev.target);
+ if(!field||!ev.altKey||ev.button!==0||app.scrub)return;
+ ev.preventDefault();
+ flushWheelScrub();
+ const rawBase=field.hasAttribute('data-selection-geometry')&&field.value===''?Number(picked()[0]?.[field.dataset.key]??0):Number(field.value);
+ const base=Number.isFinite(rawBase)?rawBase:(field.min!==''?Number(field.min):0);
+ const step=scrubStep(field);
+ if(!Number.isFinite(base))return;
+ field.setPointerCapture(ev.pointerId);
+ app.scrub={field,x:ev.clientX,base,step,initial:field.value,pointerId:ev.pointerId,
+  doc:app.doc,selection:app.selectedIds,layer:active()};
+ field.classList.add('scrubbing');
+},true);
+document.addEventListener('pointermove',ev=>{
+ const a=app.scrub;
+ if(!a||ev.pointerId!==a.pointerId)return;
+ if(a.doc!==app.doc||a.selection!==app.selectedIds||a.layer!==active())return endNumericScrub();
+ ev.preventDefault();
+ const {field}=a;
+ const next=scrubClampFormat(field,a.base+Math.round((ev.clientX-a.x)/4)*a.step,a.step);
+ if(next===field.value)return;
+ field.value=next;
+ applyScrubPreview(field,a);
+},true);
+document.addEventListener('pointerup',ev=>{
+ if(app.scrub&&app.scrub.pointerId===ev.pointerId)endNumericScrub(true);
+},true);
+document.addEventListener('wheel',ev=>{
+ if(!ev.altKey||ev.ctrlKey||ev.metaKey||!editorSurface()||modalOpen())return;
+ const field=scrubSupportedField(ev.target);
+ if(!field)return;
+ ev.preventDefault();ev.stopPropagation();
+ const dir=Math.sign(ev.deltaX||ev.deltaY);
+ if(!dir)return;
+ const step=scrubStep(field);
+ const rawBase=field.hasAttribute('data-selection-geometry')&&field.value===''?Number(picked()[0]?.[field.dataset.key]??0):Number(field.value);
+ const base=Number.isFinite(rawBase)?rawBase:0;
+ if(!wheelScrubState||wheelScrubState.field!==field){
+  flushWheelScrub();
+  wheelScrubState={field,initial:field.value,doc:app.doc,selection:app.selectedIds,layer:active(),preview:false};
+ }
+ const next=scrubClampFormat(field,base+(-dir)*step,step);
+ if(next!==field.value){
+  field.value=next;
+  applyScrubPreview(field,wheelScrubState);
+ }
+ clearTimeout(wheelScrubTimer);
+ wheelScrubTimer=setTimeout(flushWheelScrub,260);
+},{capture:true,passive:false});
 function bindInspectorNumericEvents(root){
- root.addEventListener('pointerdown',ev=>{
-  const field=ev.target.closest('input[type="number"]');
-  if(!field||field.disabled||!ev.altKey||ev.button!==0||app.scrub||field.closest('.property-surface-child'))return;
-  ev.preventDefault();
-  const base=field.hasAttribute('data-selection-geometry')&&field.value===''?Number(picked()[0]?.[field.dataset.key]??0):Number(field.value),step=Number(field.getAttribute('data-step-amount'))||Number(field.step)||1;
-  if(!Number.isFinite(base))return;
-  field.setPointerCapture(ev.pointerId);
-  app.scrub={field,x:ev.clientX,base,step,initial:field.value,pointerId:ev.pointerId,
-   doc:app.doc,selection:app.selectedIds,layer:active()};
-  field.classList.add('scrubbing');
- });
- root.addEventListener('pointermove',ev=>{
-  const a=app.scrub;
-  if(!a||ev.pointerId!==a.pointerId||ev.target!==a.field)return;
-  if(a.doc!==app.doc||a.selection!==app.selectedIds||a.layer!==active())return endNumericScrub();
-  ev.preventDefault();
-  const {field,layer}=a;
-  let n=a.base+Math.round((ev.clientX-a.x)/4)*a.step;
-  if(field.min!=='')n=Math.max(Number(field.min),n);
-  if(field.max!=='')n=Math.min(Number(field.max),n);
-  field.value=fmt(n);
-  // Only direct numeric properties are projected. Formatting sessions and
-  // document dimensions have their own side effects and settle on release.
-  if(field.hasAttribute('data-selection-geometry')){const projected=desktopSelectionProjection(field.dataset.key,field.value);if(projected){a.previewElements=projected;a.preview=true;paint()}return}
-  if(!layer||isLayerLocked(layer)||app.editingId)return;
-  const {key,fxField,fxKey}=field.dataset;
-  if(fxField&&layer.effects){
-   a.preview={...layer,effects:layer.effects.map(f=>f.id===fxField?{...f,[fxKey]:Number(field.value)}:f)};
-  }else if(['x','y','w','h','rotation','opacity','strokeWidth','corner','fontSize','letterSpacing'].includes(key)){
-   a.preview={...layer,[key]:Number(field.value)};
-  }
-  if(a.preview)paint();
- });
- root.addEventListener('pointerup',ev=>{
-  if(app.scrub&&app.scrub.pointerId===ev.pointerId&&ev.target===app.scrub.field)endNumericScrub(true);
- });
  root.addEventListener('pointerup',ev=>{const el=ev.target.closest('input[type=range]');if(el){if(!fxUpdateField(el,true))handleInspectorChange({target:el},true)}},true);
 }
 for(const root of [$('#inspector'),$('#fxPopover')])bindInspectorNumericEvents(root);
@@ -8487,10 +8633,6 @@ window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&regionEffectsRequest()){e.preventDefault();cancelRegionEffects();if(mobileV36Small())mobileV36Close();refreshInspector();return}
 
  if(e.target.closest?.('.backup-dialog,[data-baseline-shift],[data-text-case],.paragraph-list-controls,[data-text-decoration],[data-text-auto-font],[data-align],#typographyPanel,#underlinePanel,#listStylePanel,#fillPopover[data-key=_underline],#fillPopover[data-key=_listMarker]'))return;
- if(e.code==='Space'){if(e.ctrlKey||e.altKey||e.metaKey||e.isComposing||e.defaultPrevented)return;
-  if(e.target!==document.body&&e.target!==canvas&&e.target!==propertySurfaceNode&&!e.target.closest?.('#inspector,#stageScroller'))return;
-  if(e.target!==propertySurfaceNode&&e.target.closest?.('a, [role], [data-layer], [contenteditable]'))return;
-  e.preventDefault();closeToolPopovers();app.spaceDown=true;$('#stageScroller').classList.add('hand-mode');toolDockState();return}
  if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.repeat){
   if(e.code==='KeyV'){e.preventDefault();activateMove();return}
   if(e.code==='KeyB'){e.preventDefault();inkSetTool('brush',{showSettings:true});return}
@@ -8519,12 +8661,8 @@ window.addEventListener('keydown',e=>{
  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)&&picked().length){e.preventDefault();const movable=picked().filter(v=>!isLayerLocked(v));if(!movable.length)return;const st=e.shiftKey?10:1;for(const el of movable){if(e.key==='ArrowLeft')el.x-=st;if(e.key==='ArrowRight')el.x+=st;if(e.key==='ArrowUp')el.y-=st;if(e.key==='ArrowDown')el.y+=st}commit();refreshInspector()}
 });
 window.addEventListener('keyup',e=>{
- if(e.key==='Alt'&&app.altDown){app.altDown=false;document.body.classList.remove('alt-held');paint()}
- if(e.code==='Space'&&app.spaceDown&&!app.handTool){
-  app.spaceDown=false;app.handDrag=null;$('#stageScroller').classList.remove('hand-mode');toolDockState();
- }
+ if(e.code==='Space')releaseSpacePan();
 });
-window.addEventListener('blur',()=>{document.body.classList.remove('alt-held');app.altDown=false;app.spaceDown=app.handTool;app.handDrag=null;$('#stageScroller').classList.toggle('hand-mode',app.handTool);toolDockState()});
 function tabNeedsSave(tab){
  const state=documentSaves.get(tab.id);
  if(!state||state.pending||state.error)return true;

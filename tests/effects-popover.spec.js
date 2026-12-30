@@ -285,9 +285,13 @@ async function openEffectColor(page, id = 'fx-7', key = 'color2') {
 async function colorGeometry(page, side) {
   await expect(colorPicker(page)).toBeVisible(); await expect(popover(page)).toBeVisible();
   const color = await colorPicker(page).boundingBox(), effect = await popover(page).boundingBox(), view = page.viewportSize();
+  const navigation = page.locator('.stage-status');
+  await expect(navigation).toBeVisible();
+  const status = await navigation.boundingBox();
   for (const b of [color, effect]) {
     expect(b.x).toBeGreaterThanOrEqual(0); expect(b.y).toBeGreaterThanOrEqual(0);
     expect(b.x + b.width).toBeLessThanOrEqual(view.width); expect(b.y + b.height).toBeLessThanOrEqual(view.height);
+    expect(b.y + b.height).toBeLessThanOrEqual(status.y);
   }
   if (side) {
     const gap = side === 'left' ? effect.x - color.x - color.width : color.x - effect.x - effect.width;
@@ -296,6 +300,12 @@ async function colorGeometry(page, side) {
   const dock = await page.locator('.floating-docks').boundingBox();
   const overlap = (a,b) => Math.max(0, Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y));
   if (dock && dock.height > 0) expect(overlap(color,dock)).toBe(0);
+  let bottom = Math.min(view.height, status.y) - 8;
+  if (dock && color.x < dock.x + dock.width && color.x + color.width > dock.x)
+    bottom = Math.min(bottom, dock.y - 10);
+  // The palette follows the parent vertically until the measured lower edge clamps it.
+  const expectedY = Math.max(8, Math.min(effect.y, bottom - color.height));
+  expect(color.y).toBeCloseTo(expectedY, 0);
   return { color, effect };
 }
 
@@ -307,15 +317,7 @@ test('effect color follows the measured parent on the left, resize and inspector
   await expect.poll(async () => (await colorPicker(page).boundingBox())?.x).not.toBe(initial.color.x);
   await colorGeometry(page, 'left');
   await row(page, 'fx-3').evaluate(row => { const p=document.querySelector('#inspector');p.scrollTop+=row.getBoundingClientRect().top-p.getBoundingClientRect().top-2; });
-  const aligned = await colorGeometry(page, 'left');
-  // A tall picker is legitimately clamped against the viewport/dock edge.
-  // Scrolling the parent need not change its Y once that limit is reached.
-  const dock = await page.locator('.floating-docks').boundingBox();
-  let bottom = page.viewportSize().height - 8;
-  if (dock && aligned.color.x < dock.x + dock.width && aligned.color.x + aligned.color.width > dock.x)
-    bottom = Math.min(bottom, dock.y - 10);
-  const expectedY = Math.max(8, Math.min(aligned.effect.y, Math.max(8, bottom - aligned.color.height)));
-  expect(aligned.color.y).toBeCloseTo(expectedY, 0);
+  await colorGeometry(page, 'left');
   await page.setViewportSize({ width: 1280, height: 560 }); await colorGeometry(page, 'left');
 });
 

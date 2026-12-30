@@ -571,8 +571,8 @@ function desktopAdvancedStroke(e){
  const styleRow=strokeStylePicker(style);
  return `<div class="desktop-stroke-advanced">
   ${colorBtn}
-  <div class="ds-num-slider"><span class="ds-num-slider-label">Толщина</span><div class="ds-num-slider-row"><input class="ds-slider" data-key="strokeWidth" type="range" min="0" max="100" step="1" value="${widthVal===''?0:clamp(Number(widthVal),0,100)}" aria-label="Толщина, px"><span class="ds-num-field has-unit"><input data-key="strokeWidth" type="number" min="0" max="500" step="1" value="${widthVal}"${width===null?' placeholder="Разные"':''} aria-label="Толщина, px"><span class="ds-num-unit" aria-hidden="true">px</span></span></div></div>
-  <div class="ds-num-slider"><span class="ds-num-slider-label">Непрозрачность обводки</span><div class="ds-num-slider-row"><input class="ds-slider" data-key="strokeOpacity" type="range" min="0" max="100" step="1" value="${alpha===''?100:alpha}" aria-label="Непрозрачность обводки, %"><span class="ds-num-field has-unit"><input data-key="strokeOpacity" type="number" min="0" max="100" step="1" value="${alpha}"${alphaRaw==='mixed'?' placeholder="Разные"':''} aria-label="Непрозрачность обводки, %"><span class="ds-num-unit" aria-hidden="true">%</span></span></div></div>
+  <div class="ds-num-slider"><span class="ds-num-slider-label">Толщина</span><div class="ds-num-slider-row"><input class="ds-slider" data-slider-key="strokeWidth" type="range" min="0" max="100" step="1" value="${widthVal===''?0:clamp(Number(widthVal),0,100)}" aria-label="Толщина, px"><span class="ds-num-field has-unit"><input data-key="strokeWidth" type="number" min="0" max="500" step="1" value="${widthVal}"${width===null?' placeholder="Разные"':''} aria-label="Толщина, px"><span class="ds-num-unit" aria-hidden="true">px</span></span></div></div>
+  <div class="ds-num-slider"><span class="ds-num-slider-label">Непрозрачность обводки</span><div class="ds-num-slider-row"><input class="ds-slider" data-slider-key="strokeOpacity" type="range" min="0" max="100" step="1" value="${alpha===''?100:alpha}" aria-label="Непрозрачность обводки, %"><span class="ds-num-field has-unit"><input data-key="strokeOpacity" type="number" min="0" max="100" step="1" value="${alpha}"${alphaRaw==='mixed'?' placeholder="Разные"':''} aria-label="Непрозрачность обводки, %"><span class="ds-num-unit" aria-hidden="true">%</span></span></div></div>
   <div class="property-group"><h3>Вид линии</h3>${styleRow}</div>
  </div>`;
 }
@@ -711,7 +711,7 @@ function syncInspectorFontFamily(){
  const label=$('#inspector [data-font-current]'),e=active()||picked()[0];
  if(!label||e?.type!=='text')return;
  const strokeInput=$('#inspector [data-key="strokeWidth"]');
- for(const input of document.querySelectorAll('#inspector [data-key="strokeWidth"]')){
+ for(const input of document.querySelectorAll('#inspector [data-key="strokeWidth"],#inspector [data-slider-key="strokeWidth"]')){
   if(document.activeElement!==input&&input!==inspectorEditingControl){
    const width=inspectorNumericTextStyle(e,'strokeWidth',0);
    if(input.type==='range')input.value=width===null?0:clamp(Number(width),0,100);
@@ -719,7 +719,7 @@ function syncInspectorFontFamily(){
   }
  }
  const strokeAlpha=fillRowAlpha('stroke');
- for(const input of document.querySelectorAll('#inspector [data-key="strokeOpacity"]')){
+ for(const input of document.querySelectorAll('#inspector [data-key="strokeOpacity"],#inspector [data-slider-key="strokeOpacity"]')){
   if(document.activeElement!==input&&input!==inspectorEditingControl){
    if(input.type==='range')input.value=strokeAlpha==='mixed'?100:Math.round(strokeAlpha);
    else{input.value=strokeAlpha==='mixed'?'':Math.round(strokeAlpha);input.placeholder=strokeAlpha==='mixed'?'Разные':'';}
@@ -1513,7 +1513,7 @@ document.addEventListener('change',ev=>{if(ev.target?.matches?.('input[type="ran
 const sliderField=(label,key,v,min,max,step=1)=>{
  const {text,unit}=splitControlUnit(label);
  const val=fmt(v);
- return `<div class="ds-num-slider"><span class="ds-num-slider-label">${html(text)}${unit?` <span class="sr-only">${html(unit)}</span>`:''}</span><div class="ds-num-slider-row"><input class="ds-slider" data-key="${key}" type="range" value="${val}" min="${min}" max="${max}" step="${step}" aria-label="${html(label)}"><span class="ds-num-field${unit?' has-unit':''}"><input data-key="${key}" type="number" value="${val}" min="${min}" max="${max}" step="${step}" aria-label="${html(label)}">${unit?`<span class="ds-num-unit" aria-hidden="true">${html(unit)}</span>`:''}</span></div></div>`;
+ return `<div class="ds-num-slider"><span class="ds-num-slider-label">${html(text)}${unit?` <span class="sr-only">${html(unit)}</span>`:''}</span><div class="ds-num-slider-row"><input class="ds-slider" data-slider-key="${key}" type="range" value="${val}" min="${min}" max="${max}" step="${step}" aria-label="${html(label)}"><span class="ds-num-field${unit?' has-unit':''}"><input data-key="${key}" type="number" value="${val}" min="${min}" max="${max}" step="${step}" aria-label="${html(label)}">${unit?`<span class="ds-num-unit" aria-hidden="true">${html(unit)}</span>`:''}</span></div></div>`;
 };
 const selectField=(label,key,v,opts)=>`<label>${label}<select data-key="${key}">${opts.map(([key,txt])=>`<option value="${html(key)}" ${String(v)===String(key)?'selected':''}>${html(txt)}</option>`).join('')}</select></label>`;
 
@@ -2082,9 +2082,10 @@ function changeProperty(key,val,final=false){if(app.mobileRichText)return;if(rej
 function handleInspectorChange(ev,final=false){const t=ev.target;
  if(t.hasAttribute('data-object-blend')){if(final)changeObjectBlend(t);return;}
  if(t.closest('#desktopPropertySurface')&&['textPathOffset','textPathSide'].includes(t.dataset.key)&&!final)return;
-if(t.hasAttribute('data-selection-geometry')){changeDesktopSelectionGeometry(t,final);return}if(t.dataset.hex){const color=String(t.value).trim();if(/^#[0-9a-f]{6}$/i.test(color)){changeProperty(t.dataset.hex,color,final);const other=$('#inspector [data-key="'+t.dataset.hex+'"]');if(other)other.value=color}else if(final){t.value=active()?.[t.dataset.hex]||app.doc.background||'#ffffff';toast('Укажи цвет в формате #RRGGBB')}return}if(t.dataset.doc){app.doc[t.dataset.doc]=t.value;if(t.dataset.doc==='title')markCardNameManual();renderDocumentTabs();if(final)commit();else saveSoon();return}if(!t.dataset.key)return;if(['fontSize','letterSpacing','lineHeight','strokeWidth'].includes(t.dataset.key)&&String(t.value).trim()==='')return;const editedValue=t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.value;
- if(t.dataset.key==='fontVariant'){const fam=t.dataset.fontVariantFamily||inspectorFontFamily(active())||active()?.fontFamily||'';const [w,st]=String(editedValue).split(':');if(fam&&cloudLibraryHost.fontsUI?.needsLoad(fam,w,st)){const doc=app.doc,sel=app.selectedIds;toast('Загружаем начертание шрифта…');void cloudLibraryHost.fontsUI.ensureFamilyReady(fam,w,st).then(()=>{if(doc===app.doc&&sel===app.selectedIds&&!homeVisible()){changeProperty('fontVariant',editedValue,true);refreshInspector();if(app.editingId)restoreInlineCaret()}}).catch(err=>{toast(err?.message||'Не удалось загрузить начертание');refreshInspector()});return}}
- inspectorEditingControl=t;try{changeProperty(t.dataset.key,editedValue,final)}finally{inspectorEditingControl=null}if(final&&['lineHeight','strokeWidth','strokeStyle'].includes(t.dataset.key))syncInspectorFontFamily();const pair=t.closest('.ds-num-slider');if(pair&&(t.type==='range'||t.type==='number')){const other=pair.querySelector(`input[data-key="${t.dataset.key}"][type="${t.type==='range'?'number':'range'}"]`);if(other&&other!==document.activeElement){other.value=t.value;syncSliderFill(other);}if(t.type==='range')syncSliderFill(t);}else if(t.type==='range'){const rv=t.parentElement?.querySelector('.range-value');if(rv)rv.textContent=t.value;}if(t.type==='color'){const v=$('#inspector [data-hex="'+t.dataset.key+'"]');if(v)v.value=t.value;}if(final&&(['fillType','fontFamily','fontVariant','imageFit'].includes(t.dataset.key))){refreshInspector();if(t.dataset.key==='fontVariant'&&app.editingId)restoreInlineCaret()}}
+const propKey=t.dataset.key||t.dataset.sliderKey;
+if(t.hasAttribute('data-selection-geometry')){changeDesktopSelectionGeometry(t,final);return}if(t.dataset.hex){const color=String(t.value).trim();if(/^#[0-9a-f]{6}$/i.test(color)){changeProperty(t.dataset.hex,color,final);const other=$('#inspector [data-key="'+t.dataset.hex+'"]');if(other)other.value=color}else if(final){t.value=active()?.[t.dataset.hex]||app.doc.background||'#ffffff';toast('Укажи цвет в формате #RRGGBB')}return}if(t.dataset.doc){app.doc[t.dataset.doc]=t.value;if(t.dataset.doc==='title')markCardNameManual();renderDocumentTabs();if(final)commit();else saveSoon();return}if(!propKey)return;if(['fontSize','letterSpacing','lineHeight','strokeWidth'].includes(propKey)&&String(t.value).trim()==='')return;const editedValue=t.hasAttribute('data-line-height-input')?readLineHeightInput(t):t.value;
+ if(propKey==='fontVariant'){const fam=t.dataset.fontVariantFamily||inspectorFontFamily(active())||active()?.fontFamily||'';const [w,st]=String(editedValue).split(':');if(fam&&cloudLibraryHost.fontsUI?.needsLoad(fam,w,st)){const doc=app.doc,sel=app.selectedIds;toast('Загружаем начертание шрифта…');void cloudLibraryHost.fontsUI.ensureFamilyReady(fam,w,st).then(()=>{if(doc===app.doc&&sel===app.selectedIds&&!homeVisible()){changeProperty('fontVariant',editedValue,true);refreshInspector();if(app.editingId)restoreInlineCaret()}}).catch(err=>{toast(err?.message||'Не удалось загрузить начертание');refreshInspector()});return}}
+ inspectorEditingControl=t;try{changeProperty(propKey,editedValue,final)}finally{inspectorEditingControl=null}if(final&&['lineHeight','strokeWidth','strokeStyle'].includes(propKey))syncInspectorFontFamily();const pair=t.closest('.ds-num-slider');if(pair&&(t.type==='range'||t.type==='number')){const other=pair.querySelector(t.type==='range'?`input[data-key="${propKey}"][type="number"]`:`input[data-slider-key="${propKey}"][type="range"]`);if(other&&other!==document.activeElement){other.value=t.value;syncSliderFill(other);}if(t.type==='range')syncSliderFill(t);}else if(t.type==='range'){const rv=t.parentElement?.querySelector('.range-value');if(rv)rv.textContent=t.value;}if(t.type==='color'){const v=$('#inspector [data-hex="'+propKey+'"]');if(v)v.value=t.value;}if(final&&(['fillType','fontFamily','fontVariant','imageFit'].includes(propKey))){refreshInspector();if(propKey==='fontVariant'&&app.editingId)restoreInlineCaret()}}
 bindLineHeightControl($('#inspector'));
 $('#inspector').addEventListener('change',e=>{if(e.target.dataset.clipCheckbox){const elem=app.doc.elements.find(x=>x.id===e.target.dataset.clipCheckbox);if(elem){elem.clipped=!e.target.checked;toggleClip(elem.id)}refreshInspector()}});
 $('#inspector').addEventListener('change',ev=>{if(ev.target.matches('[data-text-auto-font]'))setTextAutoFont(ev.target.checked)});
@@ -8624,7 +8625,7 @@ function positionEffectColorPopover(){
 }
 const scopedInkPicker=key=>key==='_underline'||key==='_listMarker';
 let fillSurfaceModeOverride=null;
-function captureFillOwner(){return {doc:app.doc,slide:app.doc?.activeSlideIndex,selection:app.selectedIds.join('|'),groups:app.selectedGroupIds.join('|'),focusGroup:app.focusGroupId,isolated:app.groupIsolation,editing:app.editingId,session:app.wysiwyg||app.inlineSession};}
+function captureFillOwner(){return {doc:app.doc,slide:app.doc?.activeSlideIndex,selection:app.selectedIds.join('|'),groups:app.selectedGroupIds.join('|'),focusGroup:app.focusGroupId,isolated:app.groupIsolation,editing:app.editingId,session:app.inlineSession||app.wysiwyg};}
 function closeFillPopover(restoreFocus=false){const p=$('#fillPopover'),key=p.dataset.key;
  if(p.classList.contains('hidden')){if(!underlinePanel&&!listPanel)app.wysiwyg?.finishPreview();return;}
  if(scopedInkPicker(key)){
@@ -8727,8 +8728,8 @@ function refreshColorRowOnly(){
 function renderPickerChannels(){
  const p=$('#fillPopover'),fmt=p.dataset.format||'HEX',vals=cpFormatValues(cpCurrentHex(),fmt),wrap=p.querySelector('#cpChannels');
  if(!wrap)return;
- if(scopedInkPicker(p.dataset.key)&&wrap.dataset.format===fmt){
-  vals.forEach((v,i)=>{const input=wrap.children[i];if(input.value!==String(v))input.value=v;});
+ if(wrap.dataset.format===fmt&&wrap.children.length===vals.length){
+  vals.forEach((v,i)=>{const input=wrap.children[i];if(input&&document.activeElement!==input&&input.value!==String(v))input.value=v;});
   return;
  }
  wrap.dataset.format=fmt;
@@ -13138,7 +13139,7 @@ function desktopFillOwnerValid(){
  if(!owner)return true;
  return owner.doc===app.doc&&owner.slide===app.doc?.activeSlideIndex&&owner.selection===app.selectedIds.join('|')&&
   owner.groups===app.selectedGroupIds.join('|')&&owner.focusGroup===app.focusGroupId&&
-  owner.isolated===app.groupIsolation&&owner.editing===app.editingId&&owner.session===(app.wysiwyg||app.inlineSession);
+  owner.isolated===app.groupIsolation&&owner.editing===app.editingId&&owner.session===(app.inlineSession||app.wysiwyg);
 }
 function rectOverlapArea(a,b){
  return Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*

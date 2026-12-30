@@ -1122,9 +1122,11 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
   #fxPopover .fx-details [data-unified-color]{width:28px;height:28px;min-height:28px;padding:0;justify-self:center;border-radius:9999px!important;border:0!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--d4-ink) 24%,transparent)!important}
 
 #inspector input[type=number],#fxPopover input[type=number],#inkPopover input[type=number],#brushContext input[type=number],#selectionMenu input[type=number],#selectionToolbar input[type=number],#underlinePanel input[type=number],#listStylePanel input[type=number],#fillPopover input[type=number]{cursor:text}
-body.alt-held :is(#inspector,#desktopPropertySurface,#fxPopover,#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover) input[type=number]:not(:disabled):not(.zoom-input),
-body.alt-held :is(#inspector,#desktopPropertySurface,#fxPopover,#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover) :is(.ins-geometry-field,.desktop-metric,.ds-num-field,.compact-field):not(:has(input:disabled)),
-input[type=number].scrubbing{cursor:ew-resize!important}
+body.alt-held :is(#inspector,#desktopPropertySurface,#fxPopover,#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover,#cropBar,#cropControls) input[type=number]:not(:disabled):not(.zoom-input),
+body.alt-held :is(#inspector,#desktopPropertySurface,#fxPopover,#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover,#cropBar,#cropControls) :is(.ins-geometry-field,.desktop-metric,.ds-num-field,.compact-field,.cp-opacity):not(:has(input:disabled)),
+body.alt-held :is(#inspector,#desktopPropertySurface,#fxPopover,#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover,#cropBar,#cropControls) :is(.ins-geometry-field,.desktop-metric,.ds-num-field,.compact-field,.cp-opacity):not(:has(input:disabled)) :is(.ds-symbol,.desktop-metric-unit:not(.leading-units),.ds-num-unit,.ins-geometry-unit,span:not(.leading-units):not([data-leading-unit-label])),
+input[type=number].scrubbing,.scrubbing{cursor:ew-resize!important}
+body.alt-held :is(button,select,[role=button],[data-line-height-unit],[data-line-height-unit-trigger],.k-num-step,.k-num-steps){cursor:pointer!important}
 
 /* Desktop tool popovers & history popover (UI-3 Checkpoint G3) */
   #shapeTray,#assetsPopover,#inkPopover,#brushContext{

@@ -2438,12 +2438,12 @@ function imageSettled(src){
    const prefix=`${app.doc.id||''}:${app.doc.activeSlideIndex||0}:`;
    let affected=false;
    for(const e of app.doc.elements){
-    if(settled.has(e.imageSrc)||settled.has(e.rasterSrc)||settled.has(e.layerMaskSrc)){
+    if(settled.has(e.imageSrc)||settled.has(e.rasterSrc)||settled.has(e.layerMaskSrc)||e.effects?.some(f=>settled.has(f.maskSrc))){
      layerThumbCache.delete(prefix+e.id);
      affected=true;
     }
    }
-   if(affected)refreshLayers();
+   if(affected){effectPreviews.clear();inactiveEffectPreviews.clear();refreshLayers();}
   }
   app.mobileRichText?.view?.schedulePreview();
   paint();
@@ -3280,22 +3280,71 @@ function fxTexturePattern(f){ // Fine fibrous overlay, complementary to the edge
  for(let k=0;k<1250;k++){const x=rnd()*192,y=rnd()*192,length=.3+rnd()*2.6;c.strokeStyle=`rgba(${rnd()>.5?'255,255,255':'0,0,0'},${strength*(.025+rnd()*.085)})`;c.lineWidth=.35+rnd()*.3;c.beginPath();c.moveTo(x,y);c.lineTo(x+length,y+length*.2);c.stroke()}
  fxPatternCache.set(key,t);if(fxPatternCache.size>32)fxPatternCache.delete(fxPatternCache.keys().next().value);return t;
 }
-function fxTextureBuffer(src,f,d){
- const out=fxCanvas(d),p=out.getContext('2d',{willReadFrequently:true});p.drawImage(src,0,0);
- const im=p.getImageData(0,0,d.width,d.height),dat=im.data,original=new Uint8ClampedArray(dat),w=d.width,h=d.height;
+function fxDisposeCanvas(cv){if(cv){cv.width=cv.height=0}}
+function fxTextureCropBounds(e,d,radius){
+ if(!e||e.isFxRegion||e.type==='text'||e.inkTool==='brush')return null;
+ const b=boundsOf(e);
+ if(!b||!Number.isFinite(b.x)||!Number.isFinite(b.y)||!Number.isFinite(b.right)||!Number.isFinite(b.bottom))return null;
+ const pad=Math.max(8,Math.ceil(Math.max(0,Number(e.strokeWidth)||0)*4+radius+6));
+ const x=Math.max(0,Math.floor(b.x-pad)),y=Math.max(0,Math.floor(b.y-pad));
+ const right=Math.min(d.width,Math.ceil(b.right+pad)),bottom=Math.min(d.height,Math.ceil(b.bottom+pad));
+ if(right<=x||bottom<=y)return null;
+ // Skip cropping if the box already covers >85% of the document.
+ if((right-x)*(bottom-y)>d.width*d.height*0.85)return null;
+ return {x,y,w:right-x,h:bottom-y};
+}
+function fxTextureBuffer(src,f,d,cropRect=null){
+ const out=fxCanvas(d),p=out.getContext('2d');
+ const dw=d.width,dh=d.height;
+ const bx=cropRect?cropRect.x:0,by=cropRect?cropRect.y:0;
+ const bw=cropRect?cropRect.w:dw,bh=cropRect?cropRect.h:dh;
+ const radius=Math.round(clamp(Number(f.size)||1,1,24));
+ const work=document.createElement('canvas');work.width=bw;work.height=bh;
+ const wp=work.getContext('2d',{willReadFrequently:true});
+ wp.drawImage(src,bx,by,bw,bh,0,0,bw,bh);
+ const im=wp.getImageData(0,0,bw,bh),dat=im.data;
+ const totalPx=bw*bh;
+ const alpha=new Uint8Array(totalPx);
+ let anyOpaque=false;
+ for(let k=0,j=3;k<totalPx;k++,j+=4){const av=dat[j];alpha[k]=av;if(av>=2)anyOpaque=true}
+ if(!anyOpaque){fxDisposeCanvas(work);return out}
  const strength=clamp(Number(f.amount??65),0,100)/100*clamp(Number(f.opacity??100),0,100)/100;
- const radius=Math.round(clamp(Number(f.size)||1,1,24));const seed=(Number(f.seed)||7919)|0;
+ const seed=(Number(f.seed)||7919)|0;
+ const coarseScale=Math.max(1,radius*.8);
  const hash=(x,y)=>{let z=(Math.imul(x,374761393)^Math.imul(y,668265263)^seed)|0;z=Math.imul(z^(z>>>13),1274126177);return((z^(z>>>16))>>>0)/4294967296};
- const offsets=[[-radius,0],[radius,0],[0,-radius],[0,radius],[-radius,-radius],[radius,radius]];
- for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4,a=dat[i+3];if(a<2)continue;
-  let edge=false;
-  for(const [ox,oy] of offsets){const xx=x+ox,yy=y+oy;if(xx<0||xx>=w||yy<0||yy>=h||original[(yy*w+xx)*4+3]<190){edge=true;break}}
-  const coarse=hash(Math.floor(x/Math.max(1,radius*.8)),Math.floor(y/Math.max(1,radius*.8)));
-  const fine=hash(x,y),fracture=.6*coarse+.4*fine;
-  if(edge){const cut=fracture<strength*.85?(strength*(.55+fracture*.75)):strength*.12;dat[i+3]=Math.round(a*(1-cut));}
-  else if(fine<strength*.065){const cut=.1+strength*.35;dat[i+3]=Math.round(a*(1-cut));}
+ const edgeCutBase=strength*.85,fineCutBase=strength*.065,edgeMin=strength*.12,fineCut=.1+strength*.35;
+ const isEdgeAt=(lx,ly)=>{
+  const ax=lx-radius,bx2=lx+radius,ay=ly-radius,by2=ly+radius;
+  const gxL=bx+ax,gxR=bx+bx2,gyT=by+ay,gyB=by+by2;
+  if(gxL<0||gxR>=dw||gyT<0||gyB>=dh)return true;
+  if(ax<0||bx2>=bw||ay<0||by2>=bh){
+   const r1=ay>=0&&ay<bh?alpha[ay*bw+lx]:0;
+   const r2=by2>=0&&by2<bh?alpha[by2*bw+lx]:0;
+   const r3=ax>=0&&ax<bw?alpha[ly*bw+ax]:0;
+   const r4=bx2>=0&&bx2<bw?alpha[ly*bw+bx2]:0;
+   const r5=ax>=0&&ax<bw&&ay>=0&&ay<bh?alpha[ay*bw+ax]:0;
+   const r6=bx2>=0&&bx2<bw&&by2>=0&&by2<bh?alpha[by2*bw+bx2]:0;
+   return r1<190||r2<190||r3<190||r4<190||r5<190||r6<190;
+  }
+  const row=ly*bw,rowT=ay*bw,rowB=by2*bw;
+  return alpha[row+ax]<190||alpha[row+bx2]<190||alpha[rowT+lx]<190||alpha[rowB+lx]<190||alpha[rowT+ax]<190||alpha[rowB+bx2]<190;
+ };
+ for(let ly=0;ly<bh;ly++){
+  const gy=by+ly,cy=Math.floor(gy/coarseScale),rowOff=ly*bw;
+  for(let lx=0;lx<bw;lx++){
+   const k=rowOff+lx,a=alpha[k];if(a<2)continue;
+   const gx=bx+lx;
+   const edge=isEdgeAt(lx,ly);
+   const coarse=hash(Math.floor(gx/coarseScale),cy);
+   const fine=hash(gx,gy),fracture=.6*coarse+.4*fine;
+   if(edge){const cut=fracture<edgeCutBase?(strength*(.55+fracture*.75)):edgeMin;dat[k*4+3]=Math.round(a*(1-cut));}
+   else if(fine<fineCutBase){dat[k*4+3]=Math.round(a*(1-fineCut));}
+  }
  }
- p.putImageData(im,0,0);return out;
+ wp.putImageData(im,0,0);
+ p.drawImage(work,bx,by);
+ fxDisposeCanvas(work);
+ return out;
 }
 const fxBlurRatio=radius=>radius>42?Math.min(6,Math.ceil(radius/26)):1;
 function fxBlurBuffer(src,r,d){
@@ -3308,7 +3357,10 @@ function fxBlurBuffer(src,r,d){
  const sc=small.getContext('2d');sc.imageSmoothingQuality='high';sc.drawImage(src,0,0,sw,sh);
  const blurred=document.createElement('canvas');blurred.width=sw;blurred.height=sh;
  const bc=blurred.getContext('2d');bc.filter=`blur(${radius/ratio}px)`;bc.drawImage(small,0,0);bc.filter='none';
- const out=fxCanvas(d),p=out.getContext('2d');p.imageSmoothingQuality='high';p.drawImage(blurred,0,0,d.width,d.height);return out;
+ fxDisposeCanvas(small);
+ const out=fxCanvas(d),p=out.getContext('2d');p.imageSmoothingQuality='high';p.drawImage(blurred,0,0,d.width,d.height);
+ fxDisposeCanvas(blurred);
+ return out;
 }
 function fxPixelateBuffer(src,f,d){
  const block=Math.round(clamp(Number(f.blockSize)||32,2,160));
@@ -3329,7 +3381,9 @@ function fxPixelateBuffer(src,f,d){
  const out=fxCanvas(d),p=out.getContext('2d');
  p.drawImage(src,0,0);p.globalCompositeOperation='source-in';
  p.imageSmoothingEnabled=false;p.drawImage(small,0,0,cols*block,rows*block);
- p.globalCompositeOperation='source-over';return out;
+ p.globalCompositeOperation='source-over';
+ fxDisposeCanvas(small);
+ return out;
 }
 // Replace premultiplied RGBA under the mask. Add the two weighted terms so
 // antialiased edges keep their coverage instead of source-over darkening/halos.
@@ -3338,15 +3392,16 @@ function fxReplaceRegion(c,modified,mask,d){
  p.globalCompositeOperation='destination-in';p.drawImage(mask,0,0,d.width,d.height);
  c.save();c.globalCompositeOperation='destination-out';c.drawImage(mask,0,0,d.width,d.height);
  c.globalCompositeOperation='lighter';c.drawImage(selected,0,0);c.restore();
+ fxDisposeCanvas(selected);
 }
-function fxMixed(original,modified,f,d){const m=fxSelectionMask(f,d);if(!m)return modified;const out=fxCanvas(d),p=out.getContext('2d');p.drawImage(original,0,0);p.globalCompositeOperation='destination-out';p.drawImage(m,0,0,d.width,d.height);p.globalCompositeOperation='source-over';const selected=fxCanvas(d),q=selected.getContext('2d');q.drawImage(modified,0,0);fxLimitMask(q,modified,f,d);p.drawImage(selected,0,0);return out}
+function fxMixed(original,modified,f,d){const m=fxSelectionMask(f,d);if(!m)return modified;const out=fxCanvas(d),p=out.getContext('2d');p.drawImage(original,0,0);p.globalCompositeOperation='destination-out';p.drawImage(m,0,0,d.width,d.height);p.globalCompositeOperation='source-over';const selected=fxCanvas(d),q=selected.getContext('2d');q.drawImage(modified,0,0);fxLimitMask(q,modified,f,d);p.drawImage(selected,0,0);fxDisposeCanvas(selected);return out}
 function fxShadowBuffer(raw,f,d,inner=false){const out=fxCanvas(d),c=out.getContext('2d'),color=f.color||'#000000',a=clamp(f.opacity??38,0,100)/100;
  // Generate colored silhouette, optionally expanding it by a few pixels.
  const silhouette=fxCanvas(d),sc=silhouette.getContext('2d'),spread=Math.round(clamp(f.spread??0,0,40));if(spread){for(let yy=-spread;yy<=spread;yy+=Math.max(1,spread/3))for(let xx=-spread;xx<=spread;xx+=Math.max(1,spread/3))if(xx*xx+yy*yy<=spread*spread)sc.drawImage(raw,xx,yy)}sc.drawImage(raw,0,0);sc.globalCompositeOperation='source-in';sc.fillStyle=color;sc.fillRect(0,0,d.width,d.height);sc.globalCompositeOperation='source-over';
- if(!inner){c.filter=`blur(${clamp(f.radius??8,0,150)}px)`;c.globalAlpha=a;c.drawImage(silhouette,Number(f.x)||0,Number(f.y)||0);c.filter='none';c.globalAlpha=1;fxLimitMask(c,raw,f,d);return out}
+ if(!inner){c.filter=`blur(${clamp(f.radius??8,0,150)}px)`;c.globalAlpha=a;c.drawImage(silhouette,Number(f.x)||0,Number(f.y)||0);c.filter='none';c.globalAlpha=1;fxDisposeCanvas(silhouette);fxLimitMask(c,raw,f,d);return out}
  // Interior shadow: opaque base silhouette minus the displaced, blurred inner core.
- c.drawImage(silhouette,0,0);c.globalCompositeOperation='destination-out';c.filter=`blur(${clamp(f.radius??8,0,150)}px)`;c.drawImage(raw,-(Number(f.x)||0),-(Number(f.y)||0));c.filter='none';c.globalCompositeOperation='destination-in';c.drawImage(raw,0,0);c.globalCompositeOperation='source-over';c.globalAlpha=a;
- const toned=fxCanvas(d),tc=toned.getContext('2d');tc.globalAlpha=a;tc.drawImage(out,0,0);fxLimitMask(tc,raw,f,d);return toned;
+ c.drawImage(silhouette,0,0);fxDisposeCanvas(silhouette);c.globalCompositeOperation='destination-out';c.filter=`blur(${clamp(f.radius??8,0,150)}px)`;c.drawImage(raw,-(Number(f.x)||0),-(Number(f.y)||0));c.filter='none';c.globalCompositeOperation='destination-in';c.drawImage(raw,0,0);c.globalCompositeOperation='source-over';c.globalAlpha=a;
+ const toned=fxCanvas(d),tc=toned.getContext('2d');tc.globalAlpha=a;tc.drawImage(out,0,0);fxDisposeCanvas(out);fxLimitMask(tc,raw,f,d);return toned;
 }
 
 // v0.44: glyph/alpha-based text effect passes. This runs inside paintWithEffects,
@@ -3499,13 +3554,14 @@ function tf43Under(raw,e,f,d){
  fxLimitMask(c,raw,f,d);return out;
 }
 
-function fxComposeLayer(raw,e,d,regionSource=false){let current=raw,under=[];
+function fxComposeLayer(raw,e,d,regionSource=false){let current=raw,under=[],cropSafe=true;
+ const replaceCurrent=(next)=>{if(current!==raw&&current!==next)fxDisposeCanvas(current);current=next};
  for(const f of e.effects||[]){if(f.enabled===false||!FX_TYPES[f.type])continue;
-  if(f.type==='layerBlur'||(f.type==='gaussianBlur'&&(!e.isFxRegion||regionSource))){const modified=fxBlurBuffer(current,f.radius,d);current=fxMixed(current,modified,f,d)}
-  else if(f.type==='pixelate'){const modified=fxPixelateBuffer(current,f,d);const mask=fxSelectionMask(f,d);if(mask){const mixed=fxCanvas(d),p=mixed.getContext('2d');p.drawImage(current,0,0);fxReplaceRegion(p,modified,mask,d);current=mixed}else current=modified}
-  else if(f.type==='noise'){const modified=fxCanvas(d),p=modified.getContext('2d');p.drawImage(current,0,0);p.fillStyle=p.createPattern(fxNoisePattern(f),'repeat');p.globalCompositeOperation='source-atop';p.fillRect(0,0,d.width,d.height);p.globalCompositeOperation='source-over';current=fxMixed(current,modified,f,d)}
-  else if(f.type==='texture'){const modified=fxTextureBuffer(current,f,d);current=fxMixed(current,modified,f,d)}
-  else if(f.type==='innerShadow'){const sh=fxShadowBuffer(current,f,d,true),modified=fxCanvas(d),p=modified.getContext('2d');p.drawImage(current,0,0);p.drawImage(sh,0,0);current=fxMixed(current,modified,f,d)}
+  if(f.type==='layerBlur'||(f.type==='gaussianBlur'&&(!e.isFxRegion||regionSource))){const modified=fxBlurBuffer(current,f.radius,d);const mixed=fxMixed(current,modified,f,d);if(mixed!==modified)fxDisposeCanvas(modified);replaceCurrent(mixed);cropSafe=false}
+  else if(f.type==='pixelate'){const modified=fxPixelateBuffer(current,f,d);const mask=fxSelectionMask(f,d);if(mask){const mixed=fxCanvas(d),p=mixed.getContext('2d');p.drawImage(current,0,0);fxReplaceRegion(p,modified,mask,d);fxDisposeCanvas(modified);replaceCurrent(mixed)}else replaceCurrent(modified);cropSafe=false}
+  else if(f.type==='noise'){const modified=fxCanvas(d),p=modified.getContext('2d');p.drawImage(current,0,0);p.fillStyle=p.createPattern(fxNoisePattern(f),'repeat');p.globalCompositeOperation='source-atop';p.fillRect(0,0,d.width,d.height);p.globalCompositeOperation='source-over';const mixed=fxMixed(current,modified,f,d);if(mixed!==modified)fxDisposeCanvas(modified);replaceCurrent(mixed)}
+  else if(f.type==='texture'){const crop=cropSafe?fxTextureCropBounds(e,d,Math.round(clamp(Number(f.size)||1,1,24))):null;const modified=fxTextureBuffer(current,f,d,crop);const mixed=fxMixed(current,modified,f,d);if(mixed!==modified)fxDisposeCanvas(modified);replaceCurrent(mixed)}
+  else if(f.type==='innerShadow'){const sh=fxShadowBuffer(current,f,d,true),modified=fxCanvas(d),p=modified.getContext('2d');p.drawImage(current,0,0);p.drawImage(sh,0,0);fxDisposeCanvas(sh);const mixed=fxMixed(current,modified,f,d);if(mixed!==modified)fxDisposeCanvas(modified);replaceCurrent(mixed)}
   else if(f.type==='dropShadow')under.push(fxShadowBuffer(current,f,d,false));
   else if(TEXT_FX_IDS.has(f.type))under.push(tf43Under(current,e,f,d));
  }
@@ -3539,7 +3595,44 @@ function fxBackgroundEffect(c,raw,e,d){
 }
 const blurPreviews=createPreviewSurfaces(mobileMediaQuery.matches?28*1024**2:80*1024**2);
 const inactiveBlurPreviews=createPreviewSurfaces(mobileMediaQuery.matches?8*1024**2:16*1024**2);
-function releaseBlurPreviews(){blurPreviews.clear();inactiveBlurPreviews.clear()}
+const effectPreviews=createPreviewSurfaces(mobileMediaQuery.matches?28*1024**2:96*1024**2);
+const inactiveEffectPreviews=createPreviewSurfaces(mobileMediaQuery.matches?8*1024**2:32*1024**2);
+function releaseBlurPreviews(){blurPreviews.clear();inactiveBlurPreviews.clear();effectPreviews.clear();inactiveEffectPreviews.clear()}
+function fxSourcesReady(e,list){
+ if(!srcReady(e.imageSrc)||!srcReady(e.rasterSrc)||!srcReady(e.layerMaskSrc))return false;
+ for(const f of list)if(f.maskSrc&&!srcReady(f.maskSrc))return false;
+ return true;
+}
+function fxPreviewSignature(e,d,list){
+ const layerSnap=JSON.stringify(e,(k,v)=>(k==='name'||k==='locked'||k==='groupId'||k==='isTitleLayer'||k==='imageSrc'||k==='rasterSrc'||k==='layerMaskSrc'||k==='effects')?undefined:v);
+ const fxSnap=JSON.stringify(list,(k,v)=>k==='maskSrc'?srcIdentity(v):v);
+ return `${d.width}x${d.height}|${srcIdentity(e.imageSrc)}|${srcIdentity(e.rasterSrc)}|${srcIdentity(e.layerMaskSrc)}|${layerSnap}|${fxSnap}`;
+}
+function paintEffectPreview(c,e,d,list,scope){
+ if(e.isFxRegion||list.some(f=>['backgroundBlur','glass'].includes(f.type)))return false;
+ if(d.width*d.height*4>32*1024**2)return false;
+ if(!fxSourcesReady(e,list))return false;
+ const activeScope=app.doc?.slides?.[app.doc.activeSlideIndex]?.id||app.doc?.id;
+ const cache=scope===activeScope?effectPreviews:inactiveEffectPreviews;
+ const signature=fxPreviewSignature(e,d,list);
+ const surface=cache.read(JSON.stringify([scope,e.id]),signature,()=>{
+  const raw=fxCanvas(d),p=raw.getContext('2d');
+  paintMaskedBase(p,e,d);
+  const {current,under}=fxComposeLayer(raw,e,d);
+  if(!under.length){
+   if(current!==raw)fxDisposeCanvas(raw);
+   return current;
+  }
+  const out=fxCanvas(d),o=out.getContext('2d');
+  for(const sh of under){o.drawImage(sh,0,0);fxDisposeCanvas(sh)}
+  o.drawImage(current,0,0);
+  if(current!==raw)fxDisposeCanvas(current);
+  fxDisposeCanvas(raw);
+  return out;
+ });
+ c.drawImage(surface,0,0);
+ return true;
+}
 let blurPreviewDocument;
 function paintBlurPreview(c,e,d,list,scope){
  const effect=list[0];
@@ -3584,27 +3677,33 @@ function paintBlurPreview(c,e,d,list,scope){
 }
 function paintWithEffects(c,e,d,previewScope){if(e.layerMaskSrc&&!maskAlphaCanvas(e,d))return;const list=(e.effects||[]).filter(f=>f.enabled!==false&&FX_TYPES[f.type]);if(!list.length){paintMaskedBase(c,e,d);return}
  if(previewScope&&paintBlurPreview(c,e,d,list,previewScope))return;
+ if(previewScope&&paintEffectPreview(c,e,d,list,previewScope))return;
  const raw=fxCanvas(d),p=raw.getContext('2d');
  if(e.isFxRegion&&list.some(f=>f.type==='pixelate')){
-  const area=maskAlphaCanvas(e,d);if(!area)return;
+  const area=maskAlphaCanvas(e,d);if(!area){fxDisposeCanvas(raw);return}
   // Read the uncut composition; selection coverage is applied once, after the stack.
   p.drawImage(c.canvas,0,0,d.width,d.height);
   const layer={...e,effects:list.map(f=>f.maskSrc===e.layerMaskSrc?{...f,maskSrc:null}:f)};
   const background=layer.effects.filter(f=>['backgroundBlur','glass'].includes(f.type));
-  if(background.length){const shape=fxCanvas(d),g=shape.getContext('2d');g.drawImage(raw,0,0);fxClipLayer(g,area);fxBackgroundEffect(p,shape,{...layer,isFxRegion:false,effects:background},d)}
+  if(background.length){const shape=fxCanvas(d),g=shape.getContext('2d');g.drawImage(raw,0,0);fxClipLayer(g,area);fxBackgroundEffect(p,shape,{...layer,isFxRegion:false,effects:background},d);fxDisposeCanvas(shape)}
   const {current,under}=fxComposeLayer(raw,layer,d,true);
-  let result=current;if(under.length){result=fxCanvas(d);const r=result.getContext('2d');for(const sh of under)r.drawImage(sh,0,0);r.drawImage(current,0,0)}
-  fxReplaceRegion(c,result,area,d);return;
+  let result=current;if(under.length){result=fxCanvas(d);const r=result.getContext('2d');for(const sh of under){r.drawImage(sh,0,0);fxDisposeCanvas(sh)}r.drawImage(current,0,0);if(current!==raw)fxDisposeCanvas(current)}
+  fxReplaceRegion(c,result,area,d);
+  if(result!==raw)fxDisposeCanvas(result);
+  fxDisposeCanvas(raw);
+  return;
  }
- if(e.isFxRegion){p.drawImage(c.canvas,0,0,d.width,d.height);const area=layerMasks.read(e.layerMaskSrc,d).canvas;if(!area)return;{p.globalCompositeOperation='destination-in';p.drawImage(area,0,0,d.width,d.height);p.globalCompositeOperation='source-over'}}
+ if(e.isFxRegion){p.drawImage(c.canvas,0,0,d.width,d.height);const area=layerMasks.read(e.layerMaskSrc,d).canvas;if(!area){fxDisposeCanvas(raw);return}{p.globalCompositeOperation='destination-in';p.drawImage(area,0,0,d.width,d.height);p.globalCompositeOperation='source-over'}}
  else paintMaskedBase(p,e,d);
  const {current,under}=fxComposeLayer(raw,e,d);
  const backdropEffect=fxBackgroundEffect(c,raw,e,d);
- for(const sh of under)c.drawImage(sh,0,0);
+ for(const sh of under){c.drawImage(sh,0,0);fxDisposeCanvas(sh)}
  if(!e.isFxRegion||list.some(f=>!['backgroundBlur','glass','gaussianBlur'].includes(f.type))){
   c.save();if(backdropEffect)c.globalAlpha=clamp(backdropEffect.surfaceOpacity??(backdropEffect.type==='glass'?18:30),0,100)/100;
   c.drawImage(current,0,0);c.restore();
  }
+ if(current!==raw)fxDisposeCanvas(current);
+ fxDisposeCanvas(raw);
 }
 
 
@@ -8551,15 +8650,48 @@ document.addEventListener('contextmenu',ev=>{if(!editorSurface()||ownsInput(ev.t
  prepareLayerMenu(layer,ev.clientX,ev.clientY);
 });
 // Unified Alt+drag & Alt+wheel numeric scrub across editor panels and popovers.
-const SCRUB_ROOTS='#inspector,#fxPopover,#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover';
+const SCRUB_ROOTS='#inspector,#desktopPropertySurface,#fxPopover,#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover,#cropBar,#cropControls';
+const SCRUB_EXCLUDED='button,select,[role="button"],[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"],[data-line-height-unit],[data-line-height-unit-trigger],.k-num-step,.k-num-steps,input[type="range"],input[type="checkbox"],input[type="radio"],input[type="color"]';
+const SCRUB_WRAPPERS='.desktop-metric,.ins-geometry-field,.ds-num-field,.compact-field,.cp-opacity,.k-num-wrap,label.ink-row,.magic-tolerance-controls';
+let altScrubUsed=false;
 function scrubSupportedField(target){
- const field=target?.closest?.('input[type="number"]');
+ if(!target?.closest)return null;
+ if(target.closest(SCRUB_EXCLUDED))return null;
+ let field=target.closest('input[type="number"]');
+ if(!field){
+  const wrap=target.closest(SCRUB_WRAPPERS);
+  if(wrap){
+   const nums=wrap.querySelectorAll('input[type="number"]');
+   if(nums.length===1)field=nums[0];
+  }
+ }
  if(!field||field.disabled||field.readOnly||field.classList.contains('zoom-input'))return null;
  if(!field.closest(SCRUB_ROOTS))return null;
+ // Respect Auto, locked, and unsupported mixed states.
+ if(field.hasAttribute('data-line-height-input')){
+  const unitSel=field.closest('.line-height-control')?.querySelector('[data-line-height-unit]');
+  const unit=unitSel?.value||field.closest('.line-height-control')?.dataset.lineHeightUnit;
+  if(unit==='auto')return null;
+ }
+ if(field.value===''&&field.placeholder==='Auto')return null;
+ if(field.value===''&&field.placeholder==='Разные'&&!field.hasAttribute('data-selection-geometry'))return null;
+ if(field.hasAttribute('data-selection-geometry')&&desktopGeometryLocked(picked()))return null;
+ if(field.closest('#inspector,#desktopPropertySurface')&&!field.hasAttribute('data-selection-geometry')&&!field.dataset.fxField&&!field.dataset.underlineNumber&&!field.closest('#listStylePanel,#fillPopover')){
+  const k=field.dataset.key;
+  if(k&&k!=='_docWidth'&&k!=='_docHeight'){
+   const layer=active();
+   if(layer&&isLayerLocked(layer))return null;
+  }
+ }
  return field;
 }
 function scrubStep(field){
  const raw=field.getAttribute('data-step-amount')||field.step;
+ if(raw==='any'){
+  const k=field.dataset.key;
+  if(k==='lineHeight')return 1;
+  return 0.5;
+ }
  const parsed=Number(raw);
  return Number.isFinite(parsed)&&parsed>0?parsed:1;
 }
@@ -8571,10 +8703,15 @@ function scrubClampFormat(field,n,step){
  return dec>0?String(Number(n.toFixed(dec))):String(fmt(n));
 }
 function syncPairedSlider(field){
- const pair=field.closest('.ds-num-slider');
- if(!pair)return;
- const slider=pair.querySelector('input[type="range"].ds-slider');
+ const pair=field.closest('.ds-num-slider,.ink-row,.magic-tolerance-controls,.underline-measure,.mp-list-row,.boundary-number,.tf43-pair,.cp-row');
+ const slider=pair?.querySelector('input[type="range"]');
  if(slider){slider.value=field.value;syncSliderFill(slider);}
+ if(field.id==='magicTolerance'||field.id==='magicToleranceNumber'){
+  for(const id of ['magicTolerance','magicToleranceNumber','magicToleranceSlider','magicToleranceMenuSlider']){
+   const other=document.getElementById(id);
+   if(other&&other!==field){other.value=field.value;if(other.type==='range')syncSliderFill(other);}
+  }
+ }
 }
 function applyScrubPreview(field,a){
  syncPairedSlider(field);
@@ -8589,7 +8726,7 @@ function applyScrubPreview(field,a){
   if(layer?.effects){a.preview={...layer,effects:layer.effects.map(f=>f.id===fxField?{...f,[fxKey]:Number(field.value)}:f)};schedulePaint();}
   return;
  }
- if(field.closest('#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover')){
+ if(field.closest('#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover,#cropBar,#cropControls')){
   field.dispatchEvent(new Event('input',{bubbles:true}));
   return;
  }
@@ -8598,21 +8735,30 @@ function applyScrubPreview(field,a){
  if(['x','y','w','h','rotation','opacity','strokeWidth','strokeOpacity','corner','fontSize','letterSpacing','cropZoom','cropX','cropY','cropRotation'].includes(key)){
   a.preview={...layer,[key]:Number(field.value)};
   schedulePaint();
+ }else if(key==='lineHeight'&&field.hasAttribute('data-line-height-input')){
+  const val=readLineHeightInput(field);
+  if((typeof val==='number'&&Number.isFinite(val))||(val&&Number.isFinite(val.value))){
+   a.preview={...layer,lineHeight:val};
+   schedulePaint();
+  }
+ }else{
+  field.dispatchEvent(new Event('input',{bubbles:true}));
  }
 }
 function commitScrubField(field){
  if(field.dataset.fxField)fxUpdateField(field,true);
  else if(field.dataset.underlineNumber)field.dispatchEvent(new Event('change',{bubbles:true}));
- else if(field.closest('#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#listStylePanel,#fillPopover'))field.dispatchEvent(new Event('change',{bubbles:true}));
+ else if(field.closest('#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#listStylePanel,#fillPopover,#cropBar,#cropControls'))field.dispatchEvent(new Event('change',{bubbles:true}));
  else handleInspectorChange({target:field},true);
 }
 let wheelScrubState=null,wheelScrubTimer=0;
 const scrubSelectionKey=()=>app.selectedIds.join('|');
+const scrubDocKey=()=>`${app.doc?.id||''}:${app.doc?.activeSlideIndex??0}`;
 function flushWheelScrub(){
  clearTimeout(wheelScrubTimer);wheelScrubTimer=0;
  const st=wheelScrubState;wheelScrubState=null;
  if(!st||!st.field.isConnected||homeVisible())return;
- if(st.doc!==app.doc||st.selectionKey!==scrubSelectionKey()||st.layer!==active()){
+ if(st.doc!==app.doc||st.docKey!==scrubDocKey()||st.selectionKey!==scrubSelectionKey()||st.layerId!==active()?.id){
   if(st.preview)paint();
   return;
  }
@@ -8623,10 +8769,10 @@ function cancelWheelScrub(){
  clearTimeout(wheelScrubTimer);wheelScrubTimer=0;
  const st=wheelScrubState;wheelScrubState=null;
  if(!st)return;
- if(st.field.isConnected&&st.doc===app.doc&&st.selectionKey===scrubSelectionKey()){
+ if(st.field.isConnected&&st.doc===app.doc&&st.docKey===scrubDocKey()&&st.selectionKey===scrubSelectionKey()){
   st.field.value=st.initial;
   syncPairedSlider(st.field);
-  if(st.field.closest('#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover')){
+  if(st.field.closest('#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover,#cropBar,#cropControls')){
    st.field.dispatchEvent(new Event('input',{bubbles:true}));
   }
  }
@@ -8635,16 +8781,18 @@ function cancelWheelScrub(){
 function endNumericScrub(apply=false){
  const a=app.scrub;if(!a)return;
  app.scrub=null;
- const field=a.field;
+ const {field,captureTarget}=a;
  field.classList.remove('scrubbing');
- if(field.hasPointerCapture(a.pointerId))field.releasePointerCapture(a.pointerId);
- if(apply&&field.isConnected&&a.doc===app.doc&&a.selection===app.selectedIds&&
-    a.layer===active()&&field.value!==a.initial&&!homeVisible()){
+ field.closest(SCRUB_WRAPPERS)?.classList.remove('scrubbing');
+ try{if(captureTarget?.hasPointerCapture?.(a.pointerId))captureTarget.releasePointerCapture(a.pointerId)}catch{}
+ try{if(field!==captureTarget&&field.hasPointerCapture?.(a.pointerId))field.releasePointerCapture(a.pointerId)}catch{}
+ if(apply&&field.isConnected&&a.doc===app.doc&&a.docKey===scrubDocKey()&&a.selectionKey===scrubSelectionKey()&&
+    a.layerId===active()?.id&&field.value!==a.initial&&!homeVisible()){
   commitScrubField(field);
  }else if(!apply){
   field.value=a.initial;
   syncPairedSlider(field);
-  if(field.closest('#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover')){
+  if(field.closest('#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover,#cropBar,#cropControls')){
    field.dispatchEvent(new Event('input',{bubbles:true}));
   }
  }
@@ -8736,7 +8884,10 @@ document.addEventListener('keydown',ev=>{
  if(ev.key==='Alt'&&editorSurface()&&!modalOpen())setAltHeld(true);
 },true);
 document.addEventListener('keyup',ev=>{
- if(ev.key==='Alt'){flushWheelScrub();setAltHeld(false);}
+ if(ev.key==='Alt'){
+  if(altScrubUsed){ev.preventDefault();altScrubUsed=false;}
+  flushWheelScrub();setAltHeld(false);
+ }
 },true);
 document.addEventListener('pointermove',ev=>{
  if(editorSurface()&&!modalOpen()&&!app.scrub&&!!ev.altKey!==!!app.altDown)setAltHeld(ev.altKey);
@@ -8766,8 +8917,10 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('blur',()=>{flushWheelScrub();endNumericScrub();setAltHeld(false);releaseSpacePan();});
 window.addEventListener('keydown',ev=>{
  if((!app.scrub&&!wheelScrubState)||ev.isComposing||ev.keyCode===229||ev.defaultPrevented)return;
- if(ev.key==='Escape'){ev.preventDefault();ev.stopImmediatePropagation()}
- if(app.scrub)endNumericScrub();
+ // ONLY Escape cancels an active scrub; OS Alt key repeats MUST NOT cancel Alt+drag!
+ if(ev.key!=='Escape')return;
+ ev.preventDefault();ev.stopImmediatePropagation();
+ if(app.scrub)endNumericScrub(false);
  if(wheelScrubState)cancelWheelScrub();
 },true);
 document.addEventListener('pointerdown',ev=>{
@@ -8779,18 +8932,22 @@ document.addEventListener('pointerdown',ev=>{
  const base=Number.isFinite(rawBase)?rawBase:(field.min!==''?Number(field.min):0);
  const step=scrubStep(field);
  if(!Number.isFinite(base))return;
- field.setPointerCapture(ev.pointerId);
- app.scrub={field,x:ev.clientX,base,step,initial:field.value,pointerId:ev.pointerId,
-  doc:app.doc,selection:app.selectedIds,layer:active()};
+ const captureTarget=ev.target?.setPointerCapture?ev.target:field;
+ try{captureTarget.setPointerCapture(ev.pointerId)}catch{}
+ altScrubUsed=true;
+ app.scrub={field,captureTarget,x:ev.clientX,base,step,initial:field.value,pointerId:ev.pointerId,
+  doc:app.doc,docKey:scrubDocKey(),selectionKey:scrubSelectionKey(),layerId:active()?.id,layer:active(),preview:false};
  field.classList.add('scrubbing');
+ field.closest(SCRUB_WRAPPERS)?.classList.add('scrubbing');
 },true);
 document.addEventListener('pointermove',ev=>{
  const a=app.scrub;
  if(!a||ev.pointerId!==a.pointerId)return;
- if(a.doc!==app.doc||a.selection!==app.selectedIds||a.layer!==active())return endNumericScrub();
+ if(a.doc!==app.doc||a.docKey!==scrubDocKey()||a.selectionKey!==scrubSelectionKey()||a.layerId!==active()?.id)return endNumericScrub(false);
  ev.preventDefault();
  const {field}=a;
- const next=scrubClampFormat(field,a.base+Math.round((ev.clientX-a.x)/4)*a.step,a.step);
+ const mult=ev.shiftKey?10:1;
+ const next=scrubClampFormat(field,a.base+Math.round((ev.clientX-a.x)/4)*a.step*mult,a.step);
  if(next===field.value)return;
  field.value=next;
  applyScrubPreview(field,a);
@@ -8808,10 +8965,11 @@ document.addEventListener('wheel',ev=>{
  const step=scrubStep(field);
  const rawBase=field.hasAttribute('data-selection-geometry')&&field.value===''?Number(picked()[0]?.[field.dataset.key]??0):Number(field.value);
  const base=Number.isFinite(rawBase)?rawBase:0;
- if(!wheelScrubState||wheelScrubState.field!==field||wheelScrubState.doc!==app.doc||wheelScrubState.selectionKey!==scrubSelectionKey()){
+ if(!wheelScrubState||wheelScrubState.field!==field||wheelScrubState.doc!==app.doc||wheelScrubState.docKey!==scrubDocKey()||wheelScrubState.selectionKey!==scrubSelectionKey()){
   flushWheelScrub();
-  wheelScrubState={field,initial:field.value,doc:app.doc,selection:app.selectedIds,selectionKey:scrubSelectionKey(),layer:active(),preview:false};
+  wheelScrubState={field,initial:field.value,doc:app.doc,docKey:scrubDocKey(),selectionKey:scrubSelectionKey(),layerId:active()?.id,layer:active(),preview:false};
  }
+ altScrubUsed=true;
  const next=scrubClampFormat(field,base+(-dir)*step,step);
  if(next!==field.value){
   field.value=next;
@@ -9467,7 +9625,7 @@ function refreshSeriesResources(sources){
  }
  scheduleSeriesPreviews();
 }
-document.fonts.addEventListener('loadingdone',()=>refreshSeriesResources());
+document.fonts.addEventListener('loadingdone',()=>{effectPreviews.clear();inactiveEffectPreviews.clear();refreshSeriesResources()});
 function observeSeriesPreview(entry,target,kind){
  const job={entry,target,kind};
  entry.jobs.push(job);entry.canvasTargets.push(target);

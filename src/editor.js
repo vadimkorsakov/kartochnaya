@@ -8563,24 +8563,64 @@ function releaseSpacePan(){
  canvas.style.cursor=app.handTool?'grab':(app.inkTool||app.marqueeTool||app.insertTool||app.penTool?'crosshair':'default');
 }
 let lastInputWasKeyboard=false,pointerFocusTarget=null,pointerFocusTime=0;
+let pointerFieldTarget=null,pointerFieldWrapper=null,pointerFieldTime=0;
 const pointerFocusedControls=new WeakSet();
 const SPACE_INTERACTIVE='button,summary,[role=button],a,[role=tab],[role=menuitem],[role=option],input[type=checkbox],input[type=radio]';
+const EDITABLE_FIELD='input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=button]):not([type=submit]):not([type=file]),textarea';
+const EDITABLE_WRAP='.desktop-metric,.ins-geometry-field,.desktop-font-search,.ds-num-field,.cp-opacity,.compact-field';
+function clearAllPointerFieldFocus(){
+ document.querySelectorAll('.ds-pointer-focus').forEach(el=>el.classList.remove('ds-pointer-focus'));
+}
 document.addEventListener('pointerdown',ev=>{
  lastInputWasKeyboard=false;
  pointerFocusTarget=ev.target?.closest?.(SPACE_INTERACTIVE)||null;
  pointerFocusTime=performance.now();
  if(pointerFocusTarget)pointerFocusedControls.add(pointerFocusTarget);
+ const field=ev.target?.closest?.(EDITABLE_FIELD)||null;
+ const wrap=ev.target?.closest?.(EDITABLE_WRAP)||null;
+ if(field||wrap){
+  pointerFieldTarget=field;
+  pointerFieldWrapper=wrap;
+  pointerFieldTime=performance.now();
+ }else{
+  pointerFieldTarget=null;
+  pointerFieldWrapper=null;
+ }
 },true);
 document.addEventListener('focusin',ev=>{
- const ctrl=ev.target?.closest?.(SPACE_INTERACTIVE);
- if(!ctrl)return;
- if(ctrl===pointerFocusTarget&&performance.now()-pointerFocusTime<300)pointerFocusedControls.add(ctrl);
- else if(lastInputWasKeyboard)pointerFocusedControls.delete(ctrl);
+ const t=ev.target;
+ const ctrl=t?.closest?.(SPACE_INTERACTIVE);
+ if(ctrl){
+  if(ctrl===pointerFocusTarget&&performance.now()-pointerFocusTime<300)pointerFocusedControls.add(ctrl);
+  else if(lastInputWasKeyboard)pointerFocusedControls.delete(ctrl);
+ }
+ if(t?.matches?.(EDITABLE_FIELD)){
+  const wrap=t.closest?.(EDITABLE_WRAP)||null;
+  const fresh=performance.now()-pointerFieldTime<350;
+  const fromPointer=fresh&&((pointerFieldTarget&&pointerFieldTarget===t)||(pointerFieldWrapper&&wrap===pointerFieldWrapper));
+  if(fromPointer){
+   t.classList.add('ds-pointer-focus');
+   wrap?.classList.add('ds-pointer-focus');
+  }else if(lastInputWasKeyboard){
+   t.classList.remove('ds-pointer-focus');
+   wrap?.classList.remove('ds-pointer-focus');
+  }
+ }
+},true);
+document.addEventListener('focusout',ev=>{
+ const t=ev.target;
+ if(!t?.classList)return;
+ t.classList.remove('ds-pointer-focus');
+ t.closest?.(EDITABLE_WRAP)?.classList.remove('ds-pointer-focus');
 },true);
 document.addEventListener('keydown',ev=>{
  if(['Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(ev.key)){
   lastInputWasKeyboard=true;
   pointerFocusTarget=null;
+  if(ev.key==='Tab'){
+   pointerFieldTarget=null;pointerFieldWrapper=null;
+   clearAllPointerFieldFocus();
+  }
  }
  if(ev.key==='Alt'&&editorSurface()&&!modalOpen())setAltHeld(true);
 },true);

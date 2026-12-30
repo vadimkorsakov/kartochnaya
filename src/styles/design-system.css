@@ -517,7 +517,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #fillPopover .cp-channels select:hover,#fillPopover .cp-channels input:hover{background:var(--d4-hover)}
  #fillPopover .cp-channels :is(select,input):focus-visible{outline:2px solid var(--d4-accent);outline-offset:-2px}
  #fillPopover .cp-opacity{position:relative;gap:0;justify-content:stretch;height:32px;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);padding-right:18px;overflow:hidden}
- #fillPopover .cp-opacity:focus-within{outline:2px solid var(--d4-accent);outline-offset:-2px}
+ #fillPopover .cp-opacity:has(:focus-visible):not(.ds-pointer-focus){outline:2px solid var(--d4-accent);outline-offset:-2px}
  #fillPopover .cp-opacity:hover{background:var(--d4-hover)}
  #fillPopover .cp-opacity>.k-num-wrap{width:100%;flex:1;min-width:0;position:relative}
  #fillPopover .cp-opacity input{height:32px;padding:0 2px 0 18px!important;background:transparent!important;border:0!important;outline:0!important;box-shadow:none!important;text-align:right}
@@ -542,7 +542,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #fillPopover .cp-stop-row{border:0;background:transparent;border-radius:var(--ds-radius-control);padding:3px 4px;grid-template-columns:20px 44px minmax(0,1fr) 44px 24px;gap:4px}
  #fillPopover .cp-stop-row:hover{background:var(--d4-hover)}
  #fillPopover .cp-stop-row.active{background:var(--d4-accent-soft);outline:1.5px solid var(--d4-accent);outline-offset:-1.5px}
- #fillPopover .cp-stop-row .stop-swatch{width:20px;height:20px;border-radius:6px;border:1px solid var(--d4-border)}
+ #fillPopover .cp-stop-row .stop-swatch{width:20px;height:20px;border-radius:9999px;border:0;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--d4-ink) 24%,transparent)}
  #fillPopover .cp-stop-row input{height:28px;border:0;border-radius:var(--d4-r-sm);background:var(--d4-surface-2);color:var(--d4-ink);font-size:11px;font-variant-numeric:tabular-nums;padding:0 4px!important;text-align:center}
  #fillPopover .cp-stop-row .k-num-wrap>.k-num-steps{display:none}
  #fillPopover .cp-stop-row input:focus-visible{outline:2px solid var(--d4-accent);outline-offset:-2px}
@@ -558,9 +558,9 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #fillPopover .cp-manage.active{background:var(--d4-accent-soft);color:var(--d4-accent-ink)}
  #fillPopover .cp-add-row{margin:0 0 10px}
  #fillPopover .cp-add-row input{height:28px;border:0;border-radius:var(--d4-r-sm);background:var(--d4-surface-2);color:var(--d4-ink);font-family:var(--ds-font);font-variant-numeric:tabular-nums;padding:0 8px}
- #fillPopover .cp-palette-grid{grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
- #fillPopover .cp-palette-grid button{border-radius:var(--d4-r-sm);border:1px solid rgba(15,20,35,.12)}
- #fillPopover .cp-palette-grid button:hover{outline:2px solid var(--d4-accent);outline-offset:1px}
+ #fillPopover .cp-palette-grid{grid-template-columns:repeat(8,minmax(0,1fr));gap:7px}
+ #fillPopover .cp-palette-grid button{border-radius:9999px;border:0;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--d4-ink) 22%,transparent)}
+ #fillPopover .cp-palette-grid button:hover{outline:2px solid var(--d4-accent);outline-offset:1.5px}
  #fillPopover .picker-box .image-fit-modes select{border:0;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);height:32px;min-height:32px}
  #fillPopover .picker-box .btn-primary{width:100%;min-height:34px;border:0;border-radius:var(--ds-radius-control);background:var(--d4-accent);color:var(--d4-accent-fg);display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:600;cursor:pointer}
  #fillPopover .picker-box .btn-primary .ds-symbol{font-size:18px}
@@ -602,7 +602,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
   display:flex;align-items:center;gap:3px;height:32px;min-width:0;
   border-radius:var(--ds-radius-control);padding:0 6px;background:var(--d4-surface-2);
  }
- #inspector .desktop-metric:focus-within,#inspector .desktop-font-search:focus-within{
+ #inspector .desktop-metric:has(:focus-visible):not(.ds-pointer-focus),#inspector .desktop-font-search:has(:focus-visible):not(.ds-pointer-focus){
   outline:2px solid var(--d4-accent);outline-offset:-2px;
  }
  #inspector .desktop-metric input::placeholder,#inspector .desktop-font-search input::placeholder{color:var(--d4-ink-2);opacity:1}
@@ -687,7 +687,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #inspector .ins-geometry-field>.ds-symbol{flex:none;width:18px;font-size:18px;line-height:20px;text-align:center;color:var(--d4-ink-2)}
  #inspector .ins-geometry-field>.k-num-wrap{min-width:0;flex:1}
  #inspector .ins-geometry-field input{width:100%;height:30px;padding:0 30px 0 0!important;border:0!important;background:transparent!important;box-shadow:none!important;font-variant-numeric:tabular-nums}
- #inspector .ins-geometry-field:focus-within{outline:2px solid var(--d4-accent);outline-offset:-2px}
+ #inspector .ins-geometry-field:has(:focus-visible):not(.ds-pointer-focus){outline:2px solid var(--d4-accent);outline-offset:-2px}
  #inspector .ins-geometry-field:has(input:disabled){opacity:.5}
  #inspector .ins-geometry-field:has(input:placeholder-shown){color:var(--d4-ink-2)}
  #inspector .ins-geometry-field:has([data-key=opacity]):last-child:nth-child(odd){grid-column:1/-1}
@@ -828,7 +828,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .desktop-fill-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:8px}
 #inspector .fill-row{min-width:0;height:32px;min-height:32px;border:0;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);padding:0 8px;gap:6px;font-variant-numeric:tabular-nums}
 #inspector .fill-row:hover:not(:disabled){background:var(--d4-hover)}
-#inspector .fill-row .fill-preview{width:18px;height:18px;flex:0 0 18px;border-radius:5px;border:1px solid rgba(15,20,35,.16)}
+#inspector .fill-row .fill-preview{width:18px;height:18px;flex:0 0 18px;border-radius:9999px;border:0;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--d4-ink) 24%,transparent)}
 #inspector .fill-row .fill-alpha{flex:none;font-size:11px;color:var(--d4-ink-2);margin-left:auto}
 #inspector .desktop-fill-row select{min-width:0;height:32px;min-height:32px;border:0;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);color:var(--d4-ink);font-size:13px;padding:0 8px}
 #inspector .desktop-fill-row select:hover:not(:disabled){background:var(--d4-hover)}
@@ -931,7 +931,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
   transition:background-color 120ms ease;
 }
 .ds-num-field:hover:not(:has(:disabled)){background:var(--d4-hover)}
-.ds-num-field:focus-within{outline:2px solid var(--d4-accent);outline-offset:-2px}
+.ds-num-field:has(:focus-visible):not(.ds-pointer-focus){outline:2px solid var(--d4-accent);outline-offset:-2px}
 .ds-num-field>.k-num-wrap{flex:1;min-width:0;width:100%;position:relative}
 .ds-num-field input[type=number]{
   width:100%;height:32px!important;min-height:32px;padding:0 22px 0 8px!important;
@@ -1055,7 +1055,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
   #fxPopover .fx-helper{font-size:11px!important;line-height:1.45!important;color:var(--d4-ink-2)!important;margin:2px 0 0!important}
   #fxPopover .tf43-color{display:grid;grid-template-columns:minmax(0,1fr) 36px 92px;align-items:center;gap:6px;margin:0;color:var(--d4-ink-2);font-size:12px;font-weight:500}
   #fxPopover .tf43-color input[type=text]{height:32px;border:0;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);color:var(--d4-ink);padding:0 8px;font-family:var(--ds-font);font-variant-numeric:tabular-nums;font-size:12px}
-  #fxPopover .fx-details [data-unified-color]{height:32px;min-height:32px;border-radius:var(--d4-r-sm)!important;border:1px solid rgba(15,20,35,.15)!important}
+  #fxPopover .fx-details [data-unified-color]{width:28px;height:28px;min-height:28px;padding:0;justify-self:center;border-radius:9999px!important;border:0!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--d4-ink) 24%,transparent)!important}
 
 #inspector input[type=number],#fxPopover input[type=number],#inkPopover input[type=number],#brushContext input[type=number],#selectionMenu input[type=number],#selectionToolbar input[type=number],#underlinePanel input[type=number],#listStylePanel input[type=number],#fillPopover input[type=number]{cursor:text}
 body.alt-held :is(#inspector,#desktopPropertySurface,#fxPopover,#inkPopover,#brushContext,#selectionMenu,#selectionToolbar,#underlinePanel,#listStylePanel,#fillPopover) input[type=number]:not(:disabled):not(.zoom-input),
@@ -1073,7 +1073,7 @@ input[type=number].scrubbing{cursor:ew-resize!important}
   #shapeTray{padding:0;overflow:hidden}
   #shapeTray .shape-cat-head{padding:10px 12px;border-bottom:1px solid var(--d4-border)}
   #shapeTray .shape-search{border:0;border-radius:var(--ds-radius-control);background:var(--d4-surface-2);color:var(--d4-ink);min-height:34px;margin:10px 12px 6px;width:calc(100% - 24px);padding:0 12px}
-  #shapeTray .shape-search:focus{outline:2px solid var(--d4-accent);outline-offset:-2px;box-shadow:none}
+  #shapeTray .shape-search:focus-visible:not(.ds-pointer-focus){outline:2px solid var(--d4-accent);outline-offset:-2px;box-shadow:none}
   #shapeTray .shape-tray-grid{padding:12px}
   #shapeTray .shape-sections{padding:4px 12px 12px}
   #shapeTray .shape-section-title{color:var(--d4-ink-2);font-weight:650}
@@ -1232,4 +1232,101 @@ input[type=number].scrubbing{cursor:ew-resize!important}
   }
   #underlinePanel .underline-toggle-btn:hover{background:var(--d4-danger-soft)}
   #underlinePanel .underline-toggle-btn[aria-pressed=false]{background:var(--d4-accent-soft);color:var(--d4-accent-ink)}
+}
+
+/* Phase 4 (C1-C2): Circular color swatches everywhere & clean mouse-focus fields */
+.fill-row .fill-preview,
+.ink-color-swatch,
+#listStylePanel .list-color-swatch span,
+#fillPopover .cp-stop-row .stop-swatch,
+#fillPopover .cp-palette-grid button{
+  border-radius:9999px!important;
+  border:0!important;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--d4-ink) 26%,transparent);
+}
+.ink-color-swatch{width:22px;height:22px;flex:0 0 22px}
+#listStylePanel .list-color-swatch span{
+  width:18px;height:18px;flex:0 0 18px;
+  background-image:repeating-conic-gradient(color-mix(in srgb,var(--d4-ink) 22%,transparent) 0 25%,transparent 0 50%);
+  background-size:8px 8px;
+}
+#listStylePanel .list-color-swatch span[style*="background-color"]{background-image:none}
+#fillPopover .cp-palette-grid button.cp-swatch-remove{
+  outline:2px solid var(--d4-danger);outline-offset:1px;
+}
+#inspector :is(input,textarea),
+#desktopPropertySurface :is(input,textarea),
+#fillPopover :is(input,textarea),
+#fxPopover :is(input,textarea),
+#underlinePanel :is(input,textarea),
+#listStylePanel :is(input,textarea),
+#inkPopover :is(input,textarea),
+#brushContext :is(input,textarea),
+#shapeTray :is(input,textarea),
+#selectionMenu :is(input,textarea),
+#selectionToolbar :is(input,textarea),
+.zoom-input{
+  caret-color:var(--d4-accent);
+}
+#rightPanel .inspector input:not([type=range]):not([type=checkbox]):not([type=radio]):focus,
+#rightPanel .inspector textarea:focus,
+#inspector input[type=number]:focus,
+#inspector input[type=text]:focus,
+#inspector select:focus,
+.inspector input:focus,
+.inspector select:focus,
+#shapeTray .shape-search:focus,
+.tab-picker-create-project input:focus{
+  border-color:transparent!important;
+  outline:none;
+  box-shadow:none;
+}
+#inspector :is(input[type=number],input[type=text],input[type=search],textarea,select):focus-visible:not(.ds-pointer-focus):not(:is(.desktop-font-search,.desktop-metric,.ins-geometry-field,.ds-num-field,.compact-field,.text-auto-font) input),
+#rightPanel .inspector select:focus-visible:not(.ds-pointer-focus),
+#fxPopover input[type=text]:focus-visible:not(.ds-pointer-focus),
+#inkPopover input:not([type=range]):focus-visible:not(.ds-pointer-focus),
+#selectionMenu input[type=number]:focus-visible:not(.ds-pointer-focus),
+#selectionToolbar input[type=number]:focus-visible:not(.ds-pointer-focus),
+#listStylePanel :is(input,textarea):focus-visible:not(.ds-pointer-focus){
+  outline:2px solid var(--d4-accent);
+  outline-offset:-2px;
+}
+:is(.desktop-metric,.ins-geometry-field,.desktop-font-search,.ds-num-field,.cp-opacity,.compact-field).ds-pointer-focus,
+:is(.desktop-metric,.ins-geometry-field,.desktop-font-search,.ds-num-field,.cp-opacity,.compact-field).ds-pointer-focus:focus-within,
+:is(input,textarea).ds-pointer-focus,
+:is(input,textarea).ds-pointer-focus:focus,
+:is(input,textarea).ds-pointer-focus:focus-visible,
+#fillPopover .cp-channels input.ds-pointer-focus:focus-visible,
+#fillPopover .cp-stop-row input.ds-pointer-focus:focus-visible,
+#fillPopover :focus-visible.ds-pointer-focus,
+.property-surface :focus-visible.ds-pointer-focus{
+  outline:none!important;
+  box-shadow:none!important;
+  border-color:transparent!important;
+}
+.ds-pointer-focus .k-num-steps,
+.k-num-wrap:has(.ds-pointer-focus) .k-num-steps{
+  border-color:var(--d4-border)!important;
+}
+#inspector :is(input,textarea)[aria-invalid="true"],
+#fillPopover :is(input,textarea)[aria-invalid="true"],
+#fxPopover :is(input,textarea)[aria-invalid="true"],
+#underlinePanel :is(input,textarea)[aria-invalid="true"],
+#listStylePanel :is(input,textarea)[aria-invalid="true"],
+#inkPopover :is(input,textarea)[aria-invalid="true"],
+#selectionMenu :is(input,textarea)[aria-invalid="true"],
+:is(.desktop-metric,.ins-geometry-field,.desktop-font-search,.ds-num-field,.cp-opacity,.compact-field):has([aria-invalid="true"]){
+  outline:2px solid var(--d4-danger)!important;
+  outline-offset:-2px;
+}
+#inspector :is(.desktop-metric,.ins-geometry-field,.desktop-font-search,.ds-num-field,.compact-field) input[aria-invalid="true"]{
+  outline:none!important;
+}
+#inspector .compact-field:has(:focus-visible):not(.ds-pointer-focus){
+  outline:2px solid var(--d4-accent);
+  outline-offset:-2px;
+}
+#inspector .compact-field:focus-within{border-color:transparent}
+#inspector .ins-object-name:focus-visible:not(.ds-pointer-focus){
+  outline:2px solid var(--d4-accent);outline-offset:-2px;
 }

@@ -473,17 +473,19 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  .compact-layers #layers :is(.tree-locked [data-layeract=lock],.tree-hidden [data-layeract=visibility]){
   color:var(--d4-accent-ink);
  }
+ /* Keep the action rail opaque and reserve its space in both densities.
+    Fade individual actions without taking them out of hit-testing. */
+ #app #layers .layer-sort>.layer-actions{opacity:1!important}
  @media(hover:hover) and (pointer:fine){
-  #layers .layer-sort>.layer-actions{opacity:1!important}
-  #layers .layer-sort:not(:hover):not(:focus-within) .layer-actions>button{
+  #layers :where(.layer-sort:not(:hover):not(:focus-within))>.layer-actions>button{
    opacity:0;transition:opacity 120ms ease;
   }
-  #layers .layer-sort.tree-locked .layer-actions>[data-layeract=lock],
-  #layers .layer-sort.tree-hidden .layer-actions>[data-layeract=visibility],
-  #layers .layer-sort .layer-actions>.layer-title-button.active{
+  #layers .layer-sort.tree-locked>.layer-actions>[data-layeract=lock],
+  #layers .layer-sort.tree-hidden>.layer-actions>[data-layeract=visibility],
+  #layers .layer-sort>.layer-actions>.layer-title-button.active{
    opacity:1;pointer-events:auto;
   }
-  #layers .layer-sort:is(:hover,:focus-within) .layer-actions>button{
+  #layers .layer-sort:is(:hover,:focus-within)>.layer-actions>button{
    opacity:1;pointer-events:auto;
   }
  }

@@ -176,6 +176,49 @@ test('Compact layer icons keep action columns aligned through nesting and select
   await expect(page.locator('#layers .layer-thumb img')).toHaveCount(4);
 });
 
+for (const density of ['preview', 'compact']) {
+  test(`nested layer state indicators stay visible without hover or focus in ${density} mode`, async ({ page }) => {
+    const text = rect('A', { type: 'text', text: 'Заголовок', groupId: 'deep' });
+    await open(page, [text], treeGroups, { type: 'card' });
+    if (density === 'compact') await page.locator('#layerDensityToggle').click();
+    const layer = row(page, 'A');
+    const lock = layer.locator('[data-layeract=lock]');
+    const visibility = layer.locator('[data-layeract=visibility]');
+    const title = layer.locator('[data-title-toggle]');
+    const positions = () => layer.locator('.layer-actions').evaluate(actions =>
+      [actions, ...actions.querySelectorAll('button')].map(element => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return { x, y, width, height };
+      }));
+
+    await page.mouse.move(0, 0);
+    for (const action of [lock, visibility, title]) await expect(action).toHaveCSS('opacity', '0');
+    await layer.hover();
+    await expect(layer.locator('.layer-actions')).toHaveCSS('opacity', '1');
+    for (const action of [lock, visibility, title]) await expect(action).toHaveCSS('opacity', '1');
+    await page.mouse.move(0, 0);
+    await lock.focus();
+    await expect(lock).toBeFocused();
+    await expect(visibility).toHaveCSS('opacity', '1');
+
+    await title.click();
+    await expect(title).toHaveAttribute('aria-pressed', 'true');
+    const before = await positions();
+    await lock.focus();
+    await page.keyboard.press('Enter');
+    await expect(layer).toHaveClass(/tree-locked/);
+    await visibility.click();
+    await expect(layer).toHaveClass(/tree-hidden/);
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.activeElement?.blur());
+    expect(await layer.evaluate(element => element.matches(':hover, :focus-within'))).toBe(false);
+    await expect(layer.locator('.layer-actions')).toHaveCSS('opacity', '1');
+    for (const action of [lock, visibility, title]) await expect(action).toHaveCSS('opacity', '1');
+    await expect(layer.locator('[data-layer-menu]')).toHaveCSS('opacity', '0');
+    expect(await positions()).toEqual(before);
+  });
+}
+
 test('a deeply nested masked title keeps its name and action columns at the minimum desktop width', async ({page},info)=>{
   const {PNG}=require('pngjs');
   const mask=new PNG({width:1,height:1});

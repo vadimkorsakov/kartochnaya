@@ -506,6 +506,11 @@ function strokeStylePicker(value,disabled=false){
   `<button type="button" role="option" class="ds-stroke-style-option" data-stroke-style-option="${key}" aria-selected="${key===value}" aria-label="${shortLabel}" title="${fullTitle}">${strokeStyleSvg(key)}<span>${shortLabel}</span>${key===value?inspectorSymbol('e668'):''}</button>`).join('');
  return `<div class="ds-stroke-style-picker"><button type="button" class="ds-stroke-style-trigger" data-stroke-style-trigger data-stroke-style-value="${value??'mixed'}" aria-haspopup="listbox" aria-expanded="false" aria-label="Вид обводки: ${label}" title="Вид обводки: ${meta?meta[1]:'Разные'}" ${disabled?'disabled':''}>${strokeStyleSvg(value)}${inspectorSymbol('e5cf')}</button><div class="ds-stroke-style-menu hidden" data-stroke-style-menu role="listbox" aria-label="Вид обводки">${items}</div></div>`;
 }
+function strokeStyleSegmented(value,disabled=false){
+ const items=Object.entries(strokeStyleMeta).map(([key,[shortLabel,fullTitle]])=>
+  `<button type="button" class="ds-stroke-seg-btn" data-stroke-style-option="${key}" aria-pressed="${key===value}" aria-label="${shortLabel}" title="${fullTitle}" ${disabled?'disabled':''}>${strokeStyleSvg(key)}<span>${shortLabel}</span></button>`).join('');
+ return `<div class="ds-stroke-style-segmented" role="group" aria-label="Вид обводки">${items}</div>`;
+}
 function syncStrokeStylePickers(value){
  const next=value??'mixed';
  const meta=value&&strokeStyleMeta[value];
@@ -525,6 +530,10 @@ function syncStrokeStylePickers(value){
    const shortLabel=strokeStyleMeta[opt.dataset.strokeStyleOption][0];
    opt.innerHTML=`${strokeStyleSvg(opt.dataset.strokeStyleOption)}<span>${shortLabel}</span>${activeOpt?inspectorSymbol('e668'):''}`;
   }
+ }
+ for(const seg of document.querySelectorAll('#inspector .ds-stroke-style-segmented [data-stroke-style-option]')){
+  const activeOpt=seg.dataset.strokeStyleOption===value;
+  seg.setAttribute('aria-pressed',String(activeOpt));
  }
 }
 function closeStrokeStyleMenus(except=null){
@@ -568,12 +577,14 @@ function desktopAdvancedStroke(e){
  const row=fillRow('Цвет обводки','stroke',color||'#000000');
  const colorBtn=color===null?row.replace('>#000000<','>Разные<'):row;
  const widthVal=width===null?'':fmt(width);
- const styleRow=strokeStylePicker(style);
+ const styleRow=strokeStyleSegmented(style);
+ const removeBtn=!app.editingId?`<button type="button" class="linebtn ds-stroke-remove-btn" data-stroke-remove>${inspectorSymbol('e15b')}<span>Убрать обводку</span></button>`:'';
  return `<div class="desktop-stroke-advanced">
   ${colorBtn}
   <div class="ds-num-slider"><span class="ds-num-slider-label">Толщина</span><div class="ds-num-slider-row"><input class="ds-slider" data-slider-key="strokeWidth" type="range" min="0" max="100" step="1" value="${widthVal===''?0:clamp(Number(widthVal),0,100)}" aria-label="Толщина, px"><span class="ds-num-field has-unit"><input data-key="strokeWidth" type="number" min="0" max="500" step="1" value="${widthVal}"${width===null?' placeholder="Разные"':''} aria-label="Толщина, px"><span class="ds-num-unit" aria-hidden="true">px</span></span></div></div>
   <div class="ds-num-slider"><span class="ds-num-slider-label">Непрозрачность обводки</span><div class="ds-num-slider-row"><input class="ds-slider" data-slider-key="strokeOpacity" type="range" min="0" max="100" step="1" value="${alpha===''?100:alpha}" aria-label="Непрозрачность обводки, %"><span class="ds-num-field has-unit"><input data-key="strokeOpacity" type="number" min="0" max="100" step="1" value="${alpha}"${alphaRaw==='mixed'?' placeholder="Разные"':''} aria-label="Непрозрачность обводки, %"><span class="ds-num-unit" aria-hidden="true">%</span></span></div></div>
   <div class="property-group"><h3>Вид линии</h3>${styleRow}</div>
+  ${removeBtn}
  </div>`;
 }
 function textStrokeControls(e){
@@ -1981,6 +1992,7 @@ window.addEventListener('keydown',ev=>{
  if(ev.key!=='Escape'||systemKey(ev)||modalOpen()||!desktopPropertySurface.owner||app.wysiwyg?.composing)return;
  if($('#desktopExportMenu').matches(':popover-open')||ev.target.closest('#contextMenu,#maskContextMenu,[data-list-gallery][open]'))return;
  if(ev.target.closest('.ds-stroke-style-picker')?.querySelector('.ds-stroke-style-menu:not(.hidden)'))return;
+ if(!$('#fillPopover').classList.contains('hidden')&&strokeColorNested){ev.preventDefault();ev.stopImmediatePropagation();closeFillPopover(true);return;}
  if(app.scrub||app.desktopGeometryPreview&&ev.target.matches('[data-selection-geometry]'))return;
  const details=ev.target.closest('#desktopPropertySurface details[open]');
  ev.preventDefault();ev.stopImmediatePropagation();
@@ -2966,7 +2978,8 @@ function fxInspectorContent(e){if(regionEffectsRequest())e=null;if(!e&&app.pixel
  <button type="button" class="fx-add" data-fx-show="true" aria-expanded="false" aria-controls="fxChooser" aria-haspopup="dialog">${uiIcon('plus')}<span>Добавить эффект</span></button>`;
 }
 // Desktop effect surfaces are visit-local UI state, never part of a document snapshot.
-let fxPopoverState=null,fxMenuState=null,fxChooserState=null,fxColorAnchor=null;
+let fxPopoverState=null,fxMenuState=null,fxChooserState=null,fxColorAnchor=null,fxSurfaceModeOverride=null;
+function activeDesktopFxMode(){return fxSurfaceModeOverride||desktopFillMode();}
 const fxSelectionKey=()=>JSON.stringify(app.selectedIds);
 function fxSurfaceState(effectId){return {documentId:app.doc?.id,layerId:fxTarget()?.id,effectId,selectionKey:fxSelectionKey()}}
 function fxSurfaceEffect(state){return state&&state.documentId===app.doc?.id&&state.layerId===fxTarget()?.id&&state.selectionKey===fxSelectionKey()?fxTarget()?.effects?.find(f=>f.id===state.effectId):null}
@@ -2983,10 +2996,17 @@ function fxClosePopover(restoreFocus=false){
  // Let the existing change handler settle an edited field before removing it.
  if(p.contains(document.activeElement))document.activeElement.blur();
  if(fxPopoverState&&$('#fillPopover').dataset.key==='_effect')closeFillPopover();
- fxPopoverState=null;p.classList.add('hidden');p.replaceChildren();fxUpdateSurfaceButtons();
+ fxPopoverState=null;fxSurfaceModeOverride=null;p.classList.add('hidden');p.classList.remove('fx-in-panel');if(p.parentElement!==document.body)document.body.append(p);p.replaceChildren();fxUpdateSurfaceButtons();
  if(restoreFocus)row?.querySelector('[data-fx-open]')?.focus();
 }
 function fxPositionSurface(surface,state){
+ if(surface.id==='fxPopover'&&activeDesktopFxMode()==='panel'&&!mobileV36Small()){
+  if(surface.parentElement!==$('#rightPanel'))$('#rightPanel').append(surface);
+  surface.classList.add('fx-in-panel');
+  surface.style.left='0px';surface.style.top='0px';surface.style.maxHeight='100%';
+  return true;
+ }
+ if(surface.id==='fxPopover'){surface.classList.remove('fx-in-panel');if(surface.parentElement!==document.body)document.body.append(surface);}
  const row=state?.chooser?$('#inspector [data-fx-show]'):fxSurfaceRow(state),inspector=$('#inspector');if(!row||!row.getClientRects().length)return false;
  const r=row.getBoundingClientRect(),clip=inspector.getBoundingClientRect();
  if(r.bottom<=clip.top||r.top>=clip.bottom)return false;
@@ -3011,13 +3031,24 @@ function fxSyncSurfaces(reconcile=false){
  if(fxMenuState&&(!desktop||!fxSurfaceEffect(fxMenuState)||!fxPositionSurface($('#fxMenu'),fxMenuState)))fxCloseMenu();
  positionEffectColorPopover();fxUpdateSurfaceButtons();
 }
+function renderFxPopoverContent(f){
+ const p=$('#fxPopover'),inPanel=activeDesktopFxMode()==='panel'&&!mobileV36Small();
+ const modeTitle=inPanel?'Открыть в окне':'Открыть в правой панели';
+ const modeGlyph=inPanel?'e89e':'f7e4';
+ const on=f.enabled!==false,key=html(f.id);
+ const quickBar=inPanel?`<div class="fx-panel-quick"><button type="button" class="linebtn ${on?'active':''}" data-fx-popover-toggle="${key}" aria-pressed="${on}">${inspectorSymbol(on?'e8f4':'e8f5')}<span>${on?'Виден':'Скрыт'}</span></button><button type="button" class="linebtn ds-button--danger" data-fx-popover-remove="${key}">${inspectorSymbol('e92e')}<span>Удалить</span></button></div>`:'';
+ const headLeft=inPanel?`<button type="button" data-fx-close aria-label="Закрыть настройки эффекта" title="Назад к свойствам">${inspectorSymbol('e5c4')}</button>`:'';
+ const headRight=inPanel?`<button type="button" data-fx-surface-mode aria-label="${modeTitle}" title="${modeTitle}">${inspectorSymbol(modeGlyph)}</button>`:`<span class="fx-head-actions"><button type="button" data-fx-surface-mode aria-label="${modeTitle}" title="${modeTitle}">${inspectorSymbol(modeGlyph)}</button><button type="button" data-fx-close aria-label="Закрыть настройки эффекта">${inspectorSymbol('e5cd')}</button></span>`;
+ p.innerHTML=`<div class="fx-popover-head">${headLeft}<strong id="fxPopoverTitle">${html(FX_TYPES[f.type]||'Эффект')}</strong>${headRight}</div>${quickBar}<div class="fx-details">${fxControls(f)}</div>`;
+ syncSliderFills(p);
+}
 function fxOpenPopover(id,toggle=true){
  fxCloseChooser();fxCloseMenu();if(toggle&&fxPopoverState?.effectId===id&&fxSurfaceEffect(fxPopoverState)){fxClosePopover();return}
- fxClosePopover();const state=fxSurfaceState(id),f=fxSurfaceEffect(state);if(!f||mobileV36Small())return;
+ fxClosePopover();fxSurfaceModeOverride=null;const state=fxSurfaceState(id),f=fxSurfaceEffect(state);if(!f||mobileV36Small())return;
  const section=$('#inspector [data-ins-section="Эффекты"]');if(section?.getAttribute('aria-expanded')==='false')section.click();
  fxPopoverState=state;const p=$('#fxPopover');
- p.innerHTML=`<div class="fx-popover-head"><strong id="fxPopoverTitle">${html(FX_TYPES[f.type]||'Эффект')}</strong><button type="button" data-fx-close aria-label="Закрыть настройки эффекта">${inspectorSymbol('e5cd')}</button></div><div class="fx-details">${fxControls(f)}</div>`;
- p.classList.remove('hidden');syncSliderFills(p);fxSurfaceRow(state)?.scrollIntoView({block:'nearest'});fxSyncSurfaces();
+ renderFxPopoverContent(f);
+ p.classList.remove('hidden');fxSurfaceRow(state)?.scrollIntoView({block:'nearest'});fxSyncSurfaces();
  p.querySelector('[data-fx-close]')?.focus({preventScroll:true});
 }
 function fxOpenMenu(id){
@@ -3063,7 +3094,28 @@ window.addEventListener('keydown',ev=>{
   buttons[ev.key==='Home'?0:ev.key==='End'?buttons.length-1:(i+(ev.key==='ArrowUp'?-1:1)+buttons.length)%buttons.length]?.focus();
  }
 },true);
-$('#fxPopover').addEventListener('click',ev=>{if(ev.target.closest('[data-fx-close]'))fxClosePopover(true)});
+$('#fxPopover').addEventListener('click',ev=>{
+ if(ev.target.closest('[data-fx-close]')){fxClosePopover(true);return;}
+ if(ev.target.closest('[data-fx-surface-mode]')){
+  const f=fxSurfaceEffect(fxPopoverState);if(!f)return;
+  fxSurfaceModeOverride=activeDesktopFxMode()==='panel'?'float':'panel';
+  renderFxPopoverContent(f);fxSyncSurfaces();
+  $('#fxPopover [data-fx-surface-mode]')?.focus({preventScroll:true});
+  return;
+ }
+ const tgl=ev.target.closest('[data-fx-popover-toggle]');
+ if(tgl){
+  const id=tgl.dataset.fxPopoverToggle;
+  fxModify(id,f=>f.enabled=f.enabled===false,true);
+  const f=fxSurfaceEffect(fxPopoverState);if(f)renderFxPopoverContent(f);
+  refreshInspector();return;
+ }
+ const rem=ev.target.closest('[data-fx-popover-remove]');
+ if(rem){
+  const id=rem.dataset.fxPopoverRemove,e=fxTarget();if(!e||isLayerLocked(e))return;
+  fxClosePopover();e.effects=(e.effects||[]).filter(f=>f.id!==id);commit();refreshInspector();return;
+ }
+});
 function fxControls(f){
  const id=html(f.id);
  const n=(label,key,min,max,step=1)=>{
@@ -4471,18 +4523,25 @@ function paintUnderlineSample(state){
   if(!distinct.has(key))distinct.set(key,s);
   if(distinct.size===3)break;
  }
- const samples=[...distinct.values()],text=samples.length===1?'Пример текста':samples.map(()=> 'Аа').join('   ');
- const sample={text,w:270,h:256,fontFamily:'Arial',fontSize:28,textAlign:'center',verticalAlign:'middle',fillType:'solid',
+ const samples=[...distinct.values()],text=samples.length===1?'Пример текста':samples.map(()=>'Аа').join('   ');
+ const sample={text,w:276,h:120,fontFamily:'Arial',fontSize:26,textAlign:'center',verticalAlign:'middle',fillType:'solid',
   textRuns:samples.map((s,i)=>({start:i*5,end:i*5+(samples.length===1?text.length:2),style:{
    underline:s.underline,underlineDetails:s.underlineDetails,textColor:s.textColor,fillOpacity:s.fillOpacity,
   }}))};
  const density=window.devicePixelRatio||1,c=canvas.getContext('2d');
- const height=152;canvas.width=sample.w*density;canvas.height=height*density;c.scale(density,density);
+ const height=76;canvas.width=sample.w*density;canvas.height=height*density;c.setTransform(density,0,0,density,0,0);
+ // Compute average ink luminance and guarantee a crisp contrasting backdrop.
+ const avgLum=samples.reduce((sum,s)=>{
+  const hex=normalizeHex(s.textColor)||'#000000';
+  const [r,g,b]=hexRgb(hex);
+  return sum+(0.2126*r+0.7152*g+0.0722*b)/255;
+ },0)/Math.max(1,samples.length);
+ const cardBg=avgLum>0.55?'#1d1f28':'#f5f6fa';
+ c.fillStyle=cardBg;c.fillRect(0,0,sample.w,height);
  const layout=richTextEngine.layout(sample);
- // Center the combined glyph and decoration ink in the sample.
  const baseline=layout.rows[0].baseline;
  const edges=layout.rows[0].decorations.filter(d=>d.width>0&&d.fillOpacity!==0);
- const top=Math.min(baseline-28,...edges.map(d=>d.y-(d.style==='wavy'?d.height*.75:0)));
+ const top=Math.min(baseline-24,...edges.map(d=>d.y-(d.style==='wavy'?d.height*.75:0)));
  const bottom=Math.max(baseline+6,...edges.map(d=>d.y+d.height*(d.style==='wavy'?1.75:1)));
  c.translate(0,(height-top-bottom)/2);
  paintHorizontalTextPass(c,sample,layout);
@@ -8837,10 +8896,11 @@ function positionEffectColorPopover(){
  p.style.left=x+'px';p.style.top=clamp(r.top,margin,Math.max(margin,bottom-height))+'px';
 }
 const scopedInkPicker=key=>key==='_underline'||key==='_listMarker';
-let fillSurfaceModeOverride=null;
+let fillSurfaceModeOverride=null,strokeColorNested=false;
 function captureFillOwner(){return {doc:app.doc,slide:app.doc?.activeSlideIndex,selection:app.selectedIds.join('|'),groups:app.selectedGroupIds.join('|'),focusGroup:app.focusGroupId,isolated:app.groupIsolation,editing:app.editingId,session:app.inlineSession||app.wysiwyg};}
 function closeFillPopover(restoreFocus=false){const p=$('#fillPopover'),key=p.dataset.key;
  if(p.classList.contains('hidden')){if(!underlinePanel&&!listPanel)app.wysiwyg?.finishPreview();return;}
+ const wasStrokeNested=strokeColorNested;strokeColorNested=false;
  if(scopedInkPicker(key)){
   p.classList.add('hidden');p.classList.remove('scoped-color-popover');p.style.removeProperty('max-height');
   if(key==='_underline')cancelUnderlineGesture();
@@ -8848,14 +8908,19 @@ function closeFillPopover(restoreFocus=false){const p=$('#fillPopover'),key=p.da
  }else app.wysiwyg?.finishPreview();
  if(fxColorAnchor){if(p.contains(document.activeElement))document.activeElement.blur();fxColorAnchor=null;p.classList.remove('fx-color-popover');p.style.removeProperty('max-height')}
  fillSurfaceModeOverride=null;
- p.classList.add('hidden');p.classList.remove('fill-in-panel');p.style.removeProperty('max-height');p._uiOwner=null;delete p.dataset.moved;document.body.append(p);if(restoreFocus){const opener=p._uiOpener?.isConnected?p._uiOpener:document.querySelector('[data-fill-open="'+key+'"]');opener?.focus({preventScroll:true})}app.pipetteArmed=false;$('#stageScroller').classList.remove('pipette-mode');if(app.doc&&!scopedInkPicker(key))paint()}
-function openFillPopover(key,btn){if(!scopedInkPicker(key))desktopPropertySurface.close();const p=$('#fillPopover'),oldKey=p.dataset.key;
- if(!p.classList.contains('hidden')&&oldKey===key){closeFillPopover();return}
- if(fxColorAnchor||scopedInkPicker(oldKey)||scopedInkPicker(key))closeFillPopover();
+ p.classList.add('hidden');p.classList.remove('fill-in-panel','nested-stroke-popover');p.style.removeProperty('max-height');p._uiOwner=null;delete p.dataset.moved;document.body.append(p);if(restoreFocus){const opener=wasStrokeNested&&p._uiOpener?.isConnected?p._uiOpener:p._uiOpener?.isConnected?p._uiOpener:document.querySelector('[data-fill-open="'+key+'"]');opener?.focus({preventScroll:true})}app.pipetteArmed=false;$('#stageScroller').classList.remove('pipette-mode');if(app.doc&&!scopedInkPicker(key))paint()}
+function openFillPopover(key,btn){
+ const fromStrokeSurface=key==='stroke'&&!!btn?.closest?.('#desktopPropertySurface')&&desktopPropertySurface.owner&&desktopPropertySurface.kind==='stroke';
+ if(!scopedInkPicker(key)&&!fromStrokeSurface)desktopPropertySurface.close();
+ const p=$('#fillPopover'),oldKey=p.dataset.key;
+ if(!p.classList.contains('hidden')&&oldKey===key&&strokeColorNested===fromStrokeSurface){closeFillPopover();return}
+ if(fxColorAnchor||scopedInkPicker(oldKey)||scopedInkPicker(key)||strokeColorNested||fromStrokeSurface)closeFillPopover();
  fillSurfaceModeOverride=null;
+ strokeColorNested=fromStrokeSurface;
  fxColorAnchor=key==='_effect'&&btn.closest('#fxPopover')?{surface:fxPopoverState,button:btn}:null;
  p.classList.toggle('fx-color-popover',!!fxColorAnchor);
  p.classList.toggle('scoped-color-popover',scopedInkPicker(key));
+ p.classList.toggle('nested-stroke-popover',fromStrokeSurface);
  p.setAttribute('aria-label',key==='_underline'?'Палитра подчёркивания':key==='_listMarker'?'Палитра списка':'Настроить заливку');
  p._uiOpener=btn;p._uiOwner=captureFillOwner();delete p.dataset.moved;p.dataset.key=key;if(key!=='_effect')p.dataset.effectType='';p.dataset.format='HEX';p.dataset.paletteEdit='0';p.dataset.stopId=key==='fill'&&active()?.fillType==='gradient'?pickerGradientStops(active())[0].id:'';renderFillPopover();p.classList.remove('hidden');
  refreshPickerVisual();if(scopedInkPicker(key)){if(key==='_listMarker')listColorButton.setAttribute('aria-expanded','true');repositionFillPopover();return}paint();if(fxColorAnchor){positionEffectColorPopover();return}if(positionDesktopFill())return;
@@ -8919,23 +8984,26 @@ function syncEffectColorSwatches(){
 }
 function refreshColorRowOnly(){
  const key=$('#fillPopover').dataset.key;
- const b=$('#inspector [data-fill-open="'+key+'"]');if(!b){syncEffectColorSwatches();return;}
- const prev=b.querySelector('.fill-preview'),val=b.querySelector('.fill-value');
- if(currentPickerKey()==='gradientStop'){
-  const e=active();
-  if(prev&&e)prev.style.background=fillSwatchStyle(e.fill,'gradient',100);
-  if(val&&e)val.textContent=e.gradientMode==='radial'?'Радиальный':'Линейный';
-  b.querySelector('.fill-alpha')?.remove();
-  syncEffectColorSwatches();return;
+ const buttons=[...document.querySelectorAll('#inspector [data-fill-open="'+key+'"]')];
+ if(!buttons.length){syncEffectColorSwatches();return;}
+ for(const b of buttons){
+  const prev=b.querySelector('.fill-preview'),val=b.querySelector('.fill-value');
+  if(currentPickerKey()==='gradientStop'){
+   const e=active();
+   if(prev&&e)prev.style.background=fillSwatchStyle(e.fill,'gradient',100);
+   if(val&&e)val.textContent=e.gradientMode==='radial'?'Радиальный':'Линейный';
+   b.querySelector('.fill-alpha')?.remove();
+   continue;
+  }
+  const col=cpCurrentHex(),alpha=cpCurrentAlpha();
+  if(prev)prev.style.background=fillSwatchStyle(col,'solid',alpha);
+  if(val)val.textContent=col.toUpperCase();
+  let badge=b.querySelector('.fill-alpha');
+  if(alpha!=='mixed'&&Number.isFinite(Number(alpha))&&Number(alpha)<100){
+   if(!badge){badge=document.createElement('span');badge.className='fill-alpha';badge.title='Непрозрачность заливки';val?.after(badge);}
+   badge.textContent=Math.round(alpha)+'%';
+  }else badge?.remove();
  }
- const col=cpCurrentHex(),alpha=cpCurrentAlpha();
- if(prev)prev.style.background=fillSwatchStyle(col,'solid',alpha);
- if(val)val.textContent=col.toUpperCase();
- let badge=b.querySelector('.fill-alpha');
- if(alpha!=='mixed'&&Number.isFinite(Number(alpha))&&Number(alpha)<100){
-  if(!badge){badge=document.createElement('span');badge.className='fill-alpha';badge.title='Непрозрачность заливки';val?.after(badge);}
-  badge.textContent=Math.round(alpha)+'%';
- }else badge?.remove();
  syncEffectColorSwatches();
 }
 function renderPickerChannels(){
@@ -9003,9 +9071,9 @@ function renderFillPopover(){const p=$('#fillPopover'),key=p.dataset.key,e=activ
    ? `<div class="popover-head fill-surface-head"><button type="button" class="ds-icon-button" data-fill-close aria-label="Закрыть" title="Назад к свойствам">${inspectorSymbol('e5c4')}</button><strong>${labels[key]||'Заливка'}</strong><button type="button" class="ds-icon-button" data-fill-surface-mode aria-label="${modeTitle}" title="${modeTitle}">${inspectorSymbol('e89e')}</button></div>`
    : `<div class="popover-head fill-surface-head"><span class="fill-head-title">${inspectorSymbol('e945')}<strong>${labels[key]||'Заливка'}</strong></span><span class="fill-head-actions"><button type="button" class="ds-icon-button" data-fill-surface-mode aria-label="${modeTitle}" title="${modeTitle}">${inspectorSymbol('f7e4')}</button><button type="button" class="ds-icon-button" data-fill-close aria-label="Закрыть" title="Закрыть">${inspectorSymbol('e5cd')}</button></span></div>`)
   : `<div class="popover-head"><strong>${labels[key]||'Заливка'}</strong><button type="button" data-fill-close aria-label="Закрыть">${inspectorSymbol('e5cd')}</button></div>`;
- p.classList.toggle('cp-gradient-active',type==='gradient');p.innerHTML=`${header}<div class="cp-body">
+ p.classList.toggle('cp-gradient-active',type==='gradient');const panelBlend=inPanel&&key==='fill'&&e?`<label class="fill-panel-blend"><span>Режим наложения</span>${desktopObjectBlend(e)}</label>`:'';p.innerHTML=`${header}<div class="cp-body">
  ${key==='stroke'||key==='_docBackground'||key==='_ink'||key==='_effect'||scopedInkPicker(key)?'':`<div class="fill-tabs">${[['solid','Цвет'],['gradient','Градиент'],['image','Фото'],['none','Нет']].map(([k,t])=>`<button type="button" data-fill-mode="${k}" class="${k===type?'active':''}">${t}</button>`).join('')}</div>`}
- ${stopPicker}
+ ${panelBlend}${stopPicker}
  ${type==='image'?`<div class="picker-box">${e&&e.fillType==='image'?imageModeControls(e):''}<button type="button" data-fill-image class="btn btn-primary">${inspectorSymbol('e43e')} ${e?.imageSrc?'Заменить фото':'Выбрать фото'}</button></div><p class="cp-picker-help">Заменённое изображение автоматически вписывается целиком (Fit). Ручная кадрировка не удаляет исходное фото.</p>`:type==='none'?`<p class="cp-picker-help">Заливка отключена. Обводка остаётся видимой.</p>`:
  `<div id="cpSquare" class="cp-square" role="slider" aria-label="Насыщенность и яркость" tabindex="0"><span id="cpPoint" class="cp-point"></span></div>
  <div class="cp-slider-row">${scopedInkPicker(key)?'':`<button type="button" class="cp-eyedropper" title="Пипетка: взять цвет с холста" aria-label="Пипетка" data-cp-eyedrop>${inspectorSymbol('e3b8')}</button>`}<div class="cp-sliders"><input id="cpHue" class="cp-hue" type="range" min="0" max="360" step="1" aria-label="Цветовой тон"><input id="cpAlpha" class="cp-alpha" type="range" min="0" max="100" step="1" aria-label="Непрозрачность"></div></div>
@@ -9185,7 +9253,7 @@ $('#fillPopover').addEventListener('keydown',ev=>{
  }
 });
 $('#fillPopover').addEventListener('keydown',ev=>{const field=ev.target;if(field.id==='cpAlphaInput'&&field.value===''&&pickerRangeAlpha()&&inlineStyleRange()&&['ArrowUp','ArrowDown'].includes(ev.key)){ev.preventDefault();field.value=clamp(inlineSelectionStyle()[pickerAlphaKey()]+(ev.key==='ArrowUp'?1:-1),0,100);field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));}});
-$('#fillPopover').addEventListener('change',ev=>{const el=ev.target,p=$('#fillPopover');if(pickerSliderCanceled(el))return;if(el.dataset.key==='imageFit'){changeProperty('imageFit',el.value,true);refreshInspector();renderFillPopover();return;}if(el.id==='cpFormat'){p.dataset.format=el.value;renderPickerChannels()}else if(el.hasAttribute('data-cp-part')){const hex=cpParseChannels();if(hex){cpLiveColor(hex,true);refreshPickerVisual()}else{if(scopedInkPicker(currentPickerKey())){if(currentPickerKey()==='_underline')cancelUnderlineGesture();else cancelListPreview();refreshPickerVisual();}toast('Некорректное значение цвета')}}else if(el.id==='cpHue'||el.id==='cpAlpha'||el.id==='cpAlphaInput'){if(el.id==='cpHue')updatePickerColor(rgbHex(...hsvRGB(+el.value,rgbHSV(...hexRgb(cpCurrentHex()))[1],rgbHSV(...hexRgb(cpCurrentHex()))[2])),true);else updatePickerAlpha(el.value,true);refreshPickerVisual()}else if(el.dataset.key){handleInspectorChange(ev,true)}});
+$('#fillPopover').addEventListener('change',ev=>{const el=ev.target,p=$('#fillPopover');if(pickerSliderCanceled(el))return;if(el.hasAttribute('data-object-blend')){changeObjectBlend(el);return;}if(el.dataset.key==='imageFit'){changeProperty('imageFit',el.value,true);refreshInspector();renderFillPopover();return;}if(el.id==='cpFormat'){p.dataset.format=el.value;renderPickerChannels()}else if(el.hasAttribute('data-cp-part')){const hex=cpParseChannels();if(hex){cpLiveColor(hex,true);refreshPickerVisual()}else{if(scopedInkPicker(currentPickerKey())){if(currentPickerKey()==='_underline')cancelUnderlineGesture();else cancelListPreview();refreshPickerVisual();}toast('Некорректное значение цвета')}}else if(el.id==='cpHue'||el.id==='cpAlpha'||el.id==='cpAlphaInput'){if(el.id==='cpHue')updatePickerColor(rgbHex(...hsvRGB(+el.value,rgbHSV(...hexRgb(cpCurrentHex()))[1],rgbHSV(...hexRgb(cpCurrentHex()))[2])),true);else updatePickerAlpha(el.value,true);refreshPickerVisual()}else if(el.dataset.key){handleInspectorChange(ev,true)}});
 $('#fillPopover').addEventListener('input',ev=>{const el=ev.target;if(pickerSliderCanceled(el))return;if(el.hasAttribute('data-cp-part')&&(app.wysiwyg||scopedInkPicker(currentPickerKey()))){const hex=cpParseChannels();if(hex)cpLiveColor(hex,false)}else if(el.id==='cpHue'){const hsv=rgbHSV(...hexRgb(cpCurrentHex()));cpLiveColor(rgbHex(...hsvRGB(+el.value,hsv[1],hsv[2])),false)}else if(el.id==='cpAlpha'||el.id==='cpAlphaInput'){updatePickerAlpha(el.value,false);const a=$('#fillPopover #cpAlpha');if(a&&el!==a)a.value=el.value;const v=$('#fillPopover #cpAlphaInput');if(v&&el!==v)v.value=el.value;refreshPickerVisual(false)}else if(el.dataset.key)handleInspectorChange(ev,false)});
 $('#fillPopover').addEventListener('click',ev=>{const action=ev.target.closest('[data-action]')?.dataset.action;if(!action)return;ev.preventDefault();ev.stopPropagation();if(action==='toggleCrop'){closeFillPopover();enterCrop()}else if(action==='image'){app.pendingImage={kind:'fill',id:active()?.id};$('#imageInput').click()}});
 // The saturation-value square is intentionally NOT an <input type=color>: Firefox never opens a native dialog.
@@ -9710,7 +9778,7 @@ function uiAppearanceControls(){
   '<h2 class="ds-section-title">Оформление интерфейса</h2>'+
   '<div><span class="ds-setting-label" id="uiThemeLabel">Тема</span><div class="ds-segment" role="group" aria-labelledby="uiThemeLabel">'+themeButtons+'</div></div>'+
   '<div><span class="ds-setting-label" id="uiAccentLabel">Акцент</span><div class="ds-accent-grid" role="group" aria-labelledby="uiAccentLabel">'+accentButtons+'</div></div>'+
-  '<div><span class="ds-setting-label">Расширенные свойства</span><div class="ds-segment" role="group" aria-label="Режим расширенных свойств"><button type="button" data-ui-fill-mode="panel" aria-pressed="'+(desktopFillMode()==='panel')+'">В панели</button><button type="button" data-ui-fill-mode="float" aria-pressed="'+(desktopFillMode()==='float')+'">Плавающее окно</button></div></div>'+'<p>Тема и акцент относятся только к интерфейсу. Цвета документов сохраняются.</p></section>';
+  '<div><span class="ds-setting-label">Расширенные настройки</span><div class="ds-segment" role="group" aria-label="Режим расширенных настроек"><button type="button" data-ui-fill-mode="float" aria-pressed="'+(desktopFillMode()==='float')+'">В плавающем окне</button><button type="button" data-ui-fill-mode="panel" aria-pressed="'+(desktopFillMode()==='panel')+'">В инспекторе</button></div></div>'+'<p>Тема и акцент относятся только к интерфейсу. Цвета документов сохраняются.</p></section>';
 }
 function saveUiAppearance(event){
  const choice=event.target.closest('button[data-ui-theme],button[data-ui-accent]');
@@ -13419,7 +13487,9 @@ function positionDesktopFill(){
  if(p.parentElement!==document.body)document.body.append(p);
  if(p.dataset.moving)return true;
  const r=(p._uiOpener?.isConnected?p._uiOpener:$('#rightPanel')).getBoundingClientRect();
+ const surfRect=strokeColorNested?propertySurfaceNode.getBoundingClientRect():null;
  const anchor=p.dataset.moved?{x:parseFloat(p.style.left),y:parseFloat(p.style.top)}:
+  strokeColorNested&&surfRect?.width?{x:surfRect.left,y:surfRect.top}:
   {x:Math.min(r.left,$('#rightPanel').getBoundingClientRect().left),y:r.top};
  if(selectedGradientVisible()){
   placeFloatingGradientPicker(p,active(),anchor);

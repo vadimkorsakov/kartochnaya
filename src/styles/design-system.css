@@ -338,6 +338,9 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  .document-tab{min-width:110px;max-width:220px;width:auto;padding:0 8px 0 12px;gap:7px;background:transparent;color:var(--d4-ink-2);font-size:13px}
  .document-tab:hover:not(.active){background:var(--d4-hover);color:var(--d4-ink)}
  .document-tab.active,.document-tabs-home.active{background:var(--d4-accent-soft);color:var(--d4-accent-ink);font-weight:600;box-shadow:none}
+ .document-tab-error{flex:0 0 16px;width:16px;height:16px;border-radius:9999px;display:inline-flex;align-items:center;justify-content:center;background:var(--d4-danger);color:var(--d4-accent-fg);font-size:11px;font-weight:700;line-height:1}
+ .document-tab[data-save-error]{background:color-mix(in srgb,var(--d4-danger) 12%,transparent)}
+ .document-tab[data-save-error].active{background:color-mix(in srgb,var(--d4-danger) 18%,var(--d4-accent-soft))}
  .document-tab-label{font-size:13px;font-weight:inherit}
  .document-tab-close{flex:0 0 22px;width:22px;height:22px;border-radius:6px;color:var(--d4-ink-2);opacity:.55}
  .document-tab:hover .document-tab-close,.document-tab.active .document-tab-close{opacity:1}

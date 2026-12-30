@@ -1300,13 +1300,32 @@ function refreshTabSaveIndicators(changed){
   const error=failed.has(row.dataset.tabId||row.dataset.mobileTabId);
   if(row.hasAttribute('data-save-error')===error)continue;
   row.toggleAttribute('data-save-error',error);
+  if(row.dataset.tabId){
+   let badge=row.querySelector('.document-tab-error');
+   if(error){
+    if(!badge){
+     badge=document.createElement('span');
+     badge.className='document-tab-error';
+     badge.setAttribute('aria-hidden','true');
+     badge.title='Ошибка сохранения';
+     badge.textContent='!';
+     const label=row.querySelector('.document-tab-label');
+     if(label)row.insertBefore(badge,label);
+     else row.appendChild(badge);
+    }
+    row.setAttribute('aria-description','Ошибка сохранения');
+   }else{
+    badge?.remove();
+    row.removeAttribute('aria-description');
+   }
+   continue;
+  }
   const icon=row.querySelector('.document-tab-type,[data-mobile-tab-activate]>span:first-child');
   if(error){
-   icon.dataset.original=icon.textContent;
-   icon.textContent='!';
+   if(icon){icon.dataset.original=icon.textContent;icon.textContent='!';}
    row.setAttribute('aria-description','Ошибка сохранения');
   }else{
-   icon.textContent=icon.dataset.original;
+   if(icon&&icon.dataset.original!==undefined)icon.textContent=icon.dataset.original;
    row.removeAttribute('aria-description');
   }
  }
@@ -1444,7 +1463,7 @@ function saveSoon(){
  if(replacementSealed||!app.doc||app.historyPreviewOriginal)return;
  const doc=app.doc,state=saveState(doc.id);
  state.revision++;
- if(!app.saveTimer||$('#saveStatus')?.textContent!=='Сохраняем…')refreshSaveStatus();
+ if(!app.saveTimer||state.cloud||state.error||!app.db||$('#saveStatus')?.textContent!=='Сохраняем…')refreshSaveStatus();
  clearTimeout(app.saveTimer);
  // The previous edit's debounce may expire while the next gesture has only
  // temporarily changed the model. A cancellation must not persist that pose.
@@ -10065,9 +10084,9 @@ function renderDocumentTabs(){
  const oldScroll=list.scrollLeft,focused=document.activeElement;
  const focusedTab=focused?.closest('#documentTabsScroll [data-tab-id]');
  list.innerHTML=documentTabSession.tabs.map(tab=>{
-  const doc=tab.doc,active=tab.id===documentTabSession.activeId;
+  const doc=tab.doc,active=tab.id===documentTabSession.activeId,error=!!documentSaves.get(tab.id)?.error;
   const project=cloudTab(doc.id)?.project||app.projects.find(p=>p.id===doc.projectId);
-  return `<div class="document-tab ${active?'active':''}" role="tab" aria-selected="${active}" data-tab-id="${html(tab.id)}" data-doc-type="${html(doc.type)}" tabindex="${active?'0':'-1'}" title="${html((project?.name||'Проект')+' · '+doc.title)}"><span class="document-tab-label">${html(doc.title||'Без названия')}</span><span class="document-tab-close" role="button" tabindex="0" aria-label="Закрыть ${html(doc.title||'документ')}" title="Закрыть вкладку">×</span></div>`;
+  return `<div class="document-tab ${active?'active':''}" role="tab" aria-selected="${active}" data-tab-id="${html(tab.id)}" data-doc-type="${html(doc.type)}"${error?' data-save-error aria-description="Ошибка сохранения"':''} tabindex="${active?'0':'-1'}" title="${html((project?.name||'Проект')+' · '+doc.title)}">${error?'<span class="document-tab-error" aria-hidden="true" title="Ошибка сохранения">!</span>':''}<span class="document-tab-label">${html(doc.title||'Без названия')}</span><span class="document-tab-close" role="button" tabindex="0" aria-label="Закрыть ${html(doc.title||'документ')}" title="Закрыть вкладку">×</span></div>`;
  }).join('');
  list.scrollLeft=oldScroll;
  if(focusedTab){

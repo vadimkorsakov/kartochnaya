@@ -1549,7 +1549,7 @@ function refreshLayers(){const box=$('#layers');if(!app.doc)return;
  const countText=String(app.doc.elements.length);
  if($('#layerCount').textContent!==countText)$('#layerCount').textContent=countText;
  const nextKey=layersStructKey();
- if(nextKey&&nextKey===lastLayersStructKey&&box.children.length>0){
+ if(nextKey&&nextKey===lastLayersStructKey&&box.children.length>0&&!box.querySelector('.layer-rename-input')){
   const selIds=new Set(app.selectedIds),selGroups=new Set(app.selectedGroupIds||[]);
   for(const row of box.querySelectorAll('.layer-sort')){
    const isGrp=row.classList.contains('group-row');
@@ -2309,6 +2309,12 @@ function layerInteraction(root){
  // controls interrupt it, even when the same name is clicked again within 540 ms.
  document.addEventListener('pointerdown',ev=>{
   if(!root.contains(ev.target)||!ev.target.closest('[data-rename]'))lastRenameDown=null;
+ },true);
+ document.addEventListener('focusin',ev=>{
+  if(!root.contains(ev.target))lastRenameDown=null;
+ },true);
+ document.addEventListener('keydown',ev=>{
+  if(!ev.target?.closest?.('.layer-rename-input'))lastRenameDown=null;
  },true);
  root.addEventListener('pointerdown',ev=>{if(root.id==='mobileLayerList'&&(mobileLayerMulti||ev.pointerType==='touch'))return;const n=ev.target.closest('[data-rename]');if(!n)return;const id=n.dataset.rename,now=performance.now();if(lastRenameDown?.id===id&&now-lastRenameDown.time<540){ev.preventDefault();ev.stopPropagation();renamingUntil=now+600;renameLayerFromName(n);lastRenameDown=null;return}lastRenameDown={id,time:now}},true);
  root.addEventListener('dblclick',ev=>{const name=ev.target.closest('[data-rename]');if(name){ev.preventDefault();renameLayerFromName(name)}});
@@ -8616,7 +8622,7 @@ document.addEventListener('focusin',ev=>{
  const ctrl=t?.closest?.(SPACE_INTERACTIVE);
  if(ctrl){
   if(ctrl===pointerFocusTarget&&performance.now()-pointerFocusTime<300)pointerFocusedControls.add(ctrl);
-  else if(lastInputWasKeyboard)pointerFocusedControls.delete(ctrl);
+  else pointerFocusedControls.delete(ctrl);
  }
  if(t?.matches?.(EDITABLE_FIELD)){
   const wrap=t.closest?.(EDITABLE_WRAP)||null;
@@ -8633,14 +8639,20 @@ document.addEventListener('focusin',ev=>{
 },true);
 document.addEventListener('focusout',ev=>{
  const t=ev.target;
+ const ctrl=t?.closest?.(SPACE_INTERACTIVE);
+ if(ctrl)pointerFocusedControls.delete(ctrl);
  if(!t?.classList)return;
  t.classList.remove('ds-pointer-focus');
  t.closest?.(EDITABLE_WRAP)?.classList.remove('ds-pointer-focus');
 },true);
 document.addEventListener('keydown',ev=>{
- if(['Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(ev.key)){
+ if(['Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','Enter'].includes(ev.key)){
   lastInputWasKeyboard=true;
   pointerFocusTarget=null;
+  const activeCtrl=document.activeElement?.closest?.(SPACE_INTERACTIVE);
+  const targetCtrl=ev.target?.closest?.(SPACE_INTERACTIVE);
+  if(activeCtrl)pointerFocusedControls.delete(activeCtrl);
+  if(targetCtrl)pointerFocusedControls.delete(targetCtrl);
   if(ev.key==='Tab'){
    pointerFieldTarget=null;pointerFieldWrapper=null;
    clearAllPointerFieldFocus();

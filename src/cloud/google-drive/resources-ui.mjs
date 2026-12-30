@@ -1514,7 +1514,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
       return bar;
     };
 
-    const folderIconSvg = '<svg viewBox="0 0 64 48" aria-hidden="true"><path d="M5 13V9Q5 6 9 6H26L32 12H55Q59 12 59 17V40Q59 44 55 44H9Q5 44 5 40Z"/></svg>';
+    const folderIconSvg = '<svg viewBox="0 0 48 40" aria-hidden="true"><path d="M4 11V8a4 4 0 0 1 4-4h12l4 4.5h16a4 4 0 0 1 4 4V32a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/></svg>';
     for (let fIdx = 0; fIdx < folders.length; fIdx++) {
       const folder = folders[fIdx];
       const descendants = new Set([folder.id]);
@@ -1781,7 +1781,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
     const popObserveQueue = [];
     const frag = document.createDocumentFragment();
     const allowDrag = !isCoarsePointer();
-    const folderIconSvg = '<svg viewBox="0 0 64 48" aria-hidden="true"><path d="M5 13V9Q5 6 9 6H26L32 12H55Q59 12 59 17V40Q59 44 55 44H9Q5 44 5 40Z"/></svg>';
+    const folderIconSvg = '<svg viewBox="0 0 48 40" aria-hidden="true"><path d="M4 11V8a4 4 0 0 1 4-4h12l4 4.5h16a4 4 0 0 1 4 4V32a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/></svg>';
     for (const f of folders) {
       const tile = node('div', null, 'asset-folder asset-pop-folder');
       tile.dataset.dropFolder = f.id;

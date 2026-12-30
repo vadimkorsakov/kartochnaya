@@ -102,7 +102,10 @@ test('duplicate isolated clipped boundary keeps available source and title stays
 test('template added twice through sidebar has fresh IDs on both slides',async({page})=>{
   const card=await open(page,'card');const template=(await records(page,'docs')).find(d=>d.title==='Graph template');
   for(let i=0;i<2;i++){
-    await page.locator('#seriesSidebarAdd').click();await page.locator(`[data-series-template="${template.id}"]`).click();
+    await page.locator('#seriesSidebarAdd').click();
+    await page.locator('[data-series-mode="template"]').click();
+    await page.locator(`[data-series-template="${template.id}"]`).click();
+    await page.locator('#seriesCreateTemplateConfirm').click();
   }
   const doc=await exportedDocument(page);expect(doc.slides).toHaveLength(4);
   graph(doc.slides[2]);graph(doc.slides[3]);disjoint(doc.slides[2],doc.slides[3]);

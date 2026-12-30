@@ -1720,8 +1720,13 @@ function syncInspectorTransformDuringDrag(){
   if(input.value!==value)input.value=value;
  }
 }
+const cardCreationSources=new Set();
 const cardReleaseSection=doc=>doc.type==='template'
- ?propertySection('Выпуск карточки','<button class="btn btn-primary full" data-action="makeCard">'+(cloudTab(doc.id)?'Создать карточку на устройстве':'Создать карточку из шаблона')+'</button>','duplicate'):'';
+ ?propertySection('Выпуск карточки','<button class="btn btn-primary full" data-action="makeCard"'+(cardCreationSources.has(doc.id)?' disabled':'')+'>'+(cloudTab(doc.id)?'Создать карточку на устройстве':'Создать карточку из шаблона')+'</button>','duplicate'):'';
+function refreshCardCreationControls(){
+ const pending=cardCreationSources.has(app.doc?.id);
+ for(const button of $$('#inspector [data-action=makeCard],#seriesSidebarAdd,#mobileSeriesAdd'))button.disabled=pending;
+}
 // Desktop composition only; keep mobile panes and existing property handlers intact.
 const inspectorSymbol=code=>`<span class="ds-symbol" aria-hidden="true">&#x${code};</span>`;
 const inspectorCommand=(action,code,label,extra='')=>`<button type="button" class="ins-command" data-ins-command="${action}" title="${label}" aria-label="${label}" ${extra}>${inspectorSymbol(code)}</button>`;
@@ -6975,25 +6980,39 @@ async function zipOriginal_importJSON(file,projectId){
 async function storeNewDocument(doc){
  try{await ensureProject(doc.projectId)}catch(error){toast(error.message);return false}
  cloudLibraryHost.storage?.created(doc);try{await writeLocalDocument(clone(doc))}catch(error){toast('Документ не сохранён. Проверь доступ к хранилищу.');return false}app.docs.push(clone(doc));app.filter=doc.type;renderLibrary();toast(doc.type==='card'?'Карточка добавлена в список':'Копия добавлена в список');return true}
-async function makeCardFrom(template){const fromEditor=!homeVisible()&&app.doc?.id===template.id;
- if(!await flushSave())return;const source=app.docs.find(d=>d.id===template.id)||template;
- const cloud=cloudTab(source.id);
- if(cloud){
-  try{
-   const target=cloud.projectId,origin=cloudLibraryHost.storage?.context;
-   const packed=await cloud.export(clone(source));
-   const decoded=await readDocumentFile(new Blob([packed.bytes]),nativeLimits(),checkNativeImage);
-   if(app.doc?.id!==source.id||target!==app.currentProjectId||homeVisible())return;
-   decoded.doc=createCardFromTemplate(decoded.doc,target);
-   await importNative(null,target,{decoded,signal:new AbortController().signal,origin});
-  }catch(error){toast('Не удалось создать карточку. '+error.message)}
-  return;
+async function makeCardFrom(template){
+ if(cardCreationSources.has(template.id))return;
+ const fromEditor=!homeVisible()&&app.doc?.id===template.id;
+ if(fromEditor){
+  cardCreationSources.add(template.id);
+  refreshCardCreationControls();
  }
- const doc=createCardFromTemplate(source,source.projectId);
- if(!await storeNewDocument(doc))return;
- // Keep the source template open in its tab; do not unexpectedly navigate away
- // if the user switched documents during the asynchronous save.
- if(fromEditor&&!homeVisible()&&app.doc?.id===template.id)openDocumentTab(doc)}
+ try{
+  if(!await flushSave())return;
+  const source=app.docs.find(d=>d.id===template.id)||template;
+  const cloud=cloudTab(source.id);
+  if(cloud){
+   try{
+    const target=cloud.projectId,origin=cloudLibraryHost.storage?.context;
+    const packed=await cloud.export(clone(source));
+    const decoded=await readDocumentFile(new Blob([packed.bytes]),nativeLimits(),checkNativeImage);
+    if(app.doc?.id!==source.id||target!==app.currentProjectId||homeVisible())return;
+    decoded.doc=createCardFromTemplate(decoded.doc,target);
+    await importNative(null,target,{decoded,signal:new AbortController().signal,origin});
+   }catch(error){toast('Не удалось создать карточку. '+error.message)}
+   return;
+  }
+  const doc=createCardFromTemplate(source,source.projectId);
+  if(!await storeNewDocument(doc))return;
+  // Keep the template tab open and respect any intervening tab switch.
+  if(fromEditor&&!homeVisible()&&app.doc?.id===template.id)openDocumentTab(doc);
+ }finally{
+  if(fromEditor){
+   cardCreationSources.delete(template.id);
+   refreshCardCreationControls();
+  }
+ }
+}
 async function duplicateDoc(source){if(!homeVisible()&&!await flushSave())return;const doc=cloneDocumentGraph(source);doc.projectId=source.projectId;doc.title=source.title+' · копия';if(doc.type==='card')doc.hasCustomName=true;doc.createdAt=doc.updatedAt=Date.now();
  ensureDocumentSlides(doc);applySlideToRoot(doc,0);
  if(!await storeNewDocument(doc))return;if(!homeVisible())toast('Копия создана. Открой её из рабочего пространства.')}
@@ -9571,6 +9590,7 @@ function redrawSeriesWorkspace(){
 }
 function renderSlideStrip(){
  const d=app.doc;
+ refreshCardCreationControls();
  $('#seriesSidebar').classList.toggle('hidden',!d);$('#mobileSeriesToggle').classList.toggle('hidden',!d);
  $('#seriesSidebarList').classList.toggle('hidden',!hasSlides(d));
  let single=$('#seriesSinglePreview');
@@ -9779,7 +9799,8 @@ for(const id of ['seriesCreateDialog','sizeDialog']){
 }
 
 function openSeriesCreator(){
- if(!app.doc||blockMobileRichTextAction())return;
+ // Until the card opens, these controls would edit the originating template.
+ if(!app.doc||cardCreationSources.has(app.doc.id)||blockMobileRichTextAction())return;
  const d=app.doc;
  clearSizeError($('#seriesNewWidth'));clearSizeError($('#seriesNewHeight'));
  $('#seriesNewWidth').value=d.width;$('#seriesNewHeight').value=d.height;
@@ -9801,7 +9822,7 @@ function openSeriesCreator(){
 }
 function closeSeriesCreator(){closeEditorDialog($('#seriesCreateDialog'))}
 function prepareSeriesEdit(){
- if(!app.doc||blockMobileRichTextAction())return false;
+ if(!app.doc||cardCreationSources.has(app.doc.id)||blockMobileRichTextAction())return false;
  if(app.historyPreviewOriginal){toast('Выйди из предпросмотра истории');return false}
  finishSlideEditing();
  return true;

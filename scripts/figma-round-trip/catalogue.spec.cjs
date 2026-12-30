@@ -196,6 +196,76 @@ test('AUTO survives the product import, library reload, and re-export', async ({
   expect(layer.text.runs.some(run => run.size === 32 && run.lineHeight === 'auto')).toBe(true);
 });
 
+test('series creation waits while the template and its new card are saving', async ({ page }) => {
+  await openHome(page);
+  await createDocument(page, 'Шаблон для карточки');
+  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
+  const activeTab = page.locator('#documentTabsScroll [aria-selected=true]');
+  const templateId = await activeTab.getAttribute('data-tab-id');
+
+  await page.evaluate(id => {
+    const put = IDBObjectStore.prototype.put;
+    const paused = new Set();
+    const gate = window.cardSaveGate = { type: null };
+    IDBObjectStore.prototype.put = function (doc, ...args) {
+      const request = put.call(this, doc, ...args);
+      if (this.name !== 'docs' || (doc.id !== id && doc.type !== 'card') || paused.has(doc.type)) return request;
+      paused.add(doc.type);
+      const transaction = this.transaction;
+      const confirmWrite = transaction.oncomplete;
+      // Hold the notification that the write committed until the test releases it.
+      transaction.oncomplete = event => {
+        gate.type = doc.type;
+        gate.release = () => {
+          gate.type = null;
+          confirmWrite.call(transaction, event);
+        };
+      };
+      return request;
+    };
+  }, templateId);
+
+  await insert(page, 'basic2');
+  await page.keyboard.press('Escape');
+  const makeCard = page.locator('#inspector [data-action=makeCard]');
+  const addCanvas = page.locator('#seriesSidebarAdd');
+  await makeCard.click();
+
+  let template;
+  for (const phase of ['template', 'card']) {
+    await expect.poll(() => page.evaluate(() => window.cardSaveGate.type)).toBe(phase);
+    await expect(activeTab).toHaveAttribute('data-tab-id', templateId);
+    await expect(makeCard).toBeDisabled();
+    await expect(addCanvas).toBeDisabled();
+    const box = await addCanvas.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator('#seriesCreateDialog')).toBeHidden();
+    await expect(page.locator('#seriesSidebarCount')).toHaveText('1');
+    if (phase === 'card') template = (await records(page, 'docs')).find(doc => doc.id === templateId);
+    await page.evaluate(() => window.cardSaveGate.release());
+  }
+
+  await expect(activeTab).toHaveAttribute('data-doc-type', 'card');
+  const cardId = await activeTab.getAttribute('data-tab-id');
+  expect(cardId).not.toBe(templateId);
+  await addCanvas.click();
+  await page.locator('#seriesCreateBlank').click();
+  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
+  const docs = await records(page, 'docs');
+  const card = docs.find(doc => doc.id === cardId);
+  expect(card).toMatchObject({ type: 'card', activeSlideIndex: 1 });
+  expect(card.slides).toHaveLength(2);
+  expect(card.slides[0].elements[0].vectorId).toBe('basic2');
+  expect(template.type).toBe('template');
+  expect(template.activeSlideIndex ?? 0).toBe(0);
+  expect(template.slides?.length ?? 1).toBe(1);
+  expect(template.elements[0].vectorId).toBe('basic2');
+  expect(docs.find(doc => doc.id === templateId)).toEqual(template);
+  await page.locator(`#documentTabsScroll [data-tab-id="${templateId}"]`).click();
+  await expect(addCanvas).toBeEnabled();
+  await expect(makeCard).toBeEnabled();
+});
+
 test('active card canvas round-trips a UI-created list, photo and group', async ({ page }, info) => {
   const { decodeExchange } = await import('../../src/exchange/index.mjs');
   await openHome(page);
@@ -205,6 +275,7 @@ test('active card canvas round-trips a UI-created list, photo and group', async 
   await insert(page, 'basic2');
   await page.keyboard.press('Escape');
   await page.locator('#inspector [data-action=makeCard]').click();
+  await expect(page.locator('#documentTabsScroll [aria-selected=true]')).toHaveAttribute('data-doc-type', 'card');
   await page.locator('#seriesSidebarAdd').click();
   await page.locator('#seriesCreateBlank').click();
 

@@ -118,7 +118,7 @@ export function installDriveEditor({manager,host,manage,back,refresh,onTransferC
   footer.append(offline);
   menu.append(head,warning,actionsList,footer);
   function positionCloudActions() {
-    if (menu.hidden || button.hidden) return;
+    if (menu.hidden || button.hidden || typeof window === 'undefined' || typeof button.getBoundingClientRect !== 'function') return;
     const r = button.getBoundingClientRect();
     const mw = menu.offsetWidth || 320;
     const pad = 8;
@@ -129,7 +129,7 @@ export function installDriveEditor({manager,host,manage,back,refresh,onTransferC
     menu.style.top = top + 'px';
     menu.style.maxHeight = Math.max(160, window.innerHeight - top - pad) + 'px';
   }
-  window.addEventListener('resize', () => { if (!menu.hidden) positionCloudActions(); });
+  if (typeof window !== 'undefined') window.addEventListener('resize', () => { if (!menu.hidden) positionCloudActions(); });
   const updateBanner = node('div');
   updateBanner.id = 'cloudUpdateBanner';
   updateBanner.hidden = true;

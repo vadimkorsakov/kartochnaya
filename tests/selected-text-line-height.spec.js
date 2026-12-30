@@ -178,6 +178,12 @@ test('mixed sizes, leading, LF/empty rows: measured DOM baseline and x agree wit
  // Caret keyboard navigation must follow the new row layout through hard/soft wraps.
  await select(page,7);await page.keyboard.press('ArrowDown');expect((await selection(page))[0]).toBeGreaterThan(7);
  await select(page,text.length);await page.keyboard.press('ArrowUp');expect((await selection(page))[0]).toBeLessThan(text.length);
+ // Measure DOM baselines at exact 100% zoom so chrome-height-dependent fractional fit zoom
+ // does not trigger Gecko 1/60px nscoord quantization across a half-pixel baseline boundary.
+ await page.locator('#zoomLabel').click();
+ await page.locator('#zoomInput').fill('100');
+ await page.locator('#zoomInput').press('Enter');
+ await expect(page.locator('#zoomLabel')).toHaveText('100%');
  await select(page,text.length);const dom=await geometry(page);expect(gaps(dom).at(-1)).toBeCloseTo(70,1);safeBounds(dom);
  const decorations=await page.locator(host).evaluate(el=>[...el.querySelectorAll('[data-wysiwyg-row]')].flatMap(row=>{
   const split=s=>s.split(/,(?![^()]*\))/).map(s=>s.trim());if(!row.style.backgroundImage)return [];

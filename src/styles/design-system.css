@@ -352,7 +352,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  #desktopHistorySlot .history-dock{border:0;box-shadow:none;background:transparent;padding:0;gap:2px}
  #desktopHistorySlot .history-dock-button{width:34px;height:34px;border-radius:var(--ds-radius-control);color:var(--d4-ink);background:transparent}
  #desktopHistorySlot .history-dock-button:hover:not(:disabled){background:var(--d4-hover)}
- #desktopHistorySlot .history-popover{position:fixed;right:12px;top:56px;bottom:auto}
+ #desktopHistorySlot .history-popover{position:fixed;bottom:auto;right:auto;z-index:260}
  #desktopToolRail{display:flex;flex-direction:column;background:var(--d4-surface);border-right:1px solid var(--d4-border);min-height:0;z-index:4}
  #desktopToolRail>.desktop-dock{position:static;transform:none;display:flex;flex-direction:column;align-items:center;width:56px;max-height:100%;overflow:auto;gap:6px;padding:12px 8px;border:0;border-radius:0;box-shadow:none;background:transparent}
  #desktopToolRail .dock-tool{width:38px;height:38px;border-radius:12px;color:var(--d4-ink);transition:background-color 120ms ease,color 120ms ease}
@@ -1528,7 +1528,15 @@ body.alt-held :is(button,select,[role=button],[data-line-height-unit],[data-line
   background:var(--d4-surface-2)!important;color:var(--d4-ink-2)!important;
   font-size:11px;font-weight:550;cursor:pointer;transition:background-color 120ms ease,color 120ms ease;
 }
-#inkPopover .ink-profile-btn svg{width:100%;max-width:68px;height:16px}
+#inkPopover .ink-profiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#inkPopover .ink-profile-btn{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  min-height:52px;padding:6px 3px;border:0!important;border-radius:10px!important;
+  background:var(--d4-surface-2)!important;color:var(--d4-ink-2)!important;
+  font-size:10px;font-weight:550;line-height:1.15;text-align:center;cursor:pointer;
+}
+#inkPopover .ink-profile-btn span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#inkPopover .ink-profile-btn svg{width:100%;max-width:56px;height:16px}
 #inkPopover .ink-profile-btn:hover:not(.selected){background:var(--d4-hover)!important;color:var(--d4-ink)!important}
 #inkPopover .ink-profile-btn.selected{background:var(--d4-accent-soft)!important;color:var(--d4-accent-ink)!important;box-shadow:inset 0 0 0 1.5px var(--d4-accent)}
 #inkPopover .ink-help{
@@ -1536,16 +1544,19 @@ body.alt-held :is(button,select,[role=button],[data-line-height-unit],[data-line
   font-size:11px;line-height:1.35;color:var(--d4-ink-2);text-align:center;flex:none;
 }
 #brushContext{
-  width:308px!important;min-width:296px!important;padding:12px 14px!important;
+  width:320px!important;min-width:304px!important;padding:12px 14px!important;
   border-radius:var(--d4-r-xl)!important;display:grid;gap:10px;
 }
 #brushContext.hidden{display:none!important}
 #brushContext>strong{margin:0;font-size:13.5px;font-weight:650;color:var(--d4-ink)}
-#brushContext .brush-quick-profiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-top:2px}
+#brushContext .brush-quick-profiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:2px}
 #brushContext .brush-quick-profile{
-  min-height:44px;padding:5px 2px;border:0!important;border-radius:var(--d4-r-sm)!important;
-  background:var(--d4-surface-2)!important;color:var(--d4-ink-2)!important;font-size:9.5px;font-weight:550;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  min-height:48px;padding:5px 2px;border:0!important;border-radius:10px!important;
+  background:var(--d4-surface-2)!important;color:var(--d4-ink-2)!important;font-size:9.5px;font-weight:550;cursor:pointer;
 }
+#brushContext .brush-quick-profile span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#brushContext .brush-quick-profile svg{width:100%;max-width:50px;height:16px;stroke:currentColor;fill:none;stroke-linecap:round}
 #brushContext .brush-quick-profile.selected{background:var(--d4-accent-soft)!important;color:var(--d4-accent-ink)!important;box-shadow:inset 0 0 0 1.5px var(--d4-accent)}
 
 /* E2: Shapes tray */
@@ -1708,29 +1719,44 @@ body.alt-held :is(button,select,[role=button],[data-line-height-unit],[data-line
 #selectionMenu .selection-magic-section.hidden{display:none!important}
 #selectionMenu .selection-magic-section .ds-num-field{flex:0 0 64px;width:64px}
 #selectionMenu .selection-check{
-  display:flex;align-items:center;gap:8px;margin:0;padding:2px 2px 0;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;padding:2px 2px 0;
   font-size:12px;font-weight:500;color:var(--d4-ink);cursor:pointer;
 }
 #selectionToolbar{
-  display:flex;align-items:center;gap:4px;padding:5px 6px!important;
-  border-radius:var(--d4-r-xl)!important;box-shadow:var(--d4-shadow-pop)!important;
+  display:flex;align-items:center;flex-wrap:nowrap;gap:4px;padding:5px 6px!important;
+  max-width:calc(100% - 16px);box-sizing:border-box;overflow:visible;
+  border-radius:var(--d4-r-pill)!important;box-shadow:var(--d4-shadow-pop)!important;
 }
 #selectionToolbar.hidden{display:none!important}
 #selectionToolbar button{
-  display:inline-flex;align-items:center;gap:5px;height:30px;min-height:30px;padding:0 10px!important;
-  border:0;border-radius:var(--ds-radius-control)!important;background:var(--d4-surface-2)!important;
-  color:var(--d4-ink)!important;font-size:12px;font-weight:550;cursor:pointer;
+  display:inline-flex;align-items:center;gap:4px;height:30px;min-height:30px;padding:0 7px!important;flex:0 0 auto;
+  border:0;border-radius:var(--d4-r-pill)!important;background:var(--d4-surface-2)!important;
+  color:var(--d4-ink)!important;font-size:12px;font-weight:550;cursor:pointer;white-space:nowrap;
 }
+#selectionToolbar .selection-close-btn{
+  width:28px;min-width:28px;padding:0!important;justify-content:center;
+  background:transparent!important;color:var(--d4-ink-2)!important;
+}
+#selectionToolbar .selection-close-btn:hover{background:var(--d4-hover)!important;color:var(--d4-ink)!important}
 #selectionToolbar button .ds-symbol{font-size:16px;color:var(--d4-ink-2)}
 #selectionToolbar button .sel-caret{transform:rotate(90deg);font-size:15px}
 #selectionToolbar button:hover:not(:disabled){background:var(--d4-hover)!important}
 #selectionToolbar button:disabled{opacity:.42;cursor:default}
 #selectionToolbar .magic-tolerance-controls{
-  display:inline-flex;align-items:center;gap:8px;padding:0 6px 0 10px;
-  border-radius:var(--ds-radius-control);background:var(--d4-surface-2);color:var(--d4-ink-2);font-size:11.5px;
+  display:inline-flex;align-items:center;gap:5px;padding:0 3px 0 8px;flex:0 0 auto;min-width:max-content;
+  border-radius:var(--d4-r-pill);background:var(--d4-surface-2);color:var(--d4-ink-2);font-size:11.5px;
 }
-#selectionToolbar .magic-tolerance-controls .ds-slider{width:84px}
-#selectionToolbar .magic-tolerance-controls .ds-num-field{flex:0 0 56px;width:56px;height:28px;background:var(--d4-surface)}
-#selectionToolbar .magic-tolerance-controls .ds-num-field input[type=number]{height:28px!important;min-height:28px;padding:0 6px!important;text-align:center}
-#selectionToolbar .selection-hint{font-size:10.5px;color:var(--d4-ink-2);padding:0 6px 0 4px}
+#selectionToolbar .magic-tol-label{white-space:nowrap;flex:0 0 auto}
+#selectionToolbar .magic-tolerance-controls .ds-slider{width:50px;flex:0 0 50px}
+#selectionToolbar .magic-tolerance-controls .ds-num-field{flex:0 0 44px;width:44px;min-width:44px;height:26px;background:var(--d4-surface);overflow:hidden}
+#selectionToolbar .magic-tolerance-controls .ds-num-field>.k-num-wrap{width:100%!important;min-width:0!important;flex:1 1 auto!important}
+#selectionToolbar .magic-tolerance-controls .ds-num-field input[type=number]{width:100%!important;min-width:0!important;height:26px!important;min-height:26px;padding:0 4px!important;text-align:center}
+#selectionToolbar .magic-tolerance-controls .ds-num-field .k-num-steps{display:none!important}
+#selectionToolbar .selection-hint{display:none!important}
+@media (max-width:1320px){
+  #selectionToolbar{flex-wrap:wrap!important;justify-content:center;row-gap:4px;max-width:calc(100% - 16px)!important;width:max-content}
+  #selectionToolbar .magic-tol-label{display:none}
+  #selectionToolbar .magic-tolerance-controls .ds-slider{width:46px;flex:0 0 46px}
+  #selectionToolbar button{padding:0 7px!important;font-size:11.5px}
+}
 }

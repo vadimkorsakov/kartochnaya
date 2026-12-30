@@ -6934,7 +6934,7 @@ window.addEventListener('drop',event=>{
 function openSeriesExportDialog(context=pngExportContext()){
  if(pngExportBusy){toast('PNG уже подготавливается');return}
  seriesExportContext=context;const d=context.doc;
- $('#seriesExportList').innerHTML=d.slides.map((s,i)=>`<label class="series-export-item"><input type="checkbox" data-series-export="${i}" checked><span>Холст ${i+1}</span><small>${s.width} × ${s.height}</small></label>`).join('');
+ $('#seriesExportList').innerHTML=d.slides.map((s,i)=>`<label class="series-export-item"><input type="checkbox" data-series-export="${i}" checked><span class="series-export-index">${i+1}</span><span class="series-export-name">Холст ${i+1}${i===d.activeSlideIndex?' <em>активный</em>':''}</span><small>${s.width} × ${s.height} px</small></label>`).join('');
  openEditorDialog($('#seriesExportDialog'),closeSeriesExportDialog,'#seriesExportCancel');$('#seriesExportConfirm').disabled=false;
 }
 function closeSeriesExportDialog(release=true){if(release)seriesExportContext?.dispose?.();seriesExportContext=null;closeEditorDialog($('#seriesExportDialog'))}
@@ -6942,6 +6942,7 @@ $('#seriesCheckAll').onclick=()=>$$('[data-series-export]').forEach(cb=>cb.check
 $('#seriesCheckNone').onclick=()=>$$('[data-series-export]').forEach(cb=>cb.checked=false);
 $('#seriesCheckActive').onclick=()=>$$('[data-series-export]').forEach(cb=>{cb.checked=Number(cb.dataset.seriesExport)===seriesExportContext?.doc.activeSlideIndex});
 $('#seriesExportCancel').onclick=closeSeriesExportDialog;
+$('#seriesExportClose')?.addEventListener('click',closeSeriesExportDialog);
 $('#seriesExportDialog').addEventListener('pointerdown',ev=>{if(ev.target.id==='seriesExportDialog')closeSeriesExportDialog()});
 function toPNGBlob(target){return new Promise((resolve,reject)=>target.toBlob(b=>b?resolve(b):reject(new Error('PNG недоступен')),'image/png'))}
 async function preparePNGCanvas(d,fonts){

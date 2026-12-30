@@ -107,7 +107,29 @@ export function installDriveEditor({manager,host,manage,back,refresh,onTransferC
   if (worker) new MutationObserver(() => { offline.textContent = 'Приложение · '+worker.textContent; })
     .observe(worker,{subtree:true,childList:true,characterData:true});
   offline.textContent = worker ? 'Приложение · '+worker.textContent : '';
-  menu.append(title,detail,warning,explanation,save,quickReconnectBtn,resolveBtn,updateBtn,historyBtn,rescue,leave,offline);
+  const head = node('div',undefined,'cloud-actions-head');
+  const actionsList = node('div',undefined,'cloud-actions-list');
+  const footer = node('div',undefined,'cloud-actions-footer');
+  warning.className = 'cloud-actions-warning';
+  detail.className = 'cloud-actions-detail';
+  explanation.className = 'cloud-actions-meta';
+  head.append(title,explanation,detail);
+  actionsList.append(save,quickReconnectBtn,resolveBtn,updateBtn,historyBtn,rescue,leave);
+  footer.append(offline);
+  menu.append(head,warning,actionsList,footer);
+  function positionCloudActions() {
+    if (menu.hidden || button.hidden) return;
+    const r = button.getBoundingClientRect();
+    const mw = menu.offsetWidth || 320;
+    const pad = 8;
+    const right = Math.max(pad, Math.min(window.innerWidth - mw - pad, window.innerWidth - r.right));
+    const top = Math.max(pad, Math.min(window.innerHeight - 120, r.bottom + 8));
+    menu.style.right = right + 'px';
+    menu.style.left = 'auto';
+    menu.style.top = top + 'px';
+    menu.style.maxHeight = Math.max(160, window.innerHeight - top - pad) + 'px';
+  }
+  window.addEventListener('resize', () => { if (!menu.hidden) positionCloudActions(); });
   const updateBanner = node('div');
   updateBanner.id = 'cloudUpdateBanner';
   updateBanner.hidden = true;
@@ -158,6 +180,7 @@ export function installDriveEditor({manager,host,manage,back,refresh,onTransferC
   function show(value) {
     menu.hidden = !value;
     button.setAttribute('aria-expanded',String(value));
+    if (value) positionCloudActions();
   }
   button.onclick = () => {
     show(menu.hidden);

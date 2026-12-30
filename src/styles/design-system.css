@@ -1282,7 +1282,10 @@ input[type=number].scrubbing{cursor:ew-resize!important}
     box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--d4-ink) 24%,transparent);
   }
   #underlinePanel .underline-color>b{flex:1;text-align:left;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #underlinePanel .underline-color-caret{color:var(--d4-ink-2);font-size:18px;flex:none}
+  #underlinePanel .underline-color-caret{
+    color:var(--d4-ink-2);font-size:18px;flex:none;
+    width:auto!important;height:auto!important;border:0!important;border-radius:0!important;background:none!important;
+  }
   #underlinePanel .underline-footer{padding-top:6px;border-top:1px solid var(--d4-border)}
   #underlinePanel .underline-toggle-btn{
     width:100%;height:34px;min-height:34px;border:0;border-radius:var(--ds-radius-control);
@@ -1393,20 +1396,20 @@ input[type=number].scrubbing{cursor:ew-resize!important}
 /* E1: Brush popover & quick context */
 #inkPopover{
   width:296px!important;padding:0!important;border-radius:var(--d4-r-xl)!important;
-  overflow:hidden;display:flex;flex-direction:column;max-height:min(78dvh,640px)!important;
+  overflow:hidden;display:flex;flex-direction:column;max-height:min(88dvh,740px)!important;
 }
 #inkPopover.hidden{display:none!important}
 #inkPopover header{
   display:flex;align-items:center;justify-content:space-between;gap:8px;
-  margin:0!important;padding:12px 14px!important;border-bottom:1px solid var(--d4-border);flex:none;
+  margin:0!important;padding:11px 14px!important;border-bottom:1px solid var(--d4-border);flex:none;
 }
 #inkPopover header strong{font-size:14.5px;font-weight:650;color:var(--d4-ink)}
 #inkPopover .ink-body{
-  display:grid;gap:12px;padding:12px 14px;overflow-y:auto;min-height:0;scrollbar-width:thin;
+  display:grid;gap:10px;padding:10px 14px;overflow-y:auto;min-height:0;scrollbar-width:thin;
 }
-#inkPopover .ink-paint-settings{display:grid;gap:12px}
-#inkPopover .ink-section{display:grid;gap:8px;min-width:0}
-#inkPopover .ink-section+.ink-section{padding-top:10px;border-top:1px solid var(--d4-border)}
+#inkPopover .ink-paint-settings{display:grid;gap:10px}
+#inkPopover .ink-section{display:grid;gap:7px;min-width:0}
+#inkPopover .ink-section+.ink-section{padding-top:9px;border-top:1px solid var(--d4-border)}
 #inkPopover .ink-color-trigger{
   display:flex;align-items:center;gap:10px;width:100%;height:36px;padding:0 10px;
   border:0!important;border-radius:var(--ds-radius-control)!important;
@@ -1430,8 +1433,8 @@ input[type=number].scrubbing{cursor:ew-resize!important}
 #inkPopover .ink-mask-dot.white{background:#fff;box-shadow:inset 0 0 0 1px rgba(0,0,0,.28)}
 #inkPopover .ink-profiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0}
 #inkPopover .ink-profile-btn{
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
-  min-height:48px;padding:6px 6px 5px;border:0!important;border-radius:var(--ds-radius-control)!important;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  min-height:42px;padding:5px 6px 4px;border:0!important;border-radius:var(--ds-radius-control)!important;
   background:var(--d4-surface-2)!important;color:var(--d4-ink-2)!important;
   font-size:11px;font-weight:550;cursor:pointer;transition:background-color 120ms ease,color 120ms ease;
 }

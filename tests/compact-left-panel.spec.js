@@ -216,13 +216,16 @@ test('canvas management, save/reopen, and W5 template series work in the new gri
   const list = page.locator('#seriesSidebarList');
   await list.locator('[data-side-slide="0"]').click();
   await expect(list.locator('.series-sidebar-row').nth(0)).toHaveClass(/active/);
-  await list.locator('[data-slide-actions="0"]').selectOption('duplicate');
+  await list.locator('[data-slide-actions="0"]').click();
+  await page.locator('#artboardContextMenu [data-artboard-action="duplicate"]').click();
   await expect(list.locator('.series-sidebar-row')).toHaveCount(3);
-  await list.locator('[data-slide-actions="2"]').selectOption('earlier');
+  await list.locator('[data-slide-actions="2"]').click();
+  await page.locator('#artboardContextMenu [data-artboard-action="earlier"]').click();
   await expect(list.locator('.series-slide-size')).toHaveText(['320×240', '400×300', '320×240']);
 
   page.once('dialog', dialog => dialog.accept());
-  await list.locator('[data-slide-actions="2"]').selectOption('delete');
+  await list.locator('[data-slide-actions="2"]').click();
+  await page.locator('#artboardContextMenu [data-artboard-action="delete"]').click();
   await expect(list.locator('.series-sidebar-row')).toHaveCount(2);
 
   const doc = await exportedDocument(page);
@@ -232,7 +235,7 @@ test('canvas management, save/reopen, and W5 template series work in the new gri
   await expect(list.locator('.series-slide-num')).toHaveText(['1', '2']);
 
   await page.locator('#inspector [data-action=makeCard]').click();
-  await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-type')).toHaveText('▣');
+  await expect(page.locator('#documentTabsScroll .document-tab.active')).toHaveAttribute('data-doc-type', 'card');
   await expect(list.locator('.series-sidebar-row')).toHaveCount(2);
   await expect(list.locator('.series-slide-size')).toHaveText(['320×240', '400×300']);
 });

@@ -9,8 +9,6 @@ for(const [ref,url,live] of [['pr144','/?experimentalJustifyWysiwyg=1',true],['p
  test.setTimeout(120000);await instrumentPage(page,ref);
  await seed(page,{text,w:600,h:1100,fontSize:20,textAlign:'justify',strokeWidth:1,textRuns:[{start:0,end:7,style:{textColor:'#b02030'}},{start:50,end:90,style:{fontWeight:'700'}},{start:140,end:170,style:{fontSize:22}}]},url,{width:640,height:1200});
  await edit(page,live);await zoom(page,80);
- // The fixed historical builds expose these controls directly.
- if(ref==='current')await openAdvancedTypography(page);
  if(live)await select(page,7,0);else await page.locator('#inlineText').evaluate(e=>e.setSelectionRange(0,7,'backward'));
  await page.locator('#inspector [data-fill-open=fill]').click();
  await page.evaluate(()=>{
@@ -38,7 +36,12 @@ for(const [ref,url,live] of [['pr144','/?experimentalJustifyWysiwyg=1',true],['p
  // Also profile a trusted high-frequency pointer gesture in the actual palette.
  const square=await page.locator('#cpSquare').boundingBox();await page.mouse.move(square.x+10,square.y+10);await page.mouse.down();await page.mouse.move(square.x+square.width-10,square.y+square.height-10,{steps:12});await page.mouse.up();
  await page.locator('#fillPopover [data-fill-close]').click();
- for(const key of ['underline','strikethrough'])await page.locator(`#inspector [data-text-decoration=${key}]`).click();
+ // The fixed historical builds expose these controls directly.
+ if(ref==='current')await openAdvancedTypography(page);
+ for(const key of ['underline','strikethrough']){
+  await page.locator(`#inspector [data-text-decoration=${key}]`).click();
+  if(key==='underline'&&await page.locator('#underlinePanel').isVisible())await openAdvancedTypography(page);
+ }
  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  const raw=await page.evaluate(()=>{window.__enabled=false;return {metrics:window.__metrics,events:window.__events,frames:window.__frames,longTasks:window.__longTasks,longTaskSupported:PerformanceObserver.supportedEntryTypes.includes('longtask')}});
  const result={ref,url,browserName,textLength:text.length,metrics:Object.fromEntries(Object.entries(raw.metrics).map(([k,v])=>[k,stats(v)])),events:stats(raw.events.map(e=>e.ms)),inputs:stats(raw.events.filter(e=>e.type==='input').map(e=>e.ms)),pointer:stats(raw.events.filter(e=>e.type.startsWith('pointer')).map(e=>e.ms)),nextAnimationFrame:stats(raw.frames),longTasks:raw.longTasks,longTaskSupported:raw.longTaskSupported,handlersOver50ms:raw.events.filter(e=>e.ms>=50).length,notes:'Inclusive timings; nested costs overlap. Next rAF is a frame opportunity, not a physical display timestamp. Firefox longtask API may be unavailable. Text=0 keeps legacy range-formatting refusal semantics.'};

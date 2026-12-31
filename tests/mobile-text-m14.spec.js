@@ -585,7 +585,7 @@ for(const viewport of [{width:360,height:640},{width:390,height:844}]) test.desc
       await openAdvancedTypography(desktopPage);
       await desktopPage.locator('[data-list-settings]').click();
       await expect(desktopPage.locator('#listStylePanel [data-list-library] [data-list-marker]')).toHaveText([joiner,'<']);
-      await desktopPage.locator('#listStylePanel [data-list-close]').click();
+      await desktopPage.locator('#desktopPropertySurface [data-property-back]').click();
       await desktopPage.locator('#documentTabsHome').click();
       await desktopPage.locator('[data-home-nav=data]').click();
       await desktopPage.locator('#zipStorage').click();

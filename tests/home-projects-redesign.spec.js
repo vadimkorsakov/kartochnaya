@@ -93,7 +93,7 @@ test('floating + creates a blank card in Cards, and stays hidden in Resources',a
  await expect(page.locator('#confirmNewDoc')).toHaveText('Создать карточку');
  await page.locator('#newDocTitle').fill('Проверочная карточка');
  await page.locator('#confirmNewDoc').click();
- await expect(page.locator('#documentTabsScroll .document-tab.active .document-tab-type')).toHaveText('▣');
+ await expect(page.locator('#documentTabsScroll .document-tab.active')).toHaveAttribute('data-doc-type','card');
  await expect.poll(async()=>{
   return (await records(page,'docs')).find(d=>d.title==='Проверочная карточка')?.type;
  }).toBe('card');

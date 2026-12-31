@@ -52,10 +52,11 @@ test.beforeAll(async () => {
         : path.join(directory, relative || 'index.html');
       const data = await readFile(file);
       const mime = { '.html':'text/html', '.js':'text/javascript', '.webmanifest':'application/manifest+json', '.png':'image/png', '.svg':'image/svg+xml' };
-      res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream' });
+      res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Content-Length': data.length });
       res.end(data);
     } catch { res.writeHead(404).end(); }
   });
+  server.keepAliveTimeout = 30000;
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   origin = `http://127.0.0.1:${server.address().port}`;
 });
@@ -78,7 +79,10 @@ for (const prefix of ['/', '/nested/editor/']) {
       const response = await request.get(origin + prefix + name.split('/').map(encodeURIComponent).join('/'));
       expect(response.status()).toBe(200);
       if (name === 'index.html') {
-        expect(await response.body()).toEqual(await readFile(path.join(__dirname, '../dist/kartochnaya.html')));
+        const actual = await response.body();
+        const expected = await readFile(path.join(__dirname, '../dist/kartochnaya.html'));
+        expect(actual.length).toBe(expected.length);
+        expect(actual.equals(expected), 'index.html matches dist/kartochnaya.html').toBe(true);
       } else {
         expect(createHash('sha256').update(await response.body()).digest('hex')).toBe(expected.sha256);
       }

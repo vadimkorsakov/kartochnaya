@@ -601,10 +601,18 @@ export function mergeShapeCatalogs(existingRecord, archiveSections, documents = 
   const usedIds = new Set();
   const byId = new Map();
   const byNameAndSig = new Map();
+  const sectionById = new Map();
   const sectionByName = new Map();
+  const legacySectionByName = new Map();
 
   for (const group of baseSections) {
-    sectionByName.set(group.name.trim().toLowerCase(), group);
+    const groupKey = group.name.trim().toLowerCase();
+    if (group.id) {
+      if (!sectionById.has(group.id)) sectionById.set(group.id, group);
+    } else if (!legacySectionByName.has(groupKey)) {
+      legacySectionByName.set(groupKey, group);
+    }
+    if (!sectionByName.has(groupKey)) sectionByName.set(groupKey, group);
     for (const shape of group.shapes) {
       usedIds.add(shape.id);
       byId.set(shape.id, shape);
@@ -631,20 +639,40 @@ export function mergeShapeCatalogs(existingRecord, archiveSections, documents = 
     return candidate.slice(0, 100);
   };
 
-  let addedCount = 0, remappedCount = 0, skippedDuplicate = 0, skippedLimit = 0;
+  let addedCount = 0, remappedCount = 0, skippedDuplicate = 0, skippedLimit = 0, metaChanged = false;
 
   for (const group of validatedArchive) {
     const groupKey = group.name.trim().toLowerCase();
-    let targetGroup = sectionByName.get(groupKey);
+    let targetGroup = null;
+    if (group.id && sectionById.has(group.id)) {
+      targetGroup = sectionById.get(group.id);
+    } else if (!group.id) {
+      targetGroup = sectionByName.get(groupKey) || null;
+    } else {
+      const legacyMatch = legacySectionByName.get(groupKey) || null;
+      if (legacyMatch) {
+        legacyMatch.id = group.id;
+        legacySectionByName.delete(groupKey);
+        sectionById.set(group.id, legacyMatch);
+        targetGroup = legacyMatch;
+        metaChanged = true;
+      }
+    }
     if (!targetGroup) {
-      if (!group.shapes.length) continue;
+      if (!group.shapes.length && !group.id) continue;
       if (baseSections.length >= 300) {
         skippedLimit += group.shapes.length;
         continue;
       }
       targetGroup = { name: group.name, shapes: [] };
+      if (group.id) {
+        targetGroup.id = group.id;
+        sectionById.set(group.id, targetGroup);
+      }
+      if (group.collapsed === true) targetGroup.collapsed = true;
       baseSections.push(targetGroup);
-      sectionByName.set(groupKey, targetGroup);
+      if (!sectionByName.has(groupKey)) sectionByName.set(groupKey, targetGroup);
+      if (!group.shapes.length) addedCount++;
     }
 
     for (const shape of group.shapes) {
@@ -694,7 +722,8 @@ export function mergeShapeCatalogs(existingRecord, archiveSections, documents = 
     warnings.push(`Превышен лимит каталога фигур: пропущено ${skippedLimit}.`);
   }
 
-  const validatedMerged = addedCount > 0 ? validateShapeCatalog(baseSections) : baseSections;
+  const changed = addedCount > 0 || metaChanged;
+  const validatedMerged = changed ? validateShapeCatalog(baseSections) : baseSections;
   remapDocumentVectorIds(documents, idRemap);
 
   return {
@@ -703,7 +732,7 @@ export function mergeShapeCatalogs(existingRecord, archiveSections, documents = 
     remappedCount,
     skippedDuplicate,
     skippedLimit,
-    changed: addedCount > 0,
+    changed,
     skippedInvalidLocal: false,
     idRemap,
     warnings,

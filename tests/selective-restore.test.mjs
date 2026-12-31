@@ -565,3 +565,48 @@ test('estimateJsonBytes matches serialized JSON UTF-8 size closely without JSON.
   const estimated = estimateJsonBytes(sample);
   assert.ok(Math.abs(actual - estimated) / actual < 0.05, `actual=${actual}, estimated=${estimated}`);
 });
+
+test('mergeShapeCatalogs preserves empty group with explicit id, collapsed state, and group order into clean catalog', () => {
+  const archiveSections = [
+    { id: 'grp-custom-empty', name: 'Пустая группа', shapes: [], collapsed: true },
+    { id: 'grp-icons', name: 'Значки', shapes: [{ id: 's-1', name: 'Ромб', d: 'M 50 10 L 90 50 L 50 90 L 10 50 Z' }], collapsed: true },
+    ...structuredClone(BUILTIN_SHAPE_SECTIONS),
+  ];
+  const merged = mergeShapeCatalogs(null, archiveSections, []);
+  const emptyGroup = merged.sections.find(g => g.id === 'grp-custom-empty');
+  assert.ok(emptyGroup, 'empty group with explicit id must be preserved');
+  assert.equal(emptyGroup.name, 'Пустая группа');
+  assert.equal(emptyGroup.collapsed, true);
+  assert.deepEqual(emptyGroup.shapes, []);
+  const iconsGroup = merged.sections.find(g => g.id === 'grp-icons');
+  assert.ok(iconsGroup);
+  assert.equal(iconsGroup.collapsed, true);
+  assert.ok(merged.sections.indexOf(emptyGroup) < merged.sections.indexOf(iconsGroup));
+  assert.equal(merged.changed, true);
+});
+
+test('mergeShapeCatalogs keeps distinct same-name groups by id, matches renamed groups by id, and is idempotent', () => {
+  const existing = {
+    key: 'shapes-v1',
+    sections: [
+      { id: 'grp-1', name: 'Иконки (переименовано)', shapes: [{ id: 's-1', name: 'Треугольник', d: 'M 0 0 L 10 0 L 5 10 Z' }] },
+      { id: 'grp-a', name: 'Избранное', shapes: [], collapsed: true },
+    ],
+  };
+  const archive = [
+    { id: 'grp-1', name: 'Иконки', shapes: [{ id: 's-2', name: 'Квадрат', d: 'M 0 0 H 10 V 10 H 0 Z' }] },
+    { id: 'grp-b', name: 'Избранное', shapes: [] },
+  ];
+  const merged = mergeShapeCatalogs(existing, archive, []);
+  assert.equal(merged.sections.length, 3, 'renamed grp-1 must NOT duplicate; distinct grp-b with same name MUST be preserved');
+  assert.equal(merged.sections[0].name, 'Иконки (переименовано)');
+  assert.deepEqual(merged.sections[0].shapes.map(s => s.id), ['s-1', 's-2']);
+  assert.equal(merged.sections[1].id, 'grp-a');
+  assert.equal(merged.sections[1].collapsed, true);
+  assert.equal(merged.sections[2].id, 'grp-b');
+  assert.equal(merged.sections[2].name, 'Избранное');
+
+  const second = mergeShapeCatalogs({ key: 'shapes-v1', sections: merged.sections }, archive, []);
+  assert.equal(second.changed, false);
+  assert.equal(second.sections.length, 3);
+});

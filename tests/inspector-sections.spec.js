@@ -14,7 +14,8 @@ test('desktop sections toggle independently with click, Enter and Space', async 
   await expect(fill).toHaveAttribute('aria-expanded', 'false');
   await expect(body(page, 'Заливка')).toBeHidden();
   expect(await body(page, 'Заливка').locator('input,select,button').count()).toBe(fields);
-  await expect(body(page, 'Внешний вид')).toBeVisible();
+  await expect(body(page, 'Положение')).toBeVisible();
+  await expect(header(page, 'Внешний вид')).toHaveCount(0);
   await fill.press('Enter');
   await expect(body(page, 'Заливка')).toBeVisible();
   await fill.press('Space');
@@ -45,8 +46,8 @@ test('toggles preserve document and Undo; reopened fields work with broken stora
   const before = await exportedDocument(page);
   const history = await page.locator('#historyEntries').innerHTML();
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('Unavailable', 'QuotaExceededError'); }; });
-  await header(page, 'Внешний вид').click();
-  await header(page, 'Внешний вид').press('Enter');
+  await header(page, 'Положение').click();
+  await header(page, 'Положение').press('Enter');
   expect(await exportedDocument(page)).toEqual(before);
   expect(await page.locator('#historyEntries').innerHTML()).toBe(history);
   await page.locator('#inspector [data-key="opacity"]').fill('42');

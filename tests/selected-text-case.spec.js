@@ -113,7 +113,7 @@ test('five buttons, mixed native backward range, explicit original, history and 
  expect(await offsets(page)).toEqual([2,1]);
  expect((await model(page)).textRuns).toEqual([{start:1,end:2,style:{textCase:'original'}}]);
  await press(page,'Control+Home','Shift+ArrowRight','Shift+ArrowRight');
- await expect(page.locator('[data-text-case-mixed]')).toHaveText('Mixed');
+ await expect(page.locator('[data-text-case-mixed]')).toHaveText('Разные');
  for(const mode of ['original','upper','lower','title','sentence'])await expect(button(page,mode)).toHaveAttribute('aria-pressed','false');
  await button(page,'lower').click();
  expect(await offsets(page)).toEqual([0,2]);
@@ -126,7 +126,7 @@ test('five buttons, mixed native backward range, explicit original, history and 
  expect(await model(page)).toEqual(saved);
  await press(page,'Control+Home');
  await choose(page,'original',text);
- await press(page,'Escape');await expect(host(page)).toBeHidden();expect(await model(page)).toEqual(saved);
+ await press(page,'Escape','Escape');await expect(host(page)).toBeHidden();expect(await model(page)).toEqual(saved);
 });
 
 test('native clicks and backward drag snap expansion; arrows, delete, clipboard and typing use source',async({page},info)=>{
@@ -283,10 +283,12 @@ test('whole-layer case auto-fits and rejects unconfirmed DOM and composition',as
 for(const patch of [{locked:true},{textMode:'vertical'},{rotation:12}])test(`case command is disabled and leaves the layer intact for ${Object.keys(patch)[0]}`,async({page})=>{
  await seed(page,{...patch,textCase:'lower',textRuns:[{start:4,end:5,style:{textCase:'original'}}]});
  await page.locator('#layers .layer-name').filter({hasText:'Case sample'}).click();
- await openAdvancedTypography(page);
  const before=await model(page);
- await expect(button(page,'upper')).toBeDisabled();
- await button(page,'upper').dispatchEvent('click');
+ const command=patch.locked?page.locator('[data-ins-command=typography]'):button(page,'upper');
+ if(!patch.locked)await openAdvancedTypography(page);
+ await expect(command).toBeDisabled();
+ await command.dispatchEvent('click');
+ if(patch.locked)await expect(page.locator('#desktopPropertySurface')).toBeHidden();
  expect(await model(page)).toEqual(before);
 });
 

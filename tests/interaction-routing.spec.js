@@ -64,6 +64,31 @@ test('New document traps focus and returns it on Escape',async({page})=>{
  await expect(page.locator('#createTemplateBtn')).toBeFocused();
 });
 
+test('Space pans after inspector interaction without editing the layer',async({page})=>{
+ await setup(page);
+ const stage=page.locator('#stageScroller');
+ const before=await exportedDocument(page), entries=await history(page);
+ await page.locator('#inspector .ins-object-title').click({position:{x:4,y:10}});
+ await expect(page.locator('#inspector')).toBeFocused();
+ await page.keyboard.down('Space');
+ await expect(stage).toHaveClass(/hand-mode/);
+ const point=await page.locator('#canvas').boundingBox();
+ const left=await stage.evaluate(el=>el.scrollLeft);
+ await page.mouse.move(point.x+point.width/2,point.y+point.height/2);
+ await page.mouse.down();
+ await page.mouse.move(point.x+point.width/2-40,point.y+point.height/2);
+ await page.mouse.up();
+ expect(await stage.evaluate(el=>el.scrollLeft)).toBeGreaterThan(left);
+ await page.keyboard.up('Space');
+ await expect(stage).not.toHaveClass(/hand-mode/);
+ await page.keyboard.down('Space');
+ await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+ await expect(stage).not.toHaveClass(/hand-mode/);
+ await page.keyboard.up('Space');
+ expect(await exportedDocument(page)).toEqual(before);
+ expect(await history(page)).toEqual(entries);
+});
+
 test('Space activates Home, but holds temporary hand over canvas',async({page})=>{
  await setup(page);
  await page.keyboard.down('Space');

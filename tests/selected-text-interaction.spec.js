@@ -10,7 +10,7 @@ for(const tool of ['font','color'])test(`real desktop word selection through ${t
    await expect(page.locator(editor)).toBeFocused();expect(await range(page)).toEqual([0,6]);
    // Compare the native highlight before/after opening the menu, no PNG baseline.
    expect(await page.locator(editor).screenshot()).toEqual(selectionImage);
-   const search=page.locator('#inspector [data-font-search]');await search.click();
+   const search=page.locator('#inspector [data-ui-font-search]');await search.click();
    await search.press('Control+a');await search.pressSequentially('Georgia');
    await page.locator('#inspector [data-font-option="Georgia"]').click();
   }else{

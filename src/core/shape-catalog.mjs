@@ -12,6 +12,10 @@ export function validateShapeCatalog(input){
     const pd=String(part.d||'');if(!pd||pd.length>160000||!/^[\s\d.eE+\-,MmZzLlHhVvCcSsQqTtAa]+$/.test(pd))throw Error('Неверный SVG path');
     const m=Array.isArray(part.matrix)?part.matrix.map(Number):[1,0,0,1,0,0];if(m.length!==6||m.some(v=>!Number.isFinite(v)||Math.abs(v)>1e7))throw Error('Неверное SVG преобразование');return {d:pd,matrix:m};
    });return out;
-  });groups.add(name);return {name,shapes};
+  });groups.add(name);
+  const group={name,shapes};
+  if(g.id!=null&&String(g.id).trim())group.id=String(g.id).trim().slice(0,100);
+  if(g.collapsed===true)group.collapsed=true;
+  return group;
  });
 }

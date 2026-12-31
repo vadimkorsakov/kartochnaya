@@ -219,28 +219,43 @@ async function checkCompactExport(page, mobile) {
     await expect(actions.nth(i).locator('.ds-symbol[aria-hidden=true]')).toBeVisible();
   }
   await expect(block.locator('.document-export-actions')).not.toContainText(/активный холст|документ со всеми|резервная копия/i);
-  const boxes = await actions.evaluateAll(buttons => buttons.map(button => {
+  const boxes = await actions.evaluateAll((buttons, isMobile) => buttons.map(button => {
     const rect = button.getBoundingClientRect();
     const range = document.createRange();
     range.selectNodeContents(button.lastChild);
     const label = range.getBoundingClientRect(), icon = button.querySelector('.ds-symbol').getBoundingClientRect();
     const parent = button.parentElement.getBoundingClientRect();
-    return {width:rect.width,height:rect.height,y:rect.y,icon:icon.width,
-      fits:label.left>=rect.left && label.right<=rect.right && label.top>=icon.bottom &&
-        label.bottom<=rect.bottom && rect.left>=parent.left && rect.right<=parent.right+.1};
-  }));
+    const fits = isMobile
+      ? label.left>=rect.left && label.right<=rect.right && label.top>=icon.bottom &&
+          label.bottom<=rect.bottom && rect.left>=parent.left && rect.right<=parent.right+.1
+      : label.left>=icon.right-.5 && label.right<=rect.right+.1 && icon.left>=rect.left &&
+          label.top>=rect.top && label.bottom<=rect.bottom && rect.left>=parent.left && rect.right<=parent.right+.1;
+    return {width:rect.width,height:rect.height,y:rect.y,x:rect.x,icon:icon.width,fits};
+  }), mobile);
+  if (!mobile) {
+    for (const b of boxes) {
+      expect(b.fits).toBe(true);
+      expect(Math.abs(b.width-boxes[0].width)).toBeLessThan(.5);
+      expect(Math.abs(b.height-boxes[0].height)).toBeLessThan(.5);
+      expect(b.height).toBeGreaterThanOrEqual(36);
+      expect(b.icon).toBe(18);
+    }
+    // 2x2 pill grid on desktop
+    expect(Math.abs(boxes[0].y-boxes[1].y)).toBeLessThan(.5);
+    expect(Math.abs(boxes[2].y-boxes[3].y)).toBeLessThan(.5);
+    expect(boxes[2].y).toBeGreaterThan(boxes[0].y);
+    expect(Math.abs(boxes[0].x-boxes[2].x)).toBeLessThan(.5);
+    expect(Math.abs(boxes[1].x-boxes[3].x)).toBeLessThan(.5);
+    expect((await block.boundingBox()).height).toBeLessThanOrEqual(260);
+    await expect(actions.first()).toBeFocused();
+    return;
+  }
   for (const b of boxes) {
     expect(b.fits).toBe(true);
     expect(b.y).toBe(boxes[0].y);
     expect(Math.abs(b.width-boxes[0].width)).toBeLessThan(.1);
     expect(b.height).toBe(46);
     expect(b.icon).toBe(18);
-  }
-  if (!mobile) {
-    // Two rows of format actions plus the heading with the active canvas context.
-    expect((await block.boundingBox()).height).toBeLessThanOrEqual(160);
-    await expect(actions.first()).toBeFocused();
-    return;
   }
   expect((await block.boundingBox()).height).toBeLessThanOrEqual(112);
   await block.locator('summary').click();

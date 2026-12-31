@@ -348,6 +348,7 @@ export function createWysiwygSession({host, element, history, onChange, onFallba
   const preserveSize=['textAlign','verticalAlign','typography'].includes(key);
   if(!range){
    if(['underline','strikethrough'].includes(key))next=applyTextStyle(next,0,next.text.length,{[key]:null});
+   if(key==='italic')next=applyTextStyle(next,0,next.text.length,{fontStyle:null,italic:null});
    if(!preserveSize)retainRichTextSizeBase(next);Object.assign(next,patch);
   }
   if(key==='fontSize')next.autoFontSize=false;

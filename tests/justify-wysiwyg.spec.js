@@ -17,8 +17,9 @@ async function seed(page,patch={},url='/',docPatch={}){
  await expect(page.locator('#zoomLabel')).toHaveText('100%');return stored.elements[0];
 }
 async function edit(page,live=true){
- await page.locator('#layers [data-layer="title"] .layer-name').click();await openAdvancedTypography(page);const p=await canvasPoint(page,55,57);await page.mouse.dblclick(p.x,p.y);
+ await page.locator('#layers [data-layer="title"] .layer-name').click();const p=await canvasPoint(page,55,57);await page.mouse.dblclick(p.x,p.y);
  await expect(page.locator(live?surface:'#inlineText')).toBeFocused();await expect(page.locator(live?'#inlineText':surface)).toBeHidden();
+ await openAdvancedTypography(page);await page.locator(live?surface:'#inlineText').focus();
 }
 async function model(page){return page.evaluate(async()=>{
  const click=HTMLAnchorElement.prototype.click;let url;
@@ -109,6 +110,7 @@ test('real word formatting, inspector focus, reprojection, history and saved doc
  expect((await model(page)).textRuns).toEqual([{start:0,end:6,style:{textColor:'#ff0000'}}]);
  expect(await page.locator(surface).evaluate(h=>getComputedStyle(h.querySelector('[data-wysiwyg-fragment]')).color)).toBe('rgb(255, 0, 0)');
  await page.locator('#fillPopover [data-fill-close]').click();
+ await openAdvancedTypography(page);await page.locator(surface).focus();
  await page.locator('#inspector [data-text-decoration=underline]').click();
  const formatted=await model(page);expect(formatted.textRuns).toEqual([{start:0,end:6,style:{textColor:'#ff0000',underline:true}}]);expect(formatted.textColor).toBe('#111111');expect(formatted.underline).toBeFalsy();
  expect(await page.locator(surface+' [data-wysiwyg-row]').first().evaluate(e=>e.style.backgroundImage)).toContain('linear-gradient');
@@ -129,6 +131,7 @@ for(const url of [optOut,'/?experimentalTextWysiwyg=0','/?experimentalJustifyWys
  await page.locator('#inspector [data-fill-open=fill]').click();await page.locator('#fillPopover [data-fill-palette="#ff0000"]').click();expect(await model(page)).toEqual(before);
  await page.locator('#fillPopover [data-fill-close]').click();
  for(const kind of ['fill','stroke'])for(const action of ['HEX','RGB','hue','alpha input','preset']){await paletteAction(page,kind,action);expect(await model(page)).toEqual(before)}
+ await openAdvancedTypography(page);
  await page.locator('#inlineText').focus();await page.locator('#inlineText').evaluate(e=>e.setSelectionRange(0,0));
  await page.locator('#inspector [data-text-decoration=underline]').click();expect((await model(page)).underline).toBe(true);
 });
@@ -237,7 +240,8 @@ test('justify button keyboard activation and explicit opt-out session fallback',
 test('typography multi-select alignment changes no frame coordinates',async({page})=>{
  await seed(page,{text:'AVATAR   To WA',w:170});
  await page.locator('#layers [data-layer=title] .layer-name').click();
- await page.locator('#inspector [data-action=duplicate]').click();
+ await page.locator('#layers [data-layer=title] [data-layer-menu]').click();
+ await page.locator('#contextMenu [data-menu=duplicate]').click();
  await page.locator('#layers [data-layer=title] .layer-name').click({modifiers:['Control']});
  await openAdvancedTypography(page);
  await expect(page.locator('#inspector .ins-object-title')).toContainText('2 слоя');
@@ -259,10 +263,13 @@ test('alignment invalidates held post-click work from a session opened left',asy
 async function rangeOperation(page,key,value){
  if(key==='fontFamily'){
   await page.locator('#inspector [data-font-open]').click();await page.locator(`#inspector [data-font-option="${value}"]`).click();
- }else if(key==='fontVariant'||key==='strokeStyle'){
+ }else if(key==='fontVariant'){
   await page.locator(`#inspector [data-key=${key}]`).selectOption(value);
+ }else if(key==='strokeStyle'){
+  await page.locator(`#inspector [data-stroke-style-option="${value}"]`).first().click();
  }else if(['underline','strikethrough'].includes(key)){
   await page.locator(`#inspector [data-text-decoration=${key}]`).click();
+  if(key==='underline'&&await page.locator('#underlinePanel').isVisible())await openAdvancedTypography(page);
  }else if(['textColor','stroke','fillOpacity','strokeOpacity'].includes(key)){
   await page.locator(`#inspector [data-fill-open=${key==='stroke'||key==='strokeOpacity'?'stroke':'fill'}]`).click();
   const input=page.locator(key.endsWith('Opacity')?'#cpAlphaInput':'#fillPopover [data-cp-part="0"]');
@@ -321,13 +328,15 @@ for(const [group,operations] of Object.entries(styleGroups))test(`justify full r
 
 for(const autoFontSize of [false,true])test(`justify range font size, cancellation and Mixed auto=${autoFontSize}`,async({page},info)=>{
  await seed(page,{text:'AVATAR   To WA more words',w:170,textAlign:'justify',autoFontSize,strokeWidth:1,textRuns:[{start:0,end:6,style:{fontFamily:'Georgia'}}]});await edit(page);
- const original=await model(page);await select(page,0,11);await expect(page.locator('#inspector [data-font-current]')).toHaveText('Mixed');
+ const original=await model(page);await select(page,0,11);await expect(page.locator('#inspector [data-font-current]')).toHaveText('Разные');
  await select(page,11,9);await rangeOperation(page,'fontSize',28);const changed=await model(page);
  expect(changed.autoFontSize).toBe(false);await expect(page.locator('#inspector [data-text-auto-font]')).not.toBeChecked();
  expect(effective(changed,9,'fontSize')*changed.fontSize/(changed.textRunsBaseFontSize||changed.fontSize)).toBeCloseTo(28,3);
  await page.locator(surface).focus();await page.keyboard.press('Control+z');expect(await model(page)).toEqual(original);await page.keyboard.press('Control+Shift+z');expect(await model(page)).toEqual(changed);
  // Repeated changes of the same property remain independent confirmed actions.
  await rangeOperation(page,'fontSize',30);await page.locator(surface).focus();await page.keyboard.press('Control+z');expect(await model(page)).toEqual(changed);
+ await page.keyboard.press('Escape');
+ await expect(page.locator('#desktopPropertySurface')).toBeHidden();
  await page.keyboard.press('Escape');expect(await model(page)).toEqual(original);await edit(page);await select(page,0,0);
  const before=await model(page);await rangeOperation(page,'strokeWidth',4);await expect(page.locator('#toast')).toContainText('Выделите фрагмент');expect(await model(page)).toEqual(before);
  await rangeOperation(page,'fontSize',26);expect((await model(page)).fontSize).toBe(26);expect((await model(page)).autoFontSize).toBe(false);
@@ -347,7 +356,8 @@ for(const kind of ['spaces','unicode cross rows'])test(`justify exact source ran
 
 test('justify styled JSON export/import preserves the document and editing',async({page,browser})=>{
  await seed(page,{text:'AVATAR   To WA more words',w:170,textAlign:'justify',strokeWidth:1});await edit(page);await select(page,9,11);
- await rangeOperation(page,'fontVariant','700:italic');await rangeOperation(page,'fillOpacity',60);await alignmentButton(page,'right').click();await alignmentButton(page,'justify').click();
+ await rangeOperation(page,'fontVariant','700:italic');await rangeOperation(page,'fillOpacity',60);
+ await openAdvancedTypography(page);await alignmentButton(page,'right').click();await alignmentButton(page,'justify').click();
  const changed=await model(page);await page.keyboard.press('Control+Enter');
  const pending=page.waitForEvent('download');await page.locator('#jsonExportBtn').evaluate(el=>el.click());const download=await pending;
  const payload=JSON.parse(require('node:fs').readFileSync(await download.path(),'utf8'));

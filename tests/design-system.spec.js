@@ -18,6 +18,15 @@ test('UI-1 settings persist eight calibrated theme and accent pairs without chan
     if (new URL(request.url()).origin !== 'http://127.0.0.1:4173') external.push(request.url());
   });
   await openHome(page);
+  await page.context().setOffline(true);
+  for (const text of ['Kartochnaya 123%', 'Карточная 123%']) {
+    const faces = await page.evaluate(async sample => {
+      const loaded = await document.fonts.load('650 14px "Kartochnaya Google Sans"', sample);
+      return loaded.map(face => [face.family, face.status]);
+    }, text);
+    expect(faces).toEqual([['Kartochnaya Google Sans', 'loaded']]);
+  }
+  await page.context().setOffline(false);
   await createDocument(page, 'Тема не меняет документ');
   await addShape(page);
   const original = await exportedDocument(page);
@@ -38,7 +47,7 @@ test('UI-1 settings persist eight calibrated theme and accent pairs without chan
       expect(contrast(colors['ink-2'], colors.surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(colors['accent-ink'], softSurface(colors['accent-soft'], colors.surface))).toBeGreaterThanOrEqual(4.5);
       const font = await page.locator('#homeSettingsContent').evaluate(element => getComputedStyle(element).fontFamily);
-      expect(font).toContain('Kartochnaya Manrope');
+      expect(font).toContain('Kartochnaya Google Sans');
     }
   }
 

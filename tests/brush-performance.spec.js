@@ -17,7 +17,7 @@ async function brush(page, { profile = 'round', size = 18, alpha = 100, hardness
   if (mobile) await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('#canvas').focus();
   await page.keyboard.press('b');
-  await page.locator('#inkProfile').selectOption(profile);
+  await page.locator(`#inkProfiles [data-ink-profile="${profile}"]`).click();
   for (const [id, value] of Object.entries({ inkSizeNum: size, inkAlpha: alpha, inkHardness: hardness, inkSmoothing: smoothing })) {
     await page.locator(`#${id}`).evaluate((input, value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); }, String(value));
   }

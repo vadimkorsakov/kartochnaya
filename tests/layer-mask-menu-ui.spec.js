@@ -28,24 +28,35 @@ test('desktop group and ordinary layer actions are hidden until hover or focus; 
  const ordinary=independent(page);
  await page.mouse.move(0,0);
  for(const row of [group,ordinary]){
-  const actions=row.locator(':scope > .layer-actions');
-  await expect(actions).toHaveCSS('opacity','0');
-  // Hovering the initially invisible action itself must wake up the row.
-  // This matches Playwright's normal user-click path, which first moves the pointer.
-  await row.locator('[data-layeract="visibility"]').hover();
-  await expect(actions).toHaveCSS('opacity','1');
+  const buttons=row.locator(':scope > .layer-actions > button');
+  const opacity=()=>buttons.evaluateAll(actions=>actions.map(button=>getComputedStyle(button).opacity));
+  const visibility=row.locator('[data-layeract="visibility"]');
+  await expect.poll(opacity).toEqual(['0','0','0']);
+  await visibility.hover();
+  await expect.poll(opacity).toEqual(['1','1','1']);
   await page.mouse.move(0,0);
-  await expect(actions).toHaveCSS('opacity','0');
+  await expect.poll(opacity).toEqual(['0','0','0']);
+
+  await row.locator('[data-layer-menu]').focus();
+  await page.keyboard.press('Tab');
+  const lock=row.locator('[data-layeract="lock"]');
+  await expect(lock).toBeFocused();
+  await expect.poll(opacity).toEqual(['1','1','1']);
+  await lock.evaluate(button=>button.blur());
+  await expect.poll(opacity).toEqual(['0','0','0']);
+
+  // The first click from outside the row must still toggle visibility.
+  await visibility.click();
+  await expect(row).toHaveClass(/tree-hidden/);
+  await visibility.click();
+  await expect(row).not.toHaveClass(/tree-hidden/);
+  await page.mouse.move(0,0);
  }
- const button=ordinary.locator('[data-layeract="lock"]');
- await button.focus();
- await expect(ordinary.locator(':scope > .layer-actions')).toHaveCSS('opacity','1');
 
  for(const id of ['title','text-original']){
   const thumb=page.locator('#layers [data-layer="'+id+'"] .text-layer-thumb');
-  await expect(thumb.locator('svg.text-layer-glyph')).toBeVisible();
+  await expect(thumb.locator('.text-layer-glyph')).toBeVisible();
   await expect(thumb.locator('img')).toHaveCount(0);
-  expect(await thumb.locator('svg.text-layer-glyph path').getAttribute('d')).toContain('M224 160');
  }
  await expect(independent(page).locator('.layer-thumb img')).toHaveCount(1);
  await expect(independent(page).locator('[data-create-mask]')).toHaveCount(0);
@@ -88,7 +99,7 @@ test.describe('mobile layer list',()=>{
   await openLayerFixture(page);
   await page.locator('#mobileToolbars [data-mobile="layers"]:visible').tap();
   const text=page.locator('#mobileLayerList [data-layer="title"] .text-layer-thumb');
-  await expect(text.locator('svg.text-layer-glyph')).toBeVisible();
+  await expect(text.locator('.text-layer-glyph')).toBeVisible();
   const row=page.locator('#mobileLayerList [data-layer="independent"]');
   const more=row.locator('[data-mobile-layer-menu]');
   await more.tap();

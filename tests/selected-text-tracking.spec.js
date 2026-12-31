@@ -36,7 +36,7 @@ async function range(page,start,end){
   return [offset(s.anchorNode,s.anchorOffset),offset(s.focusNode,s.focusOffset)];
  })).toEqual([start,end]);
 }
-async function mixed(page){await expect(tracking(page)).toHaveValue('');await expect(tracking(page)).toHaveAttribute('placeholder','Mixed')}
+async function mixed(page){await expect(tracking(page)).toHaveValue('');await expect(tracking(page)).toHaveAttribute('placeholder','Разные')}
 async function finish(page){await page.locator(surface).focus();await page.keyboard.press('Control+Enter');await expect(page.locator(surface)).toBeHidden()}
 const runs=value=>[{start:0,end:10,style:{letterSpacing:value}}];
 

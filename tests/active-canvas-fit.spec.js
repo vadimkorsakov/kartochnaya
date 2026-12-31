@@ -44,7 +44,9 @@ test('single canvases fit at open and after resize, including the 4% floor', asy
     await assertFit(page,w,h);
     if (w !== 5000) await page.locator('#documentTabsHome').click();
   }
-  await page.setViewportSize({width:1280,height:360});
+  // Moving stage controls from the top toolbar into bottom .stage-status reclaimed ~34px height;
+  // use 320px so the 5000×5000 canvas genuinely exercises the 4% (200px) minimum zoom floor.
+  await page.setViewportSize({width:1280,height:320});
   expect((await assertFit(page,5000,5000)).width).toBe(200);
 });
 

@@ -837,30 +837,65 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
     }
   }
 
-  function showMenu(anchor, buildFn) {
+  const wsMenuSymbols = {
+    plus: '\ue145',
+    right: '\ue8f4',
+    edit: '\uf097',
+    folder: '\ue9a1',
+    copy: '\ue14d',
+    save: '\uf090',
+    cloud: '\ue2c3',
+    pin: '\uf027',
+    refresh: '\ue5d5',
+    device: '\ue326',
+    trash: '\ue92e',
+    alert: '\uf083',
+    close: '\ue5cd',
+  };
+  function showMenu(anchor, buildFn, point = null) {
+    const isDesktop = typeof matchMedia === 'undefined' || !matchMedia('(max-width:760px)').matches;
     const info = node('section');
     menu.replaceChildren(info);
+    menu.classList.toggle('ws-menu-desktop', isDesktop);
     const ctx = sync.context;
     const item = (symbol, text, fn, style) => {
       const b = button(symbol, text, () => {
         menu.close();
         if (ctx === sync.context) void fn();
       }, style);
+      if (isDesktop && wsMenuSymbols[symbol]) {
+        const glyph = document.createElement('span');
+        glyph.className = 'ds-symbol';
+        glyph.setAttribute('aria-hidden', 'true');
+        glyph.textContent = wsMenuSymbols[symbol];
+        const svg = b.querySelector('svg');
+        if (svg) svg.replaceWith(glyph);
+        else b.prepend(glyph);
+      }
       info.append(b);
       return b;
     };
     const divider = () => info.append(node('hr'));
-    buildFn({ info, item, divider });
-    item('close', 'Закрыть', () => {});
+    buildFn({ info, item, divider, isDesktop });
+    if (!isDesktop) item('close', 'Закрыть', () => {});
+    menu.addEventListener('close', () => menu.classList.remove('ws-menu-desktop'), { once: true });
     menu.showModal();
     info.querySelector('button')?.focus();
     menu.scrollTop = 0;
-    const box = anchor.getBoundingClientRect();
-    menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, box.right - menu.offsetWidth)) + 'px';
-    menu.style.top = Math.max(8, Math.min(innerHeight - menu.offsetHeight - 8, box.bottom + 4)) + 'px';
+    const pad = 8;
+    const mw = menu.offsetWidth || 236;
+    const mh = menu.offsetHeight || 260;
+    if (isDesktop && point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+      menu.style.left = Math.max(pad, Math.min(innerWidth - mw - pad, point.x)) + 'px';
+      menu.style.top = Math.max(pad, Math.min(innerHeight - mh - pad, point.y)) + 'px';
+    } else {
+      const box = anchor.getBoundingClientRect();
+      menu.style.left = Math.max(pad, Math.min(innerWidth - mw - pad, box.right - mw)) + 'px';
+      menu.style.top = Math.max(pad, Math.min(innerHeight - mh - pad, box.bottom + 4)) + 'px';
+    }
   }
 
-  function detailsResource(projectId, resource, anchor, card) {
+  function detailsResource(projectId, resource, anchor, card, point = null) {
     const group = selectedIds.has(resource.id) && selectedIds.size > 1
       ? visibleResources.filter(r => selectedIds.has(r.id))
       : [resource];
@@ -990,10 +1025,10 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
           host.notify(queued ? 'Ресурс убран с устройства. Удаление из библиотеки Drive в очереди.' : 'Ресурс удалён с устройства.');
         } catch (err) { host.notify(advice(err)); }
       }, 'ws-danger');
-    });
+    }, point);
   }
 
-  function detailsFolder(projectId, folder, anchor, card) {
+  function detailsFolder(projectId, folder, anchor, card, point = null) {
     const ctx = sync.context;
     showMenu(anchor, ({ info, item, divider }) => {
       info.append(node('strong', folder.name));
@@ -1027,7 +1062,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
       }
       divider();
       item('trash', 'Удалить папку', () => deleteFolderWithConfirm(projectId, folder), 'ws-danger');
-    });
+    }, point);
   }
 
   async function deleteFolderWithConfirm(projectId, folder) {
@@ -1514,7 +1549,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
       return bar;
     };
 
-    const folderIconSvg = '<svg viewBox="0 0 64 48" aria-hidden="true"><path d="M5 13V9Q5 6 9 6H26L32 12H55Q59 12 59 17V40Q59 44 55 44H9Q5 44 5 40Z"/></svg>';
+    const folderIconSvg = '<svg viewBox="0 0 48 40" aria-hidden="true"><path d="M4 11V8a4 4 0 0 1 4-4h12l4 4.5h16a4 4 0 0 1 4 4V32a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/></svg>';
     for (let fIdx = 0; fIdx < folders.length; fIdx++) {
       const folder = folders[fIdx];
       const descendants = new Set([folder.id]);
@@ -1606,7 +1641,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
         clearNonPermanentThumbFailures();
         void host.openResourceFolder(folder.id, projectId);
       };
-      card.oncontextmenu = e => { e.preventDefault(); detailsFolder(projectId, folder, moreBtn, card); };
+      card.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); detailsFolder(projectId, folder, moreBtn, card, { x: e.clientX, y: e.clientY }); };
       fragment.append(card);
     }
 
@@ -1696,7 +1731,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
 
       const reorderBar = buildReorderBar('resource', res.id, rIdx, resources.length);
       card.append(thumb, titleEl, meta, ...(reorderBar ? [reorderBar] : []), moreBtn);
-      card.oncontextmenu = e => { e.preventDefault(); detailsResource(projectId, res, moreBtn, card); };
+      card.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); detailsResource(projectId, res, moreBtn, card, { x: e.clientX, y: e.clientY }); };
       fragment.append(card);
     }
 
@@ -1781,7 +1816,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
     const popObserveQueue = [];
     const frag = document.createDocumentFragment();
     const allowDrag = !isCoarsePointer();
-    const folderIconSvg = '<svg viewBox="0 0 64 48" aria-hidden="true"><path d="M5 13V9Q5 6 9 6H26L32 12H55Q59 12 59 17V40Q59 44 55 44H9Q5 44 5 40Z"/></svg>';
+    const folderIconSvg = '<svg viewBox="0 0 48 40" aria-hidden="true"><path d="M4 11V8a4 4 0 0 1 4-4h12l4 4.5h16a4 4 0 0 1 4 4V32a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/></svg>';
     for (const f of folders) {
       const tile = node('div', null, 'asset-folder asset-pop-folder');
       tile.dataset.dropFolder = f.id;
@@ -1800,6 +1835,11 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
         if (e.target.closest('.folder-name') && !isTouch && e.detail >= 2) return;
         clearNonPermanentThumbFailures();
         void host.openResourceFolder(f.id, projectId);
+      };
+      tile.oncontextmenu = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        detailsFolder(projectId, f, tile, tile, { x: e.clientX, y: e.clientY });
       };
       frag.append(tile);
     }
@@ -1860,6 +1900,11 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
           choice.classList.remove('is-loading');
           previewBtn.disabled = false;
         }
+      };
+      choice.oncontextmenu = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        detailsResource(projectId, res, choice, choice, { x: e.clientX, y: e.clientY });
       };
       frag.append(choice);
     }

@@ -154,7 +154,7 @@ test('live index buttons preserve native backward selection, nominal size, histo
  expect(await selection(page)).toEqual({anchor:5,focus:4,row:0});
  await expect(indexButton(page,'super')).toHaveAttribute('aria-pressed','true');
  await press(page,'Home','Shift+End');
- await expect(page.locator('[data-baseline-shift-mixed]')).toHaveText('Mixed');
+ await expect(page.locator('[data-baseline-shift-mixed]')).toHaveText('Разные');
  for(const mode of ['normal','sub','super'])await expect(indexButton(page,mode)).toHaveAttribute('aria-pressed','false');
  const stage=await canvasPoint(page,610,440,width,height);await page.mouse.move(stage.x,stage.y);
  await evidence(info,'baseline-editor.png',await page.screenshot());
@@ -236,7 +236,7 @@ test('real pointer and keyboard put a native caret on shifted glyphs and edit th
  await press(page,'4');
  expect((await model(page)).textRuns[0]).toEqual({start:1,end:3,style:{baselineShift:'sub'}});
  expect(await page.locator(surface).textContent()).toBe('H24Ox2\nH2Ox2\n');
- await press(page,'Escape');await expect(page.locator(surface)).toBeHidden();
+ await press(page,'Escape','Escape');await expect(page.locator(surface)).toBeHidden();
  expect((await model(page)).text).toBe(source);
 });
 
@@ -244,7 +244,7 @@ test('whole-layer mode clears only index overrides and normal overrides the inde
  const paint={underline:true,strikethrough:true,underlineDetails:{style:'dotted',opacity:83,thickness:3,offset:4,color:'#b01442'},strokeOpacity:100};
  await seed(page,{text:'H2O',textRuns:[{start:1,end:2,style:{...paint,baselineShift:'super'}}]});
  await edit(page);
- await expect(page.locator('[data-baseline-shift-mixed]')).toHaveText('Mixed');
+ await expect(page.locator('[data-baseline-shift-mixed]')).toHaveText('Разные');
  await choose(page,'sub');
  const layer=await model(page);expect(layer.baselineShift).toBe('sub');
  expect(layer.textRuns).toEqual([{start:1,end:2,style:paint}]);
@@ -256,6 +256,7 @@ test('whole-layer mode clears only index overrides and normal overrides the inde
  expect((await model(page)).textRuns).toEqual([{start:1,end:2,style:{...paint,baselineShift:'super',fontSize:57}}]);
  expect(await size.inputValue()).toBe('57');
  await done(page);
+ await openAdvancedTypography(page);
  await indexButton(page,'normal').press('Enter');
  const reset=await model(page);expect(reset.baselineShift).toBeUndefined();expect(reset.textRuns).toEqual([{start:1,end:2,style:{...paint,fontSize:57}}]);
  await page.locator('#undoBtn').click();
@@ -290,10 +291,12 @@ for(const [name,patch] of [
  const runs=[{start:1,end:2,style:{baselineShift:'sub'}}];
  await seed(page,{...patch,textRuns:runs});
  await page.locator('#layers .layer-name').filter({hasText:'Indices'}).click();
- await openAdvancedTypography(page);
- const before=await model(page),button=indexButton(page,'super');
+ const before=await model(page);
+ const button=patch.locked?page.locator('[data-ins-command=typography]'):indexButton(page,'super');
+ if(!patch.locked)await openAdvancedTypography(page);
  await expect(button).toBeDisabled();
  await button.dispatchEvent('click');
+ if(patch.locked)await expect(page.locator('#desktopPropertySurface')).toBeHidden();
  expect(await model(page)).toEqual(before);
  expect(before.textRuns).toEqual(runs);
  const png=await exportPNG(page,width,height);

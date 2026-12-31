@@ -16,7 +16,7 @@ test('UI-2.1 object header renames, opens existing menu and unlocks',async({page
  const name=page.getByRole('textbox',{name:'Имя слоя',exact:true});await name.fill('Очень длинное русское имя выбранной фигуры');await name.press('Tab');
  expect((await exportedDocument(page)).elements[0].name).toBe('Очень длинное русское имя выбранной фигуры');
  await page.locator('[data-ins-command=actions]').click();await expect(page.locator('#contextMenu')).toBeVisible();await page.keyboard.press('Escape');
- await page.locator('#inspector [data-action=lock]').click();await expect(page.locator('#inspector [data-key=x]')).toBeDisabled();
+ await page.locator('#layers .layer-sort.selected [data-layeract=lock]').click();await expect(page.locator('#inspector [data-key=x]')).toBeDisabled();
  await expect(page.locator('[data-ins-command=actions]')).toBeEnabled();await page.locator('[data-ins-command=unlock]').click();
  await expect(page.locator('#inspector [data-key=x]')).toBeEnabled();
 });

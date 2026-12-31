@@ -294,8 +294,7 @@ test('system font catalog is lazy, persists exact font references and transfers 
   await openLibraryDocument(page, doc.id);
   const layer = doc.elements.find(element => element.type === 'text');
   await page.locator(`#layers [data-layer="${layer.id}"]`).click();
-  await page.locator('[data-font-open]').click();
-  await page.locator('[data-font-search]').fill('QA Installed Sans');
+  await page.locator('#inspector [data-ui-font-search]').fill('QA Installed Sans');
   await page.getByRole('option', { name: /QA Installed Sans/ }).click();
   await expect(page.locator('[data-font-current]')).toHaveText('QA Installed Sans');
   expect(await page.evaluate(() => window.fontTestEvents.bytes)).toBe(1);

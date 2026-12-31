@@ -13,7 +13,11 @@ for(const textAlign of ['left','center','right','justify'])for(const rich of [fa
  expect(await selection(page)).toEqual({anchor:text.length,focus:text.length});
  await zoom(page,80);await select(page,7,0);
  await openAdvancedTypography(page);
- for(const key of ['underline','strikethrough'])await page.locator(`#inspector [data-text-decoration=${key}]`).click();
+ await page.locator(host).focus();
+ for(const key of ['underline','strikethrough']){
+  await page.locator(`#inspector [data-text-decoration=${key}]`).click();
+  if(key==='underline'&&await page.locator('#underlinePanel').isVisible()){await openAdvancedTypography(page);await page.locator(host).focus();}
+ }
  expect(await selection(page)).toEqual({anchor:7,focus:0});
  await page.locator('#inspector [data-fill-open=fill]').click();
  const hex=page.locator('#fillPopover [data-cp-part="0"]');await hex.fill('#b02030');await hex.press('Tab');
@@ -33,6 +37,8 @@ for(const textAlign of ['left','center','right','justify'])for(const rich of [fa
   }).filter(r=>r.w>0);
  });
  expect(rects.length).toBeGreaterThanOrEqual(2);
+ await expect(page.locator('#desktopPropertySurface')).toBeHidden();
+ await page.locator(host).focus();
  const png=PNG.sync.read(await page.locator(host).screenshot());
  for(const r of rects){let dark=0,total=0;for(let y=Math.max(0,Math.floor(r.y));y<Math.min(png.height,Math.ceil(r.y+r.h));y++)for(let x=Math.ceil(r.x+1);x<Math.min(png.width,Math.floor(r.x+r.w-1));x++){const i=(y*png.width+x)*4;if(png.data[i]>png.data[i+2]&&png.data[i]<215&&png.data[i+1]<175&&png.data[i+2]<200)dark++;total++}expect(dark/total).toBeGreaterThan(.25)}
  // Extend the native range by words, then refine the final boundary by character.
@@ -62,6 +68,7 @@ for(const textAlign of ['left','center','right','justify'])for(const rich of [fa
  await select(page,0,7);
  const initial=await model(page);
  await openAdvancedTypography(page);
+ await page.locator(host).focus();
  expect(await selection(page)).toEqual({anchor:0,focus:7});
  await expect(page.locator(host)).toBeFocused();
  expect(await model(page)).toEqual(initial);

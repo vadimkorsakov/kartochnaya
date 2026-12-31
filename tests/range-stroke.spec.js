@@ -113,7 +113,7 @@ test('word stroke is live, isolated, backward-selection safe, persisted and iden
 test('adjacent stroke widths, Mixed empty input and arrows, zero override and grouped picker undo',async({page},testInfo)=>{
  await seed(page,{text:'fiAV',fontSize:36,strokeWidth:4,stroke:'#333333'});await edit(page);
  await select(page,0,1);await field(page,'strokeWidth',0);await select(page,1,2);await field(page,'strokeWidth',2);
- await select(page,0,2);const width=page.locator('#inspector [data-key="strokeWidth"]');await expect(width).toHaveValue('');await expect(width).toHaveAttribute('placeholder','Mixed');
+ await select(page,0,2);const width=page.locator('#inspector [data-key="strokeWidth"]');await expect(width).toHaveValue('');await expect(width).toHaveAttribute('placeholder','Разные');
  const mixed=await model(page);await width.fill('');await width.press('Tab');expect(await model(page)).toEqual(mixed);
  await width.locator('..').locator('[data-num-direction="up"]').click();await expect(width).toHaveValue('1');
  await select(page,2,1);await color(page,'#dd2244',{close:false});await color(page,'#2266dd',{close:false});await color(page,'#228844',{close:false});
@@ -166,7 +166,9 @@ for(const autoFontSize of [false,true])test(`mixed typography, LF/soft wrap, emo
  await select(page,0,14);await field(page,'strokeWidth',2);await color(page,'#2266dd');
  expect((await model(page)).fontSize).toBe(size);expect((await model(page)).autoFontSize).toBe(autoFontSize);
  await openAdvancedTypography(page);
- await field(page,'lineHeight',1.8);await page.locator('#inspector [data-text-decoration="underline"]').click();await page.locator('#inspector [data-text-decoration="strikethrough"]').click();
+ await field(page,'lineHeight',1.8);await page.locator('#inspector [data-text-decoration="underline"]').click();
+ await openAdvancedTypography(page);
+ await page.locator('#inspector [data-text-decoration="strikethrough"]').click();
  await page.locator(surface).focus();const formatted=await model(page);
  await page.keyboard.press('ArrowRight');await page.keyboard.type('X');const typed=await model(page);
  expect(typed.text).toBe(text.slice(0,14)+'X'+text.slice(14));
@@ -183,6 +185,7 @@ test('a caret requires a range; layer editing outside WYSIWYG still changes the 
  await field(page,'strokeWidth',4);await color(page,'#dd2244');expect(await model(page)).toEqual(before);
  await expect(page.locator(surface)).toBeVisible();await expect(page.locator('#inlineText')).toBeHidden();
  await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:1,focus:1});await page.keyboard.press('Control+Enter');
+ if(await page.locator('#inspectorContent [data-stroke-add]').isVisible())await page.locator('#inspectorContent [data-stroke-add]').click();
  await field(page,'strokeWidth',3);await color(page,'#2266dd');const after=await model(page);
  expect(after.strokeWidth).toBe(3);expect(after.stroke).toBe('#2266dd');expect(after.textRuns).toBeUndefined();
 });
@@ -190,7 +193,7 @@ test('a caret requires a range; layer editing outside WYSIWYG still changes the 
 test('multiple text layers retain Mixed controls and whole-layer stroke updates',async({page})=>{
  await seed(page,{text:'fi AV',textRuns:[{start:0,end:1,style:{strokeWidth:2,stroke:'#dd2244'}}]},true);
  await page.locator('#layers [data-layer="title"] .layer-name').click();await page.locator('#layers [data-layer="second"] .layer-name').click({modifiers:['Control']});
- const width=page.locator('#inspector [data-key="strokeWidth"]');await expect(width).toHaveAttribute('placeholder','Mixed');
+ const width=page.locator('#inspector [data-key="strokeWidth"]');await expect(width).toHaveAttribute('placeholder','Разные');
  await width.locator('..').locator('[data-num-direction="up"]').click();await color(page,'#2266dd');
  const doc=await exportedDocument(page);for(const e of doc.elements){expect(e.strokeWidth).toBe(3);expect(e.stroke).toBe('#2266dd');expect(e.textRuns).toBeUndefined();}
 });
@@ -357,7 +360,7 @@ test('fill opacity zero reveals the lower image only inside the selected word an
 
 test('fill opacity Mixed preserves empty input, first-character stepping, backward selection and one preview Undo',async({page},testInfo)=>{
  await seed(page,{text:'fi AV',fontSize:36,fillOpacity:75,textRuns:[{start:0,end:1,style:{fillOpacity:50}}]});await edit(page);await select(page,2,0);
- await fillPicker(page);const input=page.locator('#cpAlphaInput');await expect(input).toHaveValue('');await expect(input).toHaveAttribute('placeholder','Mixed');await expect(page.locator('#cpAlpha')).toHaveAttribute('aria-valuetext','Mixed');
+ await fillPicker(page);const input=page.locator('#cpAlphaInput');await expect(input).toHaveValue('');await expect(input).toHaveAttribute('placeholder','Разные');await expect(page.locator('#cpAlpha')).toHaveAttribute('aria-valuetext','Разные');
  const mixed=await model(page);await input.fill('');await input.press('Tab');expect(await model(page)).toEqual(mixed);
  await input.focus();await input.press('ArrowUp');await expect(input).toHaveValue('51');
  await page.locator('[data-fill-close]').click();await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:2,focus:0});
@@ -423,7 +426,7 @@ async function strokeAlpha(page,value,slider=false){
 
 test('stroke opacity Mixed preserves empty input, first-character stepping, backward selection and one preview Undo',async({page},testInfo)=>{
  await seed(page,{text:'fi AV',fontSize:36,strokeWidth:3,strokeOpacity:75,textRuns:[{start:0,end:1,style:{strokeOpacity:50}}]});await edit(page);await select(page,2,0);
- await strokePicker(page);const input=page.locator('#cpAlphaInput');await expect(input).toHaveValue('');await expect(input).toHaveAttribute('placeholder','Mixed');await expect(page.locator('#cpAlpha')).toHaveAttribute('aria-valuetext','Mixed');
+ await strokePicker(page);const input=page.locator('#cpAlphaInput');await expect(input).toHaveValue('');await expect(input).toHaveAttribute('placeholder','Разные');await expect(page.locator('#cpAlpha')).toHaveAttribute('aria-valuetext','Разные');
  const mixed=await model(page);await input.fill('');await input.press('Tab');expect(await model(page)).toEqual(mixed);
  await input.focus();await input.press('ArrowUp');await expect(input).toHaveValue('51');
  await page.locator('[data-fill-close]').click();await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:2,focus:0});
@@ -511,27 +514,38 @@ for(const textMode of ['vertical','path'])test(`stroke opacity keeps legacy ${te
  const e=await model(page);expect(e.strokeOpacity).toBe(40);expect(e.textRuns).toEqual(textRuns);
 });
 
-const strokeStyleSelect=page=>page.locator('#inspector [data-key="strokeStyle"]');
+const strokeStyleGroup=page=>page.locator('#inspectorContent .ds-stroke-style-inline');
+const strokeStyleBtn=(page,value)=>strokeStyleGroup(page).locator(`[data-stroke-style-option="${value}"]`);
+const chooseStrokeStyle=async(page,value)=>{
+ await expect(strokeStyleGroup(page)).toBeVisible();
+ await expect(strokeStyleBtn(page,value).locator('svg.ds-stroke-sample')).toBeVisible();
+ await strokeStyleBtn(page,value).click();
+};
 test('range stroke style three words, Mixed, backward selection, history, caret and reload',async({page},testInfo)=>{
  const doc=await seed(page,{text:'SOLID DASH DOT',strokeWidth:4,stroke:'#2266dd',strokeOpacity:75,fillOpacity:50,strokeStyle:'solid'});await edit(page);
- await select(page,10,6);await expect(strokeStyleSelect(page)).toHaveValue('solid');
- const initial=await model(page);await strokeStyleSelect(page).focus();expect(await model(page)).toEqual(initial);
- await strokeStyleSelect(page).selectOption('dashed');await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:10,focus:6});
- await select(page,11,14);await strokeStyleSelect(page).selectOption('dotted');
+ await select(page,10,6);await expect(strokeStyleGroup(page)).toHaveAttribute('data-stroke-style-value','solid');
+ await expect(strokeStyleBtn(page,'solid')).toHaveAttribute('aria-pressed','true');
+ await expect(strokeStyleBtn(page,'solid').locator('svg.ds-stroke-sample')).toBeVisible();
+ const initial=await model(page);await strokeStyleBtn(page,'solid').focus();expect(await model(page)).toEqual(initial);
+ await chooseStrokeStyle(page,'dashed');await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:10,focus:6});
+ await select(page,11,14);await chooseStrokeStyle(page,'dotted');
  const three=await model(page);expect(three.textRuns).toEqual([{start:6,end:10,style:{strokeStyle:'dashed'}},{start:11,end:14,style:{strokeStyle:'dotted'}}]);
  expect(three.strokeWidth).toBe(4);expect(three.strokeOpacity).toBe(75);expect(three.fillOpacity).toBe(50);expect(three.stroke).toBe('#2266dd');
- await select(page,14,0);await expect(strokeStyleSelect(page)).toHaveValue('');await expect(strokeStyleSelect(page).locator('option:checked')).toHaveText('Mixed');await expect(strokeStyleSelect(page).locator('option:checked')).toHaveAttribute('disabled','');
- await strokeStyleSelect(page).selectOption('solid');await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:14,focus:0});
+ await select(page,14,0);await expect(strokeStyleGroup(page)).toHaveAttribute('data-stroke-style-value','mixed');await expect(strokeStyleGroup(page)).toHaveAttribute('aria-label','Вид обводки: Разные');
+ await expect(strokeStyleBtn(page,'solid')).toHaveAttribute('aria-pressed','false');
+ await expect(strokeStyleBtn(page,'dashed')).toHaveAttribute('aria-pressed','false');
+ await expect(strokeStyleBtn(page,'dotted')).toHaveAttribute('aria-pressed','false');
+ await chooseStrokeStyle(page,'solid');await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:14,focus:0});
  expect((await model(page)).textRuns).toEqual([{start:0,end:14,style:{strokeStyle:'solid'}}]);
  await page.keyboard.press('Control+z');expect(await model(page)).toEqual(three);await page.keyboard.press('Control+Shift+z');expect((await model(page)).textRuns).toEqual([{start:0,end:14,style:{strokeStyle:'solid'}}]);await page.keyboard.press('Control+z');
- await select(page,2,2);const before=await model(page);await strokeStyleSelect(page).selectOption('dashed');await expect(page.locator('#toast')).toContainText('Выделите фрагмент текста для изменения вида обводки');expect(await model(page)).toEqual(before);await expect(strokeStyleSelect(page)).toHaveValue('solid');
+ await select(page,2,2);const before=await model(page);await chooseStrokeStyle(page,'dashed');await expect(page.locator('#toast')).toContainText('Выделите фрагмент текста для изменения вида обводки');expect(await model(page)).toEqual(before);await expect(strokeStyleGroup(page)).toHaveAttribute('data-stroke-style-value','solid');
  await parity(page,testInfo,'style-three');
  await expect.poll(async()=>layer((await records(page,'docs')).find(d=>d.id===doc.id))).toEqual(three);
  expect(layer((await exportedPayload(page)).document)).toEqual(three);await page.reload();await openLibraryDocument(page,doc.id);await actualSize(page);await edit(page);expect(await model(page)).toEqual(three);await parity(page,testInfo,'style-reloaded');
 });
 
 for(const [pair,partial,strokeWidth,strokeOpacity,fillOpacity] of [['fi',true,3,75,50],['fi',false,3,75,50],['AV',true,3,75,50],['fi',true,0,75,50],['AV',true,1,100,0],['fi',true,7,0,50]])test(`range stroke style native ${pair} partial ${partial} width ${strokeWidth} alpha ${strokeOpacity} fill ${fillOpacity}`,async({page},testInfo)=>{
- await seed(page,{text:pair+' AV',fontSize:48,fillOpacity,strokeWidth,stroke:'#2266dd',strokeOpacity,strokeStyle:'solid'});await edit(page);await select(page,0,partial?1:2);await strokeStyleSelect(page).selectOption('dotted');
+ await seed(page,{text:pair+' AV',fontSize:48,fillOpacity,strokeWidth,stroke:'#2266dd',strokeOpacity,strokeStyle:'solid'});await edit(page);await select(page,0,partial?1:2);await chooseStrokeStyle(page,'dotted');
  const expected=await page.evaluate(({pair,partial,strokeWidth,strokeOpacity,fillOpacity})=>{
   const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;const c=canvas.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,320,240);c.font='normal 400 48px "Stroke Serif"';c.fontKerning='normal';c.letterSpacing='0px';
   const m=c.measureText('Mg'),baseline=40+m.fontBoundingBoxAscent+(Math.max(48*1.2,m.fontBoundingBoxAscent+m.fontBoundingBoxDescent)-m.fontBoundingBoxAscent-m.fontBoundingBoxDescent)/2;
@@ -547,26 +561,26 @@ for(const autoFontSize of [false,true])test(`range stroke style LF, wrap, mixed 
  const text='AV fi Жук 😀 мягкий перенос\nСледующая строка';
  await seed(page,{text,strokeWidth:3,fontSize:28,w:180,h:160,autoFontSize,textRuns:[{start:0,end:2,style:{fontWeight:'700',underline:true,strokeWidth:1,strokeOpacity:40}},{start:3,end:5,style:{fontFamily:'Stroke Sans',fontSize:36,lineHeight:1.5,fillOpacity:0}},{start:6,end:9,style:{fontSize:22,letterSpacing:1.5,strikethrough:true,stroke:'#dd2244'}}]});
  await edit(page);const before=await model(page),rows=await page.locator(surface+' [data-wysiwyg-row]').count();
- await select(page,0,14);await strokeStyleSelect(page).selectOption('dashed');const after=await model(page);expect(after.fontSize).toBe(before.fontSize);expect(after.autoFontSize).toBe(autoFontSize);expect(await page.locator(surface+' [data-wysiwyg-row]').count()).toBe(rows);
+ await select(page,0,14);await chooseStrokeStyle(page,'dashed');const after=await model(page);expect(after.fontSize).toBe(before.fontSize);expect(after.autoFontSize).toBe(autoFontSize);expect(await page.locator(surface+' [data-wysiwyg-row]').count()).toBe(rows);
  const visible=await visibleInk(page,140);await parity(page,testInfo,'style-mixed-auto-'+autoFontSize);
  const display=diff(visible.data,(await visibleInk(page,140)).data);await testInfo.attach('style-US-screen.json',{body:JSON.stringify(display),contentType:'application/json'});expect(display.max).toBeLessThanOrEqual(2);
 });
 test('range stroke style layer and multiple-layer edits preserve explicit solid override',async({page})=>{
  const textRuns=[{start:0,end:1,style:{strokeStyle:'solid'}}];await seed(page,{text:'fi AV',strokeWidth:3,strokeStyle:'solid',textRuns},true);
- await page.locator('#layers [data-layer="title"] .layer-name').click();await strokeStyleSelect(page).selectOption('dashed');expect((await model(page)).strokeStyle).toBe('dashed');expect((await model(page)).textRuns).toEqual(textRuns);
- await page.locator('#layers [data-layer="second"] .layer-name').click({modifiers:['Control']});await strokeStyleSelect(page).selectOption('dotted');
+ await page.locator('#layers [data-layer="title"] .layer-name').click();await chooseStrokeStyle(page,'dashed');expect((await model(page)).strokeStyle).toBe('dashed');expect((await model(page)).textRuns).toEqual(textRuns);
+ await page.locator('#layers [data-layer="second"] .layer-name').click({modifiers:['Control']});await chooseStrokeStyle(page,'dotted');
  for(const e of (await exportedDocument(page)).elements){expect(e.strokeStyle).toBe('dotted');expect(e.textRuns).toEqual(textRuns);}
 });
 for(const textMode of ['vertical','path'])test(`range stroke style legacy ${textMode} textarea changes layer-wide`,async({page})=>{
  const textRuns=[{start:0,end:1,style:{strokeStyle:'solid'}}];await seed(page,{text:'fi AV',strokeWidth:3,strokeStyle:'solid',textMode,textRuns});
  await page.locator('#layers [data-layer="title"] .layer-name').click();const point=await canvasPoint(page,55,57);await page.mouse.dblclick(point.x,point.y);const input=page.locator('#inlineText');await expect(input).toBeFocused();await expect(page.locator(surface)).toBeHidden();
- await input.press('Control+Home');await input.press('Shift+ArrowRight');await strokeStyleSelect(page).selectOption('dotted');
+ await input.press('Control+Home');await input.press('Shift+ArrowRight');await chooseStrokeStyle(page,'dotted');
  const e=await model(page);expect(e.strokeStyle).toBe('dotted');expect(e.textRuns).toEqual(textRuns);
 });
 
 test('range stroke style native solid dashed dotted neighbors preserve contextual advances',async({page},testInfo)=>{
  await seed(page,{text:'AV fi AV',fontSize:48,fillOpacity:40,strokeWidth:4,stroke:'#2266dd',strokeOpacity:75,strokeStyle:'solid'});await edit(page);
- await select(page,3,5);await strokeStyleSelect(page).selectOption('dashed');await select(page,6,8);await strokeStyleSelect(page).selectOption('dotted');
+ await select(page,3,5);await chooseStrokeStyle(page,'dashed');await select(page,6,8);await chooseStrokeStyle(page,'dotted');
  const expected=await page.evaluate(()=>{
   const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;const c=canvas.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,320,240);c.font='normal 400 48px "Stroke Serif"';c.fontKerning='normal';c.letterSpacing='0px';
   const m=c.measureText('Mg'),baseline=40+m.fontBoundingBoxAscent+(Math.max(48*1.2,m.fontBoundingBoxAscent+m.fontBoundingBoxDescent)-m.fontBoundingBoxAscent-m.fontBoundingBoxDescent)/2;
@@ -615,8 +629,8 @@ for(const family of ['Stroke Serif','Arial'])test('stroke style semantic gaps an
  const roi=await page.evaluate(family=>{const c=document.createElement('canvas').getContext('2d');c.font='72px "'+family+'"';const m=c.measureText('AV');return{left:13,right:Math.ceil(20+m.width+7),top:33,bottom:134};},family);
  const captures={},images={live:{},canvas:{},png:{}};
  for(const style of ['solid','dashed','dotted']){
-  // Native pointer/focus/keyboard events exercise the actual select lifecycle.
-  await strokeStyleSelect(page).click();await strokeStyleSelect(page).press('Home');for(let i=0;i<['solid','dashed','dotted'].indexOf(style);i++)await strokeStyleSelect(page).press('ArrowDown');await strokeStyleSelect(page).press('Enter');
+  // Pointer events exercise the inline graphical 3-segment stroke style switcher.
+  await chooseStrokeStyle(page,style);
   images.live[style]=await livePixels(page);captures[style]={model:await model(page),calls:await page.evaluate(()=>window.__strokeCalls.slice(-35))};
   await testInfo.attach('semantic-'+style+'-interface.png',{body:await page.screenshot(),contentType:'image/png'});
   images.png[style]=(await parity(page,testInfo,'semantic-'+style)).data;

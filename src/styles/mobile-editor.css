@@ -1,0 +1,340 @@
+/* Use the editor's existing breakpoint, including touch landscape and tall tablets. */
+@media ((max-width:760px) or ((max-width:910px) and ((min-height:960px) or ((pointer:coarse) and (max-height:460px) and (orientation:landscape))))) {
+  :root {
+    --mobile-editor-font: Manrope, var(--ds-font);
+    --mobile-stage-bar: 38px;
+    --mobile-dock-height: calc(50px + env(safe-area-inset-bottom));
+    --mobile-top-edge: calc(var(--document-tab-height) + var(--mobile-stage-bar));
+    --mobile-sheet-bottom: var(--mobile-toolbar-anchor, var(--mobile-dock-height));
+  }
+
+  #documentTabs:not(.is-home-view), #documentTabsMenu, #app .stage-toolbar,
+  #mobileToolbars, #mobileLayersSheet, #mobileSeriesSheet, #mobilePropertyUI,
+  #app :is(#shapeTray, #assetsPopover, #inkPopover, #rightPanel, #seriesCreateDialog),
+  #app :is(#selectionToolbar, #selectionMenu, #historyPopover, #cropActions) {
+    font-family: var(--mobile-editor-font);
+  }
+
+  /* Editor chrome */
+  #documentTabs:not(.is-home-view) {
+    --document-tab-height: calc(42px + env(safe-area-inset-top));
+    box-sizing: border-box;
+    height: var(--document-tab-height);
+    padding: env(safe-area-inset-top) max(4px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left));
+    gap: 2px;
+    align-items: center;
+    background: var(--d4-surface);
+  }
+  body:has(#documentTabs:not(.is-home-view)) { --document-tab-height: calc(42px + env(safe-area-inset-top)); }
+  #documentTabs:not(.is-home-view) :is(#documentTabsHome, #documentTabsPlus, #documentTabsMenuToggle) {
+    height: 36px;
+    border: 0;
+    border-radius: var(--d4-r-sm);
+    color: var(--d4-ink);
+  }
+  #documentTabs:not(.is-home-view) #documentTabsHome {
+    min-width: 36px !important;
+    flex-basis: 36px !important;
+    padding: 0;
+    justify-content: center;
+  }
+  #documentTabs:not(.is-home-view) #documentTabsPlus { font-size: 23px; }
+  #documentTabs:not(.is-home-view) #documentTabsMenuToggle {
+    padding-inline: 8px;
+    background: var(--d4-surface-2);
+    font-size: 13px;
+    font-weight: 650;
+  }
+  #documentTabsMenuToggle[aria-expanded=true] { box-shadow: inset 0 0 0 1px var(--d4-accent); }
+  #documentTabs:not(.is-home-view) .document-tab-summary { display: flex; align-items: center; gap: 5px; }
+  #documentTabsMenuLabel { min-width: 0; }
+  #documentTabs:not(.is-home-view) #mobileSaveStatus {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 18px;
+    width: 18px;
+    height: 20px;
+    font-size: 0;
+    color: var(--d4-ink-3);
+  }
+  #documentTabs:not(.is-home-view) #mobileSaveStatus:empty { display: none; }
+  #mobileSaveStatus[data-state]::before {
+    content: "\e668";
+    font: 16px / 1 "Kartochnaya Symbols";
+  }
+  #mobileSaveStatus[data-state=saving]::before { content: "\e88b"; }
+  #mobileSaveStatus[data-state=preview]::before { content: "\e8f4"; }
+  #mobileSaveStatus[data-state=error]::before { content: "\f8b6"; color: var(--d4-warning); }
+
+  #app .stage-toolbar {
+    height: var(--mobile-stage-bar) !important;
+    flex: 0 0 var(--mobile-stage-bar);
+    gap: 3px;
+    padding: 0 max(4px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left)) !important;
+  }
+  #app .stage-toolbar :is(#mobileSeriesToggle, .stage-options .iconbtn, .history-dock-button, #zoomLabel) {
+    box-sizing: border-box;
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    border: 0 !important;
+    padding: 0 !important;
+    border-radius: var(--d4-r-sm);
+    background: transparent !important;
+    color: var(--d4-ink-2) !important;
+  }
+  #app .stage-toolbar #zoomLabel { width: 42px; background: var(--d4-surface-2) !important; color: var(--d4-ink) !important; }
+  #app .stage-toolbar :is(.on, [aria-expanded=true]):not(.zoom-percent) {
+    background: var(--d4-accent-soft) !important;
+    color: var(--d4-accent-ink) !important;
+  }
+  #app .stage-toolbar .stage-options { gap: 0; }
+  #app #mobileHistorySlot .history-dock {
+    gap: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  #app #historyPopover {
+    top: var(--mobile-top-edge) !important;
+    background: var(--d4-surface);
+    border-color: var(--d4-border);
+    box-shadow: var(--d4-shadow-pop);
+  }
+  #app #stageScroller {
+    background-image: radial-gradient(var(--d4-border-strong) .65px, transparent .65px) !important;
+    background-size: 16px 16px !important;
+  }
+
+  /* The primary strip fits all tools. Object commands share the same dock. */
+  #mobileToolbars {
+    height: var(--mobile-dock-height) !important;
+    min-height: var(--mobile-dock-height) !important;
+    box-shadow: none;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+  #mobileToolbars :is(#mobilePrimary, #mobileContext) {
+    height: 49px !important;
+    min-height: 49px !important;
+    padding: 2px 3px !important;
+  }
+  #mobileToolbars #mobilePrimary:not(.hidden) {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0;
+    overflow: hidden;
+  }
+  #mobileToolbars #mobilePrimary > button {
+    width: 100%;
+    min-width: 0 !important;
+    height: 45px !important;
+    min-height: 45px !important;
+    padding: 2px 0 !important;
+    gap: 2px !important;
+    border: 0 !important;
+    border-radius: var(--d4-r-sm) !important;
+    font-size: clamp(8px, 2.4vw, 11px) !important;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+  #mobileToolbars #mobilePrimary > button[data-mobile=marquee] > span:last-child {
+    font-size: clamp(7px, 2.1vw, 10px);
+  }
+  #mobileToolbars :is(#mobilePrimary, #mobileContext) > button > .ds-symbol {
+    font-family: "Kartochnaya Symbols";
+    font-size: 20px !important;
+    line-height: 22px !important;
+  }
+  #mobileToolbars #mobileContext > button:not(.mp-context-done) {
+    min-width: 50px !important;
+    min-height: 44px !important;
+    padding-inline: 7px !important;
+    gap: 1px !important;
+  }
+  #mobileToolbars #mobileContext:not(.hidden) { align-items: stretch !important; overscroll-behavior-inline: contain; }
+  #mobileToolbars #mobileConfirm {
+    background: var(--d4-accent) !important;
+    color: var(--d4-accent-fg) !important;
+  }
+  #mobileNudge:not(.hidden) {
+    height: 42px;
+    min-height: 42px;
+    padding: 0 max(5px, env(safe-area-inset-right)) 0 max(5px, env(safe-area-inset-left));
+    box-shadow: none;
+  }
+  #mobileNudge button {
+    height: 40px;
+    min-height: 40px;
+    font-size: 20px;
+    border: 0;
+  }
+  #app #quickBubble[data-mobile-v36=true] {
+    padding-inline: 3px !important;
+    background: var(--d4-surface) !important;
+    box-shadow: var(--d4-shadow-pop) !important;
+  }
+  #app #quickBubble[data-mobile-v36=true] button { background: transparent !important; }
+  #app #quickBubble[data-mobile-v36=true] button:is(.active, :active) {
+    background: var(--d4-accent-soft) !important;
+    color: var(--d4-accent-ink) !important;
+  }
+  #app #quickBubble[data-mobile-v36=true] [data-quick=delete] { color: var(--d4-danger) !important; }
+  #quickBubble .ds-symbol { font-size: 17px; }
+
+  /* Open documents */
+  #documentTabsMenu {
+    border: 1px solid var(--d4-border);
+    border-radius: var(--d4-r-lg);
+    color: var(--d4-ink);
+    box-shadow: var(--d4-shadow-pop);
+    padding: 4px;
+  }
+  #documentTabsMenu header { border-color: var(--d4-border); }
+  #documentTabsMenuCount, #mobileLayerCount {
+    margin-inline-start: 4px;
+    color: var(--d4-ink-2);
+    font-size: 11px;
+    font-weight: 650;
+  }
+  #documentTabsMenu ul { padding: 4px 0; }
+  #documentTabsMenu li { border-radius: var(--d4-r-sm); }
+  #documentTabsMenu li.active { box-shadow: none; color: var(--d4-accent-ink); }
+  #documentTabsMenu button { min-height: 40px; border-radius: var(--d4-r-sm); font-size: 13px; }
+  #documentTabsMenu button:is(:hover, :focus-visible) { background: var(--d4-hover); }
+  .mobile-tab-utilities {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--d4-border);
+  }
+  #documentTabsMenu > #documentTabsMenuAdd {
+    border: 0;
+    color: var(--d4-accent-ink);
+    background: var(--d4-accent-soft);
+    font-weight: 700;
+  }
+  #documentTabsMenu .ds-symbol { font-size: 17px; }
+
+  /* Canvas list, layers and property sheets share the dock edge. */
+  #app :is(#mobileLayersSheet, #mobileSeriesSheet, #rightPanel, #shapeTray.shape-tray, #assetsPopover) {
+    bottom: var(--mobile-sheet-bottom) !important;
+    border-radius: var(--d4-r-lg) var(--d4-r-lg) 0 0 !important;
+    box-shadow: var(--d4-shadow-sheet) !important;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+  #app :is(.mobile-layers-head, #rightPanel .panel-head) {
+    height: 42px !important;
+    min-height: 42px !important;
+    flex-basis: 42px !important;
+    gap: 2px !important;
+    padding: 0 6px 0 12px !important;
+  }
+  #app :is(.mobile-layers-head, #rightPanel .panel-head) button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 5px !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--d4-ink) !important;
+    white-space: nowrap;
+  }
+  #app .mobile-layers-head button:is([aria-pressed=true], [aria-expanded=true], :active) {
+    background: var(--d4-accent-soft) !important;
+    color: var(--d4-accent-ink) !important;
+  }
+  #app .mobile-layers-head .ds-symbol { font-size: 18px; }
+
+  #app #mobileLayersSheet.open {
+    height: min(301px, 49dvh) !important;
+    max-height: calc(100dvh - var(--mobile-top-edge) - var(--mobile-sheet-bottom)) !important;
+  }
+  #app #mobileLayersSheet.open.is-expanded { height: min(608px, 76dvh) !important; }
+  #app #mobileLayerList { padding: 4px 6px !important; }
+  #mobileLayerList .mobile-layer {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    height: 38px;
+    min-height: 38px !important;
+    margin: 0;
+    padding: 0 0 0 calc(6px + min(var(--depth), 4) * 8px) !important;
+    gap: 4px;
+    border: 1px solid transparent !important;
+    border-radius: var(--d4-r-sm) !important;
+  }
+  #mobileLayerList .mobile-layer.is-dragging, #mobileLayerList .mobile-layer.selected {
+    border-color: var(--d4-accent) !important;
+  }
+  #mobileLayerList .mobile-layer.group-row { background: var(--d4-surface-2) !important; }
+  #mobileLayerList .layer-symbol {
+    display: grid;
+    place-items: center;
+    flex: 0 0 26px;
+    width: 26px;
+    min-width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: var(--d4-r-xs);
+    background: var(--d4-surface-3);
+  }
+  #mobileLayerList .layer-symbol :is(img, svg) { width: 100%; height: 100%; max-width: 26px; max-height: 26px; object-fit: contain; }
+  #mobileLayerList .layer-symbol svg { width: 17px; height: 17px; }
+  #mobileLayerList .mobile-drag-handle { flex: 0 0 24px; width: 24px; font-size: 18px; color: var(--d4-ink-3); }
+  #mobileLayerList .folder-toggle { flex: 0 0 24px; width: 24px; height: 32px; }
+  #mobileLayerList .layer-actions { display: grid !important; grid-auto-flow: column; grid-auto-columns: 39px; gap: 0; }
+  #mobileLayerList .layer-actions button:is([data-layeract], .mobile-layer-more) {
+    width: 39px;
+    min-width: 39px;
+    height: 36px;
+    min-height: 36px;
+    border: 0 !important;
+    background: transparent !important;
+  }
+  #mobileLayerList .layer-actions button[data-layeract]:disabled { opacity: .48; }
+  #mobileLayerList .layer-actions button[data-layeract] svg { width: 17px !important; height: 17px !important; }
+  #mobileLayerList .layer-actions .ds-symbol { font-size: 19px; }
+  #mobileLayersSheet.is-compact #mobileLayerList .layer-symbol { background: transparent; color: var(--d4-ink-2) !important; }
+  #mobileLayersSheet.is-compact #mobileLayerList .mobile-layer { margin-block: -1px; }
+  #mobileLayerActionMenu button.danger { color: var(--d4-danger); }
+
+  #app #mobileSeriesSheet #mobileSeriesList { padding: 4px 8px; }
+  #mobileSeriesSingle { margin: 6px 8px 0; }
+  #mobileSeriesSingle[hidden] { display: none; }
+  #mobileSeriesSheet .series-sidebar-row { display: flex; gap: 4px; min-height: 52px; border-radius: var(--d4-r-sm); }
+  #mobileSeriesSheet .series-sidebar-row.active { border-color: var(--d4-accent); background: var(--d4-accent-soft); }
+  #mobileSeriesSheet .series-switch { min-width: 0; }
+  #mobileSeriesSheet .series-sidebar-info { min-width: 0; }
+  #mobileSeriesSheet .series-sidebar-info strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mobileSeriesSheet .series-sidebar-row .series-actions { flex: 0 0 44px; width: 44px; }
+  #mobileSeriesSheet #mobileSeriesAdd { min-height: 42px; margin: 6px 8px 8px; }
+
+  #app #seriesCreateDialog .series-create-modal {
+    width: min(100% - 16px, 480px);
+    max-height: calc(var(--v41-visual-height, 100dvh) - 16px);
+    border-radius: var(--d4-r-lg);
+  }
+  #app #seriesCreateDialog .series-create-tabs-wrap,
+  #app #seriesCreateDialog .series-create-content { padding-inline: 12px; }
+  #app #seriesCreateDialog .series-create-blank { display: flex; flex-direction: column; gap: 10px; }
+  #app #seriesCreateDialog .series-create-custom-row {
+    order: -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(78px, .8fr);
+    gap: 6px;
+  }
+  #app #seriesCreateDialog .series-create-custom-row :is(input, .series-bg-control) { min-width: 0; }
+  #app #seriesCreateDialog .series-create-custom-row input[type=number] { font-size: 16px; }
+  #app #seriesCreateDialog .series-preset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  #app #seriesCreateDialog .series-preset-card { min-width: 0; min-height: 53px; padding: 4px; gap: 4px; }
+  #app #seriesCreateDialog .series-preset-frame-box { width: 40px; min-width: 40px; }
+  #app #seriesCreateDialog .series-preset-meta { min-width: 0; }
+  #app #seriesCreateDialog .series-create-footer { padding: 8px; flex-wrap: wrap; gap: 6px; }
+  #app #seriesCreateDialog .series-create-footer .btn { flex: 1 1 auto; min-height: 40px; padding-inline: 8px; }
+}

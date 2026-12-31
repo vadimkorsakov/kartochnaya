@@ -1294,7 +1294,9 @@ function layerHTML(mobile=false){if(mobile)return mobileLayerHTML();
 // v0.40: Mobile rows use the same layerRows / group entities as desktop.
 const mobileLayerChoice=new Set();let mobileLayerMulti=false;
 function mobileLayerKey(row){return row.kind==='group'?'g:'+row.groupId:'l:'+row.id}
-function mobileLayerHTML(){return renderLayerTree(row=>{
+function mobileLayerHTML(){
+ const compact=$('#mobileLayersSheet').classList.contains('is-compact');
+ return renderLayerTree(row=>{
  const group=row.kind==='group',g=group?groupInfo(row.groupId):null,e=row.e;
  const id=group?row.groupId:row.id,key=mobileLayerKey(row);
  const selected=mobileLayerMulti?mobileLayerChoice.has(key):(group?(app.selectedGroupIds||[]).includes(id):app.selectedIds.includes(id));
@@ -1305,19 +1307,19 @@ function mobileLayerHTML(){return renderLayerTree(row=>{
   const label=unavailable||(key==='visibility'?'Видимость':'Блокировка');
   return `<button type="button" data-layeract="${key}" data-kind="${group?'group':'layer'}" data-id="${id}" aria-pressed="${state}" aria-label="${label}" title="${unavailable||actionLabel}" ${unavailable?'disabled':''}>${uiIcon(icon)}</button>`;
  };
- const icon=group?uiIcon('folder'):e.type==='text'?textLayerIcon:`<img draggable="false" src="${layerThumbnail(e)}" alt="">`;
+ const icon=group?inspectorSymbol('e2c7'):compact?compactLayerIcon(e):e.type==='text'?textLayerIcon:`<img draggable="false" src="${layerThumbnail(e)}" alt="">`;
  return `<div class="mobile-layer layer-sort ${selected?'selected active':''} ${group?'group-row':''} ${locked?'tree-locked':''} ${!shown?'tree-hidden':''}" data-sort="${id}" ${group?`data-group-id="${id}"`:`data-layer="${id}"`} style="--depth:${row.depth}" draggable="false">
  ${mobileLayerMulti?`<input class="mobile-layer-check" type="checkbox" data-mobile-select="${key}" ${selected?'checked':''} aria-label="Выбрать ${html(group?g.name:e.name)}">`:''}${group?folderToggle(g):''}
  <span class="layer-symbol layer-thumb ${group?'folder-icon':''} ${e?.type==='text'?'text-layer-thumb':''}">${icon}</span>
- ${!mobileLayerMulti?'<span class="mobile-drag-handle" aria-label="Перетащить слой" title="Перетащить слой">⠿</span>':''}
+ ${!mobileLayerMulti?'<span class="mobile-drag-handle" aria-label="Перетащить слой" title="Перетащить слой"><span class="ds-symbol" aria-hidden="true">&#xe945;</span></span>':''}
  <span class="layer-name" data-rename="${id}">${html(group?g.name:e.name)}</span>
  ${!mobileLayerMulti?`<span class="layer-actions">
  ${action('visibility',shown,shown?'eye':'eyeOff',shown?'Скрыть':'Показать',inheritedHidden?'Скрыто родительской группой':'')}
  ${action('lock',locked,locked?'lock':'mobileUnlock',locked?'Разблокировать':'Заблокировать',inheritedLock?'Заблокировано родительской группой':'')}
- <button type="button" class="mobile-layer-more" data-mobile-layer-menu="${key}" title="Действия со слоем" aria-label="Действия со слоем">⋯</button></span>`:''}
+ <button type="button" class="mobile-layer-more" data-mobile-layer-menu="${key}" title="Действия со слоем" aria-label="Действия со слоем"><span class="ds-symbol" aria-hidden="true">&#xe5d3;</span></button></span>`:''}
  </div>`})}
 function mobileSelectionUI(){const choose=$('#mobileLayersSelect'),bar=$('#mobileLayerMultiActions');if(!choose||!bar)return;
- choose.classList.toggle('active',mobileLayerMulti);choose.textContent=mobileLayerMulti?'Готово':'Выбрать';bar.classList.toggle('hidden',!mobileLayerMulti);
+ choose.classList.toggle('active',mobileLayerMulti);choose.setAttribute('aria-pressed',String(mobileLayerMulti));choose.textContent=mobileLayerMulti?'Готово':'Выбрать';bar.classList.toggle('hidden',!mobileLayerMulti);
  if(!mobileLayerMulti)return;
  const n=mobileLayerChoice.size;bar.innerHTML=`<span class="mobile-selected-counter">${n} выбрано</span><button type="button" data-multi-action="all">Все</button><button type="button" data-multi-action="clear">Снять</button><button type="button" data-multi-action="group" ${n<2?'disabled':''}>Группа</button><button type="button" data-multi-action="ungroup" ${![...mobileLayerChoice].some(x=>x.startsWith('g:'))?'disabled':''}>Разгрупп.</button>`;
 }
@@ -1533,7 +1535,10 @@ function refreshTabSaveIndicators(changed){
    (changed??hasLocalChanges(state,tab.doc))?'Сохраняем…':saved;
  }
  if(failed.size&&!failed.has(tab?.id))text='Ошибок: '+failed.size+(text?' · '+text:'');
- status.toggleAttribute('data-error',failed.size>0||!!tab&&!app.db);
+ const error=failed.size>0||!!tab&&!app.db;
+ status.toggleAttribute('data-error',error);
+ status.dataset.state=error?'error':app.historyPreviewOriginal?'preview':(changed??(tab&&hasLocalChanges(state,tab.doc)))?'saving':'saved';
+ status.title=text;
  if(status.textContent!==text)status.textContent=text;
 }
 function setSaveStatusText(el,text,stateKey){
@@ -2361,7 +2366,7 @@ function closeMobileOverlays(except=''){
  const e=mobileOverlayNodes();
  if(except!=='layers'){restoreLayersCamera();e.layers.classList.remove('open');app.mobileLayersOpen=false;$('#mobileLayersHeaderBtn').classList.remove('on')}
  if(except!=='inspector'){e.inspector.classList.remove('open');app.panelOpen=false;app.mobilePane=''}
- if(except!=='series')e.series.classList.add('hidden');
+ if(except!=='series')setMobileSeriesSheet(false);
  if(except!=='shapes'){e.shapes.classList.add('hidden');$('#dockShapes').setAttribute('aria-expanded','false')}
  if(except!=='resources')e.resources.classList.add('hidden');
  if(except!=='selection')e.selection.classList.add('hidden');
@@ -8937,8 +8942,7 @@ let mobileLayerPendingScroll=null;
 function renderMobileLayers(){
  const root=$('#mobileLayerList');if(!root)return;
  const offset=root.scrollTop;
- const previousRow=root.querySelector('.layer-sort');
- const activeId=app.selected;
+ $('#mobileLayerCount').textContent=String(app.doc?.elements.length||0);
  root.innerHTML=layerHTML(true);
  root.scrollTop=Math.min(offset,Math.max(0,root.scrollHeight-root.clientHeight));
  mobileLayerPendingScroll=null;mobileSelectionUI();
@@ -8979,6 +8983,28 @@ function toggleMobileLayers(force){
  if(flag){renderMobileLayers();revealSelectedLayer($('#mobileLayerList'));revealLayerAboveSheet()}
  syncMobileOverlayState();updateQuickBubble();
 }
+const mobileLayersSheet=$('#mobileLayersSheet');
+const mobileDensity=$('#mobileLayersDensity'),mobileExpand=$('#mobileLayersExpand');
+try{mobileLayersSheet.classList.toggle('is-compact',localStorage.getItem('kartochnaya-ui-mobile-layer-density-v1')==='compact')}catch{}
+mobileDensity.setAttribute('aria-pressed',String(mobileLayersSheet.classList.contains('is-compact')));
+mobileDensity.onclick=()=>{
+ const compact=mobileLayersSheet.classList.toggle('is-compact');
+ mobileDensity.setAttribute('aria-pressed',String(compact));
+ closeMobileLayerMenu();
+ renderMobileLayers();
+ try{localStorage.setItem('kartochnaya-ui-mobile-layer-density-v1',compact?'compact':'preview')}catch{}
+};
+mobileExpand.onclick=()=>{
+ const expanded=mobileLayersSheet.classList.toggle('is-expanded');
+ const label=expanded?'Свернуть панель слоёв':'Развернуть панель слоёв';
+ mobileExpand.setAttribute('aria-expanded',String(expanded));
+ mobileExpand.setAttribute('aria-label',label);
+ mobileExpand.title=label;
+ mobileExpand.innerHTML=inspectorSymbol(expanded?'e5d6':'e5d7');
+ closeMobileLayerMenu();
+ restoreLayersCamera();
+ revealLayerAboveSheet();
+};
 layerInteraction($('#mobileLayerList'));
 $('#inspector').addEventListener('click',ev=>{const b=ev.target.closest('[data-mobile-size]');if(!b)return;changeProperty('fontSize',b.dataset.mobileSize,true);refreshInspector()});
 $('#mobileLayersSelect').onclick=()=>{mobileLayerMulti=!mobileLayerMulti;mobileLayerChoice.clear();closeMobileLayerMenu();renderMobileLayers();};
@@ -10396,6 +10422,7 @@ function redrawSeriesWorkspace(){
    }
   }
   entry.desktop.classList.toggle('active',active);entry.mobile.classList.toggle('active',active);
+  entry.mobile.querySelector('.series-switch').setAttribute('aria-current',String(active));
  }
  seriesLayout=d.slides.map(slide=>slide.id);
  scheduleSeriesPreviews();
@@ -10410,8 +10437,23 @@ function renderSlideStrip(){
  single.hidden=!d||hasSlides(d);
  if(d&&!hasSlides(d))drawBoardCanvas(single.querySelector('canvas'),d,240);
  if(d)$('#seriesSidebarCount').textContent=String(d.slides?.length||1);
- else $('#mobileSeriesSheet').classList.add('hidden');
+ else setMobileSeriesSheet(false);
  redrawSeriesWorkspace();
+ if(!$('#mobileSeriesSheet').classList.contains('hidden'))refreshMobileSeriesSingle();
+}
+function refreshMobileSeriesSingle(){
+ const row=$('#mobileSeriesSingle'),d=app.doc;
+ row.hidden=!d||hasSlides(d);
+ if(row.hidden)return;
+ const source=$('#seriesSinglePreview canvas'),target=row.querySelector('canvas');
+ target.width=source.width;target.height=source.height;
+ target.getContext('2d').drawImage(source,0,0);
+ row.querySelector('small').textContent=d.width+' × '+d.height;
+}
+function setMobileSeriesSheet(open){
+ $('#mobileSeriesSheet').classList.toggle('hidden',!open);
+ $('#mobileSeriesToggle').setAttribute('aria-expanded',String(open));
+ if(open)refreshMobileSeriesSingle();
 }
 function seriesFocus(index,behavior='smooth'){
  if(!isArtboardSeries()||index!==app.doc.activeSlideIndex)return;
@@ -10598,10 +10640,14 @@ function updateCanvasPresetSelection(container){
  const series=container.id==='seriesCreateDialog';
  const w=Number(document.getElementById(series?'seriesNewWidth':'newDocW').value);
  const h=Number(document.getElementById(series?'seriesNewHeight':'newDocH').value);
+ const singlePreset=series&&mobileV36Small();
+ let selected=false;
  container.querySelectorAll('[data-preset-size]').forEach(btn=>{
   const code=btn.dataset.presetSize;
   const pair=code==='current'?[app.doc?.width||1080,app.doc?.height||1350]:code.split('x').map(Number);
-  btn.classList.toggle('selected',w===pair[0]&&h===pair[1]);
+  const match=w===pair[0]&&h===pair[1];
+  btn.classList.toggle('selected',match&&(!singlePreset||!selected));
+  if(match)selected=true;
  });
 }
 for(const id of ['seriesCreateDialog','sizeDialog']){
@@ -10772,10 +10818,15 @@ $('#seriesCreateTemplateConfirm')?.addEventListener('click',()=>{if(selectedSeri
 $('#seriesDuplicateActive').addEventListener('click',()=>duplicateSeriesSlide(0));
 $('#seriesTemplateGrid').addEventListener('click',ev=>{const b=ev.target.closest('[data-series-template]');if(b)selectSeriesTemplateCard(b.dataset.seriesTemplate)});
 $('#seriesTemplateGrid').addEventListener('dblclick',ev=>{const b=ev.target.closest('[data-series-template]');if(b)addTemplateSeries(b.dataset.seriesTemplate)});
-$('#mobileSeriesToggle').addEventListener('click',()=>{const willOpen=$('#mobileSeriesSheet').classList.contains('hidden');if(willOpen)closeMobileOverlays('series');$('#mobileSeriesSheet').classList.toggle('hidden',!willOpen);syncMobileOverlayState()});
-$('#mobileSeriesClose').addEventListener('click',()=>{$('#mobileSeriesSheet').classList.add('hidden');syncMobileOverlayState()});
-$('#mobileSeriesAdd').addEventListener('click',()=>{$('#mobileSeriesSheet').classList.add('hidden');syncMobileOverlayState();openSeriesCreator()});
-for(const list of [$('#seriesSidebarList'),$('#mobileSeriesList')]){
+$('#mobileSeriesToggle').addEventListener('click',()=>{
+ const willOpen=$('#mobileSeriesSheet').classList.contains('hidden');
+ if(willOpen)closeMobileOverlays('series');
+ setMobileSeriesSheet(willOpen);
+ syncMobileOverlayState();
+});
+$('#mobileSeriesClose').addEventListener('click',()=>{setMobileSeriesSheet(false);syncMobileOverlayState()});
+$('#mobileSeriesAdd').addEventListener('click',()=>{setMobileSeriesSheet(false);syncMobileOverlayState();openSeriesCreator()});
+for(const list of [$('#seriesSidebarList'),$('#mobileSeriesList'),$('#mobileSeriesSingle')]){
  list.addEventListener('click',event=>{
   const actionBtn=event.target.closest('button[data-slide-actions]');
   if(actionBtn){
@@ -10786,8 +10837,9 @@ for(const list of [$('#seriesSidebarList'),$('#mobileSeriesList')]){
   const row=event.target.closest('[data-side-slide]');
   if(!row)return;
   closeArtboardContextMenu(false);
-  $('#mobileSeriesSheet').classList.add('hidden');syncMobileOverlayState();
-  changeSlide(Number(row.dataset.sideSlide),true);
+  setMobileSeriesSheet(false);syncMobileOverlayState();
+  if(list.id==='mobileSeriesSingle')fitCanvas();
+  else changeSlide(Number(row.dataset.sideSlide),true);
  });
  list.addEventListener('change',event=>{
   const select=event.target.closest('select[data-slide-actions]');
@@ -11222,7 +11274,8 @@ function renderMobileDocumentTabs(){
  const tab=liveDocumentTab(),toggle=$('#documentTabsMenuToggle');
  $('#documentTabsMenuExport').classList.toggle('hidden',!tab||!mobileV36Small());
  $('#documentTabsMenuLabel').textContent=tab?(tab.doc.title||'Без названия'):'Документы'+(documentTabSession.tabs.length?' · '+documentTabSession.tabs.length:'');
- $('#documentTabsMenuType').textContent=tab?tabSymbol(tab.doc):'';
+ $('#documentTabsMenuType').innerHTML=tab?inspectorSymbol(tab.doc.type==='card'?'e2c7':'e9b0'):'';
+ $('#documentTabsMenuCount').textContent=documentTabSession.tabs.length||'';
  toggle.setAttribute('aria-label','Открытые документы: '+$('#documentTabsMenuLabel').textContent);
  toggle.title=$('#documentTabsMenuLabel').textContent;
  const list=$('#documentTabsMenuList');
@@ -11242,8 +11295,10 @@ function openDocumentTabsMenu(){
  $('#documentTabsMenu').classList.remove('hidden');
  $('#documentTabsMenuToggle').setAttribute('aria-expanded','true');
  const r=$('#documentTabsMenuToggle').getBoundingClientRect();
- $('#documentTabsMenu').style.top=r.bottom+'px';
- $('#documentTabsMenu').style.maxHeight=Math.max(0,(window.visualViewport?.height||innerHeight)-r.bottom-8)+'px';
+ const menu=$('#documentTabsMenu'),vv=window.visualViewport;
+ menu.style.top=r.bottom+4+'px';
+ menu.style.maxHeight=Math.max(0,(vv?.offsetTop||0)+(vv?.height||innerHeight)-r.bottom-12)+'px';
+ menu.querySelector('[aria-current=page]')?.scrollIntoView({block:'nearest'});
 }
 // Browsing the switcher must not blur/finalize an active inline text edit.
 for(const id of ['documentTabsMenuToggle','documentTabsMenuClose','documentTabsMenuSettings','documentTabsMenuExport'])$('#'+id).addEventListener('pointerdown',ev=>{if(app.editingId)ev.preventDefault()});
@@ -13759,7 +13814,7 @@ function mobileTopPanel(){
  if(app.mobileLayersOpen)return ()=>toggleMobileLayers(false);
  if($('#rightPanel').classList.contains('open'))return ()=>hideInspector();
  const overlay=Object.entries(mobileOverlayNodes()).find(([key,el])=>!['layers','inspector'].includes(key)&&!el.classList.contains('hidden'));
- if(overlay)return ()=>{overlay[1].classList.add('hidden');syncMobileOverlayState()};
+ if(overlay)return ()=>{if(overlay[0]==='series')setMobileSeriesSheet(false);else overlay[1].classList.add('hidden');syncMobileOverlayState()};
  for(const id of ['textModeMenu','mobileLayerActionMenu']){const el=$('#'+id);if(el&&!el.classList.contains('hidden'))return ()=>el.classList.add('hidden')};
  if(app.marqueeTool&&!app.mobileSelectionMenuDismissed)return ()=>{app.mobileSelectionMenuDismissed=true;updateSelectionToolbar()};
  if(app.penTool)return ()=>finishMobileDrawing(true);
@@ -13845,6 +13900,7 @@ $('#stageScroller').addEventListener('pointerdown',ev=>{
 
 // Actual position of the toolbar (not its nominal CSS height) anchors every compact drawer.
 function syncMobileToolbarAnchor(){if(!mobileV36Small())return;const toolbar=$('#mobileToolbars');if(!toolbar)return;
+ if(!toolbar.getClientRects().length)return;
  const top=toolbar.getBoundingClientRect().top;
  const height=Math.max(0,window.innerHeight-top);
  document.documentElement.style.setProperty('--mobile-toolbar-anchor',height+'px');

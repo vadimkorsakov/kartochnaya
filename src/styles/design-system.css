@@ -151,6 +151,20 @@
 
 /* UI-1 product layer. Tokens above are the shared source for desktop and mobile. */
 @font-face {
+  font-family: Manrope;
+  src: url("__KARTOCHNAYA_FONT_MANROPE_LATIN__") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0000-03FF, U+2000-206F, U+20AC;
+}
+@font-face {
+  font-family: Manrope;
+  src: url("__KARTOCHNAYA_FONT_MANROPE_CYRILLIC__") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0400-052F;
+}
+@font-face {
   font-family: "Kartochnaya Google Sans";
   src: url("__KARTOCHNAYA_FONT_GOOGLE_SANS__") format("woff2");
   font-style: normal;

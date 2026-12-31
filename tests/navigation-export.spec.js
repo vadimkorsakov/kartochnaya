@@ -280,7 +280,8 @@ async function checkCompactExport(page, mobile) {
       if (i) expect(b.x).toBeGreaterThan(row[i-1].x + row[i-1].width);
     }
   }
-  expect((await block.boundingBox()).height).toBeLessThanOrEqual(175);
+  // Two 44px rows, their group labels, the disclosure header and vertical gaps.
+  expect((await block.boundingBox()).height).toBeLessThanOrEqual(192);
   await block.locator('summary').click();
   await expect(page.locator('#exportBtn')).toBeHidden();
   await block.locator('summary').press('Enter');

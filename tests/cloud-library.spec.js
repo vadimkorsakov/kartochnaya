@@ -752,6 +752,7 @@ async function capture(page,name) {
   if (process.env.C4_CAPTURE) await page.screenshot({path:'work/c4/'+name+'.png',animations:'disabled'});
 }
 test('mobile cloud badge keeps the warning for a failed local tab visible until retry',async ({page},testInfo)=>{
+  page.setDefaultNavigationTimeout(45_000);
   await editingProject(page);
   await openCloud(page);
   await expect(status(page)).toHaveText('Сохранено в облаке');

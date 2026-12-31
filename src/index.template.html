@@ -369,12 +369,23 @@
   </div>
 </section>
 <div class="dialog tab-picker-dialog hidden" id="tabPickerDialog" role="dialog" aria-modal="true" aria-labelledby="tabPickerTitle">
- <div class="dialog-header"><div style="display:flex;align-items:center"><button type="button" id="tabPickerBack" class="tab-picker-back hidden" aria-label="Назад">← Назад</button><div><div class="eyebrow" id="tabPickerEyebrow">ОТКРЫТЬ В НОВОЙ ВКЛАДКЕ</div><h2 id="tabPickerTitle">Выбери проект</h2></div></div><button class="iconbtn dialog-close" type="button" aria-label="Закрыть">×</button></div>
- <p id="tabPickerHint" class="tab-picker-hint">Все проекты и макеты из локального хранилища</p>
- <div id="tabPickerSections" class="tab-picker-sections hidden"><button type="button" data-tab-picker-category="template" class="active">Шаблоны</button><button type="button" data-tab-picker-category="card">Карточки</button></div>
- <div id="tabPickerCreateRow" class="tab-picker-create-row hidden"></div>
+ <div class="dialog-header tab-picker-head">
+  <div class="tab-picker-head-main">
+   <button type="button" id="tabPickerBack" class="ds-icon-button tab-picker-back hidden" aria-label="Назад" title="Назад"><span class="ds-symbol" aria-hidden="true">&#xe5c4;</span></button>
+   <div class="tab-picker-head-titles">
+    <span class="tab-picker-project-pill hidden" id="tabPickerEyebrow"></span>
+    <h2 id="tabPickerTitle">Выбери проект</h2>
+   </div>
+  </div>
+  <button class="ds-icon-button dialog-close" type="button" aria-label="Закрыть" title="Закрыть"><span class="ds-symbol" aria-hidden="true">&#xe5cd;</span></button>
+ </div>
+ <p id="tabPickerHint" class="tab-picker-hint hidden"></p>
+ <div id="tabPickerToolbar" class="tab-picker-toolbar hidden">
+  <div id="tabPickerSections" class="tab-picker-sections hidden" role="tablist" aria-label="Тип макета"><button type="button" role="tab" data-tab-picker-category="template" class="active">Шаблоны</button><button type="button" role="tab" data-tab-picker-category="card">Карточки</button></div>
+  <div id="tabPickerCreateRow" class="tab-picker-create-row hidden"></div>
+ </div>
  <div id="tabPickerGrid" class="tab-picker-grid"></div>
- <form id="tabPickerNewProjectForm" class="tab-picker-create-project"><input id="tabPickerNewProjectName" type="text" maxlength="90" placeholder="Название нового проекта" aria-label="Название проекта" required><button type="submit" class="picker-action">+ Создать проект</button></form>
+ <form id="tabPickerNewProjectForm" class="tab-picker-create-project"><input id="tabPickerNewProjectName" type="text" maxlength="90" placeholder="Название нового проекта" aria-label="Название проекта" required><button type="submit" class="picker-action ds-button ds-button--primary"><span class="ds-symbol" aria-hidden="true">&#xe145;</span><span>Создать проект</span></button></form>
 </div>
 <div class="dialog small-dialog hidden" id="sizeDialog" role="dialog" aria-modal="true" aria-label="Новый холст">
   <div class="dialog-header"><div><div class="eyebrow">НАСТРОЙКИ ДОКУМЕНТА</div><h2>Новый холст</h2></div><button class="iconbtn dialog-close">×</button></div>

@@ -538,7 +538,20 @@ export function installDriveEditor({manager,host,manage,back,refresh,onTransferC
         save.hidden = effectiveConflict && !session.localError;
         rescue.classList.toggle('primary',quickReconnectBtn.hidden && save.hidden && resolveBtn.hidden && updateBtn.hidden);
         save.disabled = !!transfer && !session.localError;
-        document.querySelector('#saveStatus').textContent = label;
+        const statusEl = document.querySelector('#saveStatus');
+        if (statusEl) {
+          statusEl.textContent = label;
+          statusEl.title = label;
+          statusEl.setAttribute('aria-label', label);
+          statusEl.dataset.saveState = session.localError ? 'error'
+            : effectiveConflict || permission ? 'conflict'
+            : !navigator.onLine ? 'offline'
+            : transfer ? 'saving'
+            : error ? 'error'
+            : hasUpdate || expiringSoon || !isConnected ? 'offline'
+            : work.state.dirty ? 'saving'
+            : work.fresh ? 'cloud' : 'local';
+        }
         refreshBanner();
       }
       function schedule() {

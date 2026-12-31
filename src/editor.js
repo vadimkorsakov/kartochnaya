@@ -1467,6 +1467,13 @@ function refreshTabSaveIndicators(changed){
  status.toggleAttribute('data-error',failed.size>0||!!tab&&!app.db);
  if(status.textContent!==text)status.textContent=text;
 }
+function setSaveStatusText(el,text,stateKey){
+ if(!el)return;
+ if(el.textContent!==text)el.textContent=text;
+ el.dataset.saveState=stateKey;
+ el.title=text;
+ el.setAttribute('aria-label',text);
+}
 function refreshSaveStatus(){
  const state=app.doc&&saveState(app.doc.id),cloud=state?.cloud;
  const changed=!!state&&hasLocalChanges(state,app.doc);
@@ -1487,9 +1494,13 @@ function refreshSaveStatus(){
  $('#emergencyExportBtn')?.classList?.toggle('hidden',!emergency);
  $('#saveStatus')?.closest?.('.stage-status')?.classList?.toggle('has-emergency',emergency);
  if(!app.doc)return;
- if(app.historyPreviewOriginal){$('#saveStatus').textContent='Исходное состояние · предпросмотр';return}
+ const statusEl=$('#saveStatus');
+ if(app.historyPreviewOriginal){setSaveStatusText(statusEl,'Исходное состояние · предпросмотр','preview');return}
  if(cloud)return;
- $('#saveStatus').textContent=!app.db?'Хранение недоступно · сохранение не подтверждено':state.error?'Ошибка сохранения · не закрывай приложение':!changed?'Сохранено на этом устройстве':'Сохраняем…';
+ if(!app.db)setSaveStatusText(statusEl,'Хранение недоступно · сохранение не подтверждено','error');
+ else if(state.error)setSaveStatusText(statusEl,'Ошибка сохранения · не закрывай приложение','error');
+ else if(!changed)setSaveStatusText(statusEl,'Сохранено на этом устройстве','local');
+ else setSaveStatusText(statusEl,'Сохраняем…','saving');
 }
 async function writeLocalDocument(rec,signal){
  const local=()=>dbOp('docs','readwrite',s=>s.put(rec),signal);
@@ -11195,34 +11206,35 @@ function tabPickerImagePreviews(){
 function renderTabPicker(){
  const grid=$('#tabPickerGrid'),p=availableProjects().find(p=>p.id===tabPicker.projectId);
  const first=tabPicker.step==='projects',category=tabPicker.category;
+ const cardSrc=tabPicker.step==='cardSource';
  $('#tabPickerBack').classList.toggle('hidden',first);
- $('#tabPickerSections').classList.toggle('hidden',first||tabPicker.step==='cardSource');
- $('#tabPickerCreateRow').classList.toggle('hidden',first||tabPicker.step==='cardSource');
+ $('#tabPickerToolbar')?.classList.toggle('hidden',first||cardSrc);
+ $('#tabPickerSections').classList.toggle('hidden',first||cardSrc);
+ $('#tabPickerCreateRow').classList.toggle('hidden',first||cardSrc);
  $('#tabPickerNewProjectForm').classList.toggle('hidden',!first);
+ $('#tabPickerEyebrow').classList.toggle('hidden',first);
+ $('#tabPickerHint').classList.toggle('hidden',true);
  if(first){
-  $('#tabPickerEyebrow').textContent='ОТКРЫТЬ В НОВОЙ ВКЛАДКЕ';$('#tabPickerTitle').textContent='Выбери проект';
-  $('#tabPickerHint').textContent='Выбери проект, чтобы открыть шаблон или карточку';
+  $('#tabPickerEyebrow').textContent='';$('#tabPickerTitle').textContent='Выбери проект';
   const counts=new Map();
   for(const row of cloudLibraryHost.storage?.rows()||app.docs)counts.set(row.projectId,(counts.get(row.projectId)||0)+1);
-  grid.innerHTML=availableProjects().map(project=>`<button type="button" class="tab-picker-item" data-tab-picker-project="${html(project.id)}"><span class="tab-picker-cover">${project.cover?`<img src="${html(project.cover)}" alt="">`:'▧'}</span><span class="tab-picker-name">${html(project.name)}</span><span class="tab-picker-meta">${counts.get(project.id)||0} макетов</span></button>`).join('')||'<div class="tab-picker-empty">Пока нет проектов. Создай первый проект ниже.</div>';
+  grid.innerHTML=availableProjects().map(project=>`<button type="button" class="tab-picker-item" data-tab-picker-project="${html(project.id)}"><span class="tab-picker-cover">${project.cover?`<img src="${html(project.cover)}" alt="">`:'<span class="ds-symbol" aria-hidden="true">&#xe2c7;</span>'}</span><span class="tab-picker-name">${html(project.name)}</span><span class="tab-picker-meta">${counts.get(project.id)||0} макетов</span></button>`).join('')||'<div class="tab-picker-empty">Пока нет проектов. Создай первый проект ниже.</div>';
   return;
  }
  const projectName=p?.name||'Проект';
  $('#tabPickerEyebrow').textContent=projectName;
- if(tabPicker.step==='cardSource'){
+ if(cardSrc){
   $('#tabPickerTitle').textContent=tabPicker.fromHomeCard?'Из шаблона':'Основа новой карточки';
-  $('#tabPickerHint').textContent=tabPicker.fromHomeCard?'Выбери шаблон текущего проекта для новой карточки':'Начни с чистого холста или создай карточку на основе готового шаблона';
   const templates=tabPickerDocuments(tabPicker.projectId,'template');
-  const blank=tabPicker.fromHomeCard?'':`<button class="tab-picker-item" type="button" data-tab-picker-new-blank-card><span class="tab-picker-cover">＋</span><span class="tab-picker-name">Чистый холст</span><span class="tab-picker-meta">1080 × 1350 px</span></button>`;
-  grid.innerHTML=blank+templates.map(d=>`<button type="button" class="tab-picker-item" data-tab-picker-from-template="${html(d.id)}"><span class="tab-picker-cover" data-tab-picker-preview="${html(d.id)}"></span><span class="tab-picker-name">${html(d.title)}</span><span class="tab-picker-meta">На основе шаблона · ${d.width} × ${d.height}</span></button>`).join('')+(tabPicker.fromHomeCard&&!templates.length?'<div class="tab-picker-empty">В этом проекте пока нет шаблонов.</div>':'');
+  const blank=tabPicker.fromHomeCard?'':`<button class="tab-picker-item" type="button" data-tab-picker-new-blank-card><span class="tab-picker-cover tab-picker-cover-blank"><span class="ds-symbol" aria-hidden="true">&#xe145;</span></span><span class="tab-picker-name">Чистый холст</span><span class="tab-picker-meta">1080 × 1350 px</span></button>`;
+  grid.innerHTML=blank+templates.map(d=>`<button type="button" class="tab-picker-item" data-tab-picker-from-template="${html(d.id)}"><span class="tab-picker-cover" data-tab-picker-preview="${html(d.id)}"></span><span class="tab-picker-name">${html(d.title)}</span><span class="tab-picker-meta">${d.width} × ${d.height}</span></button>`).join('')+(tabPicker.fromHomeCard&&!templates.length?'<div class="tab-picker-empty">В этом проекте пока нет шаблонов.</div>':'');
   requestAnimationFrame(tabPickerImagePreviews);return;
  }
  $('#tabPickerTitle').textContent='Выбери макет';
- $('#tabPickerHint').textContent='Нажми на макет, чтобы открыть его во вкладке. Уже открытый макет станет активным.';
- $$('#tabPickerSections [data-tab-picker-category]').forEach(btn=>{const selected=btn.dataset.tabPickerCategory===category;btn.classList.toggle('active',selected);btn.setAttribute('aria-pressed',String(selected))});
- $('#tabPickerCreateRow').innerHTML=`<button type="button" class="picker-action" data-tab-picker-create="${category}">+ ${category==='card'?'Новая карточка':'Новый шаблон'}</button><span class="tab-picker-selected">${html(projectName)} · ${category==='card'?'Карточки проекта':'Шаблоны проекта'}</span>`;
+ $$('#tabPickerSections [data-tab-picker-category]').forEach(btn=>{const selected=btn.dataset.tabPickerCategory===category;btn.classList.toggle('active',selected);btn.setAttribute('aria-selected',String(selected));btn.setAttribute('aria-pressed',String(selected))});
+ $('#tabPickerCreateRow').innerHTML=`<button type="button" class="picker-action ds-button ds-button--primary" data-tab-picker-create="${category}"><span class="ds-symbol" aria-hidden="true">&#xe145;</span><span>${category==='card'?'Новая карточка':'Новый шаблон'}</span></button>`;
  const docs=tabPickerDocuments(tabPicker.projectId,category);
- grid.innerHTML=docs.map(d=>`<button type="button" class="tab-picker-item" data-tab-picker-doc="${html(d.id)}"><span class="tab-picker-cover" data-tab-picker-preview="${html(d.id)}"></span><span class="tab-picker-name">${html(d.title)}</span><span class="tab-picker-meta">${d.width} × ${d.height}</span><span class="tab-picker-date">Изменена: ${new Date(d.updatedAt||d.createdAt||Date.now()).toLocaleDateString('ru-RU')}</span></button>`).join('')||`<div class="tab-picker-empty">${category==='card'?'В этом проекте пока нет карточек.':'В этом проекте пока нет шаблонов.'}</div>`;
+ grid.innerHTML=docs.map(d=>`<button type="button" class="tab-picker-item" data-tab-picker-doc="${html(d.id)}"><span class="tab-picker-cover" data-tab-picker-preview="${html(d.id)}"></span><span class="tab-picker-name">${html(d.title)}</span><span class="tab-picker-meta">${d.width} × ${d.height} · ${new Date(d.updatedAt||d.createdAt||Date.now()).toLocaleDateString('ru-RU')}</span></button>`).join('')||`<div class="tab-picker-empty">${category==='card'?'В этом проекте пока нет карточек.':'В этом проекте пока нет шаблонов.'}</div>`;
  requestAnimationFrame(tabPickerImagePreviews);
 }
 function createCardFromTemplate(template,projectId){

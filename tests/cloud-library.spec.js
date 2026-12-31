@@ -752,12 +752,28 @@ async function capture(page,name) {
   if (process.env.C4_CAPTURE) await page.screenshot({path:'work/c4/'+name+'.png',animations:'disabled'});
 }
 test('mobile cloud badge keeps the warning for a failed local tab visible until retry',async ({page},testInfo)=>{
+  const {mockDrive}=await import('./cloud-drive-mock.mjs');
+  const cloudTitle='Облачный макет';
   page.setDefaultNavigationTimeout(45_000);
-  await editingProject(page);
-  await openCloud(page);
-  await expect(status(page)).toHaveText('Сохранено в облаке');
-  await page.locator('#documentTabsHome').click();
+  await connect(page,mockDrive());
   const library=page.locator('#cloudLibrary');
+  await library.locator('[data-backup-close]').click();
+  await page.locator('[data-home-nav=workspace]').click();
+  await createDocument(page,cloudTitle);
+  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
+  await page.locator('#documentTabsHome').click();
+  await page.locator('[data-home-nav=settings]').click();
+  await page.locator('#cloudLibraryOpen').click();
+  await newProject(page);
+  await page.locator('#cloudRows button').filter({hasText:cloudTitle}).click();
+  await page.locator('#cloudSend').click();
+  await expect(page.locator('#cloudSummary')).toContainText('Скопировано 1',{timeout:20_000});
+  await page.locator('#cloudBrowse').click();
+  await openCloud(page,cloudTitle);
+  await expect(status(page)).toHaveText('Сохранено в облаке');
+  const cloudTabId=await page.locator('#documentTabsScroll [aria-selected=true]').getAttribute('data-tab-id');
+  expect(cloudTabId).toBeTruthy();
+  await page.locator('#documentTabsHome').click();
   if(await library.isVisible())await library.locator('[data-backup-close]').click();
   await createDocument(page,'Локальный черновик');
   await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
@@ -776,7 +792,8 @@ test('mobile cloud badge keeps the warning for a failed local tab visible until 
   const menu=page.locator('#documentTabsMenu');
   const warning=page.locator('#mobileSaveStatus');
   await toggle.click();
-  await menu.locator('[data-mobile-tab-activate]').filter({hasText:'трёх'}).click();
+  const cloud=menu.locator(`[data-mobile-tab-id="${cloudTabId}"] [data-mobile-tab-activate]`);
+  await cloud.click();
   await expect(status(page)).toBeInViewport({ratio:1});
   await expect(warning).toBeInViewport({ratio:1});
   await expect(warning).toHaveAttribute('data-state','error');
@@ -791,7 +808,7 @@ test('mobile cloud badge keeps the warning for a failed local tab visible until 
   await expect(warning).toHaveAttribute('data-state','saved');
   await toggle.click();
   await expect(local).not.toHaveAttribute('data-save-error','');
-  await menu.locator('[data-mobile-tab-activate]').filter({hasText:'трёх'}).click();
+  await cloud.click();
   await expect(status(page)).toBeVisible();
   await expect(warning).toBeHidden();
   expect((await records(page,'docs')).find(doc=>doc.title==='Локальный черновик').elements).toHaveLength(1);

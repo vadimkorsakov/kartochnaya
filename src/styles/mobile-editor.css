@@ -18,6 +18,11 @@
   #app :is(#selectionToolbar, #selectionMenu, #historyPopover, #cropActions) {
     font-family: var(--mobile-editor-font);
   }
+  body:has(#app:not(.hidden)) #toast {
+    inline-size: max-content;
+    max-inline-size: min(360px, calc(100vw - 24px));
+    overflow-wrap: anywhere;
+  }
 
   /* Editor chrome */
   #documentTabs:not(.is-home-view) {

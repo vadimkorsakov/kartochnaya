@@ -514,27 +514,31 @@ for(const textMode of ['vertical','path'])test(`stroke opacity keeps legacy ${te
  const e=await model(page);expect(e.strokeOpacity).toBe(40);expect(e.textRuns).toEqual(textRuns);
 });
 
-const strokeStyleTrigger=page=>page.locator('#inspectorContent [data-stroke-style-trigger]');
+const strokeStyleGroup=page=>page.locator('#inspectorContent .ds-stroke-style-inline');
+const strokeStyleBtn=(page,value)=>strokeStyleGroup(page).locator(`[data-stroke-style-option="${value}"]`);
 const chooseStrokeStyle=async(page,value)=>{
- await strokeStyleTrigger(page).click();
- await expect(page.locator('#inspectorContent [data-stroke-style-menu]')).toBeVisible();
- await expect(page.locator(`#inspectorContent [data-stroke-style-option="${value}"] svg.ds-stroke-sample`)).toBeVisible();
- await page.locator(`#inspectorContent [data-stroke-style-option="${value}"]`).click();
+ await expect(strokeStyleGroup(page)).toBeVisible();
+ await expect(strokeStyleBtn(page,value).locator('svg.ds-stroke-sample')).toBeVisible();
+ await strokeStyleBtn(page,value).click();
 };
 test('range stroke style three words, Mixed, backward selection, history, caret and reload',async({page},testInfo)=>{
  const doc=await seed(page,{text:'SOLID DASH DOT',strokeWidth:4,stroke:'#2266dd',strokeOpacity:75,fillOpacity:50,strokeStyle:'solid'});await edit(page);
- await select(page,10,6);await expect(strokeStyleTrigger(page)).toHaveAttribute('data-stroke-style-value','solid');
- await expect(strokeStyleTrigger(page).locator('svg.ds-stroke-sample')).toBeVisible();
- const initial=await model(page);await strokeStyleTrigger(page).focus();expect(await model(page)).toEqual(initial);
+ await select(page,10,6);await expect(strokeStyleGroup(page)).toHaveAttribute('data-stroke-style-value','solid');
+ await expect(strokeStyleBtn(page,'solid')).toHaveAttribute('aria-pressed','true');
+ await expect(strokeStyleBtn(page,'solid').locator('svg.ds-stroke-sample')).toBeVisible();
+ const initial=await model(page);await strokeStyleBtn(page,'solid').focus();expect(await model(page)).toEqual(initial);
  await chooseStrokeStyle(page,'dashed');await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:10,focus:6});
  await select(page,11,14);await chooseStrokeStyle(page,'dotted');
  const three=await model(page);expect(three.textRuns).toEqual([{start:6,end:10,style:{strokeStyle:'dashed'}},{start:11,end:14,style:{strokeStyle:'dotted'}}]);
  expect(three.strokeWidth).toBe(4);expect(three.strokeOpacity).toBe(75);expect(three.fillOpacity).toBe(50);expect(three.stroke).toBe('#2266dd');
- await select(page,14,0);await expect(strokeStyleTrigger(page)).toHaveAttribute('data-stroke-style-value','mixed');await expect(strokeStyleTrigger(page)).toContainText('Разные');await expect(strokeStyleTrigger(page)).toHaveAttribute('aria-label','Вид обводки: Разные');
+ await select(page,14,0);await expect(strokeStyleGroup(page)).toHaveAttribute('data-stroke-style-value','mixed');await expect(strokeStyleGroup(page)).toHaveAttribute('aria-label','Вид обводки: Разные');
+ await expect(strokeStyleBtn(page,'solid')).toHaveAttribute('aria-pressed','false');
+ await expect(strokeStyleBtn(page,'dashed')).toHaveAttribute('aria-pressed','false');
+ await expect(strokeStyleBtn(page,'dotted')).toHaveAttribute('aria-pressed','false');
  await chooseStrokeStyle(page,'solid');await page.locator(surface).focus();expect(await selection(page)).toEqual({anchor:14,focus:0});
  expect((await model(page)).textRuns).toEqual([{start:0,end:14,style:{strokeStyle:'solid'}}]);
  await page.keyboard.press('Control+z');expect(await model(page)).toEqual(three);await page.keyboard.press('Control+Shift+z');expect((await model(page)).textRuns).toEqual([{start:0,end:14,style:{strokeStyle:'solid'}}]);await page.keyboard.press('Control+z');
- await select(page,2,2);const before=await model(page);await chooseStrokeStyle(page,'dashed');await expect(page.locator('#toast')).toContainText('Выделите фрагмент текста для изменения вида обводки');expect(await model(page)).toEqual(before);await expect(strokeStyleTrigger(page)).toHaveAttribute('data-stroke-style-value','solid');
+ await select(page,2,2);const before=await model(page);await chooseStrokeStyle(page,'dashed');await expect(page.locator('#toast')).toContainText('Выделите фрагмент текста для изменения вида обводки');expect(await model(page)).toEqual(before);await expect(strokeStyleGroup(page)).toHaveAttribute('data-stroke-style-value','solid');
  await parity(page,testInfo,'style-three');
  await expect.poll(async()=>layer((await records(page,'docs')).find(d=>d.id===doc.id))).toEqual(three);
  expect(layer((await exportedPayload(page)).document)).toEqual(three);await page.reload();await openLibraryDocument(page,doc.id);await actualSize(page);await edit(page);expect(await model(page)).toEqual(three);await parity(page,testInfo,'style-reloaded');

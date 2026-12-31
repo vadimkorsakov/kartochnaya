@@ -266,8 +266,7 @@ async function rangeOperation(page,key,value){
  }else if(key==='fontVariant'){
   await page.locator(`#inspector [data-key=${key}]`).selectOption(value);
  }else if(key==='strokeStyle'){
-  await page.locator('#inspector [data-stroke-style-trigger]').click();
-  await page.locator(`#inspector [data-stroke-style-option="${value}"]`).click();
+  await page.locator(`#inspector [data-stroke-style-option="${value}"]`).first().click();
  }else if(['underline','strikethrough'].includes(key)){
   await page.locator(`#inspector [data-text-decoration=${key}]`).click();
   if(key==='underline'&&await page.locator('#underlinePanel').isVisible())await openAdvancedTypography(page);

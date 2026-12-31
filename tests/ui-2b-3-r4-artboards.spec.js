@@ -1,35 +1,21 @@
 const { test, expect, openHome, createDocument, addShape, exportedDocument, records } = require('./helpers');
 
-test('R4-E1: Холсты серии button works on single-canvas & series docs and respects unfinished locks', async ({ page }) => {
+test('R5-01: Холсты серии button is removed from desktop canvas inspector while sidebar and add-canvas remain working', async ({ page }) => {
   await openHome(page);
-  await createDocument(page, 'R4 Single Canvas', 800, 1000);
+  await createDocument(page, 'R5 Single Canvas', 800, 1000);
 
-  // Single-canvas doc: clicking Холсты серии opens #seriesCreateDialog and highlights #seriesSidebar
-  const btn = page.locator('#inspector [data-ins-command="series"]');
-  await expect(btn).toBeVisible();
-  await btn.click();
-  await expect(page.locator('#seriesCreateDialog')).toBeVisible();
-  await page.locator('#seriesCreateClose').click();
-  await expect(page.locator('#seriesCreateDialog')).toBeHidden();
+  await expect(page.locator('#inspector [data-ins-command="series"]')).toHaveCount(0);
+  await expect(page.locator('#seriesSidebar')).toBeVisible();
 
-  // Add a second canvas to make it a series
+  // Add a second canvas via left sidebar '+' button
   await page.locator('#seriesSidebarAdd').click();
+  await expect(page.locator('#seriesCreateDialog')).toBeVisible();
   await page.locator('#seriesCreateBlank').click();
   await expect(page.locator('#seriesSidebarList .series-sidebar-row')).toHaveCount(2);
 
-  // Unselect layer so canvas inspector is shown again
+  // Still absent in series canvas inspector
   await page.keyboard.press('Escape');
-  await expect(btn).toBeVisible();
-
-  // Click Холсты серии on series doc -> highlights #seriesSidebar and focuses active artboard
-  await btn.click();
-  await expect(page.locator('#seriesSidebar')).toHaveClass(/ds-series-highlight/);
-  await expect(page.locator('#seriesCreateDialog')).toBeHidden();
-  const activeFocused = await page.evaluate(() => {
-    const el = document.activeElement;
-    return !!el?.closest('#seriesSidebarList');
-  });
-  expect(activeFocused).toBe(true);
+  await expect(page.locator('#inspector [data-ins-command="series"]')).toHaveCount(0);
 });
 
 test('R4-E2: redesigned #seriesCreateDialog mode switch, presets, validation, color swatch, empty/long templates, 1024x768 fit', async ({ page }) => {
@@ -82,13 +68,10 @@ test('R4-E2: redesigned #seriesCreateDialog mode switch, presets, validation, co
   await expect(page.locator('#seriesSidebarList .series-sidebar-row')).toHaveCount(2);
 
   // Verify Undo reverts template addition back to single-canvas doc (#seriesSidebarCount === '1')
-  // and enters history preview (which guards Холсты серии button)
   await page.keyboard.press('Control+z');
   await expect(page.locator('#seriesSidebarCount')).toHaveText('1');
   await expect(page.locator('#seriesSinglePreview')).toBeVisible();
-  await page.locator('#inspector [data-ins-command="series"]').click();
-  await expect(page.locator('#toast')).toContainText('предпросмотра истории');
-  await expect(page.locator('#seriesCreateDialog')).toBeHidden();
+  await expect(page.locator('#inspector [data-ins-command="series"]')).toHaveCount(0);
 
   // Redo to exit history preview before renaming template
   await page.keyboard.press('Control+y');

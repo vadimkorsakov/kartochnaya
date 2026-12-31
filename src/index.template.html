@@ -142,35 +142,38 @@
     <div class="underline-group">
       <div class="underline-group-head"><span>Вид линии</span></div>
       <div class="underline-options" role="group" aria-label="Стиль подчёркивания">
-        <button type="button" class="linebtn" data-underline-style="solid" aria-label="Сплошное" title="Сплошное"><svg viewBox="0 0 36 12" aria-hidden="true"><path d="M2 6h32"/></svg><span>Сплошная</span></button>
-        <button type="button" class="linebtn" data-underline-style="dotted" aria-label="Точечное" title="Точечное"><svg viewBox="0 0 36 12" aria-hidden="true"><path d="M3 6h30" stroke-dasharray="0.5 7" stroke-linecap="round"/></svg><span>Точки</span></button>
-        <button type="button" class="linebtn" data-underline-style="wavy" aria-label="Волнистое" title="Волнистое"><svg viewBox="0 0 36 12" aria-hidden="true"><path d="M2 6c3-4 6-4 8 0s5 4 8 0 5-4 8 0 5 4 8 0"/></svg><span>Волна</span></button>
+        <button type="button" class="underline-control underline-style-btn" data-underline-style="solid" aria-label="Сплошное" title="Сплошное"><svg viewBox="0 0 36 12" aria-hidden="true"><path d="M2 6h32"/></svg><span>Сплошная</span></button>
+        <button type="button" class="underline-control underline-style-btn" data-underline-style="dotted" aria-label="Точечное" title="Точечное"><svg viewBox="0 0 36 12" aria-hidden="true"><path d="M3 6h30" stroke-dasharray="0.5 7" stroke-linecap="round"/></svg><span>Точки</span></button>
+        <button type="button" class="underline-control underline-style-btn" data-underline-style="wavy" aria-label="Волнистое" title="Волнистое"><svg viewBox="0 0 36 12" aria-hidden="true"><path d="M2 6c3-4 6-4 8 0s5 4 8 0 5-4 8 0 5 4 8 0"/></svg><span>Волна</span></button>
       </div>
     </div>
     <div class="underline-group underline-measure">
-      <div class="underline-group-head"><label for="underlineThickness">Толщина</label><button type="button" class="linebtn underline-pill" data-underline-auto="thickness" aria-label="Толщина Auto">Auto</button></div>
+      <div class="underline-group-head"><label for="underlineThickness">Толщина</label><button type="button" class="underline-control underline-pill" data-underline-auto="thickness" aria-label="Толщина Auto">Auto</button></div>
       <div class="ds-num-slider-row">
         <input type="range" class="ds-slider" data-underline-range="thickness" aria-label="Толщина, ползунок">
         <span class="ds-num-field has-unit"><input type="number" id="underlineThickness" data-underline-number="thickness" inputmode="decimal" aria-label="Толщина, px"><span class="ds-num-unit" aria-hidden="true">px</span></span>
       </div>
     </div>
     <div class="underline-group underline-measure">
-      <div class="underline-group-head"><label for="underlineOffset">Отступ</label><button type="button" class="linebtn underline-pill" data-underline-auto="offset" aria-label="Отступ Auto">Auto</button></div>
+      <div class="underline-group-head"><label for="underlineOffset">Отступ</label><button type="button" class="underline-control underline-pill" data-underline-auto="offset" aria-label="Отступ Auto">Auto</button></div>
       <div class="ds-num-slider-row">
         <input type="range" class="ds-slider" data-underline-range="offset" aria-label="Отступ, ползунок">
         <span class="ds-num-field has-unit"><input type="number" id="underlineOffset" data-underline-number="offset" inputmode="decimal" aria-label="Отступ, px"><span class="ds-num-unit" aria-hidden="true">px</span></span>
       </div>
     </div>
     <div class="underline-group">
-      <div class="underline-group-head"><span>Цвет</span><button type="button" class="linebtn underline-pill" data-underline-inherit="color" aria-label="Наследовать цвет текста">Как у текста</button></div>
-      <button type="button" class="linebtn underline-color" data-underline-color aria-label="Цвет подчёркивания" aria-haspopup="dialog"><span></span><b></b><span class="ds-symbol underline-color-caret" aria-hidden="true">&#xe5cc;</span></button>
+      <div class="underline-group-head"><span>Цвет</span><button type="button" class="underline-control underline-pill" data-underline-inherit="color" aria-label="Наследовать цвет текста">Как у текста</button></div>
+      <button type="button" class="underline-control underline-color" data-underline-color aria-label="Цвет подчёркивания" aria-haspopup="dialog"><span></span><b></b><span class="ds-symbol underline-color-caret" aria-hidden="true">&#xe5cc;</span></button>
     </div>
-    <div class="underline-group">
-      <div class="underline-group-head"><span>Непрозрачность</span><button type="button" class="linebtn underline-pill" data-underline-inherit="opacity" aria-label="Наследовать прозрачность текста">Как у текста</button></div>
-      <button type="button" class="linebtn underline-opacity-trigger" data-underline-opacity aria-label="Прозрачность подчёркивания" aria-haspopup="dialog"></button>
+    <div class="underline-group underline-measure">
+      <div class="underline-group-head"><label for="underlineOpacity">Непрозрачность</label><button type="button" class="underline-control underline-pill" data-underline-inherit="opacity" aria-label="Наследовать прозрачность текста">Как у текста</button></div>
+      <div class="ds-num-slider-row">
+        <input type="range" class="ds-slider" data-underline-range="opacity" aria-label="Непрозрачность, ползунок">
+        <span class="ds-num-field has-unit"><input type="number" id="underlineOpacity" data-underline-number="opacity" inputmode="numeric" aria-label="Непрозрачность, %"><span class="ds-num-unit" aria-hidden="true">%</span></span>
+      </div>
     </div>
     <div class="underline-footer">
-      <button type="button" class="linebtn underline-toggle-btn" data-underline-toggle>Подчёркивание</button>
+      <button type="button" class="underline-control underline-toggle-btn" data-underline-toggle>Подчёркивание</button>
     </div>
   </div>
 </div>

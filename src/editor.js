@@ -171,18 +171,44 @@ function shapeSectionsHtml(query=''){
   const shapes=section.shapes.filter(s=>!q||(s.name+' '+section.name).toLocaleLowerCase('ru').includes(q));found+=shapes.length;
   if(q&&!shapes.length)return '';
   const collapsed=!q&&section.collapsed===true;
-  const gid=html(section.id||'idx-'+index);
+  const gid=html(shapeGroupKey(section));
   return `<section class="shape-section${collapsed?' is-collapsed':''}" data-cat-index="${index}" data-cat-id="${gid}"><div class="shape-section-title" data-cat-drag="${index}"><button type="button" class="shape-cat-toggle" data-cat-toggle="${index}" aria-expanded="${!collapsed}" title="${collapsed?'Развернуть группу':'Свернуть группу'}" aria-label="${collapsed?'Развернуть':'Свернуть'} группу «${html(section.name)}»"><span class="ds-symbol" aria-hidden="true">${collapsed?'&#xe5cc;':'&#xe5cf;'}</span></button><span class="shape-category-name" data-cat-label="${index}" title="Переименовать: кнопка карандаш или двойной клик">${html(section.name)}</span><span class="shape-cat-count">${shapes.length}</span><div class="shape-cat-actions"><button type="button" class="shape-cat-btn" data-cat-rename="${index}" title="Переименовать группу" aria-label="Переименовать группу «${html(section.name)}»"><span class="ds-symbol" aria-hidden="true">&#xe3c9;</span></button><button type="button" class="shape-cat-btn" data-cat-move="${index}" data-dir="-1" title="Переместить выше" aria-label="Переместить категорию выше" ${index===0?'disabled':''}><span class="ds-symbol" aria-hidden="true">&#xe5d8;</span></button><button type="button" class="shape-cat-btn" data-cat-move="${index}" data-dir="1" title="Переместить ниже" aria-label="Переместить категорию ниже" ${index===SHAPE_SECTIONS.length-1?'disabled':''}><span class="ds-symbol" aria-hidden="true">&#xe5db;</span></button><button type="button" class="shape-cat-btn danger" data-cat-remove="${index}" title="Удалить категорию" aria-label="Удалить категорию"><span class="ds-symbol" aria-hidden="true">&#xe92e;</span></button></div></div><div class="shape-section-body"${collapsed?' hidden':''}><div class="shape-items">${shapes.map(s=>`<div class="shape-choice"><button class="shape-preview-btn" type="button" data-tray-shape="${html(s.id)}" title="${html(s.name)}" aria-label="Добавить: ${html(s.name)}">${shapeSvg(s)}</button><button type="button" class="shape-remove" data-shape-remove="${html(s.id)}" title="Удалить фигуру" aria-label="Удалить фигуру"><span class="ds-symbol" aria-hidden="true">&#xe5cd;</span></button></div>`).join('')}</div>${section.shapes.length?'':'<p class="shape-empty">Пустая группа. Добавь фигуру через импорт SVG или «Перо».</p>'}</div></section>`;
  }).join('');const count=$('#shapeFoundCount');if(count)count.textContent=found+' фигур';return out||'<div class="shape-no-results">Ничего не найдено</div>';
 }
 
 // v0.26: persisted mutable shape library. Built-in shapes are used only for first-run initialization.
+let shapeGroupRuntimeSeq=0;
+const shapeGroupRuntimeIds=new WeakMap();
+function shapeGroupKey(group){
+ if(!group)return '';
+ let key=shapeGroupRuntimeIds.get(group);
+ if(!key){
+  key=group.id||('rt-grp-'+(++shapeGroupRuntimeSeq));
+  shapeGroupRuntimeIds.set(group,key);
+ }
+ return key;
+}
+function findShapeGroupIndex(key){
+ if(!key)return -1;
+ return SHAPE_SECTIONS.findIndex(g=>g.id===key||shapeGroupRuntimeIds.get(g)===key);
+}
+function findShapeGroup(key){
+ const idx=findShapeGroupIndex(key);
+ return idx>=0?SHAPE_SECTIONS[idx]:null;
+}
 function shapeCatalogSnapshot(){return JSON.parse(JSON.stringify(SHAPE_SECTIONS))}
-function restoreShapeCatalogSnapshot(snapshot){SHAPE_SECTIONS=snapshot;SHAPE_INDEX.clear();for(const group of SHAPE_SECTIONS)for(const s of group.shapes)SHAPE_INDEX.set(s.id,s);}
+function captureShapeCatalogBackup(){return {sections:shapeCatalogSnapshot(),keys:SHAPE_SECTIONS.map(g=>shapeGroupKey(g))}}
+function restoreShapeCatalogSnapshot(snapshot,keys){
+ SHAPE_SECTIONS=snapshot;SHAPE_INDEX.clear();
+ SHAPE_SECTIONS.forEach((group,idx)=>{
+  if(keys?.[idx])shapeGroupRuntimeIds.set(group,keys[idx]);
+  for(const s of group.shapes)SHAPE_INDEX.set(s.id,s);
+ });
+}
 let shapeCatalogQueue=Promise.resolve();
 function mutateShapeCatalog(fn){
  const task=shapeCatalogQueue.then(async()=>{
-  const backup=shapeCatalogSnapshot();
+  const backup=captureShapeCatalogBackup();
   try{
    const result=fn();
    if(result===false)return false;
@@ -191,7 +217,7 @@ function mutateShapeCatalog(fn){
    return true;
   }catch(err){
    console.warn('Изменения каталога не сохранены, выполнен откат:',err);
-   restoreShapeCatalogSnapshot(backup);
+   restoreShapeCatalogSnapshot(backup.sections,backup.keys);
    refreshShapeTray();
    toast('Ошибка сохранения каталога фигур · изменения отменены');
    return false;
@@ -204,7 +230,7 @@ function applyShapeCatalog(data){const newCatalog=validateShapeCatalog(data);SHA
 async function persistShapeCatalog(silent=false){const sections=shapeCatalogSnapshot();try{if(app.db)await dbOp('settings','readwrite',s=>s.put({key:'shapes-v1',sections}));else {localStorage.setItem('kartochnaya-shapes-v1',JSON.stringify(sections));toast('Фигуры сохранены в localStorage; документы — только в памяти')}}catch(err){console.warn(err);if(!silent)toast('Ошибка сохранения фигур · сохранение не подтверждено');throw err}}
 async function loadShapeCatalog(){let data=null;try{const r=await dbOp('settings','readonly',s=>s.get('shapes-v1'));data=r?.sections;if(!data){const local=localStorage.getItem('kartochnaya-shapes-v1');if(local)data=JSON.parse(local)}}catch(err){console.warn('Каталог из памяти не прочитан',err)}if(data)try{applyShapeCatalog(data)}catch(err){console.warn('Используется базовый каталог',err)}}
 function refreshShapeTray(){if($('#shapeSections'))$('#shapeSections').innerHTML=shapeSectionsHtml($('#shapeSearch')?.value||'');}
-function shapeCategoryOptions(){return SHAPE_SECTIONS.map((g,i)=>`<option value="${i}">${html(g.name)}</option>`).join('')+'<option value="new">＋ Создать новую категорию…</option>'}
+function shapeCategoryOptions(){return SHAPE_SECTIONS.map(g=>`<option value="${html(shapeGroupKey(g))}">${html(g.name)}</option>`).join('')+'<option value="new">＋ Создать новую категорию…</option>'}
 function chosenShapeCategory(){const sel=$('#shapeSaveCategory');if(sel.value==='new'){
  const name=$('#shapeNewCategory').value.trim();if(!name)throw Error('Укажи название категории');const existing=SHAPE_SECTIONS.findIndex(g=>g.name.toLocaleLowerCase()===name.toLocaleLowerCase());if(existing>=0)return existing;SHAPE_SECTIONS.push({id:'grp-'+uid(),name:name.slice(0,100),shapes:[]});return SHAPE_SECTIONS.length-1}
  const i=Number(sel.value);if(!Number.isInteger(i)||i<0||i>=SHAPE_SECTIONS.length)throw Error('Категория не выбрана');return i;
@@ -286,7 +312,50 @@ function shapeModalClose(){closeEditorDialog($('#shapeSaveShade'));app.shapePend
 $('#shapeSaveCategory').onchange=()=>$('#shapeNewCategory').classList.toggle('hidden',$('#shapeSaveCategory').value!=='new');
 $('#shapeSaveCancel').onclick=shapeModalClose;
 $('#shapeSaveShade').addEventListener('pointerdown',ev=>{if(ev.target.id==='shapeSaveShade')shapeModalClose()});
-$('#shapeSaveConfirm').onclick=async()=>{try{const s=app.shapePending;if(!s)return;const name=$('#shapeSaveName').value.trim();if(!name)throw Error('Название не указано');const i=chosenShapeCategory();const spec={...s,id:uid(),name:name.slice(0,100)};SHAPE_SECTIONS[i].shapes.push(spec);SHAPE_INDEX.set(spec.id,spec);await persistShapeCatalog();const next=app.shapeQueue?.shift();shapeModalClose();refreshShapeTray();toast('Фигура добавлена в «'+SHAPE_SECTIONS[i].name+'»');if(next)shapeModalOpen(next,'Импорт SVG')}catch(err){toast(err.message||'Ошибка добавления')}};
+let shapeSaveBusy=false;
+$('#shapeSaveConfirm').onclick=async()=>{
+ if(shapeSaveBusy)return;
+ const s=app.shapePending;if(!s)return;
+ const name=$('#shapeSaveName').value.trim();
+ const categoryVal=$('#shapeSaveCategory').value;
+ const newCatName=$('#shapeNewCategory').value.trim();
+ try{
+  if(!name)throw Error('Название не указано');
+  if(categoryVal==='new'&&!newCatName)throw Error('Укажи название категории');
+  if(!categoryVal)throw Error('Категория не выбрана');
+ }catch(err){toast(err.message||'Ошибка добавления');return}
+ shapeSaveBusy=true;
+ $('#shapeSaveConfirm').disabled=true;
+ let addedGroupName='',errorMsg='';
+ try{
+  const ok=await mutateShapeCatalog(()=>{
+   let target=null;
+   if(categoryVal==='new'){
+    target=SHAPE_SECTIONS.find(g=>g.name.toLocaleLowerCase()===newCatName.toLocaleLowerCase());
+    if(!target){target={id:'grp-'+uid(),name:newCatName.slice(0,100),shapes:[]};SHAPE_SECTIONS.push(target);}
+   }else{
+    target=findShapeGroup(categoryVal);
+   }
+   if(!target){errorMsg='Выбранная категория больше не существует';return false;}
+   const spec={...s,id:uid(),name:name.slice(0,100)};
+   target.shapes.push(spec);
+   SHAPE_INDEX.set(spec.id,spec);
+   addedGroupName=target.name;
+  });
+  if(!ok){
+   if(errorMsg)toast(errorMsg);
+   return;
+  }
+  const next=app.shapeQueue?.shift();
+  const rest=app.shapeQueue?[...app.shapeQueue]:[];
+  shapeModalClose();
+  toast('Фигура добавлена в «'+addedGroupName+'»');
+  if(next){app.shapeQueue=rest;shapeModalOpen(next,'Импорт SVG');}
+ }finally{
+  shapeSaveBusy=false;
+  $('#shapeSaveConfirm').disabled=false;
+ }
+};
 function makePenLibrarySpec(e){if(e.type==='vector')return {name:e.name||'Векторная фигура',d:e.vectorD,mode:e.vectorLine?'line':undefined,parts:e.vectorParts?clone(e.vectorParts):undefined};
  if(e.type!=='path'||!e.pathNodes?.length)throw Error('Выбери контур, созданный «Пером»');const d=penPathData(e.pathNodes,e.pathClosed,100);
  return {name:e.name||'Контур Безье',d,mode:e.pathClosed?'shape':'line'};
@@ -1818,7 +1887,7 @@ const fillRow=(label,key,value,kind='solid')=>{
 };
 function imageModeControls(e){
  const mode=e?.imageFit||'fill';
- const modes=[['fit','Вписать','Fit: показать целиком без обрезки'],['fill','Заполнить','Fill: заполнить рамку'],['crop','Кадрирование','Crop: двигать, менять размер и поворачивать внутри рамки']];
+ const modes=[['fit','Вписать','Вписать: показать фото целиком без обрезки'],['fill','Заполнить','Заполнить: заполнить рамку целиком с сохранением пропорций'],['crop','Кадрирование','Кадрирование: двигать, масштабировать и поворачивать фото внутри рамки']];
  const seg=`<div class="image-fit-segmented" role="group" aria-label="Размещение фото">${modes.map(([k,label,tip])=>`<button type="button" data-image-fit="${k}" aria-pressed="${mode===k}" title="${tip}">${label}</button>`).join('')}</div>`;
  const actions=e?.imageSrc
   ?`<div class="image-fit-actions"><button type="button" class="linebtn" data-action="toggleCrop">${inspectorSymbol('e3be')}<span>Кадрировать</span></button><button type="button" class="linebtn" data-action="image">${inspectorSymbol('e3f4')}<span>Заменить</span></button></div>`
@@ -4919,13 +4988,15 @@ function paintUnderlineSample(state){
   }}))};
  const density=window.devicePixelRatio||1,c=canvas.getContext('2d');
  const height=76;canvas.width=sample.w*density;canvas.height=height*density;c.setTransform(density,0,0,density,0,0);
- // Compute average ink luminance and guarantee a crisp contrasting backdrop.
- const avgLum=samples.reduce((sum,s)=>{
-  const hex=normalizeHex(s.textColor)||'#000000';
-  const [r,g,b]=hexRgb(hex);
-  return sum+(0.2126*r+0.7152*g+0.0722*b)/255;
- },0)/Math.max(1,samples.length);
- const cardBg=avgLum>0.55?'#1d1f28':'#f5f6fa';
+ // Compute luminance of text and custom underline ink to keep both clearly visible.
+ const lumOf=hex=>{
+  const [r,g,b]=hexRgb(normalizeHex(hex)||'#000000');
+  return (0.2126*r+0.7152*g+0.0722*b)/255;
+ };
+ const avgTextLum=samples.reduce((sum,s)=>sum+lumOf(s.textColor),0)/Math.max(1,samples.length);
+ const underlineLums=samples.filter(s=>s.underline!==false&&s.underlineDetails?.color&&s.underlineDetails.color!=='inherit').map(s=>lumOf(s.underlineDetails.color));
+ const hasLightUnderline=underlineLums.some(l=>l>0.72);
+ const cardBg=avgTextLum>0.55?'#1d1f28':hasLightUnderline?'#73798c':'#f5f6fa';
  c.fillStyle=cardBg;c.fillRect(0,0,sample.w,height);
  const layout=richTextEngine.layout(sample);
  const baseline=layout.rows[0].baseline;
@@ -4960,11 +5031,14 @@ function syncUnderlinePanel(){
  const color=p.querySelector('[data-underline-color]');
  color.querySelector('span').style.background=state.inkColor==='mixed'?'':state.inkColor;
  color.querySelector('b').textContent=state.color==='mixed'?'Разные':state.color==='inherit'?'Цвет текста':state.color.toUpperCase();
+ const opValue=state.opacity,opNumber=p.querySelector('[data-underline-number="opacity"]'),opSlider=p.querySelector('[data-underline-range="opacity"]');
  const alpha=p.querySelector('[data-underline-inherit=opacity]');
- pressed(alpha,state.opacity==='mixed'?'mixed':state.opacity==='inherit');
- alpha.textContent='Как у текста'+(state.opacity==='mixed'?' · Разные':'');
- const opacity=p.querySelector('[data-underline-opacity]');
- opacity.textContent=state.opacity==='mixed'||state.inkOpacity==='mixed'?'Разные':`${state.inkOpacity}%`;
+ pressed(alpha,opValue==='mixed'?'mixed':opValue==='inherit');
+ alpha.textContent='Как у текста'+(opValue==='mixed'?' · Разные':'');
+ opNumber.placeholder=opValue==='mixed'||state.inkOpacity==='mixed'?'Разные':String(state.inkOpacity);
+ if(document.activeElement!==opNumber||!underlinePanel.draft)opNumber.value=typeof opValue==='number'?opValue:'';
+ if(typeof opValue==='number'||document.activeElement!==opSlider)opSlider.value=typeof opValue==='number'?opValue:(typeof state.inkOpacity==='number'?state.inkOpacity:100);
+ opSlider.setAttribute('aria-valuetext',typeof opValue==='number'?`${opValue}%`:opValue==='mixed'?'Разные':`${state.inkOpacity}% (как у текста)`);
  const sampleKey=JSON.stringify(state.styles.map(s=>[s.underline,s.underlineDetails,s.textColor,s.fillOpacity]));
  if(underlinePanel.sampleKey!==sampleKey){underlinePanel.sampleKey=sampleKey;paintUnderlineSample(state);}
  syncSliderFills(p);
@@ -5084,9 +5158,8 @@ underlinePanelNode.addEventListener('click',ev=>{
  else if(underlineStyle)changeUnderline('style',underlineStyle);
  else if(underlineAuto)changeUnderline(underlineAuto,'auto');
  else if(underlineInherit)changeUnderline(underlineInherit,'inherit');
- else if(button.hasAttribute('data-underline-color')||button.hasAttribute('data-underline-opacity')){
+ else if(button.hasAttribute('data-underline-color')){
   cancelUnderlineGesture();openFillPopover('_underline',button);
-  if(!$('#fillPopover').classList.contains('hidden')&&button.hasAttribute('data-underline-opacity'))$('#cpAlphaInput')?.focus({preventScroll:true});
  }
 });
 document.addEventListener('focusin',ev=>{
@@ -6201,7 +6274,10 @@ function openToolPopover(which){if(mobileV36Small())closeMobileOverlays(which);c
 // Close floating tool menus when interacting with the canvas, sidebars or empty space.
 document.addEventListener('pointerdown',ev=>{
  if(mobileV36Small()&&ev.pointerType==='touch'&&ev.target.closest('#stageScroller'))return;
- if(!ev.target.closest('#dockText,#textModeMenu'))$('#textModeMenu').classList.add('hidden');if(ev.target.closest('#shapeTray,#selectionMenu,#assetsPopover,#assetsContextMenu,#historyPopover,#inkPopover,#textModeMenu'))return;if(!ev.target.closest('#dockBrush,[data-mobile=brushSettings]'))$('#inkPopover').classList.add('hidden');
+ if(!ev.target.closest('#dockText,#textModeMenu'))$('#textModeMenu').classList.add('hidden');
+ if(ev.target.closest('#shapeTray,#selectionMenu,#assetsPopover,#assetsContextMenu,#historyPopover,#inkPopover,#textModeMenu'))return;
+ if(isInkColorPopoverOpen()&&(ev.target.closest('#fillPopover')||app.pipetteArmed))return;
+ if(!ev.target.closest('#dockBrush,[data-mobile=brushSettings]'))closeInkPopover();
  // Buttons on the dock must handle their own toggle on click, including mobile controls.
  if(ev.target.closest('#dockShapes,#mobileShapeBtn,#dockAssets,#assetsBtn,#historyToggle,#selectKindBtn,#dockMarquee,[data-mobile="shapes"],[data-mobile="assets"]'))return;
  closeToolPopovers();
@@ -6217,9 +6293,14 @@ document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#brushContex
 canvas.addEventListener('contextmenu',ev=>{if(app.inkTool==='brush'){ev.preventDefault();ev.stopPropagation();}} ,{capture:true});
 
 let inkPopoverOpenedWithTool=false;
+function closeInkPopover(){
+ $('#inkPopover').classList.add('hidden');
+ if(isInkColorPopoverOpen())closeFillPopover();
+}
 function toggleInkPopover(){
  inkPopoverOpenedWithTool=false;
- $('#inkPopover').classList.toggle('hidden');
+ const hidden=$('#inkPopover').classList.toggle('hidden');
+ if(hidden&&isInkColorPopoverOpen())closeFillPopover();
 }
 function inkSetTool(type,{showSettings=!mobileV36Small()}={}){cancelRegionEffects();
  if(type==='brush'&&!app.maskEditId&&active()?.imageSrc&&!isLayerLocked(active())){
@@ -6227,14 +6308,14 @@ function inkSetTool(type,{showSettings=!mobileV36Small()}={}){cancelRegionEffect
  }
  if(app.inkTool===type){toggleInkPopover();return}
  activateMove();app.inkTool=type;app.inkDraft=null;closeToolPopovers();inkRefreshUI();inkPopoverOpenedWithTool=showSettings;$('#inkPopover').classList.toggle('hidden',!showSettings);toolDockState();canvas.style.cursor='crosshair';paint();}
-function inkStop(){inkCancel();if(!app.inkTool)return;document.body.classList.remove('ink-cursor-on');app.inkTool=null;app.inkDraft=null;$('#inkPopover').classList.add('hidden');$('#brushContext').classList.add('hidden');toolDockState()}
+function inkStop(){inkCancel();if(!app.inkTool)return;document.body.classList.remove('ink-cursor-on');app.inkTool=null;app.inkDraft=null;closeInkPopover();$('#brushContext').classList.add('hidden');toolDockState()}
 const INK_PROFILES=[['round','Гладкая','M4 9 Q28 9 46 9'],['taper','Сужение','M4 11 Q24 2 46 11'],['calligraphy','Каллиграфия','M4 14 L45 4'],['marker','Маркер','M4 9 L46 9'],['chalk','Мел','M4 8 L9 10 L12 7 L18 11 L23 6 L30 12 L36 8 L46 10'],['spray','Аэрограф','M7 8h1M15 3h1M24 12h1M31 6h1M39 14h1M12 13h1M28 4h1M42 9h1'],['dashed','Пунктир','M4 9h9 M19 9h9 M34 9h11'],['dotted','Точки','M8 9h1 M19 9h1 M30 9h1 M41 9h1']];
 function inkPersist(){try{localStorage.setItem('kartochnaya-ink-v1',JSON.stringify(app.inkSettings))}catch(_){}}
-function inkRefreshColor(){const st=app.inkSettings,s=$('#inkColorSwatch'),v=$('#inkColorHex'),maskMode=!!app.maskEditId;const color=maskMode?app.maskPaintColor:st.color;if(s)s.style.background=hexAlpha(color,st.alpha);if(v)v.textContent=color.toUpperCase();if($('#inkColorTrigger'))$('#inkColorTrigger').disabled=maskMode;if($('#maskBWControls'))$('#maskBWControls').classList.toggle('hidden',!maskMode);if($('#maskBWBlack'))$('#maskBWBlack').classList.toggle('active',maskMode&&color==='#000000');if($('#maskBWWhite'))$('#maskBWWhite').classList.toggle('active',maskMode&&color==='#ffffff');if($('#inkAlpha')){$('#inkAlpha').value=st.alpha;syncSliderFill($('#inkAlpha'))}if($('#inkAlphaNum')&&$('#inkAlphaNum')!==document.activeElement)$('#inkAlphaNum').value=st.alpha;if($('#inkAlphaOut'))$('#inkAlphaOut').textContent=st.alpha+'%'}
+function inkRefreshColor(){const st=app.inkSettings,s=$('#inkColorSwatch'),v=$('#inkColorHex'),maskMode=!!app.maskEditId;if(maskMode&&isInkColorPopoverOpen())closeFillPopover();const color=maskMode?app.maskPaintColor:st.color;if(s)s.style.background=hexAlpha(color,st.alpha);if(v)v.textContent=color.toUpperCase();if($('#inkColorTrigger'))$('#inkColorTrigger').disabled=maskMode;if($('#maskBWControls'))$('#maskBWControls').classList.toggle('hidden',!maskMode);if($('#maskBWBlack'))$('#maskBWBlack').classList.toggle('active',maskMode&&color==='#000000');if($('#maskBWWhite'))$('#maskBWWhite').classList.toggle('active',maskMode&&color==='#ffffff');if($('#inkAlpha')){$('#inkAlpha').value=st.alpha;syncSliderFill($('#inkAlpha'))}if($('#inkAlphaNum')&&$('#inkAlphaNum')!==document.activeElement)$('#inkAlphaNum').value=st.alpha;if($('#inkAlphaOut'))$('#inkAlphaOut').textContent=st.alpha+'%'}
 function inkRefreshUI(){const st=app.inkSettings;$('#inkTitle').textContent=app.maskEditId?'Кисть · Маска':'Кисть';$('#maskBWControls').classList.toggle('hidden',!app.maskEditId);$('#inkSize').value=st.size;if($('#inkSizeNum')&&$('#inkSizeNum')!==document.activeElement)$('#inkSizeNum').value=st.size;$('#inkPaintSettings').classList.remove('hidden');inkRefreshColor();$('#inkHardness').value=st.hardness??100;if($('#inkHardnessNum')&&$('#inkHardnessNum')!==document.activeElement)$('#inkHardnessNum').value=st.hardness??100;if($('#inkHardnessOut'))$('#inkHardnessOut').textContent=(st.hardness??100)+'%';$('#inkSmoothing').value=st.smoothing;if($('#inkSmoothingNum')&&$('#inkSmoothingNum')!==document.activeElement)$('#inkSmoothingNum').value=st.smoothing;if($('#inkSmoothOut'))$('#inkSmoothOut').textContent=st.smoothing+'%';if($('#inkProfile'))$('#inkProfile').value=st.profile;$('#inkProfiles').innerHTML=INK_PROFILES.map(([id,name,path])=>`<button type="button" class="ink-profile-btn ${id===st.profile?'selected':''}" data-ink-profile="${id}" title="${name}" aria-pressed="${id===st.profile}"><svg viewBox="0 0 50 18" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="${id==='marker'?4.8:id==='calligraphy'?3.6:2.6}" stroke-linecap="round" fill="none"/></svg><span>${name}</span></button>`).join('');syncSliderFills($('#inkPopover'));}
 $('#dockBrush').addEventListener('click',()=>{if(app.inkTool==='brush')toggleInkPopover();else inkSetTool('brush')});
 $('#maskBWBlack').onclick=()=>{app.maskPaintColor='#000000';inkRefreshColor()};$('#maskBWWhite').onclick=()=>{app.maskPaintColor='#ffffff';inkRefreshColor()};
-$('#inkClose').onclick=()=>$('#inkPopover').classList.add('hidden');
+$('#inkClose').onclick=()=>closeInkPopover();
 $('#inkColorTrigger').onclick=ev=>{ev.stopPropagation();openFillPopover('_ink',$('#inkColorTrigger'))};
 $('#inkProfiles').addEventListener('click',ev=>{const btn=ev.target.closest('[data-ink-profile]');if(!btn)return;app.inkSettings.profile=btn.dataset.inkProfile;inkPersist();inkRefreshUI()});
 for(const id of ['inkSize','inkSizeNum','inkAlpha','inkAlphaNum','inkHardness','inkHardnessNum','inkProfile','inkSmoothing','inkSmoothingNum']){
@@ -7317,7 +7398,7 @@ async function zipOriginal_importJSON(file,projectId){
   const d=payload.document||payload;
   if(!Array.isArray(d.elements)||!d.width||!d.height)throw Error('Неверный формат JSON КАРТОЧНОЙ');
   if(d.width>5000||d.height>5000)throw Error('Холст больше 5000 px');
-  if(payload.shapeCatalog){applyShapeCatalog(payload.shapeCatalog);await persistShapeCatalog()}
+  if(payload.shapeCatalog){const validatedSections=validateShapeCatalog(clone(payload.shapeCatalog));const ok=await mutateShapeCatalog(()=>{applyShapeCatalog(validatedSections);});if(!ok)throw Error('Ошибка сохранения фигур · сохранение не подтверждено')}
   const imp=cloneDocumentGraph(d),invalidMarkers=cleanImportedListMarkers(imp),invalidTypography=cleanImportedTypography(imp);
   const fontDiagnostics={warnings:[],info:[]};
   const {records:fonts,faces}=await prepareImportedFonts(payload.fonts,[imp],app.fonts,fontDiagnostics);
@@ -9603,9 +9684,11 @@ function beginShapeGroupCreate(){
   if(ok)toast('Создана группа «'+name+'»');
  };
 }
-function beginShapeGroupRename(index){
- const g=SHAPE_SECTIONS[index];if(!g)return;
- const label=$(`#shapeSections [data-cat-label="${index}"]`);if(!label)return;
+function beginShapeGroupRename(index,explicitKey=''){
+ const g=explicitKey?findShapeGroup(explicitKey):SHAPE_SECTIONS[index];if(!g)return;
+ const groupKey=shapeGroupKey(g);
+ const label=(explicitKey?$(`#shapeSections .shape-section[data-cat-id="${CSS.escape(groupKey)}"] .shape-category-name`):null)||$(`#shapeSections [data-cat-label="${index}"]`);
+ if(!label)return;
  const input=document.createElement('input');
  input.type='text';input.className='shape-cat-rename-input';input.value=g.name;input.maxLength=100;
  input.setAttribute('aria-label','Новое название группы');
@@ -9615,10 +9698,12 @@ function beginShapeGroupRename(index){
  const finish=async commitRename=>{
   if(settled)return;settled=true;
   const next=input.value.trim().slice(0,100);
-  if(!commitRename||!next||next===g.name){refreshShapeTray();return;}
+  if(!commitRename||!next){refreshShapeTray();return;}
   await mutateShapeCatalog(()=>{
-   if(!g.id)g.id='grp-'+uid();
-   g.name=next;
+   const target=findShapeGroup(groupKey);
+   if(!target||target.name===next)return false;
+   if(!target.id)target.id='grp-'+uid();
+   target.name=next;
   });
  };
  input.addEventListener('keydown',ev=>{
@@ -9643,7 +9728,9 @@ $('#shapeTray').addEventListener('pointerdown',ev=>{
  if(ev.button!==0||ev.target.closest('button,input,form'))return;
  const head=ev.target.closest('[data-cat-drag]');if(!head)return;
  const from=Number(head.dataset.catDrag);if(!Number.isInteger(from))return;
- shapeCatDrag={from,startY:ev.clientY,moved:false,target:null,edge:'before',pointerId:ev.pointerId};
+ const fromKey=head.closest('.shape-section')?.dataset.catId||shapeGroupKey(SHAPE_SECTIONS[from]);
+ if(!fromKey)return;
+ shapeCatDrag={fromKey,startY:ev.clientY,moved:false,targetKey:null,edge:'before',pointerId:ev.pointerId};
 });
 document.addEventListener('pointermove',ev=>{
  const dr=shapeCatDrag;if(!dr||ev.pointerId!==dr.pointerId)return;
@@ -9651,11 +9738,11 @@ document.addEventListener('pointermove',ev=>{
  if(!dr.moved){dr.moved=true;$('#shapeTray').classList.add('shape-reordering');}
  const sections=[...$('#shapeSections')?.querySelectorAll('.shape-section')||[]];
  sections.forEach(s=>s.classList.remove('shape-drop-before','shape-drop-after'));
- dr.target=null;
+ dr.targetKey=null;
  for(const sec of sections){
   const r=sec.getBoundingClientRect();
   if(ev.clientY>=r.top&&ev.clientY<=r.bottom){
-   dr.target=Number(sec.dataset.catIndex);
+   dr.targetKey=sec.dataset.catId||null;
    dr.edge=ev.clientY<r.top+r.height/2?'before':'after';
    sec.classList.add(dr.edge==='before'?'shape-drop-before':'shape-drop-after');
    break;
@@ -9669,12 +9756,17 @@ document.addEventListener('pointerup',async ev=>{
  $('#shapeSections')?.querySelectorAll('.shape-section').forEach(s=>s.classList.remove('shape-drop-before','shape-drop-after'));
  if(!dr.moved)return;
  shapeCatJustDragged=true;setTimeout(()=>{shapeCatJustDragged=false;},60);
- if(dr.target==null||dr.target===dr.from)return;
+ if(!dr.targetKey||dr.targetKey===dr.fromKey)return;
  await mutateShapeCatalog(()=>{
-  let to=dr.target+(dr.edge==='after'?1:0);
-  const [item]=SHAPE_SECTIONS.splice(dr.from,1);
-  if(dr.from<to)to--;
-  SHAPE_SECTIONS.splice(clamp(to,0,SHAPE_SECTIONS.length),0,item);
+  const fromIdx=findShapeGroupIndex(dr.fromKey);
+  const targetIdx=findShapeGroupIndex(dr.targetKey);
+  if(fromIdx<0||targetIdx<0||fromIdx===targetIdx)return false;
+  let to=targetIdx+(dr.edge==='after'?1:0);
+  const [item]=SHAPE_SECTIONS.splice(fromIdx,1);
+  if(fromIdx<to)to--;
+  to=clamp(to,0,SHAPE_SECTIONS.length);
+  if(to===fromIdx)return false;
+  SHAPE_SECTIONS.splice(to,0,item);
  });
 });
 document.addEventListener('pointercancel',ev=>{
@@ -9684,22 +9776,23 @@ document.addEventListener('pointercancel',ev=>{
   $('#shapeSections')?.querySelectorAll('.shape-section').forEach(s=>s.classList.remove('shape-drop-before','shape-drop-after'));
  }
 });
+const shapeSectionKey=el=>el?.closest('.shape-section')?.dataset.catId||'';
 $('#shapeTray').addEventListener('dblclick',ev=>{
  const label=ev.target.closest('[data-cat-label]');
- if(label)beginShapeGroupRename(Number(label.dataset.catLabel));
+ if(label)beginShapeGroupRename(Number(label.dataset.catLabel),shapeSectionKey(label));
 });
 $('#shapeTray').addEventListener('click',async ev=>{
  if(shapeCatJustDragged){ev.preventDefault();ev.stopPropagation();return;}
  const toggle=ev.target.closest('[data-cat-toggle]');
- if(toggle){const i=Number(toggle.dataset.catToggle),g=SHAPE_SECTIONS[i];if(!g)return;await mutateShapeCatalog(()=>{if(!g.id)g.id='grp-'+uid();if(g.collapsed)delete g.collapsed;else g.collapsed=true;});return;}
+ if(toggle){const groupKey=shapeSectionKey(toggle)||shapeGroupKey(SHAPE_SECTIONS[Number(toggle.dataset.catToggle)]);if(!groupKey)return;await mutateShapeCatalog(()=>{const target=findShapeGroup(groupKey);if(!target)return false;if(!target.id)target.id='grp-'+uid();if(target.collapsed)delete target.collapsed;else target.collapsed=true;});return;}
  const ren=ev.target.closest('[data-cat-rename]');
- if(ren){beginShapeGroupRename(Number(ren.dataset.catRename));return;}
+ if(ren){beginShapeGroupRename(Number(ren.dataset.catRename),shapeSectionKey(ren));return;}
  const move=ev.target.closest('[data-cat-move]');
- if(move){const i=Number(move.dataset.catMove),j=i+Number(move.dataset.dir);if(j<0||j>=SHAPE_SECTIONS.length)return;await mutateShapeCatalog(()=>{[SHAPE_SECTIONS[i],SHAPE_SECTIONS[j]]=[SHAPE_SECTIONS[j],SHAPE_SECTIONS[i]];});return;}
+ if(move){const groupKey=shapeSectionKey(move)||shapeGroupKey(SHAPE_SECTIONS[Number(move.dataset.catMove)]),dir=Number(move.dataset.dir);if(!groupKey||!Number.isFinite(dir)||dir===0)return;await mutateShapeCatalog(()=>{const i=findShapeGroupIndex(groupKey),j=i+dir;if(i<0||j<0||j>=SHAPE_SECTIONS.length)return false;[SHAPE_SECTIONS[i],SHAPE_SECTIONS[j]]=[SHAPE_SECTIONS[j],SHAPE_SECTIONS[i]];});return;}
  const group=ev.target.closest('[data-cat-remove]');
- if(group){const i=Number(group.dataset.catRemove),g=SHAPE_SECTIONS[i];if(!g||!confirm(`Удалить категорию «${g.name}» и её ${g.shapes.length} фигур?`))return;await mutateShapeCatalog(()=>{SHAPE_SECTIONS.splice(i,1);SHAPE_INDEX.clear();SHAPE_SECTIONS.forEach(gg=>gg.shapes.forEach(s=>SHAPE_INDEX.set(s.id,s)));});return;}
+ if(group){const groupKey=shapeSectionKey(group)||shapeGroupKey(SHAPE_SECTIONS[Number(group.dataset.catRemove)]),g=findShapeGroup(groupKey);if(!g)return;const expectedName=g.name;if(!confirm(`Удалить категорию «${expectedName}» и её ${g.shapes.length} фигур?`))return;await mutateShapeCatalog(()=>{const idx=findShapeGroupIndex(groupKey);if(idx<0)return false;const live=SHAPE_SECTIONS[idx];if(!live.id&&live.name!==expectedName)return false;SHAPE_SECTIONS.splice(idx,1);SHAPE_INDEX.clear();SHAPE_SECTIONS.forEach(gg=>gg.shapes.forEach(s=>SHAPE_INDEX.set(s.id,s)));});return;}
  const del=ev.target.closest('[data-shape-remove]');
- if(del){const id=del.dataset.shapeRemove,group=SHAPE_SECTIONS.find(g=>g.shapes.some(s=>s.id===id)),shape=group?.shapes.find(s=>s.id===id);if(!shape||!confirm('Удалить фигуру «'+shape.name+'» из библиотеки?'))return;await mutateShapeCatalog(()=>{group.shapes=group.shapes.filter(s=>s.id!==id);SHAPE_INDEX.delete(id);});return;}
+ if(del){const id=del.dataset.shapeRemove,shape=SHAPE_INDEX.get(id);if(!shape||!confirm('Удалить фигуру «'+shape.name+'» из библиотеки?'))return;await mutateShapeCatalog(()=>{const liveGroup=SHAPE_SECTIONS.find(g=>g.shapes.some(s=>s.id===id));if(!liveGroup)return false;liveGroup.shapes=liveGroup.shapes.filter(s=>s.id!==id);SHAPE_INDEX.delete(id);});return;}
  const b=ev.target.closest('[data-tray-shape]');if(!b)return;$('#shapeTray').classList.add('hidden');$('#dockShapes').setAttribute('aria-expanded','false');
  syncMobileOverlayState();makeVectorShape(b.dataset.trayShape)
 });
@@ -9724,34 +9817,70 @@ function positionEffectColorPopover(){
  p.style.left=x+'px';p.style.top=clamp(r.top,margin,Math.max(margin,bottom-height))+'px';
 }
 const scopedInkPicker=key=>key==='_underline'||key==='_listMarker';
-let fillSurfaceModeOverride=null,strokeColorNested=false;
+const isInkColorPopoverOpen=()=>!$('#fillPopover').classList.contains('hidden')&&$('#fillPopover').dataset.key==='_ink';
+let fillSurfaceModeOverride=null,strokeColorNested=false,inkColorAnchor=null;
+function positionInkColorPopover(){
+ if(!inkColorAnchor||mobileV36Small())return;
+ const p=$('#fillPopover'),parent=$('#inkPopover');
+ if(p.classList.contains('hidden'))return;
+ if(!app.inkTool||app.maskEditId||parent.classList.contains('hidden')||p.dataset.key!=='_ink'||!desktopFillOwnerValid()){closeFillPopover();return;}
+ p.classList.remove('fill-in-panel');
+ if(p.parentElement!==document.body)document.body.append(p);
+ const margin=8,gap=10,minTop=64,bottomLimit=desktopStageBottomLimit(margin);
+ p.style.maxHeight=Math.max(120,Math.min(innerHeight*.83,780,bottomLimit-minTop))+'px';
+ if(p.dataset.moving)return;
+ if(p.dataset.moved==='1'){
+  placePropertyWindow(p,{x:parseFloat(p.style.left),y:parseFloat(p.style.top)},minTop,bottomLimit);
+  return;
+ }
+ const r=parent.getBoundingClientRect(),width=p.offsetWidth||322,height=p.offsetHeight||420;
+ const maxLeft=Math.max(margin,innerWidth-width-margin);
+ const rightX=r.right+gap,leftX=r.left-width-gap;
+ let x;
+ if(rightX<=maxLeft)x=rightX;
+ else if(leftX>=margin)x=leftX;
+ else{
+  const candidates=[clamp(rightX,margin,maxLeft),clamp(leftX,margin,maxLeft)];
+  const overlap=cx=>Math.max(0,Math.min(cx+width,r.right)-Math.max(cx,r.left));
+  x=candidates.sort((a,b)=>overlap(a)-overlap(b))[0];
+ }
+ p.style.left=x+'px';
+ p.style.top=clamp(r.top,minTop,Math.max(minTop,bottomLimit-height))+'px';
+}
+new MutationObserver(()=>{if(inkColorAnchor)positionInkColorPopover()}).observe($('#inkPopover'),{attributes:true,attributeFilter:['style','class']});
+new ResizeObserver(()=>{if(inkColorAnchor)positionInkColorPopover()}).observe($('#fillPopover'));
 function captureFillOwner(){return {doc:app.doc,slide:app.doc?.activeSlideIndex,selection:app.selectedIds.join('|'),groups:app.selectedGroupIds.join('|'),focusGroup:app.focusGroupId,isolated:app.groupIsolation,editing:app.editingId,session:app.inlineSession||app.wysiwyg};}
 function closeFillPopover(restoreFocus=false){const p=$('#fillPopover'),key=p.dataset.key;
  if(p.classList.contains('hidden')){if(!underlinePanel&&!listPanel)app.wysiwyg?.finishPreview();return;}
  const wasStrokeNested=strokeColorNested;strokeColorNested=false;
+ const wasInkAnchor=!!inkColorAnchor;
  if(scopedInkPicker(key)){
   p.classList.add('hidden');p.classList.remove('scoped-color-popover');p.style.removeProperty('max-height');
   if(key==='_underline')cancelUnderlineGesture();
   else{cancelListPreview();listColorButton.setAttribute('aria-expanded','false');}
  }else app.wysiwyg?.finishPreview();
  if(fxColorAnchor){if(p.contains(document.activeElement))document.activeElement.blur();fxColorAnchor=null;p.classList.remove('fx-color-popover');p.style.removeProperty('max-height')}
+ if(inkColorAnchor){if(p.contains(document.activeElement))document.activeElement.blur();inkColorAnchor=null;p.classList.remove('ink-color-popover');p.style.removeProperty('max-height')}
  fillSurfaceModeOverride=null;
- p.classList.add('hidden');p.classList.remove('fill-in-panel','nested-stroke-popover');p.style.removeProperty('max-height');p._uiOwner=null;delete p.dataset.moved;document.body.append(p);if(restoreFocus){const opener=wasStrokeNested&&p._uiOpener?.isConnected?p._uiOpener:p._uiOpener?.isConnected?p._uiOpener:document.querySelector('[data-fill-open="'+key+'"]');opener?.focus({preventScroll:true})}app.pipetteArmed=false;$('#stageScroller').classList.remove('pipette-mode');if(app.doc&&!scopedInkPicker(key))paint()}
+ p.classList.add('hidden');p.classList.remove('fill-in-panel','nested-stroke-popover');p.style.removeProperty('max-height');p._uiOwner=null;delete p.dataset.moved;document.body.append(p);if(restoreFocus){const opener=wasInkAnchor?$('#inkColorTrigger'):wasStrokeNested&&p._uiOpener?.isConnected?p._uiOpener:p._uiOpener?.isConnected?p._uiOpener:document.querySelector('[data-fill-open="'+key+'"]');if(opener?.isConnected&&!opener.disabled)opener.focus({preventScroll:true})}app.pipetteArmed=false;$('#stageScroller').classList.remove('pipette-mode');if(app.doc&&!scopedInkPicker(key)&&!wasInkAnchor)paint()}
 function openFillPopover(key,btn){
  const fromStrokeSurface=key==='stroke'&&!!btn?.closest?.('#desktopPropertySurface')&&desktopPropertySurface.owner&&desktopPropertySurface.kind==='stroke';
- if(!scopedInkPicker(key)&&!fromStrokeSurface)desktopPropertySurface.close();
+ const fromInk=key==='_ink'&&!mobileV36Small()&&!!btn?.closest?.('#inkPopover');
+ if(!scopedInkPicker(key)&&!fromStrokeSurface&&key!=='_ink')desktopPropertySurface.close();
  const p=$('#fillPopover'),oldKey=p.dataset.key;
- if(!p.classList.contains('hidden')&&oldKey===key&&strokeColorNested===fromStrokeSurface){closeFillPopover();return}
- if(fxColorAnchor||scopedInkPicker(oldKey)||scopedInkPicker(key)||strokeColorNested||fromStrokeSurface)closeFillPopover();
+ if(!p.classList.contains('hidden')&&oldKey===key&&strokeColorNested===fromStrokeSurface&&!!inkColorAnchor===fromInk){closeFillPopover();return}
+ if(fxColorAnchor||inkColorAnchor||scopedInkPicker(oldKey)||scopedInkPicker(key)||strokeColorNested||fromStrokeSurface||fromInk)closeFillPopover();
  fillSurfaceModeOverride=null;
  strokeColorNested=fromStrokeSurface;
+ inkColorAnchor=fromInk?{button:btn}:null;
  fxColorAnchor=key==='_effect'&&btn.closest('#fxPopover')?{surface:fxPopoverState,button:btn}:null;
  p.classList.toggle('fx-color-popover',!!fxColorAnchor);
+ p.classList.toggle('ink-color-popover',!!inkColorAnchor);
  p.classList.toggle('scoped-color-popover',scopedInkPicker(key));
  p.classList.toggle('nested-stroke-popover',fromStrokeSurface);
- p.setAttribute('aria-label',key==='_underline'?'Палитра подчёркивания':key==='_listMarker'?'Палитра списка':'Настроить заливку');
+ p.setAttribute('aria-label',key==='_underline'?'Палитра подчёркивания':key==='_listMarker'?'Палитра списка':key==='_ink'?'Палитра цвета кисти':'Настроить заливку');
  p._uiOpener=btn;p._uiOwner=captureFillOwner();delete p.dataset.moved;p.dataset.key=key;if(key!=='_effect')p.dataset.effectType='';p.dataset.format='HEX';p.dataset.paletteEdit='0';p.dataset.stopId=key==='fill'&&active()?.fillType==='gradient'?pickerGradientStops(active())[0].id:'';renderFillPopover();p.classList.remove('hidden');
- refreshPickerVisual();if(scopedInkPicker(key)){if(key==='_listMarker')listColorButton.setAttribute('aria-expanded','true');repositionFillPopover();return}paint();if(fxColorAnchor){positionEffectColorPopover();return}if(positionDesktopFill())return;
+ refreshPickerVisual();if(scopedInkPicker(key)){if(key==='_listMarker')listColorButton.setAttribute('aria-expanded','true');repositionFillPopover();return}if(inkColorAnchor){positionInkColorPopover();return}paint();if(fxColorAnchor){positionEffectColorPopover();return}if(positionDesktopFill())return;
  const b=btn.getBoundingClientRect();
  p.style.left=Math.max(12,b.left-375)+'px';
  p.style.top=Math.max(55,Math.min(b.top,innerHeight-p.offsetHeight-12))+'px';
@@ -9877,6 +10006,7 @@ function refreshPickerVisual(updateChannels=true){const p=$('#fillPopover');if(p
 }
 function fillPreviewMode(k){const e=active();return k!=='fill'?'solid':e?.fillType||'solid'}
 function repositionFillPopover(){const p=$('#fillPopover');if(p.classList.contains('hidden'))return;
+ if(inkColorAnchor){positionInkColorPopover();return;}
  if(positionDesktopFill())return;
  if(p.dataset.key==='_underline'){if(underlinePanel){const r=underlinePanelNode.getBoundingClientRect();positionInspectorSurface(p,r,r.top);}return;}
  if(p.dataset.key==='_listMarker'){if(listPanel){const r=listPanelNode.getBoundingClientRect();positionInspectorSurface(p,r,r.top);}return;}
@@ -9891,7 +10021,7 @@ function renderFillPopover(){const p=$('#fillPopover'),key=p.dataset.key,e=activ
   : `<button type="button" data-fill-palette="${color}" aria-label="Выбрать цвет ${color}" title="${color}" style="background:${color}"></button>`;
  const labels={_underline:'Цвет подчёркивания',_listMarker:listPanel?.mode==='ordered'?'Цвет номера':'Цвет маркера',_effect:'Цвет эффекта',_ink:'Цвет кисти / карандаша',_docBackground:'Фон холста',stroke:'Обводка',fill:'Заливка',textColor:'Цвет текста'};
  const stopPicker=type==='gradient'&&key==='fill'?gradientStopsUI(e):'';
- const desktopSurface=!mobileV36Small()&&!scopedInkPicker(key)&&!fxColorAnchor;
+ const desktopSurface=!mobileV36Small()&&!scopedInkPicker(key)&&!fxColorAnchor&&!inkColorAnchor;
  const inPanel=desktopSurface&&activeDesktopFillMode()==='panel';
  const modeTitle=inPanel?'Открыть в окне':'Открыть в правой панели';
  const header=desktopSurface
@@ -9902,7 +10032,7 @@ function renderFillPopover(){const p=$('#fillPopover'),key=p.dataset.key,e=activ
  p.classList.toggle('cp-gradient-active',type==='gradient');const panelBlend=inPanel&&key==='fill'&&e?`<label class="fill-panel-blend"><span>Режим наложения</span>${desktopObjectBlend(e)}</label>`:'';p.innerHTML=`${header}<div class="cp-body">
  ${key==='stroke'||key==='_docBackground'||key==='_ink'||key==='_effect'||scopedInkPicker(key)?'':`<div class="fill-tabs">${[['solid','Цвет'],['gradient','Градиент'],['image','Фото'],['none','Нет']].map(([k,t])=>`<button type="button" data-fill-mode="${k}" class="${k===type?'active':''}">${t}</button>`).join('')}</div>`}
  ${panelBlend}${stopPicker}
- ${type==='image'?`<div class="picker-box">${e&&e.fillType==='image'?imageModeControls(e):''}${!e?.imageSrc?`<button type="button" data-fill-image class="btn btn-primary">${inspectorSymbol('e3f4')} Выбрать фото</button>`:''}</div><p class="cp-picker-help">Fit показывает фото целиком без обрезки. Fill заполняет рамку. Замена изображения не удаляет исходную кадрировку.</p>`:type==='none'?`<p class="cp-picker-help">Заливка отключена. Обводка остаётся видимой.</p>`:
+ ${type==='image'?`<div class="picker-box">${e&&e.fillType==='image'?imageModeControls(e):''}${!e?.imageSrc?`<button type="button" data-fill-image class="btn btn-primary">${inspectorSymbol('e3f4')} Выбрать фото</button>`:''}</div><p class="cp-picker-help">«Вписать» показывает фото целиком без обрезки, «Заполнить» заполняет рамку, «Кадрирование» настраивает положение. Замена фото не удаляет исходную кадрировку.</p>`:type==='none'?`<p class="cp-picker-help">Заливка отключена. Обводка остаётся видимой.</p>`:
  `<div id="cpSquare" class="cp-square" role="slider" aria-label="Насыщенность и яркость" tabindex="0"><span id="cpPoint" class="cp-point"></span></div>
  <div class="cp-slider-row">${scopedInkPicker(key)?'':`<button type="button" class="cp-eyedropper" title="Пипетка: взять цвет с холста" aria-label="Пипетка" data-cp-eyedrop>${inspectorSymbol('e3b8')}</button>`}<div class="cp-sliders"><input id="cpHue" class="cp-hue" type="range" min="0" max="360" step="1" aria-label="Цветовой тон"><input id="cpAlpha" class="cp-alpha" type="range" min="0" max="100" step="1" aria-label="Непрозрачность"></div></div>
  <div class="cp-channels"><select id="cpFormat" aria-label="Цветовая модель">${['HEX','RGB','CSS','HSL','HSB'].map(v=>`<option ${v===p.dataset.format?'selected':''}>${v}</option>`).join('')}</select><div id="cpChannels" class="cp-channel-values"></div><label class="cp-opacity"><input id="cpAlphaInput" type="number" min="0" max="100" aria-label="Прозрачность в процентах"><span class="cp-opacity-unit" aria-hidden="true">%</span></label></div>
@@ -10055,12 +10185,12 @@ $('#fillPopover').addEventListener('click',async ev=>{
   p.querySelector('[data-fill-surface-mode]')?.focus({preventScroll:true});
   return;
  }
- if(b.hasAttribute('data-fill-close')){const key=p.dataset.key;closeFillPopover(true);if(key==='_underline')underlinePanelNode.querySelector('[data-underline-color]').focus({preventScroll:true});else if(key==='_listMarker')listColorButton.focus({preventScroll:true});else resumeInlineTextFromButton();return}
+ if(b.hasAttribute('data-fill-close')){const key=p.dataset.key;closeFillPopover(true);if(key==='_underline')underlinePanelNode.querySelector('[data-underline-color]').focus({preventScroll:true});else if(key==='_listMarker')listColorButton.focus({preventScroll:true});else if(key!=='_ink')resumeInlineTextFromButton();return}
  if(b.hasAttribute('data-fill-mode')){setFillMode(b.dataset.fillMode);return}
  if(b.hasAttribute('data-cp-manage')){p.dataset.paletteEdit=p.dataset.paletteEdit==='1'?'0':'1';renderFillPopover();return}
  if((b.hasAttribute('data-fill-image')||b.hasAttribute('data-cp-add')||b.hasAttribute('data-cp-remove'))&&app.wysiwyg&&!fallbackInlineWysiwyg('Действие палитры'))return;
  if(b.hasAttribute('data-fill-image')){app.pendingImage={kind:'fill',id:active()?.id};$('#imageInput').click();return}
- if(b.hasAttribute('data-fill-palette')){cpLiveColor(b.dataset.fillPalette,true);refreshPickerVisual();if(!scopedInkPicker(p.dataset.key))resumeInlineTextFromButton();return}
+ if(b.hasAttribute('data-fill-palette')){cpLiveColor(b.dataset.fillPalette,true);refreshPickerVisual();if(!scopedInkPicker(p.dataset.key)&&p.dataset.key!=='_ink')resumeInlineTextFromButton();return}
  if(b.hasAttribute('data-cp-remove')){const color=normalizeHex(b.dataset.cpRemove),palette=app.doc.palette||[];
   if(!color||!palette.some(v=>normalizeHex(v)===color))return;
   app.doc.palette=palette.filter(v=>normalizeHex(v)!==color);commit('Удаление сохранённого цвета');renderFillPopover();toast('Цвет удалён из сохранённых');return}
@@ -10110,7 +10240,7 @@ $('#fillPopover').addEventListener('pointerdown',ev=>{const square=ev.target.clo
 });
 // Built-in pipette fallback also works in Firefox with file:// URLs; samples a rendered project pixel.
 canvas.addEventListener('pointerdown',ev=>{if(!app.pipetteArmed)return;ev.preventDefault();ev.stopImmediatePropagation();const pos=clientDocPoint(ev),sample=document.createElement('canvas');sample.width=1;sample.height=1;const c=sample.getContext('2d',{willReadFrequently:true});c.translate(-Math.floor(pos.x),-Math.floor(pos.y));paintDocument(c,app.doc,false);try{const rgba=c.getImageData(0,0,1,1).data;cpLiveColor(rgbHex(rgba[0],rgba[1],rgba[2]),true);refreshPickerVisual()}catch{toast('Не удалось получить пиксель')}app.pipetteArmed=false;$('#stageScroller').classList.remove('pipette-mode')},true);
-document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#shapeTray,#dockShapes')){$('#shapeTray').classList.add('hidden');$('#dockShapes').setAttribute('aria-expanded','false')}if(!app.pipetteArmed&&!ev.target.closest('#fillPopover,[data-fill-open],[data-underline-color],[data-underline-opacity],[data-list-color],#inkColorTrigger')&&!(selectedGradientVisible()&&ev.target.closest('#canvas,#canvasHost,#stageScroller')))closeFillPopover()},true);
+document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#shapeTray,#dockShapes')){$('#shapeTray').classList.add('hidden');$('#dockShapes').setAttribute('aria-expanded','false')}if(!app.pipetteArmed&&!ev.target.closest('#fillPopover,[data-fill-open],[data-underline-color],[data-list-color],#inkColorTrigger')&&!(selectedGradientVisible()&&ev.target.closest('#canvas,#canvasHost,#stageScroller')))closeFillPopover()},true);
 
 // v0.20: unified stage with several artboards and docked slide navigation.
 const ARTBOARD_GAP=105, ARTBOARD_MARGIN=74;
@@ -10860,7 +10990,8 @@ function closeEditorTransientUI(){
  closeMobileOverlays('mobileProperties');closeToolPopovers();closeMobileLayerMenu();
  if(!$('#fillPopover').classList.contains('hidden')||app.pipetteArmed)closeFillPopover();
  boundaryPanelOpen=false;$('#boundaryFloatingPanel')?.classList.add('hidden');
- for(const id of ['quickBubble','inkPopover','textModeMenu'])$('#'+id).classList.add('hidden');
+ for(const id of ['quickBubble','textModeMenu'])$('#'+id).classList.add('hidden');
+ closeInkPopover();
  document.body.classList.remove('ink-cursor-on');
 }
 function captureDocumentTab({save=true}={}){
@@ -13630,9 +13761,9 @@ function mobileTopPanel(){
  for(const id of ['textModeMenu','mobileLayerActionMenu']){const el=$('#'+id);if(el&&!el.classList.contains('hidden'))return ()=>el.classList.add('hidden')};
  if(app.marqueeTool&&!app.mobileSelectionMenuDismissed)return ()=>{app.mobileSelectionMenuDismissed=true;updateSelectionToolbar()};
  if(app.penTool)return ()=>finishMobileDrawing(true);
- if(app.inkTool&&!inkPopoverOpenedWithTool&&!$('#inkPopover').classList.contains('hidden'))return ()=>$('#inkPopover').classList.add('hidden');
+ if(app.inkTool&&!inkPopoverOpenedWithTool&&!$('#inkPopover').classList.contains('hidden'))return ()=>closeInkPopover();
  if(app.inkTool)return ()=>inkStop();
- if(!$('#inkPopover').classList.contains('hidden'))return ()=>{inkStop();$('#inkPopover').classList.add('hidden')};
+ if(!$('#inkPopover').classList.contains('hidden'))return ()=>{inkStop();closeInkPopover()};
  if(!$('#fillPopover').classList.contains('hidden'))return ()=>closeFillPopover();
  return null;
 }
@@ -14421,8 +14552,11 @@ window.addEventListener('resize',()=>{for(const [surface,trigger] of railSurface
 function desktopFillMode(){try{return localStorage.getItem('kartochnaya-ui-fill-mode-v1')==='panel'?'panel':'float'}catch{return 'float'}}
 function activeDesktopFillMode(){return fillSurfaceModeOverride||desktopFillMode()}
 function desktopFillOwnerValid(){
- const owner=$('#fillPopover')._uiOwner;
+ const p=$('#fillPopover'),owner=p._uiOwner;
  if(!owner)return true;
+ if(p.dataset.key==='_ink'){
+  return owner.doc===app.doc&&app.inkTool==='brush'&&!app.maskEditId&&!$('#inkPopover').classList.contains('hidden');
+ }
  return owner.doc===app.doc&&owner.slide===app.doc?.activeSlideIndex&&owner.selection===app.selectedIds.join('|')&&
   owner.groups===app.selectedGroupIds.join('|')&&owner.focusGroup===app.focusGroupId&&
   owner.isolated===app.groupIsolation&&owner.editing===app.editingId&&owner.session===(app.inlineSession||app.wysiwyg);
@@ -14485,7 +14619,7 @@ function placeFloatingGradientPicker(p,e,anchor){
 }
 function positionDesktopFill(){
  const p=$('#fillPopover');
- if(mobileV36Small()||p.classList.contains('hidden')||scopedInkPicker(p.dataset.key)||fxColorAnchor)return false;
+ if(mobileV36Small()||p.classList.contains('hidden')||scopedInkPicker(p.dataset.key)||fxColorAnchor||inkColorAnchor)return false;
  if(!desktopFillOwnerValid()){closeFillPopover();return true}
  const panel=activeDesktopFillMode()==='panel';p.classList.toggle('fill-in-panel',panel);
  if(panel){if(p.parentElement!==$('#rightPanel'))$('#rightPanel').append(p);p.style.left='0px';p.style.top='0px';p.style.maxHeight='100%';return true}
@@ -14522,7 +14656,7 @@ $('#fillPopover').addEventListener('pointerdown',event=>{
  p.addEventListener('pointermove',move);for(const type of ['pointerup','pointercancel','lostpointercapture'])p.addEventListener(type,end);
 });
 for(const type of ['pointerdown','input','change','click'])$('#fillPopover').addEventListener(type,event=>{if(!desktopFillOwnerValid()){event.stopImmediatePropagation();closeFillPopover()}},{capture:true});
-window.addEventListener('resize',positionDesktopFill);
+window.addEventListener('resize',()=>{positionDesktopFill();positionInkColorPopover()});
 let gradientPickerPlacementFrame=0;
 function scheduleGradientPickerPlacement(){
  if(gradientPickerPlacementFrame||!selectedGradientVisible()||mobileV36Small()||activeDesktopFillMode()==='panel')return;

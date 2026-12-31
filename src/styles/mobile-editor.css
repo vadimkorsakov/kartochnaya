@@ -188,17 +188,17 @@
     font-size: 20px;
     border: 0;
   }
-  #app #quickBubble[data-mobile-v36=true] {
+  body #quickBubble[data-mobile-v36=true] {
     padding-inline: 3px !important;
     background: var(--d4-surface) !important;
     box-shadow: var(--d4-shadow-pop) !important;
   }
-  #app #quickBubble[data-mobile-v36=true] button { background: transparent !important; }
-  #app #quickBubble[data-mobile-v36=true] button:is(.active, :active) {
+  body #quickBubble[data-mobile-v36=true] button { background: transparent !important; }
+  body #quickBubble[data-mobile-v36=true] button:is(.active, :active) {
     background: var(--d4-accent-soft) !important;
     color: var(--d4-accent-ink) !important;
   }
-  #app #quickBubble[data-mobile-v36=true] [data-quick=delete] { color: var(--d4-danger) !important; }
+  body #quickBubble[data-mobile-v36=true] [data-quick=delete] { color: var(--d4-danger) !important; }
   #quickBubble .ds-symbol { font-size: 17px; }
 
   /* Open documents */
@@ -275,6 +275,13 @@
   }
   #app #mobileLayersSheet.open.is-expanded { height: min(608px, 76dvh) !important; }
   #app #mobileLayerList { padding: 4px 6px !important; }
+  #mobileLayerList :is(.layer-group, .group-children) {
+    padding: 0;
+    border: 0;
+    margin: 0;
+    background: transparent;
+  }
+  #mobileLayerList .group-children:not([hidden]) { display: block; }
   #mobileLayerList .mobile-layer {
     position: relative;
     display: flex;

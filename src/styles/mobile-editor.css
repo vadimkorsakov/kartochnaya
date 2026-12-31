@@ -426,7 +426,11 @@
     box-shadow: var(--d4-shadow-pop);
   }
   #app:has(#magicToleranceControls:not(.hidden)) #selectionMenu { --selection-clearance: 87px; }
+  #app #selectionMenu { width: min(320px, calc(100vw - 16px)); }
   #app #selectionMenu :is(button, label) { min-height: 38px; }
+  #app #selectionMenu button { justify-content: flex-start; }
+  #app #selectionMenu .sel-ico { width: 18px; height: 18px; flex: 0 0 18px; }
+  #app #selectionMenu button small { margin-inline-start: auto; }
   #app #selectionMenu [role=menuitemradio][aria-checked=true] {
     background: var(--d4-accent-soft);
     color: var(--d4-accent-ink);
@@ -514,8 +518,9 @@
   #mobilePropertyUI .mp-clipboard-commands .mp-btn-wide { justify-content: center; padding-inline: 3px; font-size: 11px; }
   #mobilePropertyUI .mp-btn-wide.danger { color: var(--d4-danger); }
   #mobilePropertyUI .mp-text-mode { display: flex; justify-content: space-between; align-items: center; padding-inline: 8px; }
-  #mobilePropertyUI .mp-text-mode .mp-tabs { width: 92px; margin: 0 !important; }
-  #mobilePropertyUI .mp-text-mode button { font-size: 16px !important; }
+  #mobilePropertyUI .mp-text-mode .mp-tabs { width: 148px; margin: 0 !important; }
+  #mobilePropertyUI .mp-text-mode button { font-size: 11px !important; }
+  #mobilePropertyUI .mp-typography-panel .typography-rule input.ds-switch { flex: 0 0 36px; width: 36px; height: 20px; margin-inline-start: auto; }
   #mobilePropertyUI .mp-blend-options summary { min-height: 36px; padding: 8px; cursor: pointer; }
   #mobilePropertyUI .mp-stroke-sheet .mp-stroke-swatches { display: flex; flex-wrap: wrap; gap: 5px; }
   #mobilePropertyUI .mp-stroke-sheet .mp-stroke-swatches button { width: 36px; height: 36px; flex-basis: 36px; }

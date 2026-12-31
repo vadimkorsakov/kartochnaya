@@ -12492,7 +12492,7 @@ function mobileV36TypographyPanel(){
  return mobileV36Sheet(typographyTitle,`<p class="mp-text-selection" role="status">Весь слой</p>
  ${mobileRichFormatting?'<p class="mp-projection-note">Правила применяются на карточке. В поле остаётся исходный текст.</p>':''}
  <fieldset aria-label="Настройки слоя">
-  <label class="typography-rule typography-master"><input type="checkbox" data-typography-master><span>Включить типографику</span></label>
+  <label class="typography-rule typography-master"><span>Включить типографику</span><input class="ds-switch" type="checkbox" role="switch" data-typography-master></label>
   ${mobileRichFormatting?'<p class="mp-projection-note" data-mp-typography-count role="status"></p>':''}
   <div role="group" aria-label="Правила">${typographyRuleRows}</div>
   <details><summary>Группы неразрывных пробелов</summary>${typographyGroupRows}</details>
@@ -12973,7 +12973,7 @@ function mobileV36MorePanel(){
  const text=e?.type==='text'?`
   ${action('title',e.isTitleLayer?'Заголовок карточки (H1)':'Сделать заголовком (H1)','e264')}
   <div class="mp-text-mode"><span id="mp-text-mode-label">Режим текста</span><div class="mp-tabs" role="group" aria-labelledby="mp-text-mode-label">
-   ${[['horizontal','↔','Горизонтальный'],['vertical','↕','Вертикальный']].map(([id,glyph,label])=>`<button type="button" class="${e.textMode===id?'active':''}" data-mp-textmode="${id}" aria-label="${label}" aria-pressed="${e.textMode===id}">${glyph}</button>`).join('')}
+   ${[['horizontal','↔ Гориз.','Горизонтальный'],['vertical','↕ Верт.','Вертикальный']].map(([id,glyph,label])=>`<button type="button" class="${e.textMode===id?'active':''}" data-mp-textmode="${id}" aria-label="${label}" aria-pressed="${e.textMode===id}">${glyph}</button>`).join('')}
   </div></div>`:'';
  const extra=e?`<details class="mp-blend-options"><summary>Режим наложения</summary><div class="mp-grid two">${BLEND_OPTIONS.map(([id,label])=>`<button class="mp-choice ${e.blendMode===id?'active':''}" data-mp-blend="${id}" aria-pressed="${e.blendMode===id}">${mobileV36Escape(label)}</button>`).join('')}</div></details>
   ${['path','vector'].includes(e.type)?action('saveShape','Сохранить фигуру в библиотеку','e72c'):''}`:'';

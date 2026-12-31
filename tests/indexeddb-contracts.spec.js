@@ -328,7 +328,7 @@ test('aborted font upload does not add a phantom installed font', async ({ page 
 });
 
 for (const action of ['move category', 'delete category', 'delete custom shape']) {
-  test(`shape tray ${action}: settings abort refreshes memory UI without unhandled rejection; recovery commits`, async ({ page }) => {
+  test(`shape tray ${action}: settings abort rolls back memory UI atomically without unhandled rejection; recovery commits`, async ({ page }) => {
     await instrument(page);
     await page.addInitScript(() => {
       window.shapeUnhandledRejections = [];
@@ -363,27 +363,35 @@ for (const action of ['move category', 'delete category', 'delete custom shape']
       page.once('dialog', dialog => dialog.accept());
       await page.locator('[data-shape-remove="custom-a1"]').click();
     }
-    await expect(page.locator('#toast')).toHaveText('Изменения фигур только в памяти · сохранение не подтверждено');
+    await expect(page.locator('#toast')).toHaveText('Ошибка сохранения каталога фигур · изменения отменены');
     await expect.poll(() => page.evaluate(() => idbControl.successes.length)).toBe(1);
     expect(await page.evaluate(() => idbControl.completes)).toBe(0);
     expect(await catalogInDB()).toEqual(sections); // Request success was rolled back by the real transaction.
     const trayNames = () => page.locator('#shapeSections .shape-category-name').evaluateAll(nodes => nodes.map(n => n.firstChild.textContent.trim()));
     const trayIds = () => page.locator('#shapeSections [data-tray-shape]').evaluateAll(nodes => nodes.map(n => n.dataset.trayShape));
-    expect(await trayNames()).toEqual(expected.map(group => group.name));
-    expect(await trayIds()).toEqual(expected.flatMap(group => group.shapes.map(shape => shape.id)));
+    // Memory UI rolls back atomically to match the persisted catalog.
+    expect(await trayNames()).toEqual(sections.map(group => group.name));
+    expect(await trayIds()).toEqual(sections.flatMap(group => group.shapes.map(shape => shape.id)));
     await page.locator('#dockShapes').click();
     const downloadPromise = page.waitForEvent('download'); await page.locator('#jsonExportBtn').evaluate(button => button.click());
     const download = await downloadPromise;
     const payload = JSON.parse(await readFile(await download.path(), 'utf8'));
-    expect(payload.shapeCatalog).toEqual(expected); // Unsaved catalog can be rescued from memory.
+    expect(payload.shapeCatalog).toEqual(sections); // Export stays consistent with persisted storage.
     expect(uncaught).toEqual([]);
     expect(await page.evaluate(() => shapeUnhandledRejections)).toEqual([]);
 
-    // Remove only the artificial failure. The next ordinary tray action persists the entire current catalog.
+    // Remove only the artificial failure. Repeating the action persists it cleanly.
     await page.evaluate(() => { idbControl.abort = false; });
-    [expected[0], expected[1]] = [expected[1], expected[0]];
     await page.locator('#dockShapes').click();
-    await page.locator('[data-cat-move="0"][data-dir="1"]').click();
+    if (action === 'move category') {
+      await page.locator('[data-cat-move="0"][data-dir="1"]').click();
+    } else if (action === 'delete category') {
+      page.once('dialog', dialog => dialog.accept());
+      await page.locator('[data-cat-remove="1"]').click();
+    } else {
+      page.once('dialog', dialog => dialog.accept());
+      await page.locator('[data-shape-remove="custom-a1"]').click();
+    }
     await expect.poll(catalogInDB).toEqual(expected);
     expect(await trayNames()).toEqual(expected.map(group => group.name));
     expect(await trayIds()).toEqual(expected.flatMap(group => group.shapes.map(shape => shape.id)));

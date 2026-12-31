@@ -2097,47 +2097,48 @@ body.alt-held :is(button,select,[role=button],[data-line-height-unit],[data-line
 #seriesExportDialog .series-export-controls #seriesExportConfirm .ds-symbol{font-size:18px}
 #seriesExportDialog .series-export-controls button:disabled{opacity:.45;cursor:default}
 
-/* Unified .backup-dialog styling (#zipBackupDialog, #figmaExchangeDialog, etc.) */
-.backup-dialog{
+/* Unified .backup-dialog styling (#zipBackupDialog, #figmaExchangeDialog, etc.)
+   Exclude #cloudLibrary and #googleDriveDialog so their 320px/360px responsive geometry stays intact. */
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog){
   border:1px solid var(--d4-border)!important;border-radius:var(--d4-r-xl)!important;
   background:var(--d4-surface)!important;color:var(--d4-ink)!important;
   box-shadow:var(--d4-shadow-pop)!important;
 }
-.backup-dialog::backdrop{background:var(--d4-scrim)!important}
-.backup-header{padding:16px 20px!important;border-bottom:1px solid var(--d4-border)!important}
-.backup-header h2{font-size:18px!important;font-weight:650!important;letter-spacing:-0.01em}
-.backup-close{
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog)::backdrop{background:var(--d4-scrim)!important}
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-header{padding:16px 20px!important;border-bottom:1px solid var(--d4-border)!important}
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-header h2{font-size:18px!important;font-weight:650!important;letter-spacing:-0.01em}
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-close{
   width:32px!important;height:32px!important;min-width:32px!important;min-height:32px!important;
   display:inline-flex;align-items:center;justify-content:center;font-size:20px!important;line-height:1;
   border-radius:var(--d4-r-pill)!important;background:var(--d4-surface-2)!important;color:var(--d4-ink-2)!important;
 }
-.backup-close:hover{background:var(--d4-hover)!important;color:var(--d4-ink)!important}
-.backup-tabs{
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-close:hover{background:var(--d4-hover)!important;color:var(--d4-ink)!important}
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-tabs{
   margin:12px 20px 0!important;padding:4px!important;border-bottom:0!important;
   border-radius:var(--d4-r-pill)!important;background:var(--d4-surface-2)!important;gap:4px!important;
 }
-.backup-tabs button{
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-tabs button{
   height:34px!important;min-height:34px!important;padding:0 14px!important;border:0!important;
   border-radius:var(--d4-r-pill)!important;color:var(--d4-ink-2)!important;font-size:13px!important;font-weight:600!important;
 }
-.backup-tabs button[aria-selected=true]{
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-tabs button[aria-selected=true]{
   background:var(--d4-surface)!important;color:var(--d4-accent-ink)!important;box-shadow:var(--d4-shadow-sm)!important;
 }
-.backup-content{padding:16px 20px!important}
-.backup-dialog input:not([type=checkbox]):not([type=radio]),
-.backup-dialog select{
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-content{padding:16px 20px!important}
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) input:not([type=checkbox]):not([type=radio]),
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) select{
   border:1px solid var(--d4-border-strong)!important;border-radius:var(--d4-r-pill)!important;
   background:var(--d4-surface-2)!important;color:var(--d4-ink)!important;padding:8px 14px!important;min-height:38px!important;
 }
-.backup-dialog input:not([type=checkbox]):not([type=radio]):focus,
-.backup-dialog select:focus{border-color:var(--d4-accent)!important;outline:none}
-.backup-choices label,
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) input:not([type=checkbox]):not([type=radio]):focus,
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) select:focus{border-color:var(--d4-accent)!important;outline:none}
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-choices label,
 #zipBody > label,
 #zipProjects > label{
   padding:8px 12px!important;border:1px solid transparent;border-radius:var(--d4-r-lg);
   background:var(--d4-surface-2);min-height:40px!important;cursor:pointer;
 }
-.backup-choices label:has(input:checked),
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-choices label:has(input:checked),
 #zipBody > label:has(input:checked),
 #zipProjects > label:has(input:checked){
   background:var(--d4-accent-soft);border-color:color-mix(in srgb,var(--d4-accent) 45%,transparent);
@@ -2152,17 +2153,23 @@ body.alt-held :is(button,select,[role=button],[data-line-height-unit],[data-line
   border:1px solid color-mix(in srgb,var(--d4-accent) 50%,transparent)!important;
   border-radius:var(--d4-r-lg)!important;background:var(--d4-accent-soft)!important;
 }
-.backup-status{
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-status{
   padding:10px 20px!important;min-height:40px!important;border-top:1px solid var(--d4-border)!important;
   background:var(--d4-surface-2)!important;color:var(--d4-ink-2)!important;font-size:12px!important;
 }
-.backup-actions{padding:12px 20px!important;border-top:1px solid var(--d4-border)!important;gap:8px!important}
-.backup-dialog .btn{
-  min-height:36px!important;padding:0 18px!important;border-radius:var(--d4-r-pill)!important;
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-actions{padding:12px 20px!important;border-top:1px solid var(--d4-border)!important;gap:8px!important}
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .btn{
+  min-height:42px!important;padding:8px 16px!important;border-radius:var(--d4-r-pill)!important;
   font-size:13px!important;font-weight:600!important;
 }
-.backup-dialog .btn-primary{border:0!important;background:var(--d4-accent)!important;color:#14151c!important}
-:root[data-d4-theme="light"] .backup-dialog .btn-primary{color:#ffffff!important}
+@media (max-width:760px){
+  .backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .btn{min-height:44px!important;padding:8px 12px!important}
+  .backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .backup-actions{padding:10px 14px!important}
+}
+.backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .btn-primary{border:0!important;background:var(--d4-accent)!important;color:#14151c!important}
+:root[data-d4-theme="light"] .backup-dialog:not(#cloudLibrary):not(#googleDriveDialog) .btn-primary{color:#ffffff!important}
+#googleDriveDialog{border-color:var(--d4-border)!important;background:var(--d4-surface)!important;color:var(--d4-ink)!important;box-shadow:var(--d4-shadow-pop)!important}
+#googleDriveDialog::backdrop{background:var(--d4-scrim)!important}
 #figmaExchangeItems{list-style:none;padding:0!important;margin:10px 0;display:grid;gap:6px}
 #figmaExchangeItems li{
   padding:8px 14px;border-radius:var(--d4-r-lg);background:var(--d4-surface-2);font-size:13px;font-weight:500;

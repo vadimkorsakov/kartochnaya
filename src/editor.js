@@ -179,24 +179,29 @@ function shapeSectionsHtml(query=''){
 // v0.26: persisted mutable shape library. Built-in shapes are used only for first-run initialization.
 function shapeCatalogSnapshot(){return JSON.parse(JSON.stringify(SHAPE_SECTIONS))}
 function restoreShapeCatalogSnapshot(snapshot){SHAPE_SECTIONS=snapshot;SHAPE_INDEX.clear();for(const group of SHAPE_SECTIONS)for(const s of group.shapes)SHAPE_INDEX.set(s.id,s);}
-async function mutateShapeCatalog(fn){
- const backup=shapeCatalogSnapshot();
- try{
-  const result=fn();
-  if(result===false)return false;
-  await persistShapeCatalog();
-  refreshShapeTray();
-  return true;
- }catch(err){
-  console.warn('Изменения каталога не сохранены, выполнен откат:',err);
-  restoreShapeCatalogSnapshot(backup);
-  refreshShapeTray();
-  toast('Ошибка сохранения каталога фигур · изменения отменены');
-  return false;
- }
+let shapeCatalogQueue=Promise.resolve();
+function mutateShapeCatalog(fn){
+ const task=shapeCatalogQueue.then(async()=>{
+  const backup=shapeCatalogSnapshot();
+  try{
+   const result=fn();
+   if(result===false)return false;
+   await persistShapeCatalog(true);
+   refreshShapeTray();
+   return true;
+  }catch(err){
+   console.warn('Изменения каталога не сохранены, выполнен откат:',err);
+   restoreShapeCatalogSnapshot(backup);
+   refreshShapeTray();
+   toast('Ошибка сохранения каталога фигур · изменения отменены');
+   return false;
+  }
+ });
+ shapeCatalogQueue=task.catch(()=>{});
+ return task;
 }
 function applyShapeCatalog(data){const newCatalog=validateShapeCatalog(data);SHAPE_SECTIONS=newCatalog;SHAPE_INDEX.clear();for(const group of SHAPE_SECTIONS)for(const s of group.shapes)SHAPE_INDEX.set(s.id,s);if(!$('#shapeTray').classList.contains('hidden'))refreshShapeTray();}
-async function persistShapeCatalog(){const sections=shapeCatalogSnapshot();try{if(app.db)await dbOp('settings','readwrite',s=>s.put({key:'shapes-v1',sections}));else {localStorage.setItem('kartochnaya-shapes-v1',JSON.stringify(sections));toast('Фигуры сохранены в localStorage; документы — только в памяти')}}catch(err){console.warn(err);toast('Ошибка сохранения фигур · сохранение не подтверждено');throw err}}
+async function persistShapeCatalog(silent=false){const sections=shapeCatalogSnapshot();try{if(app.db)await dbOp('settings','readwrite',s=>s.put({key:'shapes-v1',sections}));else {localStorage.setItem('kartochnaya-shapes-v1',JSON.stringify(sections));toast('Фигуры сохранены в localStorage; документы — только в памяти')}}catch(err){console.warn(err);if(!silent)toast('Ошибка сохранения фигур · сохранение не подтверждено');throw err}}
 async function loadShapeCatalog(){let data=null;try{const r=await dbOp('settings','readonly',s=>s.get('shapes-v1'));data=r?.sections;if(!data){const local=localStorage.getItem('kartochnaya-shapes-v1');if(local)data=JSON.parse(local)}}catch(err){console.warn('Каталог из памяти не прочитан',err)}if(data)try{applyShapeCatalog(data)}catch(err){console.warn('Используется базовый каталог',err)}}
 function refreshShapeTray(){if($('#shapeSections'))$('#shapeSections').innerHTML=shapeSectionsHtml($('#shapeSearch')?.value||'');}
 function shapeCategoryOptions(){return SHAPE_SECTIONS.map((g,i)=>`<option value="${i}">${html(g.name)}</option>`).join('')+'<option value="new">＋ Создать новую категорию…</option>'}
@@ -673,7 +678,7 @@ function syncLineHeightControl(input,value){
   if(unitLabel)unitLabel.textContent=unit==='auto'?'⌄':unit==='percent'?'%':unit==='legacy'?'×':'px';
   select.value=unit;
  }
- if(control)control.dataset.lineHeightUnit=unit;
+ if(control)control.dataset.lineHeightUnitState=unit;
  input.min=legacy?(range?.5:.05):lineHeightMinimum;input.step=legacy&&(!input.dataset.mpKey||range)?.05:'any';
  input.disabled=unit==='auto';input.max=legacy?(range?4:''):(range?(unit==='px'?160:400):lineHeightLimits[unit]??lineHeightLimits.percent);
  input.value=lineHeightDisplay(value);input.placeholder=value==null?'Разные':unit==='auto'?'Авто':'';
@@ -8996,7 +9001,7 @@ function scrubSupportedField(target){
  // Respect Auto, locked, and unsupported mixed states.
  if(field.hasAttribute('data-line-height-input')){
   const unitSel=field.closest('.line-height-control')?.querySelector('[data-line-height-unit]');
-  const unit=unitSel?.value||field.closest('.line-height-control')?.dataset.lineHeightUnit;
+  const unit=unitSel?.value||field.closest('.line-height-control')?.dataset.lineHeightUnitState;
   if(unit==='auto')return null;
  }
  if(field.value===''&&field.placeholder==='Auto')return null;

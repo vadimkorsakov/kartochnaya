@@ -1470,9 +1470,9 @@ function refreshTabSaveIndicators(changed){
 function setSaveStatusText(el,text,stateKey){
  if(!el)return;
  if(el.textContent!==text)el.textContent=text;
- el.dataset.saveState=stateKey;
+ if(el.dataset)el.dataset.saveState=stateKey;
  el.title=text;
- el.setAttribute('aria-label',text);
+ if(typeof el.setAttribute==='function')el.setAttribute('aria-label',text);
 }
 function refreshSaveStatus(){
  const state=app.doc&&saveState(app.doc.id),cloud=state?.cloud;

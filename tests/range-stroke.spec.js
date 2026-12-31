@@ -629,8 +629,8 @@ for(const family of ['Stroke Serif','Arial'])test('stroke style semantic gaps an
  const roi=await page.evaluate(family=>{const c=document.createElement('canvas').getContext('2d');c.font='72px "'+family+'"';const m=c.measureText('AV');return{left:13,right:Math.ceil(20+m.width+7),top:33,bottom:134};},family);
  const captures={},images={live:{},canvas:{},png:{}};
  for(const style of ['solid','dashed','dotted']){
-  // Pointer/focus/keyboard events exercise the actual graphical listbox lifecycle.
-  await strokeStyleTrigger(page).click();await page.keyboard.press('Home');for(let i=0;i<['solid','dashed','dotted'].indexOf(style);i++)await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
+  // Pointer events exercise the inline graphical 3-segment stroke style switcher.
+  await chooseStrokeStyle(page,style);
   images.live[style]=await livePixels(page);captures[style]={model:await model(page),calls:await page.evaluate(()=>window.__strokeCalls.slice(-35))};
   await testInfo.attach('semantic-'+style+'-interface.png',{body:await page.screenshot(),contentType:'image/png'});
   images.png[style]=(await parity(page,testInfo,'semantic-'+style)).data;

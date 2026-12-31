@@ -542,8 +542,8 @@ export function installDriveEditor({manager,host,manage,back,refresh,onTransferC
         if (statusEl) {
           statusEl.textContent = label;
           statusEl.title = label;
-          statusEl.setAttribute('aria-label', label);
-          statusEl.dataset.saveState = session.localError ? 'error'
+          if (typeof statusEl.setAttribute === 'function') statusEl.setAttribute('aria-label', label);
+          if (statusEl.dataset) statusEl.dataset.saveState = session.localError ? 'error'
             : effectiveConflict || permission ? 'conflict'
             : !navigator.onLine ? 'offline'
             : transfer ? 'saving'

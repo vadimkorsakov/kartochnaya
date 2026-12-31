@@ -303,7 +303,9 @@ test('active card canvas round-trips a UI-created list, photo and group', async 
     page.waitForEvent('filechooser'), page.locator('.dock-tool[data-add="image"]').click(),
   ]);
   await photo.setFiles(fixturePath('sample.png'));
-  await page.locator('#inspector select[data-key="imageFit"]').selectOption('fit');
+  const fitBtn = page.locator('#inspector [data-image-fit="fit"]');
+  await fitBtn.click();
+  await expect(fitBtn).toHaveAttribute('aria-pressed', 'true');
   await insert(page, 'basic0');
   const source = await exportedDocument(page);
   const [text, image, square] = source.elements;
@@ -529,7 +531,9 @@ test('manual photo crop and original PNG pixels survive the exchange', async ({ 
     page.waitForEvent('filechooser'), page.locator('.dock-tool[data-add="image"]').click(),
   ]);
   await photo.setFiles(fixturePath('sample.png'));
-  await page.locator('#inspector select[data-key="imageFit"]').selectOption('crop');
+  const cropBtn = page.locator('#inspector [data-image-fit="crop"]');
+  await cropBtn.click();
+  await expect(cropBtn).toHaveAttribute('aria-pressed', 'true');
   await inspectorNumber(page, 'cropX', 11);
   await inspectorNumber(page, 'cropY', -7);
   await inspectorNumber(page, 'cropRotation', 16);

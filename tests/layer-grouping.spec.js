@@ -231,7 +231,7 @@ test('a deeply nested masked title keeps its name and action columns at the mini
   await open(page,[text,rect('root')],groups,{type:'card',hasCustomName:true});
   const masked=row(page,'masked');
   await page.locator('#layerDensityToggle').click();
-  await expect(masked.locator('.layer-thumb svg')).toBeVisible();
+  await expect(masked.locator('.layer-thumb .text-layer-glyph')).toBeVisible();
   await expect(masked.locator('.layer-name')).toHaveAttribute('title',name+' · Двойной клик — переименовать');
 
   for(const density of ['compact','preview']){

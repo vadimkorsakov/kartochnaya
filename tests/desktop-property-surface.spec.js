@@ -231,23 +231,39 @@ test('compact leading units, reset and precise values use the same document prop
   await setup(page, 'float');
   const metrics=page.locator('.desktop-font-metrics');
   const field=key=>metrics.locator('[data-key='+key+']');
-  const units=metrics.getByRole('combobox',{name:'Единицы интерлиньяжа'});
+  const trigger=metrics.locator('[data-line-height-unit-trigger]');
+  const menu=page.locator('#lineHeightUnitMenu');
+  const chooseUnit=async(key,viaKeyboard=false)=>{
+    if(viaKeyboard){await trigger.focus();await page.keyboard.press('Enter');}
+    else await trigger.click();
+    await expect(menu).toBeVisible();
+    await menu.locator(`[data-lh-option="${key}"]`).click();
+    await expect(menu).toBeHidden();
+  };
   const initial=await model(page);
   await field('fontSize').fill('1000');
   await field('fontSize').press('Enter');
   await field('letterSpacing').fill('-2.5');
   await field('letterSpacing').press('Enter');
   expect(await model(page)).toMatchObject({fontSize:1000,letterSpacing:-2.5});
-  await units.selectOption('px');
+  await chooseUnit('px');
   expect((await model(page)).lineHeight.unit).toBe('px');
-  await units.selectOption('auto');
+  await chooseUnit('auto',true);
   await expect(field('lineHeight')).toBeDisabled();
   await expect(field('lineHeight')).toHaveAttribute('placeholder','Авто');
-  await units.selectOption('legacy');
+  // Verify keyboard navigation + Escape inside menu
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await chooseUnit('legacy');
   await expect(field('lineHeight')).toBeEnabled();
   expect(typeof (await model(page)).lineHeight).toBe('number');
-  await units.selectOption('reset');
-  await expect(units).toHaveValue('legacy');
+  await chooseUnit('reset');
+  await expect(metrics.locator('[data-leading-unit-label]')).toHaveText('×');
   expect((await model(page)).lineHeight).toBeGreaterThan(0);
   expect((await model(page)).textRuns).toEqual(initial.textRuns);
 });

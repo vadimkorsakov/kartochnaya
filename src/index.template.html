@@ -127,10 +127,12 @@
 <div id="typographyPanel" class="typography-panel" hidden>
     <p id="typographyTarget" role="status"></p>
     <fieldset id="typographyControls" aria-label="Настройки слоя">
-      <label class="typography-rule typography-switch-row typography-master"><span class="typography-rule-label">Включить типографику</span><input class="ds-switch" type="checkbox" role="switch" data-typography-master aria-label="Включить типографику"></label>
-      <div id="typographyRules" role="group" aria-label="Правила"></div>
-      <details class="typography-nbsp-details"><summary>Группы неразрывных пробелов</summary><div id="typographyNbspRules"></div></details>
-      <button type="button" class="linebtn typography-reset-btn" data-typography-reset>По умолчанию</button>
+      <label class="typography-rule typography-switch-row typography-master"><span class="typography-rule-label">Автотипографика</span><input class="ds-switch" type="checkbox" role="switch" data-typography-master aria-label="Включить типографику"></label>
+      <div class="typography-body">
+        <div id="typographyRules" role="group" aria-label="Правила"></div>
+        <details class="typography-nbsp-details"><summary>Группы неразрывных пробелов</summary><div id="typographyNbspRules"></div></details>
+        <button type="button" class="linebtn typography-reset-btn" data-typography-reset>По умолчанию</button>
+      </div>
     </fieldset>
 </div>
 <div id="underlinePanel" class="fx-popover underline-panel hidden" role="dialog" aria-labelledby="underlinePanelTitle">

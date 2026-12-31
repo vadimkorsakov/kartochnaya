@@ -706,12 +706,12 @@ function ensureLineHeightUnitMenu(){
  menu.setAttribute('role','menu');
  menu.setAttribute('aria-label','Единицы интерлиньяжа');
  menu.innerHTML=`
-  <button type="button" class="context-item" role="menuitemradio" data-lh-option="legacy"><span class="lh-opt-mark" aria-hidden="true">×</span><span>Множитель</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe5ca;</span></button>
-  <button type="button" class="context-item" role="menuitemradio" data-lh-option="auto"><span class="lh-opt-mark" aria-hidden="true">⌄</span><span>Авто</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe5ca;</span></button>
-  <button type="button" class="context-item" role="menuitemradio" data-lh-option="percent"><span class="lh-opt-mark" aria-hidden="true">%</span><span>Проценты</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe5ca;</span></button>
-  <button type="button" class="context-item" role="menuitemradio" data-lh-option="px"><span class="lh-opt-mark" aria-hidden="true">px</span><span>Пиксели</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe5ca;</span></button>
+  <button type="button" class="context-item" role="menuitemradio" data-lh-option="legacy"><span class="lh-opt-mark" aria-hidden="true">×</span><span class="lh-opt-label">Множитель</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe668;</span></button>
+  <button type="button" class="context-item" role="menuitemradio" data-lh-option="auto"><span class="lh-opt-mark" aria-hidden="true">A</span><span class="lh-opt-label">Авто</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe668;</span></button>
+  <button type="button" class="context-item" role="menuitemradio" data-lh-option="percent"><span class="lh-opt-mark" aria-hidden="true">%</span><span class="lh-opt-label">Проценты</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe668;</span></button>
+  <button type="button" class="context-item" role="menuitemradio" data-lh-option="px"><span class="lh-opt-mark" aria-hidden="true">px</span><span class="lh-opt-label">Пиксели</span><span class="ds-symbol lh-opt-check" aria-hidden="true">&#xe668;</span></button>
   <div class="menu-separator" role="separator"></div>
-  <button type="button" class="context-item" role="menuitem" data-lh-option="reset"><span class="ds-symbol lh-opt-reset" aria-hidden="true">&#xe5d5;</span><span>Сбросить интерлиньяж</span></button>`;
+  <button type="button" class="context-item" role="menuitem" data-lh-option="reset"><span class="ds-symbol lh-opt-reset" aria-hidden="true">&#xe5d5;</span><span class="lh-opt-label">Сбросить интерлиньяж</span></button>`;
  document.body.append(menu);
  menu.addEventListener('click',ev=>{
   const opt=ev.target.closest('[data-lh-option]');if(!opt)return;
@@ -1905,7 +1905,7 @@ function desktopAdvancedTypography(e){
  const single=active(),fit=single&&supportsHorizontalTextLayout(single);
  const boundary=single?.textMode==='boundary'?boundaryControls(single):'';
  return `<div class="desktop-type-actions">
-  ${desktopTypographyGroup('Символы',textDecorationControls(single,true)+baselineShiftControls(e))}
+  ${desktopTypographyGroup('Символы',`<div class="desktop-symbols-row">${textDecorationControls(single,true)}${baselineShiftControls(e)}</div>`)}
   ${desktopTypographyGroup('Регистр',textCaseControls(e))}
   ${desktopTypographyGroup('Выравнивание',alignBar('text',(_icon,key)=>inspectorSymbol({
    left:'e00d',hcenter:'e00f',right:'e010',justify:'e235',top:'e00c',vcenter:'e011',bottom:'e015'
@@ -4768,6 +4768,7 @@ function syncTypographyPanel(){
   typographyOwner={doc:app.doc,element:e,session:app.wysiwyg};
  const target=$('#typographyTarget'),label=valid?`Весь слой · ${e.name||'Текст'}`:typographyUnavailable;
  if(target.textContent!==label)target.textContent=label;
+ typographyPanel.classList.toggle('is-unavailable',!valid);
  typographyControls.disabled=!valid;
  syncTypographyFields(typographyPanel,config,valid);
 }

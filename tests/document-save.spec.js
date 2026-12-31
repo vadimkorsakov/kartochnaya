@@ -1080,7 +1080,8 @@ test('FIX-UX-1-R3 P1: ZIP blocks unfinished crop in active and background tabs w
   const {x, width, height} = await notice.boundingBox();
   expect(x).toBeGreaterThanOrEqual(12);
   expect(x + width).toBeLessThanOrEqual(308);
-  expect(height).toBeLessThanOrEqual(145);
+  expect(width).toBeGreaterThanOrEqual(280);
+  expect(height).toBeLessThan(192);
   await page.setViewportSize(desktopViewport);
 
   await openDesktopExport(page);

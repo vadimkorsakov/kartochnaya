@@ -1,5 +1,5 @@
 const { devices } = require('@playwright/test');
-const { test, expect, openHome, createDocument, importPayload, records, openLibraryDocument } = require('./helpers');
+const { test, expect, openHome, createDocument, importPayload, records, openLibraryDocument, exportedDocument } = require('./helpers');
 
 test.use({ hasTouch: true, isMobile: true, userAgent: devices['Pixel 7'].userAgent });
 
@@ -40,6 +40,34 @@ for (const [width, height] of [[320, 640], [360, 800], [390, 844], [393, 873], [
     });
   });
 }
+
+test.describe('mobile shape catalog', () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  test('shape preview and removal are distinct touch targets', async ({ page }) => {
+    await openHome(page);
+    await createDocument(page);
+    const tool = page.locator('#mobilePrimary [data-mobile=shapes]');
+    const tray = page.locator('#shapeTray');
+    const preview = tray.locator('[data-tray-shape=basic0]');
+    const remove = tray.locator('[data-shape-remove=basic0]');
+
+    await tool.tap();
+    await expect(remove).toHaveCSS('opacity', '1');
+    let confirmation;
+    page.once('dialog', async dialog => {
+      confirmation = dialog.message();
+      await dialog.dismiss();
+    });
+    await remove.tap();
+    expect(confirmation).toMatch(/Удалить фигуру/);
+    await expect(preview).toBeVisible();
+
+    await preview.tap();
+    await expect(tray).toBeHidden();
+    expect((await exportedDocument(page)).elements).toHaveLength(1);
+  });
+});
 
 test.describe('mobile sheets', () => {
   test.use({ viewport: { width: 390, height: 844 } });

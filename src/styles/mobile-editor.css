@@ -665,9 +665,16 @@
   #shapeTray .shape-section-title button { min-width: 34px; min-height: 34px; border: 0; }
   #shapeTray .shape-section-title .ds-symbol { font-size: 17px; }
   #shapeTray .shape-items { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 3px; }
-  #shapeTray .shape-items .shape-choice { height: 45px; border: 0; border-radius: var(--d4-r-sm); background: var(--d4-surface-2); }
+  #shapeTray .shape-items .shape-choice { height: 54px; border: 0; border-radius: var(--d4-r-sm); background: var(--d4-surface-2); }
   #shapeTray .shape-preview-btn { height: 100%; padding: 7px; }
-  #shapeTray .shape-remove { background: var(--d4-surface); color: var(--d4-danger); }
+  #shapeTray .shape-remove {
+    top: 2px;
+    right: 2px;
+    width: 22px;
+    height: 22px;
+    opacity: 1;
+    box-shadow: none;
+  }
   #shapeTray .shape-new-group-form { display: flex; gap: 4px; padding: 6px 8px; }
   #shapeTray :is(.shape-new-group-form, .shape-section-title) input { min-width: 0; height: 36px; font-size: 16px; }
   #shapeTray .shape-new-group-form input { flex: 1; }

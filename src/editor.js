@@ -1703,10 +1703,12 @@ function syncSliderFill(range){
  if(!range||range.type!=='range'||!range.classList.contains('ds-slider'))return;
  const min=Number(range.min===''?0:range.min),max=Number(range.max===''?100:range.max),val=Number(range.value);
  if(!Number.isFinite(min)||!Number.isFinite(max)||max<=min||!Number.isFinite(val)||range.value===''){
+  range.style.setProperty('--slider-frac','0');
   range.style.setProperty('--slider-fill','0%');return;
  }
- const pct=clamp((val-min)/(max-min)*100,0,100);
- range.style.setProperty('--slider-fill',pct.toFixed(2)+'%');
+ const frac=clamp((val-min)/(max-min),0,1);
+ range.style.setProperty('--slider-frac',frac.toFixed(6));
+ range.style.setProperty('--slider-fill',(frac*100).toFixed(2)+'%');
 }
 function syncSliderFills(root=document){
  if(!root||root.nodeType!==1&&root!==document)return;
@@ -1859,8 +1861,8 @@ function desktopSelectionProjection(key,value,elements=picked()){
   return {...e,[key]:key==='opacity'?clamp(n,0,100):n};
  });
 }
-function desktopGeometryNumber(key,code,label,value,min=-100000,max=100000,selection=false,name=label){
- return `<label class="compact-field ins-geometry-field" title="${label}">${inspectorSymbol(code)}<input data-ins-geometry data-key="${key}" ${selection?'data-selection-geometry':''} type="number" value="${value===null?'':fmt(value??0)}" placeholder="Разные" min="${min}" max="${max}" step="1" data-step-amount="1" aria-label="${name}"></label>`;
+function desktopGeometryNumber(key,code,label,value,min=-100000,max=100000,selection=false,name=label,extraClass=''){
+ return `<label class="compact-field ins-geometry-field${extraClass?' '+extraClass:''}" title="${label}">${inspectorSymbol(code)}<input data-ins-geometry data-key="${key}" ${selection?'data-selection-geometry':''} type="number" value="${value===null?'':fmt(value??0)}" placeholder="Разные" min="${min}" max="${max}" step="1" data-step-amount="1" aria-label="${name}"></label>`;
 }
 function desktopMetric(label,code,field,suffix='',extra=''){
  return `<div class="desktop-metric ${extra}" title="${label}">${inspectorSymbol(code)}${field}${suffix}</div>`;
@@ -1926,13 +1928,13 @@ function desktopAdvancedGeometry(es){
 }
 function desktopGeometrySection(es){
  const selection=es.length>1||!!isOneGroup(),v=desktopGeometryValues(es);
- const num=(key,code,label,name,min,max)=>desktopGeometryNumber(key,code,label,v[key],min,max,selection,name);
+ const num=(key,code,label,name,min,max,extraClass='')=>desktopGeometryNumber(key,code,label,v[key],min,max,selection,name,extraClass);
  const layer=es[0];
  const corner=!selection&&(layer.type==='rect'||layer.type==='image'||layer.vectorRoundable)
   ?desktopGeometryNumber('corner','e920','Радиус углов',layer.corner||0,0,100000):'';
  const alignCodes={left:'e00d',hcenter:'e00f',right:'e010',top:'e00c',vcenter:'e011',bottom:'e015'};
  const align=alignBar('all',(_icon,key)=>inspectorSymbol(alignCodes[key]));
- return propertySection('Положение',`<div class="desktop-geometry-basic"><div class="compact-grid ins-geometry-grid">${num('x','e014','Положение X','X')}${num('y','e076','Положение Y','Y')}${num('w','f730',selection?'Ширина выделения · пропорционально':'Ширина',selection?'Ширина выделения':'W',1)}${num('h','ea16',selection?'Высота выделения · пропорционально':'Высота',selection?'Высота выделения':'H',1)}${isOneGroup()?'':num('rotation','e41a','Поворот, °',selection?'Поворот, °':'↻')}${num('opacity','e91c','Непрозрачность слоя, %','Непрозрачность %',0,100)}${corner}</div>${align}</div>`);
+ return propertySection('Положение',`<div class="desktop-geometry-basic"><div class="compact-grid ins-geometry-grid">${num('x','e014','Положение X','X')}${num('y','e076','Положение Y','Y')}${num('w','f730',selection?'Ширина выделения · пропорционально':'Ширина',selection?'Ширина выделения':'W',1)}${num('h','ea16',selection?'Высота выделения · пропорционально':'Высота',selection?'Высота выделения':'H',1)}${isOneGroup()?'':num('rotation','e41a','Поворот, °',selection?'Поворот, °':'↻')}${num('opacity','e91c','Непрозрачность слоя, %','Непрозрачность %',0,100,isOneGroup()?'ins-geometry-opacity-full':'')}${corner}</div>${align}</div>`);
 }
 function syncDesktopGeometryFields(elements=picked(),force=false){
  const values=desktopGeometryValues(elements);

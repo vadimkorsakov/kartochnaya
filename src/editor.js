@@ -1535,7 +1535,7 @@ function refreshTabSaveIndicators(changed){
   text=!app.db?'Хранение недоступно':state?.error?'Ошибка сохранения':app.historyPreviewOriginal?'Предпросмотр':
    saving?'Сохраняем…':saved;
  }
- if(failed.size&&!failed.has(tab?.id))text='Ошибок: '+failed.size+(text?' · '+text:'');
+ if(failed.size&&!failed.has(tab?.id))text='Ошибок сохранения: '+failed.size+(text?' · '+text:'');
  const error=failed.size>0||!!tab&&!app.db;
  status.toggleAttribute('data-error',error);
  status.dataset.state=error?'error':app.historyPreviewOriginal?'preview':saving?'saving':'saved';
@@ -4201,7 +4201,9 @@ function updateQuickBubble(){const onMobile=mobileV36Small();const bubble=$('#qu
  bubble.querySelector('[data-quick="group"]').classList.toggle('hidden',selected.length<2||!!isOneGroup());
  bubble.querySelector('[data-quick="ungroup"]').classList.toggle('hidden',!isOneGroup());
  bubble.querySelector('[data-quick="multi"]').classList.toggle('active',app.multiMode);
- const lock=bubble.querySelector('[data-quick="lock"]'),locked=selected.every(isLayerLocked);
+ const lock=bubble.querySelector('[data-quick="lock"]'),locked=selected.every(e=>isLayerLocked(e));
+ bubble.querySelector('[data-quick="duplicate"]').disabled=locked;
+ bubble.querySelector('[data-quick="delete"]').disabled=locked;
  const lockIcon=locked?'e898':'e899';
  if(lock.dataset.icon!==lockIcon){
   lock.dataset.icon=lockIcon;
@@ -7694,6 +7696,16 @@ function addAssetsMenuSeparator(menu){
 function openAssetsContextMenu(kind,targetId,coords,triggerEl){
  const p=currentProject();if(!p)return;
  const menu=assetsContextMenuEl();
+ const mobileEditor=mobileV36Small()&&!homeVisible();
+ const pad=8;
+ function placeMenu(){
+  const width=menu.offsetWidth||220,height=menu.offsetHeight||160;
+  const bottom=mobileEditor?$('#mobileToolbars').getBoundingClientRect().top:innerHeight;
+  const left=clamp(coords.x,pad,Math.max(pad,innerWidth-width-pad));
+  const top=clamp(coords.y,pad,Math.max(pad,bottom-height-pad));
+  menu.classList.toggle('menu-left',left+width+220>innerWidth-pad);
+  menu.style.left=left+'px';menu.style.top=top+'px';
+ }
  menu.replaceChildren();
  if(kind==='asset'){
   const asset=p.resources?.find(x=>x.id===targetId);if(!asset)return;
@@ -7742,6 +7754,9 @@ function openAssetsContextMenu(kind,targetId,coords,triggerEl){
    summary.className='context-item';
    summary.innerHTML=moveTrigger.innerHTML;
    disclosure.append(summary,sub);
+   if(mobileEditor)disclosure.addEventListener('toggle',()=>{
+    if(disclosure.isConnected&&!menu.classList.contains('hidden'))placeMenu();
+   });
    menu.append(disclosure);
   }else{
    moveTrigger.append(sub);
@@ -7764,11 +7779,7 @@ function openAssetsContextMenu(kind,targetId,coords,triggerEl){
  }else return;
  assetsMenuTrigger=triggerEl||null;
  menu.classList.remove('hidden');
- const mw=menu.offsetWidth||220,mh=menu.offsetHeight||160,pad=8;
- const left=clamp(coords.x,pad,Math.max(pad,innerWidth-mw-pad));
- const top=clamp(coords.y,pad,Math.max(pad,innerHeight-mh-pad));
- menu.classList.toggle('menu-left',left+mw+220>innerWidth-pad);
- menu.style.left=left+'px';menu.style.top=top+'px';
+ placeMenu();
  menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
 }
 function renderAssetsPopover(){if(cloudLibraryHost.resourcesUI){cloudLibraryHost.resourcesUI.renderAssetsPopover();return}const list=$('#assetsPopoverGrid'),p=currentProject();if(!p)return;const assets=(p.resources||[]).filter(a=>(a.folderId||null)===(app.resourceFolderId||null)),folders=resourceFolders(p).filter(f=>(f.parentId||null)===(app.resourceFolderId||null));
@@ -11602,7 +11613,19 @@ async function importWorkspaceBackup(payload){return importProjectSet(payload,pa
 document.addEventListener('contextmenu',ev=>{if(mobileV36Small()){ev.preventDefault();ev.stopImmediatePropagation()}},true);
 // v0.35 viewport-specific toolbar relocation; only the fixed overlay changes.
 
-mobileMediaQuery.addEventListener?.('change',()=>{relocateMobileHistory();if(app.doc)refreshMobileTools();if(!mobileMediaQuery.matches){if(app.mobileLayersOpen)toggleMobileLayers(false);mobileV36Close();document.body.classList.remove('mobile-panel-visible')}});
+mobileMediaQuery.addEventListener?.('change',()=>{
+ relocateMobileHistory();
+ if(app.doc)refreshMobileTools();
+ if(!mobileMediaQuery.matches){
+  if(app.mobileLayersOpen)toggleMobileLayers(false);
+  if($('#rightPanel').classList.contains('open'))hideInspector();
+  closeToolPopovers();
+  $('#selectKindBtn').setAttribute('aria-expanded','false');
+  $('#textModeMenu').classList.add('hidden');
+  mobileV36Close();
+  document.body.classList.remove('mobile-panel-visible');
+ }
+});
 relocateMobileHistory();
 // Menu handlers already own visibility; track it for CSS so the selection tray does not obscure open sheets.
 const mobileOverlayObserver=new MutationObserver(changes=>{
@@ -12964,12 +12987,15 @@ function mobileV36EffectPanel(){
 }
 function mobileV36MorePanel(){
  const e=active(),elements=picked(),entireGroup=!!isOneGroup();
+ const hasLocked=elements.some(e=>isLayerLocked(e));
+ const lockable=elements.filter(e=>!groupEffectiveLocked(groupInfo(e.groupId)));
+ const unlock=lockable.every(e=>e.locked);
  const action=(id,label,icon,options={})=>`<button type="button" data-mp-more="${id}" class="mp-btn-wide${options.danger?' danger':''}" ${options.disabled?'disabled':''}>${inspectorSymbol(icon)}<span>${label}</span></button>`;
- const actions=`<div class="mp-grid three mp-clipboard-commands">
-  ${action('copy','Копировать','e14d')}${action('paste','Вставить','e14f')}${action('delete','Удалить','e92e',{danger:true,disabled:elements.some(isLayerLocked)})}
+ const actions=`${hasLocked?'<p class="mp-text-status">В выделении есть заблокированные слои</p>':''}<div class="mp-grid three mp-clipboard-commands">
+  ${action('copy','Копировать','e14d')}${action('paste','Вставить','e14f',{disabled:hasLocked})}${action('delete','Удалить','e92e',{danger:true,disabled:hasLocked})}
  </div>`;
- const batch=action('lock',elements.every(x=>x.locked)?'Разблокировать':'Заблокировать','e899')+
-  action('group',entireGroup?'Разгруппировать':'Сгруппировать','e3c7',{disabled:!entireGroup&&elements.length<2});
+ const batch=action('lock',unlock?'Разблокировать':'Заблокировать',unlock?'e898':'e899',{disabled:!lockable.length})+
+  action('group',entireGroup?'Разгруппировать':'Сгруппировать','e3c7',{disabled:hasLocked||!entireGroup&&elements.length<2});
  const text=e?.type==='text'?`
   ${action('title',e.isTitleLayer?'Заголовок карточки (H1)':'Сделать заголовком (H1)','e264')}
   <div class="mp-text-mode"><span id="mp-text-mode-label">Режим текста</span><div class="mp-tabs" role="group" aria-labelledby="mp-text-mode-label">
@@ -13895,14 +13921,30 @@ function mobileTopPanel(){
  if(currentDialog())return currentDialog().cancel;
  if(!$('#documentTabsMenu').classList.contains('hidden'))return ()=>closeDocumentTabsMenu(true);
  if(!$('#fillPopover').classList.contains('hidden'))return ()=>closeFillPopover(true);
- if($('#assetsContextMenu')&&!$('#assetsContextMenu').classList.contains('hidden'))return ()=>closeAssetsContextMenu(true);
+ const assetsMenu=$('#assetsContextMenu');
+ if(assetsMenu&&!assetsMenu.classList.contains('hidden')){
+  const folders=assetsMenu.querySelector('.assets-move-disclosure[open]');
+  if(folders)return ()=>{folders.open=false;folders.querySelector('summary').focus()};
+  return ()=>closeAssetsContextMenu(true);
+ }
  if(!$('#artboardContextMenu').classList.contains('hidden'))return ()=>closeArtboardContextMenu(true);
  if(!$('#mobileLayerActionMenu').classList.contains('hidden'))return closeMobileLayerMenu;
  if(mobileV36State.tool)return ()=>mobileV36Back();
  if(app.mobileLayersOpen)return ()=>toggleMobileLayers(false);
  if($('#rightPanel').classList.contains('open'))return ()=>hideInspector();
  const overlay=Object.entries(mobileOverlayNodes()).find(([key,el])=>!['layers','inspector'].includes(key)&&!el.classList.contains('hidden'));
- if(overlay)return ()=>{if(overlay[0]==='series')setMobileSeriesSheet(false);else overlay[1].classList.add('hidden');syncMobileOverlayState()};
+ if(overlay)return ()=>{
+  const [key,element]=overlay;
+  if(key==='series')setMobileSeriesSheet(false);
+  else element.classList.add('hidden');
+  if(key==='selection'){
+   const trigger=$('#selectKindBtn');
+   trigger.setAttribute('aria-expanded','false');
+   trigger.focus({preventScroll:true});
+  }
+  if(key==='history')$('#historyToggle').setAttribute('aria-expanded','false');
+  syncMobileOverlayState();
+ };
  for(const id of ['textModeMenu','mobileLayerActionMenu']){const el=$('#'+id);if(el&&!el.classList.contains('hidden'))return ()=>el.classList.add('hidden')};
  if(app.marqueeTool&&!app.mobileSelectionMenuDismissed)return ()=>{app.mobileSelectionMenuDismissed=true;updateSelectionToolbar()};
  if(app.penTool)return ()=>finishMobileDrawing(true);

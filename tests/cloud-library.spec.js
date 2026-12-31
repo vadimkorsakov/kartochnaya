@@ -1,4 +1,4 @@
-const { test, expect, openHome, records, addShape } = require('./helpers');
+const { test, expect, openHome, records, addShape, createDocument } = require('./helpers');
 const { join } = require('node:path');
 
 async function mockSession(page,drive) {
@@ -751,6 +751,51 @@ async function openCloud(page,text) {
 async function capture(page,name) {
   if (process.env.C4_CAPTURE) await page.screenshot({path:'work/c4/'+name+'.png',animations:'disabled'});
 }
+test('mobile cloud badge keeps the warning for a failed local tab visible until retry',async ({page},testInfo)=>{
+  await editingProject(page);
+  await openCloud(page);
+  await expect(status(page)).toHaveText('Сохранено в облаке');
+  await page.locator('#documentTabsHome').click();
+  const library=page.locator('#cloudLibrary');
+  if(await library.isVisible())await library.locator('[data-backup-close]').click();
+  await createDocument(page,'Локальный черновик');
+  await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве');
+  await page.evaluate(()=>{
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(...args){
+      if(this.name==='docs'&&args[0].title==='Локальный черновик')throw new DOMException('Quota exceeded','QuotaExceededError');
+      return put.apply(this,args);
+    };
+    window.restoreSave=()=>{IDBObjectStore.prototype.put=put;};
+  });
+  await addShape(page);
+  await expect(page.locator('#saveStatus')).toContainText('Ошибка сохранения');
+  await page.setViewportSize({width:320,height:640});
+  const toggle=page.locator('#documentTabsMenuToggle');
+  const menu=page.locator('#documentTabsMenu');
+  const warning=page.locator('#mobileSaveStatus');
+  await toggle.click();
+  await menu.locator('[data-mobile-tab-activate]').filter({hasText:'трёх'}).click();
+  await expect(status(page)).toBeInViewport({ratio:1});
+  await expect(warning).toBeInViewport({ratio:1});
+  await expect(warning).toHaveAttribute('data-state','error');
+  await expect(toggle).toHaveAccessibleDescription('Ошибок сохранения: 1');
+  await testInfo.attach('mobile-cloud-save-error',{body:await page.screenshot(),contentType:'image/png'});
+  await toggle.click();
+  const local=menu.locator('[data-mobile-tab-id]').filter({hasText:'Локальный черновик'});
+  await expect(local).toHaveAttribute('data-save-error','');
+  await local.locator('[data-mobile-tab-activate]').click();
+  await page.evaluate(()=>window.restoreSave());
+  await page.locator('#retryLocalSave').click();
+  await expect(warning).toHaveAttribute('data-state','saved');
+  await toggle.click();
+  await expect(local).not.toHaveAttribute('data-save-error','');
+  await menu.locator('[data-mobile-tab-activate]').filter({hasText:'трёх'}).click();
+  await expect(status(page)).toBeVisible();
+  await expect(warning).toBeHidden();
+  expect((await records(page,'docs')).find(doc=>doc.title==='Локальный черновик').elements).toHaveLength(1);
+});
+
 test('C4: same identity, immutable child, new cover, warm reopen and no-op',async ({page})=>{
   await observeDraftTime(page);
   const drive = await editingProject(page);

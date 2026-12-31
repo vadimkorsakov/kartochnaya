@@ -365,6 +365,60 @@ for(const action of ['duplicate','copy']) test(`regrouped nested graph ${action}
 
 test.describe('mobile tree',()=>{
   test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  test('inherited group lock reaches QuickBubble, layer menus and mixed selection', async ({page}) => {
+    await open(page, [
+      rect('A', {groupId:'inner'}), rect('B', {groupId:'inner'}), rect('C'),
+    ], [folder('outer', {locked:true}), folder('inner', {parentId:'outer'})]);
+    const toolbar = page.locator('#mobileToolbars');
+    const layers = page.locator('#mobileLayersSheet');
+    const nested = row(page, 'A', '#mobileLayerList');
+    const independent = row(page, 'C', '#mobileLayerList');
+    const layerDelete = page.locator('#mobileLayerActionMenu [data-mobile-layer-action=delete]');
+    const moreDelete = page.locator('#mobilePropertyUI [data-mp-more=delete]');
+    const lock = page.locator('#quickBubble [data-quick=lock]');
+    await toolbar.locator('[data-mobile=layers]:visible').tap();
+    await expect(nested).toHaveClass(/tree-locked/);
+    await nested.locator('[data-mobile-layer-menu]').tap();
+    await expect(layerDelete).toBeDisabled();
+    await independent.locator('[data-mobile-layer-menu]').tap();
+    await expect(layerDelete).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await nested.locator('.layer-name').tap();
+    await layers.locator('#mobileLayersClose').tap();
+    await expect(lock).toHaveAccessibleName('Разблокировать');
+    await expect(lock.locator('.ds-symbol')).toHaveText('\ue898');
+    await expect(page.locator('#quickBubble [data-quick=delete]')).toBeDisabled();
+    await toolbar.locator('[data-mobile=more]:visible').tap();
+    await expect(moreDelete).toBeDisabled();
+    await expect(page.locator('#mobilePropertyUI [data-mp-more=lock]')).toBeDisabled();
+    await page.keyboard.press('Escape');
+
+    await toolbar.locator('[data-mobile=layers]:visible').tap();
+    await independent.locator('.layer-name').click({modifiers:['Control']});
+    await expect(page.locator('#mobileLayerList .layer-sort.selected')).toHaveCount(2);
+    await layers.locator('#mobileLayersClose').tap();
+    await expect(lock).toHaveAccessibleName('Заблокировать');
+    await expect(page.locator('#quickBubble [data-quick=delete]')).toBeEnabled();
+    await toolbar.locator('[data-mobile=more]:visible').tap();
+    await expect(moreDelete).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await toolbar.locator('[data-mobile=layers]:visible').tap();
+    await row(page,'outer','#mobileLayerList').locator('[data-layeract=lock]').tap();
+    await expect(nested).not.toHaveClass(/tree-locked/);
+    await nested.locator('[data-mobile-layer-menu]').tap();
+    await expect(layerDelete).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await nested.locator('.layer-name').tap();
+    await layers.locator('#mobileLayersClose').tap();
+    await expect(lock).toHaveAccessibleName('Заблокировать');
+    await toolbar.locator('[data-mobile=more]:visible').tap();
+    await expect(moreDelete).toBeEnabled();
+    await expect(page.locator('#mobilePropertyUI [data-mp-more=lock]')).toBeEnabled();
+    const doc = await saved(page);
+    expect(doc.groups.find(group => group.id === 'outer').locked).toBe(false);
+    expect(doc.elements.map(layer => [layer.id, layer.locked])).toEqual([['A',false],['B',false],['C',false]]);
+  });
+
   test('same containers and disclosure, touch controls, grouping and drag handle',async({page},info)=>{
     await open(page,treeElements,treeGroups);
     await page.locator('#mobileToolbars [data-mobile="layers"]:visible').tap();

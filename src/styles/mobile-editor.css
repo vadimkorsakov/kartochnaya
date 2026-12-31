@@ -62,7 +62,7 @@
     color: var(--d4-ink-3);
   }
   #documentTabs:not(.is-home-view) #mobileSaveStatus:empty,
-  #documentTabs:has(#driveDocumentStatus:not([hidden])) #mobileSaveStatus { display: none; }
+  #documentTabs:has(#driveDocumentStatus:not([hidden])) #mobileSaveStatus:not([data-error]) { display: none; }
   #documentTabs:not(.is-home-view) #driveDocumentStatus:not([hidden]) {
     flex: 0 0 36px;
     justify-content: center;
@@ -75,12 +75,12 @@
   #documentTabs #driveDocumentStatus:not([hidden]) span { width: 0; font-size: 0; }
 
   #mobileSaveStatus[data-state]::before {
-    content: "\e668";
+    content: "\e668" / "";
     font: 16px / 1 "Kartochnaya Symbols";
   }
-  #mobileSaveStatus[data-state=saving]::before { content: "\e88b"; }
-  #mobileSaveStatus[data-state=preview]::before { content: "\e8f4"; }
-  #mobileSaveStatus[data-state=error]::before { content: "\f8b6"; color: var(--d4-warning); }
+  #mobileSaveStatus[data-state=saving]::before { content: "\e88b" / ""; }
+  #mobileSaveStatus[data-state=preview]::before { content: "\e8f4" / ""; }
+  #mobileSaveStatus[data-state=error]::before { content: "\f8b6" / ""; color: var(--d4-warning); }
 
   #app .stage-toolbar {
     height: var(--mobile-stage-bar) !important;
@@ -157,9 +157,6 @@
     font-weight: 700;
     line-height: 1.15;
   }
-  #mobileToolbars #mobilePrimary > button[data-mobile=marquee] > span:last-child {
-    font-size: clamp(7px, 2.1vw, 10px);
-  }
   #mobileToolbars :is(#mobilePrimary, #mobileContext) > button > .ds-symbol {
     font-family: "Kartochnaya Symbols";
     font-size: 20px !important;
@@ -198,7 +195,8 @@
     background: var(--d4-accent-soft) !important;
     color: var(--d4-accent-ink) !important;
   }
-  body #quickBubble[data-mobile-v36=true] [data-quick=delete] { color: var(--d4-danger) !important; }
+  body #quickBubble[data-mobile-v36=true] [data-quick=delete]:not(:disabled) { color: var(--d4-danger) !important; }
+  body #quickBubble[data-mobile-v36=true] button:disabled { color: var(--d4-ink-3) !important; }
   #quickBubble .ds-symbol { font-size: 17px; }
 
   /* Open documents */
@@ -534,8 +532,8 @@
     border-radius: var(--d4-r-sm);
     background: var(--d4-surface-2);
   }
-  #mobilePropertyUI .mp-clipboard-commands .mp-btn-wide { justify-content: center; padding-inline: 3px; font-size: 11px; }
-  #mobilePropertyUI .mp-btn-wide.danger { color: var(--d4-danger); }
+  #mobilePropertyUI .mp-clipboard-commands .mp-btn-wide { justify-content: center; min-height: 44px; padding-inline: 3px; font-size: 11px; }
+  #mobilePropertyUI .mp-btn-wide.danger:not(:disabled) { color: var(--d4-danger); }
   #mobilePropertyUI .mp-text-mode { display: flex; justify-content: space-between; align-items: center; padding-inline: 8px; }
   #mobilePropertyUI .mp-text-mode .mp-tabs { width: 148px; margin: 0 !important; }
   #mobilePropertyUI .mp-text-mode button { font-size: 11px !important; }
@@ -757,7 +755,7 @@
   #app #mobileDocumentExportActions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #app #mobileExportGroups .linebtn {
     height: auto;
-    min-height: 43px;
+    min-height: 44px;
     min-width: 0;
     padding: 4px !important;
     border-radius: var(--d4-r-sm);

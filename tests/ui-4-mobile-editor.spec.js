@@ -18,7 +18,11 @@ for (const [width, height] of [[320, 640], [360, 800], [390, 844], [393, 873], [
           targets: buttons.map(button => {
             const rect = button.getBoundingClientRect();
             const topmost = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-            return rect.width >= 32 && rect.height >= 44 && button.contains(topmost);
+            const text = document.createRange();
+            text.selectNodeContents(button.lastElementChild);
+            const label = text.getBoundingClientRect();
+            return rect.width >= 32 && rect.height >= 44 && button.contains(topmost) &&
+              label.left >= rect.left - .5 && label.right <= rect.right + .5;
           }),
         };
       });
@@ -27,6 +31,11 @@ for (const [width, height] of [[320, 640], [360, 800], [390, 844], [393, 873], [
       await page.locator('#mobilePrimary [data-mobile=marquee]').tap();
       await page.locator('#selectKindBtn').tap();
       await expect(page.locator('#selectionMenu [data-select-kind]')).toHaveCount(5);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#selectionMenu')).toBeHidden();
+      await expect(page.locator('#selectKindBtn')).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.locator('#selectKindBtn')).toBeFocused();
+      await page.locator('#selectKindBtn').tap();
       await page.locator('#selectionMenu [data-select-kind=magic]').tap();
       for (const selector of ['#selectKindBtn', '#fxFromSelection', '#maskFromSelection', '#clearPixelSelection',
         '#closeSelectionTool', '#magicToleranceSlider', '#magicToleranceNumber']) {
@@ -137,11 +146,27 @@ test.describe('mobile sheets', () => {
     const actions = page.locator('#assetsContextMenu');
     await expect(actions).toBeVisible();
     await expect(actions.getByRole('menuitem', { name: 'Переименовать' })).toBeVisible();
-    await expect(actions.getByText('Переместить в папку')).toBeVisible();
+    const folders = actions.locator('.assets-move-disclosure');
+    await folders.locator('summary').tap();
+    await expect(folders).toHaveAttribute('open', '');
+    await expect.poll(async () => {
+      const menu = await actions.boundingBox();
+      const dock = await page.locator('#mobileToolbars').boundingBox();
+      return menu.y + menu.height <= dock.y - 7;
+    }).toBe(true);
     await page.keyboard.press('Escape');
+    await expect(folders).not.toHaveAttribute('open', '');
+    await expect(folders.locator('summary')).toBeFocused();
+    await expect(actions).toBeVisible();
+    await folders.locator('summary').tap();
+    await page.evaluate(() => history.back());
+    await expect(folders).not.toHaveAttribute('open', '');
+    await expect(actions).toBeVisible();
+    await page.evaluate(() => history.back());
     await expect(actions).toBeHidden();
     await expect(page.locator('#assetsPopover')).toBeVisible();
-    await page.locator('#assetsPopoverClose').tap();
+    await page.evaluate(() => history.back());
+    await expect(page.locator('#assetsPopover')).toBeHidden();
 
     await page.locator('#mobileSeriesToggle').tap();
     await page.locator('#mobileSeriesSingle [data-slide-actions]').tap();

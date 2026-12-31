@@ -92,6 +92,39 @@ test.describe('mobile sheets', () => {
     await expect(page.locator('#mobileLayerList [data-mobile-select]')).toHaveCount(109);
   });
 
+  test('resource tile opens its menu and a single canvas protects the delete action', async ({ page }) => {
+    await openHome(page);
+    const archive = require('./fixtures/project-with-folders.json');
+    await importPayload(page, archive);
+    let imported;
+    await expect.poll(async () => {
+      imported = (await records(page, 'docs')).find(doc => doc.title === archive.documents[0].title);
+      return imported?.id;
+    }).toBeTruthy();
+    await openLibraryDocument(page, imported.id);
+
+    await page.locator('#mobilePrimary [data-mobile=assets]').tap();
+    await page.locator('#assetsPopoverGrid [data-folder-open]').tap();
+    await page.locator('#assetsPopoverGrid .assets-choice .asset-pop-more').tap();
+    const actions = page.locator('#assetsContextMenu');
+    await expect(actions).toBeVisible();
+    await expect(actions.getByRole('menuitem', { name: 'Переименовать' })).toBeVisible();
+    await expect(actions.getByText('Переместить в папку')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(actions).toBeHidden();
+    await expect(page.locator('#assetsPopover')).toBeVisible();
+    await page.locator('#assetsPopoverClose').tap();
+
+    await page.locator('#mobileSeriesToggle').tap();
+    await page.locator('#mobileSeriesSingle [data-slide-actions]').tap();
+    const canvasActions = page.locator('#artboardContextMenu');
+    await expect(canvasActions).toBeVisible();
+    await expect(canvasActions.locator('[data-artboard-action=delete]')).toBeDisabled();
+    await canvasActions.locator('[data-artboard-action=duplicate]').tap();
+    await expect(page.locator('#mobileSeriesList .series-sidebar-row')).toHaveCount(2);
+    await expect(page.locator('#mobileSeriesSingle')).toBeHidden();
+  });
+
   test('closing the brush palette returns to brush settings', async ({ page }) => {
     await openHome(page);
     await createDocument(page);

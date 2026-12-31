@@ -282,6 +282,8 @@
     background: transparent;
   }
   #mobileLayerList .group-children:not([hidden]) { display: block; }
+  #mobileLayerList .layer-group > .mobile-layer.group-row { border: 1px solid transparent !important; }
+  #mobileLayerList .layer-group > .mobile-layer.group-row.selected { border-color: var(--d4-accent) !important; }
   #mobileLayerList .mobile-layer {
     position: relative;
     display: flex;
@@ -417,6 +419,23 @@
     gap: 6px;
   }
   #selectionToolbar .magic-tolerance-controls .ds-slider { width: 100%; }
+  #selectionToolbar .magic-tolerance-controls .ds-num-field {
+    width: 100%;
+    min-width: 0;
+    height: 32px;
+    overflow: hidden;
+  }
+  #selectionToolbar .magic-tolerance-controls .k-num-wrap {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  #selectionToolbar .magic-tolerance-controls #magicToleranceNumber {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 32px;
+    padding-inline: 3px !important;
+  }
+  #selectionToolbar .magic-tolerance-controls .k-num-steps { display: none; }
   #app #selectionMenu {
     --selection-clearance: 54px;
     bottom: calc(var(--mobile-sheet-bottom) + var(--selection-clearance)) !important;
@@ -704,6 +723,7 @@
     background: transparent;
   }
   #assetsPopover .asset-pop-more:active { background: var(--d4-accent-soft); color: var(--d4-accent-ink); }
+  :is(#assetsContextMenu, #artboardContextMenu):not(.hidden) { display: block !important; }
   #assetsContextMenu, #workspaceMenu.ws-menu-editor {
     max-height: min(66dvh, 500px);
     overflow: auto;

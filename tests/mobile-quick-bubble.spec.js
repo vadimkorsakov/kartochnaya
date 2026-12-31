@@ -59,7 +59,8 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
     const g = await above(page, element);
     expect(g.bubble.height).toBe(32);
     const buttons = page.locator('#quickBubble button:visible');
-    await expect(buttons).toHaveCount(4);
+    await expect(buttons).toHaveCount(3);
+    expect(g.bubble.width).toBeLessThan(110);
     const boxes = await buttons.evaluateAll(nodes => nodes.map(n => { const r = n.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width, height: r.height }; }));
     for (let i = 0; i < boxes.length; i++) {
       expect(boxes[i].width).toBe(30); expect(boxes[i].height).toBe(30);
@@ -143,7 +144,8 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
     await page.setViewportSize(viewport);
     await expect(page.locator('#quickBubble')).toBeVisible();
     safe(await geometry(page, second));
-    await page.locator('#quickBubble [data-quick="more"]').tap();
+    await expect(page.locator('#quickBubble [data-quick="more"]')).toHaveCount(0);
+    await page.locator('#mobileContext [data-mobile="more"]').tap();
     await expect(page.locator('#mobilePropertyUI .mp-sheet')).toBeVisible();
     await expect(page.locator('#quickBubble')).toBeHidden();
     await page.locator('#documentTabsHome').tap();

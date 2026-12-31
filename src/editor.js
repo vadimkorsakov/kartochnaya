@@ -1529,15 +1529,16 @@ function refreshTabSaveIndicators(changed){
  const tab=liveDocumentTab(),state=tab&&documentSaves.get(tab.id);
  const status=$('#mobileSaveStatus');
  let text='';
+ const saving=!!(tab&&state&&(changed??hasLocalChanges(state,tab.doc)));
  if(tab&&!state?.cloud&&app.doc===tab.doc){
   const saved=state?.confirmedTime?'На устройстве · '+state.confirmedTime:'На устройстве';
   text=!app.db?'Хранение недоступно':state?.error?'Ошибка сохранения':app.historyPreviewOriginal?'Предпросмотр':
-   (changed??hasLocalChanges(state,tab.doc))?'Сохраняем…':saved;
+   saving?'Сохраняем…':saved;
  }
  if(failed.size&&!failed.has(tab?.id))text='Ошибок: '+failed.size+(text?' · '+text:'');
  const error=failed.size>0||!!tab&&!app.db;
  status.toggleAttribute('data-error',error);
- status.dataset.state=error?'error':app.historyPreviewOriginal?'preview':(changed??(tab&&hasLocalChanges(state,tab.doc)))?'saving':'saved';
+ status.dataset.state=error?'error':app.historyPreviewOriginal?'preview':saving?'saving':'saved';
  status.title=text;
  if(status.textContent!==text)status.textContent=text;
 }
@@ -4194,13 +4195,20 @@ const quickBubbleCanvasPointers=new Set();
 function updateQuickBubble(){const onMobile=mobileV36Small();const bubble=$('#quickBubble');if(!onMobile){if(bubble&&!bubble.classList.contains('hidden'))bubble.classList.add('hidden');return;}mobileNudgeSync();if(!bubble)return;
  if(!app.doc||homeVisible()||$('#app').classList.contains('hidden')){bubble.classList.add('hidden');return}
  const selected=picked();
- const show=onMobile&&!app.inkTool&&!app.penTool&&!quickBubbleCanvasPointers.size&&!app.mobileLayersOpen&&selected.length>0&&!app.cropMode&&!app.editingId&&!$('#stageScroller').classList.contains('drag-over');
+ const show=onMobile&&!app.inkTool&&!app.penTool&&!app.marqueeTool&&!quickBubbleCanvasPointers.size&&!app.mobileLayersOpen&&selected.length>0&&!app.cropMode&&!app.editingId&&!$('#stageScroller').classList.contains('drag-over');
  bubble.classList.toggle('hidden',!show);if(!show)return;
  bubble.querySelector('[data-quick="edit"]').classList.toggle('hidden',active()?.type!=='text');
  bubble.querySelector('[data-quick="group"]').classList.toggle('hidden',selected.length<2||!!isOneGroup());
  bubble.querySelector('[data-quick="ungroup"]').classList.toggle('hidden',!isOneGroup());
  bubble.querySelector('[data-quick="multi"]').classList.toggle('active',app.multiMode);
- const lock=bubble.querySelector('[data-quick="lock"]');lock.innerHTML=uiIcon(selected.every(e=>isLayerLocked(e))?'unlock':'lock');lock.title=selected.every(e=>isLayerLocked(e))?'Разблокировать':'Заблокировать';
+ const lock=bubble.querySelector('[data-quick="lock"]'),locked=selected.every(isLayerLocked);
+ const lockIcon=locked?'e898':'e899';
+ if(lock.dataset.icon!==lockIcon){
+  lock.dataset.icon=lockIcon;
+  lock.innerHTML=inspectorSymbol(lockIcon);
+  lock.title=locked?'Разблокировать':'Заблокировать';
+  lock.setAttribute('aria-label',lock.title);
+ }
  // Selection is painted on canvas: map its rotated bounds through the actual DOMRect.
  const box=selectionBounds(),cr=canvas.getBoundingClientRect();
  const sx=cr.width/app.doc.width,sy=cr.height/app.doc.height;
@@ -4617,6 +4625,7 @@ function mobileV36SyncTextStyle(){
   if(input.hasAttribute('data-line-height-input')){syncLineHeightControl(input,state.kind==='mixed'?null:value);input.disabled||=state.kind==='unsupported';continue}
   if(input.type==='range'){input.value=input.dataset.mpSizeScale?mobileV36SizePosition(value===''?24:value):value===''?input.min:value;input.setAttribute('aria-valuetext',state.kind==='mixed'?'Разные':String(value))}
   else input.value=value;
+  syncSliderFill(input);
  }
  if(mobileV36State.tool==='color'&&mobileV36State.sub==='colorEdit'&&!mobileV36State.fxColor&&mobileV36State.colorTab!=='gradient'&&!mobileRichFormatting){
   const state=mobileV36Style('textColor'),hex=mobileV36.querySelector('[data-mp-hex]');
@@ -7514,9 +7523,12 @@ function resourceFolderPath(folderId=app.resourceFolderId,project=currentProject
 }
 function currentResourceFolder(){return resourceFolders().find(f=>f.id===app.resourceFolderId)||null}
 function folderBreadcrumbHTML(){const path=resourceFolderPath();return `<button data-folder-open="root" title="Корень библиотеки">Все ресурсы</button>`+path.map(f=>`<span>›</span><button data-folder-open="${html(f.id)}">${html(f.name)}</button>`).join('')}
+function assetPopoverMenuButton(name){
+ return `<button type="button" class="asset-pop-more" aria-haspopup="menu" aria-label="Действия: ${html(name)}">${inspectorSymbol('e5d3')}</button>`;
+}
 function folderHTML(folder,popover=false){
  const folderIcon='<svg viewBox="0 0 48 40" aria-hidden="true"><path d="M4 11V8a4 4 0 0 1 4-4h12l4 4.5h16a4 4 0 0 1 4 4V32a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/></svg>';
- if(popover)return `<div class="asset-folder asset-pop-folder" data-drop-folder="${html(folder.id)}"><button type="button" data-folder-open="${html(folder.id)}" class="folder-open-icon" title="Открыть папку">${folderIcon}</button><span class="assets-name folder-name" data-rename-folder="${html(folder.id)}" title="Дважды нажми для переименования">${html(folder.name)}</span></div>`;
+ if(popover)return `<div class="asset-folder asset-pop-folder" data-drop-folder="${html(folder.id)}"><button type="button" data-folder-open="${html(folder.id)}" class="folder-open-icon" title="Открыть папку">${folderIcon}</button><span class="assets-name folder-name" data-rename-folder="${html(folder.id)}" title="Дважды нажми для переименования">${html(folder.name)}</span>${assetPopoverMenuButton(folder.name)}</div>`;
  const project=currentProject(),descendants=folderChildren(project,folder.id);
  const direct=(project.resources||[]).filter(a=>a.folderId===folder.id&&a.src);
  const nested=(project.resources||[]).filter(a=>a.folderId!==folder.id&&descendants.has(a.folderId)&&a.src);
@@ -7724,8 +7736,17 @@ function openAssetsContextMenu(kind,targetId,coords,triggerEl){
    item.onclick=ev=>{ev.preventDefault();ev.stopPropagation();closeAssetsContextMenu(false);void moveAssetToFolder(asset.id,folder.id);};
    sub.append(item);
   }
-  moveTrigger.append(sub);
-  menu.append(moveTrigger);
+  if(mobileV36Small()){
+   const disclosure=document.createElement('details'),summary=document.createElement('summary');
+   disclosure.className='assets-move-disclosure';
+   summary.className='context-item';
+   summary.innerHTML=moveTrigger.innerHTML;
+   disclosure.append(summary,sub);
+   menu.append(disclosure);
+  }else{
+   moveTrigger.append(sub);
+   menu.append(moveTrigger);
+  }
   addAssetsMenuSeparator(menu);
   addAssetsMenuItem(menu,'&#xe92e;','Удалить',async()=>{
    if(!confirm('Удалить ресурс «'+asset.name+'» из библиотеки на устройстве? Отменить удаление нельзя. Вставленные в документы изображения останутся.'))return;
@@ -7752,12 +7773,20 @@ function openAssetsContextMenu(kind,targetId,coords,triggerEl){
 }
 function renderAssetsPopover(){if(cloudLibraryHost.resourcesUI){cloudLibraryHost.resourcesUI.renderAssetsPopover();return}const list=$('#assetsPopoverGrid'),p=currentProject();if(!p)return;const assets=(p.resources||[]).filter(a=>(a.folderId||null)===(app.resourceFolderId||null)),folders=resourceFolders(p).filter(f=>(f.parentId||null)===(app.resourceFolderId||null));
  $('#assetsPopoverBreadcrumbs').innerHTML=folderBreadcrumbHTML();
- list.innerHTML=folders.map(f=>folderHTML(f,true)).join('')+assets.map(a=>`<div class="assets-choice" draggable="true" data-asset-pop-id="${html(a.id)}" title="Добавить на холст: ${html(a.name)}"><button type="button" data-insert-pop-id="${html(a.id)}" class="assets-preview"><img src="${html(a.src)}" alt="" loading="lazy"></button><span class="assets-name">${html(a.name)}</span>${resourceMoveSelect(a)}</div>`).join('')||'<div class="assets-empty">Папка пуста. Нажми «+», чтобы добавить изображение, или создай папку.</div>';
+ list.innerHTML=folders.map(f=>folderHTML(f,true)).join('')+assets.map(a=>`<div class="assets-choice" draggable="true" data-asset-pop-id="${html(a.id)}" title="Добавить на холст: ${html(a.name)}"><button type="button" data-insert-pop-id="${html(a.id)}" class="assets-preview"><img src="${html(a.src)}" alt="" loading="lazy"></button><span class="assets-name">${html(a.name)}</span>${resourceMoveSelect(a)}${assetPopoverMenuButton(a.name)}</div>`).join('')||'<div class="assets-empty">Папка пуста. Нажми «+», чтобы добавить изображение, или создай папку.</div>';
 }
 function showAssets(){const root=$('#assetsPopover');if(!root.classList.contains('hidden')){closeAssetsContextMenu(false);root.classList.add('hidden');return}openToolPopover('resources');root.classList.remove('hidden');renderAssetsPopover();const btn=mobileV36Small()?document.querySelector('[data-mobile="assets"]'):$('#dockAssets');if(!mobileV36Small()){const r=btn.getBoundingClientRect();root.style.left=Math.max(10,Math.min(innerWidth-root.offsetWidth-10,r.left+r.width/2-root.offsetWidth/2))+'px';root.style.bottom=Math.max(12,innerHeight-r.top+10)+'px'}else{root.style.removeProperty('left');root.style.removeProperty('bottom');syncMobileOverlayState()}}
 $('#assetsPopoverClose').onclick=()=>{closeAssetsContextMenu(false);$('#assetsPopover').classList.add('hidden')};
 $('#assetsPopoverAdd').onclick=()=>{if(!resolveResourceMutationProject())return toast('Сначала выбери проект');$('#resourceInput').click()};$('#assetsFolderAdd').onclick=createResourceFolder;$('#resourceNewFolder').onclick=createResourceFolder;
 $('#assetsPopoverGrid').addEventListener('dblclick',ev=>{const label=ev.target.closest('[data-rename-folder]');if(label){ev.preventDefault();ev.stopPropagation();renameResourceFolder(label.dataset.renameFolder)}});
+$('#assetsPopoverGrid').addEventListener('click',ev=>{
+ const trigger=ev.target.closest('.asset-pop-more');
+ if(!trigger||cloudLibraryHost.resourcesUI)return;
+ const tile=trigger.closest('[data-asset-pop-id],[data-drop-folder]'),bounds=trigger.getBoundingClientRect();
+ const kind=tile.dataset.assetPopId?'asset':'folder';
+ ev.stopImmediatePropagation();
+ openAssetsContextMenu(kind,tile.dataset.assetPopId||tile.dataset.dropFolder,{x:bounds.right,y:bounds.bottom},trigger);
+});
 $('#assetsPopoverGrid').addEventListener('contextmenu',ev=>{
  if(cloudLibraryHost.resourcesUI)return;
  const folder=ev.target.closest('.asset-pop-folder[data-drop-folder]');
@@ -9881,7 +9910,7 @@ function captureFillOwner(){return {doc:app.doc,slide:app.doc?.activeSlideIndex,
 function closeFillPopover(restoreFocus=false){const p=$('#fillPopover'),key=p.dataset.key;
  if(p.classList.contains('hidden')){if(!underlinePanel&&!listPanel)app.wysiwyg?.finishPreview();return;}
  const wasStrokeNested=strokeColorNested;strokeColorNested=false;
- const wasInkAnchor=!!inkColorAnchor;
+ const wasInkAnchor=!!inkColorAnchor||key==='_ink';
  if(scopedInkPicker(key)){
   p.classList.add('hidden');p.classList.remove('scoped-color-popover');p.style.removeProperty('max-height');
   if(key==='_underline')cancelUnderlineGesture();
@@ -11716,7 +11745,10 @@ function mountMobileRichFormatting({root,toolbar,canvas,session,listen,owns,noti
 // The resident arrows share the property panel's pointer ownership and history.
 const mobileNudge=document.createElement('div');
 mobileNudge.id='mobileNudge';mobileNudge.className='hidden';mobileNudge.setAttribute('role','group');mobileNudge.setAttribute('aria-label','Точное перемещение');
-function mobileNudgeButtons(){return [['left','←','влево'],['up','↑','вверх'],['down','↓','вниз'],['right','→','вправо']].map(([id,text,label])=>`<button type="button" data-mp-nudge="${id}" aria-label="Сдвинуть ${label}">${text}</button>`).join('')}
+function mobileNudgeButtons(){
+ return [['left','e5c4','влево'],['up','e5d8','вверх'],['down','e5db','вниз'],['right','e5c8','вправо']].map(([id,glyph,label])=>
+  `<button type="button" data-mp-nudge="${id}" aria-label="Сдвинуть ${label}">${inspectorSymbol(glyph)}</button>`).join('');
+}
 mobileNudge.innerHTML=mobileNudgeButtons();document.body.appendChild(mobileNudge);
 let mobileNudgeMeasureDoc=null,mobileNudgeMeasureTimer=null;
 function mobileNudgeClearMeasurements(){clearTimeout(mobileNudgeMeasureTimer);mobileNudgeMeasureTimer=null;mobileNudgeMeasureDoc=null}
@@ -11765,7 +11797,12 @@ function drawMobileNudgeMeasurements(c){
 }
 
 const mobileV36Text=()=>active()?.type==='text';
-const mobileV36Icons={edit:'✎',font:'Ff',size:'aA',color:'A̲',format:'B≡',paint:'A̰',spacing:'↕T',effects:'✧',opacity:'◐',layers:'▤',position:'▦',more:'•••',fit:'▣',crop:'▧',replace:'▤',stroke:'▱',round:'◜',settings:'⚙'};
+const mobileV36Icons={
+ edit:'f097',font:'e262',size:'e245',color:'e40a',format:'e238',paint:'e243',
+ spacing:'e240',effects:'e663',opacity:'e91c',layers:'e53b',position:'e89f',
+ more:'e5d3',crop:'e3be',replace:'e3f4',stroke:'e231',round:'e920',settings:'e429',
+ finishDrawing:'e668',cancelDrawing:'e5cd',brushSettings:'e429',brush:'e3ae',
+};
 const mobileV36Label={brush:'Кисть',finishDrawing:'Готово',cancelDrawing:'Отмена',brushSettings:'Настройки кисти',edit:'Править',font:'Шрифт',size:'Размер',color:'Цвет',format:'Формат',paint:'Оформл.',spacing:'Интервал',effects:'Эффекты',opacity:'Прозрачн.',layers:'Слои',position:'Расположение',more:'Ещё',fit:'Размещение',crop:'Обрезка',replace:'Заменить',stroke:'Обводка',round:'Скругление',settings:'Свойства'};
 const mobileV36OrderText=['edit','font','size','color','format','spacing','paint','effects','position','layers','more'];
 const mobileV36OrderOther=['color','opacity','effects','layers','position','more'];
@@ -11777,7 +11814,7 @@ function mobileV36RefreshTools(){
     mobileV36State.tool==='position'&&mobileV36State.positionSelection!==mobileV36PositionSelection()))mobileV36Close();
  const kind=mobileV36Text()?'text':active()?.type==='image'||(active()?.fillType==='image'&&active()?.imageSrc)?'image':has?'shape':'none';
  $('#mobileContext').classList.toggle('hidden',!has);$('#mobilePrimary').classList.toggle('hidden',has);
- let order=kind==='text'?mobileV36OrderText:kind==='image'?['replace','crop','effects','opacity','layers','position','more']:kind==='shape'?['color','stroke','effects','opacity','layers','position','more']:[];
+ let order=kind==='text'?mobileV36OrderText:kind==='image'?['crop',...(active()?.type==='image'?[]:['color']),'effects','opacity','layers','position','more']:kind==='shape'?['color','stroke','effects','opacity','layers','position','more']:[];
  if(drawing==='brush')order=['finishDrawing','brushSettings'];
  else if(drawing==='pen')order=['finishDrawing','cancelDrawing'];
  else if((app.maskEditId||active()?.type==='raster')&&!isLayerLocked(active()))order.unshift('brush');
@@ -11789,14 +11826,14 @@ function mobileV36RefreshTools(){
   context.innerHTML=order.map(key=>{
    const label=key==='position'&&kind==='text'?'Слой':mobileV36Label[key];
    const name=key==='paint'?'Оформление текста':label;
-   return `<button type="button" data-mobile="${key}" title="${name}" aria-label="${name}"><span class="mp-action-symbol" aria-hidden="true">${mobileV36Icons[key]||({finishDrawing:'✓',cancelDrawing:'×',brushSettings:'⚙',brush:'✎'})[key]||'⌁'}</span><span>${label}</span></button>`;
+   return `<button type="button" data-mobile="${key}" title="${name}" aria-label="${name}"><span class="mp-action-symbol ds-symbol" aria-hidden="true">&#x${mobileV36Icons[key]};</span><span>${label}</span></button>`;
   }).join('');
   context.scrollLeft=0;
  }
  for(const button of context.children)button.classList.toggle('mobile-active',button.dataset.mobile===mobileV36State.tool);
- $$('#mobilePrimary button').forEach(b=>{const key=b.dataset.mobile;const k={text:'font',image:'replace',shapes:'fill',layers:'layers',settings:'settings'}[key]||'more';const ico=b.querySelector('b');if(ico)ico.innerHTML=uiIcon(k)});
  if(!has&&mobileV36State.tool)mobileV36Close();
- const bubble=$('#quickBubble');bubble.dataset.mobileV36='true';if(!bubble.querySelector('[data-quick=more]'))bubble.insertAdjacentHTML('beforeend','<button type="button" data-quick="more" aria-label="Ещё">•••</button>');
+ const bubble=$('#quickBubble');
+ bubble.dataset.mobileV36='true';
  updateQuickBubble();
 }
 function mobileV36ResetView(){
@@ -11874,16 +11911,27 @@ function openMobileImageModes(){
  const e=active();if(!e||e.fillType!=='image'||!e.imageSrc){toast('У изображения нет заполнения');return}
  closeMobileOverlays('mobileProperties');
  mobileV36State.tool='imageModes';mobileV36State.elementId=e.id;mobileV36State.expanded=true;
- mobileV36.innerHTML=mobileV36Sheet('Заполнение изображения',`<div class="mp-grid three mobile-image-modes">
-  ${[['fit','Fit','Подогнать'],['fill','Fill','Заполнить'],['crop','Crop','Обрезать']].map(([mode,name,desc])=>`<button type="button" class="mp-choice ${e.imageFit===mode?'active':''}" data-mp-image-mode="${mode}" title="${desc}">${name}</button>`).join('')}
- </div>`);
+ mobileV36.innerHTML=mobileV36Sheet('Заполнение фотографией',imageModeControls(e),{className:'mp-image-placement'});
  mobileV36.className='mp-open';mobileV36ApplyView();
 }
-mobileV36.addEventListener('click',ev=>{const b=ev.target.closest('[data-mp-image-mode]');if(!b)return;
- ev.stopImmediatePropagation();const e=active();if(!e)return;const mode=b.dataset.mpImageMode;
- if(mode==='crop'){mobileV36Close();enterCrop();return}
- if(e.imageFit!==mode){e.imageFit=mode;e.cropX=0;e.cropY=0;e.cropZoom=1;e.cropRotation=0;delete e.cropFlipX;delete e.cropFlipY;commit('Режим заполнения '+mode);refreshInspector();}
- mobileV36Close();paint();
+mobileV36.addEventListener('click',ev=>{
+ const btn=ev.target.closest('.mp-image-placement button');
+ if(!btn||btn.disabled||(!btn.dataset.imageFit&&!btn.dataset.action))return;
+ ev.stopImmediatePropagation();
+ const e=active();
+ if(!e?.imageSrc||isLayerLocked(e))return;
+ const mode=btn.dataset.imageFit,action=btn.dataset.action;
+ if(action==='image'){
+  mobileV36Close();
+  app.pendingImage={kind:'fill',id:e.id};
+  $('#imageInput').click();
+ }else if(mode==='crop'||action==='toggleCrop'){
+  mobileV36Close();
+  enterCrop();
+ }else if(mode!==e.imageFit){
+  changeProperty('imageFit',mode,true);
+  openMobileImageModes();
+ }
 },true);
 function mobileV36Open(tool,expanded){
  if(blockMobileRichTextAction())return;
@@ -11972,7 +12020,7 @@ function mobileV36Swatch(c,compact=false,current,marker=false){
 function mobileV36Stepper(key,val,min,max,step){return `<div class="mp-stepper"><button data-mp-step="${key}" data-dir="-1" title="Уменьшить">−</button><input data-mp-key="${key}" aria-label="${key==='fontSize'?'Размер, px':'Прозрачность, %'}" enterkeyhint="done" type="number" inputmode="decimal" value="${val}" ${mobileRangeKeys.has(key)?mobileV36StyleAttributes(key):''} min="${min}" max="${max}" step="${step}"><button data-mp-step="${key}" data-dir="1" title="Увеличить">+</button></div>`}
 function mobileV36SizePosition(value){value=clamp(value,1,500);return value<=100?(value-1)*4:396+(value-100)*.25}
 function mobileV36SizeValue(position){return Math.round(position<=396?1+position/4:100+(position-396)*4)}
-function mobileV36Slider(key,val,min,max,step,label=mobileV36Label[key]||key){if(key==='fontSize')return `<input data-mp-key="fontSize" data-mp-size-scale="1" type="range" min="0" max="496" step="1" value="${mobileV36SizePosition(Number(val)||24)}" aria-label="Размер" aria-valuetext="${val===''?'Разные':val+' px'}" ${mobileV36StyleAttributes(key)}>`;return `<input data-mp-key="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${val}" aria-label="${label}" ${mobileRangeKeys.has(key)?mobileV36StyleAttributes(key):''} aria-valuetext="${val===''?'Разные':val}">`}
+function mobileV36Slider(key,val,min,max,step,label=mobileV36Label[key]||key){if(key==='fontSize')return `<input class="ds-slider" data-mp-key="fontSize" data-mp-size-scale="1" type="range" min="0" max="496" step="1" value="${mobileV36SizePosition(Number(val)||24)}" aria-label="Размер" aria-valuetext="${val===''?'Разные':val+' px'}" ${mobileV36StyleAttributes(key)}>`;return `<input class="ds-slider" data-mp-key="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${val}" aria-label="${label}" ${mobileRangeKeys.has(key)?mobileV36StyleAttributes(key):''} aria-valuetext="${val===''?'Разные':val}">`}
 function mobileV36Pill(content,className=''){return `<div class="mp-pill ${className}">${content}</div>`}
 function mobileV36Sheet(title,content,opts={}){return `<section class="mp-sheet ${opts.className||(title==='Шрифт'?'mp-font-sheet':title==='Формат'?'mp-format-sheet':title==='Расположение'?'mp-position-sheet':title==='Интервалы'?'mp-spacing-sheet':title==='Обводка'?'mp-stroke-sheet':(opts.colorEditor?'mp-color-editor':''))}" role="dialog" aria-label="${mobileV36Escape(title)}"><div class="mp-grab"></div><div class="mp-head">${opts.back?'<button data-mp-action="back" aria-label="Назад">←</button>':'<span aria-hidden="true"></span>'}<strong>${mobileV36Escape(title)}</strong><button data-mp-action="done" aria-label="Готово">✓</button></div><div class="mp-body">${content}</div></section>`}
 function mobileV36Tabs(options,selected){return `<div class="mp-tabs">${options.map(([id,label])=>`<button data-mp-tab="${id}" class="${id===selected?'active':''}" aria-pressed="${id===selected}">${label}</button>`).join('')}</div>`}
@@ -12018,7 +12066,14 @@ function mobileV36FontRows(category,filter){
 }
 function mobileV36FontPanel(){
  const category=mobileV36State.fontCategory||'all',filter=mobileV36State.query.toLowerCase().trim();
- return mobileV36Sheet('Шрифт',`<div class="mp-text-status" data-mp-font-state role="status" hidden></div><div class="mp-source mp-font-categories">${mobileV36State.fontSearch?`<input data-mp-search="font" type="search" aria-label="Поиск шрифта" placeholder="Поиск шрифта…" value="${mobileV36Escape(mobileV36State.query)}"><button data-mp-action="fontSearchClose" aria-label="Закрыть поиск">×</button>`:`<select data-mp-font-category="1" aria-label="Категория шрифтов">${v41FontCategories.map(([id,label])=>`<option value="${id}" ${category===id?'selected':''}>${label}</option>`).join('')}</select><button data-mp-action="fontSearch" aria-label="Поиск шрифта">${uiIcon('search')}</button>`}${mobileRichFormatting?'':`<button data-mp-action="fontImport" aria-label="Загрузить шрифт">+</button>`}</div><div class="mp-font-scroll" data-mp-font-scope="${mobileV36Escape(JSON.stringify([category,filter]))}">${mobileV36FontRows(category,filter)}</div>`,{back:true})
+ return mobileV36Sheet('Шрифт',`<div class="mp-text-status" data-mp-font-state role="status" hidden></div>
+  <div class="mp-source mp-font-categories">
+   <select data-mp-font-category="1" aria-label="Категория шрифтов">${v41FontCategories.map(([id,label])=>`<option value="${id}" ${category===id?'selected':''}>${label}</option>`).join('')}</select>
+   <button type="button" data-mp-action="${mobileV36State.fontSearch?'fontSearchClose':'fontSearch'}" aria-label="${mobileV36State.fontSearch?'Закрыть поиск':'Поиск шрифта'}">${inspectorSymbol(mobileV36State.fontSearch?'e5cd':'e8b6')}</button>
+   ${mobileRichFormatting?'':`<button type="button" data-mp-action="fontImport" aria-label="Загрузить шрифт">${inspectorSymbol('e145')}</button>`}
+  </div>
+  ${mobileV36State.fontSearch?`<input class="mp-font-search-input" data-mp-search="font" type="search" aria-label="Поиск шрифта" placeholder="Поиск шрифта…" value="${mobileV36Escape(mobileV36State.query)}">`:''}
+  <div class="mp-font-scroll" data-mp-font-scope="${mobileV36Escape(JSON.stringify([category,filter]))}">${mobileV36FontRows(category,filter)}</div>`,{back:true});
 }
 const mobileV36ColorPresets=['#000000','#232323','#545454','#858585','#bababa','#ffffff','#ff4545','#ff849d','#ff76a8','#ad77ef','#7956eb','#4720ce','#0086c3','#04bce2','#69deed','#a4e8f2','#006b64','#16b38b','#46d47e','#b3ea2f','#d4fc15','#f3e43c','#ffbb43','#fa823b'];
 const mobileGradientDirections=[['0','↕','Вертикальный'],['90','↔','Горизонтальный'],['45','⤡','Диагональ ↗'],['135','⤢','Диагональ ↘'],['radial','◉','Радиальный']];
@@ -12128,7 +12183,7 @@ function mobileV36ColorPanel(){if(mobileV36State.sub==='gradientSettings')return
  if(mobileV36State.sub==='colorEdit')return mobileV36ColorEditor();
  if(mobileV36Text())return mobileV36TextPalette();
  const photocolors=mobileV36PhotoColors();
- return mobileV36Sheet('Цвет текста',`<input data-mp-search="color" type="search" placeholder="Поиск цвета или #HEX" value="${mobileV36Escape(mobileV36State.query)}"><div class="mp-subtitle">Цвета в этом дизайне</div><div class="mp-swatches" style="flex-wrap:wrap;overflow:visible">${mobileV36Colors().filter(c=>!mobileV36State.query||c.toLowerCase().includes(mobileV36State.query.toLowerCase())).map(c=>mobileV36Swatch(c)).join('')}</div><div class="mp-subtitle">Цвета с фото</div><div class="mp-swatches" style="flex-wrap:wrap;overflow:visible">${photocolors.length?photocolors.map(c=>mobileV36Swatch(c)).join(''):'<span class="mp-dim">Нет загруженных фото для извлечения оттенков</span>'}</div><div class="mp-subtitle">Готовые цвета</div><div class="mp-swatches" style="flex-wrap:wrap;overflow:visible">${mobileV36ColorPresets.map(c=>mobileV36Swatch(c)).join('')}</div><div class="mp-subtitle">Градиенты</div><div class="mp-horizontal">${[['#7956eb','#48bcef'],['#f36b9a','#facb48'],['#74e2dd','#1663c9'],['#f8f4f5','#554c6b']].map(([a,b])=>`<button class="mp-gradient-chip" data-mp-gradient="${a},${b}" style="background:linear-gradient(110deg,${a},${b})"></button>`).join('')}</div><button data-mp-action="colorEdit" class="mp-btn-wide">✚ Настроить свой цвет / градиент</button>`,{back:true})}
+ return mobileV36Sheet('Заливка',`<button type="button" class="mp-btn-wide mp-photo-fill" data-mp-action="imageFill">${inspectorSymbol('e3f4')} ${mobilePanelElement()?.imageSrc?'Заменить фото':'Выбрать фото'}</button><input data-mp-search="color" type="search" placeholder="Поиск цвета или #HEX" value="${mobileV36Escape(mobileV36State.query)}"><div class="mp-subtitle">Цвета в этом дизайне</div><div class="mp-swatches" style="flex-wrap:wrap;overflow:visible">${mobileV36Colors().filter(c=>!mobileV36State.query||c.toLowerCase().includes(mobileV36State.query.toLowerCase())).map(c=>mobileV36Swatch(c)).join('')}</div><div class="mp-subtitle">Цвета с фото</div><div class="mp-swatches" style="flex-wrap:wrap;overflow:visible">${photocolors.length?photocolors.map(c=>mobileV36Swatch(c)).join(''):'<span class="mp-dim">Нет загруженных фото для извлечения оттенков</span>'}</div><div class="mp-subtitle">Готовые цвета</div><div class="mp-swatches" style="flex-wrap:wrap;overflow:visible">${mobileV36ColorPresets.map(c=>mobileV36Swatch(c)).join('')}</div><div class="mp-subtitle">Градиенты</div><div class="mp-horizontal">${[['#7956eb','#48bcef'],['#f36b9a','#facb48'],['#74e2dd','#1663c9'],['#f8f4f5','#554c6b']].map(([a,b])=>`<button class="mp-gradient-chip" data-mp-gradient="${a},${b}" style="background:linear-gradient(110deg,${a},${b})"></button>`).join('')}</div><button data-mp-action="colorEdit" class="mp-btn-wide">✚ Настроить свой цвет / градиент</button>`,{back:true})}
 function mobileV36TextPalette(){
  const rich=!!mobileRichFormatting;
  const {savedColors,usedColors}=rich?pickerPaletteColors():{};
@@ -12686,7 +12741,7 @@ function mobileV36LineHeightRow(){
  const exact=lineHeightDisplay(value),attributes=`data-mp-key="lineHeight" data-line-height-input value="${exact}" ${mobileV36StyleAttributes('lineHeight')} ${unit==='auto'?'disabled':''}`;
  return `<div class="mp-text-number mp-line-height-control line-height-control">
   <div><label for="mp-number-lineHeight">Интерлиньяж</label>${lineHeightUnitSelect(unit)}</div>
-  <input type="range" aria-label="Интерлиньяж, ползунок" ${attributes} min="${legacy?.5:lineHeightMinimum}" max="${legacy?4:unit==='px'?160:400}" step="${legacy?.05:'any'}">
+  <input class="ds-slider" type="range" aria-label="Интерлиньяж, ползунок" ${attributes} min="${legacy?.5:lineHeightMinimum}" max="${legacy?4:unit==='px'?160:400}" step="${legacy?.05:'any'}">
   <input id="mp-number-lineHeight" type="number" ${attributes} min="${legacy?.05:lineHeightMinimum}" ${legacy?'':'max="'+(lineHeightLimits[unit]??lineHeightLimits.percent)+'"'} step="any" inputmode="decimal" enterkeyhint="done">
   <button type="button" class="mp-spacing-reset" data-mp-spacing-reset="lineHeight" title="Сбросить интерлиньяж" aria-label="Сбросить интерлиньяж">${uiIcon('reset')}</button>
  </div>`;
@@ -12722,7 +12777,16 @@ function mobileV36SpacingPanel(){
  ${[['top','По верху'],['middle','По центру'],['bottom','По низу']].map(([id,label])=>`<button class="mp-choice mp-format-btn" data-mp-valign="${id}" title="${label}" aria-label="${label}" aria-pressed="${(e.verticalAlign||'top')===id}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1" stroke-opacity=".4"/><path d="${id==='top'?'M7 7h10M7 10h10':id==='middle'?'M7 10h10M7 13h10':'M7 14h10M7 17h10'}"/></svg></button>`).join('')}
  </div></div>`,{className:'mp-spacing-sheet mp-text-compact'});
 }
-function mobileV36StrokePanel(){const e=active(),color=e.type==='text'?mobileV36StyleValue('stroke'):e.stroke||'#7857de';return mobileV36Sheet('Обводка',`<div class="mp-field">Толщина обводки<div class="mp-line">${mobileV36Slider('strokeWidth',mobileV36StyleValue('strokeWidth'),0,120,1)}<input type="number" data-mp-key="strokeWidth" value="${mobileV36StyleValue('strokeWidth')}" ${mobileV36StyleAttributes('strokeWidth')} min="0" max="120"></div></div><div class="mp-subtitle">Цвет обводки</div><div class="mp-swatches" style="flex-wrap:wrap;overflow:visible">${[color,...mobileV36Colors()].filter((v,i,a)=>v&&a.indexOf(v)===i).slice(0,18).map(c=>`<button class="mp-swatch ${c===color?'active':''}" data-mp-stroke-color="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div>`)}
+function mobileV36StrokePanel(){
+ const e=active(),color=e.type==='text'?mobileV36StyleValue('stroke'):e.stroke||'#7857de';
+ return mobileV36Sheet('Обводка',`
+  ${mobileV36NumericRow('Толщина, px','strokeWidth',mobileV36StyleValue('strokeWidth'),[0,120,1])}
+  ${strokeStyleSegmented(e.strokeStyle||'solid')}
+  ${mobileV36NumericRow('Непрозрачность, %','strokeOpacity',e.strokeOpacity??100,[0,100,1])}
+  <button type="button" class="mp-btn-wide mp-stroke-custom" data-mp-stroke-picker><span class="mp-fx-sample" style="background:${color}"></span> Цвет обводки ${inspectorSymbol('e5cc')}</button>
+  <div class="mp-swatches mp-stroke-swatches" role="group" aria-label="Цвета обводки">${[color,...mobileV36Colors()].filter((v,i,a)=>v&&a.indexOf(v)===i).slice(0,12).map(c=>`<button type="button" class="mp-swatch ${c===color?'active':''}" data-mp-stroke-color="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div>
+ `,{className:'mp-stroke-sheet mp-text-compact'});
+}
 const mobileEffectOptions=[
  ['none','Без эффекта','Без эффекта'],['dropShadow','Падающая тень','Тень'],['innerShadow','Внутренняя тень','Внутр. тень'],
  ['glow','Подсветка / Неон','Неон'],['outline','Контур','Контур'],['background','Фон-плашка','Плашка'],
@@ -12899,12 +12963,21 @@ function mobileV36EffectPanel(){
  return mobileV36Sheet('Эффекты',`<p class="mp-text-status">${scope}</p>${stack}<div class="mp-effect-grid">${cards}</div>`,{back:rich,className:'mp-text-compact mp-effect-catalog'});
 }
 function mobileV36MorePanel(){
- const e=active(),elements=picked(),a=(id,label)=>`<button data-mp-more="${id}" class="mp-btn-wide">${label}</button>`;
- // Batch actions use the full selection; single-layer controls need active().
- const actions=`<div class="mp-grid three">${[['copy','⧉ Копировать'],['paste','▣ Вставить'],['delete','× Удалить']].map(([id,label])=>`<button class="mp-choice" data-mp-more="${id}">${label}</button>`).join('')}</div><div class="mp-subtitle">Действия со слоем</div>`;
- const batch=`${a('lock',elements.every(x=>x.locked)?'Разблокировать слой':'Заблокировать слой')}${a('group',isOneGroup()?'Разгруппировать':'Сгруппировать')}`;
- if(!e)return mobileV36Sheet('Ещё',actions+batch);
- return mobileV36Sheet('Ещё',`${actions}${e.type==='text'?a('title',`${e.isTitleLayer?'✓ ':''}Сделать заголовком карточки (H1)`):''}${batch}${e.type==='text'?`<div class="mp-subtitle">Режим текста</div><div class="mp-grid three">${[['horizontal','Горизонт.'],['vertical','Вертикал.']].map(([id,label])=>`<button class="mp-choice ${e.textMode===id?'active':''}" data-mp-textmode="${id}">${label}</button>`).join('')}</div>`:''}<div class="mp-subtitle">Режим наложения</div><div class="mp-grid two">${BLEND_OPTIONS.map(([id,label])=>`<button class="mp-choice ${e.blendMode===id?'active':''}" data-mp-blend="${id}">${mobileV36Escape(label)}</button>`).join('')}</div>${['path','vector'].includes(e.type)?a('saveShape','Сохранить фигуру в библиотеку'):''}`)
+ const e=active(),elements=picked(),entireGroup=!!isOneGroup();
+ const action=(id,label,icon,options={})=>`<button type="button" data-mp-more="${id}" class="mp-btn-wide${options.danger?' danger':''}" ${options.disabled?'disabled':''}>${inspectorSymbol(icon)}<span>${label}</span></button>`;
+ const actions=`<div class="mp-grid three mp-clipboard-commands">
+  ${action('copy','Копировать','e14d')}${action('paste','Вставить','e14f')}${action('delete','Удалить','e92e',{danger:true,disabled:elements.some(isLayerLocked)})}
+ </div>`;
+ const batch=action('lock',elements.every(x=>x.locked)?'Разблокировать':'Заблокировать','e899')+
+  action('group',entireGroup?'Разгруппировать':'Сгруппировать','e3c7',{disabled:!entireGroup&&elements.length<2});
+ const text=e?.type==='text'?`
+  ${action('title',e.isTitleLayer?'Заголовок карточки (H1)':'Сделать заголовком (H1)','e264')}
+  <div class="mp-text-mode"><span id="mp-text-mode-label">Режим текста</span><div class="mp-tabs" role="group" aria-labelledby="mp-text-mode-label">
+   ${[['horizontal','↔','Горизонтальный'],['vertical','↕','Вертикальный']].map(([id,glyph,label])=>`<button type="button" class="${e.textMode===id?'active':''}" data-mp-textmode="${id}" aria-label="${label}" aria-pressed="${e.textMode===id}">${glyph}</button>`).join('')}
+  </div></div>`:'';
+ const extra=e?`<details class="mp-blend-options"><summary>Режим наложения</summary><div class="mp-grid two">${BLEND_OPTIONS.map(([id,label])=>`<button class="mp-choice ${e.blendMode===id?'active':''}" data-mp-blend="${id}" aria-pressed="${e.blendMode===id}">${mobileV36Escape(label)}</button>`).join('')}</div></details>
+  ${['path','vector'].includes(e.type)?action('saveShape','Сохранить фигуру в библиотеку','e72c'):''}`:'';
+ return mobileV36Sheet('Ещё',actions+text+batch+extra,{className:'mp-more-sheet'});
 }
 // Native Android may hide its highlight after blur. Describe the confirmed
 // UTF-16 target, never guessed Canvas geometry or a second selection engine.
@@ -12985,6 +13058,7 @@ function mobileV36Render(){
   mobileTextPaint.mount(mobileV36.firstElementChild,s.sub==='underlineColor'?'underlineSettings':s.sub);
   if(!mobileRichFormatting)editorPaintProjection(!!app.editingId&&supportsHorizontalTextLayout(e)&&mobileTextSession?.formatting===true);
  }
+ syncSliderFills(mobileV36);
  if(e.type==='text'){
   mobileV36SyncTextStyle();
   if(isLayerLocked(e)){
@@ -13449,6 +13523,14 @@ mobileV36.addEventListener('click',async ev=>{
   if(action==='fontSearch'||action==='fontSearchClose'){mobileV36State.fontSearch=action==='fontSearch';mobileV36Render();if(mobileV36State.fontSearch||!mobileRichFormatting)mobileV36.querySelector(mobileV36State.fontSearch?'[data-mp-search=font]':'[data-mp-font-category]')?.focus();return}
   if(mobileRichFormatting&&!['colorEdit','eyedropper'].includes(action))return;
   if(action==='fontImport'){$('#fontInput').click();return}
+  if(action==='imageFill'){
+   const element=active();
+   if(!element||isLayerLocked(element))return;
+   mobileV36Close();
+   app.pendingImage={kind:'fill',id:element.id};
+   $('#imageInput').click();
+   return;
+  }
   if(action==='colorEdit'){
    const s=mobileV36State;s.colorFromPill=!s.expanded&&mobileV36Text();
    s.colorBodyScroll=mobileV36.querySelector('.mp-text-palette .mp-body')?.scrollTop||0;
@@ -13507,6 +13589,10 @@ mobileV36.addEventListener('click',async ev=>{
   if(mobileV36State.fxColor){mobileV36InitColor();mobileV36SyncColorFields();return}
   if(mobileV36Text())mobileV36SyncTextStyle();else mobileV36Render();
   resumeInlineTextFromButton();return;
+ }
+ if(b.hasAttribute('data-mp-stroke-picker')){openFillPopover('stroke',b);return}
+ if(b.dataset.strokeStyleOption&&mobileV36State.tool==='stroke'){
+  mobileV36Property('strokeStyle',b.dataset.strokeStyleOption,true);mobileV36Render();return;
  }
  if(b.dataset.mpStrokeColor){mobileV36Property('stroke',b.dataset.mpStrokeColor,true);mobileV36Render();return}
  if(b.dataset.mpGradient){
@@ -13801,8 +13887,6 @@ document.addEventListener('click',ev=>{
  // Keep native edit transactions: one finalized change per button click.
  if(field.isConnected)field.dispatchEvent(new Event('change',{bubbles:true}));
 },true);
-// Trigger mobile toolbox actions before the legacy bubble handler handles "more".
-$('#quickBubble').addEventListener('click',ev=>{if(mobileV36Small()&&ev.target.closest('[data-quick=more]')){ev.stopImmediatePropagation();mobileV36Open('more',true)}},true);
 $('#mobileConfirm').onclick=()=>{if(app.editingId){closeInlineText();return}if(mobileV36State.tool)mobileV36Back();else setSelected([])};
 // One same-document sentinel is shared with the desktop guard, and armed only
 // while mobile UI owns Back. Once all levels are closed, navigation is not rearmed.
@@ -13810,6 +13894,10 @@ let mobileImeVisible=false,mobileViewportMaxHeight=innerHeight;
 function mobileTopPanel(){
  if(currentDialog())return currentDialog().cancel;
  if(!$('#documentTabsMenu').classList.contains('hidden'))return ()=>closeDocumentTabsMenu(true);
+ if(!$('#fillPopover').classList.contains('hidden'))return ()=>closeFillPopover(true);
+ if($('#assetsContextMenu')&&!$('#assetsContextMenu').classList.contains('hidden'))return ()=>closeAssetsContextMenu(true);
+ if(!$('#artboardContextMenu').classList.contains('hidden'))return ()=>closeArtboardContextMenu(true);
+ if(!$('#mobileLayerActionMenu').classList.contains('hidden'))return closeMobileLayerMenu;
  if(mobileV36State.tool)return ()=>mobileV36Back();
  if(app.mobileLayersOpen)return ()=>toggleMobileLayers(false);
  if($('#rightPanel').classList.contains('open'))return ()=>hideInspector();
@@ -13821,7 +13909,6 @@ function mobileTopPanel(){
  if(app.inkTool&&!inkPopoverOpenedWithTool&&!$('#inkPopover').classList.contains('hidden'))return ()=>closeInkPopover();
  if(app.inkTool)return ()=>inkStop();
  if(!$('#inkPopover').classList.contains('hidden'))return ()=>{inkStop();closeInkPopover()};
- if(!$('#fillPopover').classList.contains('hidden'))return ()=>closeFillPopover();
  return null;
 }
 function mobileBackPending(){return !homeVisible()&&(!!app.mobileRichText||mobileImeVisible||!!app.editingId||!!mobileTopPanel()||!!app.selectedIds.length)}
@@ -14728,6 +14815,9 @@ $('#stageScroller').addEventListener('scroll',scheduleGradientPickerPlacement,{p
 
 const desktopExportTrigger=$('#desktopExportTrigger'),desktopExportMenu=$('#desktopExportMenu');
 const exportActions=$('#documentExport .document-export-actions'),nativeExportButton=$('#documentNativeExportBtn');
+const mobileExportGroups=$('#mobileExportGroups');
+const canvasExportButtons=[$('#exportBtn'),$('#figmaExportBtn')];
+const documentExportButtons=[$('#documentJsonExportBtn'),$('#documentZipExportBtn')];
 function closeDesktopExport(restoreFocus=false){
  if(!$('#desktopExportMenu').matches(':popover-open'))return;
  desktopExportMenu.hidePopover();
@@ -14742,9 +14832,16 @@ function placeDesktopExport(){
 function relocateExportActions(){
  if(mobileV36Small()){
   closeDesktopExport();
-  $('#documentExport .ins-section-body').append(exportActions);
-  $('#documentExport').after(nativeExportButton);
- }else desktopExportMenu.append(exportActions,nativeExportButton);
+  $('#mobileCanvasExportActions').append(...canvasExportButtons);
+  $('#mobileDocumentExportActions').append(nativeExportButton,...documentExportButtons);
+  mobileExportGroups.hidden=false;
+  nativeExportButton.innerHTML=inspectorSymbol('e873')+'<span>.kartodoc</span>';
+ }else{
+  mobileExportGroups.hidden=true;
+  nativeExportButton.textContent='Скачать .kartodoc';
+  exportActions.append(...canvasExportButtons,...documentExportButtons);
+  desktopExportMenu.append(exportActions,nativeExportButton);
+ }
 }
 desktopExportTrigger.addEventListener('click',()=>{
  if(!editorSurface()||mobileV36Small())return;

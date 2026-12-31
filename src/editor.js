@@ -9699,12 +9699,13 @@ function beginShapeGroupRename(index,explicitKey=''){
   if(settled)return;settled=true;
   const next=input.value.trim().slice(0,100);
   if(!commitRename||!next){refreshShapeTray();return;}
-  await mutateShapeCatalog(()=>{
+  const ok=await mutateShapeCatalog(()=>{
    const target=findShapeGroup(groupKey);
    if(!target||target.name===next)return false;
    if(!target.id)target.id='grp-'+uid();
    target.name=next;
   });
+  if(!ok)refreshShapeTray();
  };
  input.addEventListener('keydown',ev=>{
   if(ev.key==='Enter'){ev.preventDefault();ev.stopPropagation();void finish(true);}
@@ -9725,6 +9726,7 @@ function showShapeTray(forceOpen=false){
 }
 $('#dockShapes').onclick=()=>showShapeTray();
 $('#shapeTray').addEventListener('pointerdown',ev=>{
+ shapeCatJustDragged=false;
  if(ev.button!==0||ev.target.closest('button,input,form'))return;
  const head=ev.target.closest('[data-cat-drag]');if(!head)return;
  const from=Number(head.dataset.catDrag);if(!Number.isInteger(from))return;
@@ -9755,17 +9757,17 @@ document.addEventListener('pointerup',async ev=>{
  $('#shapeTray')?.classList.remove('shape-reordering');
  $('#shapeSections')?.querySelectorAll('.shape-section').forEach(s=>s.classList.remove('shape-drop-before','shape-drop-after'));
  if(!dr.moved)return;
- shapeCatJustDragged=true;setTimeout(()=>{shapeCatJustDragged=false;},60);
+ shapeCatJustDragged=true;setTimeout(()=>{shapeCatJustDragged=false;},0);
  if(!dr.targetKey||dr.targetKey===dr.fromKey)return;
  await mutateShapeCatalog(()=>{
   const fromIdx=findShapeGroupIndex(dr.fromKey);
   const targetIdx=findShapeGroupIndex(dr.targetKey);
   if(fromIdx<0||targetIdx<0||fromIdx===targetIdx)return false;
   let to=targetIdx+(dr.edge==='after'?1:0);
-  const [item]=SHAPE_SECTIONS.splice(fromIdx,1);
   if(fromIdx<to)to--;
-  to=clamp(to,0,SHAPE_SECTIONS.length);
+  to=clamp(to,0,SHAPE_SECTIONS.length-1);
   if(to===fromIdx)return false;
+  const [item]=SHAPE_SECTIONS.splice(fromIdx,1);
   SHAPE_SECTIONS.splice(to,0,item);
  });
 });
@@ -9782,7 +9784,7 @@ $('#shapeTray').addEventListener('dblclick',ev=>{
  if(label)beginShapeGroupRename(Number(label.dataset.catLabel),shapeSectionKey(label));
 });
 $('#shapeTray').addEventListener('click',async ev=>{
- if(shapeCatJustDragged){ev.preventDefault();ev.stopPropagation();return;}
+ if(shapeCatJustDragged){shapeCatJustDragged=false;ev.preventDefault();ev.stopPropagation();return;}
  const toggle=ev.target.closest('[data-cat-toggle]');
  if(toggle){const groupKey=shapeSectionKey(toggle)||shapeGroupKey(SHAPE_SECTIONS[Number(toggle.dataset.catToggle)]);if(!groupKey)return;await mutateShapeCatalog(()=>{const target=findShapeGroup(groupKey);if(!target)return false;if(!target.id)target.id='grp-'+uid();if(target.collapsed)delete target.collapsed;else target.collapsed=true;});return;}
  const ren=ev.target.closest('[data-cat-rename]');

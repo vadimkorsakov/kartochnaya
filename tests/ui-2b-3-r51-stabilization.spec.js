@@ -436,3 +436,111 @@ test('R5.1-05: Brush color picker works in series document and closes on documen
   await expect(ink).toBeHidden();
   await expect(picker).toBeHidden();
 });
+
+test('R5.2: adjacent no-op group drag-and-drop preserves groups/shapes across IDB write & reload, and unchanged/canceled rename closes input', async ({ page }) => {
+  await openHome(page);
+  await createDocument(page, 'R52 Catalog', 800, 1000);
+  await page.locator('#dockShapes').click();
+  const tray = page.locator('#shapeTray');
+  await expect(tray).toBeVisible();
+
+  const snapshotDom = () => tray.locator('.shape-section').evaluateAll(secs => secs.map(s => ({
+    name: s.querySelector('.shape-category-name')?.textContent.trim() || '',
+    count: Number(s.querySelector('.shape-cat-count')?.textContent.trim() || '0'),
+    shapeIds: [...s.querySelectorAll('[data-tray-shape]')].map(b => b.dataset.trayShape),
+  })));
+
+  const initial = await snapshotDom();
+  expect(initial.length).toBeGreaterThanOrEqual(3);
+  expect(initial[0].shapeIds.length).toBeGreaterThan(0);
+  expect(initial[1].shapeIds.length).toBeGreaterThan(0);
+
+  // Collapse the first two sections so both sections fit comfortably inside the tray viewport.
+  await tray.locator('[data-cat-toggle="0"]').click();
+  await tray.locator('[data-cat-toggle="1"]').click();
+  await expect(tray.locator('.shape-section').nth(0)).toHaveClass(/is-collapsed/);
+  await expect(tray.locator('.shape-section').nth(1)).toHaveClass(/is-collapsed/);
+
+  const dragSectionToEdge = async (fromIdx, targetIdx, edge) => {
+    const srcHead = tray.locator(`.shape-section`).nth(fromIdx).locator('[data-cat-drag]');
+    const dstSec = tray.locator(`.shape-section`).nth(targetIdx);
+    const sb = await srcHead.boundingBox();
+    const db = await dstSec.boundingBox();
+    const targetY = edge === 'before' ? db.y + 4 : db.y + db.height - 4;
+    await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(db.x + db.width / 2, targetY, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+  };
+
+  // Scenario A: drag group 0 before group 1 (no-op)
+  await dragSectionToEdge(0, 1, 'before');
+  // Trigger a real catalog persistence write on group 2 (toggle collapse) so any silent array splice hits IndexedDB.
+  await tray.locator('[data-cat-toggle="2"]').click();
+  await page.waitForTimeout(150);
+
+  const afterA = await snapshotDom();
+  expect(afterA.length).toBe(initial.length);
+  expect(afterA[0].name).toBe(initial[0].name);
+  expect(afterA[0].count).toBe(initial[0].count);
+  expect(afterA[1].name).toBe(initial[1].name);
+  expect(afterA[1].count).toBe(initial[1].count);
+
+  // Scenario B: drag group 1 after group 0 (no-op)
+  await dragSectionToEdge(1, 0, 'after');
+  // Persist again via toggling group 2 back open
+  await tray.locator('[data-cat-toggle="2"]').click();
+  await page.waitForTimeout(150);
+
+  const afterB = await snapshotDom();
+  expect(afterB.length).toBe(initial.length);
+  expect(afterB[0].name).toBe(initial[0].name);
+  expect(afterB[0].count).toBe(initial[0].count);
+  expect(afterB[1].name).toBe(initial[1].name);
+  expect(afterB[1].count).toBe(initial[1].count);
+
+  // Check IndexedDB persisted state matches initial group count, order, and shapes
+  const stored = (await records(page, 'settings')).find(s => s.key === 'shapes-v1');
+  expect(stored.sections.length).toBe(initial.length);
+  expect(stored.sections.map(s => s.name)).toEqual(initial.map(s => s.name));
+  expect(stored.sections[0].shapes.map(s => s.id)).toEqual(initial[0].shapeIds);
+  expect(stored.sections[1].shapes.map(s => s.id)).toEqual(initial[1].shapeIds);
+
+  // Verify full reload preserves groups, order, and shapes
+  await page.reload();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  await createDocument(page, 'R52 Reload', 800, 1000);
+  await page.locator('#dockShapes').click();
+  await expect(tray).toBeVisible();
+  await tray.locator('[data-cat-toggle="0"]').click();
+  await tray.locator('[data-cat-toggle="1"]').click();
+  const afterReload = await snapshotDom();
+  expect(afterReload.length).toBe(initial.length);
+  expect(afterReload.map(s => s.name)).toEqual(initial.map(s => s.name));
+  expect(afterReload[0].shapeIds).toEqual(initial[0].shapeIds);
+  expect(afterReload[1].shapeIds).toEqual(initial[1].shapeIds);
+
+  // Rename cleanup: Escape, Enter unchanged, and blur unchanged must all close input and restore label
+  const firstName = initial[0].name;
+  await tray.locator('[data-cat-rename="0"]').click();
+  const renEsc = tray.locator('.shape-cat-rename-input');
+  await expect(renEsc).toBeVisible();
+  await renEsc.press('Escape');
+  await expect(tray.locator('.shape-cat-rename-input')).toHaveCount(0);
+  await expect(tray.locator('.shape-category-name').first()).toHaveText(firstName);
+
+  await tray.locator('[data-cat-rename="0"]').click();
+  const renEnter = tray.locator('.shape-cat-rename-input');
+  await expect(renEnter).toBeVisible();
+  await renEnter.press('Enter');
+  await expect(tray.locator('.shape-cat-rename-input')).toHaveCount(0);
+  await expect(tray.locator('.shape-category-name').first()).toHaveText(firstName);
+
+  await tray.locator('[data-cat-rename="0"]').click();
+  const renBlur = tray.locator('.shape-cat-rename-input');
+  await expect(renBlur).toBeVisible();
+  await tray.locator('#shapeSearch').click();
+  await expect(tray.locator('.shape-cat-rename-input')).toHaveCount(0);
+  await expect(tray.locator('.shape-category-name').first()).toHaveText(firstName);
+});

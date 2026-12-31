@@ -142,9 +142,38 @@ async function shot(page,info,name,root='#layers') {
   await info.attach(name,{path:file,contentType:'image/png'});
 }
 async function compact(page,root) {
-  const measures=await page.locator(root).evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,rows:[...el.querySelectorAll('.layer-sort')].map(r=>{const b=r.getBoundingClientRect(),name=r.querySelector('.layer-name'),n=name.getBoundingClientRect(),thumb=r.querySelector('.layer-thumb').getBoundingClientRect();return {inset:parseFloat(getComputedStyle(r).paddingLeft),left:b.left,right:b.right,nameRight:n.right,actionsRight:r.querySelector('.layer-actions')?.getBoundingClientRect().right||b.right,folder:!!r.querySelector('.folder-icon'),thumb:thumb.width,height:b.height};})}));
+  const measures = await page.locator(root).evaluate(list => ({
+    width: list.clientWidth,
+    scroll: list.scrollWidth,
+    rows: [...list.querySelectorAll('.layer-sort')].map(row => {
+      const rowRect = row.getBoundingClientRect();
+      return {
+        inset: parseFloat(getComputedStyle(row).paddingLeft),
+        depth: Number(row.style.getPropertyValue('--depth')),
+        right: rowRect.right,
+        nameRight: row.querySelector('.layer-name').getBoundingClientRect().right,
+        actionsRight: row.querySelector('.layer-actions')?.getBoundingClientRect().right ?? rowRect.right,
+        folder: !!row.querySelector('.folder-icon'),
+        thumb: row.querySelector('.layer-thumb').getBoundingClientRect().width,
+        height: rowRect.height,
+      };
+    }),
+  }));
   expect(measures.scroll).toBeLessThanOrEqual(measures.width);
-  for(const r of measures.rows){expect(r.inset).toBeLessThanOrEqual(6);expect(r.nameRight).toBeLessThanOrEqual(r.right);expect(r.actionsRight).toBeLessThanOrEqual(r.right);expect(r.thumb).toBe(r.folder?18:root==='#layers'?26:32);expect(r.height).toBeGreaterThanOrEqual(30);}
+  const mobile = root === '#mobileLayerList';
+  for (const row of measures.rows) {
+    expect(row.nameRight).toBeLessThanOrEqual(row.right);
+    expect(row.actionsRight).toBeLessThanOrEqual(row.right);
+    expect(row.thumb).toBe(row.folder ? 18 : 26);
+    if (mobile) {
+      expect(row.inset).toBe(6 + Math.min(row.depth, 4) * 8);
+      expect(row.height).toBe(38);
+    } else {
+      expect(row.inset).toBeLessThanOrEqual(6);
+      expect(row.height).toBeGreaterThanOrEqual(30);
+    }
+  }
+  if (mobile) expect(new Set(measures.rows.map(row => row.actionsRight)).size).toBe(1);
 }
 const treeGroups=[folder('outer'),folder('middle',{parentId:'outer'}),folder('inner',{parentId:'middle'}),folder('deep',{parentId:'inner'})];
 const treeElements=[rect('A',{groupId:'deep',name:'Очень длинное название слоя, которое должно обрезаться многоточием'}),rect('B',{groupId:'outer'}),rect('C'),rect('D')];

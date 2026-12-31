@@ -5,16 +5,54 @@ const {
   exportPNG, records, openLibraryDocument,
 } = require('./helpers');
 
+async function checkRequiredSymbols(page) {
+  const toolSymbols = [
+    ['text', 'Текст', '\ue264'], ['brush', 'Кисть', '\ue3ae'],
+    ['shapes', 'Фигуры', '\ue72c'], ['pen', 'Перо', '\ue746'],
+    ['marquee', 'Выделение области', '\ue162'], ['layers', 'Слои', '\ue53b'],
+    ['assets', 'Ресурсы', '\ue2c7'], ['settings', 'Холст', '\ue9b0'],
+    ['image', 'Фото', '\ue3f4'],
+  ];
+  for (const [tool, label, glyph] of toolSymbols) {
+    const button = page.locator(`#mobilePrimary button[data-mobile="${tool}"]`);
+    const icon = button.locator('.ds-symbol');
+    await expect(button).toHaveAttribute('aria-label', label);
+    await expect(icon).toHaveCount(1);
+    await expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(await icon.textContent()).toBe(glyph);
+  }
+  for (const selector of [
+    '#undoBtn', '#redoBtn', '#historyToggle', '#dockSelect', '#dockMarquee',
+    '#dockHand', '#dockText', '#dockBrush', '#dockPen', '#dockShapes', '#dockAssets',
+    '.desktop-dock [data-add="image"]',
+  ]) {
+    const button = page.locator(selector);
+    const icon = button.locator('.ds-symbol');
+    await expect(icon).toHaveCount(1);
+    expect(await icon.textContent()).toMatch(/^[\uE000-\uF8FF]$/u);
+  }
+  const icons = page.locator('span.ds-symbol');
+  expect(await icons.evaluateAll(async nodes => {
+    const font = '20px "Kartochnaya Symbols"';
+    const glyphs = nodes.map(node => node.textContent.trim()).join('');
+    const loaded = await document.fonts.load(font, glyphs);
+    return {
+      fontLoaded: loaded.some(face => face.status === 'loaded' && face.family.includes('Kartochnaya Symbols')),
+      malformed: nodes.filter(node => !getComputedStyle(node).fontFamily.includes('Kartochnaya Symbols') ||
+        !/^[\uE000-\uF8FF]$/u.test(node.textContent.trim())).map(node => node.outerHTML),
+    };
+  })).toEqual({ fontLoaded: true, malformed: [] });
+  for (const button of await page.locator('.desktop-dock button:has(.ds-symbol), #undoBtn, #redoBtn, #historyToggle').all()) {
+    await expect(button).toHaveAccessibleName(/\S/);
+  }
+}
+
 test('module bundle smoke: color, modular gradient, PNG and IndexedDB reopening', async ({ page }) => {
   const scriptRequests = [];
   const pngRequests = [];
   page.on('request', r => { if (r.resourceType() === 'script') scriptRequests.push(r.url()); });
   page.on('request', r => { if (/^https?:.*\.png(?:$|[?#])/i.test(r.url())) pngRequests.push(r.url()); });
   await openHome(page);
-  const icons = page.locator('span.ds-symbol[role="img"]');
-  await expect(icons).toHaveCount(19);
-  await expect.poll(() => icons.evaluateAll(nodes => nodes.every(node =>
-    getComputedStyle(node).fontFamily.includes('Kartochnaya Symbols') && node.textContent.trim().length > 0))).toBe(true);
   const leaked = await page.evaluate(() => [
     'app', 'uid', 'html', 'clamp', 'fmt', 'rgbHex', 'hexRgb', 'hsvRGB', 'rgbHSV',
     'rgbHSL', 'hslRGB', 'normalizeHex', 'cpFormatValues', 'createGradientModel',
@@ -23,11 +61,21 @@ test('module bundle smoke: color, modular gradient, PNG and IndexedDB reopening'
   ].filter(name => Object.hasOwn(globalThis, name)));
   expect(leaked, 'Internal editor state and APIs stay inside the standalone bundle').toEqual([]);
   const served = await page.request.get(page.url());
-  expect(await served.body()).toEqual(await readFile(path.join(__dirname, '../dist/kartochnaya.html')));
+  const built = await readFile(path.join(__dirname, '../dist/kartochnaya.html'));
+  expect((await served.body()).equals(built), 'The HTTP response is byte-identical to the built HTML').toBe(true);
   await expect(page.locator('script')).toHaveCount(1);
   await expect(page.locator('script[src], script[type="module"]')).toHaveCount(0);
   const title = 'Модули <цвет> & градиент';
   await createDocument(page, title);
+  await checkRequiredSymbols(page);
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const button of await page.locator('#mobilePrimary button').all()) {
+    await expect(button).toBeVisible();
+    await expect(button).toHaveAccessibleName(/\S/);
+  }
+  await page.setViewportSize(viewport);
+  await expect(page.locator('#mobilePrimary')).toBeHidden();
   await addShape(page);
   await page.locator('#inspector [data-fill-open="fill"]').click();
   await page.locator('#cpFormat').selectOption('HEX');

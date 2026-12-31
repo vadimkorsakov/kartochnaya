@@ -1005,7 +1005,7 @@ test('UX-002 an active text draft in a clean history preview protects exit', asy
   expect((await records(page, 'docs')).find(d => d.id === x.id)).toEqual(working);
 });
 
-async function importTwoPhotoDocs(page) {
+async function importTwoPhotoDocs(page, titleA = 'Doc A Crop') {
   const src = 'data:image/png;base64,' + (await readFile(fixturePath('sample.png'))).toString('base64');
   const makeDoc = (id, title) => ({
     id, projectId: 'p-crop-zip', title, type: 'template', width: 400, height: 300,
@@ -1020,13 +1020,13 @@ async function importTwoPhotoDocs(page) {
   await importPayload(page, {
     format: 'kartochnaya-project-v1',
     project: { id: 'p-crop-zip', name: 'CropZIP', resources: [], resourceFolders: [] },
-    documents: [makeDoc('crop-zip-a', 'Doc A Crop'), makeDoc('crop-zip-b', 'Doc B Other')],
+    documents: [makeDoc('crop-zip-a', titleA), makeDoc('crop-zip-b', 'Doc B Other')],
     fonts: [],
   });
   await expect(page.locator('#toast')).toContainText('Импортировано проектов');
   const docs = await records(page, 'docs');
   return {
-    docA: docs.find(d => d.title === 'Doc A Crop'),
+    docA: docs.find(d => d.title === titleA),
     docB: docs.find(d => d.title === 'Doc B Other'),
   };
 }
@@ -1052,7 +1052,8 @@ async function openCropAndDrag(page, dx = 45, dy = 25) {
 
 test('FIX-UX-1-R3 P1: ZIP blocks unfinished crop in active and background tabs without persisting draft', async ({ page }) => {
   await openHome(page);
-  const { docA, docB } = await importTwoPhotoDocs(page);
+  const title = 'Doc A Crop · ' + 'Серия летних открыток '.repeat(7).trim();
+  const { docA, docB } = await importTwoPhotoDocs(page, title);
   await openLibraryDocument(page, docA.id);
   const photoA = docA.elements[0].id;
   await page.locator(`#layers [data-layer="${photoA}"] .layer-name`).click();
@@ -1072,6 +1073,17 @@ test('FIX-UX-1-R3 P1: ZIP blocks unfinished crop in active and background tabs w
     await expect(page.locator('#toast')).toContainText('Завершите или отмените кадрирование');
     await expect(page.locator('#cropActions')).toBeVisible();
   }
+  const desktopViewport = page.viewportSize();
+  await page.setViewportSize({width:320,height:640});
+  const notice = page.locator('#toast');
+  await expect(notice).toContainText(title);
+  const {x, width, height} = await notice.boundingBox();
+  expect(x).toBeGreaterThanOrEqual(12);
+  expect(x + width).toBeLessThanOrEqual(308);
+  expect(width).toBeGreaterThanOrEqual(280);
+  expect(height).toBeLessThan(192);
+  await page.setViewportSize(desktopViewport);
+
   await openDesktopExport(page);
   await page.locator('#documentNativeExportBtn').click();
   await expect(page.locator('#toast')).toContainText('Заверши правку');

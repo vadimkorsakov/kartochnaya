@@ -1,10 +1,14 @@
 const { readFile } = require('node:fs/promises');
+const { devices } = require('@playwright/test');
 const { test, expect, openHome, createDocument, records, downloadBytes, addShape, openDesktopExport } = require('./helpers');
 const { PNG } = require('pngjs');
 
 const section = (page, name) => page.locator(`[data-home-nav="${name}"]`);
 const exportProject = page => page.getByLabel('Проект', { exact: true });
 const exportDocument = page => page.getByLabel('Документ', { exact: true });
+const canvasFormats = [['exportBtn', 'PNG'], ['figmaExportBtn', '.kartofx']];
+const sourceFormats = [['documentNativeExportBtn', '.kartodoc'], ['documentJsonExportBtn', 'JSON'], ['documentZipExportBtn', 'ZIP']];
+const allFormats = [...canvasFormats, ...sourceFormats];
 
 async function chooseFile(page, button, name, buffer, mimeType) {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator(button).click()]);
@@ -34,7 +38,12 @@ test('editor exports the active canvas, complete JSON document and scoped ZIP us
   expect(await checkLayout(page)).toBeCloseTo(0);
   await expect(page.locator('#app .topbar')).toHaveCount(0);
   await expect(page.locator('#inspector #documentExport')).toBeHidden();
-  await expect(page.locator('#inspector .document-export-actions')).toHaveCount(0);
+  await expect(page.locator('#mobileExportGroups')).toBeHidden();
+  for (const [id] of allFormats) {
+    await expect(page.locator('#' + id)).toHaveCount(1);
+    await expect(page.locator('#desktopExportMenu #' + id)).toHaveCount(1);
+    await expect(page.locator('#' + id)).toBeHidden();
+  }
   await expect(page.locator('#exportBtn')).toBeHidden();
   await expect(page.locator('#saveStatus')).toBeVisible();
   await expect(page.locator('#inspector [data-ins-section="Вид"]')).toHaveCount(0);
@@ -212,13 +221,17 @@ test.describe('mobile navigation', () => {
 async function checkCompactExport(page, mobile) {
   const block = page.locator(mobile ? '#documentExport' : '#desktopExportMenu');
   const actions = block.locator('.document-export-actions').getByRole('button');
-  const formats = ['PNG','.kartofx','JSON','ZIP'];
-  await expect(actions.locator('.export-label')).toHaveText(formats);
+  const formats = (mobile ? allFormats : [...canvasFormats, ...sourceFormats.slice(1)]).map(([,label]) => label);
+  await expect(actions.locator('span:not(.ds-symbol)')).toHaveText(formats);
   for (const [i,name] of formats.entries()) {
     await expect(actions.nth(i)).toHaveAccessibleName(name);
-    await expect(actions.nth(i).locator('.ds-symbol[aria-hidden=true]')).toBeVisible();
+    const icon = actions.nth(i).locator('.ds-symbol[aria-hidden=true]');
+    await expect(icon).toBeVisible();
+    expect(await icon.textContent()).toMatch(/^[\uE000-\uF8FF]$/u);
   }
-  await expect(block.locator('.document-export-actions')).not.toContainText(/активный холст|документ со всеми|резервная копия/i);
+  for (const row of await block.locator('.document-export-actions:visible').all()) {
+    await expect(row).not.toContainText(/активный холст|документ со всеми|резервная копия/i);
+  }
   const boxes = await actions.evaluateAll((buttons, isMobile) => buttons.map(button => {
     const rect = button.getBoundingClientRect();
     const range = document.createRange();
@@ -226,8 +239,9 @@ async function checkCompactExport(page, mobile) {
     const label = range.getBoundingClientRect(), icon = button.querySelector('.ds-symbol').getBoundingClientRect();
     const parent = button.parentElement.getBoundingClientRect();
     const fits = isMobile
-      ? label.left>=rect.left && label.right<=rect.right && label.top>=icon.bottom &&
-          label.bottom<=rect.bottom && rect.left>=parent.left && rect.right<=parent.right+.1
+      ? label.left>=rect.left && label.right<=rect.right+.1 && label.top>=icon.bottom &&
+          label.bottom<=rect.bottom && rect.left>=parent.left && rect.right<=parent.right+.1 &&
+          rect.left>=0 && rect.right<=innerWidth+.1
       : label.left>=icon.right-.5 && label.right<=rect.right+.1 && icon.left>=rect.left &&
           label.top>=rect.top && label.bottom<=rect.bottom && rect.left>=parent.left && rect.right<=parent.right+.1;
     return {width:rect.width,height:rect.height,y:rect.y,x:rect.x,icon:icon.width,fits};
@@ -250,36 +264,98 @@ async function checkCompactExport(page, mobile) {
     await expect(actions.first()).toBeFocused();
     return;
   }
-  for (const b of boxes) {
-    expect(b.fits).toBe(true);
-    expect(b.y).toBe(boxes[0].y);
-    expect(Math.abs(b.width-boxes[0].width)).toBeLessThan(.1);
-    expect(b.height).toBe(46);
-    expect(b.icon).toBe(18);
+  const canvas = block.getByRole('region', {name:'Холст или серия'});
+  const sources = block.getByRole('region', {name:'Исходники и архив'});
+  await expect(canvas.locator('button span:not(.ds-symbol)')).toHaveText(canvasFormats.map(([,label]) => label));
+  await expect(sources.locator('button span:not(.ds-symbol)')).toHaveText(sourceFormats.map(([,label]) => label));
+  expect(boxes[2].y).toBeGreaterThan(boxes[0].y + boxes[0].height);
+  for (const row of [boxes.slice(0, 2), boxes.slice(2)]) {
+    for (const [i, b] of row.entries()) {
+      expect(b.fits).toBe(true);
+      expect(b.y).toBe(row[0].y);
+      expect(Math.abs(b.width-row[0].width)).toBeLessThan(.1);
+      expect(b.height).toBeGreaterThanOrEqual(44);
+      expect(b.height).toBe(boxes[0].height);
+      expect(b.icon).toBe(18);
+      if (i) expect(b.x).toBeGreaterThan(row[i-1].x + row[i-1].width);
+    }
   }
-  expect((await block.boundingBox()).height).toBeLessThanOrEqual(112);
+  // Two 44px rows, their group labels, the disclosure header and vertical gaps.
+  expect((await block.boundingBox()).height).toBeLessThanOrEqual(192);
   await block.locator('summary').click();
   await expect(page.locator('#exportBtn')).toBeHidden();
   await block.locator('summary').press('Enter');
   await expect(actions.first()).toBeVisible();
-  await page.keyboard.press('Tab');
-  await expect(actions.first()).toBeFocused();
+  for (const [i, [id]] of allFormats.entries()) {
+    await page.keyboard.press('Tab');
+    await expect(actions.nth(i)).toBeFocused();
+    await expect(page.locator('#' + id)).toHaveCount(1);
+  }
 }
 
-for (const viewport of [{width:1366,height:768},{width:1024,height:768},{width:360,height:640},{width:390,height:844}]) {
+async function checkMobileDownloads(page) {
+  const png = PNG.sync.read((await downloadBytes(page, '#exportBtn')).bytes);
+  expect([png.width, png.height]).toEqual([320, 240]);
+  await page.locator('#figmaExportBtn').tap();
+  const { decodeExchange } = await import('../src/exchange/index.mjs');
+  const exchange = decodeExchange((await downloadBytes(page, '#figmaExchangeConfirm')).bytes).value;
+  expect(exchange.documents[0].slides.map(slide => [slide.width, slide.height])).toEqual([[320, 240]]);
+  const { unpackDocumentPackage } = await import('../src/cloud/package.mjs');
+  const native = await unpackDocumentPackage((await downloadBytes(page, '#documentNativeExportBtn')).bytes);
+  expect(native.doc.title).toBe('Export');
+  const json = JSON.parse((await downloadBytes(page, '#documentJsonExportBtn')).bytes);
+  expect(json.format).toBe('kartochnaya-v1');
+  expect(json.document.id).toBe(native.doc.id);
+  await page.locator('#documentZipExportBtn').tap();
+  await expect(page.locator('[name=zipScope][value=selected]')).toBeChecked();
+  const { readBackup } = await import('../src/backup/archive.mjs');
+  const zip = await readBackup((await downloadBytes(page, '#zipConfirm')).bytes);
+  expect(zip.manifest.scope).toBe('selected-projects');
+  expect(zip.data.docs.find(doc => doc.id === json.document.id)?.title).toBe('Export');
+}
+
+test('one set of export controls follows the breakpoint in both directions', async ({page}) => {
+  const desktop = page.viewportSize();
+  const mobile = {width:390,height:844};
+  await openHome(page);
+  await createDocument(page);
+  for (const viewport of [mobile, desktop, mobile, desktop]) {
+    await page.setViewportSize(viewport);
+    const isMobile = viewport === mobile;
+    if (isMobile) {
+      await expect(page.locator('#desktopExportMenu')).toBeHidden();
+      await page.locator('#documentTabsMenuToggle').click();
+      await page.locator('#documentTabsMenuExport').click();
+    } else {
+      await expect(page.locator('#mobileExportGroups')).toBeHidden();
+      await expect(page.locator('#rightPanel')).not.toHaveClass(/\bopen\b/);
+      await openDesktopExport(page);
+    }
+    for (const [id] of allFormats) {
+      const owner = !isMobile ? '#desktopExportMenu' :
+        canvasFormats.some(([canvasId]) => canvasId === id) ? '#mobileCanvasExportActions' : '#mobileDocumentExportActions';
+      await expect(page.locator('#' + id)).toHaveCount(1);
+      await expect(page.locator(owner + ' #' + id)).toBeVisible();
+    }
+  }
+});
+
+for (const viewport of [{width:1366,height:768},{width:1024,height:768},{width:360,height:800},{width:390,height:844}]) {
   test.describe('compact export '+viewport.width, () => {
-    test.use({viewport,hasTouch:viewport.width<500});
-    test('four equal buttons with visible labels, icons and keyboard access', async ({page}) => {
+    const mobile = viewport.width<500;
+    test.use({viewport, ...(mobile ? {hasTouch:true,isMobile:true,userAgent:devices['Pixel 7'].userAgent} : {})});
+    test('export formats have visible labels, icons and keyboard access', async ({page}) => {
       await openHome(page);
       await createDocument(page,'Export');
-      if (viewport.width<500) {
+      if (mobile) {
         await page.locator('#documentTabsMenuToggle').tap();
         await page.locator('#documentTabsMenuExport').tap();
         await expect(page.locator('#exportBtn')).toBeVisible();
       } else {
         await page.locator('#desktopExportTrigger').press('Enter');
       }
-      await checkCompactExport(page, viewport.width<500);
+      await checkCompactExport(page, mobile);
+      if (mobile) await checkMobileDownloads(page);
     });
   });
 }

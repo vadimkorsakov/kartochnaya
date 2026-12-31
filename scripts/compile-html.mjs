@@ -12,6 +12,7 @@ export const slots = [
   { marker: '{{KARTOCHNAYA:MOBILE_RICH_TEXT_CSS}}', file: 'editor/mobile-rich-text/view.css', opening: '<style id="mobile-rich-text-style">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:ROBOTO_CSS}}', file: 'styles/roboto.css', opening: '<style id="roboto-style">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:DESIGN_SYSTEM_CSS}}', file: 'styles/design-system.css', opening: '<style id="design-system-style">', closing: '</style>' },
+  { marker: '{{KARTOCHNAYA:MOBILE_EDITOR_CSS}}', file: 'styles/mobile-editor.css', opening: '<style id="mobile-editor-style">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:EDITOR_JS}}', file: 'editor.js', opening: '<script>', closing: '</script>' },
 ];
 
@@ -79,7 +80,8 @@ async function embedRoboto(css, directory) {
 
 async function embedDesignSystem(css, directory) {
   let content = css.toString('utf8');
-  const fonts = [['GOOGLE_SANS', 'google-sans-v14.000.woff2'],['SYMBOLS', 'symbols.woff2']];
+  const fonts = [['GOOGLE_SANS', 'google-sans-v14.000.woff2'],['SYMBOLS', 'symbols.woff2'],
+    ['MANROPE_LATIN','manrope-latin-wght-normal.woff2'], ['MANROPE_CYRILLIC','manrope-cyrillic-wght-normal.woff2']];
   for (const [marker, name] of fonts) {
     const token = '__KARTOCHNAYA_FONT_' + marker + '__';
     if (content.split(token).length !== 2) throw Error('Missing or repeated font marker: ' + token);
@@ -93,7 +95,7 @@ async function embedDesignSystem(css, directory) {
     ['format_align_justify','e235'],['tune','e429'],['dock_to_right','f7e4'],['open_in_new','e89e'],['fit_page','f77a']]) {
     if (!glyphs.split(/\r?\n/).includes(name + ' ' + code)) throw Error('Unexpected Material Symbols codepoint: ' + name);
   }
-  const licenses = await Promise.all(['GoogleSans-OFL.txt', 'Symbols-Apache-2.0.txt'].map(name => readFile(resolve(directory, 'assets/design-system', name), 'utf8')));
+  const licenses = await Promise.all(['GoogleSans-OFL.txt', 'Symbols-Apache-2.0.txt', 'manrope.txt'].map(name => readFile(resolve(directory, 'assets/design-system', name), 'utf8')));
   return Buffer.from('/*\n' + licenses.join('\n').replaceAll('*/', '* /') + '\n*/\n' + content);
 }
 
@@ -104,7 +106,7 @@ export async function compileHTML(directory = sourceRoot, options = {}) {
   // The pinned pre-M2.2.1 profiling snapshots predate the mobile editor CSS slot.
   // Normal builds always require every current slot; unexpected legacy markers still fail closed.
   const templateSlots = options.historicalProfile === true
-    ? slots.filter(slot => !['editor/mobile-rich-text/view.css', 'styles/roboto.css', 'styles/design-system.css'].includes(slot.file)) : slots;
+    ? slots.filter(slot => !['editor/mobile-rich-text/view.css', 'styles/roboto.css', 'styles/design-system.css', 'styles/mobile-editor.css'].includes(slot.file)) : slots;
   for (const { marker, file, opening, closing } of templateSlots) {
     const token = Buffer.from(marker);
     const offset = template.indexOf(token);

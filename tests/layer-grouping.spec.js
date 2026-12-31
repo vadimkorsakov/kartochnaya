@@ -142,9 +142,38 @@ async function shot(page,info,name,root='#layers') {
   await info.attach(name,{path:file,contentType:'image/png'});
 }
 async function compact(page,root) {
-  const measures=await page.locator(root).evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,rows:[...el.querySelectorAll('.layer-sort')].map(r=>{const b=r.getBoundingClientRect(),name=r.querySelector('.layer-name'),n=name.getBoundingClientRect(),thumb=r.querySelector('.layer-thumb').getBoundingClientRect();return {inset:parseFloat(getComputedStyle(r).paddingLeft),left:b.left,right:b.right,nameRight:n.right,actionsRight:r.querySelector('.layer-actions')?.getBoundingClientRect().right||b.right,folder:!!r.querySelector('.folder-icon'),thumb:thumb.width,height:b.height};})}));
+  const measures = await page.locator(root).evaluate(list => ({
+    width: list.clientWidth,
+    scroll: list.scrollWidth,
+    rows: [...list.querySelectorAll('.layer-sort')].map(row => {
+      const rowRect = row.getBoundingClientRect();
+      return {
+        inset: parseFloat(getComputedStyle(row).paddingLeft),
+        depth: Number(row.style.getPropertyValue('--depth')),
+        right: rowRect.right,
+        nameRight: row.querySelector('.layer-name').getBoundingClientRect().right,
+        actionsRight: row.querySelector('.layer-actions')?.getBoundingClientRect().right ?? rowRect.right,
+        folder: !!row.querySelector('.folder-icon'),
+        thumb: row.querySelector('.layer-thumb').getBoundingClientRect().width,
+        height: rowRect.height,
+      };
+    }),
+  }));
   expect(measures.scroll).toBeLessThanOrEqual(measures.width);
-  for(const r of measures.rows){expect(r.inset).toBeLessThanOrEqual(6);expect(r.nameRight).toBeLessThanOrEqual(r.right);expect(r.actionsRight).toBeLessThanOrEqual(r.right);expect(r.thumb).toBe(r.folder?18:root==='#layers'?26:32);expect(r.height).toBeGreaterThanOrEqual(30);}
+  const mobile = root === '#mobileLayerList';
+  for (const row of measures.rows) {
+    expect(row.nameRight).toBeLessThanOrEqual(row.right);
+    expect(row.actionsRight).toBeLessThanOrEqual(row.right);
+    expect(row.thumb).toBe(row.folder ? 18 : 26);
+    if (mobile) {
+      expect(row.inset).toBe(6 + Math.min(row.depth, 4) * 8);
+      expect(row.height).toBe(38);
+    } else {
+      expect(row.inset).toBeLessThanOrEqual(6);
+      expect(row.height).toBeGreaterThanOrEqual(30);
+    }
+  }
+  if (mobile) expect(new Set(measures.rows.map(row => row.actionsRight)).size).toBe(1);
 }
 const treeGroups=[folder('outer'),folder('middle',{parentId:'outer'}),folder('inner',{parentId:'middle'}),folder('deep',{parentId:'inner'})];
 const treeElements=[rect('A',{groupId:'deep',name:'Очень длинное название слоя, которое должно обрезаться многоточием'}),rect('B',{groupId:'outer'}),rect('C'),rect('D')];
@@ -336,6 +365,60 @@ for(const action of ['duplicate','copy']) test(`regrouped nested graph ${action}
 
 test.describe('mobile tree',()=>{
   test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  test('inherited group lock reaches QuickBubble, layer menus and mixed selection', async ({page}) => {
+    await open(page, [
+      rect('A', {groupId:'inner'}), rect('B', {groupId:'inner'}), rect('C'),
+    ], [folder('outer', {locked:true}), folder('inner', {parentId:'outer'})]);
+    const toolbar = page.locator('#mobileToolbars');
+    const layers = page.locator('#mobileLayersSheet');
+    const nested = row(page, 'A', '#mobileLayerList');
+    const independent = row(page, 'C', '#mobileLayerList');
+    const layerDelete = page.locator('#mobileLayerActionMenu [data-mobile-layer-action=delete]');
+    const moreDelete = page.locator('#mobilePropertyUI [data-mp-more=delete]');
+    const lock = page.locator('#quickBubble [data-quick=lock]');
+    await toolbar.locator('[data-mobile=layers]:visible').tap();
+    await expect(nested).toHaveClass(/tree-locked/);
+    await nested.locator('[data-mobile-layer-menu]').tap();
+    await expect(layerDelete).toBeDisabled();
+    await independent.locator('[data-mobile-layer-menu]').tap();
+    await expect(layerDelete).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await nested.locator('.layer-name').tap();
+    await layers.locator('#mobileLayersClose').tap();
+    await expect(lock).toHaveAccessibleName('Разблокировать');
+    await expect(lock.locator('.ds-symbol')).toHaveText('\ue898');
+    await expect(page.locator('#quickBubble [data-quick=delete]')).toBeDisabled();
+    await toolbar.locator('[data-mobile=more]:visible').tap();
+    await expect(moreDelete).toBeDisabled();
+    await expect(page.locator('#mobilePropertyUI [data-mp-more=lock]')).toBeDisabled();
+    await page.keyboard.press('Escape');
+
+    await toolbar.locator('[data-mobile=layers]:visible').tap();
+    await independent.locator('.layer-name').click({modifiers:['Control']});
+    await expect(page.locator('#mobileLayerList .layer-sort.selected')).toHaveCount(2);
+    await layers.locator('#mobileLayersClose').tap();
+    await expect(lock).toHaveAccessibleName('Заблокировать');
+    await expect(page.locator('#quickBubble [data-quick=delete]')).toBeEnabled();
+    await toolbar.locator('[data-mobile=more]:visible').tap();
+    await expect(moreDelete).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await toolbar.locator('[data-mobile=layers]:visible').tap();
+    await row(page,'outer','#mobileLayerList').locator('[data-layeract=lock]').tap();
+    await expect(nested).not.toHaveClass(/tree-locked/);
+    await nested.locator('[data-mobile-layer-menu]').tap();
+    await expect(layerDelete).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await nested.locator('.layer-name').tap();
+    await layers.locator('#mobileLayersClose').tap();
+    await expect(lock).toHaveAccessibleName('Заблокировать');
+    await toolbar.locator('[data-mobile=more]:visible').tap();
+    await expect(moreDelete).toBeEnabled();
+    await expect(page.locator('#mobilePropertyUI [data-mp-more=lock]')).toBeEnabled();
+    const doc = await saved(page);
+    expect(doc.groups.find(group => group.id === 'outer').locked).toBe(false);
+    expect(doc.elements.map(layer => [layer.id, layer.locked])).toEqual([['A',false],['B',false],['C',false]]);
+  });
+
   test('same containers and disclosure, touch controls, grouping and drag handle',async({page},info)=>{
     await open(page,treeElements,treeGroups);
     await page.locator('#mobileToolbars [data-mobile="layers"]:visible').tap();

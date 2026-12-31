@@ -856,6 +856,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
     const isDesktop = typeof matchMedia === 'undefined' || !matchMedia('(max-width:760px)').matches;
     const info = node('section');
     menu.replaceChildren(info);
+    menu.classList.toggle('ws-menu-editor',!!anchor.closest('#assetsPopover'));
     menu.classList.toggle('ws-menu-desktop', isDesktop);
     const ctx = sync.context;
     const item = (symbol, text, fn, style) => {
@@ -878,7 +879,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
     const divider = () => info.append(node('hr'));
     buildFn({ info, item, divider, isDesktop });
     if (!isDesktop) item('close', 'Закрыть', () => {});
-    menu.addEventListener('close', () => menu.classList.remove('ws-menu-desktop'), { once: true });
+    menu.addEventListener('close', () => menu.classList.remove('ws-menu-desktop','ws-menu-editor'), { once: true });
     menu.showModal();
     info.querySelector('button')?.focus();
     menu.scrollTop = 0;
@@ -954,7 +955,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
       }
       item('edit', 'Переименовать', () => {
         clearSelection();
-        const label = card?.querySelector('.project-title');
+        const label = card?.querySelector(anchor.matches('.asset-pop-more')?'.assets-name':'.project-title');
         if (label) editInlineName(resource, label, false, projectId);
       });
       item('folder', 'Переместить…', () => openMoveDialog(projectId, { mode: 'resource', items: [resource] }));
@@ -1759,6 +1760,21 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
     if (homeMain && savedMainScroll) homeMain.scrollTop = savedMainScroll;
   }
 
+  function popoverActions(name, open) {
+    const trigger = node('button', null, 'asset-pop-more');
+    trigger.type = 'button';
+    trigger.setAttribute('aria-label',`Действия: ${name}`);
+    trigger.setAttribute('aria-haspopup','menu');
+    const glyph = node('span','','ds-symbol');
+    glyph.setAttribute('aria-hidden','true');
+    trigger.append(glyph);
+    trigger.onclick = event => {
+      event.stopPropagation();
+      open(trigger);
+    };
+    return trigger;
+  }
+
   function renderAssetsPopover() {
     const projectId = resolveProjectId();
     const list = $('#assetsPopoverGrid');
@@ -1827,7 +1843,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
       openBtn.innerHTML = folderIconSvg;
       const nameSpan = node('span', f.name, 'assets-name folder-name');
       nameSpan.dataset.renameFolder = f.id;
-      tile.append(openBtn, nameSpan);
+      tile.append(openBtn, nameSpan, popoverActions(f.name, trigger => detailsFolder(projectId, f, trigger, tile)));
       tile.onclick = e => {
         if (popTapGuard?.wasMoved()) return;
         e.stopPropagation();
@@ -1868,7 +1884,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
         previewBtn.append(badge);
       }
       const nameSpan = node('span', res.name, 'assets-name');
-      choice.append(previewBtn, nameSpan);
+      choice.append(previewBtn, nameSpan, popoverActions(res.name, trigger => detailsResource(projectId, res, trigger, choice)));
       choice.onclick = async ev => {
         if (popTapGuard?.wasMoved()) return;
         if (ev.target.closest('select')) return;

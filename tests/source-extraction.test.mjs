@@ -136,10 +136,11 @@ async function assertHTMLContract(directory, js) {
       }
     }
     if (file === 'styles/design-system.css') {
-      const licenses = await Promise.all(['GoogleSans-OFL.txt', 'Symbols-Apache-2.0.txt']
+      const licenses = await Promise.all(['GoogleSans-OFL.txt', 'Symbols-Apache-2.0.txt', 'manrope.txt']
         .map(name => readFile(resolve(directory, 'assets/design-system', name), 'utf8')));
       content = '/*\n' + licenses.join('\n').replaceAll('*/', '* /') + '\n*/\n' + content;
-      for (const [marker, filename] of [['GOOGLE_SANS', 'google-sans-v14.000.woff2'], ['SYMBOLS', 'symbols.woff2']]) {
+      for (const [marker, filename] of [['GOOGLE_SANS', 'google-sans-v14.000.woff2'], ['SYMBOLS', 'symbols.woff2'],
+        ['MANROPE_LATIN','manrope-latin-wght-normal.woff2'], ['MANROPE_CYRILLIC','manrope-cyrillic-wght-normal.woff2']]) {
         const font = await readFile(resolve(directory, 'assets/design-system', filename));
         assert.equal(font.toString('ascii', 0, 4), 'wOF2');
         content = content.replace('__KARTOCHNAYA_FONT_' + marker + '__', 'data:font/woff2;base64,' + font.toString('base64'));

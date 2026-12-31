@@ -136,3 +136,67 @@ test('R4-A2: Alt+drag works across stroke, effects, brush, magic wand, and respe
   await page.keyboard.up('Alt');
   await expect(xLocked).toHaveValue(lockedVal);
 });
+
+test('R5-A2: Alt+drag and Alt+wheel scrub lineHeight input while unit trigger stays excluded; Escape cancels wheel; cursor never sticks', async ({ page }) => {
+  await openHome(page);
+  await createDocument(page, 'R5 Alt scrub leading', 800, 1000);
+  await page.locator('#dockText').click();
+  const modeMenu = page.locator('#textModeMenu');
+  if (await modeMenu.isVisible()) await modeMenu.locator('[data-text-mode="horizontal"]').click();
+  const cbox = await page.locator('#canvas').boundingBox();
+  await page.mouse.click(cbox.x + cbox.width / 2, cbox.y + cbox.height / 2);
+  await page.keyboard.press('Control+Enter');
+
+  const lhField = page.locator('#inspector input[data-line-height-input]');
+  const lhTrigger = page.locator('#inspector [data-line-height-unit-trigger]');
+  await expect(lhField).toBeVisible();
+  const lhBox = await lhField.boundingBox();
+  const startLh = Number(await lhField.inputValue());
+  const h0 = await historyCount(page);
+
+  // Alt+drag right on lineHeight numeric field increases fractional multiplier
+  await page.mouse.move(lhBox.x + lhBox.width / 2, lhBox.y + lhBox.height / 2);
+  await page.keyboard.down('Alt');
+  expect(await lhField.evaluate(el => getComputedStyle(el).cursor)).toBe('ew-resize');
+  expect(await lhTrigger.evaluate(el => getComputedStyle(el).cursor)).toBe('pointer');
+  await page.mouse.down();
+  await page.mouse.move(lhBox.x + lhBox.width / 2 + 16, lhBox.y + lhBox.height / 2, { steps: 3 });
+  const midLh = Number(await lhField.inputValue());
+  expect(midLh).toBeGreaterThan(startLh);
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  expect(await historyCount(page)).toBe(h0 + 1);
+  // Cursor must NOT stay stuck as ew-resize
+  expect(await page.evaluate(() => document.body.classList.contains('alt-held'))).toBe(false);
+  expect(await lhField.evaluate(el => getComputedStyle(el).cursor)).not.toBe('ew-resize');
+
+  // Alt+click on unit trigger opens menu instead of scrubbing
+  await page.keyboard.down('Alt');
+  await lhTrigger.click();
+  await page.keyboard.up('Alt');
+  await expect(page.locator('#lineHeightUnitMenu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#lineHeightUnitMenu')).toBeHidden();
+
+  // Alt+wheel on lineHeight input previews & commits 1 Undo on Alt release
+  const hWheel = await historyCount(page);
+  const w0 = Number(await lhField.inputValue());
+  await page.mouse.move(lhBox.x + lhBox.width / 2, lhBox.y + lhBox.height / 2);
+  await page.keyboard.down('Alt');
+  await page.mouse.wheel(0, -100);
+  await page.mouse.wheel(0, -100);
+  expect(Number(await lhField.inputValue())).toBeGreaterThan(w0);
+  await page.keyboard.up('Alt');
+  expect(await historyCount(page)).toBe(hWheel + 1);
+
+  // Alt+wheel cancelled by Escape restores exact value and leaves history unchanged
+  const hEsc = await historyCount(page);
+  const w1 = Number(await lhField.inputValue());
+  await page.keyboard.down('Alt');
+  await page.mouse.wheel(0, -100);
+  expect(Number(await lhField.inputValue())).toBeGreaterThan(w1);
+  await page.keyboard.press('Escape');
+  await page.keyboard.up('Alt');
+  expect(Number(await lhField.inputValue())).toBeCloseTo(w1, 4);
+  expect(await historyCount(page)).toBe(hEsc);
+});

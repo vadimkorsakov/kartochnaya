@@ -2553,7 +2553,7 @@ function imageSettled(src){
      affected=true;
     }
    }
-   if(affected){effectPreviews.clear();inactiveEffectPreviews.clear();refreshLayers();}
+   if(affected){effectPreviews.clear();inactiveEffectPreviews.clear();texturePreviews.clear();refreshLayers();}
   }
   app.mobileRichText?.view?.schedulePreview();
   paint();
@@ -3352,9 +3352,10 @@ function fxAdd(type){if(!FX_TYPES[type]||!app.doc)return;
  if(request||!picked().length){activateMove();setSelected(es.map(e=>e.id),true)}
  commit();refreshLayers();refreshInspector();const addedId=addedEffects.get(fxTarget()?.id);if(addedId)fxOpenPopover(addedId,false);toast('Добавлен эффект: '+FX_TYPES[type]);
 }
+let fxLiveLayerId=null,fxLiveTimer=0;
 function fxModify(id,callback,done){const e=fxTarget();if(isLayerLocked(e))return;const f=e?.effects?.find(x=>x.id===id);if(!f)return;callback(f);
- if(done){commit();/* Never rebuild the inspector while its numeric field is focused. */}
- else{schedulePaint();saveSoon()}
+ if(done){clearTimeout(fxLiveTimer);fxLiveTimer=0;fxLiveLayerId=null;commit();/* Never rebuild the inspector while its numeric field is focused. */}
+ else{fxLiveLayerId=e.id;clearTimeout(fxLiveTimer);fxLiveTimer=setTimeout(()=>{fxLiveLayerId=null;fxLiveTimer=0;},220);schedulePaint();saveSoon()}
 }
 function fxUpdateField(field,done=false){if(!field?.dataset?.fxField)return false;
  if(field.closest('#fxPopover')&&!fxSurfaceEffect(fxPopoverState))return true;
@@ -3404,56 +3405,75 @@ function fxTextureCropBounds(e,d,radius){
  return {x,y,w:right-x,h:bottom-y};
 }
 function fxTextureBuffer(src,f,d,cropRect=null){
- const out=fxCanvas(d),p=out.getContext('2d');
  const dw=d.width,dh=d.height;
  const bx=cropRect?cropRect.x:0,by=cropRect?cropRect.y:0;
  const bw=cropRect?cropRect.w:dw,bh=cropRect?cropRect.h:dh;
  const radius=Math.round(clamp(Number(f.size)||1,1,24));
- const work=document.createElement('canvas');work.width=bw;work.height=bh;
- const wp=work.getContext('2d',{willReadFrequently:true});
- wp.drawImage(src,bx,by,bw,bh,0,0,bw,bh);
+ const out=fxCanvas(d),p=cropRect?out.getContext('2d'):out.getContext('2d',{willReadFrequently:true});
+ const work=cropRect?document.createElement('canvas'):out;
+ if(cropRect){work.width=bw;work.height=bh;}
+ const wp=cropRect?work.getContext('2d',{willReadFrequently:true}):p;
+ if(cropRect)wp.drawImage(src,bx,by,bw,bh,0,0,bw,bh);
+ else wp.drawImage(src,0,0);
  const im=wp.getImageData(0,0,bw,bh),dat=im.data;
  const totalPx=bw*bh;
  const alpha=new Uint8Array(totalPx);
  let anyOpaque=false;
  for(let k=0,j=3;k<totalPx;k++,j+=4){const av=dat[j];alpha[k]=av;if(av>=2)anyOpaque=true}
- if(!anyOpaque){fxDisposeCanvas(work);return out}
+ if(!anyOpaque){if(cropRect)fxDisposeCanvas(work);else p.clearRect(0,0,dw,dh);return out}
  const strength=clamp(Number(f.amount??65),0,100)/100*clamp(Number(f.opacity??100),0,100)/100;
  const seed=(Number(f.seed)||7919)|0;
  const coarseScale=Math.max(1,radius*.8);
- const hash=(x,y)=>{let z=(Math.imul(x,374761393)^Math.imul(y,668265263)^seed)|0;z=Math.imul(z^(z>>>13),1274126177);return((z^(z>>>16))>>>0)/4294967296};
  const edgeCutBase=strength*.85,fineCutBase=strength*.065,edgeMin=strength*.12,fineCut=.1+strength*.35;
- const isEdgeAt=(lx,ly)=>{
-  const ax=lx-radius,bx2=lx+radius,ay=ly-radius,by2=ly+radius;
-  const gxL=bx+ax,gxR=bx+bx2,gyT=by+ay,gyB=by+by2;
-  if(gxL<0||gxR>=dw||gyT<0||gyB>=dh)return true;
-  if(ax<0||bx2>=bw||ay<0||by2>=bh){
-   const r1=ay>=0&&ay<bh?alpha[ay*bw+lx]:0;
-   const r2=by2>=0&&by2<bh?alpha[by2*bw+lx]:0;
-   const r3=ax>=0&&ax<bw?alpha[ly*bw+ax]:0;
-   const r4=bx2>=0&&bx2<bw?alpha[ly*bw+bx2]:0;
-   const r5=ax>=0&&ax<bw&&ay>=0&&ay<bh?alpha[ay*bw+ax]:0;
-   const r6=bx2>=0&&bx2<bw&&by2>=0&&by2<bh?alpha[by2*bw+bx2]:0;
-   return r1<190||r2<190||r3<190||r4<190||r5<190||r6<190;
-  }
-  const row=ly*bw,rowT=ay*bw,rowB=by2*bw;
-  return alpha[row+ax]<190||alpha[row+bx2]<190||alpha[rowT+lx]<190||alpha[rowB+lx]<190||alpha[rowT+ax]<190||alpha[rowB+bx2]<190;
- };
+ // Split interior (guaranteed in-bounds neighbors) from thin border strip to eliminate per-pixel bounds checks and closures.
+ const docInnerL=bx+radius>=0?radius:Math.max(0,-bx);
+ const docInnerR=bx+bw-1-radius<dw?bw-radius:Math.min(bw,dw-bx-radius);
+ const innerL=Math.max(radius,docInnerL),innerR=Math.min(bw-radius,docInnerR);
+ const innerT=Math.max(radius,by+radius>=0?radius:-by);
+ const innerB=Math.min(bh-radius,by+bh-1-radius<dh?bh-radius:dh-by-radius);
+ const invMax=1/4294967296;
  for(let ly=0;ly<bh;ly++){
-  const gy=by+ly,cy=Math.floor(gy/coarseScale),rowOff=ly*bw;
+  const gy=by+ly;
+  const cyH=(Math.imul(Math.floor(gy/coarseScale),668265263)^seed)|0;
+  const gyH=(Math.imul(gy,668265263)^seed)|0;
+  const rowOff=ly*bw;
+  const ay=ly-radius,by2=ly+radius;
+  const rowT=ay*bw,rowB=by2*bw;
+  const yDocEdge=gy-radius<0||gy+radius>=dh;
+  const yFast=ly>=innerT&&ly<innerB&&!yDocEdge;
   for(let lx=0;lx<bw;lx++){
    const k=rowOff+lx,a=alpha[k];if(a<2)continue;
+   let edge;
+   if(yFast&&lx>=innerL&&lx<innerR){
+    edge=alpha[k-radius]<190||alpha[k+radius]<190||alpha[rowT+lx]<190||alpha[rowB+lx]<190||alpha[rowT+lx-radius]<190||alpha[rowB+lx+radius]<190;
+   }else{
+    const gxL=bx+lx-radius,gxR=bx+lx+radius,gyT=gy-radius,gyB=gy+radius;
+    if(gxL<0||gxR>=dw||gyT<0||gyB>=dh)edge=true;
+    else{
+     const ax=lx-radius,bx2=lx+radius;
+     const r1=ay>=0&&ay<bh?alpha[rowT+lx]:0;
+     const r2=by2>=0&&by2<bh?alpha[rowB+lx]:0;
+     const r3=ax>=0&&ax<bw?alpha[rowOff+ax]:0;
+     const r4=bx2>=0&&bx2<bw?alpha[rowOff+bx2]:0;
+     const r5=ax>=0&&ax<bw&&ay>=0&&ay<bh?alpha[rowT+ax]:0;
+     const r6=bx2>=0&&bx2<bw&&by2>=0&&by2<bh?alpha[rowB+bx2]:0;
+     edge=r1<190||r2<190||r3<190||r4<190||r5<190||r6<190;
+    }
+   }
    const gx=bx+lx;
-   const edge=isEdgeAt(lx,ly);
-   const coarse=hash(Math.floor(gx/coarseScale),cy);
-   const fine=hash(gx,gy),fracture=.6*coarse+.4*fine;
+   let z1=(Math.imul(Math.floor(gx/coarseScale),374761393)^cyH)|0;
+   z1=Math.imul(z1^(z1>>>13),1274126177);
+   const coarse=((z1^(z1>>>16))>>>0)*invMax;
+   let z2=(Math.imul(gx,374761393)^gyH)|0;
+   z2=Math.imul(z2^(z2>>>13),1274126177);
+   const fine=((z2^(z2>>>16))>>>0)*invMax;
+   const fracture=.6*coarse+.4*fine;
    if(edge){const cut=fracture<edgeCutBase?(strength*(.55+fracture*.75)):edgeMin;dat[k*4+3]=Math.round(a*(1-cut));}
    else if(fine<fineCutBase){dat[k*4+3]=Math.round(a*(1-fineCut));}
   }
  }
  wp.putImageData(im,0,0);
- p.drawImage(work,bx,by);
- fxDisposeCanvas(work);
+ if(cropRect){p.drawImage(work,bx,by);fxDisposeCanvas(work);}
  return out;
 }
 const fxBlurRatio=radius=>radius>42?Math.min(6,Math.ceil(radius/26)):1;
@@ -3664,18 +3684,28 @@ function tf43Under(raw,e,f,d){
  fxLimitMask(c,raw,f,d);return out;
 }
 
-function fxComposeLayer(raw,e,d,regionSource=false){let current=raw,under=[],cropSafe=true;
- const replaceCurrent=(next)=>{if(current!==raw&&current!==next)fxDisposeCanvas(current);current=next};
+function fxComposeLayer(raw,e,d,regionSource=false,textureScope=null){let current=raw,under=[],cropSafe=true,borrowed=null;
+ const replaceCurrent=(next)=>{if(current!==raw&&current!==next&&current!==borrowed)fxDisposeCanvas(current);current=next};
  for(const f of e.effects||[]){if(f.enabled===false||!FX_TYPES[f.type])continue;
   if(f.type==='layerBlur'||(f.type==='gaussianBlur'&&(!e.isFxRegion||regionSource))){const modified=fxBlurBuffer(current,f.radius,d);const mixed=fxMixed(current,modified,f,d);if(mixed!==modified)fxDisposeCanvas(modified);replaceCurrent(mixed);cropSafe=false}
   else if(f.type==='pixelate'){const modified=fxPixelateBuffer(current,f,d);const mask=fxSelectionMask(f,d);if(mask){const mixed=fxCanvas(d),p=mixed.getContext('2d');p.drawImage(current,0,0);fxReplaceRegion(p,modified,mask,d);fxDisposeCanvas(modified);replaceCurrent(mixed)}else replaceCurrent(modified);cropSafe=false}
   else if(f.type==='noise'){const modified=fxCanvas(d),p=modified.getContext('2d');p.drawImage(current,0,0);p.fillStyle=p.createPattern(fxNoisePattern(f),'repeat');p.globalCompositeOperation='source-atop';p.fillRect(0,0,d.width,d.height);p.globalCompositeOperation='source-over';const mixed=fxMixed(current,modified,f,d);if(mixed!==modified)fxDisposeCanvas(modified);replaceCurrent(mixed)}
-  else if(f.type==='texture'){const crop=cropSafe?fxTextureCropBounds(e,d,Math.round(clamp(Number(f.size)||1,1,24))):null;const modified=fxTextureBuffer(current,f,d,crop);const mixed=fxMixed(current,modified,f,d);if(mixed!==modified)fxDisposeCanvas(modified);replaceCurrent(mixed)}
+  else if(f.type==='texture'){
+   const radius=Math.round(clamp(Number(f.size)||1,1,24));
+   const crop=cropSafe?fxTextureCropBounds(e,d,radius):null;
+   if(textureScope&&current===raw&&!f.maskSrc&&d.width*d.height*4<=32*1024**2&&fxSourcesReady(e,[])){
+    const texSig=`${fxLayerSignature(e,d)}|${f.id}|${radius}|${f.amount??65}|${f.opacity??100}|${f.seed||7919}|${crop?`${crop.x},${crop.y},${crop.w},${crop.h}`:'full'}`;
+    const cached=texturePreviews.read(JSON.stringify([textureScope,e.id,f.id]),texSig,()=>fxTextureBuffer(current,f,d,crop));
+    borrowed=cached;replaceCurrent(cached);
+   }else{
+    const modified=fxTextureBuffer(current,f,d,crop);const mixed=fxMixed(current,modified,f,d);if(mixed!==modified)fxDisposeCanvas(modified);replaceCurrent(mixed);
+   }
+  }
   else if(f.type==='innerShadow'){const sh=fxShadowBuffer(current,f,d,true),modified=fxCanvas(d),p=modified.getContext('2d');p.drawImage(current,0,0);p.drawImage(sh,0,0);fxDisposeCanvas(sh);const mixed=fxMixed(current,modified,f,d);if(mixed!==modified)fxDisposeCanvas(modified);replaceCurrent(mixed)}
   else if(f.type==='dropShadow')under.push(fxShadowBuffer(current,f,d,false));
   else if(TEXT_FX_IDS.has(f.type))under.push(tf43Under(current,e,f,d));
  }
- return {current,under};
+ return {current,under,borrowed};
 }
 function fxBackgroundEffect(c,raw,e,d){
  const f=(e.effects||[]).find(f=>f.enabled!==false&&(['backgroundBlur','glass'].includes(f.type)||(e.isFxRegion&&f.type==='gaussianBlur')));
@@ -3707,16 +3737,26 @@ const blurPreviews=createPreviewSurfaces(mobileMediaQuery.matches?28*1024**2:80*
 const inactiveBlurPreviews=createPreviewSurfaces(mobileMediaQuery.matches?8*1024**2:16*1024**2);
 const effectPreviews=createPreviewSurfaces(mobileMediaQuery.matches?28*1024**2:96*1024**2);
 const inactiveEffectPreviews=createPreviewSurfaces(mobileMediaQuery.matches?8*1024**2:32*1024**2);
-function releaseBlurPreviews(){blurPreviews.clear();inactiveBlurPreviews.clear();effectPreviews.clear();inactiveEffectPreviews.clear()}
+const texturePreviews=createPreviewSurfaces(mobileMediaQuery.matches?12*1024**2:36*1024**2);
+function releaseBlurPreviews(){blurPreviews.clear();inactiveBlurPreviews.clear();effectPreviews.clear();inactiveEffectPreviews.clear();texturePreviews.clear()}
 function fxSourcesReady(e,list){
  if(!srcReady(e.imageSrc)||!srcReady(e.rasterSrc)||!srcReady(e.layerMaskSrc))return false;
  for(const f of list)if(f.maskSrc&&!srcReady(f.maskSrc))return false;
  return true;
 }
+function fxBaseSignature(e,d){
+ return `${d.width}x${d.height}|${e.type}|${e.x}|${e.y}|${e.w}|${e.h}|${e.rotation||0}|${e.opacity??100}|${e.flipX?1:0}|${e.flipY?1:0}|${e.corner||0}|${e.quadraticCorners?1:0}|${e.fillType||''}|${e.fill||''}|${e.fillOpacity??100}|${e.fill2||''}|${e.fillAlpha1??100}|${e.fillAlpha2??100}|${e.gradientMode||''}|${e.gradientAngle??''}|${e.stroke||''}|${e.strokeWidth||0}|${e.strokeOpacity??100}|${e.strokeStyle||''}|${e.strokeCap||''}|${e.strokeJoin||''}|${e.strokeDashProfile||''}|${e.imageFit||''}|${e.cropX||0}|${e.cropY||0}|${e.cropZoom??1}|${e.cropRotation||0}|${e.cropFlipX?1:0}|${e.cropFlipY?1:0}|${e.clipped?1:0}|${srcIdentity(e.imageSrc)}|${srcIdentity(e.rasterSrc)}|${srcIdentity(e.layerMaskSrc)}|${e.text||''}|${e.fontSize||''}|${e.fontFamily||''}|${e.fontWeight||''}|${e.fontStyle||''}|${e.textColor||''}|${e.textAlign||''}|${e.verticalAlign||''}|${e.textCase||''}|${e.textMode||''}|${e.textPathOffset??''}|${e.textPathSide||''}|${e.underline?1:0}|${e.strikethrough?1:0}|${e.lineHeight||''}|${e.letterSpacing||''}|${e.textRuns?.length||0}|${e.pathNodes?.length||0}|${e.erasePaths?.length||0}|${e.vectorId||''}`;
+}
+function fxLayerSignature(e,d){
+ const hasExtra=e.textRuns?.length||e.gradientStops?.length||e.gradientStart||e.gradientEnd||e.pathNodes?.length||e.erasePaths?.length||e.underlineDetails||e.typography||e.paragraphRuns?.length||e.boundaryConfig||e.effects?.some(f=>f.maskSrc);
+ const extra=hasExtra
+  ?JSON.stringify([e.textRuns,e.gradientStops,e.gradientStart,e.gradientEnd,e.pathNodes,e.erasePaths,e.underlineDetails,e.typography,e.paragraphRuns,e.boundaryConfig])
+  :'';
+ return `${fxBaseSignature(e,d)}|${extra}`;
+}
 function fxPreviewSignature(e,d,list){
- const layerSnap=JSON.stringify(e,(k,v)=>(k==='name'||k==='locked'||k==='groupId'||k==='isTitleLayer'||k==='imageSrc'||k==='rasterSrc'||k==='layerMaskSrc'||k==='effects')?undefined:v);
  const fxSnap=JSON.stringify(list,(k,v)=>k==='maskSrc'?srcIdentity(v):v);
- return `${d.width}x${d.height}|${srcIdentity(e.imageSrc)}|${srcIdentity(e.rasterSrc)}|${srcIdentity(e.layerMaskSrc)}|${layerSnap}|${fxSnap}`;
+ return `${fxLayerSignature(e,d)}|${fxSnap}`;
 }
 function paintEffectPreview(c,e,d,list,scope){
  if(e.isFxRegion||list.some(f=>['backgroundBlur','glass'].includes(f.type)))return false;
@@ -3724,19 +3764,35 @@ function paintEffectPreview(c,e,d,list,scope){
  if(!fxSourcesReady(e,list))return false;
  const activeScope=app.doc?.slides?.[app.doc.activeSlideIndex]?.id||app.doc?.id;
  const cache=scope===activeScope?effectPreviews:inactiveEffectPreviews;
+ const interactiveLive=e.id===fxLiveLayerId||e===app.scrub?.preview||e===wheelScrubState?.preview;
+ if(interactiveLive){
+  // Avoid thrashing the monolithic effectPreviews cache on every live drag/scrub frame;
+  // reuse cached unchanged intermediate steps (e.g. texturePreviews) and paint straight to c.
+  const raw=fxCanvas(d),p=raw.getContext('2d');
+  paintMaskedBase(p,e,d);
+  const {current,under,borrowed}=fxComposeLayer(raw,e,d,false,scope);
+  for(const sh of under){c.drawImage(sh,0,0);fxDisposeCanvas(sh)}
+  c.drawImage(current,0,0);
+  if(current!==raw&&current!==borrowed)fxDisposeCanvas(current);
+  fxDisposeCanvas(raw);
+  return true;
+ }
  const signature=fxPreviewSignature(e,d,list);
  const surface=cache.read(JSON.stringify([scope,e.id]),signature,()=>{
   const raw=fxCanvas(d),p=raw.getContext('2d');
   paintMaskedBase(p,e,d);
-  const {current,under}=fxComposeLayer(raw,e,d);
+  const {current,under,borrowed}=fxComposeLayer(raw,e,d,false,scope);
   if(!under.length){
    if(current!==raw)fxDisposeCanvas(raw);
+   if(current===borrowed){
+    const copy=fxCanvas(d);copy.getContext('2d').drawImage(current,0,0);return copy;
+   }
    return current;
   }
   const out=fxCanvas(d),o=out.getContext('2d');
   for(const sh of under){o.drawImage(sh,0,0);fxDisposeCanvas(sh)}
   o.drawImage(current,0,0);
-  if(current!==raw)fxDisposeCanvas(current);
+  if(current!==raw&&current!==borrowed)fxDisposeCanvas(current);
   fxDisposeCanvas(raw);
   return out;
  });
@@ -9285,6 +9341,7 @@ document.addEventListener('pointermove',ev=>{
 },true);
 document.addEventListener('pointerup',ev=>{
  if(app.scrub&&app.scrub.pointerId===ev.pointerId)endNumericScrub(true);
+ if(!ev.altKey&&app.altDown)setAltHeld(false);
 },true);
 document.addEventListener('wheel',ev=>{
  if(!ev.altKey||ev.ctrlKey||ev.metaKey||!editorSurface()||modalOpen())return;
@@ -10061,7 +10118,7 @@ function refreshSeriesResources(sources){
  }
  scheduleSeriesPreviews();
 }
-document.fonts.addEventListener('loadingdone',()=>{effectPreviews.clear();inactiveEffectPreviews.clear();refreshSeriesResources()});
+document.fonts.addEventListener('loadingdone',()=>{effectPreviews.clear();inactiveEffectPreviews.clear();texturePreviews.clear();refreshSeriesResources()});
 function observeSeriesPreview(entry,target,kind){
  const job={entry,target,kind};
  entry.jobs.push(job);entry.canvasTargets.push(target);

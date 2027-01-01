@@ -49,7 +49,7 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 390, height: 844 }
       await expect(page.locator('#documentTabsMenuLabel')).toHaveText(title);
       await page.locator(toggle).tap(); await page.locator(`${row(first.id)} [data-mobile-tab-close]`).tap();
       await expect(page.locator('#homeScreen')).toBeVisible(); await expect(page.locator(menu)).toBeHidden();
-      await page.locator('#documentTabsPlus').tap(); await expect(page.locator('#tabPickerDialog')).toBeVisible();
+      await page.locator('#homeTabs').tap(); await page.locator('#documentTabsMenuAdd').tap(); await expect(page.locator('#tabPickerDialog')).toBeVisible();
     });
 
     test('opening menu is read only; Escape, outside touch, focus and dialogs dismiss it', async ({ page }) => {

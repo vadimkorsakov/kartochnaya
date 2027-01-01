@@ -166,7 +166,8 @@ async function buildSyntheticZip() {
 }
 
 async function openBackupRestoreWithZip(page, bytes) {
-  await page.locator('#documentTabsHome').click();
+  if (await page.locator('#app').isVisible()) await page.locator('#documentTabsHome').click();
+  await expect(page.locator('#homeScreen')).toBeVisible();
   await page.locator('[data-home-nav=data]').click();
   await page.locator('#zipStorage').click();
   await expect(page.locator('#zipConfirm')).toBeEnabled();
@@ -274,7 +275,7 @@ test('selective restore: 1 project templates-only, needed resources/fonts, safe 
   await page.locator('[data-home-nav=workspace]').click();
   const seriesCard = page.locator('[data-docid]').filter({ hasText: 'Серия для маркетплейса' });
   await expect(seriesCard).toBeVisible();
-  await seriesCard.locator('[data-projectact="card"]').click();
+  await seriesCard.locator('.home-more').click(); await page.locator('#homeActions').getByRole('button',{name:'Создать карточку'}).click();
   await expect.poll(async () => {
     const docs = await records(page, 'docs');
     return docs.filter(d => d.projectId === importedProj.id && d.type === 'card').length;

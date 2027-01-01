@@ -21,7 +21,7 @@ test('backup home creates and verifies ZIP with no JSON controls or data changes
   const before = await records(page, 'docs');
   await expect(page.locator('#projectJsonImportBtn')).toBeHidden();
   await noJSONControls(page);
-  await expect(page.locator('[data-home-nav="data"]')).toHaveText('Резервные копии');
+  await expect(page.locator('[data-home-nav="data"]')).toHaveAccessibleName('Бэкапы');
   await page.locator('[data-home-nav="data"]').click();
   await expect(page.locator('#homeDataPane h1')).toHaveText('Резервные копии');
   await expect(page.locator('#homeDataPane .home-pane-heading p')).toHaveText('Сохраняй проекты, документы, ресурсы и шрифты в ZIP-архивах на устройстве или в облаке');

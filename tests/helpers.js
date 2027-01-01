@@ -141,6 +141,19 @@ async function importPayload(page, payload, name = 'synthetic.json') {
   });
 }
 
+async function showProjects(page) {
+  const back = page.locator('#homeProjectsBack');
+  if (await back.isVisible()) await back.click();
+  await expect(page.locator('#libraryDialog')).toHaveAttribute('data-level','projects');
+}
+
+async function createProject(page) {
+  await showProjects(page);
+  await page.locator('#createProjectBtn').click();
+  await expect(page.locator('#newProjectDialog')).toBeVisible();
+  await page.locator('#newProjectForm button[type=submit]').click();
+}
+
 async function openLibraryDocument(page, id) {
   await page.locator(`[data-docid="${id}"] [data-projectact="open"]`).click();
   await expect(page.locator('#app')).toBeVisible();
@@ -191,5 +204,5 @@ async function emulateAndroidBrowserBrand(page, userAgent, brand = 'Google Chrom
 
 module.exports = {
   test, expect, fixturePath, openHome, createDocument, exportedDocument, exportPNG, downloadBytes, openDesktopExport, openAdvancedTypography,
-  canvasPoint, createText, addShape, importPayload, openLibraryDocument, records, savedDocument, emulateAndroidBrowserBrand,
+  showProjects, createProject, canvasPoint, createText, addShape, importPayload, openLibraryDocument, records, savedDocument, emulateAndroidBrowserBrand,
 };

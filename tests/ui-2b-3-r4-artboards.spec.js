@@ -95,7 +95,7 @@ test('R4-E2: redesigned #seriesCreateDialog mode switch, presets, validation, co
   await ta.fill('Очень длинное название шаблона для проверки корректного усечения в сетке карточек');
   await ta.press('Enter');
   await expect(docCard.locator('.project-title')).toContainText('Очень длинное название');
-  await docCard.locator('[data-projectact="card"]').click();
+  await docCard.locator('.home-more').click(); await page.locator('#homeActions').getByRole('button',{name:'Создать карточку'}).click();
   await page.locator('[data-filter="card"]').click();
   const createdCard = page.locator('[data-docid]').first();
   await expect(createdCard).toBeVisible();
@@ -122,7 +122,7 @@ test('R4-E2: redesigned #seriesCreateDialog mode switch, presets, validation, co
     const first = page.locator('[data-docid]').first();
     const id = await first.getAttribute('data-docid');
     page.once('dialog', d => d.accept());
-    await first.locator('[data-projectact="delete"]').click();
+    await first.locator('.home-more').click(); await page.locator('#homeActions').getByRole('button',{name:'Удалить'}).click();
     await expect(page.locator(`[data-docid="${id}"]`)).toHaveCount(0);
   }
   await page.locator('#homeEditorBtn').click();

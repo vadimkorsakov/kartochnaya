@@ -62,10 +62,11 @@ async function imported(page, name = archive.project.name) {
 }
 async function removeProject(page, id) {
   // Deletion lives in the current-project header, not in project thumbnails.
+  await require('./helpers').showProjects(page);
   const choice=page.locator(`[data-switch-project="${id}"]`);
   await expect(choice).toBeVisible();
-  if(!await choice.evaluate(node=>node.classList.contains('active')))await choice.click();
-  await expect(choice).toHaveClass(/active/);
+  await choice.click();
+  await expect(page.locator('#activeProjectName')).toHaveText((await records(page,'projects')).find(p=>p.id===id).name);
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#projectDeleteBtn').click();
 }
@@ -159,7 +160,7 @@ for (const abortAt of [null, 2]) test(`H: active/dormant tabs and debounced save
   }
 });
 test('import commit waits, repeated import and project switch cannot overwrite its UI context', async ({ page }) => {
-  await instrument(page); await openHome(page); await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве'); const before = await all(page); await enable(page, { holdAt: 1 }); await importPayload(page, archive);
+  await instrument(page); await openHome(page); await expect(page.locator('#saveStatus')).toHaveText('Сохранено на этом устройстве'); const before = await all(page); await require('./helpers').showProjects(page); await enable(page, { holdAt: 1 }); await importPayload(page, archive);
   await expect.poll(() => page.evaluate(() => integrity.releases.length)).toBeGreaterThan(0);
   await importPayload(page, archive); await page.locator(`[data-switch-project="${before.projects[0].id}"]`).click();
   expect(await page.evaluate(() => integrity.completes)).toBe(0); expect(await page.evaluate(() => integrity.toasts.some(t => /Импортировано/.test(t)))).toBe(false);
@@ -241,7 +242,9 @@ for (const workspace of [false, true]) test(`empty first imported project preser
   await importPayload(page, payload); const selected = await imported(page, 'Empty first');
   await expect(page.locator('#homeScreen')).toBeVisible();
   await expect(page.locator('#documentTabsHome')).toHaveAttribute('aria-current', 'page');
+  await require('./helpers').showProjects(page);
   await expect(page.locator(`[data-switch-project="${selected.id}"]`)).toHaveClass(/active/);
+  await page.locator(`[data-switch-project="${selected.id}"]`).click();
   expect(await page.evaluate(() => localStorage.getItem('kartochnaya_current_project'))).toBe(selected.id);
   expect((await records(page, 'docs')).filter(d => d.projectId === selected.id)).toEqual([]);
   const beforeIds = new Set([...beforeDocs.map(d => d.id), first.id, active.id]);
@@ -253,9 +256,10 @@ for (const workspace of [false, true]) test(`empty first imported project preser
     expect(await page.evaluate(() => localStorage.getItem('kartochnaya_current_project'))).toBe(doc.projectId);
     const reopened = await exportedDocument(page); expect(reopened.id).toBe(doc.id); expect(reopened.elements).toEqual(doc.elements);
   }
-  await page.locator('#documentTabsHome').click(); await page.locator(`[data-switch-project="${selected.id}"]`).click();
+  await page.locator('#documentTabsHome').click(); await require('./helpers').showProjects(page); await page.locator(`[data-switch-project="${selected.id}"]`).click();
   expect(await page.evaluate(() => localStorage.getItem('kartochnaya_current_project'))).toBe(selected.id);
   await page.reload(); await expect(page.locator('#homeScreen')).toBeVisible();
+  await require('./helpers').showProjects(page);
   await expect(page.locator(`[data-switch-project="${selected.id}"]`)).toHaveClass(/active/);
   for (const doc of [first, active]) expect((await records(page, 'docs')).find(d => d.id === doc.id).elements).toEqual(doc.elements);
 });
@@ -299,7 +303,7 @@ test.describe('large native ZIP round trips', () => {
     await expect(page.locator('#zipStatus')).toContainText('Транзакция завершена', { timeout: 60_000 });
     await page.locator('#zipCancel').click();
     // ZIP uses the committed IndexedDB order; UUID ordering can put the empty project first.
-    await expect(page.locator('#homeProjectBadge')).toHaveText(verified.data.projects[0].name + ' (импорт)');
+    await expect(page.locator('#activeProjectName')).toHaveText(verified.data.projects[0].name + ' (импорт)');
     await page.reload(); await expect(page.locator('#homeScreen')).toBeVisible({ timeout: 60_000 });
     const summary = await page.evaluate(async () => {
       const db = await new Promise(r => { const q = indexedDB.open('kartochnaya_local_v1'); q.onsuccess = () => r(q.result); });

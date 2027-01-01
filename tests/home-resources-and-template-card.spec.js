@@ -61,22 +61,24 @@ test('resource folders render 2x2 previews, large footer actions and compact ass
  const geometry=await folder.evaluate(el=>{
   const preview=el.querySelector('.resource-folder-preview').getBoundingClientRect();
   const title=el.querySelector('.folder-name').getBoundingClientRect();
-  const actions=el.querySelector('.asset-folder-actions').getBoundingClientRect();
-  const btn=el.querySelector('[data-folder-delete]').getBoundingClientRect();
+  const actions=el.querySelector('.home-more').getBoundingClientRect();
+  const btn=el.querySelector('.home-more').getBoundingClientRect();
   return {dw:Math.abs(preview.width-preview.height),titleRight:title.right,actionsLeft:actions.left,buttonWidth:btn.width};
  });
  expect(geometry.dw).toBeLessThan(2);
  expect(geometry.titleRight).toBeLessThanOrEqual(geometry.actionsLeft);
  expect(geometry.buttonWidth).toBeGreaterThanOrEqual(30);
- await expect(folder.locator('[data-folder-rename] svg')).toHaveCount(1);
- await expect(folder.locator('[data-folder-delete] svg')).toHaveCount(1);
+ await folder.locator('.home-more').click();
+ await expect(page.locator('#homeActions').getByRole('button',{name:'Переименовать'})).toBeVisible();
+ await expect(page.locator('#homeActions').getByRole('button',{name:'Удалить папку'})).toBeVisible();
+ await page.keyboard.press('Escape');
  await folder.locator('[data-folder-open]').click();
  const card=page.locator('[data-assetid="resource-original"]');
  await expect(card).toBeVisible();
  const footer=await card.evaluate(el=>{
   const label=el.querySelector('.project-title').getBoundingClientRect();
   const select=el.querySelector('.resource-move').getBoundingClientRect();
-  const actions=el.querySelector('.resource-card-footer .project-controls').getBoundingClientRect();
+  const actions=el.querySelector('.home-more').getBoundingClientRect();
   return {nameBottom:label.bottom,selectTop:select.top,selectRight:select.right,actionsLeft:actions.left,
    selectWidth:select.width,cardWidth:el.getBoundingClientRect().width};
  });

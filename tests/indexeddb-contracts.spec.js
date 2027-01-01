@@ -282,14 +282,16 @@ test('failed project writes preserve resource folders, assets and the old projec
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.locator('[data-filter="resource"]').click();
   page.once('dialog', dialog => dialog.accept());
-  await page.locator(`[data-folder-delete="${project.resourceFolders[0].id}"]`).click();
+  await page.locator(`[data-folder-card="${project.resourceFolders[0].id}"] .home-more`).click();
+  await page.locator('#homeActions').getByRole('button',{name:'Удалить папку'}).click();
   await expect(page.locator('#toast')).toContainText('Сохранение не подтверждено');
   await expect(page.locator('#toast')).not.toContainText('аккаунт');
   await expect(page.locator(`[data-folder-card="${project.resourceFolders[0].id}"]`)).toBeVisible();
   await page.locator(`[data-folder-open="${project.resourceFolders[0].id}"]`).first().click();
   const assetId = project.resources[0].id;
   page.once('dialog', dialog => dialog.accept());
-  await page.locator(`[data-assetid="${assetId}"] [data-assetact="remove"]`).click();
+  await page.locator(`[data-assetid="${assetId}"] .home-more`).click();
+  await page.locator('#homeActions').getByRole('button',{name:'Удалить'}).click();
   await expect(page.locator(`[data-assetid="${assetId}"]`)).toBeVisible();
   await page.locator('#projectRenameBtn').click(); await page.locator('.rename-project').fill('Uncommitted name');
   await page.locator('.rename-project').press('Enter');
@@ -473,7 +475,7 @@ test('C3: an empty restored v3 workspace remains empty until explicit project cr
   await expect(page.locator('#libraryDialog')).toHaveClass(/no-local-project/);
   expect(await records(page,'projects')).toEqual([]);
   expect(await records(page,'docs')).toEqual([]);
-  await page.click('#createProjectBtn');
+  await require('./helpers').createProject(page);
   await expect(page.locator('#activeProjectName')).toHaveText('Проект 1');
   expect(await records(page,'projects')).toHaveLength(1);
   expect(await records(page,'docs')).toHaveLength(1);

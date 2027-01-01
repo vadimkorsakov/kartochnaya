@@ -62,8 +62,10 @@ async function generatePngBuffer(page, title = 'R4') {
 }
 
 async function createNamedProject(page, name) {
+  await require('./helpers').showProjects(page);
   const beforeCount = await page.locator('#projectChooser button.project-choice').count();
-  await page.click('#createProjectBtn');
+  await require('./helpers').createProject(page);
+  await page.locator('#homeProjectsBack').click();
   await expect(page.locator('#projectChooser button.project-choice')).toHaveCount(beforeCount + 1, { timeout: 10_000 });
   const newChip = page.locator('#projectChooser button.project-choice', { hasText: /^Проект \d+/ }).last();
   await newChip.click();
@@ -155,6 +157,7 @@ test('C6.2.5-R4 P0-1 • two real tabs refuse deleting a project while another t
   const tab2 = await context.newPage();
   trackPage(tab2);
   await openHome(tab2);
+  await require('./helpers').showProjects(tab2);
   await tab2.locator('#projectChooser button.project-choice', { hasText: 'R4-TwoTab' }).click();
   await tab2.click('.project-tabs [data-filter="resource"]');
   const img2 = await generatePngBuffer(tab2, 'B');
@@ -227,6 +230,7 @@ test('C6.2.5-R4 P0-2 • two real tabs adding and renaming resources keep both r
   const tab2 = await context.newPage();
   trackPage(tab2);
   await openHome(tab2);
+  await require('./helpers').showProjects(tab2);
   await tab2.locator('#projectChooser button.project-choice', { hasText: 'R4-P02' }).click();
   await tab2.click('.project-tabs [data-filter="resource"]');
 

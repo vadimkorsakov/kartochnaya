@@ -606,7 +606,8 @@ test('C6.1 stabilization • multi-profile project removal with rev-meta, 401 in
       headline: 'ТУМАН',
     }), 'proj-fog.json');
 
-    await devA.page.locator('#projectChooser button:has-text("Все проекты")').click();
+    await require('./helpers').showProjects(devA.page);
+    await devA.page.locator('#workspaceAllDocuments').click();
     await devA.page.click('.project-tabs [data-filter="all"]');
 
     for (const title of ['Карточка с историей', 'Удаляемая заранее', 'Туманная афиша']) {
@@ -638,8 +639,10 @@ test('C6.1 stabilization • multi-profile project removal with rev-meta, 401 in
 
     // 4. Sync second profile (mobile 390px) and verify both projects appear without spurious auth drop
     await devB.page.click('#workspaceRefresh');
+    await require('./helpers').showProjects(devB.page);
     await expect(devB.page.locator('#projectChooser')).toContainText('Мой проект для удаления', { timeout: 15_000 });
     await expect(devB.page.locator('#projectChooser')).toContainText('Туман', { timeout: 15_000 });
+    await devB.page.click('#workspaceAllDocuments');
     await expect(card(devB.page, 'Карточка с историей')).toHaveAttribute('data-storage', 'cloud', { timeout: 15_000 });
 
     // Transient 503 during refresh does NOT drop Google auth on devB
@@ -664,6 +667,7 @@ test('C6.1 stabilization • multi-profile project removal with rev-meta, 401 in
     await expect(devA.page.locator('#workspaceRefresh')).toBeEnabled({ timeout: 15_000 });
 
     // 6. Interrupt project removal mid-way (after project-stop + first PATCH) with HTTP 401
+    await require('./helpers').showProjects(devA.page);
     await devA.page.locator('#projectChooser button:has-text("Мой проект для удаления")').click();
     await devA.page.click('#projectDeleteBtn');
     await expect(devA.page.locator('#workspaceDelete button:has-text("Удалить проект")')).toBeEnabled({ timeout: 15_000 });
@@ -699,16 +703,20 @@ test('C6.1 stabilization • multi-profile project removal with rev-meta, 401 in
 
     // 9–12. Refresh profile B -> deleted project disappears, stays gone after reload, Туман stays intact, auth stays connected
     await devB.page.click('#workspaceRefresh');
+    await require('./helpers').showProjects(devB.page);
     await expect(devB.page.locator('#projectChooser')).not.toContainText('Мой проект для удаления', { timeout: 15_000 });
     await expect(devB.page.locator('#projectChooser')).toContainText('Туман');
+    await devB.page.click('#workspaceAllDocuments');
     await expect(card(devB.page, 'Туманная афиша')).toHaveAttribute('data-storage', 'cloud');
 
     // Reload devB and reconnect -> deleted project does NOT reappear
     await devB.page.reload();
     await openHome(devB.page);
     await devB.connect({ auto: false });
+    await require('./helpers').showProjects(devB.page);
     await expect(devB.page.locator('#projectChooser')).not.toContainText('Мой проект для удаления', { timeout: 15_000 });
     await expect(devB.page.locator('#projectChooser')).toContainText('Туман');
+    await devB.page.click('#workspaceAllDocuments');
     await expect(card(devB.page, 'Туманная афиша')).toHaveAttribute('data-storage', 'cloud');
     await expect(devB.page.locator('#workspaceRefresh')).toBeVisible();
   } finally {

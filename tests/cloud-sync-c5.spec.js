@@ -424,12 +424,14 @@ test('C5: two-device conflict UI — defer, stale conflict refresh, keep-both, k
     // Choose "Сохранить обе версии" in the shared project view (excluding unrelated local starter template)
     await dialog.locator('.ws-conflict-both').click();
     await expect(dialog).toBeHidden({ timeout: 20_000 });
+    await require('./helpers').showProjects(devB.page);
     await devB.page.locator('#projectChooser button').filter({ hasText: 'Афиши студии' }).click();
     await expect(devB.page.locator('.ws-card')).toHaveCount(3, { timeout: 15_000 });
     await expect(devB.page.locator('[data-storage=error]')).toHaveCount(0);
 
     // Device A syncs incrementally and sees all 3 documents cleanly!
     await devA.page.click('#workspaceRefresh');
+    await require('./helpers').showProjects(devA.page);
     await devA.page.locator('#projectChooser button').filter({ hasText: 'Афиши студии' }).click();
     await expect(devA.page.locator('.ws-card')).toHaveCount(3, { timeout: 15_000 });
     await expect(devA.page.locator('[data-storage=error]')).toHaveCount(0);
@@ -669,6 +671,7 @@ if (process.env.C5_CAPTURE) {
 
       // Device B receives external changes incrementally
       await devB.page.click('#workspaceRefresh');
+      await require('./helpers').showProjects(devB.page);
       await devB.page.locator('#projectChooser button').filter({ hasText: 'Афиши студии' }).click();
       await expect(devB.page.locator('.ws-card img.ready').first()).toBeVisible({ timeout: 15_000 });
       await expect(devB.page.locator('.ws-card')).toHaveCount(4);
@@ -880,10 +883,13 @@ for (const mobile of [false,true]) test('C5.1: original project on a fresh '+(mo
   try {
     await a.connect();
     await importPosters(a.page,posterPayload({type:'template',title:'Фестиваль',extraSlides:[{headline:'ВТОРОЙ ДЕНЬ',accent:'#3976ea'}]}),'festival.json');
+    await require('./helpers').showProjects(a.page);
     await select(a.page,'Афиши студии').click();
     const cover=await card(a.page,'Фестиваль').locator('.project-thumb').screenshot();
     await a.page.setInputFiles('#projectCoverInput',{name:'cover.png',mimeType:'image/png',buffer:cover});
+    await require('./helpers').showProjects(a.page);
     await expect(select(a.page,'Афиши студии').locator('img')).toBeVisible();
+    await select(a.page,'Афиши студии').click();
     await card(a.page,'Фестиваль').locator('.ws-more').click();
     a.page.once('dialog',d=>d.accept());
     await action(a.page,'Сохранить в облаке');
@@ -893,15 +899,18 @@ for (const mobile of [false,true]) test('C5.1: original project on a fresh '+(mo
     expect((await records(page,'projects')).some(p=>p.id===pid)).toBe(false);
     await b.connect();
     const choice=select(page,'Афиши студии');
-    await choice.click();
+    await require('./helpers').showProjects(page);
     await expect(choice.locator('img')).toBeVisible();
+    await choice.click();
     await expect(card(page,'Фестиваль')).toHaveAttribute('data-storage','cloud');
     await expect(card(page,'Фестиваль').locator('img.ready').first()).toBeVisible();
     await snap('01-project');
+    await require('./helpers').showProjects(page);
     await select(page,'Мой проект').click();
     await page.click('#projectDeleteBtn');
     await page.click('#workspaceDelete .ws-danger');
     await expect.poll(()=>records(page,'projects')).toEqual([]);
+    await require('./helpers').showProjects(page);
     await choice.click();
     await snap('02-cloud-only');
     expect(drive.calls.filter(c=>c.kind==='doc-rev'&&c.media)).toHaveLength(0);
@@ -912,6 +921,7 @@ for (const mobile of [false,true]) test('C5.1: original project on a fresh '+(mo
     await page.click('#confirmNewDoc');
     await expect(status(page)).toHaveText('Сохранено в облаке',{timeout:15000});
     await home(page);
+    await require('./helpers').showProjects(page);
     await choice.click();
     await card(page,'Фестиваль').locator('.ws-more').click();
     await snap('04-template');
@@ -931,10 +941,12 @@ for (const mobile of [false,true]) test('C5.1: original project on a fresh '+(mo
     await page.press('.rename-project','Enter');
     await expect.poll(()=>[...drive.files.values()].filter(f=>f.appProperties?.kind==='project-meta').length).toBe(2);
     await a.page.click('#workspaceRefresh');
-    await select(a.page,'Афиши сезона').click();
-    await expect(a.page.locator('.ws-card')).toHaveCount(3);
+    await require('./helpers').showProjects(a.page);
     await expect(select(a.page,'Афиши сезона')).toHaveCount(1);
     await expect(select(a.page,'Афиши сезона').locator('img')).toBeVisible();
+    await select(a.page,'Афиши сезона').click();
+    await expect(a.page.locator('.ws-card')).toHaveCount(3);
+    await require('./helpers').showProjects(page);
     await select(page,'Афиши сезона').click();
     await b.context.setOffline(true);
     await expect(page.locator('.ws-notice')).toBeVisible();
@@ -954,16 +966,18 @@ for (const mobile of [false,true]) test('C5.1: original project on a fresh '+(mo
     await home(page);
     expect((await records(page,'docs')).find(d=>d.title==='Только здесь').projectId).toBe(pid);
     expect(revisions(drive)).toHaveLength(3);
+    await require('./helpers').showProjects(page);
     await select(page,'Афиши сезона').click();
     await page.click('#projectDeleteBtn');
     await page.click('#workspaceDelete .ws-danger');
     await expect.poll(()=>records(page,'projects')).toEqual([]);
     await page.reload();
+    await require('./helpers').showProjects(page);
     await expect(page.locator('#createProjectBtn')).toBeVisible();
     await expect(page.locator('.ws-card')).toHaveCount(0);
     expect(await records(page,'docs')).toEqual([]);
     await snap('08-empty');
-    await page.click('#createProjectBtn');
+    await require('./helpers').createProject(page);
     await expect.poll(async()=>(await records(page,'projects')).length).toBe(1);
     expect((await records(page,'projects'))[0].id).not.toBe(pid);
   } finally {await b.close();await a.close();}
@@ -1067,6 +1081,7 @@ test('C5.1: lazy complex template via editor picker, assets and local-only dupli
     expect(copy.groups[0].id).not.toBe(doc.groups[0].id);
     expect((await records(page,'fonts')).some(f=>f.family==='C2 Demo')).toBe(true);
     await home(page);
+    await require('./helpers').showProjects(page);
     await page.locator('#projectChooser button').filter({hasText:name}).click();
     await page.click('[data-home-nav=export]');
     await expect(page.locator('#homeExportProject')).toHaveValue(projectId);
@@ -1405,6 +1420,7 @@ test('C51 batch • freeze selection, cancel export, offline rename, duplicate a
     await page.fill('#cardSearch','Джаз');
     await expect(selectBar(page)).toBeHidden();
     await page.fill('#cardSearch','');
+    await require('./helpers').showProjects(page);
     await page.locator('#projectChooser').getByText('Афиши студии',{exact:true}).first().click();
     await expect(tiles(page)).toHaveCount(4);
     const raw = drive.request;
@@ -1426,7 +1442,8 @@ test('C51 batch • freeze selection, cancel export, offline rename, duplicate a
     await expect(tiles(page)).toHaveCount(1);
     console.log('C51 search during export',Date.now()-search);
     await page.selectOption('#cardSort','title-asc');
-    await page.locator('#projectChooser').getByText('Все проекты',{exact:true}).click();
+    await require('./helpers').showProjects(page);
+    await page.locator('#workspaceAllDocuments').click();
     await card(page,'Афиша · пример').locator('.project-thumb').click();
     await expect(page.locator('#app')).toBeVisible();
     await addShape(page);
@@ -1442,6 +1459,7 @@ test('C51 batch • freeze selection, cancel export, offline rename, duplicate a
     await page.click('#homeEditorBtn');
     await expect(page.locator('#layers .layer')).toHaveCount(edited);
     await home(page);
+    await require('./helpers').showProjects(page);
     await page.locator('#projectChooser').getByText('Афиши студии',{exact:true}).click();
     await page.fill('#cardSearch','');
     await device.context.setOffline(true);

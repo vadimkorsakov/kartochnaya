@@ -13,6 +13,7 @@ export const slots = [
   { marker: '{{KARTOCHNAYA:ROBOTO_CSS}}', file: 'styles/roboto.css', opening: '<style id="roboto-style">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:DESIGN_SYSTEM_CSS}}', file: 'styles/design-system.css', opening: '<style id="design-system-style">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:MOBILE_EDITOR_CSS}}', file: 'styles/mobile-editor.css', opening: '<style id="mobile-editor-style">', closing: '</style>' },
+  { marker: '{{KARTOCHNAYA:HOME_CSS}}', file: 'styles/home.css', opening: '<style id="home-style">', closing: '</style>' },
   { marker: '{{KARTOCHNAYA:EDITOR_JS}}', file: 'editor.js', opening: '<script>', closing: '</script>' },
 ];
 
@@ -106,7 +107,7 @@ export async function compileHTML(directory = sourceRoot, options = {}) {
   // The pinned pre-M2.2.1 profiling snapshots predate the mobile editor CSS slot.
   // Normal builds always require every current slot; unexpected legacy markers still fail closed.
   const templateSlots = options.historicalProfile === true
-    ? slots.filter(slot => !['editor/mobile-rich-text/view.css', 'styles/roboto.css', 'styles/design-system.css', 'styles/mobile-editor.css'].includes(slot.file)) : slots;
+    ? slots.filter(slot => !['editor/mobile-rich-text/view.css', 'styles/roboto.css', 'styles/design-system.css', 'styles/mobile-editor.css', 'styles/home.css'].includes(slot.file)) : slots;
   for (const { marker, file, opening, closing } of templateSlots) {
     const token = Buffer.from(marker);
     const offset = template.indexOf(token);

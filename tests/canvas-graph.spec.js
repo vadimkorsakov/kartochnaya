@@ -59,7 +59,10 @@ for (const wizard of [false,true]) test(`card from template via ${wizard?'wizard
     await page.locator('[data-tab-picker-category="card"]').click();
     await page.locator('[data-tab-picker-create="card"]').click();
     await page.locator(`[data-tab-picker-from-template="${source.id}"]`).click();
-  }else await page.locator(`[data-docid="${source.id}"] [data-projectact="card"]`).click();
+  }else{
+    await page.locator(`[data-docid="${source.id}"] .home-more`).click();
+    await page.locator('#homeActions').getByRole('button',{name:'Создать карточку'}).click();
+  }
   let doc;await expect.poll(async()=>{doc=(await records(page,'docs')).find(d=>d.type==='card'&&!beforeIds.has(d.id));return doc?.id;}).toBeTruthy();
   graph(doc);graph(doc.slides[0]);await healthy(doc);disjoint(source,doc);
   expect(doc.elements).toEqual(doc.slides[0].elements);await unchanged(page,source);
@@ -122,7 +125,7 @@ test('legacy optional fields stay compatible on import and reload',async({page})
 
 for (const type of ['template','card']) test(`duplicate whole ${type} keeps graph and allocates distinct canvas IDs`,async({page})=>{
   const source=await seed(page,type), beforeIds=new Set((await records(page,'docs')).map(d=>d.id));
-  await page.locator(`[data-docid="${source.id}"] [data-projectact="duplicate"]`).click();
+  await page.locator(`[data-docid="${source.id}"] .home-more`).click(); await page.locator('#homeActions').getByRole('button',{name:'Дублировать'}).click();
   let doc;await expect.poll(async()=>{doc=(await records(page,'docs')).find(d=>!beforeIds.has(d.id));return doc?.id;}).toBeTruthy();
   graph(doc);await healthy(doc);disjoint(source,doc);await unchanged(page,source);
   if(type==='card'){doc.slides.forEach(graph);disjoint(doc.slides[0],doc.slides[1]);expect(doc.elements).toEqual(doc.slides[0].elements);}

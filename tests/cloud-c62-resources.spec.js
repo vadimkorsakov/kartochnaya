@@ -79,10 +79,12 @@ async function createDevice(browser, drive, {
 }
 
 async function createDefaultProject(page) {
+  await require('./helpers').showProjects(page);
   const beforeCount = await page.locator('#projectChooser button.project-choice').count();
-  await page.click('#createProjectBtn');
+  await require('./helpers').createProject(page);
+  await page.locator('#homeProjectsBack').click();
   await expect(page.locator('#projectChooser button.project-choice')).toHaveCount(beforeCount + 1, { timeout: 10_000 });
-  await page.locator('#projectChooser button.project-choice', { hasText: /^Проект \d+$/ }).click();
+  await page.locator('#projectChooser button.project-choice', { hasText: /^Проект \d+/ }).click();
 }
 
 async function renameActiveProject(page, name) {
@@ -284,6 +286,7 @@ test('C6.2 • desktop 2-device resource sync, folders, fonts, dedup, editor laz
     const beforeDev2SyncCalls = drive.calls.length;
     await dev2.connect({ auto: true, autoResources: false });
     await page2.click('#workspaceRefresh');
+    await require('./helpers').showProjects(page2);
     await page2.locator('#projectChooser button', { hasText: 'Коллекция Осень' }).click({ timeout: 15_000 });
     await page2.click('.project-tabs [data-filter="resource"]');
     await expect(card(page2, 'Афиша главная.png')).toBeVisible({ timeout: 15_000 });
@@ -446,6 +449,7 @@ test('C6.2 • desktop 2-device resource sync, folders, fonts, dedup, editor laz
     expect(blobsAfterDedup).toBe(blobsBeforeDedup);
 
     // Step 12-14: Delete first project "Коллекция Осень" -> second project's shared resource survives cleanly
+    await require('./helpers').showProjects(page1);
     await page1.locator('#projectChooser button', { hasText: 'Коллекция Осень' }).click();
     await page1.click('#workspaceRefresh');
     await page1.waitForTimeout(400);
@@ -456,6 +460,7 @@ test('C6.2 • desktop 2-device resource sync, folders, fonts, dedup, editor laz
     await page1.click('#workspaceDelete button:has-text("Удалить проект")');
     await expect(page1.locator('#projectChooser')).not.toContainText('Коллекция Осень', { timeout: 20_000 });
 
+    await require('./helpers').showProjects(page1);
     await page1.locator('#projectChooser button', { hasText: 'Второй каталог' }).click();
     await page1.click('.project-tabs [data-filter="resource"]');
     await expect(card(page1, 'Копия обложки.png')).toBeVisible();
@@ -510,6 +515,7 @@ test('C6.2 • mobile viewports 360px & 390px: zero horizontal overflow, resourc
     const pm = devMob360.page;
     await devMob360.connect({ auto: true, autoResources: false });
     await pm.click('#workspaceRefresh');
+    await require('./helpers').showProjects(pm);
     await pm.locator('#projectChooser button.project-choice', { hasText: 'Мобильный каталог' }).click({ timeout: 15_000 });
     await pm.click('.project-tabs [data-filter="resource"]');
     await expect(card(pm, 'Фото товара.png')).toBeVisible({ timeout: 15_000 });
@@ -637,6 +643,7 @@ test('C6.2.2 • mobile touch (isMobile+hasTouch 360/390): folder tap, decoded c
     await pm.click('.project-tabs [data-filter="all"]');
     await devMobile.connect({ auto: true, autoResources: false });
     await pm.click('#workspaceRefresh');
+    await require('./helpers').showProjects(pm);
     await pm.locator('#projectChooser button.project-choice', { hasText: 'Каталог Смартфон' }).tap({ timeout: 15_000 });
     await pm.click('.project-tabs [data-filter="resource"]');
     await expect(card(pm, 'Коллекция')).toBeVisible({ timeout: 15_000 });
@@ -714,6 +721,7 @@ test('C6.2.2 • mobile touch (isMobile+hasTouch 360/390): folder tap, decoded c
     // Reload mobile page -> manual order & folder navigation persist offline
     await pm.reload();
     await expect(pm.locator('#homeScreen')).toBeVisible();
+    await require('./helpers').showProjects(pm);
     await pm.locator('#projectChooser button.project-choice', { hasText: 'Каталог Смартфон' }).tap();
     await pm.click('.project-tabs [data-filter="resource"]');
     await card(pm, 'Коллекция').locator('.folder-name').tap();
@@ -854,6 +862,7 @@ test('C6.2.3 • mobile All Projects mode (isMobile+hasTouch): folder tap, conte
 
     // Mobile Profile 2: remove default local "Мой проект" so no local project exists -> "Все проекты" active
     const pm = devMobile.page;
+    await require('./helpers').showProjects(pm);
     await pm.locator('#projectChooser button.project-choice', { hasText: 'Мой проект' }).tap();
     await pm.locator('#projectDeleteBtn').tap();
     await expect(pm.locator('#workspaceDelete button', { hasText: 'Удалить проект' })).toBeEnabled({ timeout: 15_000 });
@@ -863,11 +872,12 @@ test('C6.2.3 • mobile All Projects mode (isMobile+hasTouch): folder tap, conte
     await devMobile.connect({ auto: true, autoResources: false });
     await pm.click('#workspaceRefresh');
     await expect(pm.locator('#projectChooser button.project-choice', { hasText: 'Туман' })).toBeVisible({ timeout: 15_000 });
-    await expect(pm.locator('#projectChooser button.project-choice.active')).toContainText('Все проекты');
+    await pm.click('#workspaceAllDocuments');
+    await expect(pm.locator('#activeProjectName')).toHaveText('Все документы');
 
     // Open Resources tab while "Все проекты" is selected
     await pm.locator('.project-tabs [data-filter="resource"]').tap();
-    await expect(pm.locator('#projectChooser button.project-choice.active')).toContainText('Все проекты');
+    await expect(pm.locator('#activeProjectName')).toHaveText('Все документы');
     await expect(card(pm, 'Логотипы')).toBeVisible({ timeout: 15_000 });
     await expect(card(pm, 'Шейпы')).toBeVisible();
     await expect(card(pm, 'Логотипы')).toContainText('3 шт.');
@@ -934,9 +944,10 @@ test('C6.2.3 • mobile All Projects mode (isMobile+hasTouch): folder tap, conte
     await expect(card(pm, 'Шейп-круг.png')).toBeVisible();
 
     // Repeat after explicitly selecting project "Туман"
+    await require('./helpers').showProjects(pm);
     await pm.locator('#projectChooser button.project-choice', { hasText: 'Туман' }).tap();
     await pm.locator('.project-tabs [data-filter="resource"]').tap();
-    await expect(pm.locator('#projectChooser button.project-choice.active')).toContainText('Туман');
+    await expect(pm.locator('#activeProjectName')).toHaveText('Туман');
     await pm.locator('#libraryViewControls [data-library-view="grid"]').tap();
     await card(pm, 'Логотипы').locator('.folder-name').tap();
     await expect(pm.locator('#resourceBreadcrumbs')).toContainText('Логотипы');
@@ -989,6 +1000,7 @@ test('C6.2.3 • desktop & multi-project All Projects safety: navigation, projec
 
     // Profile 2 (desktop): remove default local "Мой проект", connect Drive, stay in "Все проекты"
     const p2 = dev2.page;
+    await require('./helpers').showProjects(p2);
     await p2.locator('#projectChooser button.project-choice', { hasText: 'Мой проект' }).click();
     await p2.click('#projectDeleteBtn');
     await expect(p2.locator('#workspaceDelete button', { hasText: 'Удалить проект' })).toBeEnabled({ timeout: 15_000 });
@@ -999,10 +1011,10 @@ test('C6.2.3 • desktop & multi-project All Projects safety: navigation, projec
     await p2.click('#workspaceRefresh');
     await expect(p2.locator('#projectChooser button.project-choice', { hasText: 'Проект Альфа' })).toBeVisible({ timeout: 15_000 });
     await expect(p2.locator('#projectChooser button.project-choice', { hasText: 'Проект Бета' })).toBeVisible();
-    await expect(p2.locator('#projectChooser button.project-choice.active')).toContainText('Все проекты');
+    await expect(p2.locator('#workspaceAllDocuments')).toBeVisible();
 
     // Open Resources in "Все проекты" mode: resolve whichever cloud project is first (UUID-ordered)
-    const firstChipName = (await p2.locator('#projectChooser button.project-choice .project-choice-name').nth(1).innerText()).trim();
+    const firstChipName = (await p2.locator('#projectChooser button.project-choice .project-choice-name').first().innerText()).trim();
     const firstIsAlpha = firstChipName === 'Проект Альфа';
     expect(firstIsAlpha || firstChipName === 'Проект Бета').toBe(true);
     const firstProj = firstIsAlpha
@@ -1012,6 +1024,7 @@ test('C6.2.3 • desktop & multi-project All Projects safety: navigation, projec
       ? { name: 'Проект Бета', folder: 'Бета-папка', asset: 'beta.png' }
       : { name: 'Проект Альфа', folder: 'Альфа-папка', asset: 'alpha.png' };
 
+    await p2.click('#workspaceAllDocuments');
     await p2.click('.project-tabs [data-filter="resource"]');
     await expect(card(p2, firstProj.folder)).toBeVisible({ timeout: 15_000 });
     await card(p2, firstProj.folder).locator('.resource-folder-preview').click();
@@ -1034,6 +1047,7 @@ test('C6.2.3 • desktop & multi-project All Projects safety: navigation, projec
     await expect(card(p2, 'extra.png')).toHaveCount(0);
 
     // Switch explicitly to the other project -> folder resets to root & navigates cleanly, then switch back to the first project
+    await require('./helpers').showProjects(p2);
     await p2.locator('#projectChooser button.project-choice', { hasText: otherProj.name }).click();
     await p2.click('.project-tabs [data-filter="resource"]');
     await expect(p2.locator('#resourceBreadcrumbs')).not.toContainText(firstProj.folder);
@@ -1043,6 +1057,7 @@ test('C6.2.3 • desktop & multi-project All Projects safety: navigation, projec
     await expect(p2.locator('#resourceBreadcrumbs')).toContainText(otherProj.folder);
     await expect(card(p2, otherProj.asset)).toBeVisible();
 
+    await require('./helpers').showProjects(p2);
     await p2.locator('#projectChooser button.project-choice', { hasText: firstProj.name }).click();
     await p2.click('.project-tabs [data-filter="resource"]');
     await expect(p2.locator('#resourceBreadcrumbs')).not.toContainText(otherProj.folder);

@@ -499,7 +499,7 @@ test('C3.1: search projects, keep the exact destination and explain an empty loc
   await page.click('#cloudLibrary [data-backup-close]');
   await page.click('[data-home-nav=workspace]');
   for (let i=1;i<=5;i++) {
-    await page.click('#createProjectBtn');
+    await require('./helpers').createProject(page);
     await expect(page.locator('#activeProjectName')).toHaveText('Проект '+i);
   }
   // A new local project always starts with one template.
@@ -1371,7 +1371,8 @@ test('C4.1: consent, batch, mixed gallery, slow and corrupt package, responsive 
   } finally { await first.close(); }
   await mockSession(page,drive);
   await posters(page,'Студия',6,2);
-  await page.locator('#projectChooser button').first().click();
+  await require('./helpers').showProjects(page);
+  await page.click('#workspaceAllDocuments');
   await captureWorkspace(page,'01-local');
   await page.click('.ws-shortcut');
   await page.click('#workspaceManage');
@@ -1570,7 +1571,7 @@ test('C4.1: + Проект saves its first template and another device makes a n
   await connectWorkspace(page,drive);
   await page.check('#workspaceAuto');
   await workspace(page);
-  await page.click('#createProjectBtn');
+  await require('./helpers').createProject(page);
   const template = card(page,'Новый шаблон');
   await expect(template).toHaveAttribute('data-storage','both',{timeout:15000});
   expect(revisions(drive)).toHaveLength(1);
@@ -1678,6 +1679,7 @@ test('Acceptance: responsive density, covers, stacks, list, local and series exp
   await page.setViewportSize({width:1550,height:1140});
   await expect.poll(count).toBe(8);
   await columns.selectOption('4');
+  await require('./helpers').showProjects(page);
   await page.locator('#projectChooser button').filter({hasText:'Афиши'}).click();
   await expect(grid.locator('.ws-card')).toHaveCount(7);
   const target = card(page,'Волна');
@@ -1808,9 +1810,11 @@ test('Acceptance: mixed project controls, menus, mobile and project deletion',as
   await menuAction(page,other,'Удалить с устройства',true);
   await expect(other).toHaveAttribute('data-storage','cloud');
   await expect(other.locator('img.ready')).toHaveCount(2);
+  await require('./helpers').showProjects(page);
   expect(await page.locator('#projectChooser img').count()).toBe(6);
   expect((await page.locator('#projectChooser img').first().boundingBox()).width).toBeGreaterThanOrEqual(104);
   await captureWorkspace(page,'covers');
+  await page.locator('#projectChooser .project-choice.active').click();
   for(const [doc,suffix] of [[card(page,'Студия танца'),'local'],[other,'cloud'],[target,'both']]) {
     await doc.locator('.ws-more').click();
     await captureWorkspace(page,'menu-'+suffix);
@@ -1827,7 +1831,9 @@ test('Acceptance: mixed project controls, menus, mobile and project deletion',as
   await captureWorkspace(page,'confirm');
   await page.click('#workspaceDelete button:first-child');
   await page.setViewportSize({width:390,height:900});
+  await require('./helpers').showProjects(page);
   await expect.poll(()=>page.locator('#projectChooser .active').evaluate(e=>e.getBoundingClientRect().right)).toBeLessThan(391);
+  await page.locator('#projectChooser .project-choice.active').click();
   for(const width of [320,390]) {
     await page.setViewportSize({width,height:900});
     expect(await page.locator('#homeMain').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
@@ -1888,6 +1894,7 @@ test('Acceptance: interrupted project removal survives reload and explicit recon
   await expect(page.locator('.ws-refresh')).toBeEnabled();
   await retry.click();
   await expect(retry).toHaveCount(0);
+  await require('./helpers').showProjects(page);
   await expect(page.locator('#projectChooser')).not.toContainText('Архив');
   expect([...drive.files.values()].filter(f=>f.trashed).map(f=>f.appProperties.kind).sort())
     .toEqual(['doc-rev','doc-thumb','doc-thumb','doc-thumb','project-meta']);

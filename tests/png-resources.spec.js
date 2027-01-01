@@ -171,7 +171,7 @@ test('repeat click and opening another project during image preparation cannot m
   const g=await gate(page,'project');const [saved]=await seed(page,[doc('Original project',[layer({fillType:'image',imageSrc:url('project')})])]);await openLibraryDocument(page,saved.id);await g.requested();
   const before=await records(page,'projects'),owner=before.find(p=>p.id===saved.projectId),other=before.find(p=>p.id!==saved.projectId);
   const downloads=await start(page);await openDesktopExport(page); await page.locator('#exportBtn').click();await expect(page.locator('#toast')).toContainText('PNG уже подготавливается');
-  await page.locator('#documentTabsHome').click();await page.locator(`[data-switch-project="${other.id}"]`).click();
+  await page.locator('#documentTabsHome').click();await require('./helpers').showProjects(page);await page.locator(`[data-switch-project="${other.id}"]`).click();
   const otherDoc=(await records(page,'docs')).find(d=>d.projectId===other.id);await openLibraryDocument(page,otherDoc.id);g.release();
   expect(pixels(await finish(downloads))).toEqual([red,red]);await expect.poll(async()=>{const p=(await records(page,'projects')).find(p=>p.id===owner.id);return Object.values(p.exportCounters||{});}).toEqual([1]);
   expect((await records(page,'projects')).find(p=>p.id===other.id)).toEqual(other);expect(downloads).toHaveLength(1);

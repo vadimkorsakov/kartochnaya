@@ -95,8 +95,10 @@ async function createDevice(browser, drive, {
 }
 
 async function createNamedProject(page, name) {
+  await require('./helpers').showProjects(page);
   const beforeCount = await page.locator('#projectChooser button.project-choice').count();
-  await page.click('#createProjectBtn');
+  await require('./helpers').createProject(page);
+  await page.locator('#homeProjectsBack').click();
   await expect(page.locator('#projectChooser button.project-choice')).toHaveCount(beforeCount + 1, { timeout: 10_000 });
   const newChip = page.locator('#projectChooser button.project-choice', { hasText: /^Проект \d+/ }).last();
   await newChip.click();
@@ -526,6 +528,7 @@ test('C6.2.1 • quick reconnect, non-blocking sync & resilient removal queue (d
     expect(callsAfterLocalDel).toBe(callsDuringSyncBeforeLocalDel);
 
     // Switch to Облачный Поток & queue deletion of cloud card WHILE refresh is still running!
+    await require('./helpers').showProjects(page);
     await page.locator('#projectChooser button.project-choice', { hasText: 'Облачный Поток' }).click();
     await page.click('.project-tabs [data-filter="all"]');
     await expect(card(page, 'Облачная Карта 1')).toBeVisible();
@@ -661,11 +664,12 @@ for (const empty of [false, true]) test('C6.2.4 • delete '+(empty ? 'empty' : 
     }
     await route.fallback();
   });
+  await require('./helpers').showProjects(page);
   const local = page.locator('#projectChooser .project-choice', { hasText: 'Мой проект' });
   try {
     await expect(local).toHaveCount(1);
+    await local.click();
     if (empty) {
-      await local.click();
       page.once('dialog', dialog => dialog.accept());
       await page.click('.project-card .ws-more');
       await page.click('#workspaceMenu [data-projectact="delete"]');
@@ -673,6 +677,7 @@ for (const empty of [false, true]) test('C6.2.4 • delete '+(empty ? 'empty' : 
     }
     await dev.connect({ auto: false });
     await expect.poll(() => blocked).toBe(true);
+    await require('./helpers').showProjects(page);
     await local.click();
     await page.click('#projectDeleteBtn');
     const accept = page.locator('#workspaceDelete .ws-danger');
@@ -686,7 +691,9 @@ for (const empty of [false, true]) test('C6.2.4 • delete '+(empty ? 'empty' : 
     expect(requests.slice(before)).toEqual([]);
     gate.resolve();
     await expect(page.locator('#projectChooser .project-choice', { hasText: 'Drive 249' })).toHaveCount(1);
-    await openHome(page);
+    await page.reload();
+    await expect(page.locator('#homeScreen')).toBeVisible();
+    await require('./helpers').showProjects(page);
     await expect(local).toHaveCount(0);
     expect(await records(page, 'projects')).toEqual([]);
   } finally {
@@ -701,6 +708,7 @@ test('C6.2.4 • offline deletion clears local tabs, nested resources and curren
   const dev = await createDevice(browser, drive);
   const { page } = dev;
   try {
+    await require('./helpers').showProjects(page);
     await page.locator('#projectChooser .project-choice', { hasText: 'Мой проект' }).click();
     for (const title of ['Один', 'Два']) {
       await page.click('#createTemplateBtn');
@@ -731,6 +739,7 @@ test('C6.2.4 • offline deletion clears local tabs, nested resources and curren
     expect(await records(page, 'docs')).toEqual([]);
     expect(await records(page, 'projects')).toEqual([]);
     await page.reload();
+    await require('./helpers').showProjects(page);
     await expect(page.locator('#createProjectBtn')).toBeVisible();
     expect(await records(page, 'projects')).toEqual([]);
     expect(await records(page, 'docs')).toEqual([]);
@@ -745,6 +754,7 @@ test('C6.2.5 • folder cancellation and move to root without Drive', async ({ b
   const {page} = dev;
   try {
     await page.setViewportSize({width:360,height:800});
+    await require('./helpers').showProjects(page);
     await page.locator('#projectChooser .project-choice', {hasText:'Мой проект'}).click();
     await page.click('.project-tabs [data-filter="resource"]');
     page.once('dialog', d=>d.accept('Архив'));
@@ -783,6 +793,7 @@ test('C6.2.5-R2 P1-3 • interrupted batch delete releases unstarted ticket so r
       await page.click('#confirmNewDoc');
       await page.click('#documentTabsHome');
     }
+    await require('./helpers').showProjects(page);
     await page.locator('#projectChooser button.project-choice', { hasText: 'Пакет R2' }).click();
     await page.click('.project-tabs [data-filter="all"]');
     await expect(page.locator('.ws-card')).toHaveCount(3, { timeout: 10_000 });

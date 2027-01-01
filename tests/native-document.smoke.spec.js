@@ -19,7 +19,7 @@ test('native export to another project, reopen and compare actual PNG pixels', a
   expect(decoded.preview?.path).toBe('preview.png');
   expect(decoded.doc.elements.length).toBeGreaterThan(0);
   await page.locator('#documentTabsHome').click();
-  await page.locator('#createProjectBtn').click();
+  await require('./helpers').createProject(page);
   await expect(page.locator('#activeProjectName')).toHaveText('Проект 1');
   await transfer(page);
   const target = await page.locator('#homeExportProject').inputValue();

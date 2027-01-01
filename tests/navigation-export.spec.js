@@ -107,12 +107,13 @@ test('home uses the chosen project and document for file exchange without switch
   await openHome(page);
   await makeSeries(page);
   await page.locator('#documentTabsHome').click();
-  await page.locator('#createProjectBtn').click();
+  await require('./helpers').createProject(page);
   await expect(page.locator('#activeProjectName')).toHaveText('Проект 1');
   await createDocument(page, 'Второй проект');
   await page.locator('#documentTabsHome').click();
-  await expect(page.locator('.home-nav-item span')).toHaveText(['Проекты', 'Мои шрифты', 'Экспорт', 'Резервные копии', 'Настройки']);
-  await expect(page.locator('#homeWorkspacePane .home-shortcuts button')).toHaveText('+ Проект');
+  await expect(page.locator('.home-nav-item span:not(.ds-symbol)')).toHaveText(['Проекты', 'Шрифты', 'Экспорт', 'Бэкапы', 'Настройки']);
+  await require('./helpers').showProjects(page);
+  await expect(page.locator('#createProjectBtn')).toHaveAccessibleName(/Проект/);
   await section(page, 'export').click();
   await expect(section(page, 'export')).toHaveAttribute('aria-current', 'page');
   const projects = await records(page, 'projects');

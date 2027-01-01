@@ -1,0 +1,804 @@
+/* Home. Keep workspace navigation and document tabs independent. */
+#homeScreen {
+  --home-edge: clamp(20px, 2.5vw, 44px);
+  --home-gap: 16px;
+  --home-foot: 0px;
+  --home-control: 40px;
+  background: var(--d4-ground);
+}
+#homeScreen .home-topbar {
+  height: calc(var(--d4-home-top-h) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+  gap: 8px;
+}
+#homeScreen .home-brand { gap: 9px; font-size: 13px; margin-right: auto; }
+#homeScreen .brand-mark { width: 28px; height: 28px; }
+#homeScreen .home-editor-btn {
+  height: var(--home-control);
+  padding: 0 12px;
+  border-radius: var(--d4-r-md);
+  font-size: 13px;
+}
+#homeTabs { display: none; }
+#homeScreen .home-layout { grid-template-columns: 202px minmax(0,1fr); }
+#homeScreen .home-sidebar { padding: 20px 12px 16px; }
+#homeScreen .home-nav { gap: 4px; }
+#homeScreen .home-nav-item {
+  height: 42px;
+  min-width: 0;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--d4-r-md);
+  font-size: 14px;
+  font-weight: 600;
+}
+#homeScreen .home-sidebar-bottom {
+  padding: 12px 10px 0;
+  color: var(--d4-ink-2);
+  font-weight: 500;
+}
+#homeScreen .home-sidebar-bottom small { color: var(--d4-ink-2); }
+#homeScreen .home-main {
+  background: var(--d4-ground);
+  padding: var(--home-edge) var(--home-edge) 96px;
+  scrollbar-gutter: stable;
+}
+#homeScreen .home-pane { max-width: 1840px; }
+#homeScreen .home-pane-heading {
+  align-items: center;
+  margin: 0 0 var(--home-gap);
+  gap: 10px;
+}
+#homeScreen .home-pane-heading h1,
+#homeScreen #libraryDialog .project-hub-title-row h3 {
+  font-size: 24px;
+  font-weight: 750;
+  margin: 0;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+  color: var(--d4-ink);
+}
+#homeScreen .home-pane-heading .eyebrow { display: none; }
+#homeScreen .home-pane-heading p { color: var(--d4-ink-2); margin: 6px 0 0; }
+#homeScreen .home-shortcuts { gap: 8px; width: auto; }
+#homeScreen .home-shortcuts .btn {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+  min-height: var(--home-control);
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: var(--d4-r-md);
+}
+#homeScreen .home-shortcuts .btn-outline { background: var(--d4-surface); }
+#homeScreen .home-shortcuts .btn-outline:hover { background: var(--d4-surface-2); }
+#homeScreen .btn-primary:hover { filter: brightness(.95); }
+#homeScreen :is(input:not([type=checkbox],[type=radio]),select) {
+  min-width: 0;
+  max-width: 100%;
+  height: var(--home-control);
+  padding: 0 11px;
+  font-size: 14px;
+  color: var(--d4-ink);
+  background: var(--d4-surface);
+  border: 1px solid var(--d4-border);
+  border-radius: var(--d4-r-md);
+}
+#homeScreen input::placeholder { color: var(--d4-ink-2); }
+#homeScreen :is(input,select,button,summary):focus-visible {
+  outline: 2px solid var(--d4-accent);
+  outline-offset: -2px;
+}
+#homeScreen #libraryDialog[data-level=projects] > :not(.home-pane-heading,.project-hub-top,.ws-notice,dialog),
+#homeScreen #libraryDialog[data-level=contents] > .project-hub-top,
+#homeScreen #libraryDialog[data-level=contents] :is(.home-pane-heading h1,#createProjectBtn,#workspaceAllDocuments),
+#homeScreen #libraryDialog[data-level=contents] .home-pane-heading:not(:has(.home-shortcuts > :not([hidden],#createProjectBtn,#workspaceAllDocuments))),
+#homeScreen #libraryDialog.all-documents .project-hub-cover-actions,
+#homeScreen #libraryDialog [hidden] { display: none !important; }
+#homeScreen #libraryDialog .project-hub-top {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+#homeScreen #libraryDialog :is(.project-tools,.project-hub-controls) {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 var(--home-gap);
+  flex-wrap: nowrap;
+  align-items: center;
+}
+#homeScreen #libraryDialog #cardListControls { display: contents; }
+#homeScreen #libraryDialog :is(#projectSearch,#cardSearch) { flex: 1; width: 100%; }
+#homeScreen #libraryDialog :is(#projectSort,#cardSort,#storageFilter) {
+  width: 176px;
+  min-height: 0;
+  font-size: 13px;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+#homeScreen #libraryDialog .library-view-controls {
+  height: var(--home-control);
+  padding: 3px;
+  gap: 2px;
+  margin: 0;
+  border: none;
+  background: var(--d4-surface);
+  border-radius: var(--d4-r-md);
+}
+#homeScreen #libraryDialog .library-view-controls button {
+  height: 100%;
+  min-width: 36px;
+  color: var(--d4-ink-2);
+}
+#homeScreen #libraryDialog .library-view-controls button:is(.active,[aria-pressed=true]) {
+  color: var(--d4-accent-ink);
+  background: var(--d4-accent-soft);
+}
+#homeScreen #libraryDialog #projectChooser,
+#homeScreen #libraryDialog #projectGrid:not(.list-view) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(204px, 100%),1fr));
+  align-items: start;
+  gap: var(--home-gap);
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
+}
+#homeScreen #libraryDialog #projectChooser { grid-template-columns: repeat(auto-fill,minmax(min(220px,100%),1fr)); }
+#homeScreen #libraryDialog #projectChooser.list-view { grid-template-columns: minmax(0,1fr); gap: 8px; }
+#homeScreen #libraryDialog :is(.project-tile,.project-card) {
+  position: relative;
+  min-width: 0;
+  padding: 8px;
+  background: var(--d4-surface);
+  border: 1px solid transparent;
+  border-radius: var(--d4-r-lg);
+  box-shadow: var(--d4-shadow-sm);
+}
+#homeScreen #libraryDialog :is(.project-tile,.project-card):is(:hover,:focus-within) { border-color: var(--d4-accent); }
+#homeScreen #libraryDialog #projectChooser .project-choice {
+  width: 100%;
+  min-height: 0;
+  gap: 0;
+  padding: 0;
+  align-items: stretch;
+  text-align: left;
+  border-radius: var(--d4-r-md);
+}
+#homeScreen #libraryDialog #projectChooser .project-choice-cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.6;
+  align-items: center;
+  border: none;
+  border-radius: var(--d4-r-md);
+  background: var(--d4-surface-2);
+  color: var(--d4-ink-3);
+  box-shadow: none;
+}
+#homeScreen #projectChooser .project-choice-cover .ds-symbol { font-size: 36px; }
+#homeScreen #projectChooser .project-choice-cover img { object-fit: cover; }
+#homeScreen #libraryDialog #projectChooser .project-choice-name {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  margin: 10px 40px 2px 6px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--d4-ink);
+}
+#homeScreen #projectChooser .project-choice small { margin: 0 6px 4px; color: var(--d4-ink-2); font-size: 12px; }
+#homeScreen #projectChooser .project-choice.active .project-choice-name { color: var(--d4-accent-ink); }
+#homeScreen #projectChooser.list-view .project-choice {
+  display: grid;
+  grid-template-columns: 84px minmax(0,1fr);
+  column-gap: 10px;
+}
+#homeScreen #projectChooser.list-view .project-choice-cover { grid-row: span 2; }
+#homeScreen #projectChooser.list-view .project-choice-name { margin-top: 0; }
+#homeScreen #libraryDialog :is(.home-more,#homeProjectsBack,.project-icon-action) {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--d4-r-sm);
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  flex: none;
+  background: transparent;
+  color: var(--d4-ink-2);
+}
+#homeScreen #libraryDialog .project-icon-danger { color: var(--d4-danger); }
+#homeScreen #libraryDialog :is(.home-more,#homeProjectsBack,.project-icon-action):hover { background: var(--d4-hover); }
+#homeScreen #libraryDialog .home-more { position: absolute; right: 6px; bottom: 6px; }
+#homeScreen #libraryDialog .project-hub-heading { margin: 0 0 var(--home-gap); }
+#homeScreen #libraryDialog .project-hub-title { width: 100%; }
+#homeScreen #libraryDialog .project-hub-title-row { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; }
+#homeScreen #libraryDialog .project-hub-title-row :is(h3,.rename-project) { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+#homeScreen #libraryDialog .project-hub-cover-actions { gap: 2px; }
+#homeScreen #libraryDialog .project-tabs {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  border: none;
+  margin: 0 0 var(--home-gap);
+  padding: 3px;
+  gap: 3px;
+  border-radius: var(--d4-r-md);
+  background: var(--d4-surface-3);
+}
+#homeScreen #libraryDialog .project-tabs .tab {
+  min-height: 36px;
+  border: 0;
+  padding: 0 18px;
+  border-radius: var(--d4-r-sm);
+  color: var(--d4-ink-2);
+  font-weight: 600;
+  font-size: 14px;
+}
+#homeScreen #libraryDialog .project-tabs .tab.active {
+  background: var(--d4-surface);
+  color: var(--d4-accent-ink);
+  box-shadow: var(--d4-shadow-sm);
+}
+#homeScreen #libraryDialog .project-tabs .tab:hover { color: var(--d4-accent-ink); }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .project-thumb {
+  border-radius: var(--d4-r-md);
+  background: var(--d4-surface-2);
+  aspect-ratio: 1.25;
+  margin: 0 0 10px;
+  padding: 8px;
+}
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .ws-card .project-thumb { padding: 0; }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .project-title { margin: 0 4px 4px; font-size: 14px; }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) :is(.ws-card,[data-docid]) .project-title { margin-right: 38px; }
+#homeScreen #libraryDialog #projectGrid .project-meta { color: var(--d4-ink-2); margin: 0 4px 4px; font-size: 12px; }
+#homeScreen #libraryDialog #projectGrid.list-view { gap: 8px; }
+#homeScreen #libraryDialog #projectGrid.list-view [data-docid]:not(.ws-card) { grid-template-columns: 88px minmax(0,1fr) 40px; }
+#homeScreen #libraryDialog #projectGrid.list-view [data-docid]:not(.ws-card) .project-thumb { width: 88px; height: 72px; }
+#homeScreen #libraryDialog #projectGrid.list-view .home-more { position: static; grid-row: 1/3; grid-column: 3; }
+#homeScreen #libraryDialog[data-section=card] #projectGrid .project-thumb { background: var(--d4-accent-soft); }
+#homeScreen #libraryDialog .empty-state {
+  color: var(--d4-ink-2);
+  background: transparent;
+  border: 0;
+  margin: 0;
+  padding: 36px 0;
+  text-align: left;
+}
+#homeScreen :is(.home-fab-wrap,.home-resource-fabs) {
+  bottom: calc(var(--home-foot) + 18px);
+  right: max(18px, env(safe-area-inset-right));
+}
+#homeScreen #libraryDialog .home-create-canvas {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  border: none;
+  border-radius: var(--d4-r-md);
+  color: var(--d4-accent-fg);
+  background: var(--d4-accent);
+  box-shadow: var(--d4-shadow-pop);
+}
+#homeScreen #libraryDialog .home-create-folder { color: var(--d4-ink); background: var(--d4-surface); }
+#homeScreen #libraryDialog .home-create-canvas svg { width: 22px; height: 22px; }
+#homeScreen #libraryDialog .home-create-canvas:hover { filter: brightness(.95); }
+#homeScreen #homeActions,
+#homeScreen #newProjectDialog {
+  background: var(--d4-surface);
+  color: var(--d4-ink);
+  border: 1px solid var(--d4-border);
+  border-radius: var(--d4-r-lg);
+  box-shadow: var(--d4-shadow-pop);
+  padding: 12px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+}
+#homeScreen #homeActions { position: fixed; margin: 0; width: min(272px,calc(100vw - 16px)); padding: 6px; }
+#homeScreen #homeActions::backdrop { background: transparent; }
+#homeScreen #newProjectDialog::backdrop { background: var(--d4-scrim); }
+#homeScreen #newProjectDialog form { display: grid; gap: 16px; padding: 6px; }
+#homeScreen #newProjectDialog h2 { margin: 0; font-size: 20px; }
+#homeScreen #newProjectDialog label { display: grid; gap: 6px; }
+#homeScreen #newProjectDialog .home-shortcuts { justify-content: flex-end; }
+#homeActionsTitle { display: block; padding: 8px; overflow-wrap: anywhere; }
+#homeActionsList button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: none;
+  border-radius: var(--d4-r-sm);
+  background: transparent;
+  color: var(--d4-ink);
+  min-height: 40px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+}
+#homeActionsList button:hover { background: var(--d4-hover); }
+#homeActionsList .danger { color: var(--d4-danger); }
+
+#homeScreen #projectChooser .ws-project-badge { top: 12px; right: 12px; }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .project-thumb { width: 100%; }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .ws-more { right: 6px; }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .ws-card .project-title { min-height: 2.6em; }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .ws-card .project-meta { flex-wrap: wrap; }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .ws-card .project-meta .ws-project { margin-left: 0; }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .project-title:has(textarea) { margin-right: 0; }
+#homeScreen #libraryDialog .project-card:has(.project-title-edit) .home-more { visibility: hidden; }
+
+@media (max-width:760px), (max-width:910px) and (min-height:960px), (max-width:910px) and (pointer:coarse) and (max-height:460px) and (orientation:landscape) {
+  #documentTabs.is-home-view { display: none; }
+  #homeScreen {
+    --home-edge: 12px;
+    --home-gap: 12px;
+    --home-foot: calc(var(--d4-home-nav-h) + env(safe-area-inset-bottom));
+    --home-control: 42px;
+    top: 0;
+  }
+  #homeScreen .home-topbar { gap: 5px; }
+  #homeScreen .home-brand { font-size: 12px; gap: 7px; }
+  #homeScreen .home-editor-btn { height: 38px; padding: 0 10px; font-size: 12px; }
+  #homeTabs {
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--d4-r-md);
+    padding: 0;
+    width: 38px;
+    height: 38px;
+    background: transparent;
+    color: var(--d4-ink);
+  }
+  #homeScreen .home-layout { flex-direction: column-reverse; }
+  #homeScreen .home-main {
+    flex: 1;
+    padding: 12px max(12px,env(safe-area-inset-right)) 82px max(12px,env(safe-area-inset-left));
+    scrollbar-gutter: auto;
+  }
+  #homeScreen .home-sidebar {
+    flex: none;
+    padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+    border: none;
+    box-shadow: 0 -1px var(--d4-border);
+  }
+  #homeScreen .home-nav { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 2px; }
+  #homeScreen .home-nav-item {
+    height: calc(var(--d4-home-nav-h) - 8px);
+    padding: 0;
+    gap: 4px;
+    font-size: clamp(10px, 2.9vw, 12px);
+    font-weight: 600;
+    line-height: 1.15;
+  }
+  #homeScreen .home-pane-heading h1,
+  #homeScreen #libraryDialog .project-hub-title-row h3 { font-size: 20px; }
+  #homeScreen #libraryDialog .project-hub-title-row { gap: 4px; }
+  #homeScreen #libraryDialog .project-hub-cover-actions { gap: 0; }
+  #homeScreen #libraryDialog .project-hub-cover-actions button { width: 36px; height: 42px; }
+  #homeScreen #libraryDialog .project-tabs {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: stretch;
+  }
+  #homeScreen #libraryDialog .project-tabs .tab { flex: 1; min-height: 40px; padding: 0 4px; font-size: 13px; }
+  #homeScreen #libraryDialog :is(.project-tools,.project-hub-controls) {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 8px;
+  }
+  #homeScreen #libraryDialog :is(#projectSearch,#cardSearch) { grid-column: 1/-1; grid-row: 1; }
+  #homeScreen #libraryDialog :is(#projectSort,#cardSort,#storageFilter) { width: 100%; grid-column: 1; }
+  #homeScreen #libraryDialog .library-view-controls { grid-column: 2; grid-row: 2; }
+  #homeScreen #libraryDialog #storageFilter:not([hidden]) { grid-column: 1/-1; }
+  #homeScreen #libraryDialog #projectChooser:not(.list-view),
+  #homeScreen #libraryDialog #projectGrid:not(.list-view) {
+    grid-template-columns: repeat(var(--ws-columns,2),minmax(0,1fr));
+    gap: 10px;
+  }
+  #homeScreen #libraryDialog :is(.project-card,.project-tile) { padding: 6px; border-radius: 12px; }
+  #homeScreen #libraryDialog #projectChooser .project-choice-cover { aspect-ratio: 1.34; }
+  #homeScreen #libraryDialog #projectChooser .project-choice-name { font-size: 13px; margin: 8px 34px 3px 4px; }
+  #homeScreen #libraryDialog #projectGrid:not(.list-view) .project-title { font-size: 13px; }
+  #homeScreen #libraryDialog #projectGrid:not(.list-view) .project-thumb { aspect-ratio: 1.1; }
+  #homeScreen #libraryDialog #projectGrid .project-meta { font-size: 11px; }
+  #homeScreen #libraryDialog .home-more { width: 36px; height: 40px; right: 2px; bottom: 6px; }
+  #homeScreen #libraryDialog #projectGrid.list-view [data-docid]:not(.ws-card) { grid-template-columns: 72px minmax(0,1fr) 36px; gap: 4px 8px; }
+  #homeScreen #libraryDialog #projectGrid.list-view [data-docid]:not(.ws-card) .project-thumb { width: 72px; height: 68px; }
+  #homeScreen #libraryDialog #projectGrid.list-view .project-meta { margin: 0; }
+  #homeScreen #libraryDialog #projectGrid.list-view .project-title { margin: 0; }
+  #homeScreen #libraryDialog .home-shortcuts .btn { padding: 0 10px; min-width: 40px; }
+  #homeScreen #libraryDialog .home-pane-heading { flex-wrap: wrap; }
+  #homeScreen #libraryDialog .home-shortcuts { flex-wrap: wrap; }
+  #homeScreen #libraryDialog #workspaceAllDocuments span:last-child { display: none; }
+  #homeScreen #libraryDialog .home-pane-heading .home-shortcuts .ws-refresh { flex: none; }
+  #homeScreen :is(.home-fab-wrap,.home-resource-fabs) { bottom: calc(var(--home-foot) + 12px); right: max(14px, env(safe-area-inset-right)); }
+  #homeScreen input:not([type=checkbox],[type=radio]), #homeScreen textarea { font-size: 16px; }
+  #homeScreen #libraryDialog #cardSearch { font-size: 16px; }
+  #homeActionsList button { min-height: 44px; }
+  #homeScreen:has(input:focus,textarea:focus) :is(.home-fab-wrap,.home-resource-fabs) { visibility: hidden; }
+  #homeScreen .home-topbar:has(.ws-indicator:not([hidden])) .home-brand strong { display: none; }
+}
+@media (max-width:359px) {
+  #homeScreen .home-brand { font-size: 11px; }
+  #homeScreen .home-editor-btn { padding: 0 7px; }
+  #homeScreen #libraryDialog .project-tabs .tab { font-size: 12px; }
+  #homeScreen #libraryDialog .project-hub-title-row h3 { font-size: 18px; }
+}
+
+.unified #homeScreen #libraryDialog #projectGrid:not(.list-view) {
+  grid-template-columns: repeat(var(--ws-columns,4),minmax(0,1fr));
+}
+#homeScreen #libraryDialog #projectGrid:not(.list-view) [data-docid]:not(.ws-card) .project-meta { padding-right: 32px; }
+
+
+#homeScreen #projectChooser .project-choice-cover canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+#homeScreen #libraryDialog #projectGrid .resource-folder-preview { width: 100%; }
+#homeScreen #libraryDialog #projectGrid .resource-card-footer,
+#homeScreen #libraryDialog #projectGrid .resource-folder-footer { min-width: 0; }
+#homeScreen #libraryDialog #projectGrid .resource-card-footer .resource-move { min-width: 0; }
+#homeScreen #libraryDialog #projectGrid .resource-card-footer { padding-right: 38px; }
+#homeScreen #libraryDialog #projectGrid .resource-folder-footer { padding-right: 36px; }
+#homeScreen #libraryDialog #projectGrid.list-view .resource-folder-footer,
+#homeScreen #libraryDialog #projectGrid.list-view .resource-card-footer { padding-right: 0; }
+#homeScreen #libraryDialog .resource-breadcrumbs {
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+#homeScreen #libraryDialog .resource-breadcrumbs button { max-width: 100%; min-height: 36px; }
+#homeScreen #libraryDialog :is(#homeMoveResource,#homeResourcePreview) {
+  background: var(--d4-surface);
+  color: var(--d4-ink);
+  padding: 16px;
+  border-radius: var(--d4-r-lg);
+  border: none;
+  width: min(420px,calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+}
+#homeScreen #libraryDialog #homeResourcePreview { width: min(850px,calc(100vw - 24px)); }
+#homeResourcePreview header { display: flex; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
+#homeResourcePreview img { width: 100%; max-height: 72dvh; object-fit: contain; margin-top: 12px; }
+#homeMoveResource form { display: grid; gap: 14px; }
+#homeMoveResource h2 { font-size: 20px; margin: 0; }
+#homeMoveResource .home-shortcuts { justify-content: flex-end; }
+#homeScreen #libraryDialog :is(#homeMoveResource,#homeResourcePreview)::backdrop { background: var(--d4-scrim); }
+
+#homeScreen #fontDialog { max-width: 1320px; }
+#homeScreen .font-tools {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 160px auto auto;
+  gap: 8px;
+}
+#homeScreen .font-tools button {
+  display: flex;
+  gap: 6px;
+  min-height: var(--home-control);
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  padding: 0 12px;
+}
+#homeScreen .font-tools .dragover { outline: 2px solid var(--d4-accent); outline-offset: 3px; }
+#homeScreen .font-management { margin: 12px 0; gap: 10px; }
+#homeScreen .font-management > details { width: 100%; }
+#homeScreen .font-management summary {
+  cursor: pointer;
+  padding: 8px 0;
+  color: var(--d4-accent-ink);
+  font-weight: 600;
+}
+#homeScreen .font-management p { color: var(--d4-ink-2); font-size: 13px; }
+#homeScreen .font-management p:empty { display: none; }
+#homeScreen .font-attach-fields { display: grid; grid-template-columns: 2fr 2fr 1fr 1fr auto; }
+#homeScreen .font-attach-fields label { min-width: 0; }
+#homeScreen .font-list {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,400px),1fr));
+  align-items: start;
+  gap: 8px;
+  margin-top: 12px;
+}
+#homeScreen #fontList .font-item {
+  display: block;
+  background: var(--d4-surface);
+  border-radius: var(--d4-r-md);
+  border: none;
+  padding: 0;
+  overflow-wrap: anywhere;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+#homeScreen #fontList .font-item summary {
+  position: relative;
+  padding: 12px 130px 12px 14px;
+  min-height: 68px;
+  font-weight: 650;
+}
+#homeScreen #fontList .font-item small { color: var(--d4-ink-2); font-weight: 500; margin: 4px 0 0; }
+#homeScreen #fontList .font-item summary .font-preview {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 20px;
+  font-weight: 400;
+  max-width: 116px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#homeScreen #fontList .font-item[open] { padding-bottom: 12px; }
+#homeScreen #fontList .font-item > :not(summary) { margin: 8px 14px; }
+#homeScreen #fontList .font-item .font-samples { display: grid; gap: 8px; }
+#homeScreen #fontList .font-samples > div { color: var(--d4-ink-2); font-size: 12px; }
+#homeScreen #fontList .font-samples .font-preview { display: block; color: var(--d4-ink); font-size: 18px; }
+
+#homeScreen :is(#homeDataPane,#homeSettingsPane,#homeExportPane) { max-width: 1100px; }
+#homeScreen .home-transfer-target { gap: 12px; max-width: none; margin-bottom: 16px; }
+#homeScreen .home-transfer-target label { font-size: 13px; font-weight: 600; }
+#homeScreen .home-transfer-grid {
+  max-width: none;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px;
+}
+#homeScreen .home-tool-card {
+  background: var(--d4-surface);
+  border: none;
+  padding: 16px;
+  border-radius: var(--d4-r-lg);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#homeScreen .home-tool-card :is(h2,legend) { font-size: 16px; }
+#homeScreen .home-tool-card p { color: var(--d4-ink-2); margin: 6px 0 12px; font-size: 13px; line-height: 1.5; }
+#homeScreen .home-tool-card .home-shortcuts { gap: 8px; }
+#homeScreen .home-tool-card .home-shortcuts .btn {
+  flex: 1 1 auto;
+  background: var(--d4-accent-soft);
+  color: var(--d4-accent-ink);
+  border: none;
+  white-space: normal;
+  padding: 8px 10px;
+}
+#homeScreen .home-tool-card .home-shortcuts .btn:disabled {
+  color: var(--d4-ink-2);
+  background: var(--d4-surface-2);
+  opacity: .76;
+}
+#homeScreen .home-tool-card .home-shortcuts .btn:not(:disabled):hover { background: var(--d4-active-bg); }
+#homeScreen #homeExportPane .home-tool-card:first-child { grid-column: 1/-1; }
+#homeScreen #homeExportPane .home-tool-card:first-child .home-shortcuts { max-width: 210px; }
+#homeScreen #homeSettingsContent { align-items: start; }
+#homeScreen #homeSettingsContent fieldset { margin: 0; min-width: 0; }
+#homeScreen #homeSettingsContent fieldset label { gap: 9px; min-height: 32px; }
+#homeScreen #homeSettingsContent fieldset small { color: var(--d4-ink-2); }
+#homeScreen #homeSettingsPane .ws-settings { margin: 0 0 12px; }
+#homeScreen #homeDataPane .home-pane-heading { align-items: flex-start; }
+#homeScreen #homeDataPane .home-pane-heading p { max-width: 540px; }
+#homeScreen #homeDataPane .home-data-grid { margin-top: 18px; gap: 10px; }
+#homeScreen #homeDataPane .home-data-card {
+  height: auto;
+  min-height: 90px;
+  border: none;
+  background: var(--d4-surface);
+  gap: 12px;
+  padding: 16px;
+}
+#homeScreen #homeDataPane .home-data-card:hover { background: var(--d4-surface-2); }
+#homeScreen #homeDataPane .home-data-icon { flex: none; background: var(--d4-accent-soft); }
+#homeScreen #homeDataPane .storage-copy { min-width: 0; }
+#homeScreen #homeDataPane .storage-copy :is(strong,span) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+#homeScreen #homeDataPane .storage-description { color: var(--d4-ink-2); font-size: 13px; }
+#homeScreen #homeDataPane .storage-status { font-size: 12px; }
+#homeScreen #homeDataPane #createBackups { min-height: 44px; font-size: 14px; }
+body:has(#homeScreen:not(.hidden)) :is(.backup-dialog,.ws-dialog,#workspaceMenu) :is(p,h2,h3,small,strong,span,label,button) {
+  overflow-wrap: anywhere;
+}
+body:has(#homeScreen:not(.hidden)) :is(.backup-dialog,.ws-dialog) :is(.backup-content,.backup-header,.backup-actions) { min-width: 0; }
+body:has(#homeScreen:not(.hidden)) :is(.backup-dialog,.ws-dialog) :is(.backup-actions,.backup-toolbar) button { white-space: normal; }
+body:has(#homeScreen:not(.hidden)) :is(.backup-dialog,.ws-dialog) .backup-content { overscroll-behavior: contain; }
+body:has(#homeScreen:not(.hidden)) :is(.backup-dialog,.ws-dialog) .backup-header h2 { min-width: 0; }
+body:has(#homeScreen:not(.hidden)) .backup-dialog .backup-selective-projects { max-height: min(38dvh,320px); }
+body:has(#homeScreen:not(.hidden)) #sizeDialog .dialog-header .eyebrow { display: none; }
+@media (max-width: 980px) {
+  #homeScreen .font-tools { grid-template-columns: minmax(0,1fr) auto; }
+  #homeScreen .font-attach-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #homeScreen .font-attach-fields button { grid-column: 1/-1; }
+  #homeScreen .home-transfer-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width:760px) {
+  .unified #homeScreen #libraryDialog #projectGrid:not(.list-view) { grid-template-columns: repeat(var(--ws-columns,2),minmax(0,1fr)); }
+  #homeScreen .font-tools { grid-template-columns: minmax(0,1fr) 114px; }
+  #homeScreen .font-tools select { font-size: 12px; padding: 0 6px; }
+  #homeScreen .font-tools button { padding: 0 6px; }
+  #homeScreen .font-attach-fields label:nth-child(-n+2) { grid-column: 1/-1; }
+  #homeScreen .font-list { grid-template-columns: minmax(0,1fr); }
+  #homeScreen .home-transfer-target { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  #homeScreen .home-transfer-target select { font-size: 13px; padding: 0 6px; }
+  #homeScreen .home-tool-card { padding: 12px; border-radius: var(--d4-r-md); }
+  #homeScreen .home-tool-card .home-shortcuts .btn { flex: 1 1 130px; min-width: 0; }
+  #homeScreen #homeExportPane .home-tool-card:first-child .home-shortcuts { max-width: none; }
+  #homeScreen #homeDataPane #createBackups { width: 100%; }
+  #homeScreen #homeDataPane .home-data-card { padding: 12px; gap: 10px; }
+  #homeScreen #homeDataPane .storage-description { font-size: 12px; }
+  #homeScreen #homeDataPane .home-pane-heading p { font-size: 13px; line-height: 1.4; }
+  #homeScreen #homeSettingsContent fieldset { padding-top: 8px; }
+  #homeScreen #libraryDialog #projectGrid .resource-card-footer { padding-right: 34px; }
+  #homeScreen #libraryDialog #projectGrid.list-view .resource-card-footer { padding-right: 0; }
+  #homeScreen #libraryDialog #projectGrid .resource-card-footer .resource-move { font-size: 12px; padding: 0 4px; }
+  #homeScreen #libraryDialog #projectGrid:not(.list-view) .resource-folder-footer { padding-right: 34px; }
+
+}
+
+#homeScreen #homeSettingsContent .ds-accent-choice { padding-inline: 8px; overflow-wrap: normal; gap: 6px; }
+#homeScreen #homeSettingsContent .ds-accent-choice .ds-symbol { position: static; transform: none; }
+#homeScreen #homeSettingsContent .ds-accent-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+#homeScreen #homeSettingsContent .ds-settings-row { min-width: 0; }
+#homeScreen #homeSettingsContent .ds-segment { max-width: 100%; }
+#homeScreen #homeSettingsContent .ds-segment button { min-width: 0; padding-inline: 10px; white-space: normal; }
+#homeScreen #homeSettingsContent fieldset { border-radius: var(--d4-r-lg); }
+#homeScreen #homeSettingsContent .ds-section-title { margin: 0; }
+#homeScreen #homeSettingsContent .home-tool-card { min-width: 0; }
+#homeScreen #libraryDialog #projectGrid.list-view .resource-folder-footer { padding-right: 0; }
+#homeScreen #libraryDialog #projectGrid.list-view .resource-folder-card { grid-template-columns: 84px minmax(0,1fr) 38px; }
+#homeScreen #libraryDialog #projectGrid.list-view .resource-folder-card .resource-folder-preview { width: 84px; }
+#homeScreen #libraryDialog #projectGrid.list-view .resource-folder-card .resource-folder-footer { grid-column: 2; }
+#homeScreen #libraryDialog #projectGrid.list-view .asset-card:not(.ws-card) { grid-template-columns: 84px minmax(0,1fr) 38px; }
+#homeScreen #libraryDialog #projectGrid.list-view .asset-card:not(.ws-card) .resource-card-footer { grid-column: 2; }
+#homeScreen #libraryDialog #projectGrid.list-view .asset-card:not(.ws-card) .project-thumb { width: 84px; }
+#homeScreen #libraryDialog #projectGrid.list-view .asset-card:not(.ws-card) .project-title { margin-right: 0; }
+#homeScreen #libraryDialog #projectGrid.list-view .resource-card-footer { min-width: 0; }
+#homeScreen #libraryDialog #projectGrid.list-view .resource-card-footer select { width: 100%; }
+#homeScreen #libraryDialog .project-grid .ws-card .project-title { overflow-wrap: anywhere; }
+#homeScreen #libraryDialog #projectGrid .ws-more { min-width: 36px; min-height: 36px; }
+#homeScreen #libraryDialog .project-hub-heading .project-icon-action { flex-shrink: 0; }
+#homeScreen #libraryDialog .project-choice-name { overflow-wrap: anywhere; }
+#homeScreen #homeExportPane .home-transfer-target select { text-overflow: ellipsis; }
+#homeScreen #homeExportPane .home-tool-card:first-child { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) auto; gap: 4px 16px; }
+#homeScreen #homeExportPane .home-tool-card:first-child p { margin: 0; }
+#homeScreen #homeExportPane .home-tool-card:first-child .home-shortcuts { grid-column: 2; grid-row: 1/3; }
+#homeScreen #homeExportPane .home-tool-card:first-child .home-shortcuts button { min-width: 160px; }
+#homeScreen #homeExportPane .home-tool-card:first-child h2 { grid-column: 1; }
+#homeScreen #libraryDialog .project-hub-heading .project-hub-title-row .rename-project { max-width: 100%; }
+#homeScreen #libraryDialog .project-grid .ws-card .ws-more { border-radius: var(--d4-r-sm); }
+#homeScreen #libraryDialog #projectGrid .ws-card .ws-series { background: var(--d4-surface); color: var(--d4-ink); }
+body:has(#homeScreen:not(.hidden)) #workspaceMenu { max-height: calc(100dvh - 16px); }
+body:has(#homeScreen:not(.hidden)) #workspaceMenu section { min-width: 0; }
+body:has(#homeScreen:not(.hidden)) #workspaceMenu button { min-height: 38px; }
+body:has(#homeScreen:not(.hidden)) #workspaceMenu strong { overflow-wrap: anywhere; }
+body:has(#homeScreen:not(.hidden)) #workspaceMenu p { overflow-wrap: anywhere; }
+@media (max-width:760px) {
+  #homeScreen #homeSettingsContent .ds-accent-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #homeScreen #homeExportPane .home-tool-card:first-child { display: block; }
+  #homeScreen #homeExportPane .home-tool-card:first-child p { margin: 6px 0 12px; }
+  #homeScreen #libraryDialog .home-shortcuts .btn { flex: 0 0 auto; }
+  #homeScreen #libraryDialog .home-shortcuts .ws-refresh { min-width: 36px; width: 36px; }
+  #homeScreen #libraryDialog .home-shortcuts .ws-quick-reconnect { max-width: 100%; white-space: normal; }
+  #homeScreen #libraryDialog .project-tabs .tab { min-width: 0; }
+  #homeScreen #libraryDialog #projectGrid.list-view .resource-folder-card { grid-template-columns: 72px minmax(0,1fr) 36px; }
+  #homeScreen #libraryDialog #projectGrid.list-view .resource-folder-card .resource-folder-preview { width: 72px; }
+  #homeScreen #libraryDialog #projectGrid.list-view .asset-card:not(.ws-card) { grid-template-columns: 72px minmax(0,1fr) 36px; }
+  #homeScreen #libraryDialog #projectGrid.list-view .asset-card:not(.ws-card) .project-thumb { width: 72px; }
+  #homeScreen #libraryDialog .project-tabs:has([data-filter=all]) .tab { padding: 0 3px; }
+  #homeScreen #libraryDialog .project-tabs:has([data-filter=all]) .tab[data-filter=all] { flex: 0 0 40px; }
+  #homeScreen #libraryDialog .project-tabs .ws-select-start { flex: 0 0 38px; }
+  #homeScreen #libraryDialog .project-tabs .ws-select-start span:not(.ds-symbol) { display: none; }
+  #homeScreen #libraryDialog .project-tabs .ws-select-start svg { width: 18px; height: 18px; }
+  #homeScreen #libraryDialog .home-pane-heading .home-shortcuts { gap: 5px; }
+  #homeScreen #libraryDialog #projectChooser .project-choice-name { margin-right: 34px; }
+  #homeScreen #libraryDialog .home-shortcuts #createProjectBtn { padding: 0 10px; }
+  #homeScreen #fontDialog #fontCatalogSearch { font-size: 16px; }
+  #homeScreen #fontDialog .font-tools #fontSource { padding: 0 6px; }
+  #homeScreen #fontDialog .font-tools #uploadFontBtn { min-width: 0; }
+  #homeScreen #homeDataPane .home-data-grid { margin-top: 12px; }
+  #homeScreen #homeDataPane .storage-copy strong { font-size: 15px; }
+  #homeScreen #homeDataPane .storage-copy { gap: 4px; }
+  #homeScreen #homeDataPane .home-data-icon { width: 38px; height: 38px; }
+  #homeScreen #homeDataPane .storage-arrow { width: 20px; }
+  #homeScreen #homeDataPane .home-data-card { gap: 8px; }
+  #homeScreen #homeDataPane .home-data-card .storage-description { overflow: visible; }
+}
+
+#homeScreen #libraryDialog .project-hub-controls :is(#cardSearch,#storageFilter,#cardSort,#libraryViewControls) {
+  grid-area: auto;
+}
+#homeScreen #libraryDialog #docLibraryActions { position: fixed; }
+#homeScreen #libraryDialog .project-hub-controls #storageFilter { width: 144px; }
+#homeScreen #libraryDialog #cardListControls:has(#storageFilter[hidden]) #cardSort { grid-column: 1; }
+#homeScreen #libraryDialog #libraryViewControls #workspaceColumns { height: 34px; padding: 0 5px; width: 48px; }
+#homeScreen #libraryDialog #libraryViewControls { flex: none; }
+#homeScreen #libraryDialog .project-tabs .ws-select { min-height: 36px; border-radius: var(--d4-r-sm); }
+#homeScreen #libraryDialog #projectChooser .project-tile .ws-project-badge {
+  top: 12px;
+  right: 12px;
+}
+#homeScreen #libraryDialog .home-shortcuts :is(.ws-shortcut,.ws-refresh) { min-width: 40px; }
+#homeScreen #libraryDialog .home-pane-heading .home-shortcuts .ws-refresh { padding: 0; }
+#homeScreen #libraryDialog .home-pane-heading .home-shortcuts .ws-shortcut { max-width: 200px; }
+#homeScreen #libraryDialog .home-pane-heading .home-shortcuts .ws-shortcut span { overflow: hidden; text-overflow: ellipsis; }
+#homeScreen #libraryDialog .home-shortcuts .ws-quick-reconnect { max-width: 100%; }
+#homeScreen #libraryDialog .project-tabs .ws-select { padding: 0 10px; }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .ws-card .project-thumb { margin: 0 0 8px; }
+#homeScreen #libraryDialog #projectGrid .ws-card .project-title { min-width: 0; }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .ws-card .project-title { margin-right: 40px; }
+#homeScreen #libraryDialog #projectGrid:not(.list-view) .ws-card .ws-more { bottom: 24px; }
+#homeScreen #libraryDialog .ws-notice { margin-bottom: 12px; }
+#homeScreen #libraryDialog .ws-notice[hidden] { margin: 0; }
+#homeScreen #libraryDialog #projectGrid .ws-card .ws-layer { overflow: hidden; }
+#homeScreen #libraryDialog .project-hub-controls #cardSort { grid-column: 1; }
+@media (max-width: 1000px) {
+  .unified #homeScreen #libraryDialog .project-hub-controls {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+  }
+  .unified #homeScreen #libraryDialog .project-hub-controls #cardSearch { grid-column: 1/-1; grid-row: 1; }
+  .unified #homeScreen #libraryDialog .project-hub-controls #cardSort { grid-column: 1; grid-row: 2; width: 100%; }
+  .unified #homeScreen #libraryDialog .project-hub-controls #libraryViewControls { grid-column: 2; grid-row: 2; }
+  .unified #homeScreen #libraryDialog .project-hub-controls #storageFilter { grid-column: 1/-1; grid-row: 3; width: 100%; }
+}
+@media (max-width: 760px) {
+  #homeScreen #libraryDialog .project-hub-controls #cardSearch { grid-column: 1/-1; grid-row: 1; }
+  #homeScreen #libraryDialog .project-hub-controls #libraryViewControls { grid-column: 2; grid-row: 2; }
+  #homeScreen #libraryDialog .project-hub-controls #cardSort { grid-column: 1; grid-row: 2; }
+  #homeScreen #libraryDialog .project-tabs .ws-select { padding: 0 5px; font-size: 11px; }
+  #homeScreen #libraryDialog .project-tabs:has([data-filter=all]) .tab { font-size: 12px; }
+  #homeScreen #libraryDialog .project-tabs:has([data-filter=all]) { gap: 2px; }
+  #homeScreen #libraryDialog .project-tabs .ws-select { min-height: 40px; }
+  #homeScreen #libraryDialog[data-level=contents] .home-pane-heading { margin-bottom: 6px; }
+  #homeScreen #libraryDialog[data-level=contents] .home-pane-heading .home-shortcuts { justify-content: flex-end; width: 100%; }
+  #homeScreen #libraryDialog .home-shortcuts .ws-shortcut { padding: 0 8px; }
+  #homeScreen #libraryDialog .home-shortcuts .ws-refresh { padding: 0; }
+  #homeScreen #libraryDialog .home-shortcuts #workspaceAllDocuments { padding: 0 8px; }
+  #homeScreen #libraryDialog .home-shortcuts .ws-quick-reconnect { padding: 0 8px; }
+  #homeScreen #libraryDialog .home-shortcuts .ws-quick-reconnect span { font-size: 12px; }
+  #homeScreen #libraryDialog .home-shortcuts .ws-quick-reconnect svg { display: none; }
+  #homeScreen #libraryDialog .home-pane-heading h1 { font-size: 19px; }
+  #homeScreen #libraryDialog #projectGrid:not(.list-view) .ws-card .project-title { margin-right: 36px; }
+  #homeScreen #libraryDialog .home-shortcuts .ws-shortcut span { display: none; }
+  #homeScreen #libraryDialog .project-hub-title-row h3 { font-size: 18px; }
+  #homeScreen #libraryDialog .project-hub-title-row { gap: 4px; }
+  #homeScreen .home-topbar:has(.ws-indicator:not([hidden])) .home-brand strong { display: none; }
+  #homeScreen .home-topbar:has(.ws-indicator:not([hidden])) .home-editor-btn { padding-inline: 8px; }
+  #homeScreen #libraryDialog #projectGrid .ws-card .project-meta { min-width: 0; }
+}
+
+@media (max-width:760px) {
+  #homeScreen #libraryDialog #libraryViewControls #workspaceColumns { min-width: 46px; }
+  .unified #homeScreen #libraryDialog .project-hub-controls { grid-template-columns: minmax(0,1fr) max-content; }
+  #homeScreen #libraryDialog #libraryViewControls { width: auto; }
+  #homeScreen #libraryDialog .project-hub-controls #cardSort { min-width: 0; }
+  #homeScreen #libraryDialog #libraryViewControls button { min-width: 32px; }
+  #homeScreen #libraryDialog #libraryViewControls { justify-content: flex-end; }
+  #homeScreen #libraryDialog #libraryViewControls #workspaceColumns { padding: 0 4px; font-size: 13px; }
+  #homeScreen #libraryDialog .project-hub-controls #cardSort { padding: 0 6px; }
+  #homeScreen #libraryDialog .project-hub-controls #cardSort option { font-size: 13px; }
+  #homeScreen #libraryDialog #projectGrid .ws-card .project-thumb { width: 100%; }
+}
+#homeScreen #libraryDialog #projectGrid .project-meta time { display: block; }
+#homeScreen #homeSettingsContent .ds-settings-row { container-type: inline-size; }
+@container (max-width: 430px) {
+  #homeScreen #homeSettingsContent .ds-accent-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:360px) {
+  #homeScreen #homeSettingsContent .ds-segment:has([data-ui-fill-mode]) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #homeScreen #homeSettingsContent .ds-segment button { padding: 3px 4px; font-size: 11px; }
+  #homeScreen #fontDialog #fontCatalogSearch { font-size: 16px; }
+}
+@media (min-width: 1100px) {
+  #homeScreen #libraryDialog :is(.project-tools,.project-hub-controls) { justify-content: flex-end; }
+  #homeScreen #libraryDialog :is(#projectSearch,#cardSearch) { max-width: 440px; margin-right: auto; }
+}
+
+#homeScreen #libraryDialog #projectGrid .empty-state { grid-column: 1/-1; }
+body:has(#homeScreen:not(.hidden)) #zipBackupDialog .backup-status { max-height: min(25dvh, 152px); }
+body:has(#homeScreen:not(.hidden)) #zipBackupDialog .backup-content { min-height: 0; }

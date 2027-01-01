@@ -65,7 +65,7 @@ test('creating a card from the home library does not force navigation into the e
  await expect(page.locator('#homeScreen')).toBeVisible();
  await page.locator('.project-tabs .tab[data-filter="template"]').click();
  await expect(page.locator(`[data-docid="${template.id}"]`)).toBeVisible();
- await page.locator(`[data-docid="${template.id}"] [data-projectact="card"]`).click();
+ await page.locator(`[data-docid="${template.id}"] .home-more`).click(); await page.locator('#homeActions').getByRole('button',{name:'Создать карточку'}).click();
  await expect(page.locator('#homeScreen')).toBeVisible();
  await expect(page.locator(`[data-tab-id="${template.id}"]`)).toBeVisible();
  await expect(page.locator('#documentTabsScroll .document-tab')).toHaveCount(1);

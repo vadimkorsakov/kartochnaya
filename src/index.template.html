@@ -14,6 +14,7 @@
 <style id="roboto-style">{{KARTOCHNAYA:ROBOTO_CSS}}</style>
 <style id="design-system-style">{{KARTOCHNAYA:DESIGN_SYSTEM_CSS}}</style>
 <style id="mobile-editor-style">{{KARTOCHNAYA:MOBILE_EDITOR_CSS}}</style>
+<style id="home-style">{{KARTOCHNAYA:HOME_CSS}}</style>
 </head>
 <body>
 <nav id="documentTabs" class="document-tabs-bar" aria-label="Открытые макеты">
@@ -300,33 +301,67 @@
 </div><div id="artboardContextMenu" class="context-menu hidden" role="menu" aria-label="Действия с холстом"><button type="button" class="context-item" role="menuitem" data-artboard-action="duplicate"><span class="ds-symbol" aria-hidden="true">&#xe3bb;</span>Дублировать</button><button type="button" class="context-item" role="menuitem" data-artboard-action="earlier"><span class="ds-symbol" aria-hidden="true">&#xe5c4;</span>Переместить раньше</button><button type="button" class="context-item" role="menuitem" data-artboard-action="later"><span class="ds-symbol" aria-hidden="true">&#xe5c8;</span>Переместить позже</button><div class="menu-separator" role="separator"></div><button type="button" class="context-item context-item-danger" role="menuitem" data-artboard-action="delete"><span class="ds-symbol" aria-hidden="true">&#xe92e;</span>Удалить холст</button></div><div id="seriesExportDialog" class="series-export-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="seriesExportTitle"><section class="series-export-panel"><header class="series-export-head"><h2 id="seriesExportTitle">Экспорт серии в PNG</h2><button type="button" id="seriesExportClose" class="ds-icon-button" title="Закрыть" aria-label="Закрыть"><span class="ds-symbol" aria-hidden="true">&#xe5cd;</span></button></header><div class="series-export-body"><p class="series-export-hint">Каждый отмеченный холст получит отдельный PNG с последовательным номером.</p><div class="series-export-toolbar"><button type="button" id="seriesCheckAll">Выбрать все</button><button type="button" id="seriesCheckNone">Снять все</button><button type="button" class="btn btn-outline" id="seriesCheckActive">Только активный</button></div><div id="seriesExportList" class="series-export-list"></div></div><footer class="series-export-controls"><button type="button" id="seriesExportCancel" class="btn btn-outline">Отмена</button><button type="button" id="seriesExportConfirm" class="primary ds-button ds-button--primary"><span class="ds-symbol" aria-hidden="true">&#xe2c4;</span>Экспортировать выбранные</button></footer></section></div><div id="shade" class="shade hidden"></div>
 <section id="homeScreen" class="home-screen hidden" aria-label="Главная страница Карточной">
   <header class="home-topbar">
-    <button class="home-brand" type="button" id="homeBrandBtn" title="Главная страница"><span class="brand-mark">▣</span><strong>КАРТОЧНАЯ</strong></button>
-    <span class="home-top-project" id="homeProjectBadge">Рабочее пространство</span>
+    <button class="home-brand" type="button" id="homeBrandBtn" title="Главная страница"><span class="brand-mark"><span class="ds-symbol" aria-hidden="true">&#xe9b0;</span></span><strong>КАРТОЧНАЯ</strong></button>
     <span id="homePwaStatus"></span>
-    <button type="button" class="btn btn-primary home-editor-btn" id="homeEditorBtn">↗ <span>В редактор</span></button>
+    <button type="button" id="homeTabs" aria-label="Открытые документы" aria-controls="documentTabsMenu" aria-expanded="false"><span class="ds-symbol" aria-hidden="true">&#xe8f9;</span></button>
+    <button type="button" class="btn btn-primary home-editor-btn" id="homeEditorBtn"><span class="ds-symbol" aria-hidden="true">&#xe89e;</span> <span>В редактор</span></button>
   </header>
   <div class="home-layout">
     <aside class="home-sidebar" aria-label="Разделы главной">
-      <div class="home-nav-title">ПРОСТРАНСТВО</div>
       <nav class="home-nav">
-        <button type="button" class="home-nav-item active" data-home-nav="workspace"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg><span>Проекты</span></button>
-        <button type="button" class="home-nav-item" data-home-nav="fonts"><svg viewBox="0 0 24 24"><path d="M4 19 11 4l7 15M6 14h10M19 7h3"/></svg><span>Мои шрифты</span></button>
-        <button type="button" class="home-nav-item" data-home-nav="export"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Экспорт</span></button>
-        <button type="button" class="home-nav-item" data-home-nav="data"><svg viewBox="0 0 24 24"><path d="M5 4h10l4 4v12H5zM14 4v5h5M8 13h8M8 17h8"/></svg><span>Резервные копии</span></button>
-        <button type="button" class="home-nav-item" data-home-nav="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="#25252f"/><circle cx="15" cy="17" r="2" fill="#25252f"/></svg><span>Настройки</span></button>
+        <button type="button" class="home-nav-item active" data-home-nav="workspace"><span class="ds-symbol" aria-hidden="true">&#xe2c7;</span><span>Проекты</span></button>
+        <button type="button" class="home-nav-item" data-home-nav="fonts"><span class="ds-symbol" aria-hidden="true">&#xe262;</span><span>Шрифты</span></button>
+        <button type="button" class="home-nav-item" data-home-nav="export"><span class="ds-symbol" aria-hidden="true">&#xe6b8;</span><span>Экспорт</span></button>
+        <button type="button" class="home-nav-item" data-home-nav="data"><span class="ds-symbol" aria-hidden="true">&#xe2c3;</span><span>Бэкапы</span></button>
+        <button type="button" class="home-nav-item" data-home-nav="settings"><span class="ds-symbol" aria-hidden="true">&#xe8b8;</span><span>Настройки</span></button>
       </nav>
       <div class="home-sidebar-bottom"><span class="home-state-dot"></span> Локальное хранилище <small>Файлы и шрифты остаются на этом устройстве. Экспортируй резервные копии важных проектов.</small></div>
     </aside>
     <main class="home-main" id="homeMain">
       <section class="home-pane" id="homeWorkspacePane">
 <div class="project-hub" id="libraryDialog" aria-label="Проекты">
- <div class="home-pane-heading"><div><div class="eyebrow">ВАШЕ РАБОЧЕЕ ПРОСТРАНСТВО</div><h1>Проекты</h1><p>Создавай шаблоны, выпускай карточки и собирай ресурсы в одном месте.</p></div><div class="home-shortcuts"><button class="btn btn-primary" id="createProjectBtn" type="button" title="Создать новый проект">+ Проект</button></div></div>
- <div class="project-hub-top"><div class="project-chooser" id="projectChooser"></div></div>
- <div class="project-hub-heading"><div class="project-hub-title"><div class="eyebrow">ТЕКУЩИЙ ПРОЕКТ</div><div class="project-hub-title-row"><h3 id="activeProjectName">Мой проект</h3><div class="project-hub-cover-actions" role="group" aria-label="Управление текущим проектом"><button id="projectRenameBtn" class="project-icon-action" type="button" title="Переименовать проект" aria-label="Переименовать проект"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l11-11a2.1 2.1 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg></button><button id="projectCoverBtn" class="project-icon-action" type="button" title="Сменить обложку проекта" aria-label="Сменить обложку проекта"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4"/><circle cx="9" cy="9" r="1.6" fill="currentColor" stroke="none"/><path d="m3 17 6-5 4 4 3-3 5 4"/></svg></button><button id="projectDeleteBtn" class="project-icon-action project-icon-danger" type="button" title="Удалить текущий проект" aria-label="Удалить текущий проект"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5h18M9 3h6M5.5 6.5l1.1 14h10.8l1.1-14M10 10v7M14 10v7"/></svg></button></div></div></div></div>
+ <div class="home-pane-heading">
+  <h1>Проекты</h1>
+  <div class="home-shortcuts">
+   <button class="btn btn-primary" id="createProjectBtn" type="button" title="Создать новый проект"><span class="ds-symbol" aria-hidden="true">&#xe145;</span>Проект</button>
+  </div>
+ </div>
+ <div class="project-hub-top">
+  <div class="project-tools">
+   <input type="search" id="projectSearch" placeholder="Поиск проектов" aria-label="Поиск проектов">
+   <select id="projectSort" aria-label="Сортировка проектов">
+    <option value="order">По порядку</option><option value="recent">По изменению</option>
+    <option value="asc">Имя А–Я</option><option value="desc">Имя Я–А</option>
+   </select>
+   <div class="library-view-controls" role="group" aria-label="Вид проектов">
+    <button type="button" data-project-view="grid" aria-label="Сетка" title="Сетка" aria-pressed="true"><span class="ds-symbol" aria-hidden="true">&#xe9b0;</span></button>
+    <button type="button" data-project-view="list" aria-label="Список" title="Список" aria-pressed="false"><span class="ds-symbol" aria-hidden="true">&#xe8ef;</span></button>
+   </div>
+  </div>
+  <div class="project-chooser" id="projectChooser"></div>
+  <div class="empty-state" id="projectEmpty" hidden></div>
+ </div>
+ <div class="project-hub-heading"><div class="project-hub-title"><div class="project-hub-title-row"><button type="button" id="homeProjectsBack" title="Все проекты" aria-label="Все проекты"><span class="ds-symbol" aria-hidden="true">&#xe5c4;</span></button><h3 id="activeProjectName">Мой проект</h3><div class="project-hub-cover-actions" role="group" aria-label="Управление текущим проектом"><button id="projectRenameBtn" class="project-icon-action" type="button" title="Переименовать проект" aria-label="Переименовать проект"><span class="ds-symbol" aria-hidden="true">&#xe3c9;</span></button><button id="projectCoverBtn" class="project-icon-action" type="button" title="Сменить обложку проекта" aria-label="Сменить обложку проекта"><span class="ds-symbol" aria-hidden="true">&#xe3f4;</span></button><button id="projectDeleteBtn" class="project-icon-action project-icon-danger" type="button" title="Удалить текущий проект" aria-label="Удалить текущий проект"><span class="ds-symbol" aria-hidden="true">&#xe92e;</span></button></div></div></div></div>
  <div class="tabs project-tabs"><button class="tab active" data-filter="template">Шаблоны</button><button class="tab" data-filter="card">Карточки</button><button class="tab" data-filter="resource">Ресурсы</button></div>
- <div class="project-hub-controls"><div id="cardListControls" class="card-list-controls hidden"><input id="cardSearch" type="search" placeholder="Поиск карточек по названию"><select id="cardSort" title="Сортировка карточек"><option value="updated-desc">Изменены недавно</option><option value="updated-asc">Изменены давно</option><option value="created-desc">Созданы недавно</option><option value="created-asc">Созданы давно</option><option value="title-asc">По имени А–Я</option><option value="title-desc">По имени Я–А</option></select></div><div id="libraryViewControls" class="library-view-controls" role="group" aria-label="Вид документов"><button type="button" data-library-view="grid" class="active" title="Сетка" aria-label="Сетка" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button><button type="button" data-library-view="list" title="Список" aria-label="Список" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 6h2M3 12h2M3 18h2"/></svg></button></div></div>
+ <div class="project-hub-controls"><div id="cardListControls" class="card-list-controls hidden"><input id="cardSearch" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию"><select id="cardSort" title="Сортировка" aria-label="Сортировка"><option value="updated-desc">Изменены недавно</option><option value="updated-asc">Изменены давно</option><option value="created-desc">Созданы недавно</option><option value="created-asc">Созданы давно</option><option value="title-asc">По имени А–Я</option><option value="title-desc">По имени Я–А</option></select></div><div id="libraryViewControls" class="library-view-controls" role="group" aria-label="Вид документов"><button type="button" data-library-view="grid" class="active" title="Сетка" aria-label="Сетка" aria-pressed="true"><span class="ds-symbol" aria-hidden="true">&#xe9b0;</span></button><button type="button" data-library-view="list" title="Список" aria-label="Список" aria-pressed="false"><span class="ds-symbol" aria-hidden="true">&#xe8ef;</span></button></div></div>
  <div id="resourceControls" class="resource-controls hidden"><div class="resource-breadcrumbs" id="resourceBreadcrumbs" aria-label="Путь в ресурсах"></div></div>
  <div id="projectGrid" class="project-grid"></div>
+ <dialog id="homeActions" aria-labelledby="homeActionsTitle"><strong id="homeActionsTitle"></strong><div id="homeActionsList"></div></dialog>
+ <dialog id="homeResourcePreview" aria-labelledby="homePreviewTitle">
+  <header><strong id="homePreviewTitle"></strong><button type="button" aria-label="Закрыть" class="btn btn-outline"><span class="ds-symbol" aria-hidden="true">&#xe5cd;</span></button></header>
+  <img alt="">
+ </dialog>
+ <dialog id="homeMoveResource" aria-labelledby="homeMoveTitle">
+  <form><h2 id="homeMoveTitle">Переместить в папку</h2><select aria-label="Папка назначения"></select>
+  <div class="home-shortcuts"><button class="btn btn-outline" type="button">Отмена</button><button type="submit" class="btn btn-primary">Переместить</button></div></form>
+ </dialog>
+ <dialog id="newProjectDialog" aria-labelledby="newProjectTitle">
+  <form id="newProjectForm">
+   <h2 id="newProjectTitle">Новый проект</h2>
+   <label>Название<input id="newProjectTitleInput" maxlength="90" required autofocus></label>
+   <div class="home-shortcuts"><button class="btn btn-outline" type="button" id="newProjectCancel">Отмена</button><button class="btn btn-primary" type="submit">Создать</button></div>
+  </form>
+ </dialog>
  <div id="docLibraryActions" class="home-fab-wrap"><button type="button" id="createTemplateBtn" class="home-create-canvas" aria-label="Создать пустой шаблон" title="Создать пустой шаблон"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
  <div id="resourceFabActions" class="home-resource-fabs hidden" role="group" aria-label="Добавление ресурсов">
   <button type="button" id="resourceNewFolder" class="home-create-canvas home-create-folder" title="Создать папку" aria-label="Создать папку"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5A2 2 0 0 1 5 4.5h5l2 2H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v7M8.5 13.5h7"/></svg></button>
@@ -335,9 +370,17 @@
  </div>
       </section>
 <section class="home-pane hidden" id="fontDialog" aria-label="Мои шрифты">
-  <div class="home-pane-heading"><div><div class="eyebrow">ТИПОГРАФИКА</div><h1>Мои шрифты</h1><p>Загруженные семейства доступны во всех карточках на этом устройстве.</p></div></div>
-  <p class="muted">Импортируй папку с начертаниями (Regular, Medium, Bold) или отдельные файлы TTF, OTF, WOFF/WOFF2. Шрифты сохраняются на этом устройстве.</p>
-  <button id="uploadFontBtn" class="font-dropzone" type="button" title="Нажми для выбора файлов, перетащи сюда папку или Shift+клик для выбора папки"><span class="font-drop-plus">+</span><strong>Добавить</strong><small>Нажми для файлов · перетащи папку · Shift+клик для папки</small></button>
+  <div class="home-pane-heading"><h1>Мои шрифты</h1></div>
+  <div class="font-tools">
+   <input id="fontCatalogSearch" type="search" placeholder="Семейство или начертание" aria-label="Поиск по семейству или начертанию">
+   <select id="fontSource" aria-label="Источник шрифта">
+    <option value="all">Все шрифты</option><option value="files">Из файлов</option>
+    <option value="system">Системные</option><option value="builtin">Штатные</option>
+   </select>
+   <button id="uploadFontBtn" class="btn btn-primary" type="button" title="TTF, OTF, WOFF, WOFF2 · Shift+клик для папки"><span class="ds-symbol" aria-hidden="true">&#xe2c6;</span>Добавить шрифт</button>
+   <button id="uploadFontFolder" class="btn btn-outline" type="button"><span class="ds-symbol" aria-hidden="true">&#xe2c8;</span>Папка</button>
+  </div>
+  <p id="fontImportStatus" role="status" hidden></p>
   <div class="font-management">
    <button id="systemFontCatalog" type="button" class="btn btn-outline" hidden>Подключить системные шрифты</button>
    <p id="systemFontStatus" class="muted" role="status"></p>
@@ -351,7 +394,7 @@
      <button type="submit" class="btn btn-outline">Подключить</button>
     </form>
    </details>
-   <label>Поиск по семейству или начертанию<input id="fontCatalogSearch" type="search"></label>
+
   </div>
   <div id="fontList" class="font-list"></div>
 </section>
@@ -362,37 +405,42 @@
           <div><label for="homeExportDocument">Документ</label><select id="homeExportDocument"></select></div>
         </div>
         <div class="home-transfer-grid">
+          <section class="home-tool-card" aria-labelledby="homePngTitle">
+            <h2 id="homePngTitle">PNG</h2>
+            <p>Изображение в размере холста. Для серии можно выбрать отдельные холсты.</p>
+            <div class="home-shortcuts"><button type="button" class="btn btn-outline" id="homePngExportBtn" data-needs-document><span class="ds-symbol" aria-hidden="true">&#xe2c4;</span>Скачать PNG</button></div>
+          </section>
           <section class="home-tool-card" aria-labelledby="homeNativeTitle">
-            <h2 id="homeNativeTitle">Нативный исходник КАРТОЧНОЙ · .kartodoc</h2>
+            <h2 id="homeNativeTitle">Исходник · .kartodoc</h2>
             <p>Все холсты и встроенные ресурсы. Импорт создаёт копию в выбранном проекте.</p>
             <div class="home-shortcuts">
-              <button type="button" class="btn btn-outline" id="projectNativeImportBtn" data-needs-project>Импорт .kartodoc</button>
-              <button type="button" class="btn btn-outline" id="homeNativeExportBtn" title="Нативный исходник КАРТОЧНОЙ" data-needs-document>Скачать .kartodoc</button>
+              <button type="button" class="btn btn-outline" id="projectNativeImportBtn" data-needs-project><span class="ds-symbol" aria-hidden="true">&#xe2c6;</span>Импорт .kartodoc</button>
+              <button type="button" class="btn btn-outline" id="homeNativeExportBtn" title="Нативный исходник КАРТОЧНОЙ" data-needs-document><span class="ds-symbol" aria-hidden="true">&#xe2c4;</span>Скачать .kartodoc</button>
             </div>
           </section>
           <section class="home-tool-card" aria-labelledby="homeFigmaTitle">
             <h2 id="homeFigmaTitle">Figma / .kartofx</h2>
             <p>Импорт в проект, выбранный в диалоге. Экспорт выбранного документа по холстам.</p>
             <div class="home-shortcuts">
-              <button type="button" class="btn btn-outline" id="projectFigmaImportBtn">Импорт из Figma</button>
-              <button type="button" class="btn btn-outline" id="homeFigmaExportBtn" data-needs-document>Экспорт в Figma</button>
+              <button type="button" class="btn btn-outline" id="projectFigmaImportBtn"><span class="ds-symbol" aria-hidden="true">&#xe2c6;</span>Импорт из Figma</button>
+              <button type="button" class="btn btn-outline" id="homeFigmaExportBtn" data-needs-document><span class="ds-symbol" aria-hidden="true">&#xe2c4;</span>Экспорт в Figma</button>
             </div>
           </section>
           <section class="home-tool-card" aria-labelledby="homeJsonTitle">
             <h2 id="homeJsonTitle">JSON</h2>
             <p>Одиночный документ импортируется в выбранный проект. Экспорт документа включает все его холсты.</p>
             <div class="home-shortcuts">
-              <button type="button" class="btn btn-outline" id="projectJsonImportBtn">Импорт JSON</button>
-              <button type="button" class="btn btn-outline" id="homeJsonExportBtn" data-needs-document>Экспорт документа</button>
-              <button type="button" class="btn btn-outline" id="homeProjectJsonExportBtn" data-needs-project>Экспорт проекта</button>
+              <button type="button" class="btn btn-outline" id="projectJsonImportBtn"><span class="ds-symbol" aria-hidden="true">&#xe2c6;</span>Импорт JSON</button>
+              <button type="button" class="btn btn-outline" id="homeJsonExportBtn" data-needs-document><span class="ds-symbol" aria-hidden="true">&#xe2c4;</span>Экспорт документа</button>
+              <button type="button" class="btn btn-outline" id="homeProjectJsonExportBtn" data-needs-project><span class="ds-symbol" aria-hidden="true">&#xe2c4;</span>Экспорт проекта</button>
             </div>
           </section>
           <section class="home-tool-card" aria-labelledby="homeZipTitle">
             <h2 id="homeZipTitle">ZIP</h2>
             <p>Резервная копия проектов или всего рабочего пространства. Область копирования и способ восстановления выбираются в диалоге.</p>
             <div class="home-shortcuts">
-              <button type="button" class="btn btn-outline" id="homeZipImportBtn">Импорт ZIP</button>
-              <button type="button" class="btn btn-outline" id="homeZipExportBtn">Экспорт ZIP</button>
+              <button type="button" class="btn btn-outline" id="homeZipImportBtn"><span class="ds-symbol" aria-hidden="true">&#xe2c6;</span>Импорт ZIP</button>
+              <button type="button" class="btn btn-outline" id="homeZipExportBtn"><span class="ds-symbol" aria-hidden="true">&#xe2c4;</span>Экспорт ZIP</button>
             </div>
           </section>
         </div>

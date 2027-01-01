@@ -1,3 +1,4 @@
+import { libraryMenu, fontSamples } from '../../editor/home-library.mjs';
 import { icon, node, when } from './library-view.mjs';
 import { advice } from './library-feedback.mjs';
 import { buildUnifiedResourceView, compareManualOrder, computeManualReorderUpdates, wouldCreateFolderCycle } from './resource-metadata.mjs';
@@ -1642,7 +1643,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
         clearNonPermanentThumbFailures();
         void host.openResourceFolder(folder.id, projectId);
       };
-      card.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); detailsFolder(projectId, folder, moreBtn, card, { x: e.clientX, y: e.clientY }); };
+      libraryMenu(card, point => detailsFolder(projectId, folder, moreBtn, card, point));
       fragment.append(card);
     }
 
@@ -1732,7 +1733,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
 
       const reorderBar = buildReorderBar('resource', res.id, rIdx, resources.length);
       card.append(thumb, titleEl, meta, ...(reorderBar ? [reorderBar] : []), moreBtn);
-      card.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); detailsResource(projectId, res, moreBtn, card, { x: e.clientX, y: e.clientY }); };
+      libraryMenu(card, point => detailsResource(projectId, res, moreBtn, card, point));
       fragment.append(card);
     }
 
@@ -2021,6 +2022,8 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
     const listEl = $('#fontList');
     if (!listEl) return;
     const term = ($('#fontCatalogSearch')?.value || '').trim().toLocaleLowerCase();
+    const source = $('#fontSource');
+    if (!source.querySelector('[value=cloud]')) source.add(new Option('Из облака','cloud'));
     const byFamily = unifiedByFamily();
     const allFamilies = new Map();
     for (const fam of host.baseFontFamilies()) allFamilies.set(fam.toLowerCase(), fam);
@@ -2037,6 +2040,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
       const cloudItems = group.filter(g => g.cloud);
       const label = host.fontFamilyLabel(family);
       const isSystem = host.isSystemFont(family);
+      if (source.value !== 'all' && !(source.value === 'cloud' ? cloudItems.length : source.value === 'files' ? localItems.length : !group.length && source.value === (isSystem?'system':'builtin'))) continue;
       const variantsText = group.length
         ? group.map(g => weightLabel(g.weight, g.style)).join(', ')
         : host.baseFontVariants(family).map(([, n]) => n).join(', ');
@@ -2059,6 +2063,7 @@ export function createResourcesUI({ host, sync, manager, multi, editor, menu, bu
       const info = document.createElement('small');
       info.textContent = variantsText;
       details.append(info);
+      fontSamples(details,family,group.length ? localItems.map(g=>[g.weight+':'+g.style,weightLabel(g.weight,g.style)]) : host.baseFontVariants(family),!isSystem && (!group.length || localItems.length));
 
       if (group.length) {
         const actions = node('div', null, 'ws-font-actions');

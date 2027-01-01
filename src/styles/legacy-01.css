@@ -2666,7 +2666,7 @@ html,body{background:var(--d4-surface)!important;}
   #cloudLibrary #cloudQuery::placeholder{font-size:13px}
   #cloudLibrary .cl-info{padding:9px}
 }
-#libraryDialog.no-local-project>:not(.home-pane-heading){display:none!important}
+#libraryDialog.no-local-project>:not(.home-pane-heading,.project-hub-top,dialog){display:none!important}
 
 #cloudPanel>div:has(.cl-batch){max-width:660px;margin:2vh auto}
 #cloudLibrary .cl-batch{margin-top:24px;display:grid;gap:14px}
@@ -2706,7 +2706,7 @@ html,body{background:var(--d4-surface)!important;}
 /* Netlify workspace. Keep the same grid, project controls and resource view. */
 .unified #libraryDialog [hidden],.ws-settings [hidden],.unified #app #saveStatus,
 .unified:has(#homeScreen.hidden) #pwaToggle{display:none!important}
-.unified #libraryDialog.no-local-project>:not(.home-pane-heading):not(.hidden){display:revert!important}
+.unified #libraryDialog.no-local-project>:not(.home-pane-heading,dialog):not(.hidden){display:revert!important}
 .unified #libraryDialog .home-pane-heading{align-items:center;margin-bottom:18px;gap:8px}
 .unified #libraryDialog h1{margin:0}
 .unified #libraryDialog .home-shortcuts{width:auto;flex-wrap:nowrap;gap:7px}

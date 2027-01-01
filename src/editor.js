@@ -1,3 +1,4 @@
+import { namedProjects, fontSamples, installHomeLibrary, enterProject, showProjectList, initProjectList, projectListVisible, renderProjectList, projectTile, projectCommands, homeActions, homeIcon, libraryMenu, libraryOrder } from './editor/home-library.mjs';
 import { createDesktopPropertySurface, placePropertyWindow } from './editor/desktop-property-surface.mjs';
 import { penPathData } from './core/pen-path.mjs';
 import { lineStartFraction, lineLengthFraction, lineMarkerGeometry, lineMarkerOutlineWidth } from './core/marked-line-geometry.mjs';
@@ -472,7 +473,7 @@ function useProjectId(id){
  if(id&&!availableProjects().some(p=>p.id===id))return false;
  app.resumeAfterRestore=null;app.resourceFolderId=null;app.resourceFolderProjectId=null;app.currentProjectId=id||null;
  try{if(id)localStorage.setItem('kartochnaya_current_project',id);else localStorage.removeItem('kartochnaya_current_project')}catch(e){}
- renderDocumentTabs();const badge=$('#homeProjectBadge');if(badge)badge.textContent=currentProject()?.name||'Проекты';
+ renderDocumentTabs();
  return true;
 }
 
@@ -981,6 +982,7 @@ try{systemFonts.restore(JSON.parse(localStorage.getItem('karto_manual_fonts')||'
 const systemFontWarnings=new Set();
 let systemFontRepaint=0;
 function fontLibraryChanged(){
+ invalidateThumbnails();
  systemFonts.filesChanged();
  systemFontWarnings.clear();
  richTextEngine.invalidate();
@@ -2657,6 +2659,7 @@ function imageSettled(src){
   app.mobileRichText?.view?.schedulePreview();
   paint();
   if(isArtboardSeries())refreshSeriesResources(settled);
+  invalidateThumbnails();
   if(homeVisible())renderLibrary();
   if(!$('#tabPickerDialog').classList.contains('hidden'))renderTabPicker();
  });
@@ -7010,7 +7013,7 @@ const isFileDrop=event=>{
 function fileDropZone(target){
  const shape=target.closest?.('#shapeTray');if(shape)return ['shape',shape,'shape-file-hover'];
  const pop=target.closest?.('#assetsPopover');if(pop)return ['resource',pop,'asset-drop-active'];
- if(homeVisible()&&app.filter==='resource'&&target.closest?.('#homeWorkspacePane,#homeMain')){
+ if(homeVisible()&&!projectListVisible()&&app.filter==='resource'&&target.closest?.('#homeWorkspacePane,#homeMain')){
   return ['resource',$('#homeWorkspacePane')||$('#homeMain'),'asset-drop-active'];
  }
  const stage=target.closest?.('#stageScroller');if(stage)return ['canvas',stage,'drag-over'];
@@ -7391,7 +7394,7 @@ async function importProjectSet(payload,items,maxDocuments,zipSnapshot=null,chec
   if(sections)applyShapeCatalog(sections);
   if(diagnostics.warnings.length)console.warn('Диагностика импорта',diagnostics);
   if(app.currentProjectId===context.projectId&&app.doc===context.doc&&documentTabSession.activeId===context.tab&&homeVisible()===context.home&&plan.projects.length){
-   useProjectId(plan.projects[0].id);app.filter='template';
+   useProjectId(plan.projects[0].id);enterProject();app.filter='template';
    const first=plan.documents.find(doc=>doc.projectId===plan.projects[0].id);
    if(context.home||!first)showHome('workspace');else openDocumentTab(first);
   }
@@ -7427,7 +7430,7 @@ async function zipOriginal_importJSON(file,projectId){
   const fromHome=homeVisible();
   if(!await flushSave())throw Error('Сохранение не подтверждено. Не закрывай приложение');
   if(fromHome){
-   await dbOp('docs','readwrite',s=>s.put(clone(imp)));app.docs.push(clone(imp));if(projectId!==app.currentProjectId)useProjectId(projectId);app.filter=imp.type;
+   await dbOp('docs','readwrite',s=>s.put(clone(imp)));app.docs.push(clone(imp));if(projectId!==app.currentProjectId)useProjectId(projectId);enterProject();app.filter=imp.type;
    closeDialogs();showHome('workspace');
   }else{openDocumentTab(imp);closeDialogs()}
   toast(invalidMarkers||invalidTypography||fontDiagnostics.warnings.length?'Документ импортирован · часть настроек текста или шрифтов пропущена':'Документ импортирован');
@@ -7496,12 +7499,12 @@ function showHome(section='workspace'){
  $$('.home-nav-item').forEach(b=>{const match=b.dataset.homeNav===section;b.classList.toggle('active',match);b.setAttribute('aria-current',match?'page':'false')});
  for(const [name,id] of Object.entries({workspace:'homeWorkspacePane',fonts:'fontDialog',export:'homeExportPane',data:'homeDataPane',settings:'homeSettingsPane'}))
   $('#'+id).classList.toggle('hidden',section!==name);
- $('#homeProjectBadge').textContent=currentProject()?.name||'Проекты';
+
  if(section==='workspace')renderLibrary();
  if(section==='fonts')renderFonts();
  if(section==='export'){homeTransferProject.value='';renderHomeExport()}
  if(section==='settings')renderHomeSettings();
- $('#homeMain').scrollTop=0;
+ if(section!=='workspace')$('#homeMain').scrollTop=0;
  if(returning) returning.returnToProject();
 }
 function openEditor(){closeDocumentTabsMenu();closeDialogs();$('#homeScreen').classList.add('hidden');$('#app').classList.remove('hidden');document.dispatchEvent(new CustomEvent('karto-screen-change',{detail:{screen:'editor'}}));requestAnimationFrame(()=>{if(!app.doc)return;applyZoom();paint();refreshLayers();refreshInspector();renderDocumentTabs()})}
@@ -7511,14 +7514,6 @@ function showDialog(id){closeDocumentTabsMenu();if(id==='libraryDialog'){showHom
 }
 function closeDialogs(){const root=currentDialog()?.root;if(root?.matches('.dialog'))closeEditorDialog(root);$('#shade').classList.add('hidden')}
 const libraryViews={template:'grid',card:'grid',resource:(()=>{try{return localStorage.getItem('kartochnaya-resource-view')==='list'?'list':'grid'}catch{return 'grid'}})()};
-const libraryIcons={
- plus:'<path d="M12 5v14M5 12h14"/>',
- copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
- trash:'<path d="M3 6h18M9 6V4h6v2m4 0-1 14H6L5 6m4 4v7m6-7v7"/>'
-};
-function libraryIcon(name){return `<svg aria-hidden="true" viewBox="0 0 24 24">${libraryIcons[name]}</svg>`}
-function libraryAction(name,title,act,kind='projectact',danger=false){return `<button type="button" class="card-action${danger?' danger':''}" data-${kind}="${act}" title="${html(title)}" aria-label="${html(title)}">${libraryIcon(name)}</button>`}
-
 function resourceFolders(project=currentProject()){if(!project)return [];project.resourceFolders||=[];return project.resourceFolders}
 function resourceFolderPath(folderId=app.resourceFolderId,project=currentProject()){
  const folders=resourceFolders(project),path=[];const seen=new Set();let id=folderId;while(id&&!seen.has(id)){seen.add(id);const f=folders.find(f=>f.id===id);if(!f)break;path.unshift(f);id=f.parentId||null}return path;
@@ -7538,8 +7533,6 @@ function folderHTML(folder,popover=false){
  const cells=Array.from({length:4},(_,i)=>previews[i]
   ?`<span class="folder-preview-cell"><img src="${html(previews[i].src)}" alt="" loading="lazy"></span>`
   :'<span class="folder-preview-cell folder-preview-placeholder"></span>').join('');
- const pencil='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l11-11a2.1 2.1 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
- const trash='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5h18M9 3h6M5.5 6.5l1.1 14h10.8l1.1-14M10 10v7M14 10v7"/></svg>';
  return `<article class="project-card resource-folder-card" data-folder-card="${html(folder.id)}" data-drop-folder="${html(folder.id)}" data-preview-count="${previews.length}">
  <button type="button" class="resource-folder-preview" data-folder-open="${html(folder.id)}" title="Открыть папку «${html(folder.name)}»" aria-label="Открыть папку «${html(folder.name)}»">
   <span class="folder-preview-grid" aria-hidden="true">${cells}</span>
@@ -7547,10 +7540,6 @@ function folderHTML(folder,popover=false){
  </button>
  <div class="resource-folder-footer">
   <div class="folder-name" data-rename-folder="${html(folder.id)}" title="Дважды нажми для переименования">${html(folder.name)}</div>
-  <div class="asset-folder-actions">
-   <button type="button" aria-label="Переименовать папку" title="Переименовать папку" data-folder-rename="${html(folder.id)}">${pencil}</button>
-   <button type="button" class="folder-delete" aria-label="Удалить папку" title="Удалить папку" data-folder-delete="${html(folder.id)}">${trash}</button>
-  </div>
  </div></article>`;
 }
 function resourceMoveSelect(asset){return `<select class="resource-move" data-asset-move="${html(asset.id)}" title="Переместить в папку"><option value="" ${!asset.folderId?'selected':''}>↳ Корень</option>`+resourceFolders().map(f=>`<option value="${html(f.id)}" ${f.id===asset.folderId?'selected':''}>${'· '.repeat(resourceFolderPath(f.id).length-1)}${html(f.name)}</option>`).join('')+'</select>'}
@@ -7570,23 +7559,175 @@ async function deleteResourceFolder(id,projectId=null){const p=projectId?availab
  next.resourceFolders=next.resourceFolders.filter(f=>!descendants.has(f.id));if(!await persistProjectForUI(next))return;Object.assign(p,next);if(descendants.has(app.resourceFolderId))app.resourceFolderId=folder.parentId||null;renderLibrary();renderAssetsPopover();toast('Папка удалена')
 }
 
+installHomeLibrary();
+const projectSections=new Map();
+let displayedProject;
+function chooseProject(id){
+ if(id!==app.currentProjectId&&!useProjectId(id))return false;
+ app.filter=projectSections.get(id)||'template';
+ enterProject();
+ renderLibrary();
+ return true;
+}
+const localThumbnails=new Map();
+let thumbnailRevision=0;
+function invalidateThumbnails(){
+ thumbnailRevision++;
+ localThumbnails.clear();
+}
+const coverObserver=new IntersectionObserver(entries=>{
+ for(const entry of entries){
+  if(!entry.isIntersecting)continue;
+  const target=entry.target;
+  coverObserver.unobserve(target);
+  const doc=app.docs.find(d=>d.id===target.dataset.previewDoc&&d.projectId===target.dataset.previewProject);
+  if(!doc||!target.isConnected)continue;
+  const key=JSON.stringify([doc.projectId,doc.id,doc.updatedAt,thumbnailRevision]);
+  let canvas=localThumbnails.get(key);
+  if(!canvas){
+   const buffer=document.createElement('div');
+   cloudLibraryHost.localCover(doc,buffer,320);
+   canvas=buffer.firstChild;
+   localThumbnails.set(key,canvas);
+   if(localThumbnails.size>96)localThumbnails.delete(localThumbnails.keys().next().value);
+  }
+  target.querySelector('canvas')?.remove();
+  if(canvas.isConnected){
+   const copy=document.createElement('canvas');
+   copy.width=canvas.width;copy.height=canvas.height;
+   copy.getContext('2d').drawImage(canvas,0,0);
+   canvas=copy;
+  }
+  if(target.classList.contains('project-choice-cover'))target.replaceChildren(canvas);
+  else target.append(canvas);
+ }
+},{root:$('#homeMain'),rootMargin:'240px'});
+function observeCover(target,doc){
+ target.dataset.previewDoc=doc.id;
+ target.dataset.previewProject=doc.projectId;
+ coverObserver.observe(target);
+}
+const projectPlural=new Intl.PluralRules('ru');
+function renderLocalProjects(){
+ const entries=namedProjects(app.projects).map(project=>{
+  const select=()=>chooseProject(project.id);
+  const tile=projectTile(project,project.id===app.currentProjectId,select,projectCommands(select));
+  const docs=projectDocs(project.id);
+  if(!project.cover&&docs.length)observeCover(tile.querySelector('.project-choice-cover'),docs[0]);
+  const info=document.createElement('small');
+  const ending=projectPlural.select(docs.length);
+  info.textContent=docs.length+' '+({one:'документ',few:'документа',many:'документов'}[ending]);
+  tile.querySelector('.project-choice').append(info);
+  return {project,tile,updated:docs.reduce((date,d)=>Math.max(date,d.updatedAt||0),project.updatedAt||0)};
+ });
+ renderProjectList(entries);
+}
+let documentGridKey;
+function resourceActions(card,p){
+ const asset=p.resources?.find(item=>item.id===card.dataset.assetid);
+ const folder=resourceFolders(p).find(item=>item.id===card.dataset.folderCard);
+ const item=asset||folder;
+ if(!item)return;
+ const more=document.createElement('button');
+ more.type='button';
+ more.className='home-more';
+ more.setAttribute('aria-label','Действия · '+item.name);
+ more.setAttribute('aria-haspopup','dialog');
+ more.append(homeIcon('e5d3'));
+
+ const commands=asset?[
+  ['e8f4','Просмотр',()=>previewResource(asset)],
+  ['e145','Добавить на холст',()=>insertResourceAsset(asset)],
+  ['e3c9','Переименовать',()=>renameLibraryItem(card.querySelector('.project-title'))],
+  ['e2c7','Переместить в папку',()=>moveResourceDialog(p,asset)],
+  ['e14d','Дублировать',()=>duplicateResource(p,asset)],
+  ['e2c4','Скачать',()=>{
+   const link=document.createElement('a');
+   link.href=asset.src;
+   link.download=asset.name;
+   link.click();
+  }],
+  ['e92e','Удалить',()=>deleteLibraryAsset(p,asset),true]
+ ]:[
+  ['e2c8','Открыть папку',()=>openResourceFolder(folder.id)],
+  ['e3c9','Переименовать',()=>renameResourceFolder(folder.id)],
+  ['e92e','Удалить папку',()=>deleteResourceFolder(folder.id),true]
+ ];
+ more.onclick=()=>homeActions(more,item.name,commands);
+ libraryMenu(card,more.onclick);
+ card.append(more);
+}
+function previewResource(asset){
+ const dialog=$('#homeResourcePreview');
+ const img=dialog.querySelector('img');
+ img.src=asset.src;
+ img.alt=asset.name;
+ dialog.querySelector('strong').textContent=asset.name;
+ dialog.showModal();
+}
+function moveResourceDialog(project,asset){
+ const dialog=$('#homeMoveResource');
+ const select=dialog.querySelector('select');
+ select.replaceChildren(new Option('Корень',''),...resourceFolders(project).map(folder=>
+  new Option(resourceFolderPath(folder.id,project).map(item=>item.name).join(' / '),folder.id)));
+ select.value=asset.folderId||'';
+ const submit=dialog.querySelector('[type=submit]');
+ select.onchange=()=>{submit.disabled=select.value===(asset.folderId||'')};
+ select.onchange();
+ dialog.querySelector('form').onsubmit=event=>{
+  event.preventDefault();
+  dialog.close();
+  if(currentProject()===project&&select.value!==(asset.folderId||''))void moveAssetToFolder(asset.id,select.value);
+ };
+ dialog.showModal();
+}
+async function deleteLibraryAsset(project,asset){
+ if(currentProject()!==project||!project.resources.includes(asset))return;
+ if(!confirm('Удалить ресурс «'+asset.name+'» из библиотеки на устройстве? Отменить удаление нельзя. Вставленные в документы изображения останутся.'))return;
+ const next={...clone(project),resources:project.resources.filter(a=>a.id!==asset.id)};
+ if(!await persistProjectForUI(next))return;
+ Object.assign(project,next);
+ renderLibrary();
+}
+async function duplicateResource(project,asset){
+ if(currentProject()!==project||!project.resources.includes(asset))return;
+ const next=clone(project);
+ next.resources.push({...asset,id:uid(),name:asset.name+' · копия',createdAt:Date.now()});
+ if(!await persistProjectForUI(next))return;
+ Object.assign(project,next);
+ renderLibrary();
+}
 function renderLibrary(){
+ const hub=$('#libraryDialog');
+ initProjectList(availableProjects().length);
+ if(displayedProject!==app.currentProjectId){
+  displayedProject=app.currentProjectId;
+  $('#cardSearch').value='';
+  if(app.filter==='resource'&&!currentProject())app.filter='template';
+ }
+ if(displayedProject&&!projectListVisible())projectSections.set(displayedProject,app.filter);
+ hub.dataset.section=app.filter;
  if(homeExportVisible())renderHomeExport();
  const p=currentProject();
  $('#libraryDialog').classList.toggle('no-local-project',!p&&!cloudLibraryHost.storage);
  $('#homeEditorBtn').disabled=!p&&!documentTabSession.tabs.length;
  if(!p&&!cloudLibraryHost.storage){
-  $('#projectChooser').replaceChildren();$('#projectGrid').replaceChildren();return;
+  documentGridKey=null;
+  showProjectList();renderLocalProjects();$('#projectGrid').replaceChildren();return;
  }
  if(!p&&cloudLibraryHost.storage&&!cloudLibraryHost.resourcesUI&&app.filter==='resource')app.filter='all';
  const grid=$('#projectGrid');if(p&&!Array.isArray(p.resourceFolders))p.resourceFolders=[];const resProjectId=resolveResourceProjectId();if(app.resourceFolderId&&!hasResourceFolder(resProjectId,app.resourceFolderId)){app.resourceFolderId=null;app.resourceFolderProjectId=null;}
  const heading=$('#activeProjectName');if(heading)heading.textContent=p?.name||'';
- if(!cloudLibraryHost.storage)$('#projectChooser').innerHTML=app.projects.map(project=>`<button type="button" class="project-choice ${project.id===app.currentProjectId?'active':''}" data-switch-project="${project.id}" title="${html(project.name)}" aria-current="${project.id===app.currentProjectId?'true':'false'}"><span class="project-choice-cover">${project.cover?`<img src="${project.cover}" alt="" loading="lazy">`:`<span class="project-initial">${html(project.name.slice(0,1).toUpperCase())}</span>`}</span><span class="project-choice-name">${html(project.name)}</span></button>`).join('');
+ if(!cloudLibraryHost.storage&&projectListVisible()){
+  for(const el of $$('#projectChooser [data-preview-doc]'))coverObserver.unobserve(el);
+  renderLocalProjects();
+  return;
+ }
  $$('.project-tabs .tab').forEach(x=>x.classList.toggle('active',x.dataset.filter===app.filter));
  $('#docLibraryActions').classList.toggle('hidden',app.filter==='resource');
  const newCanvasTitle=app.filter==='card'?'Создать пустую карточку':'Создать пустой шаблон';
  $('#createTemplateBtn').title=newCanvasTitle;$('#createTemplateBtn').setAttribute('aria-label',newCanvasTitle);
- $('#cardListControls').classList.toggle('hidden',app.filter!=='card');
+ $('#cardListControls').classList.remove('hidden');
  $('#resourceControls').classList.toggle('hidden',app.filter!=='resource');
  const resource=app.filter==='resource';
  $('#resourceFabActions').classList.toggle('hidden',!resource);
@@ -7596,31 +7737,56 @@ function renderLibrary(){
  grid.classList.toggle('list-view',mode==='list');
  grid.classList.toggle('resource-grid',resource);
  cloudLibraryHost.storage?.render(app.filter,mode);
+ if(projectListVisible())return;
  if(resource){
+  documentGridKey=null;
   if(cloudLibraryHost.resourcesUI){cloudLibraryHost.resourcesUI.renderLibrary();return}
-  const folders=resourceFolders(p).filter(f=>(f.parentId||null)===(app.resourceFolderId||null));
-  const resources=(p.resources||[]).filter(a=>(a.folderId||null)===(app.resourceFolderId||null));
+  const folders=libraryOrder(resourceFolders(p).filter(f=>(f.parentId||null)===(app.resourceFolderId||null)),'name');
+  const resources=libraryOrder((p.resources||[]).filter(a=>(a.folderId||null)===(app.resourceFolderId||null)),'name');
   $('#resourceBreadcrumbs').innerHTML=folderBreadcrumbHTML();
-  grid.innerHTML=folders.map(f=>folderHTML(f)).join('')+resources.map(asset=>`<article class="project-card asset-card" data-assetid="${html(asset.id)}" draggable="true"><div class="project-thumb" role="button" tabindex="0" data-assetact="insert" title="Добавить на холст"><img src="${asset.src}" alt="${html(asset.name)}" loading="lazy"></div><div class="project-title" data-rename="asset" title="Дважды нажми для переименования">${html(asset.name)}</div><div class="resource-card-footer">${resourceMoveSelect(asset)}<div class="project-controls">${libraryAction('plus','Добавить на холст','insert','assetact')}${libraryAction('trash','Удалить ресурс','remove','assetact',true)}</div></div></article>`).join('')||'<div class="empty-state">В этой папке пусто. Добавь изображения или создай папку.</div>';
+  grid.innerHTML=folders.map(f=>folderHTML(f)).join('')+resources.map(asset=>`<article class="project-card asset-card" data-assetid="${html(asset.id)}" draggable="true"><div class="project-thumb" role="button" tabindex="0" data-assetact="insert" title="Добавить на холст"><img src="${asset.src}" alt="${html(asset.name)}" loading="lazy"></div><div class="project-title" data-rename="asset" title="Дважды нажми для переименования">${html(asset.name)}</div><div class="resource-card-footer">${resourceMoveSelect(asset)}</div></article>`).join('')||'<div class="empty-state">' + ($('#cardSearch').value.trim()?'Ресурсы не найдены':'В этой папке пусто. Добавь изображения или создай папку.') + '</div>';
+  for(const card of grid.querySelectorAll('.project-card'))resourceActions(card,p);
   return;
  }
  if(cloudLibraryHost.storage)return;
- let docs=projectDocs().filter(d=>d.type===app.filter);
- if(app.filter==='card'){
-  const query=$('#cardSearch').value.toLocaleLowerCase('ru').trim();
-  docs=docs.filter(d=>d.title.toLocaleLowerCase('ru').includes(query));
-  const [field,order]=$('#cardSort').value.split('-');docs.sort((a,b)=>{let v=field==='title'?a.title.localeCompare(b.title,'ru'):Number(a[field==='created'?'createdAt':'updatedAt']||0)-Number(b[field==='created'?'createdAt':'updatedAt']||0);return order==='asc'?v:-v});
- }else docs.sort((a,b)=>b.updatedAt-a.updatedAt);
- grid.innerHTML=docs.map(d=>`<article class="project-card ${d.slides?.length>1?'stack-card':''}" data-docid="${d.id}"><div class="project-thumb" data-thumb="${d.id}" data-projectact="open" role="button" tabindex="0" title="Открыть в редакторе" aria-label="Открыть ${html(d.title)}">${d.slides?.length>1?`<span class="series-count">▣ ${d.slides.length}</span>`:''}</div><div class="project-title" data-rename="doc" title="Дважды нажми для переименования">${html(d.title)}</div><div class="project-meta">${d.width} × ${d.height}<div>Создана: ${new Date(d.createdAt||d.updatedAt).toLocaleDateString('ru-RU')}</div><div>Изменена: ${new Date(d.updatedAt).toLocaleDateString('ru-RU')}</div></div><div class="project-controls">${d.type==='template'?libraryAction('plus','Создать карточку из шаблона','card'):''}${libraryAction('copy',d.type==='template'?'Дублировать шаблон':'Дублировать карточку','duplicate')}${libraryAction('trash',d.type==='template'?'Удалить шаблон':'Удалить карточку','delete','projectact',true)}</div></article>`).join('')||'<div class="empty-state">Здесь пока пусто. Создай макет или карточку.</div>';
+ const docs=libraryOrder(projectDocs().filter(d=>d.type===app.filter),'title');
+ const key=JSON.stringify([p.id,app.filter,thumbnailRevision,docs.map(d=>[d.id,d.updatedAt,d.title]),!docs.length&&!!$('#cardSearch').value.trim()]);
+ if(documentGridKey===key&&grid.childElementCount)return;
+ documentGridKey=key;
+ for(const el of grid.querySelectorAll('[data-preview-doc]'))coverObserver.unobserve(el);
+ grid.innerHTML=docs.map(d=>`<article class="project-card ${d.slides?.length>1?'stack-card':''}" data-docid="${html(d.id)}"><div class="project-thumb" data-thumb="${html(d.id)}" data-projectact="open" role="button" tabindex="0" title="Открыть в редакторе" aria-label="Открыть ${html(d.title)}">${d.slides?.length>1?`<span class="series-count">▣ ${d.slides.length}</span>`:''}</div><div class="project-title" data-rename="doc" title="Дважды нажми для переименования">${html(d.title)}</div><div class="project-meta">${d.width} × ${d.height}<time title="Создан: ${new Date(d.createdAt||d.updatedAt).toLocaleDateString('ru-RU')}">${new Date(d.updatedAt).toLocaleDateString('ru-RU')}</time></div></article>`).join('')||'<div class="empty-state">' + ($('#cardSearch').value.trim()?'Документы не найдены':app.filter==='card'?'Создай карточку или выпусти её из шаблона':'Создай первый шаблон') + '</div>';
  for(const d of docs){
-  const cont=grid.querySelector(`[data-thumb="${d.id}"]`);if(!cont)continue;
-  cloudLibraryHost.localCover(d,cont,mode==='list'?120:210);
+  const cont=grid.querySelector(`[data-thumb="${CSS.escape(d.id)}"]`);if(!cont)continue;
+  observeCover(cont,d);
+  const card=cont.closest('article');
+  const more=document.createElement('button');
+  more.type='button';
+  more.className='home-more';
+  more.setAttribute('aria-label','Действия · '+d.title);
+  more.setAttribute('aria-haspopup','dialog');
+  more.append(homeIcon('e5d3'));
+
+  more.onclick=()=>homeActions(more,d.title,[
+   ['e89e','Открыть в новой вкладке',()=>openDocumentTab(d)],
+   ['e3c9','Переименовать',()=>renameLibraryItem(card.querySelector('.project-title'))],
+   ...(d.type==='template'?[['e145','Создать карточку',()=>makeCardFrom(d)]]:[]),
+   ['e14d','Дублировать',()=>duplicateDoc(d)],
+   ['e6b8','Экспорт',()=>homeActions(more,d.title,[
+    ['e3f4','PNG',()=>cloudLibraryHost.exportSnapshot('png',d,p.name)],
+    ['e873','Скачать .kartodoc',()=>exportNative(d)],
+    ['e873','Скачать JSON',()=>exportJSON(d)],
+    ['e6b8','Для Figma',()=>exportFigma(d)]
+   ])],
+   ['e92e','Удалить',()=>removeDoc(d),true]
+  ]);
+  libraryMenu(card,more.onclick);
+  card.append(more);
  }
 }
 async function renameLibraryItem(label){
  if(label.querySelector('textarea'))return;
  const card=label.closest('.project-card');if(!card)return;
- const doc=card.dataset.docid?app.docs.find(d=>d.id===card.dataset.docid):null;
+ const doc=card.dataset.docid?app.docs.find(d=>d.id===card.dataset.docid&&d.projectId===app.currentProjectId):null;
  const project=currentProject();const asset=card.dataset.assetid?project?.resources?.find(a=>a.id===card.dataset.assetid):null;
  const target=doc||asset;if(!target)return;
  const initial=target.name??target.title;const prevDrag=card.draggable;card.draggable=false;const textarea=document.createElement('textarea');textarea.className='project-title-edit';textarea.rows=2;textarea.maxLength=180;textarea.value=initial;label.textContent='';label.append(textarea);for(const ev of ['pointerdown','mousedown','mouseup','click','dblclick'])textarea.addEventListener(ev,e=>e.stopPropagation());textarea.addEventListener('dragstart',e=>{e.preventDefault();e.stopPropagation()});textarea.focus();textarea.select();
@@ -7637,9 +7803,9 @@ async function renameLibraryItem(label){
    // Apply the edit before awaiting: subsequent content snapshots must include it.
    if(live){live.title=name;live.updatedAt=record.updatedAt;if(live.type==='card')live.hasCustomName=true;renderDocumentTabs();if(app.doc===live)refreshSaveStatus()}
    if(!await saveDocumentSnapshot(record))throw Error('Сохранение названия не подтверждено');
-  }else {asset.name=name;await persistProject(project)};toast('Название сохранено')}
+  }else {const next=clone(project);next.resources.find(item=>item.id===asset.id).name=name;await persistProject(next);Object.assign(project,next)};toast('Название сохранено')}
   catch(err){console.error(err);toast('Не удалось сохранить название')}
- }textarea.remove();card.draggable=prevDrag;renderLibrary()}
+ }textarea.remove();card.draggable=prevDrag;documentGridKey=null;renderLibrary()}
  textarea.addEventListener('keydown',ev=>{ev.stopPropagation();if(systemKey(ev))return;if(ev.key==='Enter'&&!ev.shiftKey){ev.preventDefault();finish()}else if(ev.key==='Escape'){ev.preventDefault();finish(false)}});
  textarea.addEventListener('blur',()=>finish(),{once:true});
 }
@@ -7817,25 +7983,20 @@ async function zipOriginal_insertResourceAsset(asset){if(!asset)return;if(docume
  const e=defaultElement('image');positionNewImage(e,{width:im.naturalWidth,height:im.naturalHeight});e.name=asset.name;e.imageSrc=asset.src;e.fillType='image';e.imageFit='fill';app.doc.elements.push(e);setSelected([e.id],true);commit();refreshLayers();refreshInspector();refreshMobileTools();closeDialogs();openEditor();toast('Ресурс добавлен на холст');
 }
 let creatingProject=false;
-async function createProject(){
+async function createProject(name){
  if(creatingProject)return;
  creatingProject=true;
  const button=$('#createProjectBtn');button.disabled=true;
  try{
-  // Existing project names are retained; choose the first free default name.
-  const taken=new Set(availableProjects().map(p=>(p.name||'').trim().toLocaleLowerCase('ru')));
-  let index=1;while(taken.has('проект '+index))index++;
-  const name='Проект '+index;
   if(!await flushSave())return;
   const p={id:uid(),name,cover:'',resources:[],resourceFolders:[],exportCounters:{},createdAt:Date.now(),updatedAt:Date.now()};
   if(!await persistProjectForUI(p))return;
   app.projects.push(p);useProjectId(p.id);
   const doc=newDoc({title:'Новый шаблон'});cloudLibraryHost.storage?.created(doc);setDoc(doc);
   if(!await flushSave())return;
-  app.filter='template';renderLibrary();toast('Проект создан');
+  enterProject();app.filter='template';renderLibrary();toast('Проект создан');
  }finally{creatingProject=false;button.disabled=false}
 }
-async function switchProject(id){app.resumeAfterRestore=null;if(id===app.currentProjectId)return;useProjectId(id);app.filter='template';renderLibrary();toast('Проект переключён');}
 async function zipOriginal_addProjectResources(files,p,folderId,rejectedFiles=[]){
  const allRejected=(rejectedFiles||[]).map(f=>({name:f.name,reason:'Неподдерживаемый формат файла'}));
  if(!p||(!files.length&&!allRejected.length))return;
@@ -7914,21 +8075,15 @@ $('#projectGrid').addEventListener('dblclick',ev=>{if(ev.target.closest('textare
 $('#projectGrid').addEventListener('click',async ev=>{
  if(ev.target.closest('.ws-res-folder')&&cloudLibraryHost.resourcesUI)return;
  const openFolder=ev.target.closest('[data-folder-open]');if(openFolder){await openResourceFolder(openFolder.dataset.folderOpen,openFolder.dataset.projectId||null);return}
- const renameFolder=ev.target.closest('[data-folder-rename]');if(renameFolder){await renameResourceFolder(renameFolder.dataset.folderRename);return}
- const deleteFolder=ev.target.closest('[data-folder-delete]');if(deleteFolder){await deleteResourceFolder(deleteFolder.dataset.folderDelete);return}
  if(ev.target.closest('.project-title, .project-title-edit'))return;
  const assetRow=ev.target.closest('[data-assetid]');
  if(assetRow){const act=ev.target.closest('[data-assetact]')?.dataset.assetact;if(!act)return;
   const p=currentProject(),asset=p?.resources?.find(a=>a.id===assetRow.dataset.assetid);if(!asset)return;
-  if(act==='remove'){if(!confirm('Удалить ресурс «'+asset.name+'» из библиотеки на устройстве? Отменить удаление нельзя. Вставленные в документы изображения останутся.'))return;const next={...clone(p),resources:p.resources.filter(a=>a.id!==asset.id)};if(!await persistProjectForUI(next))return;Object.assign(p,next);renderLibrary();return}
   if(act==='insert')await insertResourceAsset(asset);return;
  }
  const card=ev.target.closest('[data-docid]');if(!card)return;
  const act=ev.target.closest('[data-projectact]')?.dataset.projectact;if(!act)return;
- const d=app.docs.find(doc=>doc.id===card.dataset.docid);if(!d)return;
- if(act==='delete'){await removeDoc(d);return}
- if(act==='card'){await makeCardFrom(d);return}
- if(act==='duplicate'){await duplicateDoc(d);return}
+ const d=app.docs.find(doc=>doc.id===card.dataset.docid&&doc.projectId===app.currentProjectId);if(!d)return;
  if(act==='open')openDocumentTab(d)
 });
 $('#projectGrid').addEventListener('keydown',ev=>{const preview=ev.target.closest('.project-thumb[role="button"]');if(preview&&!systemKey(ev)&&!ev.repeat&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();preview.click()}});
@@ -7937,17 +8092,23 @@ $('#libraryViewControls').addEventListener('click',ev=>{const btn=ev.target.clos
 function renderFonts(){
  if(cloudLibraryHost.fontsUI){cloudLibraryHost.fontsUI.renderFonts();return}
  const term=$('#fontCatalogSearch').value.trim().toLocaleLowerCase();
+ const filter=$('#fontSource').value;
  $('#fontList').innerHTML=fontFamilies().sort((a,b)=>fontFamilyLabel(a).localeCompare(fontFamilyLabel(b),'ru')).flatMap(family=>{
   const installed=app.fonts.filter(font=>font.family===family);
   const system=systemFontReference(family),label=fontFamilyLabel(family);
+  if(filter!=='all'&&filter!==(installed.length?'files':system?'system':'builtin'))return [];
   const variants=(family==='Roboto'&&!installed.length?[['100–900','100–900 · Прямое и курсив']]:fontVariants(family));
   const names=variants.map(([,name])=>name).join(', ');
   if(!(label+' '+names+' '+(system?.faces.map(face=>face.postscriptName).join(' ')||'')).toLocaleLowerCase().includes(term))return [];
   const source=installed.length?(installed.some(font=>font.source?.startsWith('project'))?'Из проекта':'Из файлов'):
    system?'Системный':family==='Roboto'?'Встроенный':'Штатный';
-  return `<details class="font-item font-family-installed"><summary>${html(label)} <small>${source}</small></summary>
+  return `<details class="font-item font-family-installed" data-family="${html(family)}"><summary>${html(label)} <small>${source}</small></summary>
    <small>${html(names)}</small>${installed.length?`<button type="button" class="btn btn-outline" data-remove-font="${html(family)}">Удалить загруженные файлы</button>`:''}</details>`;
  }).join('')||'<p class="muted">Шрифты не найдены.</p>';
+ for(const row of $$('#fontList [data-family]')){
+  const family=row.dataset.family;
+  fontSamples(row,family,fontVariants(family),!isSystemFont(family));
+ }
 }
 const systemCatalogButton=$('#systemFontCatalog'),systemStatus=$('#systemFontStatus');
 systemCatalogButton.hidden=!systemFonts.supported;
@@ -7978,6 +8139,8 @@ $('#systemFontAttach').onsubmit=async event=>{
  }finally{button.disabled=false}
 };
 $('#fontCatalogSearch').oninput=renderFonts;
+$('#fontSource').onchange=renderFonts;
+$('#uploadFontFolder').onclick=()=>$('#fontFolderInput').click();
 $('#fontList').onclick=async event=>{
  const button=event.target.closest('[data-remove-font]');if(!button)return;
  const family=button.dataset.removeFont,removed=app.fonts.filter(font=>font.family===family);
@@ -8054,13 +8217,14 @@ function renderHomeTransferDocuments(){
  updateHomeTransferActions();
 }
 function renderHomeExport(){
- transferOptions(homeTransferProject,availableProjects(),'Выбери проект');
+ const projects=namedProjects(availableProjects());
+ transferOptions(homeTransferProject,projects.map(({id,name,position})=>({id,name:position?name+' · '+position:name})),'Выбери проект');
  homeTransferProject.options[0].disabled=true;
  if(!homeTransferProject.value)homeTransferProject.value=app.currentProjectId;
  renderHomeTransferDocuments();
 }
 function updateHomeTransferActions(){
- for(const button of $$('[data-needs-document]'))button.disabled=!homeTransferDocument.value;
+ for(const button of $$('[data-needs-document]'))button.disabled=!homeTransferDocument.value||button.hasAttribute('aria-busy');
  for(const button of $$('[data-needs-project]'))button.disabled=!homeTransferProject.value;
  if(remoteTransferRows.has(homeTransferDocument.value))$('#homeFigmaExportBtn').disabled=true;
 }
@@ -8078,7 +8242,7 @@ function exportFigma(source){
  }
  figmaExchange.exportFile(source);
 }
-homeTransferProject.onchange=renderHomeTransferDocuments;
+homeTransferProject.onchange=()=>{homeTransferDocument.value='';renderHomeTransferDocuments()};
 homeTransferDocument.onchange=updateHomeTransferActions;
 $('#homeFigmaExportBtn').onclick=()=>exportFigma(selectedTransferDocument());
 function exportTransferDocument(format,local){
@@ -8088,6 +8252,15 @@ function exportTransferDocument(format,local){
  if(!doc)return toast('Выбери доступный документ');
  return local(doc);
 }
+$('#homePngExportBtn').onclick=async()=>{
+ const button=$('#homePngExportBtn');
+ button.disabled=true;
+ button.setAttribute('aria-busy','true');
+ try{
+  await exportTransferDocument('png',doc=>cloudLibraryHost.exportSnapshot('png',doc,availableProjects().find(p=>p.id===doc.projectId)?.name));
+ }catch(error){toast(error.message||'Ошибка экспорта PNG')}
+ finally{button.removeAttribute('aria-busy');updateHomeTransferActions()}
+};
 $('#homeJsonExportBtn').onclick=()=>exportTransferDocument('json',exportJSON);
 $('#homeProjectJsonExportBtn').onclick=()=>exportProjectBackup({projectId:homeTransferProject.value});
 $('#projectFigmaImportBtn').onclick=()=>figmaExchange.chooseFile(homeTransferProject.value);
@@ -8434,7 +8607,7 @@ const cloudLibraryHost={
  render:renderLibrary,refreshStatus:refreshSaveStatus,home:homeVisible,
  show:showHome,notify:toast,dismissNotice:()=>$('#toast').classList.remove('show'),rename:renameLibraryItem,
  filter:type=>{app.filter=type;renderLibrary()},
- select:id=>{if(!useProjectId(id))return toast('Выбранный проект недоступен');app.filter='all';renderLibrary()},
+ select:id=>{if(!chooseProject(id))toast('Выбранный проект недоступен')},
  activateProject:useProjectId,
  currentFilter:()=>app.filter,
  getResourceFolderId:()=>app.resourceFolderId,
@@ -8505,6 +8678,7 @@ const cloudLibraryHost={
   return false;
  },
  canWrite:()=>!replacementSealed&&!replacementFrozen&&workspaceInstances.writable(),
+ projectPreview:observeCover,
  localCover(doc,container,size,index){
   const canvas=document.createElement('canvas'),cover=slideAsDoc(doc,index??0);
   if(index===undefined){
@@ -8910,13 +9084,39 @@ $('#homeEditorBtn').onclick=()=>{
  if(doc)return openDocumentTab(doc);
  const remote=cloudLibraryHost.storage?.rows().find(r=>r.projectId===app.currentProjectId);
  if(remote)return cloudLibraryHost.storage.open(remote);
- if(currentProject())$('#createTemplateBtn').click();
+ if(currentProject()){enterProject();showHome('workspace');$('#createTemplateBtn').click()}
 };
-$('#homeBrandBtn').onclick=()=>showHome('workspace');
+for(const button of $$('#homeResourcePreview button,#homeMoveResource button[type=button]'))button.onclick=()=>button.closest('dialog').close();
+$('#homeBrandBtn').onclick=()=>{showProjectList();showHome('workspace')};
+$('#homeTabs').onclick=()=>$('#documentTabsMenuToggle').click();
+$('#homeTabs').onkeydown=event=>{
+ if(!systemKey(event)&&event.key==='ArrowDown'){event.preventDefault();openDocumentTabsMenu();$('#documentTabsMenuList button')?.focus()}
+};
+$('#homeProjectsBack').onclick=()=>{
+ showProjectList();
+ renderLibrary();
+ $('#projectSearch').focus({preventScroll:true});
+};
 $$('[data-home-nav]').forEach(b=>b.onclick=()=>showHome(b.dataset.homeNav));
 $('#dockAssets').onclick=showAssets;$('#assetsBtn').onclick=showAssets;
-$('#createProjectBtn').onclick=createProject;
-$('#projectChooser').addEventListener('click',ev=>{const b=ev.target.closest('[data-switch-project]');if(b)switchProject(b.dataset.switchProject)});
+const newProjectDialog=$('#newProjectDialog');
+$('#createProjectBtn').onclick=()=>{
+ const taken=new Set(availableProjects().map(p=>p.name.trim().toLocaleLowerCase('ru')));
+ let index=1;
+ while(taken.has('проект '+index))index++;
+ const input=$('#newProjectTitleInput');
+ input.value='Проект '+index;
+ newProjectDialog.showModal();
+ input.select();
+};
+$('#newProjectCancel').onclick=()=>newProjectDialog.close();
+$('#newProjectForm').onsubmit=event=>{
+ event.preventDefault();
+ const name=$('#newProjectTitleInput').value.trim();
+ if(!name)return;
+ newProjectDialog.close();
+ void createProject(name);
+};
 $('#projectDeleteBtn').onclick=()=>deleteProject(app.currentProjectId);
 $('#projectRenameBtn').onclick=()=>{const el=$('#activeProjectName');const p=currentProject();if(!p)return;const input=document.createElement('input');input.className='rename-project';input.value=p.name;el.replaceWith(input);input.focus();input.select();let finishing=false;const done=async()=>{if(finishing)return;finishing=true;const name=input.value.trim();const next={...clone(p),name:name||p.name};const ok=p===currentProject()&&name!==p.name&&await persistProjectForUI(next);if(ok)Object.assign(p,next);const heading=document.createElement('h3');heading.id='activeProjectName';heading.textContent=p.name;input.replaceWith(heading);renderDocumentTabs();renderLibrary()};input.addEventListener('keydown',ev=>{if(systemKey(ev))return;if(ev.key==='Enter'){ev.preventDefault();done()}if(ev.key==='Escape'){input.value=p.name;done()}});input.addEventListener('blur',()=>{if(input.isConnected)done()},{once:true})};
 let coverTarget;
@@ -8926,7 +9126,10 @@ $('#projectCoverInput').onchange=async ev=>{const p=coverTarget||currentProject(
  const next={...p,cover:c.toDataURL('image/webp',.84)};await persistProject(next);Object.assign(p,next);renderLibrary()}catch(e){console.error(e);toast('Обложку не удалось загрузить')}};
 $('#uploadResourcesBtn').onclick=()=>{if(!resolveResourceMutationProject())return toast('Сначала выбери проект');$('#resourceInput').click()};
 $('#resourceInput').onchange=ev=>{const files=[...ev.target.files];ev.target.value='';return addProjectResources(files)};
-$('#cardSearch').oninput=renderLibrary;$('#cardSort').onchange=renderLibrary;
+$('#cardSearch').oninput=$('#cardSort').onchange=()=>{
+ $('#homeMain').scrollTop=0;
+ renderLibrary();
+};
 $('#createTemplateBtn').onclick=()=>{
  const kind=app.filter==='card'?'card':'template';
  const name=kind==='card'?'Новая карточка':'Новый шаблон';
@@ -8951,7 +9154,7 @@ $('#confirmNewDoc').onclick=async()=>{
 };
 
 $$('.dialog-close').forEach(x=>x.onclick=closeDialogs);$('#shade').onclick=()=>{closeDialogs();hideInspector()};
-$$('.tab').forEach(t=>t.onclick=()=>{app.filter=t.dataset.filter;renderLibrary()});
+$$('.project-tabs .tab').forEach(t=>t.onclick=()=>{app.filter=t.dataset.filter;$('#cardSearch').value='';renderLibrary()});
 $('#undoBtn').onclick=()=>undo(-1);$('#redoBtn').onclick=()=>undo(1);
 function positionHistoryPopover(){
  const el=$('#historyPopover'),trigger=$('#historyToggle');
@@ -11308,11 +11511,14 @@ function closeDocumentTabsMenu(restoreFocus=false){
  if(!menu||menu.classList.contains('hidden'))return;
  const ownedFocus=menu.contains(document.activeElement);
  menu.classList.add('hidden');toggle.setAttribute('aria-expanded','false');
- if((restoreFocus||ownedFocus)&&document.activeElement!==$('#inlineText'))toggle.focus();
+ $('#homeTabs').setAttribute('aria-expanded','false');
+ if((restoreFocus||ownedFocus)&&document.activeElement!==$('#inlineText'))(homeVisible()?$('#homeTabs'):toggle).focus();
 }
 function renderMobileDocumentTabs(){
  const tab=liveDocumentTab(),toggle=$('#documentTabsMenuToggle');
  $('#documentTabsMenuExport').classList.toggle('hidden',!tab||!mobileV36Small());
+  $('#homeTabs').title='Открытые документы · '+documentTabSession.tabs.length;
+ $('#homeTabs').setAttribute('aria-label',$('#homeTabs').title);
  $('#documentTabsMenuLabel').textContent=tab?(tab.doc.title||'Без названия'):'Документы'+(documentTabSession.tabs.length?' · '+documentTabSession.tabs.length:'');
  $('#documentTabsMenuType').innerHTML=tab?inspectorSymbol(tab.doc.type==='card'?'e2c7':'e9b0'):'';
  $('#documentTabsMenuCount').textContent=documentTabSession.tabs.length||'';
@@ -11334,7 +11540,8 @@ function openDocumentTabsMenu(){
  renderMobileDocumentTabs();
  $('#documentTabsMenu').classList.remove('hidden');
  $('#documentTabsMenuToggle').setAttribute('aria-expanded','true');
- const r=$('#documentTabsMenuToggle').getBoundingClientRect();
+ $('#homeTabs').setAttribute('aria-expanded','true');
+ const r=$(homeVisible()?'#homeTabs':'#documentTabsMenuToggle').getBoundingClientRect();
  const menu=$('#documentTabsMenu'),vv=window.visualViewport;
  menu.style.top=r.bottom+4+'px';
  menu.style.maxHeight=Math.max(0,(vv?.offsetTop||0)+(vv?.height||innerHeight)-r.bottom-12)+'px';
@@ -11601,7 +11808,7 @@ async function deleteProject(id){
   if(removed.has(documentTabSession.lastDocumentId))documentTabSession.lastDocumentId=documentTabSession.tabs.at(-1)?.id||null;
   if(removed.has(documentTabSession.activeId))documentTabSession.activeId='home';
   if(app.doc?.projectId===id)app.doc=null;
-  if(app.currentProjectId===id){useProjectId(availableProjects().at(0)?.id||null);showHome('workspace')}
+  if(app.currentProjectId===id){useProjectId(availableProjects().at(0)?.id||null);showProjectList();showHome('workspace')}
   renderDocumentTabs();renderLibrary();toast('Проект удалён');
  }catch(error){console.error(error);toast('Не удалось удалить проект; данные сохранены')}
  finally{await workspaceInstances.release();deletingProjectId=null;projectOperation=false}
@@ -14491,10 +14698,14 @@ async function importJSON(file,projectId=app.currentProjectId){
  try{await workspaceBarrier.track(zipOriginal_importJSON(file,projectId))}
  finally{jsonImportPending=false}
 }
-let fontImports=Promise.resolve();
+let fontImports=Promise.resolve(),lastFontImport;
 function importFontFiles(...args){
+ const status=$('#fontImportStatus');
+ status.hidden=false;status.textContent='Загружаем шрифты…';
  const pending=fontImports.then(()=>zipOriginal_importFontFiles(...args));
  fontImports=pending.catch(error=>{console.warn('Шрифты не добавлены:',error);toast('Не удалось добавить шрифты')});
+ fontImports.then(()=>{if(pending===lastFontImport)status.hidden=true});
+ lastFontImport=pending;
  return workspaceBarrier.track(fontImports);
 }
 let resourceImports=Promise.resolve();
@@ -14674,6 +14885,7 @@ const zipBackupUI=installBackupUI({
     const firstProject=importPlan.projects[0];
     const firstDocs=importPlan.documents.filter(doc=>doc.projectId===firstProject.id);
     useProjectId(firstProject.id);
+    enterProject();
     // Restore selects the new library contents but retains the pre-restore
     // editor session until the user explicitly selects a different project.
     app.resumeAfterRestore=documentTabSession.lastDocumentId;

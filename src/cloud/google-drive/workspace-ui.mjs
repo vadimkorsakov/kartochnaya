@@ -1,3 +1,4 @@
+import { projectTile, projectCommands, renderProjectList, projectListVisible, enterProject, showProjectList, libraryMenu } from '../../editor/home-library.mjs';
 import { storageSettings } from './storage-settings.mjs';
 import { formatRemainingAccess } from './session.mjs';
 import { installBatchActions } from './batch-actions.mjs';
@@ -26,7 +27,7 @@ function button(symbol,label,action,style) {
 }
 
 export function installWorkspace({manager,host,manage,editor,opener}) {
-  const hub = $('#libraryDialog'), grid = $('#projectGrid'), chooser = $('#projectChooser');
+  const hub = $('#libraryDialog'), grid = $('#projectGrid');
   const controls = $('#cardListControls'), search = $('#cardSearch'), sort = $('#cardSort');
   const sync = workspaceSync(manager,host,editor,update);
   const conflictDialog = createConflictDialog({ sync, host });
@@ -40,9 +41,6 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
   });
   editor.setHistoryOpener?.(row => historyDialog.open(row));
   document.body.classList.add('unified');
-  hub.querySelector('.home-pane-heading p').remove();
-  hub.querySelector('.home-pane-heading .eyebrow').remove();
-  hub.querySelector('.project-hub-title .eyebrow').remove();
   search.placeholder = 'Поиск по названию';
   search.setAttribute('aria-label',search.placeholder);
   $('#libraryViewControls').after($('#docLibraryActions'));
@@ -503,7 +501,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       try {
         await sync.reconfirmRemoval(plan,info.extraFiles.map(f => f.id));
         removalFeedback.delete(feedbackKey(plan));
-        if (plan.mode === 'project') { project = null; host.filter('all'); }
+        if (plan.mode === 'project') { project = null; showProjectList(); host.filter('all'); }
         host.notify(plan.mode === 'project' ? 'Проект удалён.' : 'Удаление завершено.');
       } catch (error) {
         const text = advice(error);
@@ -541,7 +539,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
       await sync.remove(options);
       removalFeedback.delete(feedbackKey(options));
       if (job) { job.success = 1; job.stage = ''; job.result = 'Готово'; job.finished = true; repaintJob(); }
-      if (options.mode === 'project') { project = null; host.filter('all'); }
+      if (options.mode === 'project') { project = null; showProjectList(); host.filter('all'); }
       host.notify(options.mode === 'detach' ? 'Документ сохранён только на устройстве.' :
         options.mode === 'device' ? 'Документ остался в Google Drive.' : options.mode === 'project' ? 'Проект удалён.' : 'Документ удалён.');
     } catch (error) {
@@ -915,88 +913,78 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     menu.style.top = Math.max(8,Math.min(innerHeight-menu.offsetHeight-8,box.bottom+4))+'px';
   }
 
-  // Reveal the chosen project without moving the page or resetting the
-  // user's horizontal scroll when unrelated uploads update the grid.
-  let shownProject;
-  function revealProject() {
-    const active = chooser.querySelector('.active');
-    if (!active || !chooser.clientWidth) return;
-    const strip = chooser.getBoundingClientRect(), box = active.getBoundingClientRect();
-    if (box.left < strip.left) chooser.scrollLeft += box.left-strip.left-3;
-    else if (box.right > strip.right) chooser.scrollLeft += box.right-strip.right+3;
-  }
-  new ResizeObserver(revealProject).observe(chooser);
+  const aggregate = button('grid','Все документы',() => {
+    project = null;
+    search.value = '';
+    enterProject();
+    host.filter('all');
+  },'btn btn-outline');
+  aggregate.id = 'workspaceAllDocuments';
+  $('#createProjectBtn').before(aggregate);
   function render(type,mode) {
     const ctx = sync.context;
     const projects = new Map(sync.projects().map(p => [p.id,p]));
     for (const p of ctx?.projects.values() || []) if (!projects.has(p.projectId))
       projects.set(p.projectId,{id:p.projectId,name:p.name,unavailable:true});
-    if ((initialized && lastLocal !== host.current() && (project || type !== 'all')) || type === 'resource')
+    if ((!initialized && projects.size===1) || (initialized && lastLocal !== host.current() && (project || type !== 'all')) || type === 'resource')
       project = host.current();
     lastLocal = host.current();
     initialized = true;
-    if (!projects.has(project)) project = null;
+    if (project && !projects.has(project)) {
+      project = null;
+      showProjectList();
+    }
     if (host.current() && !projects.has(host.current())) host.activateProject(null);
+    if (!project && !projectListVisible() && type !== 'all') project = host.current();
     const selected = projects.get(project);
     const emptyWorkspace = !projects.size && !ctx?.loading;
     hub.querySelector('.project-tabs').classList.toggle('hidden',emptyWorkspace);
     hub.querySelector('.project-hub-controls').classList.toggle('hidden',emptyWorkspace);
-    hub.querySelector('.project-hub-top').classList.toggle('hidden',emptyWorkspace);
+    aggregate.hidden = emptyWorkspace;
     const rows = sync.rows();
     status(rows);
-    const scroll = chooser.scrollLeft;
-    chooser.replaceChildren();
-    const byProject = new Map();
-    for (const row of rows) {
-      if (!byProject.has(row.projectId)) byProject.set(row.projectId,[]);
-      byProject.get(row.projectId).push(row);
-    }
-    for (const p of [{id:null,name:'Все проекты'},...distinguish([...projects.values()],'name')]) {
-      const title = p.name+(p.position ? ' · '+p.position : '');
-      const choice = button(!p.id ? 'grid' : ctx?.projects.has(p.id) ? 'cloud' : 'folder',title,() => {
-        if (p.unavailable) return host.notify('Проект недоступен. Проверь папки и обнови Google Drive.');
-        project = p.id;
-        search.value = '';
-        host.select(p.id || host.current());
-      },'project-choice');
-      const cover = node('span',null,'project-choice-cover');
-      const caption = choice.querySelector('span');
-      caption.className = 'project-choice-name';
-      cover.append(choice.querySelector('svg'));
-      choice.prepend(cover);
-      if (p.cover) {
-        const image = node('img');
-        image.loading = 'lazy';
-        image.alt = '';
-        image.src = p.cover;
-        choice.querySelector('svg').replaceWith(image);
+    if (projectListVisible()) {
+      const entries = [];
+      const byProject = new Map();
+      for (const row of rows) {
+        if (!byProject.has(row.projectId)) byProject.set(row.projectId,[]);
+        byProject.get(row.projectId).push(row);
       }
-      if (p.id && ctx) {
+      for (const p of distinguish([...projects.values()],'name')) {
+        const select = () => {
+          if (p.unavailable) return host.notify('Проект недоступен. Проверь папки и обнови Google Drive.');
+          project = p.id;
+          search.value = '';
+          host.select(p.id);
+        };
+        const tile = projectTile(p,p.id===project,select,projectCommands(select,p.unavailable));
+        const choice = tile.querySelector('.project-choice');
         const docs = byProject.get(p.id) || [];
-        const remote = ctx.projects.get(p.id);
-        const state = remote?.ambiguous || remote?.missingRemote || docs.some(r => r.attention) ? 'error' :
-          docs.some(r => r.busy || r.pending) ? 'pending' : docs.some(r => r.cloud) || remote ?
-          docs.length && docs.every(r => r.cloud && r.device) ? 'both' : 'cloud' : 'local';
-        const badge = node('span',null,'ws-project-badge ws-'+state);
-        badge.title = state === 'cloud' ? 'Проект в Drive · '+number(docs.filter(d => d.cloud).length)+' в облаке' : labels[state];
-        badge.innerHTML = icon(symbols[state]);
-        choice.title += ' · '+badge.title;
-        choice.append(badge);
+        if (!p.cover && docs[0]?.local) host.projectPreview(choice.querySelector('.project-choice-cover'),docs[0].local);
+        const meta = node('small',number(docs.length));
+        choice.append(meta);
+        if (ctx) {
+          const remote = ctx.projects.get(p.id);
+          const state = remote?.ambiguous || remote?.missingRemote || docs.some(r => r.attention) ? 'error' :
+            docs.some(r => r.busy || r.pending) ? 'pending' : docs.some(r => r.cloud) || remote ?
+            docs.length && docs.every(r => r.cloud && r.device) ? 'both' : 'cloud' : 'local';
+          const badge = node('span',null,'ws-project-badge ws-'+state);
+          badge.title = state === 'cloud' ? 'Проект в Drive · '+number(docs.filter(d => d.cloud).length)+' в облаке' : labels[state];
+          badge.innerHTML = icon(symbols[state]);
+          choice.title += ' · '+badge.title;
+          choice.append(badge);
+        }
+        entries.push({project:p,tile,updated:docs.reduce((date,d)=>Math.max(date,d.updatedAt||0),p.updatedAt||0)});
       }
-      choice.classList.toggle('active',p.id === project);
-      choice.setAttribute('aria-current',String(p.id === project));
-      chooser.append(choice);
-    }
-    chooser.scrollLeft = scroll;
-    if (project !== shownProject) {
-      shownProject = project;
-      requestAnimationFrame(revealProject);
+      renderProjectList(entries);
+      return;
     }
     const heading = hub.querySelector('.project-hub-heading');
-    heading.hidden = !selected;
+    heading.hidden = false;
+    hub.classList.toggle('all-documents',!selected);
     $('#projectRenameBtn').hidden = $('#projectCoverBtn').hidden = !!selected?.unavailable;
     const headingName = $('#activeProjectName');
-    if (selected && headingName) headingName.textContent = selected.name;
+    if (headingName) headingName.textContent = selected?.name || 'Все документы';
     $('#projectDeleteBtn').onclick = () => selected && confirmProject(selected);
     density.hidden = mode === 'list';
     layout();
@@ -1063,6 +1051,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
     for (const row of pageRows) {
       const card = node('article',null,'project-card ws-card');
       card.dataset.storage = row.status;
+      card.dataset.kind = row.docType;
       card.dataset.key = row.key;
       if (row.local) card.dataset.docid = row.docId;
       const frame = node('div',null,'project-thumb');
@@ -1121,7 +1110,7 @@ export function installWorkspace({manager,host,manage,editor,opener}) {
         if (project) meta.querySelector('.ws-project').remove();
       }
       card.append(frame,title,meta,more);
-      card.oncontextmenu = e => { e.preventDefault(); details(row,more,card); };
+      libraryMenu(card,()=>details(row,more,card));
       fragment.append(card);
     }
     if (!rendered.length) {
